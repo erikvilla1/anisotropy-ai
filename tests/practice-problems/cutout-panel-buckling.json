@@ -1,0 +1,237 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "cutout-panel-buckling",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "buckling",
+  "hole",
+  "library_material",
+  "vague_ask"
+ ],
+ "ask": "Square panel, 250 mm a side, with a 60 mm hole cut at its centre. All four edges are simply supported, and it's pushed through two opposite edges, along one direction. T650/5320-1, 0.152 mm plies, [45/-45/0/90]2s with 0 deg along the push. What load can it take before it buckles?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 250,
+    "width_mm": 250
+   },
+   "holes": [
+    {
+     "diameter_mm": 60,
+     "at_mm": [
+      125,
+      125
+     ]
+    }
+   ]
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Panel",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.152
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         125,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "y",
+      "z"
+     ]
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         125,
+         250,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z"
+     ]
+    },
+    {
+     "id": "S3",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         125,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "x",
+      "z"
+     ]
+    },
+    {
+     "id": "S4",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         250,
+         125,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z"
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         125,
+         250,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      -1000,
+      0
+     ]
+    }
+   ],
+   "analysis": "buckling",
+   "modes": 4
+  },
+  "answers": [
+   "buckling_load"
+  ]
+ }
+}

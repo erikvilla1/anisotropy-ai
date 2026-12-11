@@ -38,7 +38,7 @@ def questions(route: str | None = None) -> list[dict[str, Any]]:
     for n, question in enumerate(bank()["questions"], 1):
         if route is None or question["route"] == route:
             out.append({**question, "id": f"{FEATURE}#{n}", "feature": FEATURE, "project": KIND_OF_PAGE[question["page"]],
-                        "part_held": question["page"] not in NO_PART_PAGES})
+                        "part_held": question["page"] not in NO_PART_PAGES, "sized": bool(question.get("sized"))})  # sized: ADR-0215
     return out
 
 
@@ -124,7 +124,7 @@ def given_stages(question: dict[str, Any], check_stages: Any) -> list[dict[str, 
     """The stages a `next` question starts from: the list it gives, kept by the API's own check, with every stage before the last
     ended and holding the facts the bank gives it."""
     given = question["given"]
-    checked = check_stages({"stages": given["list"], "question": None}, question["ask"], question["project"], question.get("part_held", True))
+    checked = check_stages({"stages": given["list"], "question": None}, question["ask"], question["project"], question.get("part_held", True), question.get("sized", False))
     if not checked.ok:
         raise ValueError(f"{question['id']}: the list it starts from is refused: {'; '.join(checked.reasons)}")
     if len(given["facts"]) != len(checked.stages) - 1:

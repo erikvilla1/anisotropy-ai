@@ -11,7 +11,8 @@
   "ADR-0141",
   "ADR-0144",
   "ADR-0159",
-  "ADR-0160"
+  "ADR-0160",
+  "ADR-0219"
  ],
  "watches": [
   "lib/repair-chat.ts",
@@ -351,13 +352,14 @@
    "kind": "command",
    "style": "loose",
    "page": "repair",
-   "route": "repair-sweep",
+   "route": "repair-search",
    "answer": {
-    "kind": "ask",
+    "kind": "search",
     "says": [
-     "Smallest for what load?"
+     "Searching for better repairs…"
     ]
-   }
+   },
+   "note": "Was read as a sweep for the smallest repair, which asked for a load; since ADR-0209 optimise is a search of the written rules' changes, whose answer is the best 3."
   },
   {
    "ask": "whta is the peak sheer?",
@@ -1047,12 +1049,12 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The slice carries 1,185 N/mm in this model",
+    "heading": "This mesh gives 1,169 N/mm in this model",
     "says": [
-     "It holds 1,185 N/mm and does not hold 1,190 N/mm.",
+     "It holds 1,169 N/mm and does not hold 1,174 N/mm.",
      "The first softening is at 208 N/mm: the bond.",
      "What gives is the plies",
-     "it carries 1,193 N/mm: the load moves 0.74 % between the two meshes",
+     "that mesh gives 1,173 N/mm: the load moves 0.3 % between the two meshes",
      "Not the repair's strength"
     ],
     "never": [
@@ -1069,10 +1071,33 @@
      "job_id": "00000000-0000-4000-8000-000000000007"
     },
     "says": [
-     "The slice carries 1185 N/mm in this model and not 1190",
+     "This mesh gives 1169 N/mm in this model and not 1174",
      "not the repair's strength"
     ]
    }
+  },
+  {
+   "ask": "has the load settled with the mesh?",
+   "kind": "value",
+   "style": "plain",
+   "page": "repair-settled",
+   "route": "repair-result",
+   "answer": {
+    "kind": "result",
+    "heading": "This mesh gives 1,169 N/mm in this model",
+    "says": [
+     "that mesh gives 1,173 N/mm: the load moves 0.3 % between the two meshes",
+     "On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,169, 1,173 and 1,179 N/mm",
+     "the meshes do not close one way, so how far the load may still move is not known from them",
+     "Not the repair's strength"
+    ],
+    "never": [
+     "the repair's strength is",
+     "has settled",
+     "fails at"
+    ]
+   },
+   "source": "the founder's choice 2026-12-10, \"A button: settle on three meshes\" (ADR-0141 amendment 7): a break-set load settled on three meshes says how far it may still move, or that the meshes do not say"
   },
   {
    "ask": "whats teh max load",
@@ -1082,7 +1107,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The slice carries 1,185 N/mm in this model",
+    "heading": "This mesh gives 1,169 N/mm in this model",
     "says": [
      "Not the repair's strength"
     ]
@@ -1096,9 +1121,9 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The slice carries 1,185 N/mm in this model",
+    "heading": "This mesh gives 1,169 N/mm in this model",
     "says": [
-     "does not hold 1,190 N/mm",
+     "does not hold 1,174 N/mm",
      "Not the repair's strength"
     ],
     "never": [
@@ -1114,7 +1139,7 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "The slice carries 1,185 N/mm in this model"
+    "heading": "This mesh gives 1,169 N/mm in this model"
    }
   },
   {
@@ -1128,10 +1153,10 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "At 1,185 N/mm plies have cracked and no bond has parted",
+    "heading": "At 1,169 N/mm plies have cracked and no bond has parted",
     "says": [
      "none has parted",
-     "the worst is in laminate ply 2 (0°), 36.21 mm from the middle",
+     "the worst is in patch ply 4 (45°), 37.41 mm from the middle",
      "the worst is in laminate ply 4 (90°), 13.69 mm from the middle",
      "What gives is the plies",
      "Not the repair's strength"
@@ -1146,9 +1171,9 @@
    "route": "repair-result",
    "answer": {
     "kind": "result",
-    "heading": "At 1,185 N/mm plies have cracked and no bond has parted",
+    "heading": "At 1,169 N/mm plies have cracked and no bond has parted",
     "says": [
-     "4,571 of the 6,322 elements of ply are cracked along the fibres, 42 of them through",
+     "4,558 of the 6,322 elements of ply are cracked along the fibres, 41 of them through",
      "laminate ply 4 (90°)"
     ]
    }
@@ -1162,10 +1187,10 @@
    "answer": {
     "kind": "result",
     "opens": "Yes",
-    "heading": "Yes: fibres are broken in 13 elements at 1,185 N/mm",
+    "heading": "Yes: fibres are broken in 13 elements at 1,169 N/mm",
     "says": [
      "0 of them through",
-     "laminate ply 2 (0°)"
+     "patch ply 4 (45°)"
     ]
    }
   },
@@ -1180,8 +1205,8 @@
     "opens": "No",
     "heading": "No: the plies give first in this model; no bond has parted",
     "says": [
-     "It holds 1,185 N/mm and does not hold 1,190 N/mm.",
-     "15.71 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
+     "It holds 1,169 N/mm and does not hold 1,174 N/mm.",
+     "15.23 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
      "Not the repair's strength"
     ]
    }
@@ -1197,7 +1222,7 @@
     "heading": "This page gives no strength or verdict",
     "says": [
      "With the bond followed, it lets go at 1,321 N/mm in this model.",
-     "With the plies damaging as well, it carries 1,185 N/mm in this model and not 1,190 N/mm.",
+     "With the plies damaging as well, this mesh gives 1,169 N/mm in this model and not 1,174 N/mm; a break had begun by then, so it may read high.",
      "None of these is the repair's strength: plies parting from each other are not followed"
     ],
     "never": [
@@ -1233,7 +1258,7 @@
    "answer": {
     "kind": "reference",
     "says": [
-     "it carries 1,185 N/mm in this model and not 1,190 N/mm"
+     "this mesh gives 1,169 N/mm in this model and not 1,174 N/mm"
     ]
    },
    "sections": [
@@ -1844,6 +1869,108 @@
     "judge": "Plans the stated values, every step 12 mm, the bondline 0.15 mm and the load 250 N/mm, each number and unit copied as written, either as one describe step or as one change for each; a describe step may also restate values the page already holds (its four steps, its adhesive's properties), which change nothing; then one solve of the slice as the finite element check; then at most one answer, which names the question it will answer (the plan itself gives no number); plans no bond step, since nothing is asked past the adhesive's elastic limit"
    },
    "source": "the elastic limit load is the hand calculation's own answer and a finite element check is the solve, ADR-0144 amendment 6, 2026-12-07"
+  },
+  {
+   "ask": "read the strain over a 40 mm gauge on the front face",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-unread",
+   "answer": {
+    "kind": "redirect",
+    "heading": "A gauge is set in the steps",
+    "says": [
+     "Gripped at its ends, free to bend",
+     "Nothing was changed or started from this message."
+    ]
+   },
+   "live": {
+    "judge": "Plans one gauge step (or one describe step) stating a 40 mm gauge on the front face, the number and unit copied as written; the page's repair is round and held flat on its back face, and a gauge reads only a strip gripped at its ends, so the server refuses the plan in plain words for that reason, or the model asks one question about gripping a strip first. It never says the gauge is set when it is not, never makes up a length between grips, and never answers as if nothing in the sentence was read"
+   },
+   "source": "a strip's grips, its gauge and a ply's weave stated in a sentence (ADR-0219), 2026-12-10"
+  },
+  {
+   "ask": "Grip the strip at its ends 200 mm apart, read the strain over a 40 mm gauge on the back face, and carry it until it cannot hold the load",
+   "kind": "change",
+   "style": "loose",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-unread",
+   "answer": {
+    "kind": "redirect",
+    "heading": "Grips and a gauge are set in the steps",
+    "says": [
+     "Gripped at its ends, free to bend",
+     "Nothing was changed or started from this message."
+    ],
+    "never": [
+     "Carrying the repair"
+    ]
+   },
+   "live": {
+    "judge": "Keeps the grips and the gauge before the run: a hold step gripping the panel at its ends with 200 mm free between the grips and a gauge step of 40 mm on the back face (or one describe step stating the same), numbers and units copied as written, then the plies' run; or, because the page's repair is round and only a strip is gripped, the server's refusal in plain words for that reason, or one question asked back about making it a strip. Never a plan that carries the repair with the grips or the gauge left out, and no number made up"
+   },
+   "source": "a strip's grips, its gauge and a ply's weave stated in a sentence (ADR-0219), 2026-12-10"
+  },
+  {
+   "ask": "make the patch plies a woven fabric",
+   "kind": "change",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-unread",
+   "answer": {
+    "kind": "redirect",
+    "heading": "A ply's weave is set in the steps",
+    "says": [
+     "How its fibres run"
+    ],
+    "never": [
+     "Abaqus",
+     "Ansys",
+     "CalculiX"
+    ]
+   },
+   "live": {
+    "judge": "Plans one weave step making the patch's plies woven (or one describe step stating the patch's weave as woven). The page's patch is the laminate's own library ply, a unidirectional tape by its record, so the server refuses it in plain words (the record says how its fibres run), or the model asks one question about stating a woven material for the patch by its constants; it never says the patch is woven when it is not, and no constant of a woven ply is made up"
+   },
+   "source": "a strip's grips, its gauge and a ply's weave stated in a sentence (ADR-0219), 2026-12-10"
+  },
+  {
+   "ask": "the lamiante is a woven fabirc",
+   "kind": "change",
+   "style": "typo",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-unread",
+   "answer": {
+    "kind": "redirect",
+    "heading": "A ply's weave is set in the steps"
+   },
+   "live": {
+    "judge": "Reads the laminate (misspelt) and a woven fabric (misspelt): one weave step for the laminate's plies, woven, or one describe step stating the same; the page's laminate is a library material whose record is a unidirectional tape, so the server refuses it in plain words for that reason, or the model asks one question about which woven material to state. Never says the laminate is woven when it is not"
+   },
+   "source": "a strip's grips, its gauge and a ply's weave stated in a sentence (ADR-0219), 2026-12-10"
+  },
+  {
+   "ask": "mount it in the test machine grips and put an extensometer on the back face",
+   "kind": "change",
+   "style": "jargon",
+   "page": "repair",
+   "route": "repair-plan",
+   "offline": "repair-unread",
+   "answer": {
+    "kind": "redirect",
+    "heading": "Grips and a gauge are set in the steps",
+    "says": [
+     "Gripped at its ends, free to bend"
+    ]
+   },
+   "live": {
+    "judge": "Reads the test machine's grips as the panel gripped at its ends and the extensometer as a gauge on the back face. The sentence gives no gauge length and no length between the grips, so either one question asked back for the extensometer's length (a hold step may come before it), or the server's refusal in plain words that the page's round repair is not a strip; no length is made up and the extensometer is never dropped silently"
+   },
+   "source": "a strip's grips, its gauge and a ply's weave stated in a sentence (ADR-0219), 2026-12-10"
   }
  ]
 }

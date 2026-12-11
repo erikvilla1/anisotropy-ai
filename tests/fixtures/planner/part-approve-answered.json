@@ -159,7 +159,7 @@
    "Clamp the end at x = 0 mm: 1 edge of W1",
    "A force of 2 kN (2000 N) pulling (+x) on the end at x = 200 mm: 1 edge of W1, spread evenly along it"
   ],
-  "base": "edf3b330fae2db1c91c32177126b9a2a5fc8e3a050f5ebd9493ade3bf98815cc",
+  "base": "bb1610e458380489f90c2136ac2e1d0bb79864b294e72551856ccee24e1688c2",
   "question": null,
   "unread": [],
   "reason": null,
@@ -271,6 +271,8 @@
    "notes": [],
    "criterion": "max_stress",
    "criterion_stated": false,
+   "elements": "shell",
+   "analysis": "static",
    "regions": [
     {
      "id": "R1",

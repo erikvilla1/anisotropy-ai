@@ -1,0 +1,99 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "edge-force",
+ "is": "load",
+ "name": "Edge force",
+ "means": "A total force spread evenly along one or more edges, per unit of their length: a line load.",
+ "states": {
+  "id": "L1",
+  "is": "edge force",
+  "on": [
+   {
+    "wall": "W1",
+    "edge": "E3"
+   }
+  ],
+  "force_N": [
+   0,
+   0,
+   -100
+  ]
+ },
+ "words": [
+  "edge load",
+  "line load",
+  "distributed force along the edge",
+  "running load",
+  "force on the edge",
+  "shear flow",
+  "N per mm"
+ ],
+ "when": "A load spread along an edge: a joint's load into a flange, an end load on a strip, a running load in N/mm (multiply by the edge's length for force_N).",
+ "instead": [
+  {
+   "entry": "point-force",
+   "when": "the load acts at one small place inside a wall"
+  },
+  {
+   "entry": "bolt-or-pin-in-a-hole",
+   "when": "it is a bolt or pin bearing on a hole"
+  },
+  {
+   "entry": "moved-support",
+   "when": "the displacement is known, not the force"
+  }
+ ],
+ "example": {
+  "says": "Clamp E1 of a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50) and pull its free end E3 with 2 kN along the strip.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E3"
+      }
+     ],
+     "force_N": [
+      0,
+      2000,
+      0
+     ]
+    }
+   ]
+  }
+ },
+ "check": "force_N is the TOTAL over all the edges named, in the part's axes, not per millimetre. The supports' reactions sum to it, opposite.",
+ "mistake": "Entering a running load in N/mm as force_N: multiply by the edges' total length first.",
+ "related": [
+  "point-force",
+  "edge-moment",
+  "bolt-or-pin-in-a-hole"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

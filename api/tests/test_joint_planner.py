@@ -21,7 +21,7 @@ from anisotropy_api.records import STALE_JOINT
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
 
 from access_tokens import AUDIENCE, TEAM, key_for, token
-from conftest import TEST_URL, needs_test_database
+from conftest import TEST_URL, needs_test_database, instructions
 from schema_limits import assert_within_limits
 from test_planner import calls, scripted
 from test_planner_kinds import contract, run_of
@@ -219,7 +219,7 @@ def test_a_joint_is_planned_approved_and_worked_and_its_answer_reported_by_the_p
     assert body["done"] == [body["steps"][0]["line"]] and body["base"] == jp.joint_digest(held())
     assert len(model.asked) == 1 and len(calls(joints_api.engine)) == 1
     assert json.loads(model.asked[0]["messages"][0]["content"])["joint"]["units"] == "mm-MPa"
-    assert model.asked[0]["system"] == jp.SPECIALIST.instructions  # the planner's file (ADR-0185 amendment 5)
+    assert instructions(model.asked[0]) == jp.SPECIALIST.instructions  # the planner's file (ADR-0185 amendment 5)
     with joints_api.engine.connect() as connection:  # the words its model was given, named on the plan's row (amendment 4)
         named = connection.execute(text("SELECT planner, planner_version, agents FROM agent_plans WHERE id = :id"), {"id": body["id"]}).one()
     assert tuple(named) == tuple(jp.SPECIALIST.record().values()) and named[0] == "joint"

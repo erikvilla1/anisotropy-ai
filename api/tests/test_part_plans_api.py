@@ -33,7 +33,7 @@ from anisotropy_api.schemas import PART_SETUP_LIMIT_BYTES
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
 
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, token
-from conftest import TEST_URL, alembic_config, needs_test_database
+from conftest import TEST_URL, alembic_config, needs_test_database, instructions
 from part_check import empty, page_setup, part_map, seen, stand_in
 from test_part_planner import (COUPON_ASK, COUPON_PLAN, DESIGN_ARGS, DESIGN_ASK, PANEL_ASK, PANEL_PLAN, REPAIR_ASK, REPAIR_BASIS, REPAIR_VALUES, REPAIRED, VERDICT,
                                WING_ASK, WING_NAMES, WING_PLAN, WING_REPAIR_ASK, plan, repair_not_yet, step)
@@ -113,7 +113,7 @@ def test_the_wing_sentence_end_to_end(parts_api, monkeypatch):
     assert [(s["n"], s["tool"]) for s in body["steps"]] == [(1, "layup"), (2, "hold"), (3, "pressure"), (4, "check"), (5, "solve")]
     assert body["done"] == [s["line"] for s in body["steps"][:3]]
     [request] = model.asked
-    assert request["system"] == pp.SPECIALIST.instructions
+    assert instructions(request) == pp.SPECIALIST.instructions
     assert request["output_config"]["format"]["schema"] == pp.part_schema(pp.read_offer(part_map("product-wing"), empty()))
     shown = request["messages"][0]["content"].lower()
     assert [name for name in WING_NAMES if name.lower() in shown] == ["Lower skin"], "only the name the sentence writes"
@@ -280,8 +280,8 @@ def test_a_solve_on_a_setup_not_ready_is_asked_back_with_the_steps_read_which_no
     client = parts_api.client
     body = asked(client, ask).json()
     assert (body["state"], body["writer"], len(model.asked)) == ("question", "anthropic", 1)
-    assert body["question"] == ("The setup is not ready to solve: the setup loads the part nowhere: state at least one load. What should be "
-                                "added before the solve?")
+    assert body["question"] == ("The setup is not ready to solve: the setup loads the part nowhere: state at least one load, or a support that moves "
+                                "its edges. What should be added before the solve?")
     assert [(s["tool"], s["state"]) for s in body["steps"]] == [("layup", "planned"), ("hold", "planned"), ("check", "planned"),
                                                                  ("solve", "planned")], "the steps read stay beside the question"
     assert body["requests_left"] == 29, "a question the model's plan led to is counted"

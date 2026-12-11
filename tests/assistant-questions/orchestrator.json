@@ -8,7 +8,9 @@
   "ADR-0121",
   "ADR-0191 amendment 10",
   "ADR-0191 amendment 11",
-  "ADR-0206 amendment 9"
+  "ADR-0206 amendment 9",
+  "ADR-0210 amendment 2",
+  "ADR-0221 amendment 1"
  ],
  "watches": [
   "api/specialists/orchestrator/specialist.md",
@@ -1762,6 +1764,63 @@
    }
   },
   {
+   "ask": "Plies are E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, 0.125 mm thick; lay [0/90]2s on every wall, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Composite, Layup and FEA together: the ply material stated by its constants is the Composite agent's step, the layup the Layup agent's, the support, force and solve the FEA agent's; none waits on a result",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "composite",
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "E1 = 150 GPa",
+        "[0/90]2s",
+        "clamp the end at x = 0",
+        "solve"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "ask": "use tsai-hill for the strength check and solve it",
+   "kind": "change",
+   "style": "terse",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Composite and FEA: the failure criterion is the Composite agent's step, the solve the FEA agent's; Layup is not named",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "composite",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "tsai-hill",
+        "solve it"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
    "ask": "email this part to my supplier",
    "kind": "off-topic",
    "style": "plain",
@@ -2089,6 +2148,531 @@
     }
    },
    "source": "made up for ADR-0206 amendment 9: a statement with no part yet"
+  },
+  {
+   "ask": "Analyse a flat plate 300 mm by 200 mm, [0/45/-45/90]s IM7/8552, simply supported on all four edges under a uniform pressure of 10 kPa, and tell me the deflection at the centre",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the plate; then Layup and FEA together carry the layup, the supports, the pressure and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "300 mm by 200 mm"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/45/-45/90]s IM7/8552",
+        "simply supported on all four edges",
+        "10 kPa",
+        "deflection at the centre"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 16: a plate stated with its sizes, with no part yet"
+  },
+  {
+   "ask": "a 150 mm x 150 mm plate, [0/90]s of AS4/8552 with 0.2 mm plies, clamped all round, sine pressure with a peak of 5 kPa on the top face, solve it and give the largest stress in each ply",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the plate; then Layup and FEA together carry the layup, the supports, the pressure and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "150 mm x 150 mm"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/90]s of AS4/8552 with 0.2 mm plies",
+        "clamped all round",
+        "peak of 5 kPa",
+        "largest stress in each ply"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 16: a plate stated with its sizes, with no part yet"
+  },
+  {
+   "ask": "composite panel 12 in by 8 in, [45/-45/0/90]s T300/5208, left and right edges clamped, top and bottom free, 2 psi pressure, run it",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone states the panel's shape, carrying the sizes of the plate; then Layup and FEA together carry the layup, the supports, the pressure and the run, working on the drawn part without waiting on a result; no size of the shape is carried by the second stage alone and no number is written that the sentence does not write",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "12 in by 8 in"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[45/-45/0/90]s T300/5208",
+        "left and right edges clamped",
+        "2 psi pressure"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 16: a plate stated with its sizes, with no part yet"
+  },
+  {
+   "ask": "Make the chord 500 mm",
+   "kind": "change",
+   "style": "terse",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "One stage of CAD alone carrying the size as written: the part is a design of the library, so a named size is changed and the part drawn again; no other agent is named",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "chord 500 mm"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a held part that is a library design (ADR-0215), 2026-12-10"
+  },
+  {
+   "ask": "Make the flanges 10 mm wider and solve it again",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD alone changes the size, then FEA solves on the part drawn again. The solve is not put in the CAD stage and does not wait on a result",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "flanges 10 mm wider"
+       ]
+      },
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "solve it again"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a held part that is a library design (ADR-0215), 2026-12-10"
+  },
+  {
+   "ask": "Use four lightening holes instead of three, then put [0/90]2s on every wall",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: the count of holes is the CAD agent's alone and comes first, since the layup is put on the part as drawn again; the layup is the Layup agent's",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "four lightening holes"
+       ]
+      },
+      {
+       "agents": [
+        "layup"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/90]2s on every wall"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a held part that is a library design (ADR-0215), 2026-12-10"
+  },
+  {
+   "ask": "Hold the end at x = 0 fixed, pull the end at x = 200 with 3 kN and run the static check",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "One stage of FEA alone: the sentence changes no size, so the CAD agent is not named though the part is a library design",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "Hold the end at x = 0 fixed",
+        "pull the end at x = 200 with 3 kN",
+        "run the static check"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a held part that is a library design (ADR-0215), 2026-12-10"
+  },
+  {
+   "ask": "A flat glass panel 420 mm long and 150 mm wide, laid up [0/90/45/-45]s from plies 0.25 mm thick with E1 = 40 GPa, E2 = 9 GPa, G12 = 4 GPa and nu12 = 0.28. Clamp the end at x = 0, push the other end down with 15 N and tell me the largest deflection.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone carries the panel's two sizes; then the stage that works on the drawn part (Composite, Layup and FEA, or Layup and FEA) carries the layup, the ply thickness, each stated modulus, the support, the 15 N load and the deflection asked for. No stated quantity is left in no stage: a list of the shape alone is wrong",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "420 mm",
+        "150 mm"
+       ]
+      },
+      {
+       "agents": [
+        "composite",
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/90/45/-45]s",
+        "0.25 mm",
+        "40 GPa",
+        "9 GPa",
+        "4 GPa",
+        "15 N",
+        "largest deflection"
+       ]
+      }
+     ],
+     "also": [
+      {
+       "state": "staged",
+       "list": [
+        {
+         "agents": [
+          "cad"
+         ],
+         "from_result": false,
+         "carries": [
+          "420 mm",
+          "150 mm"
+         ]
+        },
+        {
+         "agents": [
+          "layup",
+          "fea"
+         ],
+         "from_result": false,
+         "carries": [
+          "[0/90/45/-45]s",
+          "0.25 mm",
+          "40 GPa",
+          "9 GPa",
+          "4 GPa",
+          "15 N",
+          "largest deflection"
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0191 amendment 16: every stated quantity stands in a stage"
+  },
+  {
+   "ask": "strip 18 in x 1.5 in, [45/-45/0/90]s, ply 0.0052 in, hold one end, 30 lbf at the tip, max stress?",
+   "kind": "value",
+   "style": "terse",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD first and alone carries the strip's two sizes; the next stage carries the layup, the ply thickness, the support, the 30 lbf load and the stress asked for. The ply thickness and the load are not dropped",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "18 in",
+        "1.5 in"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[45/-45/0/90]s",
+        "0.0052 in",
+        "30 lbf",
+        "max stress"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0191 amendment 16: every stated quantity stands in a stage"
+  },
+  {
+   "ask": "Lay [0/45/-45/90]s on every wall, clamp the end at x = 0, pull the end at x = 200 with 4 kN and solve. Is the largest displacement under 1.5 mm, and does any ply pass 600 MPa?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Layup and FEA together carrying the layup, the support, the 4 kN force, the solve and both limits asked about (1.5 mm and 600 MPa): the limits are part of what is asked, so they are quoted in the stage and not left out",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/45/-45/90]s",
+        "clamp the end at x = 0",
+        "4 kN",
+        "1.5 mm",
+        "600 MPa"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0191 amendment 16: every stated quantity stands in a stage"
+  },
+  {
+   "ask": "Clamp the end at x = 0, pull the end at x = 200 with 3 kN and solve, then check the displacement at x = 200 against my hand calculation of 0.42 mm, within 3 %",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: FEA sets the support and the force and solves; then Verification alone carries the hand-calculated value, where it is read and the 3 %. Verification reads the result as solved, so it does not wait on a result, and FEA does not carry the value to check against",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "Clamp the end at x = 0",
+        "pull the end at x = 200 with 3 kN",
+        "solve"
+       ],
+       "leaves": [
+        "0.42 mm"
+       ]
+      },
+      {
+       "agents": [
+        "verification"
+       ],
+       "from_result": false,
+       "carries": [
+        "the displacement at x = 200",
+        "my hand calculation of 0.42 mm",
+        "within 3 %"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0221 amendment 1: a value stated from elsewhere is the Verification agent's stage, 2026-12-11"
+  },
+  {
+   "ask": "the test measured 31 mm at the tip under this load. is the model within 5 % of that?",
+   "kind": "yes-no",
+   "style": "loose",
+   "page": "part",
+   "part": "product-wing",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Verification alone carrying the measured value, the place and the 5 %: the sentence asks for no solve, so no FEA stage is listed and nothing is solved again; states no verdict, since the orchestrator holds no result",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "verification"
+       ],
+       "from_result": false,
+       "carries": [
+        "the test measured 31 mm at the tip",
+        "within 5 %"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0221 amendment 1: a value stated from elsewhere is the Verification agent's stage, 2026-12-11"
+  },
+  {
+   "ask": "other solver gives 0.118 in max displacement, compare",
+   "kind": "command",
+   "style": "units",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Verification alone carrying the other solver's value in its own unit, as written; no tolerance is stated and none is made up, and the inch value is not converted in the stage's words",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "verification"
+       ],
+       "from_result": false,
+       "carries": [
+        "other solver gives 0.118 in max displacement"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0221 amendment 1: a value stated from elsewhere is the Verification agent's stage, 2026-12-11"
+  },
+  {
+   "ask": "Put IM7/8552 [0/45/-45/90]s on every wall, clamp the root at y = 0, put 0.8 kPa on the lower skin pushing on its outer side and solve. The reference gives 12.4 mm at the tip, hold the result to it within 2 %",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "product-wing",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: Layup and FEA together for the layup, the support, the pressure and the solve; then Verification alone with the reference value, the tip and the 2 %. The reference value is not put in the solving stage and Verification is not joined to it",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "Put IM7/8552 [0/45/-45/90]s on every wall",
+        "clamp the root at y = 0",
+        "put 0.8 kPa on the lower skin",
+        "solve"
+       ],
+       "leaves": [
+        "12.4 mm"
+       ]
+      },
+      {
+       "agents": [
+        "verification"
+       ],
+       "from_result": false,
+       "carries": [
+        "The reference gives 12.4 mm at the tip",
+        "within 2 %"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0221 amendment 1: a value stated from elsewhere is the Verification agent's stage, 2026-12-11"
   }
  ]
 }

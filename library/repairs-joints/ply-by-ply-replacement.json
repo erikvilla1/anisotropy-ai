@@ -1,0 +1,100 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "ply-by-ply-replacement",
+ "is": "repair",
+ "name": "Ply-by-ply replacement",
+ "means": "Each ply cut away is replaced by a patch ply of the same material and the same angle, so the repaired laminate has the stacking of the original. It is a way of filling a stepped or scarfed cavity, not a separate shape of cut.",
+ "carries": "Each patch ply takes up the load its twin carried before: a 0 degree patch ply picks up the load from the 0 degree ply it replaces through the ledge or taper next to it, so the patch is as stiff as the laminate and no extra load is drawn into the repair.",
+ "states": {
+  "steps": {
+   "count": 4,
+   "length": 12,
+   "plies": 1
+  },
+  "cover": {
+   "layup": [
+    45
+   ],
+   "overlap": 10
+  }
+ },
+ "words": [
+  "ply for ply",
+  "matching plies",
+  "same layup patch",
+  "replace ply by ply",
+  "like-for-like plies"
+ ],
+ "example": {
+  "says": "Replace the top four plies one for one, one ply per 12 mm step, over an 18 mm damage, with a 45 degree cover ply 10 mm past the cut.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 18
+   },
+   "steps": {
+    "count": 4,
+    "length": 12,
+    "plies": 1
+   },
+   "cover": {
+    "layup": [
+     45
+    ],
+    "overlap": 10
+   }
+  }
+ },
+ "mistake": "Laying the patch plies in the wrong order. Our description counts the patch deepest ply first, while the laminate is listed bottom face first; reversing it puts a 90 degree patch ply where a 0 degree ply was cut.",
+ "related": [
+  "stepped-flush-repair",
+  "scarf-repair",
+  "cover-ply"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Whenever the original layup is known and the patch material can match it; it keeps stiffness and load sharing the same as the undamaged laminate.",
+ "instead": [
+  {
+   "entry": "external-doubler-patch",
+   "when": "no cavity is cut, so there are no plies to replace"
+  }
+ ],
+ "check": "That the patch's angles, deepest first, are the plies removed in the same order; the stiffness of the repaired zone against the laminate's."
+}

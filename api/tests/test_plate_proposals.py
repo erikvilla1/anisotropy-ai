@@ -11,6 +11,7 @@ from anisotropy_api.assistant import PROPOSAL_SCHEMA, ClaudeAssistant
 from anisotropy_api.main import app
 from anisotropy_api.plate_proposals import DIRECTIONS, EDGE_NORMAL, PLATE_SYSTEM, REGION_KINDS, plate_guard, plate_schema, plate_view
 from anisotropy_api.schemas import PLATE_REGION_KINDS
+from conftest import instructions
 
 from test_proposals import COUPON_ROWS, StubClient
 
@@ -92,8 +93,6 @@ def test_a_named_region_needs_no_click_and_a_pointed_one_needs_the_click():
     ({"loads": [load("Edge-Left", "force", "20", "N", "20 N on the left edge")]}, "a force needs a direction: x, y or z"),
     ({"loads": [load("Edge-Left", "force", "25", "N", "20 N on the left edge", direction="x")]}, "25 is not a number the quoted words write"),
     ({"loads": [load("Edge-Left", "force", "5", "MPa", "5 MPa on the left edge", direction="x")]}, "MPa is not a unit of the row, which is stated in N"),
-    ({"loads": [load("Edge-Left", "force", "3", "kip", "3 kip on the left edge", direction="x")]},
-     "kip belongs to US units (in, lbf, psi), and this coupon is stated in SI units (mm, N, MPa): give it in N, or switch the coupon's units"),
     ({"loads": [load("Edge-Left", "force", "0", "N", "0 N on the left edge", direction="x")]}, "a load of zero is no load"),
     ({"loads": [load("Edge-Left", "moment", "20", "N", "20 N on the left edge", direction="x")]}, "neither a force nor a pressure"),
 ])
@@ -101,6 +100,12 @@ def test_a_support_or_load_the_words_and_the_click_do_not_hold_is_dropped_with_i
     message = "hold the left edge; 20 N on the left edge; 5 MPa on the left edge; 3 kip on the left edge; 0 N on the left edge; 20 N on the face in tension"
     kept = plate_guard(raw, message, offer())
     assert kept.supports == [] and kept.loads == [] and [d["reason"] for d in kept.dropped] == [reason]
+
+
+def test_a_load_in_the_other_systems_unit_is_kept_converted_by_the_engines_constants():
+    """3 kip on a plate stated in mm, N and MPa: 3000 lbf at the engine's 4.4482216152605 N each (ADR-0061 amendment 2), never 3 N."""
+    kept = plate_guard({"loads": [load("Edge-Left", "force", "3", "kip", "3 kip on the left edge", direction="x")]}, "3 kip on the left edge", offer())
+    assert kept.dropped == [] and [(l["region"], l["value"], l["unit"]) for l in kept.loads] == [("Edge-Left", "13344.6648457815", "N")]
 
 
 def test_a_region_held_twice_keeps_the_first_and_words_a_kept_entry_quotes_are_not_unread():
@@ -143,7 +148,7 @@ def test_the_endpoint_offers_the_plate_to_the_model_and_returns_what_the_guard_k
     seen = json.loads(call["messages"][0]["content"])
     assert seen["plate"]["here"] == ["Face", "Edge-Top"] and [r["name"] for r in seen["plate"]["regions"]] == [r["name"] for r in REGIONS]
     assert call["output_config"]["format"]["schema"]["properties"]["loads"]["items"]["properties"]["region"]["enum"] == [r["name"] for r in REGIONS]
-    assert call["system"].endswith(PLATE_SYSTEM)
+    assert instructions(call).endswith(PLATE_SYSTEM)
     # a message with no plate is read as before: the rows' schema, no plate in the view, no supports or loads in the answer
     plain = StubClient(json.dumps({"proposals": [], "conditions": [], "question": None, "unread": []}))
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=plain), raising=False)

@@ -5,6 +5,7 @@
  * it; a reader for each other record follows. Nothing here computes a result (ADR-0001). Pure, so `tests/one-tree.test.ts` holds it.
  */
 import { setupRows, wallList } from "./part-page";
+import { REBUILT_WITHIN_MM } from "./rebuilt-part";
 import type { PartCheck, PartMap, PartSetup, Plan, PlanStep } from "./studio-api";
 
 /** Where a row's value came from: the engineer's own words, the file brought, an agent's proposal, or a written rule of ours. */
@@ -12,9 +13,10 @@ export type RowSource = "said" | "file" | "agent" | "rule";
 export const SOURCE_WORDS: Record<RowSource, string> = { said: "you said", file: "from the file", agent: "agent", rule: "our rule" };
 
 /** The groups, in the order a model is built and read: solver-neutral, the same for every kind of problem. */
-export const TREE_GROUPS = ["geometry", "materials", "layups", "supports", "loads", "reads", "analysis", "mesh", "record"] as const;
+export const TREE_GROUPS = ["geometry", "design", "materials", "layups", "connections", "supports", "loads", "reads", "analysis", "mesh", "record"] as const;
 export type TreeGroupId = (typeof TREE_GROUPS)[number];
-export const GROUP_TITLES: Record<TreeGroupId, string> = { geometry: "Geometry", materials: "Materials", layups: "Layups", supports: "Supports",
+export const GROUP_TITLES: Record<TreeGroupId, string> = { geometry: "Geometry", design: "Design", materials: "Materials", layups: "Layups", connections: "Connections",
+  supports: "Supports",
   loads: "Loads", reads: "Points read", analysis: "Analysis", mesh: "Mesh", record: "Record" };
 
 export type TreeRow = {
@@ -58,7 +60,7 @@ export function leavesOf(table: { [key: string]: Described }, under = ""): [stri
 /** Where each thing of the setup came from, by its id (R1, S1, L1, P1, M1, `criterion`). */
 export type Sources = Record<string, { source: RowSource; quote: string | null }>;
 
-const GROUP_OF_ACTION: Record<string, TreeGroupId> = { material: "materials", layup: "layups", hold: "supports", free: "supports", force: "loads",
+const GROUP_OF_ACTION: Record<string, TreeGroupId> = { material: "materials", layup: "layups", bond: "connections", hold: "supports", free: "supports", force: "loads",
   "point force": "loads", pressure: "loads", unload: "loads", probe: "reads", criterion: "analysis" };
 
 type Effect = { made: string[]; changed: string[] };
@@ -112,7 +114,64 @@ export type PartModel = {
   /** the file's name as the page shows it, and whether the part was drawn from the engineer's words (ADR-0206) and not brought */
   fileName: string | null; drawn: boolean;
   sources: Sources; proposals: readonly Plan[];
+  /** the library design the part is (ADR-0215), with its named sizes as this part has them; `proposed` while nobody accepted it */
+  design?: TreeDesign | null;
 };
+/** A library design on a model, as the tree lists it: its name, each named size with what it is and whether the file's shape gave
+ * its value, and whether it still waits for the engineer's word. */
+export type TreeDesign = {
+  name: string; proposed: boolean; sizes: readonly { name: string; role: string; value: number; unit: string; measured: boolean }[];
+  /** `file`: no design of the library, the part rebuilt from its own file as named sizes (ADR-0226); the library's otherwise */
+  from?: "library" | "file"; notes?: readonly string[];
+};
+
+/** The library design a part is, in a sentence or two (ADR-0215): proposed, with how many of its named sizes the file's shape gave;
+ * or the part's own, with what a sentence can do with it. */
+export function designWords(design: TreeDesign): string {
+  if (design.from === "file") {
+    // the part rebuilt from the engineer's own file (ADR-0226): every size is read off it, and its drawing was checked against it
+    const all = design.sizes.length;
+    const notes = (design.notes ?? []).map((note) => ` ${note}`).join("");
+    return design.proposed
+      ? `No design of the library is this part, so the CAD agent rebuilt it from your file as ${all} named size${all === 1 ? "" : "s"} and drew it again: the drawing is your part to within ${REBUILT_WITHIN_MM} mm.${notes}`
+      : `This part is your file, rebuilt as ${all} named size${all === 1 ? "" : "s"}. Name a size and its new value to change it, best before you set the part up: the part is drawn again, and what is set up on your own file is not carried over to it yet.`;
+  }
+  if (!design.proposed) {
+    return `This part is the library's ${design.name}. Name a size and its new value to change it: the part is drawn again and what you set up on it is carried over.`;
+  }
+  const all = design.sizes.length, read = design.sizes.filter((size) => size.measured).length, rest = all - read;
+  const sizes = read === all ? (all === 1 ? "Its one named size is read off your file" : `All ${all} of its named sizes are read off your file`)
+    : read === 0 ? "None of its named sizes could be read off your file: they are proposed as the design has them"
+    : `${read} of its ${all} named sizes ${read === 1 ? "is" : "are"} read off your file; the other ${rest === 1 ? "is proposed as the design has it" : `${rest} are proposed as the design has them`}`;
+  return `It reads as the library's ${design.name}. ${sizes}.`;
+}
+
+const SIZE_UNITS: Record<string, string> = { mm: " mm", degrees: "°", count: "" };
+/** A named size's value as the tree says it: at most four decimals, no trailing zeros, with its unit. */
+export const sizeWords = (value: number, unit: string): string => `${Number(value.toFixed(4))}${SIZE_UNITS[unit] ?? ` ${unit}`}`;
+
+/** Where each named size of a design came from as a model keeps it, by the size's own name: read off the file's shape, or the
+ * design's own value, the agent's to state. */
+export function sizeSources(design: Pick<TreeDesign, "sizes">): Sources {
+  return Object.fromEntries(design.sizes.map((size) => [size.name, { source: size.measured ? "file" as const : "agent" as const, quote: null }]));
+}
+
+/** The rows of a model's library design: the design by its name, then each named size, by what it is. Proposed, a size says what
+ * the file's shape gave; the model's own, where the model's sources say it came from (the engineer's words, the file, the agent),
+ * and a size that is the agent's stays drawn as a proposal. */
+export function designRows(design: TreeDesign | null | undefined, sources: Sources = {}): TreeRow[] {
+  if (!design) return [];
+  const proposed = design.proposed;
+  const offered = sizeSources(design);
+  return [
+    { id: "design", numbered: false, label: "This part is", value: design.name, detail: null, source: "agent", quote: null, proposed },
+    ...design.sizes.map((size): TreeRow => ({ id: size.name, numbered: false, label: capital(size.role), value: sizeWords(size.value, size.unit), detail: null,
+      // a rebuilt part's sizes are the agent's finding until the engineer takes them (ADR-0226); taken, they are the file's
+      ...(proposed ? (design.from === "file" ? { source: "agent" as const, quote: null } : offered[size.name]) : sources[size.name] ?? { source: "agent" as const, quote: null }),
+      // a size nobody gave and no file shows is the design's own value: it stays a proposal on the model (ADR-0215)
+      proposed: proposed || (sources[size.name]?.source ?? "agent") === "agent" })),
+  ];
+}
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const NONE_STATED = " (none stated)";
@@ -131,6 +190,25 @@ function needed(model: PartModel): string[] {
   return out;
 }
 
+/** Walls bonded face to face (the setup's `connections`, ADR-0204) as rows: the wall bonded to and the wall bonded on it, and the
+ * adhesive between them in its own values, or that none is stated. An entry that is not a bond of two walls is left out. */
+export function bondRows(setup: PartSetup): Pick<TreeRow, "id" | "numbered" | "label" | "value" | "detail">[] {
+  const listed = Array.isArray(setup.connections) ? setup.connections : [];
+  const rows: Pick<TreeRow, "id" | "numbered" | "label" | "value" | "detail">[] = [];
+  for (const entry of listed) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const { id, walls, adhesive, name } = entry as { id?: unknown; walls?: unknown; adhesive?: unknown; name?: unknown };
+    if (typeof id !== "string" || !Array.isArray(walls) || walls.length !== 2 || !walls.every((w) => typeof w === "string")) continue;
+    const glue = typeof adhesive === "object" && adhesive !== null ? adhesive as { name?: unknown; thickness_mm?: unknown; shear_modulus_mpa?: unknown } : null;
+    const number = (v: unknown): string | null => (typeof v === "number" && Number.isFinite(v) ? String(Number(v.toPrecision(6))) : null);
+    const parts = glue ? [typeof glue.name === "string" && glue.name.trim() ? glue.name.trim() : "adhesive",
+      number(glue.thickness_mm) ? `${number(glue.thickness_mm)} mm thick` : null, number(glue.shear_modulus_mpa) ? `shear modulus ${number(glue.shear_modulus_mpa)} MPa` : null] : [];
+    rows.push({ id, numbered: true, label: typeof name === "string" && name.trim() ? name.trim() : "Bonded", value: `${walls[1]} on ${walls[0]}`,
+      detail: glue ? `Through ${parts.filter(Boolean).join(", ")}` : "No adhesive stated: the walls move as one" });
+  }
+  return rows;
+}
+
 /** A part's model as the one tree: the walls as the file was read (or as the part was drawn from the engineer's words), then what the
  * approved plans left, each with its source, then each change proposed and not approved. The words of a row are `setupRows`' own, so
  * every row of the tree before still appears. */
@@ -143,8 +221,10 @@ export function partTree(model: PartModel): OneTree {
   const ruled = !stated && Boolean(check?.criterion);
   const found: Record<TreeGroupId, TreeRow[]> = {
     geometry: map.walls.map((w) => ({ id: w.id, numbered: true, label: w.name ?? "", value: capital(w.role.is), detail: null, source: shape, quote: null, proposed: false })),
+    design: designRows(model.design, sources),
     materials: rows.materials.map((m) => ({ id: m.id, numbered: true, label: m.name, value: m.constants, detail: null, ...from(m.id) })),
     layups: rows.regions.map((r) => ({ id: r.id, numbered: true, label: r.walls, value: r.layup, detail: r.detail, ...from(r.id) })),
+    connections: bondRows(setup).map((b) => ({ ...b, ...from(b.id) })),
     supports: rows.supports.map((s) => ({ id: s.id, numbered: true, label: s.holds, value: s.on, detail: null, ...from(s.id) })),
     loads: rows.loads.map((l) => ({ id: l.id, numbered: true, label: l.is, value: l.on, detail: null, ...from(l.id) })),
     reads: rows.probes.map((p) => ({ id: p.id, numbered: true, label: "Point read", value: p.on, detail: null, ...from(p.id) })),

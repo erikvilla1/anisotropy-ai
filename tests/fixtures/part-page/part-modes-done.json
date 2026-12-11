@@ -1,0 +1,294 @@
+{
+ "job_id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "state": "done",
+ "started_at": "2026-11-26T09:00:00+00:00",
+ "finished_at": "2026-11-26T09:00:00+00:00",
+ "stage": null,
+ "stages_done": [
+  "check",
+  "mesh",
+  "solve",
+  "read",
+  "twin"
+ ],
+ "stages": [
+  "check",
+  "mesh",
+  "solve",
+  "read",
+  "settle",
+  "refine",
+  "study",
+  "cases",
+  "twin"
+ ],
+ "message": "Solved: the lowest natural frequencies are 49.7, 108.4, 308, 413.7, 846.5, 969.5 Hz",
+ "run_id": null,
+ "result": {
+  "schema": "anisotropy.part-result.v1",
+  "state": "solved",
+  "analysis": "frequencies",
+  "mesh": {
+   "elements": 4360,
+   "nodes": 4525,
+   "element_size_mm": 2.8,
+   "element": "MITC4",
+   "element_size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures",
+   "quality": {
+    "elements": 4360,
+    "corner_angle_degrees": {
+     "least": 48.62,
+     "least_wall": "W1",
+     "most": 134.7,
+     "most_wall": "W1"
+    },
+    "aspect_ratio": {
+     "most": 2.583,
+     "wall": "W1",
+     "at_mm": [
+      42.58,
+      35.63,
+      0.0
+     ]
+    },
+    "limits": {
+     "aspect_ratio_most": 10.0,
+     "corner_angle_least_degrees": 10.0,
+     "corner_angle_most_degrees": 160.0
+    },
+    "poor": 0,
+    "poor_on": {},
+    "beside_lowest": [],
+    "says": "All 4,360 elements are well shaped: corners between 48.6 and 135 degrees, sides at most 2.58 to 1"
+   }
+  },
+  "mass_g": 36.3404,
+  "modes": [
+   {
+    "mode": 1,
+    "hz": 49.7041,
+    "moves_most": {
+     "wall": "W1",
+     "at_mm": [
+      200.0,
+      40.0,
+      0.0
+     ],
+     "how": "across the wall"
+    },
+    "effective_mass_share": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.608218
+    }
+   },
+   {
+    "mode": 2,
+    "hz": 108.365,
+    "moves_most": {
+     "wall": "W1",
+     "at_mm": [
+      200.0,
+      0.0,
+      0.0
+     ],
+     "how": "across the wall"
+    },
+    "effective_mass_share": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.0
+    }
+   },
+   {
+    "mode": 3,
+    "hz": 307.979,
+    "moves_most": {
+     "wall": "W1",
+     "at_mm": [
+      200.0,
+      40.0,
+      0.0
+     ],
+     "how": "across the wall"
+    },
+    "effective_mass_share": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.188717
+    }
+   },
+   {
+    "mode": 4,
+    "hz": 413.726,
+    "moves_most": {
+     "wall": "W1",
+     "at_mm": [
+      200.0,
+      0.0,
+      0.0
+     ],
+     "how": "across the wall"
+    },
+    "effective_mass_share": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.0
+    }
+   },
+   {
+    "mode": 5,
+    "hz": 846.538,
+    "moves_most": {
+     "wall": "W1",
+     "at_mm": [
+      200.0,
+      40.0,
+      0.0
+     ],
+     "how": "across the wall"
+    },
+    "effective_mass_share": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.0668528
+    }
+   },
+   {
+    "mode": 6,
+    "hz": 969.479,
+    "moves_most": {
+     "wall": "W1",
+     "at_mm": [
+      200.0,
+      80.0,
+      0.0
+     ],
+     "how": "across the wall"
+    },
+    "effective_mass_share": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.0
+    }
+   }
+  ],
+  "effective_mass_covered": {
+   "x": 0.0,
+   "y": 0.0,
+   "z": 0.863788
+  },
+  "walls": [
+   {
+    "id": "W1",
+    "name": "Skin panel",
+    "region": "R1",
+    "lowest_strength_ratio": null,
+    "at_mm": null
+   }
+  ],
+  "supports": [
+   {
+    "id": "S1",
+    "holds": "clamped"
+   }
+  ],
+  "loads": [],
+  "probes": [],
+  "checks": [
+   {
+    "name": "mass",
+    "passed": true,
+    "says": "the modes move 36.34 g, the walls' mass per area times their area (36.34 g)"
+   },
+   {
+    "name": "mesh at small features",
+    "passed": true,
+    "features": [],
+    "walls": [],
+    "says": "at 2.8 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements"
+   },
+   {
+    "name": "twin",
+    "passed": true,
+    "run": true,
+    "difference": 0.00157892,
+    "compared": 6,
+    "theirs": [
+     49.7153,
+     108.194,
+     308.068,
+     413.293,
+     847.003,
+     968.912
+    ],
+    "says": "a second solver, on the same mesh, finds the natural frequencies 49.72, 108.2, 308.1, 413.3, 847, 968.9 Hz: mode 2 differs most, by 0.16 % (within 3 %)"
+   }
+  ],
+  "solver": {
+   "name": "our shell",
+   "version": "0.1.0",
+   "seconds": 3.092
+  },
+  "seconds": 3.402,
+  "standing": {
+   "schema": "anisotropy.part-standing.v1",
+   "trusted": true,
+   "governing": null,
+   "checks": [
+    {
+     "name": "mass",
+     "verdict": "pass",
+     "says": "the modes move 36.34 g, the walls' mass per area times their area (36.34 g)",
+     "walls": []
+    },
+    {
+     "name": "held",
+     "verdict": "pass",
+     "says": "the supports hold the part against every rigid motion",
+     "walls": []
+    },
+    {
+     "name": "mesh at small features",
+     "verdict": "pass",
+     "says": "at 2.8 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements",
+     "walls": []
+    },
+    {
+     "name": "mesh quality",
+     "verdict": "pass",
+     "says": "all 4,360 elements are well shaped: corners between 48.6 and 135 degrees, sides at most 2.58 to 1",
+     "walls": []
+    },
+    {
+     "name": "second solver",
+     "verdict": "pass",
+     "says": "a second solver, on the same mesh, finds the natural frequencies 49.72, 108.2, 308.1, 413.3, 847, 968.9 Hz: mode 2 differs most, by 0.16 % (within 3 %)",
+     "walls": []
+    },
+    {
+     "name": "shell",
+     "verdict": "pass",
+     "says": "every wall is at least 10 times as wide as its laminate is thick",
+     "walls": []
+    },
+    {
+     "name": "hand value",
+     "verdict": "not run",
+     "says": "no hand value is worked for a part of any shape yet",
+     "walls": []
+    },
+    {
+     "name": "solver warnings",
+     "verdict": "not run",
+     "says": "the solvers' own warnings are not read yet",
+     "walls": []
+    }
+   ],
+   "opening": "Lowest natural frequency 49.7 Hz (mode 1; it moves most on W1, across the wall). The modes move the walls' whole mass; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; a second solver agrees; every wall is thin enough for a shell. Not checked: hand value and solver warnings.",
+   "situations": [],
+   "skills": []
+  }
+ },
+ "problem": null
+}

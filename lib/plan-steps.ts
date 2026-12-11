@@ -119,6 +119,24 @@ export function planDrawing(plan: Pick<Plan, "steps">): PlanDrawing | null {
   return out.supports.length || out.loads.length ? out : null;
 }
 
+/** The day a past job was closed, as a card writes it, from the service's `YYYY-MM-DD`; empty when it does not read. The day is the
+ * service's own, so the reader's time zone does not move it. */
+function closedDay(day: string | null): string {
+  const read = day ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) : null;
+  const at = read ? new Date(Date.UTC(Number(read[1]), Number(read[2]) - 1, Number(read[3]))) : null;
+  return !at || Number.isNaN(at.getTime()) ? "" : at.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/** The past jobs a plan was read beside (ADR-0222 amendment 7), as its card says them: each by its name and the day it was closed, and
+ * what they were for. Null for a plan whose planner was shown none, which is every plan while memory at the start is off. */
+export function planPastJobs(plan: Pick<Plan, "past_jobs">): string | null {
+  const jobs = plan.past_jobs ?? [];
+  if (!jobs.length) return null;
+  const named = jobs.map((job) => `${job.name?.trim() || "a job with no name"}${closedDay(job.closed) ? ` (closed ${closedDay(job.closed)})` : ""}`);
+  const list = named.length === 1 ? named[0] : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+  return `Read beside your past ${jobs.length === 1 ? "job" : "jobs"} ${list}. No value is taken from them.`;
+}
+
 /** Which case of a sentence's several a plan sets up (ADR-0144 amendment 5), as its card says it: its place among them, its words, the
  * cases done once it has run (those up to it, in the sentence's order, as the next request names them) and the case after it. Null for a
  * plan of one case. */

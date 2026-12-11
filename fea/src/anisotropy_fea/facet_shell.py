@@ -31,6 +31,13 @@ as its elements shrink, and this one holds it the same at every mesh, however th
 Loads are nodal forces and moments in the global axes, and pressures and tractions on elements as their consistent nodal forces.
 Supports hold a node's dofs in the global axes at given values. The reactions are K u - f at the held dofs, moments included, so a
 support's forces and moments come out of the solve itself.
+
+Two walls bonded face to face (ADR-0204) are each drawn at their own mid-surface, apart by half of each laminate's thickness. A node of
+the one (the tied node) lies over a point of the other's element (the tying point, at xi, eta there, with the element's bilinear
+weights w_i on its four nodes), and the offset d from that point to the node joins them rigidly, as the normals of a perfectly bonded
+pair stay one straight line: u_s = sum w_i (u_i + theta_i x d) and theta_s = sum w_i theta_i (`Tie`). The tied node's dofs are
+eliminated: u = T u_kept, and the solve is of T' K T u_kept = T' f, so the bond carries exactly what it must and no penalty is
+chosen. The reactions are T' (K u - f) at the held dofs.
 """
 
 from __future__ import annotations
@@ -87,6 +94,20 @@ class Laminate:
     B: np.ndarray  # (3, 3), N
     D: np.ndarray  # (3, 3), N m
     H: np.ndarray  # (2, 2), N/m
+    # Where the plies' middle lies from the element's surface along its z, m (ADR-0169 amendment 15): A, B and D are then the plies'
+    # about the element's surface, `about_surface`, and a ply's strain is eps0 + (z + offset) kappa with z from the plies' middle.
+    offset: float = 0.0
+
+
+def about_surface(A: np.ndarray, B: np.ndarray, D: np.ndarray, offset: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A laminate's A, B and D about a surface its middle lies `offset` from along z (m): z = z_middle + offset, so B' = B + offset A
+    and D' = D + 2 offset B + offset^2 A (A is the same)."""
+    return A, B + offset * A, D + 2.0 * offset * B + offset**2 * A
+
+
+def at_middle(strain: np.ndarray, curvature: np.ndarray, offset: float) -> np.ndarray:
+    """The membrane strain at the plies' middle from the strain at the element's surface, which the middle lies `offset` from."""
+    return strain + offset * curvature if offset else strain
 
 
 @dataclass(frozen=True)
@@ -110,6 +131,148 @@ class FacetShell:
     @property
     def element_count(self) -> int:
         return int(self.elements.shape[0])
+
+
+@dataclass(frozen=True)
+class Tie:
+    """A node of one wall held to a point of another's element by a rigid offset (ADR-0204): the tied node, the element's four corner
+    nodes and their bilinear weights at the point, and the offset d from the point to the node (m)."""
+
+    node: int
+    masters: tuple[int, int, int, int]
+    weights: tuple[float, float, float, float]
+    offset: tuple[float, float, float]
+
+
+def tie_transform(node_count: int, ties: Sequence[Tie]) -> tuple[csr_matrix, np.ndarray]:
+    """The map u = T u_kept from the dofs kept to every dof (ADR-0204), and the kept dofs' indices: a kept dof is itself, a tied node's
+    translations sum w_i (u_i + theta_i x d) and its rotations sum w_i theta_i. A tied node may not tie another, nor be tied twice."""
+    size = DOFS * node_count
+    tied = np.array([tie.node for tie in ties], dtype=int)
+    found, counts = np.unique(tied, return_counts=True)
+    if (counts > 1).any():
+        raise KernelError(f"node {int(found[counts > 1][0])} is tied twice")
+    is_tied = np.zeros(node_count, dtype=bool)
+    is_tied[tied] = True
+    for tie in ties:
+        if is_tied[list(tie.masters)].any():
+            raise KernelError(f"node {tie.node} is tied to a node that is itself tied: a wall bonded on is bonded on to one wall")
+    kept_nodes = np.flatnonzero(~is_tied)
+    kept = (DOFS * kept_nodes[:, None] + np.arange(DOFS)[None, :]).ravel()
+    column = np.full(size, -1, dtype=int)
+    column[kept] = np.arange(kept.size)
+    rows, cols, values = list(kept), list(column[kept]), [1.0] * kept.size
+    for tie in ties:
+        dx, dy, dz = tie.offset
+        cross = {0: ((4, dz), (5, -dy)), 1: ((5, dx), (3, -dz)), 2: ((3, dy), (4, -dx))}  # (theta x d) by component: (dof, factor)
+        for master, weight in zip(tie.masters, tie.weights, strict=True):
+            if weight == 0.0:
+                continue
+            for a in range(3):
+                rows.append(DOFS * tie.node + a)
+                cols.append(column[DOFS * master + a])
+                values.append(weight)
+                for dof, factor in cross[a]:
+                    rows.append(DOFS * tie.node + a)
+                    cols.append(column[DOFS * master + dof])
+                    values.append(weight * factor)
+            for a in range(3, 6):
+                rows.append(DOFS * tie.node + a)
+                cols.append(column[DOFS * master + a])
+                values.append(weight)
+    T = coo_matrix((values, (rows, cols)), shape=(size, kept.size)).tocsr()
+    return T, kept
+
+
+@dataclass(frozen=True)
+class Glued:
+    """A node of a wall bonded on another through an adhesive layer (F5b): the node, the element under it (its four corner nodes and
+    their bilinear weights at the node's foot), the unit normal from the wall under it toward the node, the levers from each wall's
+    mid-surface to the layer's middle (half the wall's thickness and half the layer's, m), the node's share of the bonded area (m^2)
+    and the layer's stiffness per area across it in shear, G / t, and in peel, E / t (Pa/m). The layer is springs between its two
+    faces: it passes a stress proportional to their move apart, shear along them and peel across. Each face is carried to the
+    layer's middle with its wall's turn, so the two points are one point before the load and a rigid motion moves them apart by
+    nothing; the layer's shear strain is their move apart over t, its own turn included."""
+
+    node: int
+    masters: tuple[int, int, int, int]
+    weights: tuple[float, float, float, float]
+    normal: tuple[float, float, float]
+    under_half: float
+    own_half: float
+    area: float
+    shear: float
+    peel: float
+
+
+def _skew(r: np.ndarray) -> np.ndarray:
+    """The matrix of r x: skew(r) a = r x a."""
+    return np.array([[0.0, -r[2], r[1]], [r[2], 0.0, -r[0]], [-r[1], r[0], 0.0]])
+
+
+def glue_rows(glued: Glued) -> tuple[np.ndarray, np.ndarray]:
+    """The move apart of a glued node's two faces, delta = B q (3 by 30), and the dofs of q: the node's six, then each corner's six.
+    A point at a lever r from a mid-surface node moves as u + theta x r = u - skew(r) theta, so delta is the layer's middle carried
+    from the bonded wall (lever -own_half along the normal) less the same point carried from the wall under it (lever under_half)."""
+    n = np.asarray(glued.normal, dtype=float)
+    B = np.zeros((3, 30))
+    B[:, 0:3] = np.eye(3)
+    B[:, 3:6] = -_skew(-glued.own_half * n)
+    lever = -_skew(glued.under_half * n)
+    for k, weight in enumerate(glued.weights):
+        B[:, 6 + 6 * k: 9 + 6 * k] = -weight * np.eye(3)
+        B[:, 9 + 6 * k: 12 + 6 * k] = -weight * lever
+    dofs = np.concatenate([DOFS * glued.node + np.arange(DOFS)] + [DOFS * m + np.arange(DOFS) for m in glued.masters])
+    return B, dofs
+
+
+def glue_stiffness(glued: Glued) -> np.ndarray:
+    """The layer's stiffness per area at a node in the global axes: G / t along the faces, E / t across them (3 by 3, Pa/m)."""
+    n = np.asarray(glued.normal, dtype=float)
+    across = np.outer(n, n)
+    return glued.shear * (np.eye(3) - across) + glued.peel * across
+
+
+def assemble_glue(node_count: int, glued: Sequence[Glued]) -> csr_matrix:
+    """The adhesive layer's stiffness (6 n by 6 n): each glued node's B' (area k) B, the springs between its face and the face under
+    it."""
+    size = DOFS * node_count
+    rows, cols, values = [], [], []
+    for one in glued:
+        B, dofs = glue_rows(one)
+        K = one.area * B.T @ glue_stiffness(one) @ B
+        rows.append(np.repeat(dofs, dofs.size))
+        cols.append(np.tile(dofs, dofs.size))
+        values.append(K.ravel())
+    if not glued:
+        return csr_matrix((size, size))
+    return coo_matrix((np.concatenate(values), (np.concatenate(rows), np.concatenate(cols))), shape=(size, size)).tocsr()
+
+
+def glue_stresses(displacement: np.ndarray, glued: Sequence[Glued]) -> np.ndarray:
+    """The layer's stress at each glued node (k, 3) in the global axes, Pa: its stiffness per area times the faces' move apart. Its
+    part along the normal is the peel, the rest the shear."""
+    q = displacement.ravel()
+    out = np.zeros((len(glued), 3))
+    for k, one in enumerate(glued):
+        B, dofs = glue_rows(one)
+        out[k] = glue_stiffness(one) @ (B @ q[dofs])
+    return out
+
+
+def tied_space(node_count: int, held_dofs: np.ndarray, ties: Sequence[Tie]) -> tuple[csr_matrix | None, np.ndarray, np.ndarray]:
+    """The space a solve works in (ADR-0204): `tie_transform`'s T (None without ties), the kept dofs, and the held dofs' places among
+    them, sorted. A tied node's dofs are not kept, so it cannot be held: the wall it is bonded to is held instead."""
+    if not ties:
+        return None, np.arange(DOFS * node_count), np.sort(np.asarray(held_dofs, dtype=int))
+    T, kept = tie_transform(node_count, ties)
+    position = np.full(DOFS * node_count, -1, dtype=int)
+    position[kept] = np.arange(kept.size)
+    held_dofs = np.asarray(held_dofs, dtype=int)
+    if held_dofs.size and (position[held_dofs] < 0).any():
+        raise KernelError(f"node {int(held_dofs[position[held_dofs] < 0][0]) // DOFS} is tied to another wall and held: hold the wall it "
+                          "is bonded to instead")
+    return T, kept, np.sort(position[held_dofs])
 
 
 @dataclass(frozen=True)
@@ -482,37 +645,54 @@ def facet_states(shell: FacetShell, displacement: np.ndarray, points=((0.0, 0.0)
 
 
 def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: np.ndarray | None = None, pressure: np.ndarray | None = None,
-                traction: np.ndarray | None = None) -> FacetSolution:
+                traction: np.ndarray | None = None, ties: Sequence[Tie] = (), glued: Sequence[Glued] = ()) -> FacetSolution:
     """Every node's displacements and rotations and the reactions, and every element's strains and section forces at its centroid.
     `held` maps (node, dof) to the value it is held at, dof 0 to 5 in the global axes (u_x, u_y, u_z, theta_x, theta_y, theta_z);
     `forces` (n, 6) are nodal forces (N) and moments (N m) in the global axes; `pressure` (ne,) and `traction` (ne, 3) are as
-    `facet_pressure_loads` and `facet_traction_loads` take them. A shell that can move as a rigid body is refused."""
+    `facet_pressure_loads` and `facet_traction_loads` take them; `ties` bond nodes of one wall to another's elements (`Tie`), and a
+    tied node may not be held; `glued` bond them through an adhesive layer (`Glued`). A shell that can move as a rigid body is refused."""
     n = shell.node_count
     f = np.zeros((n, DOFS)) if forces is None else np.array(forces, dtype=float).reshape(n, DOFS)
     if pressure is not None:
         f += facet_pressure_loads(shell, pressure)
     if traction is not None:
         f += facet_traction_loads(shell, traction)
+    return solve_facet_many(shell, [(held, f)], ties, glued)[0]
+
+
+def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, int], float], np.ndarray]], ties: Sequence[Tie] = (),
+                     glued: Sequence[Glued] = ()) -> list[FacetSolution]:
+    """`solve_facet` for several loadings of one shell held at the same freedoms, its stiffness assembled and factored once (a setup's
+    load cases, ADR-0169 amendment 13): each loading its held values (the same (node, dof) keys, each loading's own values) and its
+    nodal forces and moments (n, 6)."""
+    n = shell.node_count
+    if not loads:
+        return []
+    keys = list(loads[0][0])
+    if any(set(held) != set(keys) for held, _ in loads):
+        raise KernelError("the loadings of one solve hold the same dofs")
     attached = np.zeros(n, dtype=bool)
     attached[shell.elements.ravel()] = True
     if not attached.all():
         raise KernelError(f"node {int(np.flatnonzero(~attached)[0])} belongs to no element")
-    K = assemble_facet(shell)
+    K_all = assemble_facet(shell)
+    if glued:
+        K_all = K_all + assemble_glue(n, glued)
     size = DOFS * n
-    u = np.zeros(size)
-    fixed = np.array(sorted(DOFS * node + dof for node, dof in held), dtype=int)
-    if fixed.size and (fixed.min() < 0 or fixed.max() >= size or any(not 0 <= dof < DOFS for _, dof in held)):
+    held_dofs = np.array(sorted(DOFS * node + dof for node, dof in keys), dtype=int)
+    if held_dofs.size and (held_dofs.min() < 0 or held_dofs.max() >= size or any(not 0 <= dof < DOFS for _, dof in keys)):
         raise KernelError("a held dof is not a dof of the shell")
-    values = np.array([held[(int(r) // DOFS, int(r) % DOFS)] for r in fixed], dtype=float)
-    u[fixed] = values
-    free = np.setdiff1d(np.arange(size), fixed)
-    load = f.ravel()
+    T, kept, fixed = tied_space(n, held_dofs, ties)
+    K = (T.T @ K_all @ T).tocsr() if T is not None else K_all  # the tied nodes' dofs eliminated (ADR-0204): T' K T on the dofs kept
+    size_kept = kept.size
+    free = np.setdiff1d(np.arange(size_kept), fixed)
+    factor = scale = None
     if free.size:
         K_ff = K[free][:, free].tocsc()
-        rhs = load[free] - (K[free][:, fixed] @ values if fixed.size else 0.0)
         diagonal = K_ff.diagonal()
         if (diagonal <= 0.0).any():
-            node, dof = divmod(int(free[np.flatnonzero(diagonal <= 0.0)[0]]), DOFS)
+            at = int(free[np.flatnonzero(diagonal <= 0.0)[0]])
+            node, dof = divmod(int(kept[at]) if T is not None else at, DOFS)
             raise KernelError(f"node {node} dof {dof + 1} has no stiffness; a wall can move as a rigid body. Hold it somewhere")
         # Translations (N/m) and rotations (N m) differ by the square of a length, so each dof is scaled by its own stiffness before the
         # factors are taken: their pivots then measure how near the free part is to a rigid motion, whatever the units.
@@ -526,22 +706,48 @@ def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: n
         if pivots.min() <= SINGULAR_PIVOT_RATIO * pivots.max():
             raise KernelError(f"the stiffness matrix is singular to working precision (smallest scaled pivot {pivots.min():.2g} against "
                               f"{pivots.max():.2g}); a wall can move as a rigid body. Hold it somewhere")
-        u_free = scale * factor.solve(scale * rhs)
-        if not np.all(np.isfinite(u_free)):
-            raise KernelError("the solve produced non-finite displacements; the stiffness matrix is singular or badly scaled")
-        u[free] = u_free
-    residual = K @ u - load
-    reaction = np.zeros(size)
-    reaction[fixed] = residual[fixed]
-    displacement = u.reshape(n, DOFS)
+        K_fixed = K[free][:, fixed]
     frames = element_frames(shell)
-    strain, curvature, shear = (state[:, 0] for state in facet_states(shell, displacement, frames=frames))
     A, B, D, H = facet_sections(shell, np.arange(shell.element_count))
     on = lambda stiffness, values: (stiffness @ values[:, :, None])[:, :, 0]  # noqa: E731
-    return FacetSolution(shell=shell, frames=frames, displacement=displacement, reaction=reaction.reshape(n, DOFS), strain=strain,
-                         curvature=curvature, shear_strain=shear, section_force=on(A, strain) + on(B, curvature),
-                         moment=on(B, strain) + on(D, curvature), shear_force=on(H, shear),
-                         free_residual=float(np.abs(residual[free]).max()) if free.size else 0.0)
+    out = []
+    for held, f in loads:
+        load_all = np.asarray(f, dtype=float).reshape(n, DOFS).ravel()
+        load = T.T @ load_all if T is not None else load_all
+        values = np.array([held[(int(kept[r]) // DOFS, int(kept[r]) % DOFS)] for r in fixed], dtype=float)
+        u = np.zeros(size_kept)
+        u[fixed] = values
+        if free.size:
+            rhs = load[free] - (K_fixed @ values if fixed.size else 0.0)
+            u_free = scale * factor.solve(scale * rhs)
+            if not np.all(np.isfinite(u_free)):
+                raise KernelError("the solve produced non-finite displacements; the stiffness matrix is singular or badly scaled")
+            u[free] = u_free
+        residual = K @ u - load
+        reaction = np.zeros(size)
+        if T is not None:
+            reaction[kept[fixed]] = residual[fixed]  # T' (K u - f): the held node's share of what it carries for the nodes tied to it
+            u = T @ u
+        else:
+            reaction[fixed] = residual[fixed]
+        displacement = u.reshape(n, DOFS)
+        strain, curvature, shear = (state[:, 0] for state in facet_states(shell, displacement, frames=frames))
+        out.append(FacetSolution(shell=shell, frames=frames, displacement=displacement, reaction=reaction.reshape(n, DOFS), strain=strain,
+                                 curvature=curvature, shear_strain=shear, section_force=on(A, strain) + on(B, curvature),
+                                 moment=on(B, strain) + on(D, curvature), shear_force=on(H, shear),
+                                 free_residual=float(np.abs(residual[free]).max()) if free.size else 0.0))
+    return out
+
+
+def combined_solution(solutions: Sequence[FacetSolution], factors: Sequence[float]) -> FacetSolution:
+    """The solution of the loadings times their factors, summed (a linear solve's, ADR-0169 amendment 13): every field linear in the
+    loads summed alike; the residual the largest of theirs times their factors' sizes, a bound on the sum's."""
+    first = solutions[0]
+    total = lambda name: sum(f * getattr(s, name) for s, f in zip(solutions, factors, strict=True))  # noqa: E731
+    return FacetSolution(shell=first.shell, frames=first.frames, displacement=total("displacement"), reaction=total("reaction"),
+                         strain=total("strain"), curvature=total("curvature"), shear_strain=total("shear_strain"),
+                         section_force=total("section_force"), moment=total("moment"), shear_force=total("shear_force"),
+                         free_residual=float(sum(abs(f) * s.free_residual for s, f in zip(solutions, factors, strict=True))))
 
 
 FIT_RANK = 1e-6  # a patch's element centres span its plane when the least eigenvalue of their scaled normal matrix is above this
@@ -677,7 +883,7 @@ def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=
     if len(plies) != len(shell.sections):
         raise KernelError(f"{len(plies)} ply lists for {len(shell.sections)} sections")
     for s, (section, stack) in enumerate(zip(shell.sections, plies)):
-        A, B, D = abd_matrices(list(stack))
+        A, B, D = about_surface(*abd_matrices(list(stack)), section.offset)
         scale = max(float(np.abs(section.A).max()), 1e-300)
         length = max(float(np.sqrt(np.abs(section.D).max() / scale)), 1e-300)  # a length that makes B and D comparable with A
         if (np.abs(A - section.A).max() > SAME_LAW * scale or np.abs(B - section.B).max() > SAME_LAW * scale * length
@@ -698,14 +904,16 @@ def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=
         if not members.size:
             continue
         count, n = len(stack), members.size * len(points)
-        _, _, _, stress_12 = ply_surface_arrays(list(stack), strain[members].reshape(n, 3), curvature[members].reshape(n, 3))
+        offset = shell.sections[s].offset
+        kappa = curvature[members].reshape(n, 3)
+        _, _, _, stress_12 = ply_surface_arrays(list(stack), at_middle(strain[members].reshape(n, 3), kappa, offset), kappa)
         z = ply_interfaces(list(stack))
         element = np.repeat(members, len(points) * count * 2)
         point = np.tile(np.repeat(np.arange(len(points)), count * 2), members.size)
         ply = np.tile(np.repeat(np.arange(count), 2), n)
         face = np.tile([0, 1], n * count)
         height = z[ply + face]
-        place = middle[element, point] + height[:, None] * normal[element]
+        place = middle[element, point] + (height + offset)[:, None] * normal[element]
         rows.append((element, point, ply, face, height, place, stress_12.reshape(n * count * 2, 3)))
     if not rows:
         return PlyFaces(*(np.zeros(0, dtype=int) for _ in range(4)), np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3)))

@@ -1,0 +1,192 @@
+"""A part its supports leave free to move as a whole in a way no load pushes it, held there at the fewest points (ADR-0169
+amendment 10).
+
+A panel simply supported on its two long edges and free on the short ones is held out of its plane and along those edges, so nothing
+stops it sliding across them in its plane: its stiffness is singular, and a solve of it would be refused as moving without bound. Yet
+under a pressure, or any load that does no work in that slide, the slide is no part of the answer: the panel is in equilibrium in that
+direction with no support, and holding it there at one point changes no stress and carries no force. That is how an analyst holds a
+part resting on beams, or hinged on one edge and latched on the other: the least restraint that stops each motion of the whole part,
+placed where it carries nothing, and said.
+
+The motions of the whole part are its six rigid ones: a translation t and a turn w about the part's centre c, written as
+q = (t, w L) with L the part's size so that both halves are lengths. A node at x held along a unit direction a stops the part's motion
+by a . (t + w x (x - c)), the row [a, ((x - c) / L) x a] times q; held in its turning about a, by a . w, the row [0, a / L] times q.
+The rows of every held freedom (`part_solve.held_nodes`) leave free the motions in their null space. Each load's work in a free
+motion is its resultant force's along t and its resultant moment about c's along w (`load_resultant`). Where the loads do no work in
+every free motion, within `NO_WORK` of the loads' own size, each free motion is held at a corner node along one of the part's axes,
+chosen in turn as the hold that stops most of what is still free (a turn is stopped furthest from the centre), a node already held by
+a support first among equals; the holds are then a statically determinate set, so the loads put no force on them. Where a load does
+work in a free motion, nothing is added: the part does move without bound under that load, and the solve says so as before.
+
+A static solve and plies followed to failure only: a part's natural modes and its buckling under its loads are found with its
+supports as stated."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+ANALYSES = ("static", "progressive")  # the analyses whose part may be held at the fewest points
+NO_WORK = 1e-6  # a load does no work in a free motion when its work is within this share of the loads' own size
+FREE = 1e-8  # a motion is free when the held rows stop it by less than this share of the largest
+AXIS_NAMES = ("x", "y", "z")
+
+
+@dataclass(frozen=True)
+class Added:
+    """A node held along one of the part's axes (0 to 2) to stop a motion of the whole part, and where it is, mm."""
+    node: int
+    axis: int
+    at_mm: tuple[float, float, float]
+
+
+def scale(nodes: np.ndarray) -> tuple[np.ndarray, float]:
+    """The part's centre and size: the middle of its nodes' box and the box's diagonal, m."""
+    low, high = nodes.min(axis=0), nodes.max(axis=0)
+    return (low + high) / 2, float(np.linalg.norm(high - low)) or 1.0
+
+
+def held_rows(nodes: np.ndarray, holds: dict, centre: np.ndarray, size: float) -> np.ndarray:
+    """The rows, (k, 6), each held freedom of `holds` (node -> `part_solve.Hold`) stops the part's motion q by."""
+    rows = []
+    for node, hold in holds.items():
+        axes = np.eye(3) if hold.axes is None else np.asarray(hold.axes, dtype=float)
+        arm = (nodes[node] - centre) / size
+        for freedom in hold.freedoms:
+            if freedom <= 3:
+                a = axes[freedom - 1]
+                rows.append(np.concatenate([a, np.cross(arm, a)]))
+            else:
+                rows.append(np.concatenate([np.zeros(3), axes[freedom - 4] / size]))
+    return np.array(rows) if rows else np.zeros((0, 6))
+
+
+def free_motions(rows: np.ndarray) -> np.ndarray:
+    """An orthonormal basis, its columns (6, k), of the motions the rows do not stop."""
+    if rows.shape[0] == 0:
+        return np.eye(6)
+    _, values, vt = np.linalg.svd(rows)
+    rank = int((values > FREE * values[0]).sum())
+    return vt[rank:].T
+
+
+def load_resultant(model, setup, centre: np.ndarray, size: float) -> tuple[np.ndarray, float]:
+    """The loads' resultant as the work they do per unit of q, (6,): the total force and the total moment about the centre over L; and
+    the loads' own size, the sum of each one's force and moment over L, against which a work is small."""
+    from .part_solve import acceleration_traction, pressure_shape
+    from .part_shell import element_means
+
+    nodes = model.mesh.nodes
+    corners = nodes[model.mesh.elements[:, :4]]
+    area = np.cross(corners[:, 2] - corners[:, 0], corners[:, 3] - corners[:, 1]) / 2
+    area = area * np.sign(np.einsum("ij,ij->i", area, model.normals))[:, None]  # along the normal, out of side A
+    middle = corners.mean(axis=1)
+    total = np.zeros(6)
+    size_of_loads = 0.0
+    for load in setup.loads:
+        force, moment = np.zeros(3), np.zeros(3)
+        if load.kind == "point force":
+            force = np.asarray(load.force_N, dtype=float)
+            moment = np.cross(np.asarray(load.at_m, dtype=float) - centre, force)
+        elif load.kind in ("edge force", "edge moment"):
+            segments = np.vstack([model.edge_lines[pair] for pair in load.on])[:, [0, 2]]
+            ends = nodes[segments]
+            lengths = np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1)
+            share = lengths / lengths.sum()
+            if load.kind == "edge force":
+                force = np.asarray(load.force_N, dtype=float)
+                moment = np.cross((share[:, None] * (ends.mean(axis=1) - centre)).sum(axis=0), force)
+            else:
+                moment = np.asarray(load.moment_Nm, dtype=float)
+        elif load.kind == "acceleration":
+            on = np.isin(model.wall_of, list(load.on))
+            pieces = acceleration_traction(model, setup, load)[on] * np.linalg.norm(area[on], axis=1)[:, None]
+            force = pieces.sum(axis=0)
+            moment = np.cross(middle[on] - centre, pieces).sum(axis=0)
+        else:  # a pressure, positive pushing on side A, toward side B: against the normal
+            mask = np.isin(model.wall_of, list(load.on))
+            on = np.flatnonzero(mask)
+            shape = pressure_shape(model.mesh, load, mask)  # a sine or a line: each element carries its mean over it
+            means = np.ones(on.size) if shape is None else element_means(corners[on], shape)
+            if load.acts is not None:  # along its direction, per the area seen along it (ADR-0169 amendment 12)
+                pieces = (load.pressure_Pa * means * np.abs(area[on] @ load.acts))[:, None] * load.acts[None, :]
+            else:
+                signed = (load.pressure_Pa if load.pushes_on == "side_a" else -load.pressure_Pa) * means
+                pieces = -signed[:, None] * area[on]
+            force = pieces.sum(axis=0)
+            moment = np.cross(middle[on] - centre, pieces).sum(axis=0)
+        total += np.concatenate([force, moment / size])
+        size_of_loads += float(np.linalg.norm(force)) + float(np.linalg.norm(moment)) / size
+    return total, size_of_loads
+
+
+def rigid_holds(model, setup, holds: dict) -> list[Added]:
+    """The holds that stop the part's free motions where no load does work in them (see the module), or [] where the supports stop
+    every motion, the analysis is not one of `ANALYSES`, or a load does work in a free motion."""
+    if setup.analysis not in ANALYSES or not setup.loads:
+        return []
+    corner_nodes = np.unique(model.mesh.elements[:, :4])
+    nodes = model.mesh.nodes
+    centre, size = scale(nodes[corner_nodes])
+    free = free_motions(held_rows(nodes, holds, centre, size))
+    if free.shape[1] == 0:
+        return []
+    resultant, size_of_loads = load_resultant(model, setup, centre, size)
+    if size_of_loads == 0.0 or np.abs(resultant @ free).max() > NO_WORK * size_of_loads:
+        return []
+    candidates = np.array([n for n in corner_nodes.tolist() if n not in holds or holds[n].axes is None], dtype=np.int64)
+    if candidates.size == 0:
+        return []
+    arms = (nodes[candidates] - centre) / size
+    held = np.isin(candidates, list(holds))
+    added: list[Added] = []
+    while free.shape[1]:
+        scores = np.array([np.linalg.norm(np.hstack([np.broadcast_to(a, arms.shape), np.cross(arms, a)]) @ free, axis=1)
+                           for a in np.eye(3)])  # (3, candidates): how much of what is still free each hold stops
+        top = float(scores.max())
+        if top <= FREE:
+            return []
+        near = scores >= top * (1 - 1e-9)
+        if (near & held[None, :]).any():
+            near &= held[None, :]
+        axis, pick = (int(v) for v in np.argwhere(near)[0])
+        a = np.eye(3)[axis]
+        row = np.concatenate([a, np.cross(arms[pick], a)])
+        node = int(candidates[pick])
+        added.append(Added(node=node, axis=axis, at_mm=tuple(float(v) for v in np.round(nodes[node] * 1e3, 6))))
+        _, _, vt = np.linalg.svd((row @ free)[None, :])
+        free = free @ vt[1:].T
+    return added
+
+
+def held_whole(model, setup, holds: dict) -> dict:
+    """`holds` with `rigid_holds`'s added to them, each a node held along one of the part's axes (a `part_solve.Hold` without axes)."""
+    from .part_solve import Hold
+
+    added = rigid_holds(model, setup, holds)
+    if not added:
+        return holds
+    out = dict(holds)
+    for hold in added:
+        before = out.get(hold.node)
+        freedoms = set(before.freedoms) if before is not None else set()
+        out[hold.node] = Hold(tuple(sorted(freedoms | {hold.axis + 1})))
+    return out
+
+
+def held_check(model, setup, holds: dict) -> dict | None:
+    """The answer's check that says where the part was held as a whole, or None where it was not."""
+    added = rigid_holds(model, setup, holds)
+    if not added:
+        return None
+    where = "; ".join(f"along {AXIS_NAMES[a.axis]} at ({', '.join(f'{v:.4g}' for v in a.at_mm)}) mm" for a in added)
+    says = (f"The supports leave the part free to move as a whole in {_count(len(added))} no load pushes it, so it is held at "
+            f"{'that point' if len(added) == 1 else 'those points'} to stop {'it' if len(added) == 1 else 'them'}, where the "
+            f"{'hold carries' if len(added) == 1 else 'holds carry'} no force and no stress changes: {where}")
+    return {"name": "held as a whole", "passed": True, "says": says,
+            "holds": [{"node": a.node + 1, "along": AXIS_NAMES[a.axis], "at_mm": list(a.at_mm)} for a in added]}
+
+
+def _count(k: int) -> str:
+    return {1: "one way", 2: "two ways", 3: "three ways"}.get(k, f"{k} ways")

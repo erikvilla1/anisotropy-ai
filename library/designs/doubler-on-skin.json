@@ -1,0 +1,138 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "doubler-on-skin",
+ "name": "Doubler on a skin",
+ "called": [
+  "doubler",
+  "bonded doubler",
+  "doubler on a skin",
+  "skin doubler",
+  "reinforcing doubler",
+  "doubler plate",
+  "local reinforcement"
+ ],
+ "kind": "walls",
+ "words": "A flat skin with a smaller flat doubler bonded on one face at its centre, to stiffen and strengthen it locally, as round a fitting or where a load comes in. Also called a bonded doubler or a reinforcing doubler; load is shared into it through the adhesive from its ends.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "skin_length_mm",
+   "role": "the skin's length, along y",
+   "value": 300,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "skin_width_mm",
+   "role": "the skin's width, across x",
+   "value": 200,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "doubler_length_mm",
+   "role": "the doubler's length, along y",
+   "value": 100,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "doubler_width_mm",
+   "role": "the doubler's width, across x",
+   "value": 60,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "bond_gap_mm",
+   "role": "the distance between the skin's and the doubler's mid-surfaces: half of each one's layup thickness and the adhesive's; the layup stage sets it from the layups and the adhesive",
+   "value": 2.2,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "skin_length_mm": 300,
+   "skin_width_mm": 200,
+   "doubler_length_mm": 100,
+   "doubler_width_mm": 60,
+   "bond_gap_mm": 2.2
+  },
+  "moves": [
+   {
+    "id": "skin",
+    "move": "sheet",
+    "outline": {
+     "is": "rectangle",
+     "length_mm": {
+      "size": "skin_length_mm"
+     },
+     "width_mm": {
+      "size": "skin_width_mm"
+     }
+    }
+   },
+   {
+    "id": "doubler",
+    "move": "sheet",
+    "outline": {
+     "is": "rectangle",
+     "length_mm": {
+      "size": "doubler_length_mm"
+     },
+     "width_mm": {
+      "size": "doubler_width_mm"
+     }
+    },
+    "on": {
+     "sheet": "skin",
+     "side": "a",
+     "gap_mm": {
+      "size": "bond_gap_mm"
+     },
+     "at_mm": [
+      {
+       "size": "skin_width_mm",
+       "times": 0.5,
+       "plus": {
+        "size": "doubler_width_mm",
+        "times": -0.5
+       }
+      },
+      {
+       "size": "skin_length_mm",
+       "times": 0.5,
+       "plus": {
+        "size": "doubler_length_mm",
+        "times": -0.5
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "walls",
+  "walls": [
+   [
+    300,
+    200
+   ],
+   [
+    100,
+    60
+   ]
+  ],
+  "holes": 0,
+  "fills": [
+   1.0,
+   1.0
+  ]
+ }
+}

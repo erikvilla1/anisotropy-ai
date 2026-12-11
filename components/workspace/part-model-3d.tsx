@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, type ThreeEvent } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
 import { Grid, Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { PartDrawing } from "@/lib/studio-api";
+import { firstDisplay, markWords, nearestCorner, probeLines, scaleOf, showsWords, type Display, type PartField } from "@/lib/part-field";
 import { FitCamera } from "@/components/studio/fit-camera";
 import { WebGLMissing, webglAvailable } from "@/components/studio/webgl-missing";
 import { useCanvasSlots } from "./canvas-slots";
 import { Drawn, niceStep, PinSync } from "./model-3d-parts";
+import { FieldControls, FieldLegend, FieldMesh, type FieldView, type Probe } from "./part-field-view";
 
 const EDGE = "#3a3e46"; // every edge, a quiet line round each wall
 const TOUCHED = "#93c5fd"; // what the plan approved touches: the wing's picked blue
@@ -17,6 +19,8 @@ const RING = "#f4f4f5"; // a repair's site (ADR-0172 amendment 3): drawn over th
 const RING_SEGMENTS = 96;
 const SPOT = "#f5a524"; // where it fails first (ADR-0172 amendment 8): the wing's amber of its lowest margin
 const PEAK = "#7cb7ff"; // where the largest fibre stress is (ADR-0172 amendment 9), apart from where it fails first
+const MARK = "#ffffff"; // the largest displacement's node, or where mode 1 moves most (ADR-0223)
+const LEGEND_ROOM = 200; // the field's legend's width beside the model, kept clear when the model is framed (ADR-0223)
 
 type Pointer = { x: number; y: number };
 
@@ -89,8 +93,9 @@ export function ringPoints(drawing: PartDrawing, ring: PartRing): [number, numbe
  * page gives it (its role's quiet tone, or once solved its strength used), its edges as quiet lines, and what an approved plan touched
  * lit: its walls tinted and its edges drawn wide. A repair's site is ringed, as wide as the repair (amendment 3). Once solved, where it
  * fails first is marked, its words beside the mark (amendment 7). Point at a wall to name it; click it to keep it named. Drag to turn,
- * scroll to zoom. */
-export function PartModel3D({ drawing, colours, touched, pointed, picked, ring = null, spot = null, peak = null, onPoint, onPick }: {
+ * scroll to zoom. With a solve's result field (ADR-0223), the solved mesh is drawn in the walls' place, each element coloured in twelve
+ * bands by what the Display menu shows, with its legend, its edges and a probe of the element pointed at; clicking it names its wall. */
+export function PartModel3D({ drawing, colours, touched, pointed, picked, ring = null, spot = null, peak = null, field = null, wallName = (id) => id, onPoint, onPick }: {
   drawing: PartDrawing;
   colours: Map<string, readonly [number, number, number]>;
   touched: { walls: Set<string>; edges: Set<string> } | null;
@@ -100,12 +105,29 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
   spot?: { at: [number, number, number]; words: string } | null;
   /** where the largest fibre stress is, once solved with it: its point and words (ADR-0172 amendment 9) */
   peak?: { at: [number, number, number]; words: string } | null;
+  /** the solve's values by element and node, once read (ADR-0223) */
+  field?: PartField | null;
+  /** a wall's name as the page writes it, for the probe */
+  wallName?: (id: string) => string;
   onPoint: (id: string | null, pointer: Pointer | null) => void;
   onPick: (id: string | null, pointer: Pointer | null) => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const spotLabel = useRef<HTMLDivElement>(null);
   const peakLabel = useRef<HTMLDivElement>(null);
+  const markLabel = useRef<HTMLDivElement>(null);
+  const [shownAs, setShownAs] = useState<{ field: PartField; display: Display } | null>(null);
+  const [edges, setEdges] = useState(true);
+  const [probe, setProbe] = useState<Probe | null>(null);
+  const [look, setLook] = useState<{ view: FieldView; n: number }>({ view: "home", n: 0 }); // each pick frames the part again
+  const display: Display | null = field ? (shownAs?.field === field ? shownAs.display : firstDisplay(field)) : null;
+  const scale = useMemo(() => (field && display ? scaleOf(field, display) : null), [field, display]);
+  const mark = useMemo(() => {
+    const said = field && display ? markWords(field, display) : null;
+    if (!field || !said) return null;
+    const n = said.node;
+    return { at: [field.nodes[3 * n], field.nodes[3 * n + 1], field.nodes[3 * n + 2]] as [number, number, number], words: said.words };
+  }, [field, display]);
   const [webgl, setWebgl] = useState<boolean | null>(null);
   useEffect(() => { setWebgl(webglAvailable()); }, []);
   useEffect(() => () => { document.body.style.cursor = ""; }, []);
@@ -118,6 +140,9 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
     }
     return lo[0] <= hi[0] ? [lo as [number, number, number], hi as [number, number, number]] : [[0, 0, 0] as [number, number, number], [1, 1, 1] as [number, number, number]];
   }, [drawing]);
+  const strengthMarks = !field || display === "used" || display === "plain"; // where it fails first, beside the strength it is read from
+  const free = canvas?.free ?? null;
+  const framedIn = field && free ? { ...free, left: free.left + LEGEND_ROOM } : free;
   if (webgl === false) return <WebGLMissing />;
   if (webgl === null) return <div className="studio-scene-loading" role="status">Loading the 3D view…</div>;
   const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 1e-3);
@@ -132,7 +157,9 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
     <div ref={frame} className="studio-canvas part-model" data-testid="part-model" data-drawn="false" data-walls={drawing.walls.filter((w) => w.triangles.length).length}
       data-picked={picked ?? ""} data-pointed={pointed ?? ""} data-touched={touched ? [...touched.walls].sort().join(" ") : ""}
       data-colours={[...colours].map(([id, rgb]) => `${id} ${rgb.join(",")}`).join("; ")}
-      data-ring={ring && circle ? `${ring.wall} ${ring.at.join(",")} ${ring.diameter}` : ""} data-spot={spot ? spot.at.join(",") : ""} data-peak={peak ? peak.at.join(",") : ""}>
+      data-ring={ring && circle ? `${ring.wall} ${ring.at.join(",")} ${ring.diameter}` : ""} data-spot={spot && strengthMarks ? spot.at.join(",") : ""}
+      data-peak={peak && strengthMarks ? peak.at.join(",") : ""} data-field={field && display ? display : ""}
+      data-elements={field ? field.elements.length / 4 : ""}>
       <Canvas frameloop="demand" dpr={[1, 2]} gl={{ toneMapping: THREE.ACESFilmicToneMapping }}
         camera={{ position: [centre[0] + size, centre[1] - size, centre[2] + size], up: [0, 0, 1], fov: 32, near: size / 1000, far: size * 40 }}
         onPointerMissed={() => onPick(null, null)}>
@@ -143,33 +170,82 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
         <Grid position={[centre[0], centre[1], min[2] - 0.04 * size]} rotation={[Math.PI / 2, 0, 0]} args={[1, 1]} infiniteGrid fadeDistance={3 * size}
           fadeStrength={1.6} cellSize={cell} sectionSize={5 * cell} cellThickness={0.6} sectionThickness={1} cellColor="#202226" sectionColor="#30333a"
           raycast={() => null} />
-        {drawing.walls.filter((w) => w.triangles.length).map((w) => (
+        {field && display ? (
+          <FieldMesh field={field} display={display} scale={scale} edges={edges}
+            onProbe={(next) => { setProbe(next); document.body.style.cursor = next ? "crosshair" : ""; }}
+            onPick={(wall, event) => (wall ? pick(event, wall) : undefined)} />
+        ) : drawing.walls.filter((w) => w.triangles.length).map((w) => (
           <Wall key={w.id} id={w.id} positions={w.positions} triangles={w.triangles} rgb={colours.get(w.id) ?? [128, 128, 128]}
             lit={pointed === w.id || picked === w.id} touched={!!touched?.walls.has(w.id)} onPoint={onPoint} onPick={pick} />
         ))}
         {drawing.edges.map((e) => (touched?.edges.has(`${e.wall}:${e.edge}`)
           ? <Line key={`${e.wall}:${e.edge}`} points={pointsOf(e.points)} color={TOUCHED} lineWidth={3} raycast={() => null} />
-          : <EdgeLine key={`${e.wall}:${e.edge}`} points={e.points} />))}
+          : field ? null : <EdgeLine key={`${e.wall}:${e.edge}`} points={e.points} />))}
         {circle ? <Line points={circle} color={RING} lineWidth={2.5} depthTest={false} renderOrder={10} transparent raycast={() => null} /> : null}
-        {spot ? (
+        {spot && strengthMarks ? (
           <mesh position={spot.at} raycast={() => null} renderOrder={11}>
             <sphereGeometry args={[0.012 * size, 16, 12]} /><meshBasicMaterial color={SPOT} depthTest={false} transparent />
           </mesh>
         ) : null}
-        <PinSync at={spot?.at ?? null} label={spotLabel} />
-        {peak ? (
+        <PinSync at={strengthMarks ? spot?.at ?? null : null} label={spotLabel} />
+        {peak && strengthMarks ? (
           <mesh position={peak.at} raycast={() => null} renderOrder={11}>
             <sphereGeometry args={[0.01 * size, 16, 12]} /><meshBasicMaterial color={PEAK} depthTest={false} transparent />
           </mesh>
         ) : null}
-        <PinSync at={peak?.at ?? null} label={peakLabel} />
+        <PinSync at={strengthMarks ? peak?.at ?? null : null} label={peakLabel} />
+        {field && strengthMarks && spot && peak ? <Apart first={spot.at} second={peak.at} labels={[spotLabel, peakLabel]} /> : null}
+        {mark ? (
+          <mesh position={mark.at} raycast={() => null} renderOrder={11}>
+            <sphereGeometry args={[0.01 * size, 16, 12]} /><meshBasicMaterial color={MARK} depthTest={false} transparent />
+          </mesh>
+        ) : null}
+        <PinSync at={mark?.at ?? null} label={markLabel} />
         <OrbitControls makeDefault target={centre} enableDamping={false} />
-        <FitCamera at={`${drawing.walls.length}|${size}`} view="home" min={min} max={max} free={canvas?.free ?? null} />
+        <FitCamera at={`${drawing.walls.length}|${size}|${field ? "field" : ""}|${look.view}|${look.n}`} view={look.view} min={min} max={max} free={framedIn} />
         <Drawn frame={frame} />
       </Canvas>
       {/* where it fails first, in words beside its mark: a page element moved with the view at every frame drawn */}
-      {spot ? <div ref={spotLabel} className="wing-spot part-spot" aria-hidden="true"><span data-testid="part-spot">{spot.words}</span></div> : null}
-      {peak ? <div ref={peakLabel} className="wing-spot part-spot part-peak" aria-hidden="true"><span data-testid="part-peak">{peak.words}</span></div> : null}
+      {spot && strengthMarks ? <div ref={spotLabel} className="wing-spot part-spot" aria-hidden="true"><span data-testid="part-spot">{spot.words}</span></div> : null}
+      {peak && strengthMarks ? <div ref={peakLabel} className="wing-spot part-spot part-peak" aria-hidden="true"><span data-testid="part-peak">{peak.words}</span></div> : null}
+      {mark ? <div ref={markLabel} className="wing-spot part-spot part-field-mark" aria-hidden="true"><span data-testid="part-field-mark">{mark.words}</span></div> : null}
+      {field && display ? (
+        <div className="part-field-over" style={{ left: (free?.left ?? 0) + 12, top: (free?.top ?? 0) + 12 }}>
+          <FieldControls field={field} display={display} onDisplay={(next) => setShownAs({ field, display: next })} view={look.view}
+            onView={(view) => setLook((v) => ({ view, n: v.n + 1 }))} edges={edges} onEdges={setEdges} />
+          <FieldLegend field={field} display={display} scale={scale} />
+          {showsWords(field) ? <p className="part-field-shows" data-testid="part-field-shows">{showsWords(field)}</p> : null}
+        </div>
+      ) : null}
+      {field && display && probe ? <FieldProbe frame={frame} probe={probe} lines={probeLines(field, display, probe.element, nearestCorner(field, probe.element, probe.point), wallName)} /> : null}
+    </div>
+  );
+}
+
+/** Two marks' words kept apart over the values by element (ADR-0223): the higher mark's above it, the lower's below, at every frame
+ * drawn, so neither lies on the other nor on the colours between them. */
+function Apart({ first, second, labels }: { first: readonly [number, number, number]; second: readonly [number, number, number];
+  labels: [RefObject<HTMLDivElement | null>, RefObject<HTMLDivElement | null>] }) {
+  const v = useMemo(() => [new THREE.Vector3(), new THREE.Vector3()], []);
+  useFrame(({ camera }) => {
+    const [a, b] = [labels[0].current, labels[1].current];
+    if (!a || !b) return;
+    const higher = v[0].set(first[0], first[1], first[2]).project(camera).y >= v[1].set(second[0], second[1], second[2]).project(camera).y;
+    a.dataset.place = higher ? "above" : "below";
+    b.dataset.place = higher ? "below" : "above";
+  });
+  return null;
+}
+
+/** The values of the element pointed at, beside the pointer and kept within the view. */
+function FieldProbe({ frame, probe, lines }: { frame: RefObject<HTMLDivElement | null>; probe: Probe; lines: string[] }) {
+  const box = frame.current?.getBoundingClientRect();
+  if (!box) return null;
+  const x = probe.x - box.left, y = probe.y - box.top;
+  return (
+    <div className="part-field-probe" data-testid="part-field-probe" role="status"
+      style={{ left: Math.max(8, Math.min(x + 14, box.width - 240)), top: Math.max(8, Math.min(y + 14, box.height - 24 - 18 * lines.length)) }}>
+      {lines.map((line, i) => <div key={i} className={i ? "" : "part-field-probe-head"}>{line}</div>)}
     </div>
   );
 }

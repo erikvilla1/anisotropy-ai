@@ -1,0 +1,450 @@
+{
+ "schema": "anisotropy.part-map.v1",
+ "name": "Panel",
+ "bodies": [
+  {
+   "id": "B1",
+   "name": "Base",
+   "volume_mm3": null,
+   "area_mm2": 16000.0,
+   "centre_mm": [
+    100.0,
+    40.0,
+    0.0
+   ],
+   "box_mm": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     200.0,
+     80.0,
+     0.0
+    ]
+   ],
+   "walls": [
+    "W1"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  },
+  {
+   "id": "B2",
+   "name": "Doubler",
+   "volume_mm3": null,
+   "area_mm2": 6400.0,
+   "centre_mm": [
+    100.0,
+    40.0,
+    1.3
+   ],
+   "box_mm": [
+    [
+     60.0,
+     0.0,
+     1.3
+    ],
+    [
+     140.0,
+     80.0,
+     1.3
+    ]
+   ],
+   "walls": [
+    "W2"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  }
+ ],
+ "walls": [
+  {
+   "id": "W1",
+   "body": "B1",
+   "name": "Base",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 16000.0,
+   "size_mm": [
+    200.0,
+    80.0
+   ],
+   "along": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "centre_mm": [
+    100.0,
+    40.0,
+    0.0
+   ],
+   "normal": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "side_a": {
+    "faces": [
+     1
+    ],
+    "is": "upward",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     1
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      1
+     ],
+     "length_mm": 200.0,
+     "centre_mm": [
+      100.0,
+      0.0,
+      0.0
+     ],
+     "meets": []
+    },
+    {
+     "id": "E2",
+     "curves": [
+      2
+     ],
+     "length_mm": 80.0,
+     "centre_mm": [
+      200.0,
+      40.0,
+      0.0
+     ],
+     "meets": []
+    },
+    {
+     "id": "E3",
+     "curves": [
+      3
+     ],
+     "length_mm": 200.0,
+     "centre_mm": [
+      100.0,
+      80.0,
+      0.0
+     ],
+     "meets": []
+    },
+    {
+     "id": "E4",
+     "curves": [
+      4
+     ],
+     "length_mm": 80.0,
+     "centre_mm": [
+      0.0,
+      40.0,
+      0.0
+     ],
+     "meets": []
+    }
+   ],
+   "holes": [],
+   "loops": [
+    {
+     "is": "outline",
+     "pieces": [
+      {
+       "is": "line",
+       "edge": "E1",
+       "from_mm": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "to_mm": [
+        200.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E2",
+       "from_mm": [
+        200.0,
+        0.0,
+        0.0
+       ],
+       "to_mm": [
+        200.0,
+        80.0,
+        0.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E3",
+       "from_mm": [
+        200.0,
+        80.0,
+        0.0
+       ],
+       "to_mm": [
+        0.0,
+        80.0,
+        0.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E4",
+       "from_mm": [
+        0.0,
+        80.0,
+        0.0
+       ],
+       "to_mm": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   ],
+   "joins": [],
+   "role": {
+    "is": "wall",
+    "why": "no rule of what a wall does fits it",
+    "name_agrees": null
+   }
+  },
+  {
+   "id": "W2",
+   "body": "B2",
+   "name": "Doubler",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 6400.0,
+   "size_mm": [
+    80.0,
+    80.0
+   ],
+   "along": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "centre_mm": [
+    100.0,
+    40.0,
+    1.3
+   ],
+   "normal": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "side_a": {
+    "faces": [
+     2
+    ],
+    "is": "upward",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     2
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      5
+     ],
+     "length_mm": 80.0,
+     "centre_mm": [
+      100.0,
+      0.0,
+      1.3
+     ],
+     "meets": []
+    },
+    {
+     "id": "E2",
+     "curves": [
+      6
+     ],
+     "length_mm": 80.0,
+     "centre_mm": [
+      140.0,
+      40.0,
+      1.3
+     ],
+     "meets": []
+    },
+    {
+     "id": "E3",
+     "curves": [
+      7
+     ],
+     "length_mm": 80.0,
+     "centre_mm": [
+      100.0,
+      80.0,
+      1.3
+     ],
+     "meets": []
+    },
+    {
+     "id": "E4",
+     "curves": [
+      8
+     ],
+     "length_mm": 80.0,
+     "centre_mm": [
+      60.0,
+      40.0,
+      1.3
+     ],
+     "meets": []
+    }
+   ],
+   "holes": [],
+   "loops": [
+    {
+     "is": "outline",
+     "pieces": [
+      {
+       "is": "line",
+       "edge": "E1",
+       "from_mm": [
+        60.0,
+        0.0,
+        1.3
+       ],
+       "to_mm": [
+        140.0,
+        0.0,
+        1.3
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E2",
+       "from_mm": [
+        140.0,
+        0.0,
+        1.3
+       ],
+       "to_mm": [
+        140.0,
+        80.0,
+        1.3
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E3",
+       "from_mm": [
+        140.0,
+        80.0,
+        1.3
+       ],
+       "to_mm": [
+        60.0,
+        80.0,
+        1.3
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E4",
+       "from_mm": [
+        60.0,
+        80.0,
+        1.3
+       ],
+       "to_mm": [
+        60.0,
+        0.0,
+        1.3
+       ]
+      }
+     ]
+    }
+   ],
+   "joins": [],
+   "role": {
+    "is": "wall",
+    "why": "no rule of what a wall does fits it",
+    "name_agrees": null
+   }
+  }
+ ],
+ "wall_joins": [],
+ "body_joins": [],
+ "limits": {
+  "slender": 5.0,
+  "taper_degrees": 10.0,
+  "smooth_degrees": 1.0
+ },
+ "axes": [
+  {
+   "direction": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "size_mm": 200.0
+  },
+  {
+   "direction": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "size_mm": 80.0
+  },
+  {
+   "direction": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "size_mm": 1.3
+  }
+ ],
+ "kind": {
+  "is": "walls",
+  "says": "2 walls",
+  "why": [
+   "no rule of a known kind fits it"
+  ],
+  "open": [
+   "what is this part, and what does it carry?"
+  ]
+ },
+ "file_unit": "millimetres",
+ "unit_checked": false,
+ "names_read": true
+}

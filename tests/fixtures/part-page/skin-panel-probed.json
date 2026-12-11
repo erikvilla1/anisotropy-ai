@@ -1,5 +1,5 @@
 {
- "about": "The skin panel as its page holds it, with a probe at its middle: the setup the MCP server's stand-in solves into part-probe-running.json and part-probe-done.json (ADR-0198)",
+ "about": "The skin panel as its page holds it, with a probe at its middle and a path across it there: the setup the MCP server's stand-in solves into part-probe-running.json and part-probe-done.json (ADR-0198)",
  "read": {
   "map": {
    "schema": "anisotropy.part-map.v1",
@@ -162,6 +162,121 @@
        "diameter_mm": 16.0
       }
      ],
+     "loops": [
+      {
+       "is": "outline",
+       "pieces": [
+        {
+         "is": "line",
+         "edge": "E1",
+         "from_mm": [
+          0.0,
+          0.0,
+          0.0
+         ],
+         "to_mm": [
+          200.0,
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "is": "line",
+         "edge": "E2",
+         "from_mm": [
+          200.0,
+          0.0,
+          0.0
+         ],
+         "to_mm": [
+          200.0,
+          80.0,
+          0.0
+         ]
+        },
+        {
+         "is": "line",
+         "edge": "E3",
+         "from_mm": [
+          200.0,
+          80.0,
+          0.0
+         ],
+         "to_mm": [
+          0.0,
+          80.0,
+          0.0
+         ]
+        },
+        {
+         "is": "line",
+         "edge": "E4",
+         "from_mm": [
+          0.0,
+          80.0,
+          0.0
+         ],
+         "to_mm": [
+          0.0,
+          0.0,
+          0.0
+         ]
+        }
+       ]
+      },
+      {
+       "is": "hole",
+       "hole": "H2",
+       "pieces": [
+        {
+         "is": "arc",
+         "from_mm": [
+          158.0,
+          40.0,
+          0.0
+         ],
+         "to_mm": [
+          158.0,
+          40.0,
+          0.0
+         ],
+         "centre_mm": [
+          150.0,
+          40.0,
+          0.0
+         ],
+         "radius_mm": 8.0,
+         "turn_degrees": 360.0
+        }
+       ]
+      },
+      {
+       "is": "hole",
+       "hole": "H1",
+       "pieces": [
+        {
+         "is": "arc",
+         "from_mm": [
+          55.0,
+          40.0,
+          0.0
+         ],
+         "to_mm": [
+          55.0,
+          40.0,
+          0.0
+         ],
+         "centre_mm": [
+          50.0,
+          40.0,
+          0.0
+         ],
+         "radius_mm": 5.0,
+         "turn_degrees": 360.0
+        }
+       ]
+      }
+     ],
      "joins": [],
      "role": {
       "is": "panel",
@@ -314,6 +429,24 @@
      0.0
     ],
     "name": "Middle of the panel"
+   }
+  ],
+  "paths": [
+   {
+    "id": "A1",
+    "wall": "W1",
+    "from_mm": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "to_mm": [
+     100.0,
+     80.0,
+     0.0
+    ],
+    "points": 9,
+    "name": "Across the middle"
    }
   ]
  }

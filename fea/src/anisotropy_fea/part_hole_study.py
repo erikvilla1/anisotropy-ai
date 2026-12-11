@@ -4,7 +4,8 @@ amendment 13, `hole_study`) on a part.
 How closely a hole's elements read the stress beside it depends on how sharply the laminate's stress peaks there, so no one count of
 elements round a hole is right for every laminate. A flat sheet loaded in its plane, solved as one layer of laminate theory
 (`part_solve.membrane_axis`, amendment 5), is solved with `ROUND_A_HOLE` elements round every hole, then with `RATIO` times as many,
-and so on, the element size elsewhere kept as the first solve's. The answer refined is the lowest strength ratio of the walls with a
+and so on, the element size elsewhere kept as the first solve's; where the setup refines a hole past that, the series starts at the
+count the first mesh has round its holes (ADR-0169 amendment 11). The answer refined is the lowest strength ratio of the walls with a
 hole, the number the part's answer states. From the last three the error left in the last is estimated by the coupon's own rule, one
 rule in one place (`hole_study.estimate`: Celik et al.'s grid convergence index for uneven steps, with the order and factor of safety
 of the form reported for Roache's index, `hole_study.order_and_safety`): the answer has settled when the three move one way, the steps shrinking as
@@ -52,9 +53,11 @@ MOST_MESHES = 6  # the most meshes the study solves below the ceiling, 64 to 486
 
 
 def applies(solved: Solved) -> bool:
-    """Whether the study refines this solve: a part with a hole solved by our shell or as one layer in its plane (CPS8R, `REFINED`),
+    """Whether the study refines this solve: a static answer (a part's natural frequencies, buckling and plies followed to failure keep
+    their one mesh, ADR-0202 and ADR-0205) of a part with a hole solved by our shell or as one layer in its plane (CPS8R, `REFINED`),
     whose walls with a hole have a strength ratio."""
-    return solved.answer["mesh"]["element"] in REFINED and bool(solved.model.holes) and lowest(solved) is not None
+    return (solved.setup.analysis == "static" and solved.answer["mesh"]["element"] in REFINED and bool(solved.model.holes)
+            and lowest(solved) is not None)
 
 
 def holed_walls(solved: Solved) -> list[str]:
@@ -94,7 +97,10 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
                              [float(wall["area_mm2"]) for wall in part_map["walls"]])
     if expected_elements(part_map, size, ROUND_A_HOLE) > most:  # a part past the ceiling already, solved where none is stated: not refined
         return first
-    solved: dict[int, Solved] = {ROUND_A_HOLE: first}
+    # the series starts at the count the first mesh already has round its holes: more than `ROUND_A_HOLE` where the setup refines a
+    # hole (`refine`), whose stated size holds until the study's own ring is finer, so that every mesh after it is finer round each hole
+    start = max(ROUND_A_HOLE, *(int(hole["elements"]) for hole in first.model.holes))
+    solved: dict[int, Solved] = {start: first}
     entries: dict[int, dict] = {}
     refused: list[int] = []
     too_large: list[int] = []
@@ -131,7 +137,7 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
         return expected_elements(part_map, size, count) * max(grown) <= most and all(count < over for over in too_large)
 
     series: list[dict] = []
-    count = ROUND_A_HOLE
+    count = start
     chosen, limit, capped = None, False, False
     while True:
         made = entry(count)
@@ -161,7 +167,7 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
             finest = largest_fitting(fits, series[-1]["round"])
             last = []
             for step in (RATIO**2, RATIO, 1.0):
-                made = entry(max(ROUND_A_HOLE, rounds(finest / step)))
+                made = entry(max(start, rounds(finest / step)))
                 if made is None:
                     break
                 if not last or made["round"] != last[-1]["round"]:
@@ -216,7 +222,7 @@ def study_check(chosen: list[dict], found: dict | None, series: list[dict], limi
     overall = min((w["lowest_strength_ratio"] for w in answered.answer["walls"] if w.get("lowest_strength_ratio") is not None), default=None)
     fails = overall is not None and overall < 1.0 and (overall < ratios[-1] or falling)
     swung = not settled and swinging(chosen)
-    read = ", ".join(f"{e['ratio']:.4g} at {e['round']}" for e in chosen[-(SWINGS + 2 if swung else 3):])
+    read = ", ".join(f"{e['ratio']:.4g} at {e['elements_round']}" for e in chosen[-(SWINGS + 2 if swung else 3):])
     tail = ratios[-(SWINGS + 2):]
     spread = (max(tail) - min(tail)) / (abs(tail[-1]) or 1.0)
     left = None if found is None else found.get("left")

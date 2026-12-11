@@ -2,11 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  changeLine, previewPlace, previewRows, readRepairAsk, repairAnswer, REPAIR_EXAMPLES, REPAIR_ROUTES, routeRepairAsk, sweepHeading, sweepLine, sweepTable,
+  asksRepairPlan, changeLine, previewPlace, previewRows, readRepairAsk, repairAnswer, REPAIR_EXAMPLES, REPAIR_ROUTES, routeRepairAsk, setupOf, sweepHeading, sweepLine, sweepTable,
   type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairSweepAnswer,
 } from "../lib/repair-chat";
 import {
-  BOND_ONSET_UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
+  BOND_ONSET_UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH, EXAMPLE_REPAIR, EXTERNAL_REPAIR, LET_GO_IS_NOT_THE_STRENGTH, NOT_THE_STRENGTH, withValue,
   type RepairAnswer, type RepairBond, type RepairPliesJob, type RepairSolve,
 } from "../lib/repair";
 import { bannedIn } from "../lib/studio-copy";
@@ -26,9 +26,12 @@ const BOND = read<RepairBond>("example-bond");
 const CAN_FOLLOW: RepairHeld = { ...HAND, bondNeeds: [] };
 const FOLLOWED: RepairHeld = { ...SOLVED, bond: BOND.report, bondNeeds: [] };
 // the repair carried until it cannot hold the load (ADR-0141): the page that can carry it, and the page that has
-const PLIES = read<RepairPliesJob>("example-plies").report!, PLIES_FINER = read<RepairPliesJob>("example-plies-finer").report!;
+const PLIES = read<RepairPliesJob>("example-plies").report!, PLIES_FINER = read<RepairPliesJob>("example-plies-finer").report!,
+  PLIES_SETTLE = read<RepairPliesJob>("example-plies-settle").report!;
 const CAN_CARRY: RepairHeld = { ...CAN_FOLLOW, pliesNeeds: [] };
 const CARRIED: RepairHeld = { ...FOLLOWED, plies: PLIES, pliesNeeds: [] };
+// the example's run says why its loads are not settled values (ADR-0141 amendments 5 and 6), and the chat says it beside them
+const UNSETTLED = "Matrix cracks soften side by side in 4,532 pairs of neighbouring elements along the load, each spending the crack's energy, so the loads are not settled values: they move with the mesh. A break reached elements 4.18 times larger than the smallest it softened in, which can hold a crack back and so read the load high. A break had begun by the largest load held, so that load is what this mesh gives, not a settled value: a break's load comes down as the mesh is refined, and it may read high by an amount one mesh cannot say. The break ran through elements up to 0.17 of the length over which it spends its energy.";
 const ON_TOP: RepairHeld = { repair: EXTERNAL_REPAIR, report: EXTERNAL.report, slice: null, sliceStale: false, needs: [] };
 const say = (message: string, held: RepairHeld = HAND) => repairAnswer(readRepairAsk(message, held.report?.kind ?? "flush"), held);
 
@@ -367,15 +370,17 @@ test("the load the repair carries is answered from the run with the plies damagi
     "how much can it carry", "what load does it carry before it fails", "load capacity", "when does the repair fail"];
   for (const message of asks) assert.deepEqual(readRepairAsk(message), { route: "repair-result", topic: "carries" }, message);
   const carries = say("what is the largest load it carries", CARRIED);
-  assert.deepEqual([carries.kind, carries.heading, carries.panel, carries.offer], ["result", "The slice carries 1,185 N/mm in this model", "repair-solve", undefined]);
-  assert.deepEqual(carries.lines, ["It holds 1,185 N/mm and does not hold 1,190 N/mm.", "The first softening is at 208 N/mm: the bond." + BOND_ONSET_UNSETTLED,
-    "What gives is the plies: no part of the bond has parted at that load.", CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED]);
+  assert.deepEqual([carries.kind, carries.heading, carries.panel, carries.offer], ["result", "This mesh gives 1,169 N/mm in this model", "repair-solve", undefined]);
+  assert.deepEqual(carries.lines, ["It holds 1,169 N/mm and does not hold 1,174 N/mm.", "The first softening is at 208 N/mm: the bond." + BOND_ONSET_UNSETTLED,
+    "What gives is the plies: no part of the bond has parted at that load.", UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH]);
   assert.deepEqual(carries.data, { held: PLIES.load.held, not_held: PLIES.load.not_held, onset: PLIES.onset.load });
   // with a second run on a finer mesh, how far the load moved is said
-  assert.ok(say("max load", { ...CARRIED, pliesFiner: PLIES_FINER }).lines.includes("On a mesh a fifth finer (7,458 elements against 6,322) it carries 1,193 N/mm: the load moves 0.74 % between the two meshes."));
+  assert.ok(say("max load", { ...CARRIED, pliesFiner: PLIES_FINER }).lines.includes("On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,173 N/mm: the load moves 0.3 % between the two meshes."));
+  // settled on three meshes (ADR-0141 amendment 7): the loads on the three and how far the load may still move, after the finer mesh's
+  assert.ok(say("max load", { ...CARRIED, pliesFiner: PLIES_FINER, pliesSettle: PLIES_SETTLE }).lines.includes("On a mesh a fifth finer (7,458 elements against 6,322) that mesh gives 1,173 N/mm: the load moves 0.3 % between the two meshes. On three meshes (6,322, 7,458 and 9,008 elements) the load held is 1,169, 1,173 and 1,179 N/mm: the meshes do not close one way, so how far the load may still move is not known from them."));
   // a run whose time came first gives a floor, said as one
   const floor = say("what is the largest load", { ...CARRIED, plies: { ...PLIES, load: { ...PLIES.load, not_held: null, spread: null }, ended: "time" } });
-  assert.equal(floor.heading, "The slice carries at least 1,185 N/mm in this model");
+  assert.equal(floor.heading, "This mesh gives at least 1,169 N/mm in this model");
   assert.match(floor.lines[0], /^The run reached the time it is given before it found a load the slice cannot hold/);
   // not carried yet: the offer to start it; under way: what it is doing; changed since: said; what it still needs: named, with its step
   const offer = say("what is the largest load it carries", CAN_CARRY);
@@ -402,39 +407,39 @@ test("the load the repair carries is answered from the run with the plies damagi
 
 test("what had failed at that load is the run's own counts, a yes or no opens with it, and the bond is set against the plies by them (ADR-0141)", () => {
   const failed = say("what had failed by then", CARRIED);
-  assert.equal(failed.heading, "At 1,185 N/mm plies have cracked and no bond has parted");
+  assert.equal(failed.heading, "At 1,169 N/mm plies have cracked and no bond has parted");
   assert.deepEqual(failed.lines, [
-    "15.71 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
-    "13 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in laminate ply 2 (0°), 36.21 mm from the middle.",
-    "4,571 of the 6,322 elements of ply are cracked along the fibres, 42 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
+    "15.23 mm of the bond's 62.1 mm is past its strength and still carrying, and none has parted.",
+    "13 of the 6,322 elements of ply are broken across the fibres, 0 of them through; the worst is in patch ply 4 (45°), 37.41 mm from the middle.",
+    "4,558 of the 6,322 elements of ply are cracked along the fibres, 41 of them through; the worst is in laminate ply 4 (90°), 13.69 mm from the middle.",
     "What gives is the plies: no part of the bond has parted at that load.",
-    `The slice carries 1,185 N/mm in this model. ${CARRIES_IS_NOT_THE_STRENGTH}`, PLIES_BEING_CORRECTED,
+    `This mesh gives 1,169 N/mm in this model. ${CARRIES_IS_NOT_THE_STRENGTH}`,
   ]);
   for (const message of ["which plies crack", "what gives", "where is the matrix cracking", "what breaks in the plies"]) assert.equal(say(message, CARRIED).heading, failed.heading, message);
   assert.deepEqual(readRepairAsk("do the fibres break"), { route: "repair-result", topic: "carries", failed: true, crack: "fibre" });
-  assert.equal(say("do the fibers break", CARRIED).heading, "Yes: fibres are broken in 13 elements at 1,185 N/mm");
-  assert.equal(say("does the matrix crack?", CARRIED).heading, "Yes: the matrix is cracked in 4,571 elements at 1,185 N/mm");
+  assert.equal(say("do the fibers break", CARRIED).heading, "Yes: fibres are broken in 13 elements at 1,169 N/mm");
+  assert.equal(say("does the matrix crack?", CARRIED).heading, "Yes: the matrix is cracked in 4,558 elements at 1,169 N/mm");
   const whole = { ...CARRIED, plies: { ...PLIES, at_held: { ...PLIES.at_held, plies: PLIES.at_held.plies.filter((row) => row.crack === "matrix") } } };
-  assert.equal(say("do the fibres break", whole).heading, "No: no fibres are broken at 1,185 N/mm");
+  assert.equal(say("do the fibres break", whole).heading, "No: no fibres are broken at 1,169 N/mm");
   const nothing = { ...CARRIED, plies: { ...PLIES, at_held: { ...PLIES.at_held, bond: { ...PLIES.at_held.bond, softening: 0 }, plies: [] } } };
-  assert.equal(say("what had failed", nothing).heading, "Nothing had failed at 1,185 N/mm, the largest load held");
+  assert.equal(say("what had failed", nothing).heading, "Nothing had failed at 1,169 N/mm, the largest load held");
   const softening = { ...CARRIED, plies: { ...PLIES, at_held: { ...PLIES.at_held, plies: [] } } };
-  assert.equal(say("what had failed", softening).heading, "At 1,185 N/mm the bond is softening and nothing has parted");
+  assert.equal(say("what had failed", softening).heading, "At 1,169 N/mm the bond is softening and nothing has parted");
   const both = { ...CARRIED, plies: { ...PLIES, at_held: { ...PLIES.at_held, bond: { ...PLIES.at_held.bond, parted: 3 } } } };
-  assert.equal(say("what had failed", both).heading, "At 1,185 N/mm the bond and the plies have begun to fail");
+  assert.equal(say("what had failed", both).heading, "At 1,169 N/mm the bond and the plies have begun to fail");
   assert.equal(say("does the bond fail before the plies", both).heading, "The bond and the plies have both begun to fail");
   // the bond against the plies: the carried run answers it, whether or not the bond alone was followed
   const before = say("does the bond fail before the plies", CARRIED);
   assert.equal(before.heading, "No: the plies give first in this model; no bond has parted");
-  assert.equal(before.lines[0], "The slice carries 1,185 N/mm in this model. It holds 1,185 N/mm and does not hold 1,190 N/mm.");
-  assert.deepEqual(before.lines.slice(-2), [CARRIES_IS_NOT_THE_STRENGTH, PLIES_BEING_CORRECTED]);
+  assert.equal(before.lines[0], "This mesh gives 1,169 N/mm in this model. It holds 1,169 N/mm and does not hold 1,174 N/mm.");
+  assert.deepEqual(before.lines.slice(-2), [UNSETTLED, CARRIES_IS_NOT_THE_STRENGTH]);
   assert.equal(say("what fails first, the bond or the plies", { ...CARRIED, bond: null }).heading, "The plies give first in this model; no bond has parted");
   const parted = { ...CARRIED, plies: { ...PLIES, at_held: { ...PLIES.at_held, bond: { ...PLIES.at_held.bond, parted: 3 }, plies: [] } } };
   assert.equal(say("does the bond fail before the plies", parted).heading, "Yes: the bond gives first in this model; no ply has failed");
   // the verdict lists the carried load with the rest, and still gives none
   const verdict = say("is it strong enough", CARRIED);
   assert.equal(verdict.heading, "This page gives no strength or verdict");
-  assert.ok(verdict.lines.includes(`With the plies damaging as well, it carries 1,185 N/mm in this model and not 1,190 N/mm. ${PLIES_BEING_CORRECTED}`));
+  assert.ok(verdict.lines.includes(`With the plies damaging as well, this mesh gives 1,169 N/mm in this model and not 1,174 N/mm; a break had begun by then, so it may read high.`));
   assert.equal(verdict.lines.at(-1), "None of these is the repair's strength: plies parting from each other are not followed, and what the analysis leaves out is listed under the results.");
   assert.equal(verdict.data.carries, PLIES.load.held);
 });
@@ -475,7 +480,7 @@ test("a command is started or pointed to, and what cannot be read is said with e
 test("every route is reached, and no answer names a tool or calls a number a strength", () => {
   const messages: Record<(typeof REPAIR_ROUTES)[number], string> = {
     "repair-change": "add a step", "repair-sweep": "sweep the step length", "repair-result": "what is the largest shear?", "repair-reference": "why does the shear peak?",
-    "repair-command": "solve the slice", "repair-unread": "hello", "repair-plan": "add a step and solve the slice", "repair-suggest": "what should I change?",
+    "repair-command": "solve the slice", "repair-unread": "hello", "repair-plan": "add a step and solve the slice", "repair-suggest": "what should I change?", "repair-search": "find me a better repair",
   };
   // a planned request goes to the planner only where a model reads (ADR-0144, step 5); the rest read the same with or without one
   for (const route of REPAIR_ROUTES) assert.equal(routeRepairAsk(messages[route], "flush", undefined, true).route, route);
@@ -548,7 +553,7 @@ test("where a repair fails first and in which ply is read from the run that carr
   assert.equal(first.heading, "The bond softens first, at 208 N/mm", "the carried run's first softening, not the elastic slice's first ply");
   assert.ok(first.lines.some((l) => l.startsWith("The plies first crack between 274.8 and 316 N/mm")), "the loads the plies first crack between, from the run's levels");
   assert.ok(first.lines.some((l) => /laminate ply 6 \(−45°\) reach a strength first, at 460\.3 N\/mm/.test(l)), "the elastic slice's first ply beside it");
-  assert.deepEqual(first.mark, { ply: { kind: "parent", ply: 4, r: PLIES.at_held.plies[1].worst.r }, words: "Worst crack at 1,185 N/mm: Laminate ply 4 (90°)" });
+  assert.deepEqual(first.mark, { ply: { kind: "parent", ply: 4, r: PLIES.at_held.plies[1].worst.r }, words: "Worst crack at 1,169 N/mm: Laminate ply 4 (90°)" });
   // the elastic slice alone: its first ply, marked
   const slice = say("which ply fails first", SOLVED);
   assert.equal(slice.heading, "Laminate ply 6 (−45°) at 460.3 N/mm");
@@ -560,4 +565,30 @@ test("where a repair fails first and in which ply is read from the run that carr
   assert.equal(say("whats the largest stress in the plies").kind, "none", "by hand the plies are not checked: the slice gives them");
   assert.deepEqual(say("where is the max stress and how big is it?", SOLVED).mark, { peak: "shear" });
   assert.deepEqual(say("what is the peel stress?", SOLVED).mark, { peak: "peel" });
+});
+
+test("grips, a gauge or a weave stated in a sentence go to the plan, and with no model nothing starts without them (ADR-0219)", () => {
+  const gripped = "Grip the strip at its ends 200 mm apart, read the strain over a 40 mm gauge on the back face, and carry it until it cannot hold the load";
+  assert.deepEqual(readRepairAsk(gripped), { route: "repair-unread", states: ["held", "gauge"] }, "the run never starts with the grips and the gauge dropped");
+  assert.equal(asksRepairPlan(gripped), true);
+  assert.deepEqual(readRepairAsk("read the strain over a 40 mm gauge on the front face"), { route: "repair-unread", states: ["gauge"] });
+  assert.deepEqual(readRepairAsk("make the patch plies a woven fabric"), { route: "repair-unread", states: ["weave"] });
+  assert.deepEqual(readRepairAsk("mount it in the test machine grips and put an extensometer on the back face"), { route: "repair-unread", states: ["held", "gauge"] });
+  assert.equal(asksRepairPlan("make the step length 12 mm and grip it at its ends"), true, "a change with grips is one plan");
+  // a question of them is asked, never planned; a command without them is as before
+  for (const asked of ["what is a gauge length", "what strain does the gauge read?", "is the laminate woven?", "explain the grips"]) {
+    assert.deepEqual(setupOf(asked), [], asked);
+    assert.equal(asksRepairPlan(asked), false, asked);
+  }
+  assert.deepEqual(readRepairAsk("carry it until it cannot hold the load"), { route: "repair-command", command: "plies" });
+  assert.deepEqual(setupOf("the gauge modulus"), [], "a gauge named with no length and nothing done to it states nothing");
+  const said = repairAnswer(readRepairAsk(gripped), {} as RepairHeld);
+  assert.equal(said.kind, "redirect");
+  assert.equal(said.heading, "Grips and a gauge are set in the steps");
+  assert.equal(said.panel, "repair-loads");
+  assert.match(said.lines[0], /“How the panel is held” to “Gripped at its ends, free to bend”/);
+  assert.equal(said.lines.at(-1), "Nothing was changed or started from this message.");
+  const woven = repairAnswer(readRepairAsk("the patch is a plain weave fabric"), {} as RepairHeld);
+  assert.equal(woven.heading, "A ply's weave is set in the steps");
+  assert.equal(woven.panel, "repair-laminate");
 });

@@ -22,10 +22,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from anisotropy_api import access, coupon_jobs
+from anisotropy_api import access, coupon_jobs, solver_faults
 from anisotropy_api.coupon_jobs import JOBS_PREFIX, PART_INPUT, PART_SOLVE_ENVIRONMENT, CouponJobs, Job, part_job_command, part_solve_environment
 from anisotropy_api.live import STEP_ENVIRONMENT, LiveSolver
-from anisotropy_api.main import (ENQUEUE_HEADER, NO_SUCH_RESULTS, PART_MODEL_GONE, PART_SOLVE_NOT_STARTED, PART_SOLVE_STOPPED, PART_SOLVE_TOO_LARGE,
+from anisotropy_api.main import (ENQUEUE_HEADER, NO_SUCH_RESULTS, PART_FIELD_GONE, PART_MODEL_GONE, PART_SOLVE_NOT_STARTED, PART_SOLVE_STOPPED, PART_SOLVE_TOO_LARGE,
                                  SETUP_BUSY, app, job_recorder)
 from anisotropy_api.records import fetch_job, fetch_run, insert_job, update_job
 from anisotropy_api.schemas import PART_SETUP_LIMIT_BYTES, PART_SOLVE_BODY_LIMIT, STEP_LIMIT_BYTES
@@ -91,6 +91,9 @@ if then == "FILES":  # the model as the two files the real tool writes beside it
     (out / "part-abaqus.inp").write_text("*Heading\n the made-up part\n")
     (out / "part-ansys.cdb").write_text("/PREP7\n! the made-up part\n")
     outputs.update({"abaqus_model": str((out / "part-abaqus.inp").resolve()), "ansys_model": str((out / "part-ansys.cdb").resolve())})
+if then == "FIELD":  # each element's and node's values, as the real tool writes them beside its part-result (ADR-0223)
+    (out / "part-field.json").write_text(json.dumps({"schema": "anisotropy.part-field.v1", "analysis": "static", "left_out": []}))
+    outputs["result_field"] = str((out / "part-field.json").resolve())
 progress.write_text(json.dumps({"stage": None, "done": stages, "stages": stages, "outputs": {}}))
 result.write_text(json.dumps({"status": "done", "message": "Solved: the lowest strength ratio is 37.62 (max_stress) on wall W1, ply 1; the "
                               "largest displacement is 4.552 mm on wall W1", "coupon": None, "attempt": None,
@@ -206,6 +209,27 @@ def test_a_setup_that_is_not_ready_is_answered_422_with_its_check_and_no_job_sta
     assert jobs.jobs == {}, "no job started"
 
 
+def test_a_sweep_goes_to_the_job_as_sent_and_one_with_a_mesh_study_or_one_value_is_refused(here, monkeypatch):
+    """ADR-0171 amendment 7: a sweep of listed values travels in the job's request; a mesh study beside it, a single value or a sweep
+    of a thickness with no walls is refused 422 before anything is checked or started."""
+    jobs, _ = here
+    given = []
+    start = CouponJobs.start_part_solve
+
+    def spy(self, *args, **kwargs):
+        given.append(kwargs.get("sweep"))
+        return start(self, *args, **kwargs)
+
+    monkeypatch.setattr(CouponJobs, "start_part_solve", spy)
+    sweep = {"what": "total_thickness", "walls": ["W1"], "values": [1.0, 2.0, 4.0]}
+    assert ended(client.post(SOLVES, json=sent(sweep=sweep)).json()["job_id"])["state"] == "done"
+    assert given == [sweep]
+    for wrong in ({"sweep": sweep, "mesh_study": True}, {"sweep": {**sweep, "values": [1.0]}},
+                  {"sweep": {"what": "total_thickness", "values": [1.0, 2.0]}}, {"sweep": {"what": "load", "load": "L1", "values": [1.0, 1.0]}}):
+        assert client.post(SOLVES, json=sent(**wrong)).status_code == 422, wrong
+    assert len(given) == 1
+
+
 def test_the_checker_is_given_the_map_and_the_setup_as_part_setups_gives_them(here, monkeypatch):
     asked = []
     check = LiveSolver.check_part_setup
@@ -242,6 +266,27 @@ def test_a_refusal_is_failed_with_the_solves_sentence_and_a_stop_says_what_to_do
     assert stopped["state"] == "stopped" and stopped["message"] == PART_SOLVE_STOPPED and stopped["problem"] is None
     for job in jobs.jobs.values():
         assert not (job.folder / PART_INPUT).exists(), "removed whatever the run's end"
+
+
+def test_a_done_solves_result_field_comes_back_as_the_tool_wrote_it_and_never_before_it_is_done(here):
+    """ADR-0223: each element's and node's values the solve's tool wrote beside its part-result, read with no model asked; never while
+    the solve runs or after it failed, and a solve that kept none says to solve again."""
+    jobs, tmp_path = here
+    done = ended(client.post(SOLVES, json=sent(then="FIELD")).json()["job_id"])
+    assert done["state"] == "done"
+    field = client.get(f"{SOLVES}/{done['job_id']}/field")
+    assert field.status_code == 200 and field.headers["content-type"].startswith("application/json")
+    assert field.json() == {"schema": "anisotropy.part-field.v1", "analysis": "static", "left_out": []}
+    older = ended(client.post(SOLVES, json=sent()).json()["job_id"])  # a solve whose tool wrote no field
+    gone = client.get(f"{SOLVES}/{older['job_id']}/field")
+    assert gone.status_code == 404 and gone.json()["detail"] == PART_FIELD_GONE
+    refused = ended(client.post(SOLVES, json=sent(then="REFUSE")).json()["job_id"])
+    assert client.get(f"{SOLVES}/{refused['job_id']}/field").status_code == 409
+    running = client.post(SOLVES, json=sent(then="WAIT")).json()
+    assert client.get(f"{SOLVES}/{running['job_id']}/field").status_code == 409
+    (tmp_path / "release").touch()
+    ended(running["job_id"])
+    assert client.get(f"{SOLVES}/{uuid.uuid4()}/field").json()["detail"] == NO_SUCH_RESULTS
 
 
 def test_a_done_solves_model_comes_back_as_the_abaqus_and_ansys_files_the_tool_wrote_and_never_before_it_is_done(here):
@@ -367,7 +412,9 @@ def test_through_the_queue_the_file_waits_in_the_store_never_the_row_and_is_gone
     assert status["state"] == "done" and status["message"] == HEADLINE and status["result"]["seen"]["sha256"] == hashlib.sha256(STEP).hexdigest()
     run = fetch_run(table, uuid.UUID(status["run_id"]))
     assert run.endpoint == SOLVES and run.status == "solved" and run.inputs == row.inputs
-    assert run.response == {"state": "done", "walls": 2, "regions": 1, "elements": 40, "seconds": 1.2, "job_id": str(job_id)}
+    # with the solver faults its build has fixed (ADR-0222 amendment 4), by which a job closed on it is told from one solved before a fix
+    assert run.response == {"state": "done", "walls": 2, "regions": 1, "elements": 40, "seconds": 1.2, "job_id": str(job_id),
+                            "faults_fixed": solver_faults.fixed_here()}
     kept = json.dumps([run.inputs, run.response, run.error])
     assert "part.step" not in kept and "request.json" not in kept and "ISO-10303" not in kept and "anisotropy.part-map.v1" not in kept
 
@@ -524,6 +571,10 @@ def test_a_surface_part_is_mapped_set_up_and_solved_as_a_job_by_the_real_tools(t
     assert abaqus.status_code == 200 and abaqus.text.startswith("*Heading") and abaqus.text.count("*Shell Section") == 1
     ansys = client.get(f"{SOLVES}/{status['job_id']}/model", params={"program": "ansys"})
     assert ansys.status_code == 200 and ansys.text.count("SECDATA,") == 4
+    field = client.get(f"{SOLVES}/{status['job_id']}/field").json()  # each element's values, on the mesh the answer came from (ADR-0223)
+    assert field["schema"] == "anisotropy.part-field.v1" and field["mesh"]["elements"]["shape"] == [1344, 4] and field["left_out"] == []
+    assert field["strength_used"]["lowest_ratio"] == result["walls"][0]["lowest_strength_ratio"]
+    assert field["displacement"]["largest_mm"] == result["displacement"]["largest_mm"]
 
 
 def test_a_done_solves_standing_carries_the_fea_agents_skills_for_the_situations_its_checks_found(here):

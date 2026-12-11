@@ -48,7 +48,7 @@ def test_a_request_holds_what_its_plans_steps_quote_and_list_and_what_waits_in_a
         "while a plan asks, its stage's words wait for the answer")
     refused = {**planned, "plan": {"state": "refused", "steps": [], "unread": []}}
     assert account.not_placed(STATEMENT, account.request_spans([refused, waiting]), account.part_lengths(PANEL_MAP)) == ["[0/90]4s"], (
-        "a refused plan says why beside the request; its stage's numbers are not 'used by no step' (ADR-0206 amendment 13)")
+        "a refused plan says why beside the request; its stage's numbers are not 'used by no step' (ADR-0206 amendment 28)")
 
 
 @pytest.mark.parametrize("statement, left", [
@@ -59,7 +59,7 @@ def test_a_request_holds_what_its_plans_steps_quote_and_list_and_what_waits_in_a
     ("Report:\n2. the stress", ["2"]),
 ])
 def test_a_lists_markers_are_no_numbers_written(statement, left):
-    """ADR-0206 amendment 13: the markers of a numbered request ("1.", "2)") count up from 1 and are no quantity; any other number is
+    """ADR-0206 amendment 28: the markers of a numbered request ("1.", "2)") count up from 1 and are no quantity; any other number is
     still listed when no step places it."""
     assert account.not_placed(statement, []) == left
 

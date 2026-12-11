@@ -15,7 +15,7 @@ import json
 import math
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -32,6 +32,7 @@ PROVIDER_ANTHROPIC = "anthropic"
 MAX_TOKENS = 2000
 EFFORT = "low"  # every call; its tokens and cost are kept per call (ADR-0120)
 FALLBACK_BETA = "server-side-fallback-2026-07-01"  # the "default" fallbacks form routes a declined request by its category
+CACHE_MARK = {"type": "ephemeral"}  # kept by the provider for five minutes, counted afresh from each reading (ADR-0220)
 # How every explanation reads (ADR-0091, docs/copy-style-guide.md): the product's own words, no model, vendor or tool named. The words are
 # a shared rule of the agents' files (ADR-0185, api/specialists/rules/voice.md), read here for every writer; each begins with a space,
 # as it is added to the end of a writer's instructions.
@@ -132,6 +133,7 @@ def tool_choice_schema(names: list[str]) -> dict[str, Any]:
 # the words not read, the plan given again.
 PLAN_MAX_TOKENS = 4000
 STAGES_MAX_TOKENS = 2000  # a list of at most six stages, each a few quotes and one line (ADR-0191)
+TARGETS_MAX_TOKENS = 2000  # at most six targets and six things said of the article, each a few quotes (ADR-0221)
 REPORT_MAX_TOKENS = 4000  # five sections of at most three short paragraphs, with the ids of their theory and rows (ADR-0192)
 PLAN_SYSTEM = specialists.load("coupon-plate").instructions
 PLAN_STEPS = " " + specialists.rule("plan-steps")
@@ -282,6 +284,8 @@ class Assistant(Protocol):
 
     def report(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading: ...
 
+    def targets(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading: ...
+
 
 def numbers_in(text: str) -> list[str]:
     return NUMBER.findall(text)
@@ -390,6 +394,10 @@ class TemplateAssistant:
         """The template writes no words of a report: code's report from the record alone stands (`report.template_report`, ADR-0192)."""
         return Reading(None, "template", None)
 
+    def targets(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
+        """The template reads no target from a sentence: the pass rule is `unavailable` (ADR-0221)."""
+        return Reading(None, "template", None)
+
 
 # The models the real-model Assistant check (ADR-0121, check 2) has been run with over every bank, by id, with the run (ADR-0121
 # amendment 8). A model joins only by pull request, after a run with it (the workflow's `model` input) fails no more answers than the
@@ -450,6 +458,9 @@ class LimitedAssistant(TemplateAssistant):
     def report(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
         return self._reading()
 
+    def targets(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
+        return self._reading()
+
 
 def _sentences(text: str) -> tuple[str, ...]:
     parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+|\n+", text.strip()) if p.strip()]
@@ -461,10 +472,11 @@ class ClaudeAssistant:
 
     name = PROVIDER_ANTHROPIC
 
-    def __init__(self, model: str, client: Any | None = None, client_factory: Callable[[], Any] | None = None):
+    def __init__(self, model: str, client: Any | None = None, client_factory: Callable[[], Any] | None = None, fast: Iterable[str] = ()):
         self.model = model
         self._client = client
         self._factory = client_factory
+        self.fast = frozenset(fast)  # the features whose calls ask for fast mode (ADR-0225); none unless the deployment names them
 
     @property
     def client(self) -> Any:
@@ -477,6 +489,19 @@ class ClaudeAssistant:
                 self._client = anthropic.Anthropic()
         return self._client
 
+    def _once(self) -> Any:
+        """The client asking once, without the SDK's own waits and retries after a rate limit, where the client can say so."""
+        with_options = getattr(self.client, "with_options", None)
+        return with_options(max_retries=0) if callable(with_options) else self.client
+
+    @staticmethod
+    def marked(system: str) -> list[dict[str, Any]]:
+        """The instructions as the one block a request sends them in, marked for the provider's prompt cache (ADR-0220). A reader's
+        instructions are the same in every request, so the provider keeps them after the first, one entry for each schema they are
+        sent with, and a request within five minutes reads them at a twentieth of the input price. The text is unchanged: the model
+        is shown the same words."""
+        return [{"type": "text", "text": system, "cache_control": dict(CACHE_MARK)}]
+
     def _ask(self, feature: str, system: str, user: str, schema: dict[str, Any] | None = None,
              max_tokens: int = MAX_TOKENS) -> tuple[str | None, str | None, ModelCall | None]:
         """The model's text, or None with the reason it gave none; with a schema, the text is JSON in that schema (structured outputs).
@@ -486,12 +511,17 @@ class ClaudeAssistant:
         output_config: dict[str, Any] = {"effort": EFFORT}
         if schema is not None:
             output_config["format"] = {"type": "json_schema", "schema": schema}
+        request = dict(model=self.model, max_tokens=max_tokens, system=self.marked(system), output_config=output_config,
+                       betas=[FALLBACK_BETA], fallbacks="default", messages=[{"role": "user", "content": user}])
         started = time.monotonic()
         try:
-            response = self.client.beta.messages.create(
-                model=self.model, max_tokens=max_tokens, system=system, output_config=output_config,
-                betas=[FALLBACK_BETA], fallbacks="default", messages=[{"role": "user", "content": user}],
-            )
+            if feature in self.fast:
+                try:  # fast mode has a rate limit of its own: past it, the call is asked at standard speed at once (ADR-0225)
+                    response = self._once().beta.messages.create(**request, speed="fast")
+                except anthropic.RateLimitError:
+                    response = self.client.beta.messages.create(**request)
+            else:
+                response = self.client.beta.messages.create(**request)
         except anthropic.AuthenticationError as exc:
             return None, f"the model's credential was refused: {exc.message}", None
         except anthropic.RateLimitError:
@@ -597,6 +627,15 @@ class ClaudeAssistant:
         agent's file's words for its call."""
         return self._read("write_report", system, view, schema, REPORT_MAX_TOKENS)
 
+    def targets(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
+        """The Verification agent's reading of a sentence (ADR-0221), as JSON in the schema asked for and not yet judged: which values
+        of a result the engineer states a target for, each by name and place from those on offer and by quotes of the sentence, or a
+        question back; the agent's checks read it and take every number from the quotes. `view` is what the model may see: the sentence,
+        the ids and places of the result's walls, points read and supports, and the values on offer. Never a value of the result, a
+        name, a note, an email or another project (R-11). `system` is the agent's file's words for its call. Billed as
+        `read_question`: the reading of what an engineer asks (ADR-0120), as `answer_general` is billed as `answer_question`."""
+        return self._read("read_question", system, view, schema, TARGETS_MAX_TOKENS)
+
     def choose_tools(self, view: dict[str, Any]) -> Reading:
         """The model's choice among the tools on offer (ADR-0094, part 8), in a schema that holds their names and nothing else. `view` is
         what the model may see: the message, each tool's name and description, and the names of those already done."""
@@ -604,10 +643,10 @@ class ClaudeAssistant:
         return self._read("choose_tools", TOOL_CHOICE_SYSTEM, view, tool_choice_schema(names), TOOL_CHOICE_MAX_TOKENS)
 
 
-def assistant_for(provider: str | None, model: str | None) -> Assistant:
-    """The writer the settings name: the template when the assistant is off."""
+def assistant_for(provider: str | None, model: str | None, fast: Iterable[str] = ()) -> Assistant:
+    """The writer the settings name: the template when the assistant is off; `fast`, the features whose calls ask for fast mode."""
     if provider is None:
         return TemplateAssistant()
     if provider == PROVIDER_ANTHROPIC:
-        return ClaudeAssistant(model or "")
+        return ClaudeAssistant(model or "", fast=fast)
     raise ValueError(f"unknown assistant provider {provider!r}")

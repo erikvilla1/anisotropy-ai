@@ -10,6 +10,7 @@
   "solve",
   "read",
   "settle",
+  "refine",
   "twin"
  ],
  "stages": [
@@ -18,7 +19,9 @@
   "solve",
   "read",
   "settle",
+  "refine",
   "study",
+  "cases",
   "twin"
  ],
  "message": null,

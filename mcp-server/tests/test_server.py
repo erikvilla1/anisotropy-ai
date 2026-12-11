@@ -22,13 +22,13 @@ FIELDS = fixture("fields.json")
 EXPLANATION = fixture("explanation.json")
 # the part agent's tools, registered from the shared list first (ADR-0177, `tests/test_part_tools.py`), then the server's own
 PART_TOOLS = ["read_part", "check_part_setup", "read_part_model", "solve_part", "study_part_mesh", "design_part_layup", "repair_part_wall", "part_job", "search_part_references"]
-TOOLS = [*PART_TOOLS, "list_materials", "material_values", "describe_coupon_form", "check_setup", "read_plate", "preview_plate_change", "read_shape", "preview_shape_change",
+TOOLS = [*PART_TOOLS, "list_materials", "material_values", "search_references", "find_designs", "find_past_jobs", "solve_laminate", "describe_coupon_form", "check_setup", "read_plate", "preview_plate_change", "read_shape", "preview_shape_change",
          "solve_coupon", "result_values", "result_extreme", "explain_result",
          "read_wing", "wing_results", "wing_rules", "wing_strengths", "search_wing_references", "preview_wing_change",
          "read_repair", "repair_results", "preview_repair_change", "sweep_repair", "follow_repair_bond", "carry_repair_plies",
          "repair_plies_job", "search_repair_references", "show_working",
          "read_wing_shape", "preview_wing_shape_change", "read_repair_shape", "preview_repair_shape_change",
-         "suggest_change"]
+         "suggest_change", "search_repair_designs", "search_wing_designs", "search_setup_designs"]
 EXAMPLE_WING = (Path(__file__).resolve().parents[2] / "engine" / "examples" / "example-wing.toml").read_text(encoding="utf-8")
 
 
@@ -273,6 +273,24 @@ def test_a_question_finds_the_wings_reference_sections_and_never_a_value_from_th
     assert "never from a section" in found["how_to_answer"]
 
 
+def test_the_one_search_finds_pages_materials_and_worked_examples_each_with_its_source_and_never_a_value(call, fake):
+    # the one shelf every agent searches (ADR-0211): the API's own search with about="all", ranked by words alone
+    page, material, example, nothing = call(
+        ("search_references", {"question": "what does tsai-wu mean"}),
+        ("search_references", {"question": "which library material is a glass fabric with a paste adhesive"}),
+        ("search_references", {"question": "is there a worked example of a sandwich wing"}),
+        ("search_references", {"question": "zzqx"}))
+    assert fake.calls[0][2] == {"question": "what does tsai-wu mean", "about": "all", "limit": 4}
+    assert page["results"][0]["kind"] == "page"
+    assert material["results"][0]["id"] == "materials:7781-ea9396" and material["results"][0]["kind"] == "material"
+    assert "never from this text" in material["results"][0]["text"] and "Source: " in material["results"][0]["text"]
+    assert any(r["kind"] == "example" and r["id"].startswith("examples:") for r in example["results"])
+    for found in (page, material, example):
+        assert "never valued" in found["how_to_answer"] and "never the project's" in found["how_to_answer"]
+    assert nothing["results"] == [] and "do not hold it" in nothing["how_to_answer"]
+    assert "40. For why, how, what a thing is" in INSTRUCTIONS and "its own search comes first (rules 14, 20, 35)" in INSTRUCTIONS
+
+
 def test_a_change_is_previewed_never_applied_and_one_the_wing_cannot_take_is_refused_in_the_engines_words(call, fake):
     change = {"action": "add_plies", "part": "skin", "angle": 0, "count": 2, "start": 0, "end": 0.4}
     previewed, caps, odd = call(("preview_wing_change", {"wing": "example", **change}),
@@ -426,9 +444,9 @@ def test_the_bond_and_the_plies_are_run_past_the_elastic_limit_and_their_loads_a
     assert started["state"] == "queued" and started["job_id"] == "00000000-0000-4000-8000-000000000007" and "report" not in started
     assert started["follow"].startswith("Call repair_plies_job again")
     assert fake.calls[2][:2] == ("GET", "/v1/repairs/plies/00000000-0000-4000-8000-000000000007")
-    assert done["state"] == "done" and done["headline"].startswith("The slice carries 1185 N/mm in this model and not 1190")
-    assert done["load"]["held"] == 1185 and done["load"]["not_held"] == 1190 and done["failed"] and "follow" not in done
-    assert done["load"]["apart"] == "0.44 % of the load held" and "spread" not in done["load"], "the bracket in words a reader reads, not a bare fraction"
+    assert done["state"] == "done" and done["headline"].startswith("This mesh gives 1169 N/mm in this model and not 1174")
+    assert done["load"]["held"] == 1169 and done["load"]["not_held"] == 1174 and done["failed"] and "follow" not in done
+    assert done["load"]["apart"] == "0.45 % of the load held" and "spread" not in done["load"], "the bracket in words a reader reads, not a bare fraction"
     assert done["basis"].startswith("Our own solver of the slice through the repair's middle, on one mesh of")
     assert bond["basis"].startswith("Our own solver of the slice through the repair's middle:") and "the plies elastic" in bond["basis"]
     assert done["not_a_strength"].startswith("The largest load held is what the slice carries in this model, not the repair's strength")

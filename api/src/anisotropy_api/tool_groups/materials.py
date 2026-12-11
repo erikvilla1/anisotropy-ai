@@ -3,8 +3,12 @@ suggestions, each defined once.
 
 - The library (`GET /v1/materials`, `GET /v1/materials/{material_id}`): the MCP server's `list_materials` and `material_values`, written
   there by hand (`list_materials` adds what the coupon form's library takes, which no route answers), with their words here.
+- The one search (`POST /v1/workspace/theory-sections`, `about="all"`, ADR-0211): `search_references`, the MCP server's by hand, for any
+  project, the bonded joint's too: every page of every subject, the library's materials in words only and our own worked examples, each
+  with its source. A material found is described, never valued: its values stay with `material_values`.
 - Laminate theory (`/v1/laminates/response`, `/v1/laminates/solve`, `/v1/laminates/prescribed-curvature`): called by the calculator and the
-  chat's laminate mode alone today, so offered by no door yet; listed so an agent's file can name them (slice 2). Each input names the keys
+  chat's laminate mode, and listed so an agent's file can name them (slice 2); `solve_laminate` is the MCP server's too (ADR-0210), its
+  answer carrying the Composite agent's self-checks and the skills they load. Each input names the keys
   its route's request takes and needs (`api/tests/test_tool_group_materials.py` holds the two equal) and its body sends each as given.
 - The suggestions: a coupon's or a plate's (`/v1/workspace/suggestion`, the MCP server's `suggest_change`, by hand), a wing's and a
   repair's (`/v1/wings/suggestion`, `/v1/repairs/suggestion`, the pages' alone today, offered by no door yet).
@@ -20,7 +24,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from anisotropy_engine.units import units_of
+
 from ..tool_list import Route, Tool
+from .repair import REPAIR as REPAIR_FILE  # the searches' files, as the MCP server's repair and wing tools take them
+from .wing import WING_FILE
 
 ALL = ("coupon", "plate", "wing", "repair", "part")
 
@@ -39,6 +47,19 @@ LIBRARY: tuple[Tool, ...] = (
          words="The values the engine would use for a library material, in SI units, each with the page of its source.",
          input={"type": "object", "properties": {"material_id": MATERIAL_ID, "dataset": DATASET}, "required": ["material_id"]},
          route=Route(method="GET", path="/v1/materials/{material_id}")),
+    Tool(group="materials", name="search_references", kind="reads", fits=(*ALL, "joint"), doors=("mcp",),
+         words=("One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the "
+                "library's materials described in words, our own worked examples, published finite element examples set up in our form, "
+                "what each support and load means and how a part's setup states it, each kind of bonded repair and joint, and the named "
+                "airfoils we hold, each result ending with its source. "
+                "For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, how a like problem "
+                "was worked, which support or load fits a part, which repair or joint fits and its usual mistake, or whether an airfoil is "
+                "held. A material is described, never valued: its values come from material_values by its id. A result explains; its "
+                "numbers are never the project's."),
+         input={"type": "object", "properties": {"question": {"type": "string", "minLength": 1, "maxLength": 2000,
+                                                              "description": "The engineer's question, in their words"}},
+                "required": ["question"]},
+         route=Route(method="POST", path="/v1/workspace/theory-sections")),
 )
 
 # ------------------------------------------------------------------------------------------------- laminate theory
@@ -79,7 +100,9 @@ LAMINATE_PROBLEM_INPUT = {"type": "object", "properties": {
     "ply_thickness": {"type": "object", "description": "Each ply's thickness, " + QUANTITY + "; left out only when the library dataset "
                                                        "records one"},
     "loads": {"type": "object", "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\", "
-                                               "\"Mx\", \"My\", \"Mxy\"}, each " + QUANTITY},
+                                               "\"Mx\", \"My\", \"Mxy\"}, each " + QUANTITY + ". Nx, Ny and Nxy are forces per width, in "
+                                               + ", ".join(units_of("N")) + "; Mx, My and Mxy are moments per width, in "
+                                               + ", ".join(units_of("M")) + " (a zero moment too: N alone is no moment's unit)"},
     "f12_star": {"type": "number", "description": "Tsai-Wu's normalised interaction term, only when the engineer gives one"},
     "delta_T": {"type": "object", "description": "A uniform temperature change, " + QUANTITY + " (degC, K or degF); the material needs "
                                                  "alpha1 and alpha2"},
@@ -105,7 +128,7 @@ LAMINATES: tuple[Tool, ...] = (
                "its stack described and its first ply to fail by each criterion its material's strengths allow.",
          input=LAMINATE_RESPONSE_INPUT,
          route=Route(method="POST", path="/v1/laminates/response", body=_sent(LAMINATE_RESPONSE_INPUT))),
-    Tool(group="materials", name="solve_laminate", kind="reads", fits=ALL, doors=(),
+    Tool(group="materials", name="solve_laminate", kind="reads", fits=ALL, doors=("mcp",),
          words="Solve a laminate problem stated with each value in the unit it was written in (the ply material from the library or by "
                "its constants, the angles from the bottom face up, the ply thickness, the six resultants per unit width and a temperature "
                "change when given): everything it determines in the units asked for, the stack described, the strength ratio by each "
@@ -152,6 +175,34 @@ SUGGESTIONS: tuple[Tool, ...] = (
                "smallest repair; elastic, the largest rise) or none with the reason; nothing is applied.",
          input={"type": "object", "properties": {"repair": REPAIR}, "required": ["repair"]},
          route=Route(method="POST", path="/v1/repairs/suggestion", body={"repair": {"from": "repair"}})),
+    # the bounded searches (ADR-0209): the MCP server's, written by hand there, so the list names its route and not the body it makes
+    Tool(group="materials", name="search_repair_designs", kind="reads", fits=("repair",), doors=("mcp",),
+         words="Search for better repairs within set bounds: the written rules of one suggestion (longer steps, one more step, a longer "
+               "overlap, a thicker bondline up to 0.25 mm) applied round after round to the best repairs found, at most 40 worked by hand "
+               "in at most 3 rounds, and the 3 best offered in rank (with a load, those still elastic at it first, the smallest across "
+               "first), each with its changes in sentences, its first limit and its width; or none with the reason. Nothing is applied.",
+         input={"type": "object", "properties": {"repair": REPAIR_FILE}, "required": ["repair"]},
+         route=Route(method="POST", path="/v1/repairs/search")),
+    Tool(group="materials", name="search_wing_designs", kind="reads", fits=("wing",), doors=("mcp",),
+         words="Search for better wings within set bounds: pairs of plies at the angle the governing check needs, on the part it names, "
+               "over a stretch from the root, applied round after round to the best wings found (each round reads its own governing "
+               "check), at most 40 worked by the hand calculation in at most 3 rounds, and the 3 best offered in rank (a failing wing: "
+               "those that pass first, the lightest first; a passing wing: the most margin per unit of mass), each with its ply changes in "
+               "sentences, the mass and margin it adds; or none with the reason. Several seconds. Nothing is applied.",
+         input={"type": "object", "properties": {"wing": WING_FILE}, "required": ["wing"]},
+         route=Route(method="POST", path="/v1/wings/search")),
+    Tool(group="materials", name="search_setup_designs", kind="reads", fits=("coupon", "plate"), doors=("mcp",),
+         words="Search for better coupons or plates within set bounds: the written rules of one suggestion (plies added at the angle "
+               "that carries the load, a weak ply turned, the part made 25 % wider) applied round after round to the best setups found, "
+               "each judged by a preview solve, at most 40 in at most 3 rounds, and the 3 best offered in rank (a setup that fails at its "
+               "load: those that hold first, the lightest first; one that holds: the most R per unit of mass added), each with its "
+               "changes in lines, its R and the mass it adds; or none with the reason. A try is a preview solve, so a search takes from "
+               "half a minute to minutes: it starts a search and answers it when done, or its id to ask again with. Nothing is applied.",
+         input={"type": "object", "properties": {"setup": {"type": "object", "description": SHAPE_SETUP},
+                                                 "search": {"type": "string", "description": "The id of a search started before, to ask "
+                                                                                             "for it again; leave setup out then"}},
+                "required": []},
+         route=Route(method="POST", path="/v1/workspace/searches")),
 )
 
 # ------------------------------------------------------------------------------------------------- the first draft's steps

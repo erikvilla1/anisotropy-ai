@@ -7,7 +7,9 @@ is (ADR-0119), so the API can start it, follow its stage and read its answer whe
 (`anisotropy.part-setup.v1`), and optionally "element_size_mm" and "mesh_study": true}, as the studio tool's `part-solve` takes it: the file is named by its
 name alone, so a request reaches no other file. The job writes DIR/part-result.json, the part-result (`anisotropy.part-result.v1`),
 with the model it solved beside it as an Abaqus and an Ansys input file (`part_files`, ADR-0180: `abaqus_model` and `ansys_model` among
-the outputs; left out, with the cause on the console, if a file cannot be written), and like the wing's check its progress after every
+the outputs; left out, with the cause on the console, if a file cannot be written) and its result field, each element's and node's
+values on the mesh the answer came from (`part_field`, ADR-0223: `result_field` among the outputs, left out the same way), and like the
+wing's check its progress after every
 stage (`STAGES`: the map and the setup checked, the mesh, the solve, the answer read, and the second solver's check) and its outcome at
 the end: `done` with the files, `refused` with the solve's own sentence
 (`part_solve.PartSolveRefused`, which never states a path or the kernel's words, a CalculiX failure included), or `stopped` when this
@@ -16,7 +18,9 @@ machine could not solve the part (no Gmsh, no CalculiX, a fault of ours), in wor
 The part is answered by the shell `part_solve.answering_shell` names (ADR-0182 amendment 4): our own (`part_shell`), a part with a hole
 too (amendment 8). When ours answers, CalculiX solves the same mesh as its twin once the answer is written
 (`part_shell.second_solver_check`, the stage `twin`), and the answer's checks gain the twin check: passed, failed, or not run with
-why. The answer stands whatever the twin does, and a job that stops during the twin leaves the answer written. Last, the answer's
+why; a part's natural frequencies, and a buckling answer's factors beside its static twin, are checked by CalculiX's frequency or
+buckle step on the same mesh (`part_modes.modes_twin_check`, ADR-0202 amendment 2). The answer stands whatever the twin does, and a
+job that stops during the twin leaves the answer written. Last, the answer's
 checks are read into one standing (`part_standing`, ADR-0186 amendment 1), `standing` in the part-result, that every answer about the
 result opens with: whether it is to be trusted, its governing value, and each check's verdict; an answer whose standing cannot be read
 is written without one.
@@ -27,9 +31,14 @@ mesh holds more is refused before it is solved. A part with a hole is then solve
 answer settles (`part_hole_study.settle`, ADR-0169 amendment 6, ADR-0182 amendment 8: the `settle` stage), within the same ceiling.
 A part our shell answers is then solved again with its whole mesh refined until its displacement settles (`part_settle.settle`,
 ADR-0182 amendment 10: the `refine` stage), within the same ceiling, and its twin solves the mesh the answer came from, the finest.
-A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is solved instead on three meshes, each finer everywhere by one
-factor (`part_mesh_study.study`: the `study` stage), within the same ceiling; the answer is the finest mesh's, with the study as its
-`mesh_study`. Nothing here computes a result: `part_solve`, `part_shell` and the studies do.
+Both studies refine a static answer only: a part's natural frequencies, its buckling and its plies followed to failure keep the one
+mesh (ADR-0202, ADR-0205), and a mesh study settles them. A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is
+solved instead on three meshes, each finer everywhere by one factor (`part_mesh_study.study`: the `study` stage), within the same
+ceiling; the answer is the finest mesh's, with the study as its `mesh_study`. A request with a sweep (`"sweep"`, ADR-0171 amendment 7)
+is solved once for each of its values, each as any setup is (`part_cases.solve_cases`: the `cases` stage); the answer is the first
+case's, with every case's numbers as its `cases`. A setup with its own load cases (ADR-0169 amendment 13) is solved once for each
+(`part_cases.solve_load_cases`, the same stage); the answer is the governing case's, with every case beside it as its `load_cases`,
+and the twin, the standing and the files are that case's. Nothing here computes a result: `part_solve`, `part_shell` and the studies do.
 """
 
 from __future__ import annotations
@@ -42,18 +51,23 @@ from pathlib import Path
 
 from .calculix import CalculixError
 from .part_files import write_files
+from .part_cases import CASES_STAGE, has_load_cases, solve_cases, solve_load_cases
+from .part_field import OUTPUT_KEY as FIELD_KEY
+from .part_field import write_field
 from .part_hole_study import SETTLE_STAGE
 from .part_mesh_study import STUDY_STAGE, study
+from .part_modes import BUCKLING_TWIN, modes_twin_check
 from .part_settle import DISPLACEMENT_CHECK, REFINE_STAGE, settle
 from .part_shell import SOLVER, second_solver_check, twin_not_run
 from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
 from .part_standing import standing_of
 from .wing_shape import ShapeError
 
-STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, REFINE_STAGE, STUDY_STAGE, "twin")  # what `part_solve.solve` tells as it
-# goes (`on_stage`), then the study of a part's holes (`part_hole_study.settle`, ADR-0182 amendment 8), which a part with no hole never
-# reaches, then the study of a part's displacement (`part_settle.settle`, amendment 10), or the mesh study when the request asks for
-# one (`part_mesh_study.study`, ADR-0189), then the second solver's check of a part our shell answers
+STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, REFINE_STAGE, STUDY_STAGE, CASES_STAGE, "twin")  # what `part_solve.solve`
+# tells as it goes (`on_stage`), then the study of a part's holes (`part_hole_study.settle`, ADR-0182 amendment 8), which a part with no
+# hole never reaches, then the study of a part's displacement (`part_settle.settle`, amendment 10), or the mesh study when the request
+# asks for one (`part_mesh_study.study`, ADR-0189); a request with a sweep solves its cases after the first (`part_cases.solve_cases`,
+# ADR-0171 amendment 7: the `cases` stage); then the second solver's check of a part our shell answers
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
@@ -89,6 +103,19 @@ def study_asked(path: Path) -> bool:
     return json.loads(path.read_text(encoding="utf-8")).get("mesh_study") is True
 
 
+def sweep_asked(path: Path) -> dict | None:
+    """The request's sweep (`"sweep"`, ADR-0171 amendment 7), or None; read after `read_request` has read it whole. A request that asks
+    for a sweep and a mesh study is refused: the study solves three meshes of each case, past one job's ceiling."""
+    request = json.loads(path.read_text(encoding="utf-8"))
+    if request.get("sweep") is None:
+        return None
+    if request.get("mesh_study") is True:
+        raise PartSolveRefused("A request asks for a mesh study or a sweep of cases, not both: run the study on one case")
+    if has_load_cases(request.get("setup")):
+        raise PartSolveRefused("A request asks for a sweep of a setup with load cases: sweep one case's setup, or solve the cases")
+    return request["sweep"]
+
+
 def headline(answer: dict) -> str:
     """The part-result in one line, for the outcome and the run record: the lowest strength ratio and its wall, and the largest
     displacement; and, when the mesh is too coarse beside a small feature, the walls whose ratio can read high (ADR-0169
@@ -96,6 +123,28 @@ def headline(answer: dict) -> str:
     amendment 6); and, when the displacement has not settled, the error the study estimates is left in it, or that it is not known from
     this mesh, or, where its walls' joints moved it as the mesh was refined, that it is not known to better than how the part's corners
     are modelled (ADR-0182 amendment 10)."""
+    if answer.get("analysis") == "frequencies":  # ADR-0202
+        hz = ", ".join(f"{mode['hz']:.4g}" for mode in answer["modes"])
+        return f"Solved: the lowest natural frequencies are {hz} Hz"
+    if answer.get("analysis") == "buckling":  # the static answer's line, and its lowest buckling factor (ADR-0202 amendment 1)
+        lowest = (answer.get("buckling") or {}).get("lowest_factor")
+        said = (f"the lowest buckling factor is {lowest:.4g}" if lowest is not None
+                else "no buckling factor of the loads as stated: they pull more than they press")
+        return f"{headline({**answer, 'analysis': 'static'})}; {said}"
+    if answer.get("analysis") == "progressive":  # the static answer's line, and its plies followed to failure (ADR-0205)
+        found = answer.get("progressive") or {}
+        first, ultimate = found.get("first_failure_factor"), found.get("ultimate_factor")
+        said = ("no ply failed" if first is None else f"the first ply fails at {first:.4g} times the loads"
+                + ("" if ultimate is None else f" and the part carries at most {ultimate:.4g} times them"))
+        return f"{headline({**answer, 'analysis': 'static'})}; {said}"
+    if answer.get("core_shear"):  # the plies' line, and the cores' shear (ADR-0169 amendment 14)
+        rows = answer["core_shear"]
+        rated_cores = [row for row in rows if row.get("strength_ratio") is not None]
+        row = (min(rated_cores, key=lambda r: r["strength_ratio"]) if rated_cores
+               else max(rows, key=lambda r: r["largest_shear_MPa"]))
+        said = (f"the core's lowest shear strength ratio is {row['strength_ratio']:.4g} on wall {row['wall']}" if rated_cores
+                else f"the core's largest shear is {row['largest_shear_MPa']:.4g} MPa on wall {row['wall']}, with no strength to rate it")
+        return f"{headline({**answer, 'core_shear': None})}; {said}"
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     moving = next((check for check in answer.get("checks") or [] if check.get("name") == DISPLACEMENT_CHECK and not check.get("passed")), None)
@@ -162,8 +211,15 @@ def main(argv: list[str] | None = None) -> int:
     progress(None)
     try:
         step, part_map, setup, size = read_request(args.request)
-        found = None
-        if study_asked(args.request):
+        found = cases = load_cases = None
+        swept = sweep_asked(args.request)
+        if has_load_cases(setup):  # each case its own setup (ADR-0169 amendment 13); the governing one's setup from here on
+            if study_asked(args.request):
+                raise PartSolveRefused("A request asks for a mesh study of a setup with load cases: study one case's setup")
+            solved, setup, load_cases = solve_load_cases(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+        elif swept is not None:
+            solved, cases = solve_cases(step, part_map, setup, swept, size, most_elements=args.most, on_stage=progress)
+        elif study_asked(args.request):
             solved, found = study(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
         else:
             solved = settle(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
@@ -181,15 +237,34 @@ def main(argv: list[str] | None = None) -> int:
     answer = solved.answer
     if found is not None:
         answer["mesh_study"] = found
+    if cases is not None:  # the first case's answer, whole, and every case's numbers beside it (ADR-0171 amendment 7)
+        answer["cases"] = cases
+    if load_cases is not None:  # the governing case's answer, whole, and every case beside it (ADR-0169 amendment 13)
+        answer["governing_case"] = load_cases["governing"]
+        answer["load_cases"] = load_cases["cases"]
     report = args.out / REPORT
     _write(report, answer)
-    if answer["solver"]["name"] == SOLVER:  # our shell answered: CalculiX checks it on the same mesh (ADR-0182 amendment 4)
+    if answer.get("analysis") == "frequencies":  # CalculiX's frequency step on the same mesh (ADR-0202 amendment 2)
         progress("twin")
         try:
-            answer["checks"].append(second_solver_check(solved, step, part_map, setup, args.most))
+            answer["checks"].append(modes_twin_check(solved))
+        except Exception:
+            traceback.print_exc()
+            answer["checks"].append(twin_not_run("it stopped on a fault of its own"))
+    elif answer["solver"]["name"] == SOLVER:  # our shell answered: CalculiX checks it on the same mesh (ADR-0182 amendment 4)
+        progress("twin")
+        static = {key: value for key, value in setup.items() if key not in ("analysis", "modes")}  # a buckling solve's static answer
+        try:
+            answer["checks"].append(second_solver_check(solved, step, part_map, static, args.most))
         except Exception:  # a fault of the twin's own: the answer stands, and the check says it was not run
             traceback.print_exc()
             answer["checks"].append(twin_not_run("it stopped on a fault of its own"))
+        if answer.get("analysis") == "buckling":  # and CalculiX's buckle step checks the factors (ADR-0202 amendment 2)
+            try:
+                answer["checks"].append(modes_twin_check(solved))
+            except Exception:
+                traceback.print_exc()
+                answer["checks"].append({**twin_not_run("it stopped on a fault of its own"), "name": BUCKLING_TWIN})
     standing = standing_of(answer, part_map, setup)  # the answer's own checks read into one standing (ADR-0186 amendment 1)
     if standing is not None:
         answer["standing"] = standing
@@ -199,9 +274,15 @@ def main(argv: list[str] | None = None) -> int:
         outputs.update({key: str(path.resolve()) for key, path in write_files(solved, args.out).items()})
     except Exception:
         traceback.print_exc()
+    try:  # each element's and node's values for the page's 3D view (ADR-0223): a solve whose field cannot be written is still a solve
+        outputs[FIELD_KEY] = str(write_field(solved, args.out).resolve())
+    except Exception:
+        traceback.print_exc()
     summary = {"elements": answer["mesh"]["elements"], "nodes": answer["mesh"]["nodes"], "walls": len(answer["walls"]),
                "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"], "round_a_hole": solved.model.round_a_hole,
-               **({"meshes": len(found["meshes"]), "settled": found["settled"]} if found is not None else {})}
+               **({"meshes": len(found["meshes"]), "settled": found["settled"]} if found is not None else {}),
+               **({"cases": len(cases["cases"])} if cases is not None else {}),
+               **({"load_cases": len(load_cases["cases"]), "governing_case": load_cases["governing"]} if load_cases is not None else {})}
     return end("done", headline(answer), outputs, summary)
 
 

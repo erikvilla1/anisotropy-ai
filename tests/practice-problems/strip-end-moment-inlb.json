@@ -1,0 +1,178 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "strip-end-moment-inlb",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "edge_moment",
+  "imperial",
+  "mixed_units",
+  "library_material",
+  "cantilever"
+ ],
+ "ask": "Flat strip, 300 mm long and 30 mm wide, clamped at one end. At the free end a pure bending moment of 3 in-lb bends it out of its plane (the moment's axis runs across the width). T650/5320-1 tape, plies 0.006 in thick, [0/90]4s with 0 deg along the length. What's the deflection at the free end, and the largest fibre-direction stress in any ply?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 300,
+    "width_mm": 30
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Strip",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.1524
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1524
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         15,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge moment",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         15,
+         300,
+         0
+        ]
+       }
+      }
+     ],
+     "moment_N_mm": [
+      338.95449,
+      0,
+      0
+     ]
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "wall": "W1",
+     "at_mm": [
+      15,
+      300,
+      0
+     ]
+    }
+   ]
+  },
+  "answers": [
+   "displacement",
+   "largest_stress"
+  ]
+ }
+}

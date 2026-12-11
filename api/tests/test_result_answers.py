@@ -17,7 +17,7 @@ from anisotropy_api.schemas import MAX_MESSAGE
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 from anisotropy_api.theory import Section, find
 
-from conftest import TEST_URL, needs_test_database
+from conftest import TEST_URL, needs_test_database, instructions
 
 FACTS = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "studio" / "explanation.json").read_text(encoding="utf-8"))["facts"]
 SEEN = model_view_of_facts(FACTS)
@@ -110,8 +110,8 @@ def test_the_claude_writer_asks_in_the_schema_and_returns_its_answer_unjudged():
     assert reading.raw == raw() and reading.writer == "anthropic" and reading.model == "claude-opus-5-5" and reading.reason is None
     [call] = stub.calls
     assert call["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": schema}}
-    assert call["system"] == ANSWER_SYSTEM and "give no reason of your own" in call["system"] and "never mention a language model" in call["system"]
-    assert "at most three short, plain sentences of at most 25 words" in call["system"] and "The first sentence is the answer on its own in at most nine words" in call["system"]
+    assert instructions(call) == ANSWER_SYSTEM and "give no reason of your own" in instructions(call) and "never mention a language model" in instructions(call)
+    assert "at most three short, plain sentences of at most 25 words" in instructions(call) and "The first sentence is the answer on its own in at most nine words" in instructions(call)
     assert json.loads(call["messages"][0]["content"]) == view
 
 
@@ -233,6 +233,20 @@ def test_a_parts_question_searches_the_parts_shelf_and_a_coupons_does_not():
     assert part[1]["id"] == "rules:spar-caps-and-webs"  # a reference page of the wing's, searched with it
     coupon = client.post("/v1/workspace/theory-sections", json={"question": asked}).json()["sections"]
     assert not any(s["id"].startswith(("parts:", "rules:", "fea:15-", "fea:16-", "fea:17-")) for s in coupon)
+
+
+def test_any_projects_question_can_search_the_one_shelf_of_pages_materials_and_worked_examples():
+    # ADR-0211: `about="all"` is the one search every agent calls (the MCP server's search_references): every page of every subject, the
+    # library's materials in words only and our own worked examples, each with its source; no other search finds a material or an example
+    asked = "which library material is a glass fabric with a paste adhesive"
+    shelf = client.post("/v1/workspace/theory-sections", json={"question": asked, "about": "all", "limit": 4}).json()["sections"]
+    assert shelf[0]["id"] == "materials:7781-ea9396" and shelf[0]["document"] == "Material library" and "Source: " in shelf[0]["text"]
+    example = client.post("/v1/workspace/theory-sections", json={"question": "is there a worked example of a sandwich wing", "about": "all"}).json()
+    assert example["sections"][0]["id"] == "examples:constructed-straight-sandwich-wing" and example["sections"][0]["document"] == "Worked examples"
+    for about in ("coupon", "wing", "repair", "part"):
+        found = client.post("/v1/workspace/theory-sections", json={"question": asked, "about": about, "limit": 5}).json()["sections"]
+        assert not any(s["id"].startswith(("materials:", "examples:")) for s in found), about
+    assert client.post("/v1/workspace/theory-sections", json={"question": asked, "about": "every"}).status_code == 422
 
 
 @pytest.mark.parametrize("change, where", [({"question": ""}, "question"), ({"question": "x" * 2001}, "question"), ({"limit": 0}, "limit"),

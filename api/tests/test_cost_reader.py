@@ -1,6 +1,6 @@
 """The read-only login for the model-cost views (scripts/create-cost-reader.py, ADR-0120 amendment 1), against the test database: it
-reads the three views and the guards' weekly counts (ADR-0139) and nothing else, writes nothing, and a second run gives it a new password
-that replaces the old one."""
+reads the three views, the guards' weekly counts (ADR-0139) and the times of the calls and requests (ADR-0120 amendment 4) and nothing
+else, writes nothing, and a second run gives it a new password that replaces the old one."""
 
 import datetime as dt
 import importlib.util
@@ -54,6 +54,8 @@ def test_the_reader_reads_the_views_and_nothing_else(database):
             assert connection.execute(text("SELECT count(*) FROM model_costs_by_feature")).scalar_one() == 1
             assert connection.execute(text("SELECT cost_usd FROM model_costs_by_day")).scalar_one() == Decimal("0.030000")
             assert connection.execute(text("SELECT count(*) FROM assistant_guards_by_feature")).scalar_one() == 0  # counts, no email
+            assert connection.execute(text("SELECT feature, seconds FROM model_call_times")).all() == [("explain_result", Decimal("8.00"))]
+            assert connection.execute(text("SELECT count(*) FROM agent_request_times")).scalar_one() == 0  # times, no email (ADR-0120 am. 4)
         for table in ("model_calls", "runs", "jobs", "projects"):
             with reader.connect() as connection, pytest.raises(DBAPIError, match="permission denied"):
                 connection.execute(text(f"SELECT * FROM {table}"))

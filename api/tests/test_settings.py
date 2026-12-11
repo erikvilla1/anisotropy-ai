@@ -103,6 +103,20 @@ def test_a_named_provider_needs_its_model_and_a_credential():
     assert settings.assistant.on and settings.assistant.provider == "anthropic" and settings.assistant.model == "claude-opus-5-5"
 
 
+def test_fast_mode_is_asked_only_for_the_features_a_deployment_names_and_a_wrong_name_is_refused():
+    """ADR-0225: unset, no call asks for fast mode; named, only those features' calls; a name not a feature, or a model with no fast
+    price, stops the start."""
+    from anisotropy_api.settings import FAST_FEATURES_VARIABLE
+
+    on = {**OFF, ASSISTANT_PROVIDER_VARIABLE: "anthropic", ASSISTANT_MODEL_VARIABLE: "claude-opus-5-5", "ANTHROPIC_API_KEY": "k"}
+    assert load_settings(on).assistant.fast == () and load_settings({**on, FAST_FEATURES_VARIABLE: " "}).assistant.fast == ()
+    assert load_settings({**on, FAST_FEATURES_VARIABLE: "plan_stages, plan_steps,plan_stages"}).assistant.fast == ("plan_stages", "plan_steps")
+    with pytest.raises(RuntimeError, match="names planning, which is not a feature"):
+        load_settings({**on, FAST_FEATURES_VARIABLE: "planning"})
+    with pytest.raises(RuntimeError, match="asks claude-sonnet-5-5 for fast mode, which has no fast price"):
+        load_settings({**on, ASSISTANT_MODEL_VARIABLE: "claude-sonnet-5-5", FAST_FEATURES_VARIABLE: "plan_steps"})
+
+
 # ------------------------------------------------------------------------------------- Cloudflare Access and the origins (ADR-0056)
 
 def test_access_is_off_unless_both_variables_are_set():
@@ -254,6 +268,18 @@ BEHIND_ACCESS = {**ON, ACCESS_TEAM_DOMAIN_VARIABLE: "myteam.cloudflareaccess.com
 def test_no_founder_sees_every_upload_and_the_connectors_route_keeps_access_unless_set():
     for environ in (ON, OFF, BEHIND_ACCESS, {**BEHIND_ACCESS, CONNECTOR_UPLOADS_VARIABLE: " off "}, {**ON, CONNECTOR_UPLOADS_VARIABLE: "off"}):
         assert load_settings(environ).founder_emails == frozenset() and load_settings(environ).connector_uploads is False
+
+
+def test_the_reviewing_engineers_are_named_by_email_behind_access_and_by_nothing_else():
+    from anisotropy_api.settings import REVIEWER_EMAILS_VARIABLE
+    for environ in (ON, OFF, BEHIND_ACCESS):
+        assert load_settings(environ).reviewer_emails == frozenset()
+    settings = load_settings({**BEHIND_ACCESS, REVIEWER_EMAILS_VARIABLE: " Engineer@Example.com , second@example.com "})
+    assert settings.reviewer_emails == frozenset({"engineer@example.com", "second@example.com"}) and settings.founder_emails == frozenset()
+    with pytest.raises(RuntimeError, match="must list emails"):
+        load_settings({**BEHIND_ACCESS, REVIEWER_EMAILS_VARIABLE: "an engineer"})
+    with pytest.raises(RuntimeError, match="who closes a job as verified by signed-in email, which only Cloudflare Access gives"):
+        load_settings({**ON, REVIEWER_EMAILS_VARIABLE: "engineer@example.com"})
 
 
 def test_the_founders_are_named_by_email_behind_access():

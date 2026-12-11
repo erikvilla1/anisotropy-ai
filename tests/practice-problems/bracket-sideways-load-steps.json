@@ -1,0 +1,188 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "bracket-sideways-load-steps",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "sweep",
+  "load_sweep",
+  "in_plane",
+  "kn_units",
+  "library_material"
+ ],
+ "ask": "Bracket plate 180 x 90 mm, clamped along one 90 mm end. At the free end a load pulls sideways in the plate's own plane (across the 90 mm width), spread along that end. T650/5320-1, 0.152 mm plies, [0/45/-45/90]2s, 0 deg along the 180 mm length. How far does the free end move sideways at 1, 2 and 3 kN?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 180,
+    "width_mm": 90
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Bracket plate",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.152
+      },
+      {
+       "material": "t650-5320-1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.152
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         45,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         45,
+         180,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      1000,
+      0,
+      0
+     ]
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "wall": "W1",
+     "at_mm": [
+      45,
+      180,
+      0
+     ]
+    }
+   ]
+  },
+  "solve": {
+   "sweep": {
+    "what": "load",
+    "load": "L1",
+    "values": [
+     1000,
+     2000,
+     3000
+    ]
+   }
+  },
+  "answers": [
+   "displacement"
+  ]
+ }
+}

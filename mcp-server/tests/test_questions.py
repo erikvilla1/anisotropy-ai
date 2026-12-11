@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PANEL_DESIGN, STEP_FILES, Refused, parts, setup_of
+from conftest import OPTIMIZATION, PANEL_DESIGN, STEP_FILES, Refused, optimization_case, parts, repair_case, setup_of
 from test_server import TOOLS, VALUES
 
 BANKS = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions"
@@ -17,7 +17,9 @@ ASKED = [(bank["feature"], q) for bank in LIVE for q in bank["questions"] if q.g
 ON_A_RESULT = {"result_values", "result_extreme", "explain_result", "show_working"}  # tools that read a result the server holds
 # tools that work on a part the server holds (ADR-0177): read first with read_part, as rule 31 of the instructions says; part_job follows
 # a run its kind starts
-ON_A_PART = {"check_part_setup", "read_part_model", "solve_part", "study_part_mesh", "design_part_layup", "repair_part_wall", "part_job"}
+ON_A_PART = {"check_part_setup", "read_part_model", "solve_part", "study_part_mesh", "design_part_layup", "repair_part_wall", "part_job",
+             "find_designs",  # the library's find compares a part read first, when its question is asked on a part (ADR-0214)
+             "find_past_jobs"}  # so does the find of the engineer's own closed jobs (ADR-0222 amendment 3)
 STARTS = {"solve": "solve_part", "design": "design_part_layup", "repair": "repair_part_wall"}
 
 
@@ -64,6 +66,12 @@ def test_a_question_answered_by_a_tool_gets_what_its_bank_says(call, feature, qu
         args = {"result_id": "r1", **args}
     if question.get("part"):
         steps, args = on_a_part(call, question, args, tmp_path)
+    if question.get("repair_case") and args.get("repair") == "example":  # an exam's case is a repair file on this machine (ADR-0208)
+        args = {**args, "repair": str(repair_case(question["repair_case"]))}
+    if question.get("wing_case") and args.get("wing") == "example":  # a wing of the Optimization agent's exam, a file on this machine (ADR-0209)
+        args = {**args, "wing": str(optimization_case(question["wing_case"]))}
+    if question.get("setup_case") and args.get("setup") == "example":  # a coupon or a plate of the Optimization agent's exam (ADR-0209 am. 2)
+        args = {**args, "setup": json.loads((OPTIMIZATION / f"{question['setup_case']}-setup-search.json").read_text(encoding="utf-8"))["content"]}
     answer = call(*steps, (asked["tool"], args))[-1]
     text = compact(answer)
     found = [f"refused: {text[:200]}" if isinstance(answer, Refused) != bool(asked.get("refused")) else None]

@@ -1,6 +1,7 @@
 """The tool list's `repair` group (ADR-0183 amendment 3): a stepped patch repair's tools, each defined once.
 
-- The repair planner's steps (ADR-0144 build step 5, ADR-0136): the engine's changes (`describe`, `set`, the five step changes), the
+- The repair planner's steps (ADR-0144 build step 5, ADR-0136): the engine's changes (`describe`, `set`, the five step changes, and
+  `hold`, `gauge` and `weave`, three typed descriptions, ADR-0219), the
   `sweep`, its `use_pick`, the slice's `solve`, the `bond` followed until it lets go, the `plies` carried until plies and bond cannot hold
   the load (a job the page starts and follows, ADR-0141), and the `answer`. Each is carried by its plan's
   approval (`carries`: the engine's `RepairChange` action, or the run the approval starts), so it names no route of its own.
@@ -68,6 +69,24 @@ STEPS: tuple[Tool, ...] = (
     _step("regroup_steps", "changes", "regroup_steps", "Cut the same plies in a given number of equal steps.",
           {"count": "the number of steps, as written"},
           draft="The repair's plies regrouped into count steps."),
+    # How a strip is held, what its gauge reads and how a ply's fibres run, each a typed step (ADR-0219): the engine's own description
+    # of those paths, so the one model can call the same three steps later
+    _step("hold", "changes", "describe",
+          "Say how the panel is held under its load: gripped at its two ends, as in a test machine, free to bend between them (a strip "
+          "only), or flat on its back face, as on its structure. With the grips, the length free between them is the panel's length; "
+          "held flat again, its gauge goes with the grips.",
+          {"choice": "ends (gripped at its two ends) or flat (on its back face)", "value": "the length free between the grips as the "
+           "sentence writes it, or null", "unit": "the unit written beside it, or null"}),
+    _step("gauge", "changes", "describe",
+          "Read the strain over a gauge centred on the repair of a strip gripped at its ends, as its test reads it (an extensometer's or a "
+          "strain gauge's length): with it the solve reads the strain over the gauge and the modulus a test reads.",
+          {"value": "the gauge's length as the sentence writes it", "unit": "the unit written beside it, or null",
+           "choice": "the face it reads: back (the laminate's own face) or front (the repair's side), or null when the sentence names none"}),
+    _step("weave", "changes", "describe",
+          "Say how the fibres of the laminate's, the patch's or the cover plies' material run: a unidirectional tape or a woven fabric. "
+          "A library material's record says its own, and a weave against it is refused; a typed ply's weave changes which fracture "
+          "energies it states.",
+          {"table": "parent (the laminate), patch or cover", "choice": "tape or woven"}),
     _step("sweep", "starts_run", "sweep",
           "Work the repair by hand over a range of one quantity (the step length, the bondline's thickness, the cover plies' or the "
           "patch's overlap, or the number of steps the same plies are grouped in). With a load named it picks, by its own rule, the "
@@ -227,7 +246,8 @@ MCP_TOOLS: tuple[Tool, ...] = (
          "The sections of Anisotropy's pages a question about a bonded repair finds: the theory of the stepped lap and of the solved slice, "
          "and the page Bonded repairs, written in our own words, each section ending with its sources. For why, how or what a thing is: why "
          "the shear stress peaks at the ends of a step, why a longer step stops helping, peel stress, why the elastic limit is not the "
-         "strength, what a sweep's pick means. A section explains; its numbers are not the repair's.",
+         "strength, what a sweep's pick means; and Anisotropy's repair and joint knowledge: each kind of repair and bonded joint, how the "
+         "load crosses it, how the repair states it, its usual mistake. A section explains; its numbers are not the repair's.",
          _input(["question"], question={"description": "The engineer's question, in their words", "maxLength": 2000, "minLength": 1,
                                         "type": "string"})),
     _mcp("read_repair_shape", "reads", "/v1/repairs/shape-map",

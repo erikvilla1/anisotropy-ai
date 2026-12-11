@@ -7,7 +7,11 @@ import json
 import re
 from pathlib import Path
 
-from anisotropy_api.theory import MAX_SECTION_CHARS, SOURCES, find, of_subject, part_sections, repair_sections, sections, split, wing_sections, words_of
+import tomllib
+
+from anisotropy_api.theory import (MAX_SECTION_CHARS, SHELF_SUBJECTS, SOURCES, example_sections, fe_example_sections, find, material_section, material_sections, of_subject, part_sections,
+                                   repair_entry_sections, repair_joint_sections, repair_sections, sections, shelf_sections, split, support_load_sections, wing_sections,
+                                   words_of)
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -269,7 +273,7 @@ REPAIR_ASKS = {
 def test_the_repairs_page_is_searched_only_with_the_repairs_theory_and_answers_the_repairs_questions_first():
     page = of_subject("repair-references")
     assert {s.source for s in page} == {"repairs"} and len(page) == 14 and all(s.document == "Bonded repairs" for s in page)
-    assert set(repair_sections()) == set(page) | set(of_subject("repair"))
+    assert set(repair_sections()) == set(page) | set(of_subject("repair")) | set(repair_entry_sections())  # with the entries (ADR-0217)
     for question, section in REPAIR_ASKS.items():
         found = [s.id for s, _ in find(question, among=repair_sections(), limit=3)]
         assert found[0] == section, (question, found)
@@ -353,4 +357,148 @@ def test_the_parts_page_cites_its_sources_names_no_program_gives_no_verdict_and_
                        r"|MIL-HDBK-\S+", "", section.text)
         assert not re.findall(r"\d+\.\d+", cited), section.title  # no decimal number: nothing to copy as a result
         assert not (set(re.findall(r"\d{2,}", cited)) - {"45", "90"}) & values, section.title  # a value is read from the part's result, never from a page
+
+
+
+# ------------------------------------------------------------------------------------------------- the one shelf (ADR-0211)
+
+LIBRARY = REPO / "engine" / "src" / "anisotropy_engine" / "data" / "material-library.json"
+CASES = REPO / "engine" / "validation"
+# shown to every agent and every client as it is (lib/studio-copy.ts, BANNED_TERMS): no program, no file, no record's number
+NEVER_SHOWN = re.compile(r"Abaqus|CalculiX|PrePoMax|Ansys|Claude|Anthropic|`|\.py\b|\.toml\b|\bengines?\b|\bdecks\b|\bADR-\d{4}\b|\bconstructed-", re.I)
+
+
+def _datasets() -> dict[str, list[dict]]:
+    by_material: dict[str, list[dict]] = {}
+    for dataset in json.loads(LIBRARY.read_text(encoding="utf-8"))["datasets"]:
+        by_material.setdefault(dataset["materialId"], []).append(dataset)
+    return by_material
+
+
+def test_the_shelf_holds_every_page_every_material_we_may_show_and_our_own_worked_examples_and_nothing_twice():
+    shelf = shelf_sections()
+    ids = [section.id for section in shelf]
+    assert len(ids) == len(set(ids))
+    assert {section.id for section in sections()} <= set(ids)  # every page of every subject, the coupon's, wing's, repair's and part's
+    shown = {d["materialId"] for datasets in _datasets().values() for d in datasets if d["source"]["rights"] != "user-supplied"}
+    assert {section.id for section in material_sections()} == {f"materials:{material}" for material in shown} and len(shown) >= 20
+    ours = {path.stem for path in CASES.glob("*/*.toml") if not path.stem.startswith("_")
+            and re.match(r"(?:Constructed|Synthetic)\b", tomllib.loads(path.read_text(encoding="utf-8")).get("source", ""))}
+    assert {section.id for section in example_sections()} == {f"examples:{stem}" for stem in ours} and len(ours) >= 15
+    printed = [path.stem for path in CASES.glob("*/*.toml") if tomllib.loads(path.read_text(encoding="utf-8")).get("source", "").startswith("Daniel & Ishai")]
+    assert printed and not {f"examples:{stem}" for stem in printed} & set(ids)  # a book's printed problem is not ours to show
+
+
+def test_a_material_is_described_from_its_record_never_valued_and_each_dataset_cites_its_source():
+    for material, datasets in _datasets().items():
+        if all(d["source"]["rights"] == "user-supplied" for d in datasets):
+            continue
+        section = material_section(material, [d for d in datasets if d["source"]["rights"] != "user-supplied"])
+        # the text is the same whatever the values: it never reads a property (values stay with material_values, ADR-0211)
+        blank = [{**d, "properties": []} for d in datasets if d["source"]["rights"] != "user-supplied"]
+        assert material_section(material, blank).text == section.text, material
+        assert f"In the library as {material}" in section.text and "never from this text" in section.text
+        assert section.text.count("\n\nSource: ") == len(blank), material  # each dataset ends with its source
+        described = "\n".join(line for line in section.text.split("\n") if not line.startswith("Source: "))
+        for dataset in blank:
+            described = described.replace(dataset["datasetId"], "")
+        described = described.replace(material, "")
+        assert not re.search(r"\d+\.\d+|\d\s*(?:MPa|GPa|psi|ksi|Msi|°|%)", described), (material, described)
+        assert not NEVER_SHOWN.search(f"{section.title}\n{section.text}"), material
+
+
+def test_a_worked_example_is_ours_names_no_code_and_says_its_numbers_are_its_own():
+    for section in example_sections():
+        assert section.document == "Worked examples" and section.subject == "examples" and "worked example" in section.also
+        assert section.text.endswith("Its numbers are the example's, never a project's."), section.id
+        assert not NEVER_SHOWN.search(f"{section.title}\n{section.text}"), section.id
+        assert not re.search(r"\b(?:engine|fea|api|docs)/|\b[a-z]+(?:_[a-z0-9]+){2,}\b", section.text), section.id
+
+
+SHELF_ASKS = {
+    "which library material is a glass fabric with a paste adhesive": "materials:7781-ea9396",
+    "do we have a carbon thermoplastic in the library": "materials:as4-apc2",
+    "is there a worked example of a sandwich wing": "examples:constructed-straight-sandwich-wing",
+}
+
+
+def test_the_one_shelf_finds_a_material_and_a_worked_example_and_a_kinds_own_search_never_does():
+    shelf = shelf_sections()
+    for question, section in SHELF_ASKS.items():
+        assert [s.id for s, _ in find(question, among=shelf, limit=3)][:1] == [section], question
+        for among in (None, wing_sections(), repair_sections(), part_sections()):
+            assert not any(s.subject in {"materials", "examples"} for s, _ in find(question, among=among, limit=5)), question
+
+
+SUPPORTS_LOADS = Path(__file__).resolve().parents[2] / "library" / "supports-loads"
+
+
+def test_the_shelf_holds_every_support_and_load_of_the_library_and_what_a_setup_cannot_state_yet():
+    # ADR-0216: one section per entry and one per gap, each with its source, found only by the one shelf
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(SUPPORTS_LOADS.glob("*.json")) if path.name != "not-yet.json"]
+    gaps = json.loads((SUPPORTS_LOADS / "not-yet.json").read_text(encoding="utf-8"))["gaps"]
+    held = support_load_sections()
+    assert [s.id for s in held] == [f"supports-loads:{e['id']}" for e in entries] + [f"supports-loads:{g['id']}" for g in gaps]
+    assert set(held) <= set(shelf_sections()) and "supports-loads" in SHELF_SUBJECTS
+    for section, entry in zip(held, entries):
+        assert section.document == "Supports and loads" and section.subject == "supports-loads" and section.title == entry["name"]
+        assert f"Stated in a part's setup as: {json.dumps(entry['states'], ensure_ascii=False, separators=(', ', ': '))}" in section.text
+        for said in (entry["means"], entry["when"], entry["check"], entry["mistake"]):
+            assert said in section.text, (entry["id"], said)
+        assert section.text.endswith("never a project's.") and not NEVER_SHOWN.search(f"{section.title}\n{section.text}"), entry["id"]
+        # a setup's own keys (acceleration_m_s2) are the setup's words, so only our code's paths are kept out
+        assert not re.search(r"\b(?:engine|fea|api|docs|library)/", section.text), entry["id"]
+    for section in held[len(entries):]:
+        assert section.title.startswith("Not yet: ") and "cannot" in section.text
+    for among in (None, wing_sections(), repair_sections(), part_sections()):  # a kind's own search does not hold them
+        assert not any(s.subject == "supports-loads" for s, _ in find("encastre clamped edge roller symmetry", among=among, limit=10))
+
+
+REPAIRS_JOINTS = Path(__file__).resolve().parents[2] / "library" / "repairs-joints"
+
+
+def test_the_shelf_holds_every_repair_and_joint_entry_and_what_cannot_be_stated_yet_and_the_repairs_search_holds_the_entries():
+    # ADR-0217: one section per entry and one per gap on the shelf; the entries, not the gaps, in the repair's own search; no number of
+    # an entry's example in its section, so a reader takes the project's numbers from the project
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(REPAIRS_JOINTS.glob("*.json")) if path.name != "not-yet.json"]
+    gaps = json.loads((REPAIRS_JOINTS / "not-yet.json").read_text(encoding="utf-8"))["gaps"]
+    held = repair_joint_sections()
+    assert [s.id for s in held] == [f"repairs-joints:{e['id']}" for e in entries] + [f"repairs-joints:{g['id']}" for g in gaps]
+    assert set(held) <= set(shelf_sections()) and "repairs-joints" in SHELF_SUBJECTS
+    assert set(repair_entry_sections()) == set(held[:len(entries)]) <= set(repair_sections())
+    for section, entry in zip(held, entries):
+        assert section.document == "Repair and joint knowledge" and section.subject == "repairs-joints" and section.title == entry["name"]
+        for said in (entry["means"], entry["carries"], entry["when"], entry["check"], entry["mistake"]):
+            assert said in section.text, (entry["id"], said)
+        assert not re.search(r"\b(?:engine|fea|api|docs|library)/|ADR-\d", section.text), entry["id"]
+        assert entry["example"]["says"] not in section.text and "Stated on our model by " in section.text, entry["id"]
+    for section in held[len(entries):]:
+        assert section.title.startswith("Not yet: ") and re.search(r"\bcannot\b|\bnot\b", section.text)
+    for among in (None, wing_sections(), part_sections()):  # nor a coupon's, a wing's or a part's own search
+        assert not any(s.subject == "repairs-joints" for s, _ in find("scarf doubler cap ply disbond double strap", among=among, limit=10))
+
+
+FE_EXAMPLES = Path(__file__).resolve().parents[2] / "library" / "fe-examples"
+
+
+def test_the_shelf_holds_each_published_fe_example_in_words_with_its_setup_and_never_a_result():
+    # ADR-0211 amendment 1: one section per example, what it is, what it shows, its supports, loads and analysis and how to check an
+    # answer; the result its source states and ours stay in the file (held by fea/tests/test_fe_examples.py), as does the credit
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(FE_EXAMPLES.glob("*.json"))]
+    held = fe_example_sections()
+    assert [s.id for s in held] == [f"fe-examples:{e['id']}" for e in entries] and len(held) >= 3
+    assert set(held) <= set(shelf_sections()) and "fe-examples" in SHELF_SUBJECTS
+    for section, entry in zip(held, entries):
+        assert section.document == "Finite element examples" and section.subject == "fe-examples" and section.title == entry["name"]
+        for said in (entry["means"], entry["check"], *entry["teaches"]):
+            assert said in section.text, (entry["id"], said)
+        assert '"supports": ' in section.text and '"materials"' not in section.text and len(section.text) <= MAX_SECTION_CHARS
+        assert section.text.endswith("never a project's.") and not NEVER_SHOWN.search(f"{section.title}\n{section.text}"), entry["id"]
+        assert not re.search(r"\b(?:engine|fea|api|docs|library)/|ADR-\d|Kraska|MIT\b", section.text), entry["id"]
+        shown = section.text.replace(entry["cites"], "")
+        for value in (*entry["theirs"]["values"].values(), *entry["ours"]["values"].values()):
+            assert f"{value:g}" not in shown and str(value) not in shown, (entry["id"], value)  # no result reaches a reader
+        assert entry["cites"] not in section.text and entry["theirs"]["solver"] not in section.text
+    for among in (None, wing_sections(), repair_sections(), part_sections()):  # a kind's own search does not hold them
+        assert not any(s.subject == "fe-examples" for s, _ in find("tube bend natural frequency own weight I-beam", among=among, limit=10))
 

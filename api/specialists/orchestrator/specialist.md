@@ -24,6 +24,14 @@ The Report agent writes the report of how the model was analysed. List it only w
 report or a write-up, and always as the last stage, alone: it tells what the stages before it did, so it
 waits on no result and no stage comes after it.
 
+The Verification agent holds a solved result against a value the sentence states from somewhere else: a
+test, a hand calculation, a reference, another solver, with how close the model must come. List it only when
+the sentence states such a value to check the result against, alone in a stage after the stage that solves,
+or first when the sentence asks for no solve. Its words are the quotes that state the value, where it is
+read, how close, where it comes from and how the article was loaded and held. It reads the result as
+solved, so it waits on no result. A question of what a result is ("what is the tip deflection?") is an
+answer, never a verification.
+
 A step the sentence makes depend on a result ("if it fails", "if the deflection is over 150 mm") goes in a
 stage of its own after the stage that gives that result, with from_result true, even when the sentence
 states what to change: never put the condition and the work it waits on in one stage.
@@ -32,7 +40,9 @@ For each stage give its agents by name, in one line what the stage does, and its
 and plain, at most 160 characters, with no number the sentence does not write; it says what the stage will
 do ("Work the wing and say whether it passes"), never a result or a verdict, since nothing has run. A long
 sentence does not need a long line: the words carry the detail. The words are the quotes of the sentence
-this stage is to carry, each copied exactly, character for character. Never write words of your own for a stage to carry. When a stage's work is not in the
+this stage is to carry, each copied exactly, character for character. Never write words of your own for a stage to carry.
+Every quantity the sentence writes (a number with its unit or a per cent sign, a layup in brackets) is quoted in
+the words of some stage, the stage whose agents work with it: a list that leaves one in no stage is refused. When a stage's work is not in the
 sentence but will be in what an earlier stage finds (the change an earlier stage suggests), set from_result
 to true and quote only what the sentence itself says for that stage, or nothing; what it carries is chosen
 from that result once it is there. Otherwise from_result is false.

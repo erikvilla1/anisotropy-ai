@@ -38,7 +38,7 @@ _SAME = Decimal("0.0005")
 _DESIGNATION = re.compile(r"(?<!\S)[a-z]+\d+[a-z]*[/-]\S*")
 # a layup written in brackets with its subscript: listed whole, never angle by angle
 _BRACKETS = re.compile(r"\[[^\[\]]*\]\w*")
-# a list's marker, which numbers the items of a request and is no quantity (ADR-0206 amendment 13): "1." or "2)" at the start of the
+# a list's marker, which numbers the items of a request and is no quantity (ADR-0206 amendment 28): "1." or "2)" at the start of the
 # statement or a line, or after a colon or a semicolon that ends the line before it ("Please report: 1. the stress; 2. the deflection")
 _MARKER = re.compile(r"(?:^|\n|[:;]\s)\s*(\d{1,2})[.)](?=\s+\D)")
 _NEAR = Decimal("0.0005")
@@ -191,7 +191,7 @@ def request_spans(stages: Iterable[dict[str, Any]]) -> list[str]:
         spans += [s["quote"] for s in plan.get("steps") or [] if isinstance(s, dict) and isinstance(s.get("quote"), str)]
         spans += [u["quote"] for u in plan.get("unread") or [] if isinstance(u, dict) and isinstance(u.get("quote"), str)]
         # a plan that asks, could not be made, reached its cap or was refused says why in its own words, beside the request: its stage's
-        # numbers are not "used by no step" (a refused plan listed every number of the statement so, ADR-0206 amendment 13)
+        # numbers are not "used by no step" (a refused plan listed every number of the statement so, ADR-0206 amendment 28)
         if plan.get("state") in ("question", "unavailable", "capped", "refused"):
             spans += words
     return spans
