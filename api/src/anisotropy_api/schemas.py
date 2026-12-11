@@ -1509,7 +1509,9 @@ class CaseOutput(Contract):
     """A model project's case (ADR-0222), to its owner alone: `open` until an engineer named to do so closes the job as verified, then
     `closed`, or `withdrawn` once it is taken back out of memory. Only a closed job is found as memory. Who closed it and when, the
     solve it was closed on and the versions that made it; whether the model has changed since it was closed; whether it is remembered
-    (`remembered`: closed, with its case record) and whether its design is on the owner's shelf now (`design_kept`); the case record
+    (`remembered`: closed, with its case record, and not pulled back) and whether its design is on the owner's shelf now
+    (`design_kept`); the solver faults fixed since its solve that pull it back out of memory until it is solved and closed again or
+    withdrawn (`pulled_back`, ADR-0222 amendment 4: each fault's id, the day it was found and what was wrong); the case record
     while it is closed (`record`, `anisotropy.case-record.v1`: what was asked, the part, the layups, supports and loads, what governed
     and the checks, as the model and the closed solve's answer state them); whether it can be closed as it stands (`ready`, else
     `not_ready` says why in a sentence) and whether this sign-in may close it (`may_close`)."""
@@ -1530,6 +1532,7 @@ class CaseOutput(Contract):
     remembered: bool
     design_kept: bool = False
     record: dict[str, Any] | None = None
+    pulled_back: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class CaseWithdrawal(Contract):
@@ -2300,6 +2303,22 @@ CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload
                             "remove_rib", "move_rib", "layup", "criterion"})
 
 
+class PlanPastJob(Contract):
+    """A past job a plan's planner was shown beside the sentence (ADR-0222 amendment 7): the asker's own job closed as verified, by its
+    project, its name and the day it was closed. The plan's card names it; nothing of its setup or its result is here."""
+
+    job: str
+    name: str | None
+    closed: str | None
+
+    @classmethod
+    def read(cls, kept: Any) -> "list[PlanPastJob]":
+        """The rows a plan's row keeps, read leniently: an entry that is not a past job's is left out, never an error on a plan's read."""
+        text = lambda value: value if isinstance(value, str) and value.strip() else None  # noqa: E731
+        return [cls(job=entry["job"], name=text(entry.get("name")), closed=text(entry.get("closed")))
+                for entry in kept or [] if isinstance(entry, dict) and text(entry.get("job"))]
+
+
 class PlanOutput(Contract):
     """A plan as the page reads it (`plan-proposed.json`, `plan-question.json`, `wing-plan-proposed.json`, `repair-plan-proposed.json`):
     what it plans on (`kind`: a coupon, a plate, a wing, a repair, a first `draft` of a part from one sentence, ADR-0163, or a `part`
@@ -2334,6 +2353,16 @@ class PlanOutput(Contract):
     # a sentence of several cases (ADR-0144 amendment 5): the words of each, in order, and the one this plan sets up; [] and null for one
     cases: list[str] = []
     case: str | None = None
+    # the asker's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 7), for the card to name. A plan shown
+    # none is answered without the key, so every plan made while memory at the start is off is answered as it always was.
+    past_jobs: list[PlanPastJob] = []
+
+    @model_serializer(mode="wrap")
+    def _names_past_jobs_only_when_shown(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        answered = handler(self)
+        if not answered.get("past_jobs"):
+            answered.pop("past_jobs", None)
+        return answered
 
     @classmethod
     def of(cls, row, version=None, requests_left: int | None = None) -> "PlanOutput":
@@ -2344,7 +2373,8 @@ class PlanOutput(Contract):
                    unread=[UnreadPart(**part) for part in row.unread], reason=row.reason, writer=row.writer, model=row.model, job=row.job_id,
                    version=None if version is None else ModelVersionOutput.of(version), requests_left=requests_left,
                    created_at=row.created_at.isoformat(), approved_at=None if row.approved_at is None else row.approved_at.isoformat(),
-                   withheld=row.state == "refused", cases=list(getattr(row, "cases", None) or []), case=getattr(row, "case_words", None))
+                   withheld=row.state == "refused", cases=list(getattr(row, "cases", None) or []), case=getattr(row, "case_words", None),
+                   past_jobs=PlanPastJob.read(getattr(row, "past_jobs", None)))
 
 
 class ApproveRequest(Contract):

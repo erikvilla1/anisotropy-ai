@@ -96,7 +96,7 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
  * only the server writes, both read back and deleted together. Set after `api`, so these paths are answered here. */
 async function keeping(page: Page, signOff?: { mayClose: boolean }) {
   const kept = { projects: new Map<string, Record<string, unknown>>(), files: new Map<string, { file_base64: string; name: string }>(), saves: 0,
-    cases: new Map<string, Record<string, unknown>>(), closings: [] as string[], withdrawals: [] as unknown[] };
+    cases: new Map<string, Record<string, unknown>>(), closings: [] as string[], withdrawals: [] as unknown[], faults: [] as { fault: string; what: string }[] };
   await page.route(/\/v1\/projects\/.*/, (route) => {
     const request = route.request();
     const [id, rest, act] = new URL(request.url()).pathname.slice("/v1/projects/".length).split("/");
@@ -113,7 +113,9 @@ async function keeping(page: Page, signOff?: { mayClose: boolean }) {
         const reason = model.solve === null ? "This model has no finished solve yet. Solve it and check the answer, then close the job."
           : solved ? null : "The setup has changed since the last solve. Solve the model again, then close the job.";
         return { ...none, ...(record ?? { status: "open" }), may_close: signOff.mayClose, ready: reason === null, not_ready: reason,
-          ...(record ? { changed_since: JSON.stringify(model.setup) !== record.setup } : {}), setup: undefined };
+          ...(record ? { changed_since: JSON.stringify(model.setup) !== record.setup } : {}), setup: undefined,
+          // a solver fault fixed since the solve pulls a closed job back out of memory (ADR-0222 amendment 4)
+          pulled_back: record?.status === "closed" ? kept.faults : [], ...(record?.status === "closed" && kept.faults.length ? { remembered: false } : {}) };
       };
       if (request.method() === "GET" && act === undefined) return json(shown());
       if (request.method() === "POST" && act === "close") {
@@ -263,6 +265,7 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await expect(page.getByTestId("plan-heading")).toHaveText("Plan · 5 steps");
   await expect(card.locator("li[data-step]")).toHaveCount(5);
   await expect(card.locator("li[data-step='5']")).toHaveAttribute("data-tool", "solve");
+  await expect(card.getByTestId("plan-past-jobs")).toHaveCount(0); // read beside no past job, so the card says nothing of one (ADR-0222 amendment 7)
   expect(asked.plans[0].part_map).toEqual(WING.read.map);
   expect(asked.plans[0].setup).toEqual({ schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] });
   expect(Object.keys(asked.plans[0]).sort()).toEqual(["ask", "part_map", "setup"]);
@@ -377,6 +380,15 @@ test("a solved job is closed as verified by a sign-in that may, and withdrawn fo
   await page.reload();
   await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "9");
   await expect(page.getByTestId("part-case-badge")).toHaveText("Closed as verified");
+
+  // a solver fault fixed since the solve pulls the job back: the page says so, with what was wrong and the two ways out (amendment 4)
+  kept.faults.push({ fault: "clamped-edge-free-to-turn", what: "A clamped edge was left free to turn about its own line, so the part read too soft." });
+  await page.reload();
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "9");
+  await expect(page.getByTestId("part-case-badge")).toHaveText("Closed as verified · pulled back");
+  await expect(page.getByTestId("part-case-pulled")).toHaveText("A fault in the solver was fixed after this job was solved: A clamped edge was left free to turn about its own line, so the part read too soft. It is not used as a past job until the model is solved again and closed again, or the job is withdrawn.");
+  await expect(page.getByTestId("part-case-withdraw")).toBeVisible();
+  await expect(page.getByTestId("part-case-close")).toHaveCount(0); // not on the solve made before the fix
   await expect(page.locator("body")).not.toContainText("ADR-");
   expect(errors).toEqual([]);
 });
@@ -610,6 +622,26 @@ test("a question back is answered in the next message and planned again; what is
   await expect(refused.getByTestId("plan-reason")).toContainText("Repair is not available for a part yet.");
   await expect(refused.getByTestId("plan-usual")).toHaveCount(0); // the part's page has no other reading to fall back on
   await expect(refused.getByTestId("plan-edit")).toBeVisible();
+});
+
+test("a plan read beside the engineer's past jobs names them on its card, a question back as a plan (ADR-0222 amendment 7)", async ({ page }) => {
+  const beside = [{ job: "0d6f6f0c-2f0b-4c8e-9d0e-5f1f3a2b7c11", name: "Vent cover", closed: "2026-12-01" },
+    { job: "7a1e9b52-64c3-4f0a-8b1d-2c9e0f4d6a22", name: "Hatch panel", closed: "2026-11-30" }];
+  const says = "Read beside your past jobs Vent cover (closed 1 December 2026) and Hatch panel (closed 30 November 2026). No value is taken from them.";
+  const asked = await api(page, WING, [{ ...planner("part-plan-question"), past_jobs: beside }, { ...planner("part-plan-proposed"), past_jobs: beside }],
+    planner("part-approve"));
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, "clamp the root, put 2 kPa on W2 on its side A and solve");
+  const question = page.getByTestId("plan-card").last();
+  await expect(question).toHaveAttribute("data-state", "question");
+  await expect(question.getByTestId("plan-past-jobs")).toHaveText(says);
+  await say(page, "the end at y = 0");
+  await expect.poll(() => asked.plans.length).toBe(2);
+  const proposed = page.getByTestId("plan-card").last();
+  await expect(proposed).toHaveAttribute("data-state", "proposed");
+  await expect(proposed.getByTestId("plan-past-jobs")).toHaveText(says);
+  expect(JSON.stringify(asked.plans)).not.toContain("Vent cover"); // the page sends no past job: the service reads the engineer's own
 });
 
 test("a question of rules or theory is answered from our pages, a section that names a tool left out; a sentence of a change is still planned (ADR-0127 amendment 1)", async ({ page }) => {

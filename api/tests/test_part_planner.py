@@ -666,6 +666,43 @@ def test_a_material_in_msi_with_its_strengths_and_density_is_converted_by_the_ta
     assert "no strength ratio" not in out.steps[0]["line"]
 
 
+LISTED = ("ply data: E1 140 GPa, E2 10 GPa, G12 5 GPa, v12 0.3, Xt 1900, Xc 1200, Yt 50, Yc 200, S 80 MPa; E1 135, E2 8.5, G12 4.5 GPa "
+          "for the other tape")
+
+
+@pytest.mark.parametrize(("copies", "strengths", "moduli"), [
+    ({"F1t": "Xt 1900", "F1c": "Xc 1200", "F2t": "Yt 50", "F2c": "Yc 200", "F6": "S 80 MPa"},
+     {"F1t": 1900.0, "F1c": 1200.0, "F2t": 50.0, "F2c": 200.0, "F6": 80.0}, None),
+    ({"E1": "E1 135", "E2": "E2 8.5", "G12": "G12 4.5 GPa"}, None, (135000.0, 8500.0, 4500.0)),
+], ids=["strengths with one unit after the last", "moduli with one unit after the last"])
+def test_a_list_of_values_of_one_kind_that_writes_one_unit_after_its_last_gives_each_that_unit(copies, strengths, moduli):
+    quantities = [{"what": "name", "text": "ply data"}, {"what": "E1", "text": "E1 140 GPa"}, {"what": "E2", "text": "E2 10 GPa"},
+                  {"what": "G12", "text": "G12 5 GPa"}, {"what": "nu12", "text": "v12 0.3"}]
+    quantities = [q for q in quantities if q["what"] not in copies] + [{"what": k, "text": v} for k, v in copies.items()]
+    out = checked(plan(step("material", LISTED, quantities=quantities), service=None), LISTED)
+    assert out.ok, out.reasons
+    stated = out.steps[0]["change"]["material"]
+    if strengths:
+        assert stated["strengths_MPa"] == strengths
+        assert "F1t = 1900 MPa, F1c = 1200 MPa" in out.steps[0]["line"]
+    else:
+        assert (stated["E1_MPa"], stated["E2_MPa"], stated["G12_MPa"]) == moduli
+
+
+@pytest.mark.parametrize(("sentence", "what", "number", "unit"), [
+    ("Xt 1900, Xc 1200 and S 80 MPa", "F1t", "1900", "MPa"),
+    ("Xt 1900, Xc 1200, S 80", "F1t", "1900", ""),  # no unit anywhere
+    ("Xt 1900, nu12 0.3, S 80 MPa", "F1t", "1900", ""),  # the list holds a value of another kind
+    ("Xt 1900, E2 9 GPa", "F1t", "1900", ""),  # a modulus is not a strength
+    ("Xt 1900 in the fibre direction, S 80 MPa", "F1t", "1900", ""),
+    ("Xt 1900, S 80 MPa; also Xt 1900, S 80 ksi", "F1t", "1900", ""),  # two lists, two units
+    ("Xt 1900 MPa, Xc 1200 MPa", "F1t", "1900", "MPa"),  # its own unit
+    ("nu12 0.3, S 80 MPa", "nu12", "0.3", ""),  # nu12 takes no unit
+])
+def test_the_unit_after_a_lists_last_value_is_read_only_for_a_run_of_one_kind(sentence, what, number, unit):
+    assert pp._list_unit(what, Decimal(number), sentence) == unit
+
+
 @pytest.mark.parametrize(("what", "n", "changed", "reason"), [
     ("a modulus with no label", 1, {"quantities": [*TAPE[:1], {"what": "E1", "text": "150 GPa"}, *TAPE[2:]]},
      "step 1: its copy of E1 has no label that says it is E1: a constant is copied with its label, as the sentence writes it"),

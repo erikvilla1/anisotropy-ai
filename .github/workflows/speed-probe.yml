@@ -1,0 +1,66 @@
+name: Speed probe
+
+# The agents' two slowest requests, the orchestrator's list of stages and the part planner's plan, sent as the API builds them at
+# standard speed and in fast mode, side by side (ADR-0225): each one's seconds, output tokens per second and cost, and how much faster
+# fast mode was. Nothing is kept, planned or solved. Started by hand from the Actions tab, before the founder decides whether the site
+# asks for fast mode. It needs the repository secret ANTHROPIC_API_KEY_QUESTION_CHECKER (or ANTHROPIC_API_KEY), which only the founder
+# sets. A run spends at most $1, within the founder's $2 a day for answer checks (2026-12-07); three runs of each cost about $0.30 to $0.60.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "How many times each request is sent at each speed (1 to 5)"
+        default: "3"
+        required: true
+      budget:
+        description: "The most this run may spend, in dollars (at most 1)"
+        default: "0.9"
+        required: true
+      sentence:
+        description: "The engineer's sentence (empty: a made-up flat panel with its ply data, support, load and questions)"
+        default: ""
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speed-probe
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - run: uv sync --project api --locked
+      - name: Time the requests at each speed
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_QUESTION_CHECKER || secrets.ANTHROPIC_API_KEY }}
+          RUNS: ${{ inputs.runs }}
+          BUDGET: ${{ inputs.budget }}
+          SENTENCE: ${{ inputs.sentence }}
+        run: |
+          [[ "$RUNS" =~ ^[1-5]$ ]] || { echo "::error::Runs is a whole number from 1 to 5"; exit 2; }
+          [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 1) }' \
+            || { echo "::error::The budget is a number of dollars above 0 and at most 1"; exit 2; }
+          if [ -n "$SENTENCE" ]; then
+            uv run --project api python scripts/speed-probe.py --runs "$RUNS" --budget "$BUDGET" --sentence "$SENTENCE"
+          else
+            uv run --project api python scripts/speed-probe.py --runs "$RUNS" --budget "$BUDGET"
+          fi
+      - name: What the run cost, kept in the cost table (ADR-0120 amendment 3)
+        if: always()
+        env:
+          CHECK_COST_DATABASE_URL: ${{ secrets.CHECK_COST_DATABASE_URL }}
+        run: if [ -f speed-probe/spend.json ]; then uv run --project api python scripts/record-check-spend.py speed-probe/spend.json; fi
+      - name: The report, on the run's page
+        if: always()
+        run: if [ -f speed-probe/report.md ]; then cat speed-probe/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: speed-probe
+          path: speed-probe/
+          retention-days: 30

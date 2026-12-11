@@ -18,6 +18,8 @@ from urllib.parse import urlsplit
 from dotenv import find_dotenv, load_dotenv
 from sqlalchemy.engine import make_url
 
+from . import memory_measure
+
 RECORDING_VARIABLE = "ANISOTROPY_RUN_RECORDS"
 DATABASE_VARIABLE = "DATABASE_URL"
 # A hosted PostgreSQL (Neon, ADR-0056) hands out two addresses: the pooled one for the application and an unpooled one for
@@ -87,6 +89,14 @@ ORCHESTRATOR_COST_CAP_VARIABLE = "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD"
 # words and the tools of that stage's agents only; unset, blank or `off`, every stage is planned with the part planner whole, as before.
 # It changes what the model is shown, so it is set only after the part's questions were asked of the real model with it on.
 AGENTS_PLAN_VARIABLE = "ANISOTROPY_AGENTS_PLAN"
+# Fast mode (ADR-0225): the features, by their names in `model_costs.FEATURES` separated by commas, whose calls ask the model for fast
+# mode, its output written up to 2.5 times faster at twice the price; unset or blank, none. A name not a feature, or a model with no fast
+# price, is refused at startup. It changes what a call costs and how fast it answers, never what the model is shown.
+FAST_FEATURES_VARIABLE = "ANISOTROPY_FAST_FEATURES"
+# The engineer's own closed jobs shown to a part's planner beside a sentence (ADR-0222 amendment 5): `on` shows the closest ones;
+# unset, blank or `off`, none is shown and every request is the one it was. It changes what the model is shown, and it is refused at
+# startup unless the repository's measure says memory helps (`memory_measure.measured`, "No gain, no memory") and run records are on.
+PAST_JOBS_AT_START_VARIABLE = "ANISOTROPY_PAST_JOBS_AT_START"
 PLATES_ON_MODEL_VARIABLE = "ANISOTROPY_PLATES_ON_MODEL"  # a plate typed in the start box starts as a part on the one model (ADR-0206 amendment 16)
 ORCHESTRATOR_COST_CAP_DEFAULT = Decimal("0.30")
 ORCHESTRATOR_COST_CAP_MOST = Decimal("5")
@@ -101,6 +111,7 @@ class AssistantSettings:
 
     provider: str | None
     model: str | None
+    fast: tuple[str, ...] = ()  # the features whose calls ask for fast mode (ADR-0225)
 
     @property
     def on(self) -> bool:
@@ -166,6 +177,7 @@ class Settings:
     orchestrator_cost_cap_usd: Decimal = ORCHESTRATOR_COST_CAP_DEFAULT  # the most one request's calls to the model may cost
     agents_plan: bool = False  # a working stage of a part's request is planned by its agents alone (ADR-0206 amendment 11)
     plates_on_model: bool = False  # a plate stated in the start box starts as a part on the one model (ADR-0206 amendment 16)
+    past_jobs_at_start: bool = False  # a part's planner is shown the engineer's own closed jobs beside a sentence (ADR-0222 amendment 5)
 
 
 def environment() -> Mapping[str, str]:
@@ -204,7 +216,8 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
                     connector_uploads=connector_uploads(environ, access_on=access_settings(environ).on),
                     orchestrator=orchestrator(environ, records_on=switch == "on"), orchestrator_cost_cap_usd=orchestrator_cost_cap(environ),
                     agents_plan=agents_plan(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
-                    plates_on_model=plates_on_model(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")))
+                    plates_on_model=plates_on_model(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
+                    past_jobs_at_start=past_jobs_at_start(environ, records_on=switch == "on"))
 
 
 def orchestrator(environ: Mapping[str, str], *, records_on: bool) -> bool:
@@ -219,6 +232,27 @@ def orchestrator(environ: Mapping[str, str], *, records_on: bool) -> bool:
         raise RuntimeError(f"{ORCHESTRATOR_VARIABLE} keeps each request in the agent_requests table, which needs run records on; "
                            f"unset it, or set {RECORDING_VARIABLE}=on with {DATABASE_VARIABLE}")
     return raw == "on"
+
+
+def past_jobs_at_start(environ: Mapping[str, str], *, records_on: bool) -> bool:
+    """Whether a part's planner is shown the engineer's own closed jobs beside a sentence (ADR-0222 amendment 5): `on`; unset, blank
+    or `off` shows none. Any other word is refused at startup, and so is `on` with run records off (closed jobs are rows) or before
+    the repository's measure says memory helps (`memory_measure.measured`): the switch cannot be turned on ahead of the measure."""
+    raw = environ.get(PAST_JOBS_AT_START_VARIABLE, "").strip().lower()
+    if not raw:
+        return False
+    if raw not in {"on", "off"}:
+        raise RuntimeError(f"{PAST_JOBS_AT_START_VARIABLE} must be 'on' or 'off', not {raw!r}; unset it to show a planner no past job")
+    if raw == "off":
+        return False
+    if not records_on:
+        raise RuntimeError(f"{PAST_JOBS_AT_START_VARIABLE} reads the closed jobs kept as rows, which needs run records on; "
+                           f"unset it, or set {RECORDING_VARIABLE}=on with {DATABASE_VARIABLE}")
+    helps, why = memory_measure.measured()
+    if not helps:
+        raise RuntimeError(f"{PAST_JOBS_AT_START_VARIABLE} cannot be on: {why}. Unset it; it is turned on only once "
+                           "library/memory-measure.json shows that memory helps and makes nothing worse")
+    return True
 
 
 def plates_on_model(environ: Mapping[str, str], *, orchestrator_on: bool) -> bool:
@@ -476,7 +510,26 @@ def assistant_settings(environ: Mapping[str, str]) -> AssistantSettings:
     if not any(environ.get(name, "").strip() for name in CREDENTIAL_VARIABLES):
         raise RuntimeError(f"{ASSISTANT_PROVIDER_VARIABLE}={provider} needs a credential: set {' or '.join(CREDENTIAL_VARIABLES)}, or unset "
                            f"{ASSISTANT_PROVIDER_VARIABLE} to run with the template writer only")
-    return AssistantSettings(provider, model)
+    return AssistantSettings(provider, model, fast_features(environ, model))
+
+
+def fast_features(environ: Mapping[str, str], model: str) -> tuple[str, ...]:
+    """The features whose calls ask for fast mode (ADR-0225), as the deployment names them; none when unset or blank. A name that is
+    not a feature, or a model the fast price list does not hold, is refused at startup, never read as none."""
+    from .model_costs import FAST_PRICES, FEATURES
+
+    raw = environ.get(FAST_FEATURES_VARIABLE, "").strip()
+    if not raw:
+        return ()
+    names = tuple(dict.fromkeys(name.strip() for name in raw.split(",") if name.strip()))
+    unknown = [name for name in names if name not in FEATURES]
+    if unknown:
+        raise RuntimeError(f"{FAST_FEATURES_VARIABLE} names {', '.join(unknown)}, which is not a feature; name features of "
+                           f"{', '.join(FEATURES)}, separated by commas, or unset it")
+    if model not in FAST_PRICES:
+        raise RuntimeError(f"{FAST_FEATURES_VARIABLE} asks {model} for fast mode, which has no fast price here ({', '.join(FAST_PRICES)}); "
+                           "unset it")
+    return names
 
 
 def database_url_for_migrations(environ: Mapping[str, str] | None = None) -> str:

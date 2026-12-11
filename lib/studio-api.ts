@@ -1463,7 +1463,11 @@ export type Plan = {
   /** a sentence of several cases, planned one case at a time (ADR-0144 amendment 5): the words of each, in the sentence's order, and the
    * one this plan sets up; [] and null for a sentence of one case */
   cases: string[]; case: string | null;
+  /** the engineer's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 7), for the card to name; [] for none */
+  past_jobs: PlanPastJob[];
 };
+/** A past job a plan was read beside: its project, its name and the day it was closed (`YYYY-MM-DD`), as the service kept them. */
+export type PlanPastJob = { job: string; name: string | null; closed: string | null };
 /** A run an approval carried (ADR-0144, step 5): the step's number, its tool, and what that tool's own route answers. On a wing:
  * `analyze` (as `/v1/wings/analyze`) and `check` (as `/v1/wings/checks`, queued). On a repair: `sweep` (as `/v1/repairs/sweeps`),
  * `solve` (`{headline, report}`, and after the sweep's pick its `check`) and `bond` (`{headline, report}`); a repair's `plies` is a job
@@ -1508,6 +1512,8 @@ export function readPlanOutput(payload: unknown): Plan {
     version: payload.version ?? null, requests_left: wholeNumber(payload.requests_left) ? payload.requests_left : null,
     created_at: isText(payload.created_at) ? payload.created_at : "", approved_at: textOr(payload.approved_at),
     cases: Array.isArray(payload.cases) ? payload.cases.filter(isText) : [], case: textOr(payload.case),
+    past_jobs: (Array.isArray(payload.past_jobs) ? payload.past_jobs : []).filter((j): j is Record<string, unknown> => isObject(j) && isText(j.job) && !!j.job)
+      .map((j) => ({ job: j.job as string, name: textOr(j.name), closed: textOr(j.closed) })),
   };
 }
 
@@ -2135,7 +2141,9 @@ export async function deleteModel(apiBase: string, id: string, signal?: AbortSig
  * it; `changed_since` whether the model has changed since it was closed. */
 export type CaseRecord = { status: "open" | "closed" | "withdrawn"; may_close: boolean; ready: boolean; not_ready: string | null;
   closed_by: string | null; closed_at: string | null; withdrawn_by: string | null; withdrawn_at: string | null; withdrawn_why: string | null;
-  changed_since: boolean | null; remembered: boolean };
+  changed_since: boolean | null; remembered: boolean;
+  /** The solver faults fixed since the job's solve that pull it back out of memory (ADR-0222 amendment 4): each one's id and what was wrong. */
+  pulled_back: { fault: string; what: string }[] };
 
 export function readCase(payload: unknown): CaseRecord {
   if (!isObject(payload) || (payload.status !== "open" && payload.status !== "closed" && payload.status !== "withdrawn") || typeof payload.may_close !== "boolean") {
@@ -2143,7 +2151,8 @@ export function readCase(payload: unknown): CaseRecord {
   }
   return { status: payload.status, may_close: payload.may_close, ready: payload.ready === true, not_ready: text(payload.not_ready),
     closed_by: text(payload.closed_by), closed_at: text(payload.closed_at), withdrawn_by: text(payload.withdrawn_by), withdrawn_at: text(payload.withdrawn_at),
-    withdrawn_why: text(payload.withdrawn_why), changed_since: typeof payload.changed_since === "boolean" ? payload.changed_since : null, remembered: payload.remembered === true };
+    withdrawn_why: text(payload.withdrawn_why), changed_since: typeof payload.changed_since === "boolean" ? payload.changed_since : null, remembered: payload.remembered === true,
+    pulled_back: (Array.isArray(payload.pulled_back) ? payload.pulled_back : []).flatMap((f) => (isObject(f) && typeof f.fault === "string" && typeof f.what === "string" ? [{ fault: f.fault, what: f.what }] : [])) };
 }
 
 const caseOf = (apiBase: string, id: string) => `${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/case`;

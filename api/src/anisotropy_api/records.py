@@ -271,6 +271,9 @@ class AgentPlanRow(Base):
     # request's id (`agent_requests.id`), the parent a stage's id or the request's. Empty for every row outside such a request.
     trace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
     parent_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    # the asker's own closed jobs its planner was shown beside the sentence (ADR-0222 amendment 7, migration 0036), each
+    # `{job, name, closed}`, for the plan's card to name; [] when it was shown none
+    past_jobs: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
 
     __table_args__ = (CheckConstraint(f"state IN ({_sql_list(PLAN_STATES)})", name="agent_plans_state_known"),
                       CheckConstraint("(planner IS NULL) = (planner_version IS NULL)", name="agent_plans_planner_versioned"),
@@ -1184,17 +1187,17 @@ def fetch_projectless_request(engine: Engine, request_id: uuid.UUID, kind: str) 
         return row if row is not None and row.kind == kind and (row.project_id is None or kind == "part") else None
 
 
-def stage_question(engine: Engine, kind: str, user_email: str | None, actor: str, since: dt.datetime) -> str | None:
-    """The sentence of that asker's latest request of that kind, when it ended with a stage's question back (ADR-0191 amendment 14):
-    the request listed stages and one's plan asked, so its state is `question` and it holds stages. None when the latest request ended
-    another way, or was made before `since`. An asker is an email, else the actor with no email, as a request is recorded."""
+def stage_question(engine: Engine, kind: str, user_email: str | None, actor: str, since: dt.datetime) -> AgentRequestRow | None:
+    """That asker's latest request of that kind, when it ended with a stage's question back (ADR-0191 amendment 14): the request listed
+    stages and one's plan asked, so its state is `question` and it holds stages. Its sentence is the one an answer continues, and its
+    stages the ones the answer picks up (amendment 17). None when the latest request ended another way, or was made before `since`. An
+    asker is an email, else the actor with no email, as a request is recorded."""
     whose = AgentRequestRow.user_email == user_email if user_email else and_(AgentRequestRow.user_email.is_(None), AgentRequestRow.actor == actor)
-    statement = (select(AgentRequestRow.ask, AgentRequestRow.state, AgentRequestRow.stages)
-                 .where(AgentRequestRow.kind == kind, whose, AgentRequestRow.created_at >= since)
+    statement = (select(AgentRequestRow).where(AgentRequestRow.kind == kind, whose, AgentRequestRow.created_at >= since)
                  .order_by(AgentRequestRow.created_at.desc()).limit(1))
-    with Session(engine) as session:
-        latest = session.execute(statement).first()
-    return latest.ask if latest is not None and latest.state == "question" and latest.stages else None
+    with Session(engine, expire_on_commit=False) as session:
+        latest = session.scalars(statement).first()
+    return latest if latest is not None and latest.state == "question" and latest.stages else None
 
 
 def edit_request(engine: Engine, request_id: uuid.UUID, edit, now: dt.datetime) -> AgentRequestRow | None:
