@@ -1,0 +1,210 @@
+{
+ "about": "What each size of a part rebuilt from its own file is, said from its name and the part's other names (`beside`) (ADR-0226): the API's words (api/src/anisotropy_api/rebuilt_part.py) and the page's (lib/rebuilt-part.ts) are both held to these.",
+ "design": "rebuilt-from-your-file",
+ "name": "Your part, rebuilt from its file",
+ "sizes": [
+  {
+   "name": "width_mm",
+   "role": "the part's width, across it (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "length_mm",
+   "role": "the part's length, along it (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "diameter_mm",
+   "role": "the part's diameter",
+   "unit": "mm"
+  },
+  {
+   "name": "step_x1_mm",
+   "role": "where the outline steps, across the part (x): the 1st step from the corner",
+   "unit": "mm"
+  },
+  {
+   "name": "step_y2_mm",
+   "role": "where the outline steps, along the part (y): the 2nd step from the corner",
+   "unit": "mm"
+  },
+  {
+   "name": "step_x11_mm",
+   "role": "where the outline steps, across the part (x): the 11th step from the corner",
+   "unit": "mm"
+  },
+  {
+   "name": "step_y23_mm",
+   "role": "where the outline steps, along the part (y): the 23rd step from the corner",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_diameter_mm",
+   "role": "the diameter of the hole",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_x_mm",
+   "role": "where the hole's centre is, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_y_mm",
+   "role": "where the hole's centre is, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_count",
+   "role": "how many holes in a row",
+   "unit": "count"
+  },
+  {
+   "name": "hole_pitch_mm",
+   "role": "the spacing of the holes, centre to centre",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_pitch_x_mm",
+   "role": "the spacing of the holes, centre to centre, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_pitch_y_mm",
+   "role": "the spacing of the holes, centre to centre, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_row_pitch_mm",
+   "role": "the spacing between the rows of holes",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_row_pitch_x_mm",
+   "role": "the spacing between the rows of holes, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_row_pitch_y_mm",
+   "role": "the spacing between the rows of holes, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_a_diameter_mm",
+   "role": "the diameter of hole A",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_b_2_x_mm",
+   "role": "where hole B2's centre is, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_3_y_mm",
+   "role": "where hole 3's centre is, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_length_mm",
+   "role": "the length of the slot, tip to tip",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_width_mm",
+   "role": "the width of the slot",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_b_x_mm",
+   "role": "where slot B's centre is, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_count",
+   "role": "how many slots in a row",
+   "unit": "count"
+  },
+  {
+   "name": "cutout_width_mm",
+   "role": "the width of the cutout, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_height_mm",
+   "role": "the height of the cutout, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_c_1_pitch_mm",
+   "role": "the spacing of the cutouts C1, centre to centre",
+   "unit": "mm"
+  },
+  {
+   "name": "spar_gap_mm",
+   "role": "spar gap",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_depth_mm",
+   "role": "hole depth",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_angle_degrees",
+   "role": "flange angle",
+   "unit": "degrees"
+  },
+  {
+   "name": "tabs",
+   "role": "tabs",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_diameter_mm",
+   "beside": [
+    "hole_count"
+   ],
+   "role": "the diameter of each hole",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_x_mm",
+   "beside": [
+    "hole_count"
+   ],
+   "role": "where the first hole's centre is, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_b_2_x_mm",
+   "beside": [
+    "hole_b_2_count"
+   ],
+   "role": "where the first hole B2's centre is, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_b_2_y_mm",
+   "beside": [
+    "hole_b_count"
+   ],
+   "role": "where hole B2's centre is, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_a_length_mm",
+   "beside": [
+    "slot_a_count"
+   ],
+   "role": "the length of each slot A, tip to tip",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_width_mm",
+   "beside": [
+    "cutout_count"
+   ],
+   "role": "the width of each cutout, across the part (x)",
+   "unit": "mm"
+  }
+ ]
+}

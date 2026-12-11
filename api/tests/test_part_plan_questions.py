@@ -17,7 +17,7 @@ from anisotropy_api import part_planner as pp
 from anisotropy_api.main import app
 
 from part_check import PAGES, checker, empty, page_setup, part_map
-from test_part_planner import MATERIAL_ASK, MATERIAL_PLAN, REPAIR_VALUES, plan, step
+from test_part_planner import MATERIAL_ASK, MATERIAL_PLAN, REPAIR_VALUES, TAPE, plan, step
 from test_planner import scripted
 
 BANK = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions" / "part-agent.json"
@@ -37,6 +37,12 @@ HEIGHTS = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull 
            "at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane")
 OFF_PLANE = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm"
 
+LISTED_ASK = ("Lay up all walls with [0/90]2s of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, Xt 1800, Xc 1100, Yt 55, Yc 190, "
+              "S 85 MPa, 1.2 mm thick in total; clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N and solve")
+LISTED_PLAN = plan(step("material", "of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, Xt 1800, Xc 1100, Yt 55, Yc 190, S 85 MPa",
+                        quantities=[*TAPE, *({"what": what, "text": text} for what, text in (("F1t", "Xt 1800"), ("F1c", "Xc 1100"),
+                                                                                              ("F2t", "Yt 55"), ("F2c", "Yc 190"), ("F6", "S 85 MPa")))]),
+                   *MATERIAL_PLAN["steps"][1:], service=MATERIAL_PLAN["service"])
 BOND_LAYUP = "Lay up IM7/8552 [0/90]2s on the base and [0/90]s on the doubler"
 BOND_END = "clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve"
 BOND_LAYUPS = (step("layup", "Lay up IM7/8552 [0/90]2s on the base", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
@@ -91,6 +97,8 @@ ANSWERS: dict[str, dict | None] = {
                          value="50", unit="N", direction="+z")),
     # a ply material stated by its constants (ADR-0171 amendment 4): each value copied with its label, the layup of it after
     MATERIAL_ASK: MATERIAL_PLAN,
+    # a list of strengths that writes one unit after its last value gives each of them that unit (ADR-0171 amendment 13)
+    LISTED_ASK: LISTED_PLAN,
     "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls": plan(
         question="What are the tape's G12 and nu12, and what layup and thickness should the walls have?",
         unread=[{"quote": "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls", "reason": "no_value"}]),

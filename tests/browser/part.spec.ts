@@ -1675,6 +1675,59 @@ test("a file that is a library design is proposed as it with its named sizes, da
   expect(errors).toEqual([]);
 });
 
+// a part no design of the library is, rebuilt from its own file as named sizes (ADR-0226)
+const REBUILT = { design: "rebuilt-from-your-file", name: "Your part, rebuilt from its file", kind: "plate", source: "file", notes: [],
+  drawn: { schema: "anisotropy.drawn-part.v2", sizes: { width_mm: 80, length_mm: 200, hole_a_diameter_mm: 16, hole_a_y_mm: 150, hole_b_diameter_mm: 10, hole_b_y_mm: 50 }, moves: [] },
+  sizes: [{ name: "width_mm", role: "the part's width, across it (x)", value: 80, unit: "mm", measured: true },
+    { name: "length_mm", role: "the part's length, along it (y)", value: 200, unit: "mm", measured: true },
+    { name: "hole_a_diameter_mm", role: "the diameter of hole A", value: 16, unit: "mm", measured: true },
+    { name: "hole_a_y_mm", role: "where hole A's centre is, along the part (y)", value: 150, unit: "mm", measured: true },
+    { name: "hole_b_diameter_mm", role: "the diameter of hole B", value: 10, unit: "mm", measured: true },
+    { name: "hole_b_y_mm", role: "where hole B's centre is, along the part (y)", value: 50, unit: "mm", measured: true }] };
+
+test("a file no design is, rebuilt from itself as named sizes, is proposed dashed as the agent's; taken, they are the file's and a reload says them from their names (ADR-0226)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await api(page, PANEL, [planner("part-plan-proposed")], planner("part-approve"));
+  const kept = await keeping(page);
+  const asked = await library(page, REBUILT as unknown as typeof MATCH);
+  await drop(page, "bracket.step");
+  await expect(page.getByTestId("part-forget")).toBeVisible();
+  await expect(page).toHaveURL(/[?&]project=/);
+  const id = new URL(page.url()).searchParams.get("project")!;
+
+  // proposed: every row dashed and the agent's, the offer says the drawing was checked against the file
+  const rows = page.getByTestId("part-tree-design").locator("[data-row]");
+  await expect(rows).toHaveCount(7);
+  await expect(rows.nth(0)).toHaveText("This part isYour part, rebuilt from its file");
+  await expect(rows.nth(3)).toHaveText("The diameter of hole A16 mm");
+  for (const n of [0, 1, 2, 3, 4, 5, 6]) await expect(rows.nth(n)).toHaveAttribute("data-proposed", "true");
+  await expect(page.locator('[data-size="width_mm"]')).toHaveAttribute("data-source", "agent");
+  await expect(page.getByTestId("part-design-offer")).toContainText("The CAD agent rebuilt your file as named sizes and drew it again: it is your part to within 0.01 mm.");
+  await expect(page.getByTestId("part-design-leave")).toHaveText("Not now");
+  const said = page.getByTestId("part-read-design");
+  await expect(said).toContainText("No design of the library is this part, so the CAD agent rebuilt it from your file as 6 named sizes and drew it again");
+  await expect(said).not.toContainText("thick"); // a surface's sizes need no note; a solid file's say its thickness
+  if (process.env.REBUILT_SHOTS) await page.screenshot({ path: `${process.env.REBUILT_SHOTS}/rebuilt-proposed.png` });
+
+  // taken: the sizes are the file's, and the model is saved naming the rebuilt part and the description that draws it
+  await page.getByTestId("part-design-take").click();
+  await expect(page.getByTestId("part-design-offer")).toHaveCount(0);
+  await expect(said).toContainText("This part is your file, rebuilt as 6 named sizes. Name a size and its new value to change it");
+  await expect(page.locator('[data-size="width_mm"]')).toHaveAttribute("data-source", "file");
+  await expect.poll(() => (kept.projects.get(id)!.content as { model: { design: unknown } }).model.design)
+    .toEqual({ id: "rebuilt-from-your-file", sizes: REBUILT.drawn.sizes });
+  if (process.env.REBUILT_SHOTS) await page.screenshot({ path: `${process.env.REBUILT_SHOTS}/rebuilt-taken.png` });
+
+  // a reload: no library design is read for it; each size is said from its name, as the API says it
+  await page.reload();
+  await expect(page.locator('[data-size="hole_b_diameter_mm"]')).toHaveText("The diameter of hole B10 mm");
+  await expect(page.getByTestId("part-design-offer")).toHaveCount(0);
+  expect(asked.matches).toHaveLength(1);
+  expect(asked.designs).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("a proposed design not taken is put away and the model names none; a part that is no design shows no design at all (ADR-0215)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));

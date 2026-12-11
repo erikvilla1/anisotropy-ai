@@ -12,6 +12,7 @@ import { designedCheck } from "@/lib/part-design";
 import { sizeSources, sourcesAfter, sourcesDesigned, type Sources, type TreeDesign } from "@/lib/one-tree";
 import { bytesOf, DRAWN_FILE_NAME, type StatedDesign } from "@/lib/part-start";
 import { gapChange, type GapChange } from "@/lib/part-bond-gap";
+import { REBUILT_DESIGN, REBUILT_NAME, sizeRole, sizeUnit } from "@/lib/rebuilt-part";
 import type { PartRepairAsk, PartRepairJob } from "@/lib/part-repair";
 
 /** How often a solve under way is read again. */
@@ -178,7 +179,15 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
             setNamed({ design: library.id, name: names?.name ?? library.id, kind: "", drawn, sizes: Object.entries(library.sizes).map(([name, value]) => ({
               name, value, role: about.get(name)?.role ?? name, unit: about.get(name)?.unit ?? (name.endsWith("_count") ? "count" : name.endsWith("_degrees") ? "degrees" : "mm"), measured: false })) });
           };
-          void readDesignNames(apiBaseUrl, library.id).then(shown, () => shown(null));
+          if (library.id === REBUILT_DESIGN) {
+            // the part rebuilt from its own file (ADR-0226) is no design of the library: its sizes are said from their names
+            if (n === opened.current) {
+              setNamed({ design: library.id, name: REBUILT_NAME, kind: "", drawn, source: "file", notes: [], sizes: Object.entries(library.sizes).map(([name, value]) => ({
+                name, value, role: sizeRole(name, Object.keys(library.sizes)), unit: sizeUnit(name), measured: true })) });
+            }
+          } else {
+            void readDesignNames(apiBaseUrl, library.id).then(shown, () => shown(null));
+          }
         }
         // the last solve that ended done is read again and shown on the setup it was solved on; one no longer kept is left out
         const last = kept.solve;
@@ -305,7 +314,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const leaveDesign = useCallback(() => setMatch(null), []);
   const libraryDesign = useMemo<TreeDesign | null>(() => {
     const shown = match ?? named;
-    return shown ? { name: shown.name, proposed: match !== null, sizes: shown.sizes } : null;
+    return shown ? { name: shown.name, proposed: match !== null, sizes: shown.sizes, from: shown.source ?? "library", notes: shown.notes ?? [] } : null;
   }, [match, named]);
 
   const forget = useCallback(async (): Promise<string | null> => {

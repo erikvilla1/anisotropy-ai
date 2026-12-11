@@ -10,7 +10,7 @@ import sys
 import pytest
 from fastapi.testclient import TestClient
 
-from anisotropy_api import design_library
+from anisotropy_api import design_library, rebuilt_part
 from anisotropy_api.live import LiveSolver
 from anisotropy_api.main import PART_DRAWINGS, PART_MATCHES, PART_NOT_DRAWN, SHAPE_BUILDER_ABSENT, app
 
@@ -41,7 +41,16 @@ if play == "SECOND":  # the first fits and is another part, the second is the pa
              "description": {**plate["description"], "sizes": sizes}} if i == "lightened-plate" else {})} for i in ids],
          "seen": ids})
 elif play == "NONE":
-    say({"state": "matched", "matches": [{"id": i, **none} for i in ids]})
+    say({"state": "matched", "matches": [{"id": i, **none} for i in ids], "rebuilt": {"rebuilt": False, "sizes": [], "description": None,
+         "motion": None, "notes": [], "why_not": ["Its outline has curved edges, and an outline is rebuilt from straight edges and whole circles today"]}})
+elif play in ("REBUILT", "ODD"):  # no design is the part: it is rebuilt from its own file, when the request asks
+    names = ["width_mm", "length_mm", "hole_diameter_mm", "hole_y_mm", "hole_count", "hole_pitch_mm"] + (["web_mm"] if play == "ODD" else [])
+    values = [80.0, 250.0, 40.0, 55.0, 3, 70.0, 5.0]
+    drawn = {"schema": "anisotropy.drawn-part.v2", "sizes": dict(zip(names, values)), "moves": []}
+    say({"state": "matched", "matches": [{"id": i, **none} for i in ids], "rebuilt": {"rebuilt": asked.get("rebuild") is True, "description": drawn,
+         "sizes": [{"name": n, "value": v, "unit": "count" if n.endswith("_count") else "mm"} for n, v in zip(names, values)],
+         "motion": {"rotation": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "shift_mm": [0, 0, 0]},
+         "notes": ["The file's wall is 3 mm thick. The sizes are its mid-surface's: the layup gives the thickness."], "why_not": []}})
 elif play == "REFUSED":
     say({"state": "refused", "problem": "The part map could not be read as one: KeyError"})
 elif play == "NOGMSH":
@@ -81,9 +90,27 @@ def test_the_first_design_whose_drawing_is_the_part_is_answered_with_its_sizes_a
     assert match["drawn"]["schema"] == "anisotropy.drawn-part.v2" and match["drawn"]["sizes"]["length_mm"] == 400.0
 
 
+def test_a_part_no_design_is_is_rebuilt_from_its_own_file_with_every_size_read_off_it_and_said_in_words(tool):
+    # ADR-0226: the route always asks for the rebuild; the tool does it only when no design held is the part
+    body = client.post(PART_MATCHES, json={"part_map": {"play": "REBUILT", "kind": {"is": "plate"}}}).json()
+    assert body["state"] == "matched" and body["why_not"] == [], body
+    match = body["match"]
+    assert (match["design"], match["name"], match["kind"], match["source"]) == (rebuilt_part.REBUILT_DESIGN, rebuilt_part.NAME, "plate", "file")
+    assert match["notes"] == ["The file's wall is 3 mm thick. The sizes are its mid-surface's: the layup gives the thickness."]
+    assert match["sizes"][0] == {"name": "width_mm", "role": "the part's width, across it (x)", "value": 80.0, "unit": "mm", "measured": True}
+    assert match["sizes"][4] == {"name": "hole_count", "role": "how many holes in a row", "value": 3.0, "unit": "count", "measured": True}
+    assert match["drawn"]["sizes"]["hole_pitch_mm"] == 70.0
+    # a library design's match says where it came from too
+    assert client.post(PART_MATCHES, json={"part_map": {"play": "SECOND"}}).json()["match"]["source"] == "library"
+    # a size whose name no rebuilt part has cannot be said in words: no match, and why
+    odd = client.post(PART_MATCHES, json={"part_map": {"play": "ODD"}}).json()
+    assert odd["state"] == "none" and odd["match"] is None and odd["why_not"] == ["The part's rebuilt sizes could not be read"]
+
+
 def test_no_design_that_is_the_part_is_none_and_what_stops_the_tool_is_said(tool):
     none = client.post(PART_MATCHES, json={"part_map": {"play": "NONE"}}).json()
     assert none["state"] == "none" and none["match"] is None and none["held"] >= 2
+    assert none["why_not"] == ["Its outline has curved edges, and an outline is rebuilt from straight edges and whole circles today"]
     refused = client.post(PART_MATCHES, json={"part_map": {"play": "REFUSED"}}).json()
     assert refused["state"] == "refused" and refused["problem"] == "The part map could not be read as one: KeyError."
     slow = client.post(PART_MATCHES, json={"part_map": {"play": "SLEEPS"}}).json()
@@ -125,8 +152,8 @@ def test_a_library_design_drawn_at_other_sizes_is_matched_by_the_real_tool(real_
 
 
 @needs_gmsh
-def test_a_part_that_is_no_design_of_the_library_is_none_by_the_real_tool(real_tool, monkeypatch):  # noqa: F811
-    live, _ = real_tool
+def test_a_part_that_is_no_design_of_the_library_is_rebuilt_from_its_file_by_the_real_tool(real_tool, monkeypatch):  # noqa: F811
+    live, folder = real_tool
     monkeypatch.setattr(app.state, "live", live, raising=False)
     monkeypatch.setattr(app.state, "settings", None, raising=False)
     monkeypatch.setattr(app.state, "records", None, raising=False)
@@ -134,7 +161,21 @@ def test_a_part_that_is_no_design_of_the_library_is_none_by_the_real_tool(real_t
              "holes": [{"diameter_mm": 8, "at_mm": [30, 20]}, {"diameter_mm": 12, "at_mm": [90, 150]}, {"diameter_mm": 8, "at_mm": [50, 270]}]}
     drawn = client.post(PART_DRAWINGS, json={"description": panel}).json()
     body = client.post(PART_MATCHES, json={"part_map": drawn["map"]}).json()
-    assert body["state"] == "none" and body["match"] is None, body
+    assert body["state"] == "matched" and body["match"]["source"] == "file", body
+    sizes = {size["name"]: size["value"] for size in body["match"]["sizes"]}
+    # the 12 mm hole halfway along (its place along follows the length) and the two 8 mm holes, a slanting row of two (ADR-0226)
+    assert sizes == {"width_mm": 120.0, "length_mm": 300.0, "hole_a_diameter_mm": 12.0, "hole_a_x_mm": 90.0, "hole_b_diameter_mm": 8.0,
+                     "hole_b_x_mm": 30.0, "hole_b_y_mm": 20.0, "hole_b_count": 2, "hole_b_pitch_x_mm": 20.0, "hole_b_pitch_y_mm": 250.0}
+    # the description answered draws the part again
+    again = client.post(PART_DRAWINGS, json={"description": body["match"]["drawn"]}).json()
+    assert again["state"] == "drawn" and again["map"]["walls"][0]["area_mm2"] == pytest.approx(drawn["map"]["walls"][0]["area_mm2"], abs=0.5)
+    # a cambered airfoil sheet is no design of the library and its curved outline is not rebuilt yet: none, and why
+    rib = {"schema": "anisotropy.drawn-part.v2", "sizes": {"chord_mm": 300}, "moves": [
+        {"id": "web", "move": "sheet", "outline": {"is": "airfoil", "naca": "2412", "chord_mm": {"size": "chord_mm"}}}]}
+    curved = client.post(PART_DRAWINGS, json={"description": rib}).json()
+    none = client.post(PART_MATCHES, json={"part_map": curved["map"]}).json()
+    assert none["state"] == "none" and none["match"] is None and "curved edges" in none["why_not"][0], none
+    assert not any((folder / "live").iterdir())
 
 
 @needs_gmsh
@@ -151,3 +192,28 @@ def test_the_real_tool_draws_a_design_again_at_another_size_and_answers_what_the
     refused = live.resize_part(json.dumps({"description": recipe, "sizes": {"hole_d_mm": 200}, "setup": setup}).encode("utf-8"))
     assert refused.state == "refused" and refused.head["problem"]
     assert not any((folder / "live").iterdir())
+
+
+def test_a_part_rebuilt_from_its_file_is_shown_to_the_planner_of_sizes_by_what_each_size_is():
+    # ADR-0226: `change_size` on a rebuilt part: its sizes said from their names, held to the description's own
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from anisotropy_api import main
+    from anisotropy_api.schemas import PartDesignHeld
+    request = SimpleNamespace(app=app, state=SimpleNamespace())
+    sizes = {"width_mm": 80.0, "length_mm": 250.0, "hole_diameter_mm": 40.0, "hole_count": 3.0}
+    description = {"schema": "anisotropy.drawn-part.v2", "sizes": sizes, "moves": []}
+    part, drawn = main._sized_part(request, "studio", PartDesignHeld(id=rebuilt_part.REBUILT_DESIGN, sizes=sizes, description=description))
+    assert part == {"design": rebuilt_part.REBUILT_DESIGN, "name": rebuilt_part.NAME, "is": rebuilt_part.WORDS, "sizes": [
+        {"name": "width_mm", "is": "the part's width, across it (x)", "value": 80, "unit": "mm"},
+        {"name": "length_mm", "is": "the part's length, along it (y)", "value": 250, "unit": "mm"},
+        {"name": "hole_diameter_mm", "is": "the diameter of each hole", "value": 40, "unit": "mm"},
+        {"name": "hole_count", "is": "how many holes in a row", "value": 3, "unit": "count"}]}
+    assert drawn == {**description, "sizes": {"width_mm": 80, "length_mm": 250, "hole_diameter_mm": 40, "hole_count": 3}}
+    for held in (PartDesignHeld(id=rebuilt_part.REBUILT_DESIGN, sizes={"width_mm": 80.0}, description=description),  # not the description's
+                 PartDesignHeld(id=rebuilt_part.REBUILT_DESIGN, sizes={"web_mm": 5.0}, description={**description, "sizes": {"web_mm": 5}})):
+        with pytest.raises(HTTPException) as refused:
+            main._sized_part(request, "studio", held)
+        assert refused.value.status_code == 422 and refused.value.detail == main.DESIGN_NOT_SENT
