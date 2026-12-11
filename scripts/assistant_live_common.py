@@ -57,9 +57,24 @@ class OverBudget(RuntimeError):
     """The requests still to send would pass the run's budget; nothing was sent."""
 
 
+def unmarked(value: Any) -> Any:
+    """A request, or a part of one, without its marks for the prompt cache."""
+    if isinstance(value, dict):
+        return {key: unmarked(item) for key, item in value.items() if key != "cache_control"}
+    if isinstance(value, list):
+        return [unmarked(item) for item in value]
+    return value
+
+
 def key_of(params: dict[str, Any]) -> str:
-    """The request's name in the store: any change to the model, the instructions, the schema or the words gives a new one."""
-    return hashlib.sha256(json.dumps(params, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+    """The request's name in the store: any change to the model, the instructions, the schema or the words gives a new one. A mark for
+    the prompt cache gives none, and instructions sent as one block of text are named as that text (ADR-0220): a mark changes what a
+    request costs, never what the model is shown, so an answer kept before the site marked its instructions is still that request's."""
+    plain = unmarked(params)
+    system = plain.get("system")
+    if isinstance(system, list) and len(system) == 1 and isinstance(system[0], dict) and set(system[0]) == {"type", "text"} and system[0]["type"] == "text":
+        plain["system"] = system[0]["text"]
+    return hashlib.sha256(json.dumps(plain, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
 
 
 class Store:
@@ -126,9 +141,11 @@ class Spend:
 
 
 def for_sending(params: dict[str, Any]) -> dict[str, Any]:
-    """The request as this run sends it: the model, instructions, schema and words the site sends, with the instructions marked for the
-    prompt cache (they are the same in every request of a reader, so after the first they are read at a twentieth of the price), and
-    without the site's fallback to another model on a decline, which a batch cannot carry. The store keys the site's own request."""
+    """The request as this run sends it: the model, instructions, schema and words the site sends, the instructions marked for the
+    prompt cache as the site marks them (ADR-0220; they are the same in every request of a reader, so after the first they are read at
+    a twentieth of the price), and without the site's fallback to another model on a decline, which a batch cannot carry. A request of
+    this run's own, the judge's or the MCP client's, states its instructions as text and is marked here. The store keys the request
+    without its marks (`key_of`)."""
     sent = {key: value for key, value in params.items() if key not in ("betas", "fallbacks")}
     if isinstance(sent.get("system"), str):
         sent["system"] = [{"type": "text", "text": sent["system"], "cache_control": {"type": "ephemeral"}}]
