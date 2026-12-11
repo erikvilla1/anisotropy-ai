@@ -4680,7 +4680,9 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
         elif plan.state == "stopped":
             stage["facts"] = orchestrator.plan_facts(plan.state, plan.steps)
             note = next((s.get("note") for s in plan.steps if s.get("state") == "failed" and s.get("note")), STAGE_STOPPED)
-            if not orchestrator.plan_again(stage, plan.steps, note):  # given back to its planner once, with the step and why (am. 16)
+            if orchestrator.answers_alone_failed(plan.steps):  # the run ended: an answer not read is shown, never planned again (am. 18)
+                stage["state"] = "done"
+            elif not orchestrator.plan_again(stage, plan.steps, note):  # given back to its planner once, with the step and why (am. 16)
                 return _fail(stage, note)
         if stage["state"] != "planned":
             return {"state": orchestrator.state_of(stages)}

@@ -323,6 +323,13 @@ def check_carried(found: Checked, sentence: str, answer: str | None = None, size
     return found
 
 
+def answers_alone_failed(steps: list[dict[str, Any]]) -> bool:
+    """Whether a plan stopped only because answers could not be read from its result (amendment 18): every step that failed is an
+    answer, which comes after the run, so the run ended and planning the stage again would only plan the same work once more."""
+    failed = [s for s in steps if isinstance(s, dict) and s.get("state") == "failed"]
+    return bool(failed) and all(s.get("tool") == "answer" for s in failed)
+
+
 def plan_again(stage: dict[str, Any], steps: list[dict[str, Any]], reason: str | None) -> bool:
     """A stage whose plan was refused, or stopped at a step when it was applied, set to be planned once more (amendment 16): True, and
     the stage holds what its planner is given back (`given_back`: that plan's steps as they ended and why it failed), counts the try
