@@ -2,7 +2,8 @@
 
 Coordinates are fractions of the chord: x from the leading edge along the chord line, z up from
 it. The wing calculation needs only the height of the upper and lower surface at a chord
-position, to place the spars and the skins.
+position, to place the spars and the skins (`surface_heights`); a drawn part's outline is laid off
+point by point as the definition draws it (`outline_points`).
 
 The NACA four-digit series (Jacobs, Ward and Pinkerton, NACA Report 460, 1933; Abbott and von
 Doenhoff, Theory of Wing Sections, 1959, Section 6.4): digits m p tt give the largest camber m/100
@@ -12,6 +13,7 @@ the camber line, with the open trailing edge of the original series.
 
 import math
 import re
+from collections.abc import Sequence
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -74,6 +76,34 @@ class Airfoil(BaseModel):
                 break
         yc, slope = _naca_camber(xp, m, p)
         return yc + side * _naca_thickness(xp, t) * math.cos(math.atan(slope))
+
+    def outline_points(self, stations: Sequence[float]) -> tuple[tuple[Point, ...], tuple[Point, ...]]:
+        """The upper and lower surfaces as points, leading edge first, one on each for every chord position given (0 to 1). A NACA
+        airfoil's points are laid off as its definition draws it: from the camber line at each position, square to it, half the
+        thickness each way, so where the camber line slopes the upper surface reaches a little ahead of the nose and past the end of
+        the chord, and the lower one stops short of it (by y_t sin(theta)). An airfoil of points gives its heights at the positions."""
+        if any(not 0 <= x <= 1 for x in stations):
+            raise ValueError("Chord positions must be between 0 and 1")
+        if self.naca is None:
+            heights = [self.surface_heights(float(x)) for x in stations]
+            return (tuple((float(x), h[0]) for x, h in zip(stations, heights)),
+                    tuple((float(x), h[1]) for x, h in zip(stations, heights)))
+        m, p, t = int(self.naca[0]) / 100, int(self.naca[1]) / 10, int(self.naca[2:]) / 100
+        upper, lower = [], []
+        for x in stations:
+            yc, slope = _naca_camber(float(x), m, p)
+            yt, theta = _naca_thickness(float(x), t), math.atan(slope)
+            upper.append((float(x) - yt * math.sin(theta), yc + yt * math.cos(theta)))
+            lower.append((float(x) + yt * math.sin(theta), yc - yt * math.cos(theta)))
+        return tuple(upper), tuple(lower)
+
+    def camber_height(self, x_over_c: float) -> float:
+        """The camber line's height at a chord position: the NACA formula's, or halfway between the surfaces of an airfoil of points."""
+        if self.naca is not None:
+            if not 0 <= x_over_c <= 1:
+                raise ValueError(f"Chord position must be between 0 and 1, got {x_over_c}")
+            return _naca_camber(x_over_c, int(self.naca[0]) / 100, int(self.naca[1]) / 10)[0]
+        return sum(self.surface_heights(x_over_c)) / 2
 
     def surface_heights(self, x_over_c: float) -> tuple[float, float]:
         """(upper, lower) surface heights at a chord position, as fractions of the chord."""
