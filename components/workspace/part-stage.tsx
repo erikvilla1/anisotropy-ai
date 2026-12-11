@@ -19,6 +19,7 @@ import { PartModel3D } from "./part-model-3d";
 import { PartModelFiles } from "./part-model-files";
 import { PlateOffer, PlateResults, usePlateRun } from "./part-plate";
 import { JointOffer, JointWorked, useJointWork } from "./part-joint";
+import { CaseControl } from "./part-case";
 
 const css = (rgb: readonly [number, number, number]) => `rgb(${rgb.join(",")})`;
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -286,6 +287,8 @@ export function PartStage() {
         )}
         <PlateOffer plate={plate} onStarted={() => slots?.setDetails(true)} />
         <JointOffer joint={joint} onWorked={() => slots?.setDetails(true)} />
+        {/* the engineer's sign-off (ADR-0222): shown to a sign-in that may close jobs, and to nobody else */}
+        {repaired || designed ? null : <CaseControl />}
       </Slot>
       {plate.job ? <Slot name="details"><PlateResults plate={plate} /></Slot> : null}
       {joint.answer ? <Slot name="details"><JointWorked joint={joint} /></Slot> : null}

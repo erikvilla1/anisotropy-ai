@@ -107,7 +107,9 @@ from . import account, draft, joint_planner, orchestrator, part_planner, part_st
 from . import report as report_agent
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import airfoil_library, design_find, design_library
+from . import airfoil_library, case_records, design_find, design_library
+from .records import DesignTaken
+from .schemas import CaseOutput, CaseWithdrawal
 from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, LibraryDesign, LibraryDesignListed, LibraryFound
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -2170,20 +2172,76 @@ def put_project(project_id: uuid.UUID, project: ProjectInput, actor: Actor, requ
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    if row.kind == "model":
-        _keep_finished_model(engine, row)
     response.status_code = 201 if created else 200
     return ProjectOutput.of(row)
 
 
-def _keep_finished_model(engine, row) -> None:
-    """A finished model (one with a done solve) kept on its owner's own shelf of designs (ADR-0214 amendment 1), so a part they describe
-    or bring next is found beside ours; private to them and deleted with the project. The project is saved whatever comes of this."""
+# ----------------------------------------------------------------------------- a job closed as verified, and withdrawn (ADR-0222)
+
+PROJECT_CASE = PROJECTS + "/{project_id}/case"
+NOT_A_CLOSER = "A job is closed as verified by a reviewing engineer named to do so. Your sign-in is not one of them."
+NOT_CLOSED = "This job is not closed, so there is nothing to withdraw."
+
+
+def _closes_cases(request: Request) -> bool:
+    """Whether this request may close a job as verified (ADR-0222): the signed-in email Cloudflare Access verified is one of the
+    team's reviewing engineers' (`ANISOTROPY_REVIEWER_EMAILS`) or a founder's. Nothing the request itself says can turn it on, so with
+    no sign-in in front of the API (a local run, a service token) nobody closes a job here; and it is no tool, so no agent does."""
+    settings = getattr(request.app.state, "settings", None)
+    email = getattr(request.state, "user_email", None)
+    return settings is not None and email is not None and email.strip().lower() in (settings.reviewer_emails | settings.founder_emails)
+
+
+def _case_of(request: Request, engine, row) -> CaseOutput:
     try:
-        design_library.keep(engine, project_id=row.id, name=row.name, model=row.content.get("model"), actor=row.actor,
-                            user_email=row.user_email, now=dt.datetime.now(dt.timezone.utc))
+        return CaseOutput(**case_records.view(engine, row, may_close=_closes_cases(request)))
     except SQLAlchemyError as exc:
-        print(f"project {row.id}'s finished model was not kept on its owner's shelf: {str(exc).splitlines()[0]}", flush=True)
+        raise _database_error(exc) from exc
+
+
+@app.get(PROJECT_CASE, response_model=CaseOutput)
+def project_case(project_id: uuid.UUID, actor: Actor, request: Request) -> CaseOutput:
+    """A project's case, to its owner alone (ADR-0222): open, closed as verified or withdrawn; who closed it, when, on which solve and
+    by which versions; whether it can be closed as it stands and whether this sign-in may close it. Only a closed job is ever found
+    as memory. 404 when the project is not the requester's."""
+    engine, row = _requesters_project(request, actor, project_id)
+    return _case_of(request, engine, row)
+
+
+@app.post(PROJECT_CASE + "/close", response_model=CaseOutput)
+def close_project_case(project_id: uuid.UUID, actor: Actor, request: Request) -> CaseOutput:
+    """A model's job closed as verified (ADR-0222), by its owner when their sign-in is one of the team's reviewing engineers' or a founder's: from now on
+    it may be found as memory, its design on its owner's shelf (ADR-0214 amendment 2). The record keeps who closed it, when, the solve
+    it was closed on, the model's digest and the versions of the solver and of the agents that made it. 403 for any other sign-in and
+    for none; 422 with the reason when the job cannot be closed as it stands: no finished solve, a setup or a part changed since it,
+    a solve that is not the owner's or has no receipt. Closing a closed job records it as it stands now. Not a tool: no agent closes a job."""
+    engine, row = _requesters_project(request, actor, project_id)
+    if not _closes_cases(request):
+        raise HTTPException(status_code=403, detail=NOT_A_CLOSER)
+    try:
+        case_records.close(engine, row, closed_by=request.state.user_email, now=dt.datetime.now(dt.timezone.utc))
+    except case_records.NotReady as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (DesignTaken, LookupError) as exc:
+        raise HTTPException(status_code=409, detail="This job could not be closed: its project changed while it was being closed. Try again.") from exc
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return _case_of(request, engine, row)
+
+
+@app.post(PROJECT_CASE + "/withdraw", response_model=CaseOutput)
+def withdraw_project_case(project_id: uuid.UUID, withdrawal: CaseWithdrawal, actor: Actor, request: Request) -> CaseOutput:
+    """A closed job withdrawn from memory by its owner, saying why (ADR-0222): it is no longer found, its design leaves the owner's
+    shelf, and its record keeps who withdrew it, when and why. The project itself is untouched. 409 when the job is not closed."""
+    engine, row = _requesters_project(request, actor, project_id)
+    try:
+        found = case_records.withdraw(engine, row, by=getattr(request.state, "user_email", None) or actor, why=withdrawal.why,
+                                      now=dt.datetime.now(dt.timezone.utc))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if found is None:
+        raise HTTPException(status_code=409, detail=NOT_CLOSED)
+    return _case_of(request, engine, row)
 
 
 @app.get(PROJECTS + "/{project_id}", response_model=ProjectOutput)
