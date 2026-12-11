@@ -1700,7 +1700,8 @@ export type PartDrawing = {
 /** `shape`: the CAD agent's own checks of the part's shape (ADR-0208 amendment 1), which the part's chat says as warnings (amendment 2);
  * read by `readOwnChecks`, null when the API sent none. */
 export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | null; shape: unknown } | { state: "refused"; problem: string };
-export type PartPly = { material: string; angle_degrees: number; thickness_mm: number };
+/** A ply; or a sandwich core layer (ADR-0169 amendment 14), `{ core, thickness_mm }` with no material or angle, its axes the region's. */
+export type PartPly = { material: string; angle_degrees: number; thickness_mm: number; core?: string };
 export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
 export type PartEdgeRef = { wall: string; edge: string };
 /** A support (ADR-0168): clamped, pinned, held in the freedoms it names, or a symmetry plane by its normal (ADR-0193). */
@@ -1792,6 +1793,12 @@ export type PartResult = {
   walls: PartResultWall[];
   /** The loads at which the first ply fails (ADR-0198 amendment 3); absent in a result made before it. */
   first_ply_failure?: PartFirstPlyFailure | null;
+  /** Each cored wall's largest transverse shear in its core, sqrt(τxz² + τyz²), with its ratio to the core's shear strength where stated
+   * (ADR-0169 amendment 14). */
+  core_shear?: { wall: string; region: string; ply: number; core: string; largest_shear_MPa: number; at_mm: number[];
+    shear_strength_MPa: number | null; strength_ratio: number | null; why?: string;
+    /** The same read on elements that touch no held node, so a held edge's boundary layer is told apart. */
+    largest_away?: { largest_shear_MPa: number; ply: number; at_mm: number[]; strength_ratio: number | null } | null }[] | null;
   /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
   strength_ratios_missing?: string | null;
   /** The walls of a part solved as shells beside whose holes and free edges each ply's stress can differ from laminate theory: those
