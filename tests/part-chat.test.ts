@@ -24,7 +24,10 @@ test("a question of rules or theory is answered from our pages; a change, a run 
     "can you design the layup for this wing?", "can it repair a dent in the upper skin", "use Tsai-Hill", "what's the weather tomorrow",
     "which wall has the lowest strength ratio?", "what is the largest displacement?", "does it hold?", "is it safe?",
     "solve it and tell me why W2 has the lowest ratio", "design the layup to a strength ratio of 1.5, the skins included",
-    "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with 4 steps 12.5 mm long; is the repair strong enough, and what is its margin?"]) {
+    "repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with 4 steps 12.5 mm long; is the repair strong enough, and what is its margin?",
+    // a number of this part's buckling is planned as a solve with its buckling (ADR-0171 amendment 11)
+    "what is the buckling load of the panel?", "at what load does the bay buckle?", "what compression makes the web buckle",
+    "how much can I press the end before it buckles", "what are its buckling factors?"]) {
     assert.deepEqual(readPartAsk(asked), { route: "plan" }, asked);
   }
   // a message that answers the plan's question back is planned again with it, whatever it says

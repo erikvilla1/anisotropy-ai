@@ -145,6 +145,13 @@ STEPS: tuple[Tool, ...] = (
                               'stated size as the ratios\' words with {"what": "ratio_size", "text": ...} for that size (such as '
                               '"a/h = 4, 10 and 20" with "a = 100 mm"), each worked out by the software and shown; the force or pressure step whose '
                               'sizes are listed gives one listed size written with its unit beside it, and each case sets its own'}),
+    Tool(group=GROUP, name='buckling', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='buckling', service='static_check',
+         words=('Solve the part as the changes before it leave it, then find the lowest factors on its loads that buckle it, when the '
+                'sentence asks whether or where the part buckles, its buckling load or its buckling factor: the lowest factor (the '
+                'loads times it buckle the part) and where each mode moves most, with the static answer beside it. A compression the '
+                'sentence asks the buckling of is stated as a force or pressure step before it, at the size the sentence writes. It '
+                'stands in place of the solve. The software checks the setup first.'),
+         takes={}),
     Tool(group=GROUP, name='design', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='design', service='layup_design',
          words=("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "
                 'balanced stack of the angles allowed that reaches the lowest strength ratio the sentence states, solved again until it '
