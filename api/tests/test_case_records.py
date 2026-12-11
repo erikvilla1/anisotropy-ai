@@ -6,6 +6,7 @@ import base64
 import copy
 import datetime as dt
 import hashlib
+import json
 import uuid
 
 import pytest
@@ -17,8 +18,8 @@ from sqlalchemy.orm import Session
 
 from anisotropy_api import access, case_records, design_find, design_library, tool_list
 from anisotropy_api.main import PROJECT_CASE, app
-from anisotropy_api.records import (AgentPlanRow, AgentRequestRow, CaseRow, DesignRow, ProjectRow, agents_of_project, fetch_owners_design, insert_job,
-                                    owners_designs, record_run, update_job)
+from anisotropy_api.records import (AgentPlanRow, AgentReportRow, AgentRequestRow, CaseRow, DesignResultRow, DesignRow, ProjectRow, agents_of_project,
+                                    fetch_owners_design, insert_job, owners_designs, record_run, update_job)
 from anisotropy_api.settings import (ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, FOUNDER_EMAILS_VARIABLE,
                                      RECORDING_VARIABLE, REVIEWER_EMAILS_VARIABLE, AccessSettings)
 from anisotropy_api.storage import FolderStore
@@ -33,6 +34,19 @@ FOUNDER = "founder@example.com"
 REVIEWER = "reviewer@example.com"  # one of the team's engineers, named to close a job (ANISOTROPY_REVIEWER_EMAILS)
 STEP = b"ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;\n"
 OTHER_STEP = STEP + b"/* drawn again */\n"
+# a solve's answer as the solver prints it (`anisotropy.part-result.v1`): two walls, the second the lower; a displacement check that
+# did not settle
+ANSWER = {"schema": "anisotropy.part-result.v1", "state": "solved",
+          "mesh": {"elements": 1200, "nodes": 3700, "element_size_mm": 5.0, "element": "S8R"},
+          "displacement": {"largest_mm": 1.2345, "at_mm": [75.0, 300.0, 0.0], "wall": "W1", "vector_mm": [0.0, 0.0, -1.2345]},
+          "walls": [{"id": "W1", "name": "Web", "lowest_strength_ratio": 2.3456, "ply": 3, "angle_degrees": 0.0, "at_mm": [10.0, 0.0, 0.0],
+                     "criterion": "max_stress", "mode": "longitudinal tension", "region": "R1"},
+                    {"id": "W2", "name": "Flange", "lowest_strength_ratio": 1.8765, "ply": 1, "angle_degrees": 45.0, "at_mm": [0.0, 12.5, 0.0],
+                     "criterion": "max_stress", "mode": "in-plane shear", "region": "R1"}],
+          "supports": [{"id": "S1", "holds": "clamped", "force_N": [0.0, 0.0, 100.0], "moment_N_mm": [0.0, 0.0, 0.0], "about_mm": [0.0, 0.0, 0.0]}],
+          "loads": [], "checks": [{"name": "equilibrium", "passed": True, "says": "the supports' reactions balance the applied loads"},
+                                  {"name": "displacement", "passed": False, "says": "the displacement had not settled on the finest mesh"}],
+          "solver": {"name": "CalculiX", "version": "2.21", "seconds": 3.2}, "seconds": 5.0}
 
 
 def signed(email: str = FOUNDER) -> dict:
@@ -53,18 +67,26 @@ def hosted(empty_runs, monkeypatch, tmp_path):
     with TestClient(app, headers={"X-Anisotropy-Actor": "browser"}) as client:
         app.state.access_verifier = access.verifier(AccessSettings(TEAM, AUDIENCE), key_for=key_for)
         monkeypatch.setattr(app.state.uploads, "store", FolderStore(tmp_path / "kept"))
+        monkeypatch.setattr(app.state.coupon_jobs, "store", FolderStore(tmp_path / "answers"))  # where a solve read from its row finds its answer
         yield client, empty_runs
 
 
 def a_solve(engine, *, email: str | None = FOUNDER, actor: str = "browser", step: bytes = STEP, state: str = "done", receipt: bool = True,
-            kind: str = "part_solve") -> str:
-    """A part's solve as its row and its run record stand once it has ended: the job's id."""
+            kind: str = "part_solve", answer: dict | None = ANSWER) -> str:
+    """A part's solve as its row and its run record stand once it has ended, its answer in the store as the solver left it (none
+    with `answer` None): the job's id."""
     job_id = uuid.uuid4()
     inputs = {"kind": kind, "bytes": len(step), "sha256": hashlib.sha256(step).hexdigest(), "setup_sha256": "1" * 64, "walls": 1, "regions": 0}
     insert_job(engine, job_id=job_id, actor=actor, user_email=email, inputs=inputs, started_at=NOW, process="test")
     run_id = record_run(engine, actor=actor, endpoint="/v1/part-solves", inputs=inputs, engine_version="0.1.0", api_version="0.1.0",
                         git_commit="a" * 40, response={"state": "done"}, user_email=email) if receipt else None
     update_job(engine, job_id, state=state, finished_at=NOW + dt.timedelta(minutes=2), run_id=run_id)
+    if answer is not None:
+        key = f"jobs/{job_id}/part-result.json"
+        kept = app.state.coupon_jobs.store.path(key)
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(json.dumps(answer), encoding="utf-8")
+        update_job(engine, job_id, outputs={"part_result": "part-result.json"}, stored={"part_result": key})
     return str(job_id)
 
 
@@ -122,6 +144,7 @@ def test_a_closed_job_is_found_by_its_owner_alone_and_says_who_closed_it_on_whic
     assert closed.status_code == 200, closed.text
     body = closed.json()
     assert body["status"] == "closed" and body["closed_by"] == FOUNDER and body["job"] == job and body["remembered"] is True
+    assert body["design_kept"] is True
     assert body["changed_since"] is False and body["withdrawn_at"] is None
     assert body["solver"] == {"engine_version": "0.1.0", "api_version": "0.1.0", "git_commit": "a" * 40, "run": body["solver"]["run"],
                               "solved_at": (NOW + dt.timedelta(minutes=2)).isoformat()}
@@ -304,7 +327,8 @@ def test_a_part_our_reader_does_not_name_is_closed_with_no_design_on_the_shelf(h
     unnamed = {**SOLVED, "part_map": {**PART_MAP, "kind": {"is": "spaceship"}}, "solve": {"job": job, "setup": SETUP}}
     assert put(client, pid, unnamed, headers=signed()).status_code == 200
     closed = close(client, pid).json()
-    assert closed["status"] == "closed" and closed["remembered"] is False and yours(engine) == []
+    assert closed["status"] == "closed" and closed["design_kept"] is False and yours(engine) == []
+    assert closed["remembered"] is True and closed["record"]["part"]["kind"] == "spaceship"  # the job is remembered by its record
 
 
 # ----------------------------------------------------------------------------------------------------- the gate where the shelf is read
@@ -385,6 +409,147 @@ def test_a_closing_records_the_versions_of_the_agents_that_worked_on_the_project
                 "agents": {"cad": ["c1"], "fea": ["f1", "f2"]}, "models": ["model-a", "model-b"]}
     assert agents_of_project(engine, pid) == expected
     assert close(client, pid).json()["agents"] == expected  # and none of another project's
+
+
+# ----------------------------------------------------------------------------------------------------- what a closed job keeps (amendment 2)
+
+
+def test_what_governed_is_one_of_the_answers_own_rows_and_a_record_copies_and_never_works_out():
+    assert case_records.governed(ANSWER) == ANSWER["walls"][1]  # the lowest of the ratios printed, as that wall was printed
+    assert case_records.governed({**ANSWER, "walls": [{"id": "W1", "lowest_strength_ratio": None}, {"id": "W2"}]}) is None  # no ratio printed
+    assert case_records.governed({"schema": "anisotropy.part-result.v1"}) is None
+    equal = [{"id": "W1", "lowest_strength_ratio": 1.5}, {"id": "W2", "lowest_strength_ratio": 1.5}]
+    assert case_records.governed({"walls": equal})["id"] == "W1"  # the first of equals
+    model = {**SOLVED, "setup": {**SETUP, "regions": [{"id": "R1", "walls": ["W1"], "plies": [
+        {"material": "im7-8552", "angle_degrees": 45.0, "thickness_mm": 0.18288}, {"material": "im7-8552", "angle_degrees": -45.0, "thickness_mm": 0.18288}]}]},
+        "design": {"id": "lightened-plate", "sizes": {"length_mm": 300}}}
+    asked = [{"at": NOW.isoformat(), "ask": "clamp one end and solve", "state": "done", "stages": []}]
+    record = case_records.case_record("Web plate", model, ANSWER, asked=asked, report=None)
+    assert record["schema"] == "anisotropy.case-record.v1" and record["name"] == "Web plate" and record["asked"] == asked
+    assert record["part"] == {"name": None, "kind": "plate", "says": None, "walls": 1, "roles": {}, "drawn": True,
+                              "design": {"id": "lightened-plate", "sizes": {"length_mm": 300}}}
+    assert record["layups"] == [{"id": "R1", "walls": ["W1"], "plies": 2, "materials": ["im7-8552"], "angles_degrees": [45.0, -45.0],
+                                 "thicknesses_mm": [0.18288, 0.18288]}]
+    assert record["supports"] == SETUP["supports"] and record["loads"] == [] and record["analysis"] == "static"
+    assert record["stated"] == [{"id": "S1", "source": "said", "quote": "clamp one end"}]
+    assert record["governed"] == ANSWER["walls"][1] and record["displacement"] == ANSWER["displacement"]
+    assert record["checks"] == ANSWER["checks"] and record["mesh"] == ANSWER["mesh"] and record["solver"] == ANSWER["solver"]
+    assert record["report"] is None
+    # every number in the record is one the model or the answer printed: none is worked out here
+    def numbers(value):
+        if isinstance(value, bool):
+            return set()
+        if isinstance(value, (int, float)):
+            return {value}
+        if isinstance(value, dict):
+            return set().union(*map(numbers, value.values())) if value else set()
+        if isinstance(value, list):
+            return set().union(*map(numbers, value)) if value else set()
+        return set()
+    counted = {record["part"]["walls"], *(layup["plies"] for layup in record["layups"])}  # the counts of walls and of plies
+    assert numbers(record) <= numbers(model) | numbers(ANSWER) | counted
+    assert case_records.case_record("x", {}, {}, asked=[], report=None)["governed"] is None  # an empty model and answer give an empty record, no error
+
+
+@needs_test_database
+def test_a_closing_keeps_the_model_as_it_was_closed_and_the_record_read_from_it_and_from_the_solves_answer(hosted):
+    client, engine = hosted
+    pid, job = a_solved_model(client, engine)
+    other, _ = a_solved_model(client, engine, name="Another plate")
+    with Session(engine) as session:
+        for n, (project, ask, state) in enumerate(((pid, "Clamp one end and solve it.", "done"), (pid, "Make the clamp a pin instead.", "refused"),
+                                                    (other, "Something else of another job.", "done"))):
+            session.add(AgentRequestRow(id=uuid.uuid4(), project_id=project, kind="part", user_email=FOUNDER, actor="browser", ask=ask, state=state,
+                                        stages=[{"n": 1, "id": "s", "agents": ["fea"], "does": "set the supports", "state": state, "facts": ["not kept"]}],
+                                        writer="model", model="model-a", orchestrator_version="a" * 12, cost_cap_usd=1,
+                                        created_at=NOW + dt.timedelta(minutes=n), updated_at=NOW))
+        session.commit()
+    body = close(client, pid).json()
+    record = body["record"]
+    assert body["remembered"] is True and record["schema"] == "anisotropy.case-record.v1" and record["name"] == "Web plate"
+    # what was asked, in the engineer's own sentences and in order, with how each ended; nothing of another project's
+    assert [(a["ask"], a["state"]) for a in record["asked"]] == [("Clamp one end and solve it.", "done"), ("Make the clamp a pin instead.", "refused")]
+    assert record["asked"][0]["stages"] == [{"agents": ["fea"], "does": "set the supports", "state": "done"}]
+    assert record["part"]["kind"] == "plate" and record["part"]["walls"] == 1 and record["supports"] == SETUP["supports"]
+    assert record["stated"] == [{"id": "S1", "source": "said", "quote": "clamp one end"}]
+    assert record["governed"] == ANSWER["walls"][1] and record["displacement"] == ANSWER["displacement"] and record["checks"] == ANSWER["checks"]
+    assert record["report"] is None
+    assert case(client, pid).json()["record"] == record
+    with Session(engine) as session:
+        row = session.get(CaseRow, pid)
+        kept = {**SOLVED, "solve": {"job": job, "setup": SETUP}}
+        assert {key: row.model[key] for key in kept} == kept and row.model["file"]["sha256"] == hashlib.sha256(STEP).hexdigest()
+        assert case_records.model_digest(row.model) == row.model_sha256  # the model kept is the one the digest is of
+        # the design's one result is the closed solve's answer as printed, and says the displacement had not settled
+        (result,) = session.scalars(select(DesignResultRow).where(DesignResultRow.design_id == str(pid))).all()
+        assert result.job_id == job and result.analysis == "static" and result.solver == "CalculiX 2.21" and result.settled is False
+        assert result.summary == {"governed": ANSWER["walls"][1], "displacement": ANSWER["displacement"]}
+        assert result.made_at == NOW + dt.timedelta(minutes=2)
+    # the model changes after the closing: what is kept of the job does not
+    moved = copy.deepcopy(SETUP)
+    moved["supports"][0]["holds"] = "pinned"
+    assert put(client, pid, {**SOLVED, "setup": moved, "solve": {"job": job, "setup": SETUP}}, headers=signed()).status_code == 200
+    after = case(client, pid).json()
+    assert after["changed_since"] is True and after["record"] == record
+    with Session(engine) as session:
+        assert session.get(CaseRow, pid).model["setup"] == SETUP
+    # closed again on a new solve with a report written since: the record is read again, and one result replaces the other
+    settled = {**ANSWER, "checks": [{"name": "displacement", "passed": True, "says": "the displacement settled"}]}
+    job2 = a_solve(engine, answer=settled)
+    with Session(engine) as session:
+        for title, withheld, writer in (("How the web plate was analysed", False, "model"), ("A report set aside", True, "template")):
+            session.add(AgentReportRow(id=uuid.uuid4(), project_id=pid, kind="plate", user_email=FOUNDER, actor="browser", title=title, record={},
+                                       record_sha256="0" * 64, sections=[], writer=writer, withheld=withheld, agent_version="r" * 12,
+                                       created_at=NOW + dt.timedelta(minutes=5 if not withheld else 9)))
+        session.commit()
+    assert put(client, pid, {**SOLVED, "setup": moved, "solve": {"job": job2, "setup": moved}}, headers=signed()).status_code == 200
+    again = close(client, pid).json()["record"]
+    assert again["supports"][0]["holds"] == "pinned" and again["report"]["title"] == "How the web plate was analysed" and again["report"]["writer"] == "model"
+    with Session(engine) as session:
+        (result,) = session.scalars(select(DesignResultRow).where(DesignResultRow.design_id == str(pid))).all()
+        assert result.job_id == job2 and result.settled is True
+    # gate 6: the record is its owner's alone, and a withdrawn job shows none
+    assert case(client, pid, signed(EMAIL)).status_code == 404
+    gone = client.post(f"/v1/projects/{pid}/case/withdraw", json={"why": "The test broke lower."}, headers=signed()).json()
+    assert gone["record"] is None and gone["remembered"] is False
+    with Session(engine) as session:
+        assert session.scalars(select(DesignResultRow).where(DesignResultRow.design_id == str(pid))).all() == []
+
+
+@needs_test_database
+def test_a_job_is_closed_only_with_its_solves_answer_in_hand(hosted):
+    client, engine = hosted
+    for answer in (None, {"schema": "anisotropy.part-result.v1", "state": "failed"}, {"schema": "something-else", "state": "solved"}, ["not", "an", "answer"]):
+        pid, _ = a_solved_model(client, engine, answer=answer)
+        assert case(client, pid).json()["ready"] is True  # the model can be closed; the answer is read at the closing
+        refused = close(client, pid)
+        assert refused.status_code == 422 and refused.json()["detail"] == case_records.NO_ANSWER
+    with Session(engine) as session:
+        assert session.scalars(select(CaseRow)).all() == [] and session.scalars(select(DesignRow).where(DesignRow.source == "customer-job")).all() == []
+
+
+@needs_test_database
+def test_the_records_migration_is_not_undone_over_a_job_that_keeps_its_record(empty_runs):
+    engine = empty_runs
+    config = alembic_config(TEST_URL)
+    pid = a_project(engine)
+    try:
+        with Session(engine) as session:
+            session.add(closed_case(pid, record={"schema": "anisotropy.case-record.v1"}, model={"schema": "anisotropy.model.v1"}))
+            session.commit()
+        with pytest.raises(RuntimeError, match="holds the record of 1 closed job"):
+            command.downgrade(config, "0033")
+        with engine.begin() as connection:
+            connection.execute(text("TRUNCATE case_records"))
+        command.downgrade(config, "0033")
+        with engine.begin() as connection:
+            columns = {row[0] for row in connection.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name = 'case_records'"))}
+        assert "record" not in columns and "model" not in columns and "history" in columns
+    finally:
+        with engine.begin() as connection:
+            if connection.execute(text("SELECT to_regclass('case_records')")).scalar():
+                connection.execute(text("TRUNCATE case_records"))
+        command.upgrade(config, "head")
 
 
 # ----------------------------------------------------------------------------------------------------- the migration

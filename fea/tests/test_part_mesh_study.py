@@ -20,23 +20,23 @@ SIZE = 2.8
 
 
 def stand_in(ratio_at, displacement_at, refuse_below=None, elements_at=lambda h: int(16000 / h**2), solver="CalculiX", element="S8R",
-             probes_at=None, checks=()):
+             probes_at=None, checks=(), across=None):
     """A solve whose lowest ratio and largest displacement at element size h are `ratio_at(h)` and `displacement_at(h)`, listing each
     size and count round a hole it is asked for."""
     asked = []
 
     def solve_at(step, part_map, setup, size=None, workdir=None, ccx=None, most_elements=None, on_stage=None, round_a_hole=None,
-                 size_rule=None):
+                 size_rule=None, **rows):
         h = SIZE if size is None else size
         n = ROUND_A_HOLE if round_a_hole is None else round_a_hole
-        asked.append((round(h, 4), n))
+        asked.append((round(h, 4), n, *([rows.get("across", across)] if across else [])))
         if refuse_below is not None and h < refuse_below:
             raise PartSolveRefused("The part's surfaces could not be meshed with well-shaped quadrilaterals of 1.24 mm: try another element size")
         elements = elements_at(h)
         if most_elements is not None and elements > most_elements:
             raise PartTooLarge(f"At {h:g} mm the part's surfaces take {elements:,} elements", elements)
         model = SimpleNamespace(holes=[{"wall": "W1", "hole": "H1", "elements": n}], element_size_mm=h, size_rule="the rule's",
-                                round_a_hole=n)
+                                round_a_hole=n, across=rows.get("across", across or 0))
         answer = {"mesh": {"element": element, "elements": elements}, "solver": {"name": solver}, "walls": [{"id": "W1", "lowest_strength_ratio": ratio_at(h)}],
                   "displacement": {"largest_mm": displacement_at(h)}, "seconds": 1.0, "checks": list(checks),
                   **({"probes": probes_at(h)} if probes_at else {})}
@@ -112,6 +112,52 @@ def test_finest_elements_smaller_than_the_laminate_on_calculixs_shells_are_said_
         solve_at, _ = stand_in(lambda h: 2.0, lambda h: 0.5, solver=solver, element=element)
         _, found = part_mesh_study.study("part.step", PART_MAP, {}, solve_at=solve_at)
         assert found["shells_may_differ"] is differ and ("smaller than the thickest laminate (1.46 mm)" in found["says"]) is differ
+
+
+def test_a_part_whose_narrow_walls_are_laid_in_rows_is_studied_with_the_rows_finer_by_the_same_factor():
+    """ADR-0189 amendment 3. A narrow wall on our shell is laid in rows across its narrowest span (`part_solve.ACROSS_OURS`), which a
+    smaller size alone does not change: each mesh of the study is asked for the first's rows times the ratio, as it is asked for the
+    first's elements round a hole times it, so the mesh is finer everywhere."""
+    solve_at, asked = stand_in(lambda h: 2.0 + 0.001 * h**2, lambda h: 0.5 + 0.0001 * h**2, across=21, element="MITC4", solver="ours")
+    strip = {"walls": [{"id": "W1", "area_mm2": 200.0 * 40.0, "size_mm": [200.0, 40.0], "drawn_as": "mid-surface", "holes": [],
+                        "edges": [{"id": f"E{k}"} for k in range(1, 5)]}]}
+    part_mesh_study.study("part.step", strip, {}, solve_at=solve_at)
+    assert [rows for _, _, rows in asked] == [21, 32, 47]
+
+
+needs_gmsh = pytest.mark.skipif(gmsh_available() is None, reason="needs Gmsh")
+
+
+@needs_gmsh
+def test_a_point_beside_a_clamped_edge_is_never_said_closer_than_the_study_starting_coarse_can_say(tmp_path):
+    """ADR-0189 amendment 3. A made-up cross-ply plate 120 by 40 mm, clamped on all four edges under 20 kPa, laid at 20 mm in rows
+    across its 40 mm width; a point 1.5 mm inside the middle of a long edge, in the first row, and one at the middle. The study
+    refined the size along the plate and kept the rows across it, so the point beside the edge read 0.000387, 0.000377 and
+    0.000375 mm, 6 % above the same model's 0.625 mm answer, with 1.3 % of error said to be left (and the Verification agent's
+    plate of 2026-12-11 read 84 % high, said settled within 0.41 %). With the rows finer by the same factor, the error each value
+    states left holds what is left against the fine answer."""
+    from test_plate_step import Drawn
+
+    from anisotropy_fea.part_map import read_part_map
+    from anisotropy_fea.part_solve import solve
+
+    path = Drawn(tmp_path).write(lambda occ: occ.addRectangle(0, 0, 0, 40.0, 120.0), "plate.step")
+    mapped = read_part_map(path)
+    stated = {"schema": "anisotropy.part-setup.v1",
+              "regions": [{"id": "R1", "walls": ["W1"], "zero_degrees": [0, 1, 0],
+                           "plies": [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.18288} for a in [0, 90, 0, 90, 90, 0, 90, 0]]}],
+              "supports": [{"id": "S1", "on": [{"wall": "W1", "edge": e["id"]} for e in mapped["walls"][0]["edges"]], "holds": "clamped"}],
+              "loads": [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 20.0, "pushes_on": "side_a"}],
+              "probes": [{"id": "P1", "wall": "W1", "at_mm": [1.5, 60.0, 0.0]}, {"id": "P2", "wall": "W1", "at_mm": [20.0, 60.0, 0.0]}]}
+    _, found = part_mesh_study.study(path, mapped, stated, element_size_mm=20.0)
+    meshes = found["meshes"]
+    assert all(b["elements"] > 2.0 * a["elements"] for a, b in zip(meshes, meshes[1:]))  # finer both ways, about 1.5 squared a step
+    fine = {probe["id"]: math.hypot(*probe["displacement_mm"]) for probe in solve(path, mapped, stated, element_size_mm=0.625).answer["probes"]}
+    for number in found["read"]:
+        point = number["name"].split()[2]
+        missed = abs(number["values"][-1] / fine[point] - 1.0)
+        assert number["left"] is not None and missed < number["left"], (number["says"], fine[point])
+        assert not number["settled"] or missed < hole_study.SETTLED
 
 
 @pytest.mark.skipif(gmsh_available() is None or find_ccx() is None, reason="needs Gmsh and CalculiX")

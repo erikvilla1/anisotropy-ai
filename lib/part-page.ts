@@ -87,8 +87,20 @@ export type SetupRows = { regions: { id: string; walls: string; layup: string; d
   loads: { id: string; is: string; on: string }[]; probes: { id: string; on: string }[]; criterion: string;
   materials: { id: string; name: string; constants: string }[] };
 
-const edgeList = (on: readonly (string | { wall: string; edge: string })[]): string => {
-  const edges = on.map((o) => (typeof o === "string" ? o : `${o.wall} ${o.edge}`));
+type PieceRow = { id: string; wall?: string; edge?: string; hole?: string };
+/** What a support or a load is on, as the tree says it: a wall, a wall's edge or hole, or a named piece of an edge or a hole (ADR-0187)
+ * said by its id and where it lies, "C1 (W1 H1)"; a place the page cannot read is said by nothing, never as "undefined". */
+const edgeList = (on: readonly unknown[], pieces: readonly PieceRow[] = []): string => {
+  const edges = on.map((o) => {
+    if (typeof o === "string") return o;
+    const at = (o ?? {}) as { wall?: unknown; edge?: unknown; hole?: unknown; piece?: unknown };
+    if (typeof at.piece === "string") {
+      const piece = pieces.find((p) => p.id === at.piece);
+      const where = piece ? [piece.wall, piece.edge ?? piece.hole].filter((x) => typeof x === "string").join(" ") : "";
+      return where ? `${at.piece} (${where})` : at.piece;
+    }
+    return [at.wall, at.edge ?? at.hole].filter((x) => typeof x === "string").join(" ") || "–";
+  });
   return edges.length > 4 ? `${edges.length} edges: ${edges.slice(0, 3).join(", ")}…` : edges.join(", ");
 };
 
@@ -121,6 +133,7 @@ export function drawnWords(at: PartRegion["drawn_at"]): string {
 
 export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows {
   const own = new Map((setup.materials ?? []).map((m) => [m.id, m.name] as const)); // the setup's own materials, by their names
+  const pieces = (Array.isArray((setup as { pieces?: unknown }).pieces) ? (setup as { pieces?: unknown[] }).pieces : []) as PieceRow[];
   return {
     regions: setup.regions.map((r) => {
       const materials = [...new Set(r.plies.map((p) => p.core ?? p.material))].map((id) => own.get(id) ?? materialName(id)).join(", ");
@@ -128,8 +141,8 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
       const thickness = typeof checked?.thickness_mm === "number" ? `, ${shown(checked.thickness_mm, 4)} mm` : ""; // the check's, never added up here
       return { id: r.id, walls: wallList(r.walls), layup: `${materials} ${layupWords(r.plies)}`, detail: `${r.plies.length} plies${thickness}${drawnWords(r.drawn_at)}` };
     }),
-    supports: setup.supports.map((s) => ({ id: s.id, holds: holdWords(s), on: edgeList(s.on) })),
-    loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
+    supports: setup.supports.map((s) => ({ id: s.id, holds: holdWords(s), on: edgeList(s.on, pieces) })),
+    loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on, pieces) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
     probes: (setup.probes ?? []).map((p) => ({ id: p.id, on: `${p.wall} at ${at(p.at_mm)}` })),
     materials: (setup.materials ?? []).map((m) => ({ id: m.id, name: m.name,
       constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}`
@@ -232,8 +245,47 @@ export type ResultWords = {
   singular: NotKnown | null;
   /** Whether a second solver agrees with the answer (ADR-0182 amendment 4); null for an answer it does not check. */
   second: SecondSolver | null;
+  /** A buckling solve's factors (ADR-0171 amendment 11); null for an answer to the loads alone. */
+  buckling: BucklingWords | null;
   basis: string;
 };
+
+/** A buckling solve's answer in words (ADR-0171 amendment 11): the lowest factor and where its mode moves most, each mode's row, each
+ * load at the lowest factor, and what linear buckling does not establish. Only shown: each number is the solve's, or a load times the
+ * solve's factor. */
+export type BucklingWords = { lowest: string; factor: number | null; mark: { wall: string; at_mm: number[] } | null;
+  modes: { mode: number; factor: string; where: string }[]; loads: string[]; reversed: string | null; note: string };
+
+/** The modes' setup the page solves a buckling step with: the setup's own default (`part_setup.DEFAULT_MODES`). */
+export const BUCKLING_MODES = 4;
+
+/** What linear buckling of the part as drawn does not establish (the planner's `BUCKLING_BASIS`). */
+export const BUCKLING_NOTE = "Linear buckling of the part as drawn, with the loads' own stresses before it: no imperfection or large displacement, so a real part can buckle at a lower load.";
+
+/** The setup a solve's result is compared with to say it is stale: a buckling solve's analysis and modes are the step's, not the setup's. */
+export const solvedAs = (setup: PartSetup | Record<string, unknown>): string => {
+  const { analysis, modes: _modes, ...rest } = setup as Record<string, unknown>;
+  return JSON.stringify(analysis === "buckling" ? rest : setup);
+};
+
+export function bucklingWords(result: PartResult, map: PartMap): BucklingWords | null {
+  const found = result.analysis === "buckling" ? result.buckling : undefined;
+  if (!found) return null;
+  const named = new Map(map.walls.map((w) => [w.id, w]));
+  const place = (m: BucklingMode | undefined) => (m?.moves_most ? `${m.moves_most.how ? `${m.moves_most.how}, ` : ""}on ${wallName(named.get(m.moves_most.wall), m.moves_most.wall)} at ${at(m.moves_most.at_mm)}` : "where the result does not say");
+  const first = found.modes[0];
+  const f = found.lowest_factor;
+  const lowest = f === null ? "None: the loads as stated pull more than they press, so no factor on them buckles the part"
+    : `${shown(f, 4)}, mode 1 moving most ${place(first)}`;
+  const loads = f === null ? [] : result.loads.filter((l) => l.force_N.some((v) => v !== 0))
+    .map((l) => `${l.id} at buckling: (${vectorShown(l.force_N.map((v) => v * f))}) N, along x, y and z`);
+  const reversed = found.reversed_lowest_factor === undefined || found.reversed_lowest_factor === null ? null
+    : `With every load reversed, the lowest factor is ${shown(found.reversed_lowest_factor, 4)}.`;
+  return { lowest, factor: f, mark: first?.moves_most ? { wall: first.moves_most.wall, at_mm: first.moves_most.at_mm } : null,
+    modes: found.modes.map((m) => ({ mode: m.mode, factor: shown(m.factor, 4), where: place(m) })), loads, reversed,
+    note: f !== null && f < 1 ? `The loads as stated already buckle the part: its lowest factor is below 1. ${BUCKLING_NOTE}` : BUCKLING_NOTE };
+}
+type BucklingMode = NonNullable<PartResult["buckling"]>["modes"][number];
 
 /** The second solver's check's name in the part-result (`part_shell.twin_check`, ADR-0182 amendment 4). */
 export const TWIN_CHECK = "twin";
@@ -412,7 +464,8 @@ export function resultWords(result: PartResult, map: PartMap): ResultWords {
     curved: curvedWalls(result),
     singular: notKnown(result),
     second: secondSolver(result),
-    basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear`,
+    buckling: bucklingWords(result, map),
+    basis: `${capital(criterionWords(criterion))} criterion, first ply to fail · ${result.mesh.elements.toLocaleString("en-US")} ${elementWords(result)} of ${shown(result.mesh.element_size_mm, 3)} mm · static, linear${result.analysis === "buckling" ? ", then linear buckling" : ""}`,
   };
 }
 
@@ -604,6 +657,8 @@ export const FIRST_PLY = "The strength ratio is the factor on the loads at which
 
 /** Questions of a result, as the part's answer reads them (ADR-0172 amendment 8). A question of yes or no opens with its verb ("does it
  * hold?"); a question of where opens with its word ("where does it fail first?") and is never answered Yes or No. */
+/** A question of the part's buckling: its load, its factor, whether or where it buckles (ADR-0171 amendment 11). */
+const ASKS_BUCKLING = /\bbuckl\w*|\bcrippl\w*|\beigen\s*(?:value|buckl)\w*/;
 const ASKS_VERDICT = /^\s*(?:does|do|did|will|would|is|are|can|could|should)\b[^?]*\b(?:holds?|fails?|safe|survives?|breaks?|ok|okay|pass(?:es)?)\b/;
 const ASKS_STRESS = /\b(?:max(?:imum)?|largest|highest|peak|biggest|greatest|most)\b[^?]*\bstress(?:es)?\b|\bstress(?:es)?\b[^?]*\b(?:max(?:imum)?|largest|highest|peak|biggest)\b|\bvon\s*mis+es\b/;
 const ASKS_CRITERION = /\bcriteri(?:on|a)\b|\bfailure\s+index\b|\btsai|\bhill\b|\bhashin\b|\bmax(?:imum)?[\s-]+st(?:ress|rain)\s+criteri/;
@@ -705,6 +760,20 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       ...(words.edges ? [words.edges.line] : [])]
     : said;
   const r = lowest?.lowest_strength_ratio ?? 0;
+  // buckling asked (ADR-0171 amendment 11): the lowest factor on the loads, where its mode moves most and each load at it, from a
+  // buckling solve; a static result says it found no buckling, and what to ask
+  if (ASKS_BUCKLING.test(q)) {
+    const b = words.buckling;
+    if (!b) return { state: "failed", heading: "This result found no buckling: it is the static answer to the loads",
+      more: ["Ask for the part's buckling, such as “find the load it buckles at”, and it is solved with its buckling."], note: null };
+    if (b.factor === null) return { state: "done", heading: b.lowest, more: [b.reversed ?? ""].filter(Boolean), note: b.note };
+    const heading = b.factor < 1 ? `Yes: the loads stated buckle the part, at ${shown(b.factor, 4)} of their size`
+      : `The loads times ${shown(b.factor, 4)} buckle the part`;
+    return { state: "done", heading,
+      more: [`Lowest buckling factor ${b.lowest}; marked on the part.`, ...b.loads, ...b.modes.slice(1).map((m) => `Mode ${m.mode}: factor ${m.factor}, moving most ${m.where}.`),
+        ...(b.reversed ? [b.reversed] : [])],
+      note: b.note, mark: b.mark };
+  }
   // how far each value can be trusted, where the solve was a mesh study (ADR-0189 amendment 2): each value's series and whether it
   // settled, then what the model leaves out beside the mesh
   const study = result.mesh_study;

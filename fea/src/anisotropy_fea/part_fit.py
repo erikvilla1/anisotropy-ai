@@ -257,7 +257,7 @@ def _fit(description: Any, part_map: Any, features: dict[str, Any] | None, ancho
     edge_places = np.asarray([flat(e["centre_mm"]) for e in read_edges]).reshape(-1, 2) if use_edges else np.zeros((0, 2))
     if not len(hole_places) and not use_edges and described.spans == (None, None):
         raise _NoFit("the part shows no hole, straight edge or span that the design states")
-    kind = np.asarray([[0.0 if (d["is"] == "round") == (h.get("is") == "round") else 1e6 for h in read_holes] for d in described.holes]).reshape(len(described.holes), -1)
+    kind = np.asarray([[0.0 if (d["is"] == "round") == (h.get("is") == "round") else 1e6 for h in read_holes] for d in described.holes]).reshape(len(described.holes), len(read_holes))
 
     names = sorted(name for name in sizes if name not in counts)
     column = {name: n for n, name in enumerate(names)}

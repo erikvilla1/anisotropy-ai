@@ -29,6 +29,14 @@ if TEST_URL:
 needs_test_database = pytest.mark.skipif(not TEST_URL, reason="TEST_DATABASE_URL not set: no test database to run against")
 
 
+def instructions(request: dict) -> str:
+    """The instructions a request to the model carries. They go as one block of text marked for the provider's prompt cache
+    (ADR-0220), and a request sent any other way fails the test that reads it."""
+    (block,) = request["system"]
+    assert block == {"type": "text", "text": block["text"], "cache_control": {"type": "ephemeral"}}
+    return block["text"]
+
+
 def alembic_config(url: str) -> Config:
     config = Config(str(API_DIR / "alembic.ini"))
     config.set_main_option("script_location", str(API_DIR / "alembic"))

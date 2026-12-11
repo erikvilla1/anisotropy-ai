@@ -32,6 +32,7 @@ PROVIDER_ANTHROPIC = "anthropic"
 MAX_TOKENS = 2000
 EFFORT = "low"  # every call; its tokens and cost are kept per call (ADR-0120)
 FALLBACK_BETA = "server-side-fallback-2026-07-01"  # the "default" fallbacks form routes a declined request by its category
+CACHE_MARK = {"type": "ephemeral"}  # kept by the provider for five minutes, counted afresh from each reading (ADR-0220)
 # How every explanation reads (ADR-0091, docs/copy-style-guide.md): the product's own words, no model, vendor or tool named. The words are
 # a shared rule of the agents' files (ADR-0185, api/specialists/rules/voice.md), read here for every writer; each begins with a space,
 # as it is added to the end of a writer's instructions.
@@ -470,6 +471,14 @@ class ClaudeAssistant:
                 self._client = anthropic.Anthropic()
         return self._client
 
+    @staticmethod
+    def marked(system: str) -> list[dict[str, Any]]:
+        """The instructions as the one block a request sends them in, marked for the provider's prompt cache (ADR-0220). A reader's
+        instructions are the same in every request, so the provider keeps them after the first, one entry for each schema they are
+        sent with, and a request within five minutes reads them at a twentieth of the input price. The text is unchanged: the model
+        is shown the same words."""
+        return [{"type": "text", "text": system, "cache_control": dict(CACHE_MARK)}]
+
     def _ask(self, feature: str, system: str, user: str, schema: dict[str, Any] | None = None,
              max_tokens: int = MAX_TOKENS) -> tuple[str | None, str | None, ModelCall | None]:
         """The model's text, or None with the reason it gave none; with a schema, the text is JSON in that schema (structured outputs).
@@ -482,7 +491,7 @@ class ClaudeAssistant:
         started = time.monotonic()
         try:
             response = self.client.beta.messages.create(
-                model=self.model, max_tokens=max_tokens, system=system, output_config=output_config,
+                model=self.model, max_tokens=max_tokens, system=self.marked(system), output_config=output_config,
                 betas=[FALLBACK_BETA], fallbacks="default", messages=[{"role": "user", "content": user}],
             )
         except anthropic.AuthenticationError as exc:

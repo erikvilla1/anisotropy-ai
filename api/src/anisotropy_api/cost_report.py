@@ -4,9 +4,10 @@
     uv run --project api python -m anisotropy_api.cost_report --month 2026-11 --weeks 8
 
 It reads the database the migrations use (DATABASE_URL_UNPOOLED, else DATABASE_URL, from the environment or the nearest .env) through
-the views the migration made, and prints three tables: each person's calls and cost in the month, each feature's last weeks with the
-flag the view sets when the cost per call or the hidden thinking share is more than 30% above the four weeks before, and the month's
-total by model to set beside the provider's usage page for the key. It changes nothing.
+the views the migration made, and prints its tables: each person's calls and cost in the month, each feature's last weeks with the
+flag the view sets when the cost per call or the hidden thinking share is more than 30% above the four weeks before, the month's
+total by model to set beside the provider's usage page for the key, the month by source, and how much of what the model was sent
+came from the provider's prompt cache (ADR-0220). It changes nothing.
 """
 
 from __future__ import annotations
@@ -48,6 +49,11 @@ def table(headers: Sequence[str], rows: Sequence[Sequence[Any]]) -> str:
     return "\n".join([line(headers), line(["-" * w for w in widths]), *(line(row) for row in cells)])
 
 
+def cache_share(read: int, sent: int) -> float | None:
+    """The share of the tokens sent that came from the prompt cache, in percent; none when nothing was sent."""
+    return 100.0 * read / sent if sent else None
+
+
 def report(engine: Engine, month: str, weeks: int) -> str:
     """The month's report as text."""
     with engine.connect() as connection:
@@ -64,6 +70,9 @@ def report(engine: Engine, month: str, weeks: int) -> str:
         sources = connection.execute(text(
             "SELECT source, sum(calls), sum(cost_usd), sum(unpriced_calls) FROM model_costs_by_day "
             "WHERE to_char(day, 'YYYY-MM') = :month GROUP BY source ORDER BY source"), {"month": month}).all()
+        cached = connection.execute(text(
+            "SELECT source, sum(input_tokens + cache_read_tokens + cache_write_tokens), sum(cache_read_tokens), sum(cache_write_tokens) "
+            "FROM model_costs_by_day WHERE to_char(day, 'YYYY-MM') = :month GROUP BY source ORDER BY source"), {"month": month}).all()
     calls = sum(int(row[1]) for row in models)
     cost = sum((row[7] or Decimal(0) for row in models), Decimal(0))
     unpriced = sum(int(row[8]) for row in models)
@@ -80,6 +89,10 @@ def report(engine: Engine, month: str, weeks: int) -> str:
                 table(["model", "calls", "input", "output", "of it thinking", "cache read", "cache write", "cost USD", "not priced"], models), ""]
         out += ["By source (live = for people on the site, check = the answer checks, ADR-0121)",
                 table(["source", "calls", "cost USD", "not priced"], sources), ""]
+        out += ["The prompt cache, by source (ADR-0220): of the tokens the model was sent, those read from the provider's cache at a "
+                "fraction of the price, and those written to it at a quarter more",
+                table(["source", "sent", "read from the cache", "written to it", "read %"],
+                      [(row[0], int(row[1]), int(row[2]), int(row[3]), cache_share(int(row[2]), int(row[1]))) for row in cached]), ""]
         out.append(f"Total: {calls} call(s), {cost:.6f} USD" + (f", and {unpriced} call(s) of a model not on the price list" if unpriced else "") + ".")
     if looks:
         out.append(f"{len(looks)} week(s) flagged: see whether the model, the effort or a prompt changed that week (git log), else ask why.")

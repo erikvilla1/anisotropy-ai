@@ -4,13 +4,13 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
-import { EXAMPLE_PART, partPeakSpot, partSpot, partVerdict, resultWords, roleTones, standingWords, usedRgb, wallWords } from "@/lib/part-page";
+import { EXAMPLE_PART, partPeakSpot, partSpot, partVerdict, resultWords, roleTones, solvedAs, standingWords, usedRgb, wallWords } from "@/lib/part-page";
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
 import { LapTable } from "./repair-details";
 import { shown } from "@/lib/wing";
-import { partSolveField, StudioError, type PartDesign, type PartMap, type PartResult } from "@/lib/studio-api";
+import { partSolveField, StudioError, type PartDesign, type PartMap, type PartResult, type PartSetup } from "@/lib/studio-api";
 import { displays, leftOutWords, readField, type PartField } from "@/lib/part-field";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { CardVerdictLine } from "./card-verdict";
@@ -183,7 +183,7 @@ export function PartStage() {
   const peak = useMemo(() => (result && !repaired ? partPeakSpot(result) : null), [result, repaired]);
   // each element's values, from the solve's own field, while the solve's result is the one shown (ADR-0223)
   const field = useResultField(apiBaseUrl, solve?.state === "done" && result !== null && result === solve.result && !repaired && !designed ? solve.job_id : null);
-  const stale = solve?.state === "done" ? result !== null && solvedSetup !== JSON.stringify(setup)
+  const stale = solve?.state === "done" ? result !== null && solvedSetup !== null && solvedAs(JSON.parse(solvedSetup) as PartSetup) !== solvedAs(setup)
     : designed && applied === design?.job_id ? JSON.stringify(designed.setup) !== JSON.stringify(setup) : false;
   const colours = useMemo(() => {
     const out = new Map<string, readonly [number, number, number]>();
@@ -240,6 +240,9 @@ export function PartStage() {
           : words ? (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer">
             <dl className="part-answer-rows">
+              {words.buckling ? (
+                <div data-testid="part-answer-buckling"><dt>Lowest buckling factor</dt><dd>{words.buckling.lowest}</dd></div>
+              ) : null}
               <div data-testid="part-answer-displacement"><dt>Largest displacement</dt><dd>{words.displacement}</dd></div>
               {words.probes.map((p) => (
                 <div key={p.id} data-testid="part-answer-probe" data-probe={p.id}><dt>{p.id} moves</dt><dd>{p.moved}, {p.where}</dd></div>
@@ -266,6 +269,7 @@ export function PartStage() {
                 ) : null)) : null}
               </div>
             ) : null}
+            {words.buckling ? <p className="cv-answer-note" data-testid="part-buckling-note">{words.buckling.note}</p> : null}
             <p className="cv-answer-note" data-testid="part-balance" data-passed={words.balance.passed ? "true" : "false"}>{words.balance.line}</p>
             {words.mesh ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-mesh" data-walls={words.mesh.walls.join(" ")}>{words.mesh.line}</p> : null}
             {words.holes && !words.holes.known ? (
@@ -297,10 +301,16 @@ export function PartStage() {
       {words && result && !designed && !repaired ? (
         <Slot name="details">
           <section className="studio-panel" data-testid="part-details">
-            <p className="cv-eyebrow">Part · static, linear</p>
+            <p className="cv-eyebrow">Part · static, linear{words.buckling ? ", then linear buckling" : ""}</p>
             <h2>Largest displacement {words.displacement}</h2>
             <p className="studio-muted" data-testid="part-basis">{words.basis}</p>
             {stale ? <p className="studio-alert" role="status">The setup changed since this solve: these numbers are for the setup as it was.</p> : null}
+            {words.buckling && words.buckling.modes.length ? (
+              <table className="studio-table" data-testid="part-buckling-modes">
+                <thead><tr><th scope="col">Buckling mode</th><th scope="col">Factor on the loads</th><th scope="col">Moves most</th></tr></thead>
+                <tbody>{words.buckling.modes.map((m) => <tr key={m.mode}><td>{m.mode}</td><td>{m.factor}</td><td>{m.where}</td></tr>)}</tbody>
+              </table>
+            ) : null}
           </section>
           <section className="studio-panel">
             <h3>Each wall&apos;s lowest strength ratio</h3>

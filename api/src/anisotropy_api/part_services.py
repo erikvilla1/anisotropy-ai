@@ -1,6 +1,7 @@
 """The part agent's services (ADR-0171): what the agent can do for a part read from a STEP file, each with an id, a name, what it answers
 in plain words, what it needs, and whether it is available now. The order is the founder's build order of 2026-12-03: the static check
-first, then the layup design, then the repair (each available now: the repair since ADR-0176).
+first, then the layup design, then the repair (each available now: the repair since ADR-0176). The static check finds the part's
+buckling when a sentence asks for it (ADR-0171 amendment 11).
 
 The model names the service a sentence asks for, or none (the `service` of its answer, `part_planner.part_schema`). It never writes what
 a service is or whether it is available: a sentence that asks for a service not available yet is answered here, in fixed words that say
@@ -36,8 +37,10 @@ SERVICES: tuple[Service, ...] = (
         id="static_check",
         name="Static check",
         answers="How the part takes the loads stated on it, from one static solve of its surfaces: the largest displacement, each wall's "
-                "lowest strength ratio and the supports' reactions.",
-        gives="the largest displacement, each wall's lowest strength ratio and the supports' reactions under the loads stated on the part",
+                "lowest strength ratio and the supports' reactions; and, when asked, the lowest factors on those loads that buckle the "
+                "part, from a linear buckling solve after the static one.",
+        gives="the largest displacement, each wall's lowest strength ratio and the supports' reactions under the loads stated on the part, "
+              "and the lowest factors on them that buckle it when asked",
         needs=("a part whose walls are drawn at their mid-surface", "a layup on every wall", "at least one support on an edge",
                "at least one load"),
         available=True,
