@@ -1,0 +1,176 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "hole-plate-mesh-study",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "mesh_study",
+  "trust",
+  "hole",
+  "pressure",
+  "library_material"
+ ],
+ "ask": "Plate 240 x 160 mm with a 25 mm hole at its centre, clamped along both 160 mm ends, 15 kPa on one face. AS4/8552, 0.19 mm plies, [0/45/-45/90]2s, 0 deg along the 240 mm length. Please do a proper mesh convergence check: what's the peak fibre-direction stress, and how much does it change as the mesh is refined?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 240,
+    "width_mm": 160
+   },
+   "holes": [
+    {
+     "diameter_mm": 25,
+     "at_mm": [
+      80,
+      120
+     ]
+    }
+   ]
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Plate",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         80,
+         0,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         80,
+         240,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 15,
+     "pushes_on": "side_a"
+    }
+   ]
+  },
+  "solve": {
+   "mesh_study": true
+  },
+  "answers": [
+   "largest_stress",
+   "trust"
+  ]
+ }
+}

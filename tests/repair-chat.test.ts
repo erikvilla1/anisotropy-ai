@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  changeLine, previewPlace, previewRows, readRepairAsk, repairAnswer, REPAIR_EXAMPLES, REPAIR_ROUTES, routeRepairAsk, sweepHeading, sweepLine, sweepTable,
+  asksRepairPlan, changeLine, previewPlace, previewRows, readRepairAsk, repairAnswer, REPAIR_EXAMPLES, REPAIR_ROUTES, routeRepairAsk, setupOf, sweepHeading, sweepLine, sweepTable,
   type RepairAsk, type RepairChangePreview, type RepairHeld, type RepairSweepAnswer,
 } from "../lib/repair-chat";
 import {
@@ -565,4 +565,30 @@ test("where a repair fails first and in which ply is read from the run that carr
   assert.equal(say("whats the largest stress in the plies").kind, "none", "by hand the plies are not checked: the slice gives them");
   assert.deepEqual(say("where is the max stress and how big is it?", SOLVED).mark, { peak: "shear" });
   assert.deepEqual(say("what is the peel stress?", SOLVED).mark, { peak: "peel" });
+});
+
+test("grips, a gauge or a weave stated in a sentence go to the plan, and with no model nothing starts without them (ADR-0219)", () => {
+  const gripped = "Grip the strip at its ends 200 mm apart, read the strain over a 40 mm gauge on the back face, and carry it until it cannot hold the load";
+  assert.deepEqual(readRepairAsk(gripped), { route: "repair-unread", states: ["held", "gauge"] }, "the run never starts with the grips and the gauge dropped");
+  assert.equal(asksRepairPlan(gripped), true);
+  assert.deepEqual(readRepairAsk("read the strain over a 40 mm gauge on the front face"), { route: "repair-unread", states: ["gauge"] });
+  assert.deepEqual(readRepairAsk("make the patch plies a woven fabric"), { route: "repair-unread", states: ["weave"] });
+  assert.deepEqual(readRepairAsk("mount it in the test machine grips and put an extensometer on the back face"), { route: "repair-unread", states: ["held", "gauge"] });
+  assert.equal(asksRepairPlan("make the step length 12 mm and grip it at its ends"), true, "a change with grips is one plan");
+  // a question of them is asked, never planned; a command without them is as before
+  for (const asked of ["what is a gauge length", "what strain does the gauge read?", "is the laminate woven?", "explain the grips"]) {
+    assert.deepEqual(setupOf(asked), [], asked);
+    assert.equal(asksRepairPlan(asked), false, asked);
+  }
+  assert.deepEqual(readRepairAsk("carry it until it cannot hold the load"), { route: "repair-command", command: "plies" });
+  assert.deepEqual(setupOf("the gauge modulus"), [], "a gauge named with no length and nothing done to it states nothing");
+  const said = repairAnswer(readRepairAsk(gripped), {} as RepairHeld);
+  assert.equal(said.kind, "redirect");
+  assert.equal(said.heading, "Grips and a gauge are set in the steps");
+  assert.equal(said.panel, "repair-loads");
+  assert.match(said.lines[0], /“How the panel is held” to “Gripped at its ends, free to bend”/);
+  assert.equal(said.lines.at(-1), "Nothing was changed or started from this message.");
+  const woven = repairAnswer(readRepairAsk("the patch is a plain weave fabric"), {} as RepairHeld);
+  assert.equal(woven.heading, "A ply's weave is set in the steps");
+  assert.equal(woven.panel, "repair-laminate");
 });

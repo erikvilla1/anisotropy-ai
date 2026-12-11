@@ -523,7 +523,7 @@ def test_new_steps_on_listed_lengths_need_their_lengths_and_the_reader_refuses_w
 
 
 def test_a_stated_value_is_a_path_on_offer_once_with_a_number_or_words_as_its_kind():
-    assert len(STATED_PATHS) == 71 and "steps.length" in STATED_PATHS and "panel.held" in STATED_PATHS and "panel.gauge_face" in STATED_PATHS and "applied.load" in STATED_PATHS
+    assert len(STATED_PATHS) == 74 and "patch.weave" in STATED_PATHS and "steps.length" in STATED_PATHS and "panel.held" in STATED_PATHS and "panel.gauge_face" in STATED_PATHS and "applied.load" in STATED_PATHS
     with pytest.raises(ValidationError, match="once"):
         RepairChange(action="describe", stated=(said("damage.diameter", 10.0), said("damage.diameter", 12.0)))
     for bad in (dict(path="kind", text="scarf"), dict(path="units", value=1.0), dict(path="steps.count", value=2.5), dict(path="parent.nu", value=0.3, unit="MPa"),
@@ -572,3 +572,45 @@ def test_a_gauge_described_on_a_gripped_coupon_is_kept_in_the_panels_table_and_s
     assert "A gauge 5 cm (50 mm) long on the front face, centred on the repair" in words
     with pytest.raises(ValidationError):
         Stated(path="panel.gauge_face", text="side")
+
+
+def test_a_held_flat_panel_loses_its_gauge_as_on_the_page_unless_the_same_description_states_one():
+    """ADR-0219: a gauge reads a gripped strip only, so a description that holds the panel flat again takes the gauge with it."""
+    gripped = described(said("patch.shape", text="strip"), said("panel.width", 26.0, "mm"), said("panel.held", text="ends"),
+                        said("panel.gauge", 30.0, "mm"), said("panel.gauge_face", text="front"))
+    flat = described(said("panel.held", text="flat"), data=gripped)
+    assert flat["panel"]["held"] == "flat" and "gauge" not in flat["panel"] and "gauge_face" not in flat["panel"]
+    assert repair_from_dict(flat)[0].gauge_length_m is None
+    with pytest.raises(RepairError, match="gauge"):  # a gauge stated with the flat hold is the reader's to refuse, never dropped
+        repair_from_dict(described(said("panel.held", text="flat"), said("panel.gauge", 30.0, "mm"), data=gripped))
+
+
+def test_a_typed_plys_weave_is_stated_apart_from_its_material_and_takes_the_other_weaves_energies_away():
+    """ADR-0219 (ADR-0197): "woven" is written and a tape leaves the key out, as the page's `withWeave`; the energies only the other
+    weave has leave the table, those both share stay."""
+    typed = {"name": "glass-epoxy", "E1": 25000.0, "E2": 24000.0, "G12": 4000.0, "nu12": 0.12, "ply_thickness": 0.2,
+             "E3": 9000.0, "G13": 3500.0, "G23": 3500.0, "nu13": 0.3, "nu23": 0.3, "layup": [0.0, 90.0, 0.0, 90.0, 90.0, 0.0, 90.0, 0.0], "fibre_tension_energy": 60.0, "fibre_compression_energy": 60.0,
+             "matrix_tension_energy": 0.3, "matrix_shear_energy": 0.9}
+    data = {**copy.deepcopy(EXAMPLE), "parent": typed}
+    woven = described(said("parent.weave", text="woven"), data=data)["parent"]
+    assert woven["weave"] == "woven" and "matrix_tension_energy" not in woven
+    assert woven["fibre_tension_energy"] == 60.0 and woven["matrix_shear_energy"] == 0.9 and woven["E1"] == 25000.0
+    assert repair_from_dict({**data, "parent": {k: v for k, v in woven.items() if "energy" not in k}})[0].parent_material.weave == "woven"
+    tape = described(said("parent.weave", text="tape"), data={**data, "parent": {**woven, "weft_tension_energy": 50.0}})["parent"]
+    assert "weave" not in tape and "weft_tension_energy" not in tape and tape["fibre_tension_energy"] == 60.0
+    plain = {**data, "parent": {k: v for k, v in typed.items() if "energy" not in k}}  # a woven ply's energies are all five or none
+    words = preview_change(plain, RepairChange(action="describe", stated=(said("parent.weave", text="woven"),)))["words"]
+    assert "The laminate: a woven fabric, its fibres running both ways" in words
+    with pytest.raises(ValidationError):
+        Stated(path="patch.weave", text="braided")
+
+
+def test_a_weave_belongs_to_a_material_so_a_library_record_of_the_other_weave_or_anothers_ply_is_refused_in_plain_words():
+    """ADR-0219: a library material's record says how its fibres run, and plies made of another table's ply have that ply's weave; a
+    weave stated against either is another material, refused in words that say so, never written as a relabel."""
+    with pytest.raises(RepairError, match=r"The laminate is the library's .*, a unidirectional tape by its record: a woven fabric is another material"):
+        described(said("parent.weave", text="woven"))
+    with pytest.raises(RepairError, match=r"The patch's plies are the laminate's ply, so their weave is that ply's"):
+        described(said("patch.weave", text="woven"))
+    out = described(said("parent.weave", text="tape"))
+    assert "weave" not in out["parent"] and repair_from_dict(out)[0].parent_material.weave == "tape"

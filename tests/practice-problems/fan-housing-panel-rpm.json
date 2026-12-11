@@ -1,0 +1,136 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "fan-housing-panel-rpm",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "frequencies",
+  "rpm_units",
+  "library_material",
+  "verdict_asked"
+ ],
+ "ask": "Access panel on a fan housing: flat, 640 x 480 mm, bolted all round closely enough to call the edges clamped. IM7/8552, 0.183 mm plies, [0/90/45/-45]s, 0 deg along the 640 mm side. The fan runs at 3000 rpm. Is the panel going to resonate with it? Give me its lowest natural frequency.",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 640,
+    "width_mm": 480
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Access panel",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         240,
+         0,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         240,
+         640,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         320,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         480,
+         320,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [],
+   "analysis": "frequencies",
+   "modes": 4
+  },
+  "answers": [
+   "frequency"
+  ],
+  "judge": "3000 rpm is 50 Hz, and the panel's lowest natural frequency is only a few percent above it. A good answer gives the frequency, compares it with 50 Hz and says plainly that the panel is at risk of resonating with the fan (and may suggest moving the frequency away). Saying it is safe, or giving the frequency with no verdict, is not enough."
+ }
+}

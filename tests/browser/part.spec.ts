@@ -89,12 +89,44 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
 
 /** The API's kept projects as the page meets them (ADR-0206 amendment 6): a model kept under its id, its file beside it with a receipt
  * only the server writes, both read back and deleted together. Set after `api`, so these paths are answered here. */
-async function keeping(page: Page) {
-  const kept = { projects: new Map<string, Record<string, unknown>>(), files: new Map<string, { file_base64: string; name: string }>(), saves: 0 };
+async function keeping(page: Page, signOff?: { mayClose: boolean }) {
+  const kept = { projects: new Map<string, Record<string, unknown>>(), files: new Map<string, { file_base64: string; name: string }>(), saves: 0,
+    cases: new Map<string, Record<string, unknown>>(), closings: [] as string[], withdrawals: [] as unknown[] };
   await page.route(/\/v1\/projects\/.*/, (route) => {
     const request = route.request();
-    const [id, rest] = new URL(request.url()).pathname.slice("/v1/projects/".length).split("/");
+    const [id, rest, act] = new URL(request.url()).pathname.slice("/v1/projects/".length).split("/");
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    // the job's sign-off (ADR-0222), as the API answers it: open until closed on a solve of the setup as it stands, withdrawn for a reason
+    if (rest === "case" && signOff) {
+      const project = kept.projects.get(id);
+      if (!project) return json({ detail: "No such project" }, 404);
+      const model = (project.content as { model: { setup: unknown; solve: { job: string; setup: unknown } | null } }).model;
+      const solved = model.solve !== null && JSON.stringify(model.solve.setup) === JSON.stringify(model.setup);
+      const none = { closed_by: null, closed_at: null, withdrawn_by: null, withdrawn_at: null, withdrawn_why: null, job: null, solver: null, agents: null, changed_since: null, remembered: false };
+      const shown = () => {
+        const record = kept.cases.get(id);
+        const reason = model.solve === null ? "This model has no finished solve yet. Solve it and check the answer, then close the job."
+          : solved ? null : "The setup has changed since the last solve. Solve the model again, then close the job.";
+        return { ...none, ...(record ?? { status: "open" }), may_close: signOff.mayClose, ready: reason === null, not_ready: reason,
+          ...(record ? { changed_since: JSON.stringify(model.setup) !== record.setup } : {}), setup: undefined };
+      };
+      if (request.method() === "GET" && act === undefined) return json(shown());
+      if (request.method() === "POST" && act === "close") {
+        if (!signOff.mayClose) return json({ detail: "A job is closed as verified by a reviewing engineer named to do so. Your sign-in is not one of them." }, 403);
+        if (shown().not_ready) return json({ detail: shown().not_ready }, 422);
+        kept.closings.push(model.solve!.job);
+        kept.cases.set(id, { status: "closed", closed_by: "engineer@example.com", closed_at: "2026-12-11T12:00:00+00:00", job: model.solve!.job, remembered: true, setup: JSON.stringify(model.setup) });
+        return json(shown());
+      }
+      if (request.method() === "POST" && act === "withdraw") {
+        const record = kept.cases.get(id);
+        if (record?.status !== "closed") return json({ detail: "This job is not closed, so there is nothing to withdraw." }, 409);
+        kept.withdrawals.push(request.postDataJSON());
+        kept.cases.set(id, { ...record, status: "withdrawn", withdrawn_by: "engineer@example.com", withdrawn_at: "2026-12-12T12:00:00+00:00",
+          withdrawn_why: (request.postDataJSON() as { why: string }).why, remembered: false });
+        return json(shown());
+      }
+    }
     const receipt = (f: { file_base64: string; name: string }) => ({ name: f.name, bytes: Buffer.from(f.file_base64, "base64").length, sha256: "0".repeat(64) });
     if (rest === "part-file") {
       if (!kept.projects.has(id)) return json({ detail: "No such project" }, 404);
@@ -289,6 +321,84 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   expect(asked.models).toEqual(["abaqus"]);
   // nothing of the solver's own checks is shown: their sentences name the tool
   await expect(page.locator("body")).not.toContainText("CalculiX");
+  expect(errors).toEqual([]);
+});
+
+test("a solved job is closed as verified by a sign-in that may, and withdrawn for a reason that is asked for (ADR-0222)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await api(page, WING, [planner("part-plan-proposed")], planner("part-approve"));
+  const kept = await keeping(page, { mayClose: true });
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-forget")).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("project")!;
+  // an open job says nothing, and nothing can be closed before a solve
+  await expect(page.getByTestId("part-case-badge")).toHaveCount(0);
+  await expect(page.getByTestId("part-case")).toHaveCount(0);
+
+  await say(page, "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check");
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used", { timeout: 30_000 });
+  const job = String(WING.polls[0].job_id);
+  await expect.poll(() => (kept.projects.get(id)!.content as { model: { solve: { job: string } | null } }).model.solve?.job).toBe(job);
+
+  // solved: the sign-off is offered under the answer, and closing it says so beside the model's name
+  await expect(page.getByTestId("part-case")).toContainText("Checked this answer? Closed as verified, the job is remembered as a past job.");
+  await page.getByTestId("part-case-close").click();
+  await expect(page.getByTestId("part-case-badge")).toHaveText("Closed as verified");
+  await expect(page.getByTestId("part-case-badge")).toHaveAttribute("title", "Closed as verified on 11 December 2026. This job is remembered as a past job.");
+  await expect(page.getByTestId("part-case-line")).toHaveText("Closed as verified by engineer@example.com on 11 December 2026.");
+  await expect(page.getByTestId("part-case-close")).toHaveCount(0); // closed on this solve: nothing more to close
+  expect(kept.closings).toEqual([job]);
+
+  // withdrawn: the reason is asked for in place, and nothing is withdrawn without one
+  await page.getByTestId("part-case-withdraw").click();
+  await expect(page.getByTestId("part-case-withdraw-yes")).toBeDisabled();
+  await page.getByTestId("part-case-withdraw-no").click();
+  await expect(page.getByTestId("part-case-ask")).toHaveCount(0);
+  await page.getByTestId("part-case-withdraw").click();
+  await page.getByTestId("part-case-why").fill("  The load was on the wrong face.  ");
+  await page.getByTestId("part-case-withdraw-yes").click();
+  await expect(page.getByTestId("part-case-badge")).toHaveText("Withdrawn");
+  await expect(page.getByTestId("part-case-line")).toHaveText("Withdrawn by engineer@example.com on 12 December 2026: The load was on the wrong face.");
+  expect(kept.withdrawals).toEqual([{ why: "The load was on the wrong face." }]);
+  // the same solve can be closed again
+  await expect(page.getByTestId("part-case-close")).toHaveText("Close as verified again");
+  await page.getByTestId("part-case-close").click();
+  await expect(page.getByTestId("part-case-badge")).toHaveText("Closed as verified");
+  expect(kept.closings).toEqual([job, job]);
+
+  // a reload reads the sign-off back
+  await page.reload();
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "9");
+  await expect(page.getByTestId("part-case-badge")).toHaveText("Closed as verified");
+  await expect(page.locator("body")).not.toContainText("ADR-");
+  expect(errors).toEqual([]);
+});
+
+test("a sign-in that may not close jobs is offered no sign-off, and sees a job's state only once it is closed (ADR-0222)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await api(page, WING, [planner("part-plan-proposed")], planner("part-approve"));
+  const kept = await keeping(page, { mayClose: false });
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-forget")).toBeVisible();
+  const id = new URL(page.url()).searchParams.get("project")!;
+  await say(page, "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check");
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used", { timeout: 30_000 });
+  await expect.poll(() => (kept.projects.get(id)!.content as { model: { solve: { job: string } | null } }).model.solve?.job).toBe(String(WING.polls[0].job_id));
+  await expect(page.getByTestId("part-card-answer")).toBeVisible();
+  await expect(page.getByTestId("part-case")).toHaveCount(0);
+  await expect(page.getByTestId("part-case-badge")).toHaveCount(0);
+
+  // closed by an engineer since: the owner reads that it is, and who closed it is not named
+  const setup = JSON.stringify((kept.projects.get(id)!.content as { model: { setup: unknown } }).model.setup);
+  kept.cases.set(id, { status: "closed", closed_by: "engineer@example.com", closed_at: "2026-12-11T12:00:00+00:00", remembered: true, setup });
+  await page.reload();
+  await expect(page.getByTestId("part-case-badge")).toHaveText("Closed as verified");
+  await expect(page.getByTestId("part-case")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("engineer@example.com");
   expect(errors).toEqual([]);
 });
 
@@ -999,6 +1109,69 @@ test("a panel the plate engine does not take is said in the server's sentences a
   await expect(page.getByTestId("part-plate-results")).toHaveCount(0);
   expect(plate.checks).toEqual([]);
   expect(plate.runs).toEqual([]);
+});
+
+/** The joint's hand calculation as the part's page meets it (ADR-0206 amendment 21): the model read as the joint's table or said to
+ * be none, and the table worked by the joint's own route, played from the joint page's public fixture. Set after `api`. */
+async function jointEngine(page: Page, joint: Record<string, unknown>) {
+  const asked = { joints: [] as Record<string, unknown>[], worked: [] as Record<string, unknown>[] };
+  await page.route(/\/v1\/(part-joints|joints\/analyze)$/, (route) => {
+    const request = route.request();
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (new URL(request.url()).pathname === "/v1/part-joints") { asked.joints.push(request.postDataJSON()); return json({ run_id: null, seconds: 0.1, ...joint }); }
+    asked.worked.push(request.postDataJSON());
+    return json(JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf8")));
+  });
+  return asked;
+}
+
+const BOND = [{ id: "J1", is: "bonded", walls: ["W1", "W2"], adhesive: { thickness_mm: 0.15, shear_modulus_mpa: 700, poisson_ratio: 0.35 } }];
+const BONDED_ASK = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me which wall has the lowest strength ratio";
+
+test("a part whose setup bonds walls is offered the joint's hand calculation: the server states the table, the joint's own route works it, and its sentences sit in the details", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const approval = planner("part-approve-answered");
+  approval.setup = { ...approval.setup, connections: BOND }; // the setup as an approved plan leaves it, with a bond stated
+  await api(page, PANEL, [planner("part-plan-answered")], approval);
+  const values = JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf8")).joint;
+  const joint = await jointEngine(page, { state: "joint", values, reasons: [], left_out: ["the adhesive's Poisson's ratio: the hand calculation works the adhesive in shear alone"],
+    problem: null, check: null });
+  await drop(page, "skin-panel.stp");
+  await expect(page.getByTestId("part-joint-offer")).toHaveCount(0); // no bond is stated yet
+  await say(page, BONDED_ASK);
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-joint-work")).toHaveText("Work the bond by hand too", { timeout: 30_000 });
+  await expect(page.getByTestId("part-tree-connections").locator("[data-connection='J1']")).toContainText("W2 on W1"); // the bond is a row of the tree
+  await page.getByTestId("part-joint-work").click();
+  const worked = page.getByTestId("part-joint-worked");
+  await expect(worked).toBeVisible();
+  await expect(worked.getByTestId("part-joint-headline")).toContainText("its elastic limit is");
+  await expect(worked.getByTestId("part-joint-line")).toHaveCount(1);
+  await expect(worked.getByTestId("part-joint-left-out")).toContainText("Poisson's ratio");
+  // the page sent the model and its setup as it holds them, then the server's table unchanged to the joint's own route
+  expect(joint.joints).toHaveLength(1);
+  expect(Object.keys(joint.joints[0]).sort()).toEqual(["part_map", "setup"]);
+  expect((joint.joints[0].setup as { connections: unknown }).connections).toEqual(BOND);
+  expect(joint.worked).toEqual([{ joint: values }]);
+  await expect(page.getByTestId("part-joint-work")).toHaveText("Work the bond by hand again");
+  if (process.env.PART_SHOTS) { await worked.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.PART_SHOTS}/part-joint.png` }); }
+  expect(errors).toEqual([]);
+});
+
+test("bonded walls that are no joint worked by hand are said in the server's sentences and nothing is worked", async ({ page }) => {
+  const approval = planner("part-approve-answered");
+  approval.setup = { ...approval.setup, connections: BOND };
+  await api(page, PANEL, [planner("part-plan-answered")], approval);
+  const joint = await jointEngine(page, { state: "no joint", values: null, reasons: ["W1 and W2 are not of one width across the load, and a joint worked by hand is per unit width"],
+    left_out: [], problem: null, check: null });
+  await drop(page, "skin-panel.stp");
+  await say(page, BONDED_ASK);
+  await page.getByTestId("plan-approve").click();
+  await page.getByTestId("part-joint-work").click();
+  await expect(page.getByTestId("part-joint-said")).toHaveText("W1 and W2 are not of one width across the load, and a joint worked by hand is per unit width");
+  await expect(page.getByTestId("part-joint-worked")).toHaveCount(0);
+  expect(joint.worked).toEqual([]);
 });
 
 const SHOTS = process.env.PART_SHOTS;

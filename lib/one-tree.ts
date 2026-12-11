@@ -12,9 +12,10 @@ export type RowSource = "said" | "file" | "agent" | "rule";
 export const SOURCE_WORDS: Record<RowSource, string> = { said: "you said", file: "from the file", agent: "agent", rule: "our rule" };
 
 /** The groups, in the order a model is built and read: solver-neutral, the same for every kind of problem. */
-export const TREE_GROUPS = ["geometry", "design", "materials", "layups", "supports", "loads", "reads", "analysis", "mesh", "record"] as const;
+export const TREE_GROUPS = ["geometry", "design", "materials", "layups", "connections", "supports", "loads", "reads", "analysis", "mesh", "record"] as const;
 export type TreeGroupId = (typeof TREE_GROUPS)[number];
-export const GROUP_TITLES: Record<TreeGroupId, string> = { geometry: "Geometry", design: "Design", materials: "Materials", layups: "Layups", supports: "Supports",
+export const GROUP_TITLES: Record<TreeGroupId, string> = { geometry: "Geometry", design: "Design", materials: "Materials", layups: "Layups", connections: "Connections",
+  supports: "Supports",
   loads: "Loads", reads: "Points read", analysis: "Analysis", mesh: "Mesh", record: "Record" };
 
 export type TreeRow = {
@@ -58,7 +59,7 @@ export function leavesOf(table: { [key: string]: Described }, under = ""): [stri
 /** Where each thing of the setup came from, by its id (R1, S1, L1, P1, M1, `criterion`). */
 export type Sources = Record<string, { source: RowSource; quote: string | null }>;
 
-const GROUP_OF_ACTION: Record<string, TreeGroupId> = { material: "materials", layup: "layups", hold: "supports", free: "supports", force: "loads",
+const GROUP_OF_ACTION: Record<string, TreeGroupId> = { material: "materials", layup: "layups", bond: "connections", hold: "supports", free: "supports", force: "loads",
   "point force": "loads", pressure: "loads", unload: "loads", probe: "reads", criterion: "analysis" };
 
 type Effect = { made: string[]; changed: string[] };
@@ -175,6 +176,25 @@ function needed(model: PartModel): string[] {
   return out;
 }
 
+/** Walls bonded face to face (the setup's `connections`, ADR-0204) as rows: the wall bonded to and the wall bonded on it, and the
+ * adhesive between them in its own values, or that none is stated. An entry that is not a bond of two walls is left out. */
+export function bondRows(setup: PartSetup): Pick<TreeRow, "id" | "numbered" | "label" | "value" | "detail">[] {
+  const listed = Array.isArray(setup.connections) ? setup.connections : [];
+  const rows: Pick<TreeRow, "id" | "numbered" | "label" | "value" | "detail">[] = [];
+  for (const entry of listed) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const { id, walls, adhesive, name } = entry as { id?: unknown; walls?: unknown; adhesive?: unknown; name?: unknown };
+    if (typeof id !== "string" || !Array.isArray(walls) || walls.length !== 2 || !walls.every((w) => typeof w === "string")) continue;
+    const glue = typeof adhesive === "object" && adhesive !== null ? adhesive as { name?: unknown; thickness_mm?: unknown; shear_modulus_mpa?: unknown } : null;
+    const number = (v: unknown): string | null => (typeof v === "number" && Number.isFinite(v) ? String(Number(v.toPrecision(6))) : null);
+    const parts = glue ? [typeof glue.name === "string" && glue.name.trim() ? glue.name.trim() : "adhesive",
+      number(glue.thickness_mm) ? `${number(glue.thickness_mm)} mm thick` : null, number(glue.shear_modulus_mpa) ? `shear modulus ${number(glue.shear_modulus_mpa)} MPa` : null] : [];
+    rows.push({ id, numbered: true, label: typeof name === "string" && name.trim() ? name.trim() : "Bonded", value: `${walls[1]} on ${walls[0]}`,
+      detail: glue ? `Through ${parts.filter(Boolean).join(", ")}` : "No adhesive stated: the walls move as one" });
+  }
+  return rows;
+}
+
 /** A part's model as the one tree: the walls as the file was read (or as the part was drawn from the engineer's words), then what the
  * approved plans left, each with its source, then each change proposed and not approved. The words of a row are `setupRows`' own, so
  * every row of the tree before still appears. */
@@ -190,6 +210,7 @@ export function partTree(model: PartModel): OneTree {
     design: designRows(model.design, sources),
     materials: rows.materials.map((m) => ({ id: m.id, numbered: true, label: m.name, value: m.constants, detail: null, ...from(m.id) })),
     layups: rows.regions.map((r) => ({ id: r.id, numbered: true, label: r.walls, value: r.layup, detail: r.detail, ...from(r.id) })),
+    connections: bondRows(setup).map((b) => ({ ...b, ...from(b.id) })),
     supports: rows.supports.map((s) => ({ id: s.id, numbered: true, label: s.holds, value: s.on, detail: null, ...from(s.id) })),
     loads: rows.loads.map((l) => ({ id: l.id, numbered: true, label: l.is, value: l.on, detail: null, ...from(l.id) })),
     reads: rows.probes.map((p) => ({ id: p.id, numbered: true, label: "Point read", value: p.on, detail: null, ...from(p.id) })),

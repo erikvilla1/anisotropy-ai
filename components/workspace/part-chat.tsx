@@ -42,7 +42,7 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile, modelDesign, redraw, libraryDesign, takeDesign, leaveDesign } = usePart();
+  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile, modelDesign, redraw, fitBondGap, libraryDesign, takeDesign, leaveDesign } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -233,6 +233,17 @@ export function PartChat() {
       return;
     }
     adopt(approved.plan, approved.setup, approved.check);
+    // sheets bonded face to face are drawn again half their layups and the adhesive apart (ADR-0206 amendment 26), before anything
+    // is solved on them: the setup carried to the new drawing is the one the plan's later steps work on
+    const fitted = approved.plan.state === "stopped" ? null : await fitBondGap(approved.setup, approved.check);
+    if (fitted) {
+      approved = { ...approved, setup: fitted.setup };
+      const mm = (value: number) => `${Number(value.toFixed(4))} mm`;
+      setEntries((list) => [...list, { id: nextId(), role: "checks", heading: "Drawn again to fit the bond",
+        lines: [`The sheets' middles now lie ${mm(fitted.change.becomes)} apart (${mm(fitted.change.was)} before): half of each layup's thickness and the adhesive's.`,
+          ...fitted.notFound.map((f) => (f.was ? `${f.was}: ${f.says}` : f.says))],
+        note: fitted.notFound.length ? "Everything else of the setup was carried over. State these again on the new part." : "The setup was carried over to the part as drawn now." }]);
+    }
     updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approved.plan, left: JSON.stringify(approved.setup) }));
     if (approved.plan.state === "stopped") return;
     // the part opened as the open-hole coupon (ADR-0171 amendment 6, ADR-0172 amendment 7): the coupon's chat on the FEA page takes it,

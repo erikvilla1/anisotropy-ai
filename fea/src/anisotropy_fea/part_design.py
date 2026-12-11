@@ -73,6 +73,7 @@ from .part_solve import (
     solve,
     surface_walls,
     too_many_elements,
+    offsets_of,
 )
 
 SCHEMA = "anisotropy.part-design.v1"
@@ -276,7 +277,8 @@ def _resultants_of(faces, solved: Solved, sign: int) -> Resultants:
     np.minimum.at(lowest, slot, np.minimum(faces.ratio[bottom], faces.ratio[top]))
     first = np.zeros(len(keys), dtype=np.int64)
     first[slot[::-1]] = bottom[::-1]  # any face under the point: its place less its height along the normal is the mid-surface's
-    place = faces.place[first] - faces.height[first][:, None] * model.normals[faces.element[first]]
+    lift = faces.height[first] + offsets_of(model, solved.setup, faces.element[first])  # to the drawn surface (ADR-0169 am. 15)
+    place = faces.place[first] - lift[:, None] * model.normals[faces.element[first]]
     point = keys[:, 1] if sign == 0 else -1 - keys[:, 1]
     return Resultants(element=keys[:, 0], point=point, place=place, N=N, M=M, lowest=lowest)
 

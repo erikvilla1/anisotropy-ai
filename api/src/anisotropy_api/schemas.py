@@ -1505,6 +1505,42 @@ class ProjectOutput(Contract):
                    created_at=row.created_at.isoformat(), updated_at=row.updated_at.isoformat(), jobs=[ProjectJobOutput.of(job) for job in jobs])
 
 
+class CaseOutput(Contract):
+    """A model project's case (ADR-0222), to its owner alone: `open` until an engineer named to do so closes the job as verified, then
+    `closed`, or `withdrawn` once it is taken back out of memory. Only a closed job is found as memory. Who closed it and when, the
+    solve it was closed on and the versions that made it; whether the model has changed since it was closed; whether its design is
+    on the owner's shelf now (`remembered`); whether it can be closed as it stands (`ready`, else `not_ready` says why in a sentence)
+    and whether this sign-in may close it (`may_close`)."""
+
+    status: Literal["open", "closed", "withdrawn"]
+    may_close: bool
+    ready: bool
+    not_ready: str | None
+    closed_by: str | None
+    closed_at: str | None
+    withdrawn_by: str | None
+    withdrawn_at: str | None
+    withdrawn_why: str | None
+    job: str | None
+    solver: dict[str, Any] | None
+    agents: dict[str, Any] | None
+    changed_since: bool | None
+    remembered: bool
+
+
+class CaseWithdrawal(Contract):
+    """Why a closed job is withdrawn from memory, in its owner's words."""
+
+    why: Annotated[str, Field(min_length=1, max_length=400)]
+
+    @field_validator("why")
+    @classmethod
+    def says_something(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("a withdrawal says why")
+        return value.strip()
+
+
 class SetupChange(Contract):
     """One typed change to a model's setup (ADR-0143), as `setup_tools.change_setup` takes it: `action` and the fields it uses. A value
     is a number or its text, in the model's own units unless `unit` names another unit of the same system."""
@@ -1827,6 +1863,19 @@ class PartSetupResponse(Contract):
     seconds: float
 
 
+class PartRedrawRequest(Contract):
+    """A part drawn from a description, to be drawn again at other named sizes with its setup carried over (ADR-0206 amendment 26):
+    `description`, the `anisotropy.drawn-part.v2` it was drawn from; `sizes`, the named sizes that change, each of the description's
+    own; `design`, the id of the library design the model names; `part_map` and `setup`, the part and its setup as the page holds
+    them."""
+
+    description: dict[str, Any]
+    sizes: dict[str, float] = Field(min_length=1, max_length=8)
+    design: str = Field(min_length=1, max_length=120)
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+
+
 class PartMatchRequest(Contract):
     """A read part to hold against the design library (ADR-0215): `part_map`, the map as `/v1/part-maps` answered it."""
 
@@ -1877,6 +1926,23 @@ class PartPlateResponse(Contract):
 
     run_id: str | None
     state: Literal["plate", "no plate", "incomplete", "refused"]
+    values: dict[str, Any] | None = None
+    reasons: list[str] = []
+    left_out: list[str] = []
+    problem: str | None = None
+    check: dict[str, Any] | None = None
+    seconds: float
+
+
+class PartJointResponse(Contract):
+    """A part's model as the joint the hand calculation takes (ADR-0206 amendment 18). `state` is `joint`, with `values` the
+    joint's table for the same problem, as `/v1/joints/analyze` takes it; `no joint`, with `reasons`, a sentence each, why this model
+    is none; `incomplete`, with the setup's `check` (its problems), since only a ready setup is read as a joint; or `refused`, with
+    `problem` saying why the map or the setup is not one. `left_out` names what the setup holds that the table does not. Nothing is
+    kept."""
+
+    run_id: str | None
+    state: Literal["joint", "no joint", "incomplete", "refused"]
     values: dict[str, Any] | None = None
     reasons: list[str] = []
     left_out: list[str] = []
@@ -3245,6 +3311,8 @@ class StageOutput(Contract):
     # what the engineer asked to change before approving, in their words and in order, and the plans those changes replaced
     changes: list[str] = []
     replaced: list[str] = []
+    # why the stage was planned again, when its plan was refused or stopped at a step (amendment 16): its plans before are in `replaced`
+    again: list[str] = []
 
 
 class AgentRequestOutput(Contract):

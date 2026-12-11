@@ -59,6 +59,27 @@ export function plateStartsOnModel(text: string, ask: WorkspaceAsk, opts: { plat
   return opts.platesOnModel && ask.route === "draft" && ask.page === "coupon" && statesSizes(text) && draftsPlate(text, opts.plates);
 }
 
+const HELD_OR_LOADED = /\b(loads?|loaded|forces?|mass(es)?|weights?|pull(s|ed)?|push(es|ed)?|press(es|ed)?|h[ua]ng(s|ing)?|carr(y|ies|ying)|held|fixed|pinned|clamped|bolted|supported|rest(s|ing)?)\b|\d\s*(k?N|lbf?|kgf?|kg)\b/i;
+const AT_A_POINT = /\b(at|on|from|to|off|under|near|by)\s+(?:(?:a|an|one|two|three|four|the|each|its|every|all|both)\s+)?(?:[a-z-]+\s+){0,2}?(corners?|point|points)\b/i;
+const POINT_LOAD = /\b(point|concentrated|lumped)\s+(loads?|forces?|mass(es)?|weights?|supports?)\b/i;
+const ASKS_A_RESULT = /\b(deflect\w*|displace\w*|stress\w*|strain\w*|tell|report|how\s+(much|far)|what)\b/i;
+
+/** Whether a statement holds or loads its part at a point or a corner: a place a part names and the plate's page does not, whose
+ * supports and loads go on an edge, the face, a hole or a tab (ADR-0206 amendment 27). It is read a piece of the sentence at a time: "a
+ * 2 kg mass hung from one corner" and "resting on its four corners" are such places, a "point load" is one wherever it is put, and
+ * "tell me the deflection at the free corner" is a place a result is read at, which every page takes. */
+export function holdsOrLoadsAtAPoint(text: string): boolean {
+  return text.split(/[,;:]\s|\.\s|\s(?:and|then|with)\s/i).some((piece) =>
+    POINT_LOAD.test(piece) || (AT_A_POINT.test(piece) && HELD_OR_LOADED.test(piece) && !ASKS_A_RESULT.test(piece)));
+}
+
+/** Whether a plate the start box would draft onto the plate's page starts as a part instead, whatever the deployment says of plates
+ * (ADR-0206 amendment 27): it states the two sizes a panel is drawn from, and it holds or loads the plate at a point or a corner, which
+ * the plate's page cannot state and a part can. */
+export function plateNeedsAPart(text: string, ask: WorkspaceAsk, opts: { plates: boolean }): boolean {
+  return ask.route === "draft" && ask.page === "coupon" && statesSizes(text) && draftsPlate(text, opts.plates) && holdsOrLoadsAtAPoint(text);
+}
+
 /** The step that states a part as a design of the library at the statement's sizes (ADR-0215), in place of a panel and its holes. */
 export const DESIGN_STEP = "use_design";
 

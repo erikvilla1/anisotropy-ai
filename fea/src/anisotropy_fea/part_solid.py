@@ -90,6 +90,7 @@ from .part_solve import (
     solver_refusal,
     first_ply_failure,
     out_of_plane,
+    offsets_of,
     away_from_supports,
     core_shear_answer,
     has_core,
@@ -198,7 +199,8 @@ def solid_model(model: PartModel, setup: Setup) -> SolidModel:
             if level % 2 == 1 and not corner[node]:
                 continue
             level_node[node, level] = len(places)
-            places.append(mesh.nodes[node] + z * normal_of_node[node])
+            # the plies' middle off the drawn surface where the region says so (ADR-0169 amendment 15)
+            places.append(mesh.nodes[node] + (z + setup.regions[r].offset_m) * normal_of_node[node])
     bricks, of_element, ply = [], [], []
     for e, nodes in enumerate(mesh.elements):
         r = int(model.region_of[e])
@@ -501,7 +503,7 @@ def solid_faces(model: PartModel, solid: SolidModel, setup: Setup, brick: np.nda
         height[chosen] = levels[2 * (n_plies - 1 - ply[chosen]) + 2 * upper_face[chosen]]
     shapes = np.array([serendipity(xi, eta)[0] for xi, eta in IN_PLANE])
     place = np.einsum("ka,kai->ki", shapes[which_f], model.mesh.nodes[model.mesh.elements[element]])
-    place += height[:, None] * model.normals[element]
+    place += (height + offsets_of(model, setup, element))[:, None] * model.normals[element]
     tensor = np.zeros((rows.size, 3, 3))
     tensor[:, 0, 0], tensor[:, 1, 1], tensor[:, 2, 2] = faces[:, 0], faces[:, 1], faces[:, 2]
     tensor[:, 0, 1] = tensor[:, 1, 0] = faces[:, 3]

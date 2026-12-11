@@ -1,0 +1,105 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "fin-first-frequency-inches",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "frequencies",
+  "imperial",
+  "library_material",
+  "cantilever"
+ ],
+ "ask": "Flat fin, 10 in long and 4 in wide, clamped across its root (one of the 4 in ends); the other three edges are free. AS4/8552, plies 0.0075 in thick, [0/45/-45/0]s with 0 deg running along the 10 in length. What's its first natural frequency?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 254,
+    "width_mm": 101.6
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Fin",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1905
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.1905
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.1905
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1905
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1905
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.1905
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.1905
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.1905
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         50.8,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [],
+   "analysis": "frequencies",
+   "modes": 4
+  },
+  "answers": [
+   "frequency"
+  ]
+ }
+}
