@@ -1001,6 +1001,69 @@ test("a panel the plate engine does not take is said in the server's sentences a
   expect(plate.runs).toEqual([]);
 });
 
+/** The joint's hand calculation as the part's page meets it (ADR-0206 amendment 21): the model read as the joint's table or said to
+ * be none, and the table worked by the joint's own route, played from the joint page's public fixture. Set after `api`. */
+async function jointEngine(page: Page, joint: Record<string, unknown>) {
+  const asked = { joints: [] as Record<string, unknown>[], worked: [] as Record<string, unknown>[] };
+  await page.route(/\/v1\/(part-joints|joints\/analyze)$/, (route) => {
+    const request = route.request();
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (new URL(request.url()).pathname === "/v1/part-joints") { asked.joints.push(request.postDataJSON()); return json({ run_id: null, seconds: 0.1, ...joint }); }
+    asked.worked.push(request.postDataJSON());
+    return json(JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf8")));
+  });
+  return asked;
+}
+
+const BOND = [{ id: "J1", is: "bonded", walls: ["W1", "W2"], adhesive: { thickness_mm: 0.15, shear_modulus_mpa: 700, poisson_ratio: 0.35 } }];
+const BONDED_ASK = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me which wall has the lowest strength ratio";
+
+test("a part whose setup bonds walls is offered the joint's hand calculation: the server states the table, the joint's own route works it, and its sentences sit in the details", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const approval = planner("part-approve-answered");
+  approval.setup = { ...approval.setup, connections: BOND }; // the setup as an approved plan leaves it, with a bond stated
+  await api(page, PANEL, [planner("part-plan-answered")], approval);
+  const values = JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf8")).joint;
+  const joint = await jointEngine(page, { state: "joint", values, reasons: [], left_out: ["the adhesive's Poisson's ratio: the hand calculation works the adhesive in shear alone"],
+    problem: null, check: null });
+  await drop(page, "skin-panel.stp");
+  await expect(page.getByTestId("part-joint-offer")).toHaveCount(0); // no bond is stated yet
+  await say(page, BONDED_ASK);
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-joint-work")).toHaveText("Work the bond by hand too", { timeout: 30_000 });
+  await expect(page.getByTestId("part-tree-connections").locator("[data-connection='J1']")).toContainText("W2 on W1"); // the bond is a row of the tree
+  await page.getByTestId("part-joint-work").click();
+  const worked = page.getByTestId("part-joint-worked");
+  await expect(worked).toBeVisible();
+  await expect(worked.getByTestId("part-joint-headline")).toContainText("its elastic limit is");
+  await expect(worked.getByTestId("part-joint-line")).toHaveCount(1);
+  await expect(worked.getByTestId("part-joint-left-out")).toContainText("Poisson's ratio");
+  // the page sent the model and its setup as it holds them, then the server's table unchanged to the joint's own route
+  expect(joint.joints).toHaveLength(1);
+  expect(Object.keys(joint.joints[0]).sort()).toEqual(["part_map", "setup"]);
+  expect((joint.joints[0].setup as { connections: unknown }).connections).toEqual(BOND);
+  expect(joint.worked).toEqual([{ joint: values }]);
+  await expect(page.getByTestId("part-joint-work")).toHaveText("Work the bond by hand again");
+  if (process.env.PART_SHOTS) { await worked.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.PART_SHOTS}/part-joint.png` }); }
+  expect(errors).toEqual([]);
+});
+
+test("bonded walls that are no joint worked by hand are said in the server's sentences and nothing is worked", async ({ page }) => {
+  const approval = planner("part-approve-answered");
+  approval.setup = { ...approval.setup, connections: BOND };
+  await api(page, PANEL, [planner("part-plan-answered")], approval);
+  const joint = await jointEngine(page, { state: "no joint", values: null, reasons: ["W1 and W2 are not of one width across the load, and a joint worked by hand is per unit width"],
+    left_out: [], problem: null, check: null });
+  await drop(page, "skin-panel.stp");
+  await say(page, BONDED_ASK);
+  await page.getByTestId("plan-approve").click();
+  await page.getByTestId("part-joint-work").click();
+  await expect(page.getByTestId("part-joint-said")).toHaveText("W1 and W2 are not of one width across the load, and a joint worked by hand is per unit width");
+  await expect(page.getByTestId("part-joint-worked")).toHaveCount(0);
+  expect(joint.worked).toEqual([]);
+});
+
 const SHOTS = process.env.PART_SHOTS;
 const SIZES = [{ width: 1440, height: 900 }, { width: 1568, height: 717 }, { width: 390, height: 844 }];
 

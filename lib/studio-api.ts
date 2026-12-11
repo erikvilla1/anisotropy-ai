@@ -1609,6 +1609,13 @@ export async function drawPart(apiBase: string, description: Record<string, unkn
   return readPartDrawn(await call(`${base(apiBase)}/v1/part-drawings`, { method: "POST", headers, body: JSON.stringify({ description }), signal }, "drawing the part"));
 }
 
+/** A part drawn from a description drawn again at other named sizes, its setup carried over (`POST /v1/part-redrawings`, ADR-0206
+ * amendment 26): asked by a rule of the page's own, never by a plan. Answered as a `change_size` step's drawing is. */
+export async function redrawPart(apiBase: string, ask: { description: Record<string, unknown>; sizes: Record<string, number>; design: string;
+  part_map: PartMap; setup: PartSetup }, signal?: AbortSignal): Promise<PartDrawn> {
+  return readPartDrawn(await call(`${base(apiBase)}/v1/part-redrawings`, { method: "POST", headers, body: JSON.stringify(ask), signal }, "drawing the part again"));
+}
+
 const REPAIR_PLANS = "/v1/workspace/repair-plans";
 const repairPlanOf = (apiBase: string, plan: string) => `${base(apiBase)}${REPAIR_PLANS}/${encodeURIComponent(plan)}`;
 
@@ -2234,6 +2241,26 @@ export function readPartPlate(payload: unknown): PartPlate {
 export async function partAsPlate(apiBase: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartPlate> {
   const body = JSON.stringify({ part_map: partMap, setup });
   return readPartPlate(await call(`${base(apiBase)}/v1/part-plates`, { method: "POST", headers, body, signal }, "reading the part as a plate"));
+}
+
+/** A part's model as the bonded joint the hand calculation takes (`POST /v1/part-joints`, ADR-0206 amendment 18): the joint's table for
+ * the same problem, the reasons the model is no joint worked by hand, or the setup's problems. `left_out` names what the table does not hold. */
+export type PartJoint = { state: "joint" | "no joint" | "incomplete" | "refused"; values: JointTable | null; reasons: string[]; left_out: string[]; problems: string[] };
+
+export function readPartJoint(payload: unknown): PartJoint {
+  const what = "reading the part as a joint";
+  if (!isObject(payload) || !isText(payload.state) || !["joint", "no joint", "incomplete", "refused"].includes(payload.state)) throw unreadable(what);
+  const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : []);
+  const state = payload.state as PartJoint["state"];
+  if (state === "joint" && !isObject(payload.values)) throw unreadable(what);
+  const check = isObject(payload.check) && Array.isArray(payload.check.problems) ? payload.check.problems : [];
+  const problems = state === "refused" ? texts([payload.problem]) : check.map((p) => (isObject(p) ? p.says : null)).filter(isText);
+  return { state, values: state === "joint" ? (payload.values as JointTable) : null, reasons: texts(payload.reasons), left_out: texts(payload.left_out), problems };
+}
+
+export async function partAsJoint(apiBase: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartJoint> {
+  const body = JSON.stringify({ part_map: partMap, setup });
+  return readPartJoint(await call(`${base(apiBase)}/v1/part-joints`, { method: "POST", headers, body, signal }, "reading the part as a joint"));
 }
 
 // ------------------------------------------------------------------------------------------ a part held against the design library (ADR-0215)
