@@ -62,6 +62,14 @@ from anisotropy_api.rebuilt_part import is_rebuilt_name, rebuilt_design, size_ro
     ("hole_2_pitch_along_mm", ["hole_2_count"], "the spacing of the holes 2, centre to centre, along their flange's edge"),
     ("cutout_row_pitch_up_mm", ["cutout_count"], "the spacing between the rows of cutouts, up their flange"),
     ("cutout_width_mm", ["flange_height_mm"], "the width of the cutout: across the base wall (x), or along the edge in a flange"),
+    # a flange along part of a side, a tab (ADR-0226 amendment 7): its length and where its middle is
+    ("flange_length_mm", ["flange_height_mm"], "the length of the flange along the side it stands on (a tab, along part of it)"),
+    ("flanges_b_length_mm", ["flanges_b_height_mm"], "the length of each of the flanges B along the side each stands on (a tab, along "
+                                                     "part of it)"),
+    ("flange_along_mm", ["flange_height_mm"], "where the middle of the flange is along the side it stands on, from the end of that side"),
+    ("flanges_a_along_2_mm", ["flanges_a_height_mm"], "where the middle of a flange A is along the side it stands on, from the end of "
+                                                      "that side (the 2nd such place)"),
+    ("length_mm", ["flange_length_mm"], "the base wall's length, along it (y)"),
 ])
 def test_each_size_of_a_rebuilt_part_says_what_it_is_from_its_name_and_the_parts_other_names(name, beside, words):
     # a family is one hole until the part names its count, then each of a row and the first of it
@@ -74,6 +82,7 @@ def test_a_name_outside_the_grammar_is_no_rebuilt_size_and_is_said_as_its_own_wo
     assert not is_rebuilt_name("flange_width_mm") and not is_rebuilt_name("flanges_ab_height_mm")
     assert not is_rebuilt_name("bend_mm") and not is_rebuilt_name("bends_radius_mm")
     assert is_rebuilt_name("slot_b_1_pitch_up_mm") and not is_rebuilt_name("hole_along_x_mm") and not is_rebuilt_name("hole_down_mm")
+    assert is_rebuilt_name("flanges_along_3_mm") and not is_rebuilt_name("flange_along_x_mm") and not is_rebuilt_name("flange_width_mm")
     assert (size_unit("hole_count"), size_unit("slot_x_mm"), size_unit("turn_degrees")) == ("count", "mm", "degrees")
     assert rebuilt_design(["width_mm", "spar_gap_mm"]) is None and rebuilt_design([]) is None
     design = rebuilt_design(["width_mm", "hole_diameter_mm", "hole_count"])

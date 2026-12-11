@@ -32,6 +32,7 @@ from typing import Any
 
 import numpy as np
 
+from .part_map import _area_and_centre
 from .part_recipe import READ_MM, Drawn, RecipeRefused, _gmsh
 
 ON_WALL_MM = 1e-3  # a carried point may lie this much further from its new wall than the old point lay from its old one
@@ -168,7 +169,7 @@ class _Surfaces:
         surfaces = [t for _, t in gmsh.model.getEntities(2)]
         for wall in drawn.part_map["walls"]:
             centre = np.asarray(wall["centre_mm"], dtype=float)
-            near = [t for t in surfaces if np.max(np.abs(np.asarray(gmsh.model.occ.getCenterOfMass(2, t)) - centre)) <= 1e-3]
+            near = [t for t in surfaces if np.max(np.abs(_area_and_centre(gmsh, t)[1] - centre)) <= 1e-3]  # as the map reads it
             if len(near) == 1:
                 self.tags[wall["id"]] = near[0]
 

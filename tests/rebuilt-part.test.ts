@@ -77,6 +77,15 @@ test("a flange's holes are said along it and up it (ADR-0226 amendment 6)", () =
   assert.equal(sizeUnit("hole_2_along_mm"), "mm");
 });
 
+test("a tab is said by its length and where its middle is along its side (ADR-0226 amendment 7)", () => {
+  const names = ["width_mm", "length_mm", "flanges_height_mm", "flanges_angle_degrees", "flanges_length_mm", "flanges_along_mm", "flanges_along_2_mm"];
+  assert.equal(sizeRole("flanges_length_mm", names), "the length of each of the flanges along the side each stands on (a tab, along part of it)");
+  assert.equal(sizeRole("flanges_along_2_mm", names), "where the middle of a flange is along the side it stands on, from the end of that side (the 2nd such place)");
+  assert.equal(sizeRole("flange_b_along_mm", ["flange_b_height_mm"]), "where the middle of flange B is along the side it stands on, from the end of that side");
+  assert.equal(sizeRole("length_mm", names), "the base wall's length, along it (y)");
+  assert.equal(sizeUnit("flanges_along_2_mm"), "mm");
+});
+
 test("a part rebuilt as its NACA airfoil is said in its chord's axes, from the nose (ADR-0226 amendment 3)", () => {
   const names = ["chord_mm", "hole_a_diameter_mm", "hole_a_x_mm", "hole_a_count", "hole_a_pitch_mm"];
   const sizes = names.map((name, k) => ({ name, role: sizeRole(name, names), value: [450, 30, 160, 3, 42.5][k], unit: sizeUnit(name), measured: true }));

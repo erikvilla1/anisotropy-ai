@@ -21,8 +21,9 @@ const CHORDWISE: [string, string] = ["along the chord (x)", "across the chord (y
 const CHORD_PLACES: [string, string] = ["along the chord from the nose (x)", "from the chord line toward the upper surface (y)"];
 const STEP = /^step_([xy])(\d+)_mm$/;
 const CORNER = /^(inside_)?corner(?:_([a-z]))?_radius_mm$/;
-/** Flanges standing on the base wall's straight sides (ADR-0226 amendment 4): one, or several of one height and angle, by letter. */
-const FLANGE = /^(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees)$/;
+/** Flanges standing on the base wall's straight sides (ADR-0226 amendment 4): one, or several of one height and angle, by letter; a tab
+ * along part of a side by its length and where its middle is (amendment 7). */
+const FLANGE = /^(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees|length_mm|along(?:_(\d+))?_mm)$/;
 /** A bent flange's bend radius at the middle of the wall's thickness (ADR-0226 amendment 5): one radius, or several by letter. */
 const BEND = /^bend(?:_([a-z]))?_radius_mm$/;
 const BASE: Record<string, string> = { width_mm: "the base wall's width, across it (x)", length_mm: "the base wall's length, along it (y)" };
@@ -58,9 +59,17 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
   if (name in OUTLINE) return OUTLINE[name];
   const flange = FLANGE.exec(name);
   if (flange) {
-    const [, word, letter, what] = flange;
+    const [, word, letter, what, number] = flange;
     const label = letter ? ` ${letter.toUpperCase()}` : "";
     const one = label ? `flange${label}` : "the flange";
+    if (what === "length_mm") {
+      return word === "flanges" ? `the length of each of the flanges${label} along the side each stands on (a tab, along part of it)`
+        : `the length of ${one} along the side it stands on (a tab, along part of it)`;
+    }
+    if (what.startsWith("along")) {
+      if (word !== "flanges") return `where the middle of ${one} is along the side it stands on, from the end of that side`;
+      return `where the middle of a flange${label} is along the side it stands on, from the end of that side` + (number ? ` (the ${ordinal(Number(number))} such place)` : "");
+    }
     if (what === "height_mm") {
       return word === "flanges" ? `the height of each of the flanges${label}, from the side each stands on` : `the height of ${one}, from the side it stands on`;
     }

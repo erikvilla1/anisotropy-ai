@@ -448,6 +448,70 @@
    ],
    "role": "the height of the cutout: along the base wall (y), or up from the edge in a flange",
    "unit": "mm"
+  },
+  {
+   "name": "flange_length_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the length of the flange along the side it stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_length_mm",
+   "beside": [
+    "flanges_height_mm"
+   ],
+   "role": "the length of each of the flanges along the side each stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_b_length_mm",
+   "beside": [
+    "flanges_b_height_mm"
+   ],
+   "role": "the length of each of the flanges B along the side each stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_along_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "where the middle of the flange is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_a_along_mm",
+   "beside": [
+    "flange_a_height_mm"
+   ],
+   "role": "where the middle of flange A is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_along_mm",
+   "beside": [
+    "flanges_height_mm"
+   ],
+   "role": "where the middle of a flange is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_a_along_2_mm",
+   "beside": [
+    "flanges_a_height_mm"
+   ],
+   "role": "where the middle of a flange A is along the side it stands on, from the end of that side (the 2nd such place)",
+   "unit": "mm"
+  },
+  {
+   "name": "width_mm",
+   "beside": [
+    "flange_length_mm"
+   ],
+   "role": "the base wall's width, across it (x)",
+   "unit": "mm"
   }
  ]
 }
