@@ -323,3 +323,28 @@ def test_an_attempt_is_graded_step_by_step_and_a_later_step_only_where_the_one_b
     assert (score["whole"], score["solve"]["passed"], score["solve"]["of"], score["tags"]["imperial"]) == (1, 1, 2, {"whole": 1, "of": 2})
     table = "\n".join(bank.score_table(score))
     assert "| Solve | 1 of 2 run | not solved, 1 problem |" in table and "| Whole problem right | 1 of 3 = 33% | |" in table and "| imperial | 1 of 2 |" in table
+
+
+def test_time_is_added_up_by_step_a_batchs_calls_estimated_from_tokens_and_what_has_no_time_marked():
+    """The report's time (ADR-0212 amendment 2), never graded: each step's timed seconds; a call answered in a batch estimated from its
+    output tokens by a line fitted to the timed calls, once there are enough of them; and a step with something that has no time
+    counted as what is known, marked."""
+    assert bank.time_fit([(100, 3.0)] * 7) is None  # too few timed calls
+    assert bank.time_fit([(100, 3.0)] * 8) is None  # every call the same length: no line
+    a, b = bank.time_fit([(n * 100, 1.0 + n * 2.0) for n in range(1, 9)])
+    assert a == pytest.approx(1.0) and b == pytest.approx(0.02)
+    time = bank.empty_time()
+    time["read"].update(model_s=12.0, calls=3)
+    time["solve"].update(tools_s=30.0)
+    assert bank.step_seconds(time["read"], None) == (12.0, False, False)
+    time["read"].update(calls=4, untimed_calls=1, untimed_tokens=500)
+    assert bank.step_seconds(time["read"], None) == (12.0, False, True)  # a batch's call and nothing to estimate it from
+    assert bank.step_seconds(time["read"], (1.0, 0.02)) == (pytest.approx(23.0), True, False)
+    time["build"].update(untimed_tools=1)  # a drawing made before its time was kept
+    assert bank.whole_seconds(time, (1.0, 0.02)) == (pytest.approx(53.0), True, True)
+    table = bank.time_table({"made-up": {"time": time}, "not-started": {}}, (1.0, 0.02))
+    assert table[2] == "| made-up | ≈23.0 s, 4 calls | 0.0 s + ? | 30.0 s | 0.0 s | ≈53.0 s + ? | 4 |"
+    assert len(table) == 3
+    line = bank.time_summary({"made-up": {"time": time}}, (1.0, 0.02))
+    assert line.startswith("Time per attempt: median 53.0 s, longest 53.0 s, of 1 attempts;") and "made-up" not in line
+    assert bank.time_summary({"x": {}}, None) == "Time: no attempt was timed."

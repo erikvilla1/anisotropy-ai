@@ -1,0 +1,937 @@
+{
+ "staged": {
+  "id": "dc459cc1-9f9c-4665-97d2-1e108d5cf1de",
+  "kind": "part",
+  "project": null,
+  "ask": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %.",
+  "state": "staged",
+  "stages": [
+   {
+    "n": 1,
+    "id": "3ce962c9-c4d8-494a-970a-101ef79a2ebd",
+    "agents": [
+     "verification"
+    ],
+    "shown": [
+     "Verification"
+    ],
+    "does": "Hold the result against the value stated",
+    "words": [
+     "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %."
+    ],
+    "from_result": false,
+    "only_reads": true,
+    "approval": "engineer",
+    "state": "planned",
+    "plan": null,
+    "step_agents": {},
+    "run": null,
+    "facts": null,
+    "note": null,
+    "changes": [],
+    "replaced": [],
+    "again": [],
+    "verification": null
+   }
+  ],
+  "question": null,
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "calls": 1,
+  "most_calls": 12,
+  "most_stages": 6,
+  "requests_left": 30,
+  "created_at": "2026-12-11T04:40:16.211773+00:00",
+  "withheld": false,
+  "run_id": "e7dfa7ba-5790-4bcd-9cab-fb5b6c585ede",
+  "not_placed": []
+ },
+ "proposed": {
+  "id": "dc459cc1-9f9c-4665-97d2-1e108d5cf1de",
+  "kind": "part",
+  "project": null,
+  "ask": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %.",
+  "state": "waiting",
+  "stages": [
+   {
+    "n": 1,
+    "id": "3ce962c9-c4d8-494a-970a-101ef79a2ebd",
+    "agents": [
+     "verification"
+    ],
+    "shown": [
+     "Verification"
+    ],
+    "does": "Hold the result against the value stated",
+    "words": [
+     "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %."
+    ],
+    "from_result": false,
+    "only_reads": true,
+    "approval": "engineer",
+    "state": "waiting",
+    "plan": null,
+    "step_agents": {},
+    "run": null,
+    "facts": {
+     "tool": "verification",
+     "state": "rule proposed",
+     "round": null,
+     "lines": [
+      "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1) reads within 3 % of 140 MPa, a test's value: between 135.8 and 144.2 MPa."
+     ],
+     "answer": [],
+     "question": null
+    },
+    "note": null,
+    "changes": [],
+    "replaced": [],
+    "again": [],
+    "verification": {
+     "job": "709f1d42-f57e-4707-961b-724453eafc2a",
+     "rule": {
+      "schema": "anisotropy.pass-rule.v1",
+      "ask": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %.",
+      "targets": [
+       {
+        "quantity": "stress_along_fibres",
+        "at": "P1",
+        "ply": 3,
+        "face": "side_a",
+        "value": "140 MPa",
+        "tolerance": "within 3 %",
+        "source": "test",
+        "quote": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole"
+       }
+      ],
+      "article": [],
+      "lines": [
+       "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1) reads within 3 % of 140 MPa, a test's value: between 135.8 and 144.2 MPa."
+      ],
+      "article_lines": [],
+      "passes_when": "the line holds",
+      "not_read": [],
+      "digest": "f7c192906a9031aa"
+     },
+     "question": null,
+     "rounds": [],
+     "skills": [],
+     "plans": []
+    }
+   }
+  ],
+  "question": null,
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "calls": 2,
+  "most_calls": 12,
+  "most_stages": 6,
+  "requests_left": 30,
+  "created_at": "2026-12-11T04:40:16.211773+00:00",
+  "withheld": false,
+  "run_id": "bcf69176-bb51-42f1-8dd0-6a6862e6eb5d",
+  "not_placed": []
+ },
+ "fix": {
+  "id": "dc459cc1-9f9c-4665-97d2-1e108d5cf1de",
+  "kind": "part",
+  "project": null,
+  "ask": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %.",
+  "state": "waiting",
+  "stages": [
+   {
+    "n": 1,
+    "id": "3ce962c9-c4d8-494a-970a-101ef79a2ebd",
+    "agents": [
+     "verification"
+    ],
+    "shown": [
+     "Verification"
+    ],
+    "does": "Hold the result against the value stated",
+    "words": [
+     "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %."
+    ],
+    "from_result": false,
+    "only_reads": true,
+    "approval": "engineer",
+    "state": "waiting",
+    "plan": {
+     "id": "799ec457-ba77-4446-ac34-6917c28c8151",
+     "kind": "part",
+     "project": null,
+     "ask": "Run a mesh study of the part.",
+     "state": "proposed",
+     "steps": [
+      {
+       "n": 1,
+       "role": "Solver",
+       "tool": "check",
+       "line": "Check the setup before the solve",
+       "quote": null,
+       "regions": [],
+       "change": null,
+       "question": null,
+       "state": "planned",
+       "note": null
+      },
+      {
+       "n": 2,
+       "role": "Solver",
+       "tool": "solve",
+       "line": "Solve the part on three meshes, each finer everywhere by 1.5, and say how far each value has settled: the lowest strength ratio, the largest displacement and every value read at a point, each with the error estimated left, and what the model leaves out beside the mesh. Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: no buckling, large displacement or mesh study",
+       "quote": "Run a mesh study of the part",
+       "regions": [],
+       "change": null,
+       "question": null,
+       "state": "planned",
+       "note": null,
+       "mesh_study": true
+      }
+     ],
+     "done": [],
+     "base": "19741a70526fa4ded8d39495aeab83e00fda957e8681a90423e9db701e14b2d4",
+     "question": null,
+     "unread": [],
+     "reason": null,
+     "writer": "anthropic",
+     "model": "claude-opus-5-5",
+     "job": null,
+     "version": null,
+     "requests_left": 29,
+     "created_at": "2026-12-11T04:40:16.487213+00:00",
+     "approved_at": null,
+     "withheld": false,
+     "run_id": null,
+     "cases": [],
+     "case": null
+    },
+    "step_agents": {
+     "1": "Solver",
+     "2": "FEA"
+    },
+    "run": null,
+    "facts": {
+     "tool": "verification",
+     "state": "fix",
+     "round": 1,
+     "lines": [
+      "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1) reads within 3 % of 140 MPa, a test's value: between 135.8 and 144.2 MPa."
+     ],
+     "answer": [
+      "Not matched yet: the line does not hold.",
+      "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1): ours 127 MPa, the target 140 MPa, -9.3 %: outside 3 %.",
+      "One step to take, on your approval: Solve the part on three meshes, each finer, to see whether this value has settled."
+     ],
+     "question": null
+    },
+    "note": null,
+    "changes": [],
+    "replaced": [],
+    "again": [],
+    "verification": {
+     "job": "709f1d42-f57e-4707-961b-724453eafc2a",
+     "rule": {
+      "ask": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %.",
+      "lines": [
+       "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1) reads within 3 % of 140 MPa, a test's value: between 135.8 and 144.2 MPa."
+      ],
+      "digest": "f7c192906a9031aa",
+      "schema": "anisotropy.pass-rule.v1",
+      "article": [],
+      "targets": [
+       {
+        "at": "P1",
+        "ply": 3,
+        "face": "side_a",
+        "quote": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole",
+        "value": "140 MPa",
+        "source": "test",
+        "quantity": "stress_along_fibres",
+        "tolerance": "within 3 %"
+       }
+      ],
+      "not_read": [],
+      "passes_when": "the line holds",
+      "article_lines": []
+     },
+     "plans": [],
+     "rounds": [
+      {
+       "schema": "anisotropy.verification-round.v1",
+       "n": 1,
+       "of": 3,
+       "rule": "f7c192906a9031aa",
+       "state": "fix",
+       "compared": [
+        {
+         "n": 1,
+         "what": "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1)",
+         "target": "140 MPa",
+         "within": "3 %",
+         "known": true,
+         "ours": "127 MPa",
+         "ours_value": 126.988,
+         "difference": "-13.01 MPa",
+         "percent": -9.294,
+         "inside": false,
+         "moved": null,
+         "why": null,
+         "says": "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1): ours 127 MPa, the target 140 MPa, -9.3 %: outside 3 %."
+        }
+       ],
+       "checks": [
+        {
+         "name": "units",
+         "verdict": "clear",
+         "says": "No gap is the size a slip of units leaves between two values.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "direction",
+         "verdict": "clear",
+         "says": "No gap is a matter of sign or of which direction a movement is counted in.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "reading",
+         "verdict": "clear",
+         "says": "Each value is read at the place its target names: the stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1).",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "material",
+         "verdict": "clear",
+         "says": "Every ply is a material of the library, with its source's values: im7-8552.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "layup",
+         "verdict": "to confirm",
+         "says": "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [45/-45/0/90/90/0/-45/45] from side A, 0 degrees along (0, 1, 0).",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "supports",
+         "verdict": "clear",
+         "says": "The supports hold the part against every rigid motion: S1 clamped.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "loads",
+         "verdict": "clear",
+         "says": "The supports' reactions balance the loads in force and in moment. The loads as applied add up to (0, 4000, 0) N along x, y and z.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "mesh",
+         "verdict": "not run",
+         "says": "No mesh study has run on this model, and the solve's own refinement follows displacements alone, so the mesh is not shown to carry: the stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1).",
+         "explains": null,
+         "fix": {
+          "key": "mesh.study",
+          "kind": "change",
+          "says": "Solve the part on three meshes, each finer, to see whether this value has settled.",
+          "agent": "fea",
+          "tool": "study",
+          "words": "Run a mesh study of the part."
+         }
+        },
+        {
+         "name": "element",
+         "verdict": "clear",
+         "says": "A shell and a linear answer fit the part: every wall is at least 10 times as wide as its laminate is thick; the largest displacement, 0.0982 mm on W1, is small enough for a linear answer.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "second solver",
+         "verdict": "not run",
+         "says": "No second solver was run for this answer.",
+         "explains": null,
+         "fix": null
+        }
+       ],
+       "fix": {
+        "key": "mesh.study",
+        "kind": "change",
+        "says": "Solve the part on three meshes, each finer, to see whether this value has settled.",
+        "agent": "fea",
+        "tool": "study",
+        "words": "Run a mesh study of the part."
+       },
+       "situations": [
+        "study-not-run"
+       ],
+       "answer": [
+        "Not matched yet: the line does not hold.",
+        "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1): ours 127 MPa, the target 140 MPa, -9.3 %: outside 3 %.",
+        "One step to take, on your approval: Solve the part on three meshes, each finer, to see whether this value has settled."
+       ]
+      }
+     ],
+     "skills": [
+      {
+       "name": "mesh-before-physics",
+       "when": "the value held against a target is not shown settled on the mesh, no mesh study has run, or it sits on a singular point",
+       "says": "A value the mesh still moves cannot be held against a target: the gap may be the mesh's. Show it settled first, by the mesh study or the solve's own refinement, and give the error estimated left beside the gap. A value at a point with no finite value (a point force, the end of a held edge, a sharp corner) never settles: it is not known from this model, and the target must be read a stated distance away instead. A mesh study is a check of the model, so it may be offered whatever the target is; refining until a number agrees is not. Say: \"<the value> is not shown settled: <why>. <the one step: a mesh study, or where else to read>.\""
+      }
+     ],
+     "question": null
+    }
+   }
+  ],
+  "question": null,
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "calls": 3,
+  "most_calls": 12,
+  "most_stages": 6,
+  "requests_left": 29,
+  "created_at": "2026-12-11T04:40:16.211773+00:00",
+  "withheld": false,
+  "run_id": "9fb08bed-2f4e-47ce-902e-979e6a957bfc",
+  "not_placed": []
+ },
+ "approved": {
+  "plan": {
+   "id": "799ec457-ba77-4446-ac34-6917c28c8151",
+   "kind": "part",
+   "project": null,
+   "ask": "Run a mesh study of the part.",
+   "state": "running",
+   "steps": [
+    {
+     "n": 1,
+     "role": "Solver",
+     "tool": "check",
+     "line": "Check the setup before the solve",
+     "quote": null,
+     "regions": [],
+     "change": null,
+     "question": null,
+     "state": "done",
+     "note": null
+    },
+    {
+     "n": 2,
+     "role": "Solver",
+     "tool": "solve",
+     "line": "Solve the part on three meshes, each finer everywhere by 1.5, and say how far each value has settled: the lowest strength ratio, the largest displacement and every value read at a point, each with the error estimated left, and what the model leaves out beside the mesh. Checked by the maximum stress criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: no buckling, large displacement or mesh study",
+     "quote": "Run a mesh study of the part",
+     "regions": [],
+     "change": null,
+     "question": null,
+     "state": "planned",
+     "note": null,
+     "mesh_study": true
+    }
+   ],
+   "done": [],
+   "base": "19741a70526fa4ded8d39495aeab83e00fda957e8681a90423e9db701e14b2d4",
+   "question": null,
+   "unread": [],
+   "reason": null,
+   "writer": "anthropic",
+   "model": "claude-opus-5-5",
+   "job": null,
+   "version": null,
+   "requests_left": 29,
+   "created_at": "2026-12-11T04:40:16.487213+00:00",
+   "approved_at": "2026-12-11T04:40:16.777059+00:00",
+   "withheld": false,
+   "run_id": null,
+   "cases": [],
+   "case": null
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "walls": [
+      "W1"
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45.0,
+       "thickness_mm": 0.18288
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45.0,
+       "thickness_mm": 0.18288
+      }
+     ],
+     "zero_degrees": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "edge": "E1",
+       "wall": "W1"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "edge": "E3",
+       "wall": "W1"
+      }
+     ],
+     "force_N": [
+      0.0,
+      4000.0,
+      0.0
+     ]
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "wall": "W1",
+     "at_mm": [
+      66.0,
+      100.0,
+      0.0
+     ],
+     "name": "Beside the hole"
+    }
+   ]
+  },
+  "check": {
+   "state": "ready",
+   "check": {
+    "schema": "anisotropy.part-setup-check.v1",
+    "state": "ready",
+    "problems": [],
+    "notes": [],
+    "criterion": "max_stress",
+    "criterion_stated": false,
+    "elements": "shell",
+    "analysis": "static",
+    "regions": [
+     {
+      "id": "R1",
+      "name": null,
+      "walls": [
+       "W1"
+      ],
+      "plies": 8,
+      "thickness_mm": 1.46304,
+      "symmetric": true,
+      "balanced": true,
+      "Ex_MPa": 59653.339051522424,
+      "Ey_MPa": 59653.339051522395,
+      "Gxy_MPa": 22685.187818145387,
+      "nu_xy": 0.31480813669541213,
+      "nu_yx": 0.31480813669541197,
+      "areal_mass_kg_per_m2": 2.3116032,
+      "areal_mass_missing": null,
+      "mass_g": 45.18631934938691
+     }
+    ],
+    "walls": [
+     {
+      "id": "W1",
+      "name": null,
+      "region": "R1",
+      "area_mm2": 19547.610658,
+      "mass_g": 45.18631934938691
+     }
+    ],
+    "mass_g": 45.18631934938691,
+    "mass_missing": null
+   }
+  },
+  "run_id": "1535a328-86c0-46ed-bd54-96e3b6fd0ad5"
+ },
+ "ended": {
+  "id": "dc459cc1-9f9c-4665-97d2-1e108d5cf1de",
+  "kind": "part",
+  "project": null,
+  "ask": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %.",
+  "state": "done",
+  "stages": [
+   {
+    "n": 1,
+    "id": "3ce962c9-c4d8-494a-970a-101ef79a2ebd",
+    "agents": [
+     "verification"
+    ],
+    "shown": [
+     "Verification"
+    ],
+    "does": "Hold the result against the value stated",
+    "words": [
+     "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %."
+    ],
+    "from_result": false,
+    "only_reads": true,
+    "approval": "engineer",
+    "state": "done",
+    "plan": null,
+    "step_agents": {},
+    "run": null,
+    "facts": {
+     "tool": "verification",
+     "state": "cannot match",
+     "round": 2,
+     "lines": [
+      "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1) reads within 3 % of 140 MPa, a test's value: between 135.8 and 144.2 MPa."
+     ],
+     "answer": [
+      "Cannot match: the line does not hold, and no check of this model points to a change that can be defended.",
+      "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1): ours 127 MPa, the target 140 MPa, -9.3 %: outside 3 %.",
+      "Checked, with nothing found: units, direction, reading, material, supports, loads, element.",
+      "Not checked here: mesh, second solver.",
+      "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [45/-45/0/90/90/0/-45/45] from side A, 0 degrees along (0, 1, 0).",
+      "Supports, for you to hold against the article: the supports hold the part against every rigid motion: S1 clamped.",
+      "Loads, for you to hold against the article: the supports' reactions balance the loads in force and in moment. The loads as applied add up to (0, 4000, 0) N along x, y and z.",
+      "What differs lies in what the model was told or in the target itself: the gap above is what remains."
+     ],
+     "question": null
+    },
+    "note": null,
+    "changes": [],
+    "replaced": [],
+    "again": [],
+    "verification": {
+     "job": "1e5969b3-3514-4675-8623-f8efe50a685d",
+     "rule": {
+      "ask": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %.",
+      "lines": [
+       "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1) reads within 3 % of 140 MPa, a test's value: between 135.8 and 144.2 MPa."
+      ],
+      "digest": "f7c192906a9031aa",
+      "schema": "anisotropy.pass-rule.v1",
+      "article": [],
+      "targets": [
+       {
+        "at": "P1",
+        "ply": 3,
+        "face": "side_a",
+        "quote": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole",
+        "value": "140 MPa",
+        "source": "test",
+        "quantity": "stress_along_fibres",
+        "tolerance": "within 3 %"
+       }
+      ],
+      "not_read": [],
+      "passes_when": "the line holds",
+      "article_lines": []
+     },
+     "plans": [
+      "799ec457-ba77-4446-ac34-6917c28c8151"
+     ],
+     "rounds": [
+      {
+       "n": 1,
+       "of": 3,
+       "fix": {
+        "key": "mesh.study",
+        "kind": "change",
+        "says": "Solve the part on three meshes, each finer, to see whether this value has settled.",
+        "tool": "study",
+        "agent": "fea",
+        "words": "Run a mesh study of the part."
+       },
+       "rule": "f7c192906a9031aa",
+       "state": "fix",
+       "answer": [
+        "Not matched yet: the line does not hold.",
+        "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1): ours 127 MPa, the target 140 MPa, -9.3 %: outside 3 %.",
+        "One step to take, on your approval: Solve the part on three meshes, each finer, to see whether this value has settled."
+       ],
+       "checks": [
+        {
+         "fix": null,
+         "name": "units",
+         "says": "No gap is the size a slip of units leaves between two values.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "direction",
+         "says": "No gap is a matter of sign or of which direction a movement is counted in.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "reading",
+         "says": "Each value is read at the place its target names: the stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1).",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "material",
+         "says": "Every ply is a material of the library, with its source's values: im7-8552.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "layup",
+         "says": "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [45/-45/0/90/90/0/-45/45] from side A, 0 degrees along (0, 1, 0).",
+         "verdict": "to confirm",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "supports",
+         "says": "The supports hold the part against every rigid motion: S1 clamped.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "loads",
+         "says": "The supports' reactions balance the loads in force and in moment. The loads as applied add up to (0, 4000, 0) N along x, y and z.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": {
+          "key": "mesh.study",
+          "kind": "change",
+          "says": "Solve the part on three meshes, each finer, to see whether this value has settled.",
+          "tool": "study",
+          "agent": "fea",
+          "words": "Run a mesh study of the part."
+         },
+         "name": "mesh",
+         "says": "No mesh study has run on this model, and the solve's own refinement follows displacements alone, so the mesh is not shown to carry: the stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1).",
+         "verdict": "not run",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "element",
+         "says": "A shell and a linear answer fit the part: every wall is at least 10 times as wide as its laminate is thick; the largest displacement, 0.0982 mm on W1, is small enough for a linear answer.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "second solver",
+         "says": "No second solver was run for this answer.",
+         "verdict": "not run",
+         "explains": null
+        }
+       ],
+       "schema": "anisotropy.verification-round.v1",
+       "compared": [
+        {
+         "n": 1,
+         "why": null,
+         "ours": "127 MPa",
+         "says": "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1): ours 127 MPa, the target 140 MPa, -9.3 %: outside 3 %.",
+         "what": "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1)",
+         "known": true,
+         "moved": null,
+         "inside": false,
+         "target": "140 MPa",
+         "within": "3 %",
+         "percent": -9.294,
+         "difference": "-13.01 MPa",
+         "ours_value": 126.988
+        }
+       ],
+       "situations": [
+        "study-not-run"
+       ]
+      },
+      {
+       "schema": "anisotropy.verification-round.v1",
+       "n": 2,
+       "of": 3,
+       "rule": "f7c192906a9031aa",
+       "state": "cannot match",
+       "compared": [
+        {
+         "n": 1,
+         "what": "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1)",
+         "target": "140 MPa",
+         "within": "3 %",
+         "known": true,
+         "ours": "127 MPa",
+         "ours_value": 126.99,
+         "difference": "-13.01 MPa",
+         "percent": -9.293,
+         "inside": false,
+         "moved": "closer",
+         "why": null,
+         "says": "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1): ours 127 MPa, the target 140 MPa, -9.3 %: outside 3 %."
+        }
+       ],
+       "checks": [
+        {
+         "name": "units",
+         "verdict": "clear",
+         "says": "No gap is the size a slip of units leaves between two values.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "direction",
+         "verdict": "clear",
+         "says": "No gap is a matter of sign or of which direction a movement is counted in.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "reading",
+         "verdict": "clear",
+         "says": "Each value is read at the place its target names: the stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1).",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "material",
+         "verdict": "clear",
+         "says": "Every ply is a material of the library, with its source's values: im7-8552.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "layup",
+         "verdict": "to confirm",
+         "says": "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [45/-45/0/90/90/0/-45/45] from side A, 0 degrees along (0, 1, 0).",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "supports",
+         "verdict": "clear",
+         "says": "The supports hold the part against every rigid motion: S1 clamped.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "loads",
+         "verdict": "clear",
+         "says": "The supports' reactions balance the loads in force and in moment. The loads as applied add up to (0, 4000, 0) N along x, y and z.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "mesh",
+         "verdict": "not run",
+         "says": "The mesh study follows the largest displacement, each wall's lowest strength ratio and how far each point moves; it does not follow: the stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1).",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "element",
+         "verdict": "clear",
+         "says": "A shell and a linear answer fit the part: every wall is at least 10 times as wide as its laminate is thick; the largest displacement, 0.0982 mm on W1, is small enough for a linear answer.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "second solver",
+         "verdict": "not run",
+         "says": "No second solver was run for this answer.",
+         "explains": null,
+         "fix": null
+        }
+       ],
+       "fix": null,
+       "situations": [
+        "cannot-match"
+       ],
+       "answer": [
+        "Cannot match: the line does not hold, and no check of this model points to a change that can be defended.",
+        "The stress along the fibres in ply 3, on its face toward side A, at P1 (at (66, 100, 0) mm on W1): ours 127 MPa, the target 140 MPa, -9.3 %: outside 3 %.",
+        "Checked, with nothing found: units, direction, reading, material, supports, loads, element.",
+        "Not checked here: mesh, second solver.",
+        "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [45/-45/0/90/90/0/-45/45] from side A, 0 degrees along (0, 1, 0).",
+        "Supports, for you to hold against the article: the supports hold the part against every rigid motion: S1 clamped.",
+        "Loads, for you to hold against the article: the supports' reactions balance the loads in force and in moment. The loads as applied add up to (0, 4000, 0) N along x, y and z.",
+        "What differs lies in what the model was told or in the target itself: the gap above is what remains."
+       ]
+      }
+     ],
+     "skills": [
+      {
+       "name": "cannot-match-is-an-answer",
+       "when": "no check of the model points to a step that can be defended, the rounds are used up, or our two solvers differ",
+       "says": "Cannot match is a complete answer. Give the gap that remains on each line, the checks that found nothing, the checks that could not be run, and what only the engineer can hold against the article: the material's values, the stack and its 0 degree direction, how it was held and what it carried. Never change a material's values, a load, a support, the layup or the target to close the gap, and never offer a change because it would move the result toward the target: a step needs a reason that would hold if the target were unknown. Where our two solvers differ on the same model, part of the gap may be the solve's own, and that is said. Say: \"Cannot match: <the gap on each line>. Checked: <what found nothing>. For you to confirm: <what only the article shows>.\""
+      }
+     ],
+     "question": null
+    }
+   }
+  ],
+  "question": null,
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "calls": 3,
+  "most_calls": 12,
+  "most_stages": 6,
+  "requests_left": 29,
+  "created_at": "2026-12-11T04:40:16.211773+00:00",
+  "withheld": false,
+  "run_id": "c18d4806-faba-4d70-9a2e-5debbc6d0e7b",
+  "not_placed": []
+ }
+}

@@ -377,7 +377,7 @@ def test_a_plan_kept_before_the_migration_names_no_past_job_and_is_answered_as_i
     from anisotropy_api.schemas import PlanOutput
     from conftest import alembic_config
     config, pid = alembic_config(TEST_URL), uuid.uuid4()
-    command.downgrade(config, "0034")
+    command.downgrade(config, "0035")
     try:
         with parts_api.engine.begin() as connection:
             assert "past_jobs" not in {column["name"] for column in inspect(connection).get_columns("agent_plans")}

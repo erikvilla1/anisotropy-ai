@@ -2258,13 +2258,14 @@ class PlanStep(Contract):
     repair: dict[str, Any] | None = None
     mesh_study: bool | None = None  # a part's solve the page asks on three meshes (ADR-0189 amendment 2): true on that step alone
     sweep: dict[str, Any] | None = None  # a part's solve the page asks once per value listed (ADR-0171 amendment 7): on that step alone
+    analysis: Literal["buckling"] | None = None  # a part's solve the page asks as buckling (ADR-0171 amendment 11): on that step alone
 
     @model_serializer(mode="wrap")
     def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
         """Every step but a part's design or repair, or its solve as a mesh study, is written as before, with no `design`, `repair` or
         `mesh_study` key (or `sweep`, ADR-0171 amendment 7), so no other kind's contract changes."""
         out = handler(self)
-        for key in ("design", "repair", "mesh_study", "sweep"):
+        for key in ("design", "repair", "mesh_study", "sweep", "analysis"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out
@@ -2549,6 +2550,9 @@ class PartAdvanceIn(Contract):
     # the kept model the drawn part became (ADR-0206 amendment 10): a request asked before its part is named on it once, from here on
     project: uuid.UUID | None = None
     design: PartDesignHeld | None = None
+    # the part's latest done solve, as the page holds it (ADR-0221 amendment 1): what a Verification stage reads when no earlier
+    # stage of the request solved the part
+    job_id: Annotated[str | None, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")] = None
 
     @model_validator(mode="after")
     def held(self) -> Self:
@@ -2566,6 +2570,12 @@ class PartStageDrawIn(Contract):
 
     setup: dict[str, Any] | None = None
     part_map: dict[str, Any] | None = None
+
+
+class PartStageRoundIn(PartAdvanceIn):
+    """The engineer's word to go on at a Verification stage that waits (ADR-0221 amendment 1): the yes to the pass rule it proposed,
+    which works the first round; after a round's question, to check further; after a step a round offered and the engineer does not
+    want, to go on without it. With the map and the setup the solve read was given."""
 
 
 class PartStageChangeIn(PartAdvanceIn):
@@ -3346,6 +3356,10 @@ class StageOutput(Contract):
     replaced: list[str] = []
     # why the stage was planned again, when its plan was refused or stopped at a step (amendment 16): its plans before are in `replaced`
     again: list[str] = []
+    # a Verification stage's own (ADR-0221 amendment 1): the solve it reads (`job`), the pass rule as proposed (`rule`), the question
+    # asked back in its place, the rounds worked in order (`rounds`), the skills for what the last round found, and the plans of the
+    # steps its rounds offered that were carried (`plans`)
+    verification: dict[str, Any] | None = None
 
 
 class AgentRequestOutput(Contract):
@@ -3492,3 +3506,70 @@ class DesignFindResponse(Contract):
 
     run_id: str | None
     designs: list[LibraryFound]
+
+
+# ----------------------------------------------------------------------------- a part's result held against a target (ADR-0221)
+
+class PartVerificationRequest(Contract):
+    """A sentence that states what a part's result should read (ADR-0221): `ask`, the engineer's words with the target; `job_id`, a done
+    solve of theirs; and `part_map` and `setup` as that solve was given them, unchanged (their digest is held against the solve's)."""
+
+    ask: Annotated[str, Field(min_length=1, max_length=2000)]  # `verification.MAX_ASK`; the test holds the two equal
+    job_id: Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")]
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+
+    @model_validator(mode="after")
+    def words(self) -> Self:
+        if not self.ask.strip():
+            raise ValueError("ask holds no words")
+        return self
+
+
+class PartVerificationReceipt(Contract):
+    """What the run record keeps of a verification's request (ADR-0221): the sentence, the solve it reads, and the digest of the map and
+    setup, never the map or the setup. A round keeps its rule's digest and its number in place of the sentence."""
+
+    ask: str | None = None
+    job_id: str
+    setup_sha256: str
+    rule: str | None = None
+    round: int | None = None
+
+
+class PartVerificationOutput(Contract):
+    """What a sentence comes to (ADR-0221): `proposed`, with `rule` the pass rule (`anisotropy.pass-rule.v1`: each target as its
+    quotes state it, the lines the engineer confirms, what the sentence says of the article, what of its numbers no line holds, and a
+    digest); `question`, asked back; `refused`, with `problem`; or `unavailable` with no model. Nothing is compared and nothing is kept:
+    the rule comes back, unchanged, with the request for a round."""
+
+    run_id: str | None = None
+    state: Literal["proposed", "question", "refused", "unavailable"]
+    rule: dict[str, Any] | None = None
+    question: str | None = None
+    problem: str | None = None
+    writer: str = "template"
+    model: str | None = None
+    most_rounds: int
+
+
+class PartVerificationRoundRequest(Contract):
+    """One round of a confirmed pass rule (ADR-0221): `rule` as it was proposed, `job_id` a done solve of the requester's (the first, or
+    the solve made after the step the round before offered), `part_map` and `setup` as that solve was given them, and `earlier`, the
+    rounds before this one as they were answered, in order."""
+
+    rule: dict[str, Any]
+    job_id: Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")]
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+    earlier: Annotated[list[dict[str, Any]], Field(max_length=8)] = []
+
+
+class PartVerificationRoundOutput(Contract):
+    """A round as it was worked (ADR-0221): `round` (`anisotropy.verification-round.v1`: each line compared, every check in order
+    with its verdict, the one question or step offered, the state and the answer in sentences), and the agent's skills for the
+    situations it names."""
+
+    run_id: str | None = None
+    round: dict[str, Any]
+    skills: list[dict[str, str]]

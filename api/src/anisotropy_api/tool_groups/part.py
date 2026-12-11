@@ -109,6 +109,9 @@ STEPS: tuple[Tool, ...] = (
                 'a share of the thickness h, or a length). One step for each point the sentence asks about; each value asked of it is '
                 'an answer after the solve.'),
          takes={'walls': 'the one wall the point is on, by id', 'at': AT_WORDS,
+                'edges': 'when the sentence names the point only by an end or an edge of the wall ("the loaded end of the web", '
+                         '"the free edge of the flange"), the one edge group holding that edge, with at []: the point is read at the '
+                         "middle of the wall's edge there; null otherwise",
                 'quantities': 'each height through the thickness the sentence asks the stresses at, as {"what": "height", "text": copied '
                               'exactly as written, such as "z = +h/4", "the top surface (z = +h/2)", "the mid-plane (z = 0)" or '
                               '"z = 0.5 mm"}; [] when it asks none'}),
@@ -145,6 +148,13 @@ STEPS: tuple[Tool, ...] = (
                               'stated size as the ratios\' words with {"what": "ratio_size", "text": ...} for that size (such as '
                               '"a/h = 4, 10 and 20" with "a = 100 mm"), each worked out by the software and shown; the force or pressure step whose '
                               'sizes are listed gives one listed size written with its unit beside it, and each case sets its own'}),
+    Tool(group=GROUP, name='buckling', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='buckling', service='static_check',
+         words=('Solve the part as the changes before it leave it, then find the lowest factors on its loads that buckle it, when the '
+                'sentence asks whether or where the part buckles, its buckling load or its buckling factor: the lowest factor (the '
+                'loads times it buckle the part) and where each mode moves most, with the static answer beside it. A compression the '
+                'sentence asks the buckling of is stated as a force or pressure step before it, at the size the sentence writes. It '
+                'stands in place of the solve. The software checks the setup first.'),
+         takes={}),
     Tool(group=GROUP, name='design', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='design', service='layup_design',
          words=("Design the layup of the walls' regions for the loads on the part (the layup design service): the lightest symmetric, "
                 'balanced stack of the angles allowed that reaches the lowest strength ratio the sentence states, solved again until it '

@@ -129,3 +129,59 @@ had looked at the answer, so a wrong or unchecked result was remembered. The fou
   was written from its model project, which is kept, and is written again from it at closing. The 0031 downgrade guard stays.
 
 **Evidence.** `api/tests/test_case_records.py`, `api/tests/test_design_keep.py` (see ADR-0222).
+
+## Amendment 3, 2026-12-11 (a design taken from a published example carries its setup and the example's result beside ours; within the founder's approval of the plan)
+
+**Context.** The build brief's D4: shell examples of the CalculiX examples collection (Martin Kraska, MIT, commit 316273e) as library
+entries, "setup in our form, their stated result beside ours". The source `calculix-examples` was already allowed (migration 0031), but
+no design of it was held, and `model` was read as any object or none. Of the examples worked, one is a part's shape that our moves draw:
+Linear/L-Plate, a steel plate 400 x 200 mm with a 200 x 100 mm corner cut out, buckled by a push along its bottom edge. The others are
+solver checks, not part shapes (a strip under its own weight; an I-beam's section and a pipe elbow, which the moves cannot draw): they go
+on their own shelf in a later pull request.
+
+**Options.**
+1. Keep the example's result out of the library: rejected. The brief asks for it, and the result is the proof that the design's setup
+   is right as stated.
+2. Show the result with the design (to the page, the find, a planner): rejected. A planner shown a result for the shape could repeat it
+   as an answer for another part; and nothing of a verification goes to a customer (the founder, 2026-11-08).
+3. **The design file holds the setup, where it is cited from and both results; only the setup and the citation are ever answered
+   (chosen).**
+
+**Decision.**
+- A design of source `calculix-examples` has a `model` of exactly `setup` (an `anisotropy.part-setup.v1` stated on the design's own
+  drawing at its own sizes), `cites` (the example's files and what they state, at most 600 characters), `theirs` (the solver the example
+  names and its values) and `ours` (our values and how they were solved); each value a number named in lower case words, every one of
+  ours among theirs. `read_design` refuses any other shape with a sentence. Its licence names the author, the example and the commit.
+- `GET /v1/designs/{id}` answers such a model's `setup` and `cites` alone. `find_designs`, `shown_designs` and `part_shown` carry no
+  model, as before. The row keeps the file's model whole.
+- An example's setup is its proof, stated on the example's own drawing: it is never carried into a customer's model. A part started
+  from such a design takes its shape and named sizes alone (`use_design` reads the id and sizes), so the example's steel, supports and
+  load never become a customer's; carrying any design's setup into a model would need its own decision and the founder's yes.
+- A design's `called` says what the part is ("l-shaped plate", never a bare "plate"), as for ours.
+- `fea/tests/test_library_designs.py` draws every design's recipe and reads it back as its `reads_as` says; for an example's design it
+  checks the setup on its own drawing with the part solve's check and solves it with the part job at the rule's element size: within
+  0.5 % of our stated value and 1 % of the example's.
+- First entry: `l-shaped-plate`, lowest buckling factor 1.807 in the example's refined mesh (S8 shells; 1.855 on its own deck's coarser
+  mesh), ours 1.808 at 3.24 mm and 1.811 at the rule's 5.4 mm. Its free modes, not stored, agree within 0.1 %.
+
+**Evidence.** The L-plate solved by the part job against the example's deck refined twice; the strip under its own weight, the I-beam
+and the elbow (for the later shelf) within 0.3 % of the same solver on the same mesh. Drawing every design for this test found that a
+flat design without a hole could not be fitted to a part (`part_fit` reshaped an empty table of holes); fixed, with a made-up test.
+
+## Amendment 4, 2026-12-11 (a design is found for a part only when its walls' outlines are the same shape; within the founder's approval of the plan)
+
+**Context.** The L-shaped plate (amendment 3) was offered third, at 0.262, for a plain rectangular skin panel read from a STEP file. The flat wing rib was offered second. `reads_as` held each wall's two sizes alone, so an L, an airfoil rib and a rectangle of like sizes looked the same to the find. A rectangle is not an L at other sizes: no named size of the L plate's recipe makes it one.
+
+**Options.** (a) Count each wall's outline edges. Refused: an airfoil outline is cut into as many edges as its CAD program chose (our rib reads as 3, a customer's may read as 2 or 5). (b) **How much of its bounding rectangle each flat wall's outline fills, with its round holes filled in (chosen).** It does not change when the part is scaled, it is the same whatever CAD drew it, and our reader already gives each wall's area and each round hole's diameter.
+
+**Decision.**
+- `design_library.wall_fill(wall)` gives a flat wall's outline fill, rounded to 0.01: 1 for a rectangle, 0.75 for the L plate, 0.70 for the flat wing rib. It gives None for a curved wall, a wall with no area read, or a hole with no diameter.
+- `reads_as` may hold `fills`, one fill (or null) for each wall, in the walls' order. Every one of our designs now states it, and `fea/tests/test_library_designs.py` reads each back from the drawing. A customer's kept design gets its fills from its map.
+- `find_designs` by a map leaves out a design when any of its walls, paired largest first, fills its rectangle more than `FILL_WITHIN` (0.15) differently from the part's: "walls of another count or outlines of another shape are another part". The tolerance allows a rib of another airfoil or other cut-outs (about 0.6 to 0.75). Where either fill is unknown, the walls are compared by their sizes alone, as before.
+
+**Evidence.**
+- `api/tests/test_design_find.py`: a rectangle is never offered the L plate or the rib. An L of other sizes finds the L plate first. A map with no area is compared as before.
+- The rectangular skin panel from a STEP file now finds the lightened plate alone (`tests/fixtures/design-library/find.json`).
+- The words-based bank answers are unchanged.
+
+**Consequences.** A rib's outline is not told apart from an L's by its fill (0.70 against 0.75); the rib's five holes against the L's none rank it lower. A wall's sizes stay the first thing compared; the fill only leaves a design out.

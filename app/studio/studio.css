@@ -524,3 +524,8 @@ details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .stage-dot { color: #fbbf24; fill: #fbbf24; fill-opacity: 0.35; }
 .stage-card .chat-note { margin: 0; }
 .plan-card[data-in-stage] { padding: 0; border: 0; background: none; }
+/* A Verification agent's stage (ADR-0221 amendment 1): the pass rule as lines, then the last round's verdict and what it found. */
+.stage-verification { display: grid; gap: 6px; min-width: 0; }
+.verification-rule { list-style: none; margin: 0; padding: 8px 10px; display: grid; gap: 6px; border-left: 2px solid #34507e; background: rgba(255, 255, 255, 0.03); font-size: 13px; line-height: 1.45; color: var(--text); }
+.verification-more summary { font-size: 12px; color: var(--muted); cursor: pointer; }
+.verification-more[open] { display: grid; gap: 6px; }

@@ -90,6 +90,7 @@ export const FAILED_WORDS: Record<string, string> = {
   "reading the part as a plate": "The part could not be read as a plate",
   "reading the part as a joint": "The part could not be read as a bonded joint",
   "reading the solve": "The solve's progress could not be read",
+  "the values by element": "The solve's values by element could not be read",
   "starting the design": "The layup's design could not be started",
   "reading the design": "The design's progress could not be read",
   "starting the repair": "The repair could not be started",

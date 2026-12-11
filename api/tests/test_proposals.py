@@ -17,7 +17,7 @@ from anisotropy_api.schemas import OfferedRow
 from anisotropy_api.setup_tools import layup_parts
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 
-from conftest import TEST_URL, needs_test_database
+from conftest import TEST_URL, needs_test_database, instructions
 
 WRITTEN_LAYUPS = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "layups" / "written.json").read_text(encoding="utf-8"))["layups"]
 
@@ -322,9 +322,9 @@ def test_the_claude_writer_asks_for_the_schema_and_returns_its_answer_unjudged()
     [call] = client.calls
     assert call["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": PROPOSAL_SCHEMA}}
     assert call["fallbacks"] == "default" and call["betas"] == ["server-side-fallback-2026-07-01"] and call["max_tokens"] == 8000
-    assert "digit for digit" in call["system"] and "a 250 mm long strip" in call["messages"][0]["content"]
+    assert "digit for digit" in instructions(call) and "a 250 mm long strip" in call["messages"][0]["content"]
     assert PROPOSAL_SCHEMA["properties"]["unread"]["items"]["properties"]["reason"]["enum"] == ["not_offered", "no_value", "refers_back"]
-    assert "unread" in PROPOSAL_SCHEMA["required"] and all(reason in call["system"] for reason in ("not_offered", "no_value", "refers_back"))
+    assert "unread" in PROPOSAL_SCHEMA["required"] and all(reason in instructions(call) for reason in ("not_offered", "no_value", "refers_back"))
     assert "temperature" not in call and "thinking" not in call
 
 

@@ -27,7 +27,7 @@ The manual is generated, so it cannot drift from the repository ([ADR-0008](../d
 | Decisions | `docs/decisions/ADR-*.md` whose `- Area:` line names `engine` or `fea` (ADR-0008 amendment 1) |
 | Risk register | `docs/risks/risk_register.md` |
 | Worked example | Running the engine during the build |
-| Versions, commit, test counts | `engine/pyproject.toml`, `fea/pyproject.toml`, Git and both test runs |
+| Versions, commit, test counts | `engine/pyproject.toml`, `fea/pyproject.toml`, Git and both test runs. A manual built in CI names the Tests run whose `fea` jobs ran the tests instead of their counts (ADR-0114 amendments 7 and 9) |
 
 To change the manual, edit those sources. Only the layout and the short framing text live in `main.tex`. Files in `generated/` and `build/` are rebuilt every time and are not committed.
 

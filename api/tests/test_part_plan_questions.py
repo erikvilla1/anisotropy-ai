@@ -253,6 +253,22 @@ ANSWERS: dict[str, dict | None] = {
              step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
              step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
              step("solve", "solve")),
+    # buckling asked in words (ADR-0171 amendment 11): a buckling step in place of the solve, and the answer read from it
+    "Lay up IM7/8552 [0/90]2s, clamp the end at x = 0, push the end at x = 200 with 2 kN and find the load it buckles at":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "push the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="-x"),
+             step("buckling", "find the load it buckles at"),
+             step("answer", "find the load it buckles at", question="At what load does it buckle?")),
+    # a point named by a wall's end (ADR-0171 amendment 12): read at the middle of that edge
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, press the skin with 5 kPa on side A, solve and tell me how far the "
+    "free end of the stiffener moves":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("pressure", "press the skin with 5 kPa on side A", walls=["W1"], value="5", unit="kPa", side="side_a"),
+             step("probe", "how far the free end of the stiffener moves", walls=["W2"], edges=["end-x-high"]),
+             step("solve", "solve"),
+             step("answer", "tell me how far the free end of the stiffener moves", question="How far does the free end of the stiffener move?")),
 }
 
 
@@ -262,7 +278,8 @@ def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_
     for q in QUESTIONS:  # every other question is answered from our pages, with the sections it finds, and goes to no planner
         if q["route"] != "plan":
             assert q["route"] == "part-reference" and q["answer"]["kind"] == "reference" and q["sections"] and "live" not in q, q["ask"]
-    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface", "doubler-on-plate-surfaces"}
+    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface", "doubler-on-plate-surfaces",
+                                           "stiffened-skin-surfaces"}
     for q in QUESTIONS:  # a setup named is one a plan's approval left on that same part
         if "setup" in q:
             page = json.loads((PAGES / f"{q['setup']}.json").read_text(encoding="utf-8"))

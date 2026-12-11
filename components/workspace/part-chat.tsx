@@ -9,7 +9,7 @@ import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
 import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
-import { EXAMPLE_PART } from "@/lib/part-page";
+import { BUCKLING_MODES, EXAMPLE_PART } from "@/lib/part-page";
 import { designWords } from "@/lib/one-tree";
 import { bytesOf, DRAWN_FILE_NAME, statedDesign, takePartStart } from "@/lib/part-start";
 import { tabStorage } from "@/components/studio/project-context";
@@ -60,6 +60,8 @@ export function PartChat() {
   const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
   // the waiting stage the next message changes (ADR-0191 amendment 7): its request's entry and the stage's number
   const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
+  // the verification stage whose round is being worked (ADR-0221 amendment 1)
+  const [comparing, setComparing] = useState<{ id: number; n: number } | null>(null);
   const [infoRead, setInfoRead] = useState(!apiBaseUrl); // whether the API said how it works a sentence, so a carried statement goes that way
   useEffect(() => {
     if (!apiBaseUrl) return;
@@ -289,7 +291,9 @@ export function PartChat() {
     const solveStep = approved.plan.steps.find((s) => s.tool === "solve");
     if (!solveStep || solveStep.state !== "planned") return;
     try {
-      const job = await startSolve(approved.setup, solveStep.mesh_study === true, solveStep.sweep);
+      // a buckling step solves the setup with its analysis set to buckling; the page's own setup stays static (ADR-0171 amendment 11)
+      const solved = solveStep.analysis === "buckling" ? { ...approved.setup, analysis: "buckling", modes: BUCKLING_MODES } : approved.setup;
+      const job = await startSolve(solved, solveStep.mesh_study === true, solveStep.sweep);
       updateFlow(id, (f) => ({ ...f, solve: job }));
     } catch (error) {
       updateFlow(id, (f) => ({ ...f, solveProblem: error instanceof StudioError ? error.message : "The solve could not be started. Try again." }));
@@ -347,7 +351,7 @@ export function PartChat() {
     const show = (now: AgentRequest, problem: string | null = null) => setEntries((list) => list.map((e) => {
       if (e.id !== id || e.role !== "request") return e;
       const flows = { ...e.flows };
-      for (const stage of now.stages) if (stage.plan && !flows[stage.n] && stage.plan.state === "proposed") flows[stage.n] = newKindFlow(stage.plan);
+      for (const stage of now.stages) if (stage.plan && stage.plan.state === "proposed" && (!flows[stage.n] || (stage.verifying && flows[stage.n].plan.id !== stage.plan.id))) flows[stage.n] = newKindFlow(stage.plan);
       // a request read again without the part (after a 409) comes back with its numbers not counted: the count before stands
       return { ...e, request: now.notPlaced === null ? { ...now, notPlaced: e.request.notPlaced } : now, flows, problem };
     }));
@@ -421,13 +425,41 @@ export function PartChat() {
       let request: AgentRequest;
       try { request = await partRequests.advance(apiBaseUrl, entry.request.id, heldFor(entry.request)); }
       catch { await new Promise((resolve) => window.setTimeout(resolve, 1500)); continue; }
-      if (request.state !== "waiting" || currentStage(request)?.n !== n) {
+      // a verification's step ended (ADR-0221 amendment 1): its next round is worked, and the stage may wait for the engineer again
+      const worked = request.stages.find((s) => s.n === n);
+      if (request.state !== "waiting" || currentStage(request)?.n !== n || (worked?.verifying && !worked.plan)) {
         const now = request;
         if (movesOn(now)) void drive(id, now);
         else setEntries((list) => list.map((e) => (e.id === id && e.role === "request" ? { ...e, request: now } : e)));
         return;
       }
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    }
+  }
+
+  /** The engineer's word to go on at a Verification agent's stage (ADR-0221 amendment 1), on the map and the setup the page holds: its
+   * pass rule confirmed and compared, the next round after a question, or the next round without the step it offered, whose plan is
+   * then put away. A step the round offers arrives as the stage's plan, approved like any other. */
+  async function roundFor(id: number, n: number) {
+    const entry = live.current.entries.find((e) => e.id === id);
+    if (!entry || entry.role !== "request" || comparing) return;
+    setComparing({ id, n });
+    try {
+      const request = await partRequests.round(apiBaseUrl, entry.request.id, n, heldFor(entry.request));
+      const plan = request.stages.find((s) => s.n === n)?.plan ?? null;
+      setEntries((list) => list.map((e) => {
+        if (e.id !== id || e.role !== "request") return e;
+        const flows = { ...e.flows };
+        if (plan?.state === "proposed") flows[n] = newKindFlow(plan);
+        else if (flows[n]?.stage === "proposed") delete flows[n]; // the step left out: its plan can no longer be approved
+        return { ...e, request: request.notPlaced === null ? { ...request, notPlaced: e.request.notPlaced } : request, flows, problem: null };
+      }));
+      if (movesOn(request)) void drive(id, request);
+    } catch (error) {
+      const problem = error instanceof StudioError ? error.message : "The comparison could not be made. Try again.";
+      setEntries((list) => list.map((e) => (e.id === id && e.role === "request" ? { ...e, problem } : e)));
+    } finally {
+      setComparing(null);
     }
   }
 
@@ -487,6 +519,7 @@ export function PartChat() {
                 <div>
                   {e.role === "request" ? (
                     <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
+                      onRound={(n) => void roundFor(e.id, n)} onChange={(n) => beginChange(e.id, n)} comparing={comparing?.id === e.id ? comparing.n : null}
                       planOf={(stage) => (e.flows[stage.n] ? (
                         <PartPlanCard flow={e.flows[stage.n]} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
                           onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)}

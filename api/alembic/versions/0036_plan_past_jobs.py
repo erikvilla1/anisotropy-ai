@@ -8,8 +8,8 @@ a look at it, a stage's plan after a reload), so the row keeps them, as the mode
   whose planner was shown none, which is every plan made before this migration and every plan while the switch is off. The jobs are the
   plan's asker's own (`past_jobs.jobs_at_start` reads no other), so the column holds nothing the row's owner could not already read.
 
-Revision ID: 0035
-Revises: 0034
+Revision ID: 0036
+Revises: 0035
 Create Date: 2026-12-11
 """
 
@@ -17,8 +17,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "0035"
-down_revision = "0034"
+revision = "0036"
+down_revision = "0035"
 branch_labels = None
 depends_on = None
 
