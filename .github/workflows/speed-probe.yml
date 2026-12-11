@@ -52,6 +52,7 @@ jobs:
           [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 1) }' \
             || { echo "::error::The budget is a number of dollars above 0 and at most 1"; exit 2; }
           [[ "$SPEEDS" =~ ^(both|standard|fast)$ ]] || { echo "::error::Speeds is both, standard or fast"; exit 2; }
+          uv run --project api python scripts/grammar-try.py; exit 0
           if [ -n "$SENTENCE" ]; then
             uv run --project api python scripts/speed-probe.py --runs "$RUNS" --budget "$BUDGET" --speeds "$SPEEDS" --sentence "$SENTENCE"
           else
