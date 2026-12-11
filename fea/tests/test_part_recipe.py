@@ -832,12 +832,36 @@ def test_a_tab_set_in_from_its_edge_with_reliefs_notches_its_sheet_as_a_cad_prog
     assert (120, 196) in points and (120, 200) not in points and len(points) == 8
 
 
+def obround(move):
+    return {**move, "relief_shape": "obround"}
+
+
+@needs_gmsh
+def test_a_tabs_round_ended_reliefs_are_notched_to_a_half_circle_as_wide_as_them(tmp_path):
+    # reliefs 2 wide and 6 deep from where the walls meet (y = 199), their ends round (ADR-0226 amendment 13): straight sides down to
+    # y = 194, then a half circle of radius 1 to the bottom at y = 193; each a slot across the side, so a notch of the plate
+    drawn = draw_recipe(read_recipe(part(rectangle(), obround(cad_tab(40, 60, 1, (2, 6), 3)))), tmp_path / "round.step")
+    plate, points = outline_of(drawn)
+    assert plate["area_mm2"] == pytest.approx(200 * 120 - 40 * 4 - 2 * (2 * 6 + math.pi / 2))
+    pieces = next(lp for lp in plate["loops"] if lp["is"] == "outline")["pieces"]
+    arcs = [pc for pc in pieces if pc["is"] == "arc"]
+    assert len(arcs) == 4 and {pc["radius_mm"] for pc in arcs} == {1.0} and sum(abs(pc["turn_degrees"]) for pc in arcs) == pytest.approx(360)
+    assert sorted({round(pc["centre_mm"][0], 6) for pc in arcs}) == [39, 81] and {round(pc["centre_mm"][1], 6) for pc in arcs} == {194}
+    assert {"lip.relief.1", "lip.relief.2"} <= set(drawn.features)
+    # a tab run to the end of its side has one, at its other end
+    at_end = draw_recipe(read_recipe(part(rectangle(), obround(cad_tab(40, 100, 1, (2, 6), 3)))), tmp_path / "end.step")
+    assert outline_of(at_end)[0]["area_mm2"] == pytest.approx(200 * 120 - 40 * 4 - (2 * 6 + math.pi / 2))
+    assert "lip.relief.1" not in at_end.features and "lip.relief.2" in at_end.features
+
+
 @pytest.mark.parametrize("described, says", [
     (part(rectangle(), {**tab(40, 60), "relief_width_mm": 2}), "states its bend reliefs' width and depth together, or neither"),
     (part(rectangle(), {**flange(), "relief_width_mm": 2, "relief_depth_mm": 5}),
      "stands along its whole edge, and bend reliefs belong to a tab"),
     (part(rectangle(), {**flange(), "inset_mm": 1}), "stands along its whole edge, and an inset belong to a tab"),
     (part(rectangle(), cad_tab(40, 60, 0)), "The flange lip's inset from its edge is 0 mm"),
+    (part(rectangle(), obround(tab(40, 60))), "states the shape of bend reliefs it does not have"),
+    (part(rectangle(), {**cad_tab(40, 60, None, (2, 6)), "relief_shape": "round"}), "a relief is a rectangle or obround"),
 ])
 def test_a_tab_set_in_or_relieved_stated_wrong_is_refused_saying_why(described, says):
     with pytest.raises(RecipeRefused, match=re.escape(says)):
@@ -854,6 +878,8 @@ def test_a_tab_set_in_or_relieved_stated_wrong_is_refused_saying_why(described, 
     (part(rectangle(), flange(at=(120, 100, 0), ident="side"), cad_tab(50, 100, 1, wall="side", at=(120, 100, 50), height=10, ident="top")),
      "The flange top is set in from its edge and stands on the flange side; a tab with bend reliefs or set in from its edge stands on a "
      "sheet"),
+    (part(rectangle(), obround(cad_tab(40, 60, 1, (4, 4), 3))),
+     "The bend reliefs of lip are 4 mm deep and 4 mm wide, so their round ends start 2 mm in, and its bend takes the sheet 3 mm back"),
     (part(rectangle(10, 120), cad_tab(40, 100, 6, None, 5, at=(60, 10, 0))),
      "The bend of lip takes 11 mm back from its side of plate, more than the sides beside it are long"),
 ])

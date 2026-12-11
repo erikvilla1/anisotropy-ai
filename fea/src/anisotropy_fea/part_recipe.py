@@ -59,7 +59,8 @@ recipe and the model record keeps as `drawn`:
     with that edge): the walls meet drawn sharp on the line that far in, and the sheet is notched under the tab to it (and on by
     the bend's set back); and it may have bend reliefs, `relief_width_mm` and `relief_depth_mm` together: beside each end of it
     short of the edge's end a notch that wide along the edge and that deep into the sheet from the line where the walls meet,
-    deeper than its bend takes back.
+    deeper than its bend takes back; with `relief_shape` "obround" (amendment 13) the notch's end is round, a half circle as wide as
+    it, its depth to the bottom of that round and its straight sides reaching past the bend ("rectangle", the default, is square).
   - `profile` (amendment 1): an open polyline `section_mm` [[u, v], ...] swept straight from 0 to `length_mm` `along` x, y or z, one
     flat wall per segment (`id.1`, `id.2`, ...) joined where the section turns: an L, a C, a Z, a hat. Along x the section's [u, v]
     lies in (y, z), along y in (x, z), along z in (x, y) (`FRAMES`).
@@ -100,6 +101,7 @@ from .drawn_part import SCHEMA as V1_SCHEMA
 from .wing_shape import ShapeError, _gmsh, _quiet
 
 SCHEMA = "anisotropy.drawn-part.v2"
+RELIEF_SHAPES = ("rectangle", "obround")  # a tab's bend reliefs' ends: square, or a half circle as wide as the relief (ADR-0226 am. 13)
 MOST_MOVES = 64
 MOST_SIZES = 64
 MOST_POINTS = 200  # corners of a polygon, points of an airfoil's surface
@@ -230,6 +232,7 @@ class Flange:
     relief_depth_mm: float | None = None
     # a tab standing in from its sheet's edge (amendment 12): the walls meet drawn sharp on the line this far in from the edge named
     inset_mm: float | None = None
+    relief_shape: str = "rectangle"  # its reliefs' ends: square ("rectangle") or a half circle ("obround", amendment 13)
 
 
 @dataclass(frozen=True)
@@ -689,7 +692,7 @@ def _along(raw: Any, what: str) -> str:
 def _flange(move: dict, ident: str, reader: _Reader, walls: set[str]) -> Flange:
     what = f"The flange {ident}"
     found = _keys(move, what, ("id", "move", "on", "height_mm", "angle_degrees", "side"),
-                  ("bend_radius_mm", "length_mm", "along_mm", "relief_width_mm", "relief_depth_mm", "inset_mm"))
+                  ("bend_radius_mm", "length_mm", "along_mm", "relief_width_mm", "relief_depth_mm", "inset_mm", "relief_shape"))
     on = _keys(found["on"], f"{what}'s place", ("wall", "edge_at_mm"))
     if on["wall"] not in walls:
         raise RecipeRefused(f"{what} stands on {str(on['wall'])[:NAME_LONGEST]}, which is no sheet or flange before it")
@@ -709,6 +712,11 @@ def _flange(move: dict, ident: str, reader: _Reader, walls: set[str]) -> Flange:
                             "stands along the whole edge)")
     if ("relief_width_mm" in found) != ("relief_depth_mm" in found):
         raise RecipeRefused(f"{what} states its bend reliefs' width and depth together, or neither")
+    if "relief_shape" in found and "relief_width_mm" not in found:
+        raise RecipeRefused(f"{what} states the shape of bend reliefs it does not have; it states their width and depth with it")
+    if found.get("relief_shape", "rectangle") not in RELIEF_SHAPES:
+        raise RecipeRefused(f"{what}'s bend reliefs are {str(found['relief_shape'])[:NAME_LONGEST]}; a relief is a rectangle or "
+                            "obround (its end round)")
     if "length_mm" not in found:
         if "relief_width_mm" in found or "inset_mm" in found:
             kind = "bend reliefs" if "relief_width_mm" in found else "an inset"
@@ -721,7 +729,8 @@ def _flange(move: dict, ident: str, reader: _Reader, walls: set[str]) -> Flange:
     inset = reader.size(found["inset_mm"], f"{what}'s inset from its edge", ident, "inset_mm") if "inset_mm" in found else None
     return Flange(ident, on["wall"], point, height, angle, found["side"], bend,
                   reader.size(found["length_mm"], f"{what}'s length along its edge", ident, "length_mm"),
-                  reader.size(found["along_mm"], f"{what}'s middle along its edge", ident, "along_mm"), *relief, inset)
+                  reader.size(found["along_mm"], f"{what}'s middle along its edge", ident, "along_mm"), *relief, inset,
+                  found.get("relief_shape", "rectangle"))
 
 
 def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
@@ -1440,6 +1449,7 @@ class _Trim:
     span: tuple[float, float, float]
     relief: tuple[float, float] | None = None  # its bend reliefs' width along the side and depth into the sheet (amendment 12)
     inset: float = 0.0  # how far in from the side the walls meet drawn sharp (amendment 12)
+    round_relief: bool = False  # its reliefs' ends a half circle (amendment 13)
 
     @property
     def back(self) -> float:
@@ -1548,7 +1558,8 @@ def _bent_walls(gmsh, recipe: Recipe) -> tuple[Recipe, list[_Wall], list[_Join],
         setback = _setback(flange) if flange.bend_radius_mm else 0.0
         relief = (flange.relief_width_mm, flange.relief_depth_mm) if relieved else None
         trims.setdefault(flange.on, {}).setdefault(place.side, []).append(_Trim(setback, flange.id, place.span, relief,
-                                                                                  flange.inset_mm or 0.0))
+                                                                                  flange.inset_mm or 0.0,
+                                                                                  flange.relief_shape == "obround"))
         if flange.bend_radius_mm:
             own = float(np.linalg.norm(place.end - place.start))
             trims.setdefault(flange.id, {})[0] = [_Trim(setback, flange.id, (0.0, own, own))]
@@ -1574,11 +1585,12 @@ def _bent_walls(gmsh, recipe: Recipe) -> tuple[Recipe, list[_Wall], list[_Join],
             raise RecipeRefused(f"The flanges {flange.id} and {beside[0]} stand on parts of one side of {flange.on} that meet; flanges on "
                                 "one side stand apart")
     bands: dict[str, list[tuple[list[np.ndarray], str]]] = {}
-    sheets = []
+    sheets, reliefs = [], []
     for sheet in recipe.sheets:
-        cut_back, bands[sheet.id] = _cut_back(sheet, trims.get(sheet.id, {}), stood)
+        cut_back, bands[sheet.id], round_ends = _cut_back(sheet, trims.get(sheet.id, {}), stood)
         sheets.append(cut_back)
-    drawn = Recipe(recipe.description, recipe.sizes, tuple(sheets), recipe.cuts, recipe.used, recipe.walls)
+        reliefs += round_ends
+    drawn = Recipe(recipe.description, recipe.sizes, tuple(sheets), recipe.cuts + tuple(reliefs), recipe.used, recipe.walls)
     _clear_of_bends(gmsh, recipe, bands)
     walls = _sheets(gmsh, drawn)
     joins: list[_Join] = []
@@ -1615,20 +1627,22 @@ def _bent_walls(gmsh, recipe: Recipe) -> tuple[Recipe, list[_Wall], list[_Join],
 
 
 def _cut_back(sheet: Sheet, trims: dict[int, list[_Trim]], stood: dict[str, _Stood]
-              ) -> tuple[Sheet, list[tuple[list[np.ndarray], str]]]:
+              ) -> tuple[Sheet, list[tuple[list[np.ndarray], str]], list[Cut]]:
     """A sheet with each side a bend stands on taken back into it by the bend's setback, square to the side, along the part of it the
     bend stands on: along a whole side its corners move in, and its outline is a polygon of the same corners in the same order, so
     each side keeps its name; along part of a side (ADR-0226 amendment 7) the sheet is notched under the bend as deep as its setback,
-    a corner moving in where the bend runs to it. Answers the sheet as drawn, and the strip each bend takes (its corners in the
-    sheet's own axes, and the flange whose bend it is)."""
+    a corner moving in where the bend runs to it. A tab's inset and its square reliefs (amendment 12) are corners of the outline; its
+    round-ended reliefs (amendment 13) are slots across the side, centred on it, cut as notches. Answers the sheet as drawn, the strip
+    each bend takes (its corners in the sheet's own axes, and the flange whose bend it is), and those slots."""
     if not trims:
-        return sheet, []
+        return sheet, [], []
     outline = sheet.outline
     points = [np.asarray(p, dtype=float) for p in outline.points]
     n = len(points)
     moved = list(points)
     inserted: dict[int, list[np.ndarray]] = {}
     bands: list[tuple[list[np.ndarray], str]] = []
+    round_ends: list[Cut] = []
     for k, on_side in trims.items():
         a, b = points[k], points[(k + 1) % n]
         run = (b - a) / float(np.linalg.norm(b - a))
@@ -1662,10 +1676,22 @@ def _cut_back(sheet: Sheet, trims: dict[int, list[_Trim]], stood: dict[str, _Sto
                 if (not trim.flush(0) and trim.span[0] - width < SMALLEST_MM) or (not trim.flush(1) and trim.span[1] + width > side - SMALLEST_MM):
                     raise RecipeRefused(f"The bend reliefs of {trim.flange}, {_mm(width)} wide beside its ends, run past the ends of its side "
                                         f"of {sheet.id}; a relief stops at least {_mm(SMALLEST_MM)} short of a corner")
+                if trim.round_relief and depth - width / 2 < trim.setback + SMALLEST_MM:
+                    raise RecipeRefused(f"The bend reliefs of {trim.flange} are {_mm(depth)} deep and {_mm(width)} wide, so their round "
+                                        f"ends start {_mm(depth - width / 2)} in, and its bend takes the sheet {_mm(trim.setback)} back; a "
+                                        f"round-ended relief's straight sides reach at least {_mm(SMALLEST_MM)} past its bend")
                 notch = line + depth * inward
-                first = [low - width * run, low - width * run + notch, low + notch, low + deep]
-                last = [high + deep, high + notch, high + width * run + notch, high + width * run]
-            inserted.setdefault(k, []).extend(([] if trim.flush(0) else first) + ([] if trim.flush(1) else last))
+                if trim.round_relief:  # a slot across the side, centred on it: its inner half is the relief
+                    turned = math.degrees(math.atan2(float(inward[1]), float(inward[0])))
+                    shape = Shape("slot", length_mm=2 * (trim.inset + depth), width_mm=width, angle_degrees=turned)
+                    round_ends += [Cut(trim.flange, f"{trim.flange}.relief.{n}", sheet.id, shape, (float(c[0]), float(c[1])), sheet.z)
+                                   for n, (c, end) in enumerate(((low - width / 2 * run, 0), (high + width / 2 * run, 1)), start=1)
+                                   if not trim.flush(end)]
+                else:
+                    first = [low - width * run, low - width * run + notch, low + notch, low + deep]
+                    last = [high + deep, high + notch, high + width * run + notch, high + width * run]
+            if trim.back > 0 or (trim.relief is not None and not trim.round_relief):  # else the side runs on straight under it
+                inserted.setdefault(k, []).extend(([] if trim.flush(0) else first) + ([] if trim.flush(1) else last))
             if trim.setback > 0:
                 bands.append(([low + line, high + line, high + deep, low + deep], trim.flange))
     corners: list[tuple[float, float]] = []
@@ -1681,7 +1707,7 @@ def _cut_back(sheet: Sheet, trims: dict[int, list[_Trim]], stood: dict[str, _Sto
     kept = tuple(radii) if outline.radii else ()
     _rounded(tuple(corners), kept or (0.0,) * len(corners), what)
     return Sheet(sheet.id, Outline("polygon", points=tuple(corners), radii=kept), sheet.on, sheet.side, sheet.gap_mm, sheet.gap_from,
-                 sheet.at), bands
+                 sheet.at), bands, round_ends
 
 
 def _quad_cut_back(flange: Flange, place: _Stood, trims: dict[int, tuple[float, str]]) -> tuple[np.ndarray, ...]:
@@ -2489,12 +2515,14 @@ def _loop_edges(wall: dict, seams: list[tuple[dict, str]]) -> list[dict]:
             centre, length = (a + b) / 2, float(np.linalg.norm(b - a))
         elif piece["is"] == "arc":
             middle, radius, turn = np.asarray(piece["centre_mm"], dtype=float), float(piece["radius_mm"]), math.radians(abs(float(piece["turn_degrees"])))
-            across = (a + b) / 2 - middle
-            if float(np.linalg.norm(across)) < 1e-12:  # a half circle: its middle point's way, square to its chord in its plane
-                across = np.cross(np.asarray(wall["normal"], dtype=float), a - b) * (1 if piece["turn_degrees"] > 0 else -1)
+            # its middle point: its start turned half its turn about side A (counterclockwise positive), whatever its turn, so that a
+            # half circle, whose chord runs through its centre, is not taken the way the map's rounding points (ADR-0226 am. 13)
+            normal = np.asarray(wall["normal"], dtype=float)
+            normal /= float(np.linalg.norm(normal))
+            start, half = a - middle, math.radians(float(piece["turn_degrees"])) / 2
+            across = (start * math.cos(half) + np.cross(normal, start) * math.sin(half)
+                      + normal * float(normal @ start) * (1 - math.cos(half)))
             across /= float(np.linalg.norm(across))
-            if turn > math.pi:
-                across = -across
             centre, length = middle + radius * math.sin(turn / 2) / (turn / 2) * across, radius * turn
         else:
             points = np.asarray(piece["points_mm"], dtype=float)

@@ -47,7 +47,8 @@ How a description is written (`rebuild`):
   beside it reaching past the line the walls meet on (half the thickness, where the tab's outside face is flush with the edge),
   with a bend relief beside each end of it: its `tab_inset_mm`, and its reliefs' `relief_width_mm` along the edge and
   `relief_depth_mm` into the sheet from that line (letters where tabs differ, `tab_inset_a_mm`, `relief_a_width_mm`, ...), the
-  sheet's outline read as the edge it stands in from. A sheet notched otherwise is read as its outline's own corners.
+  sheet's outline read as the edge it stands in from; a relief whose end is a half circle as wide as it is "obround" (amendment 13),
+  its depth to the bottom of that round. A sheet notched otherwise is read as its outline's own corners.
 - The bends (`_sharpened`): each wall curved one way between two flat walls, tangent to both along their whole edges, is folded into
   the corner where the two walls' planes meet, so heights and widths are those of the part drawn sharp at the middle of the wall's
   thickness (not the outside mould lines a sheet-metal drawing often uses); its radius there is `bend_radius_mm` where all
@@ -1130,6 +1131,7 @@ class _Set:
     inset: float
     out: np.ndarray
     relief: tuple[float, float] | None
+    relief_shape: str = "rectangle"  # its reliefs' ends square, or "obround": a half circle as wide as the relief (amendment 13)
 
 
 def _set_in(base: dict[str, Any], order: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[str, _Set]:
@@ -1164,30 +1166,60 @@ def _set_in(base: dict[str, Any], order: list[tuple[dict[str, Any], dict[str, An
         ends = [_set_end(pieces, seam, step, along * step, out) for step in (1, -1)]
         if any(end is None for end in ends) or all(end == "corner" for end in ends):
             continue
-        read = [end for end in ends if end != "corner"]
-        inset, relief = read[0]
-        if any(abs(i - inset) > SAME_MM or (r is None) != (relief is None)
-               or (r is not None and relief is not None and max(abs(r[0] - relief[0]), abs(r[1] - relief[1])) > SAME_MM)
-               for i, r in read[1:]):
+        read = [end for end in ends if isinstance(end, _End)]
+        if any(not end.same(read[0]) for end in read[1:]) or (read[0].inset <= SAME_MM and read[0].relief is None):
             continue
-        if inset <= SAME_MM and relief is None:
-            continue
-        inset = max(inset, 0.0)
-        cut = [0 if end == "corner" else 3 if relief is not None else 1 if inset > SAME_MM else 0 for end in ends]
+        inset, relief, shape = max(read[0].inset, 0.0), read[0].relief, read[0].shape
+        cut = [end.pieces if isinstance(end, _End) else 0 for end in ends]
         if n < 1 + sum(cut) + 2:
             continue
-        _fill(base, seam, cut, inset, out, relief, [end == "corner" for end in ends])
-        found[str(child["id"])] = _Set(inset, out, relief)
+        _fill(base, seam, cut, inset, out, relief, [end == "corner" for end in ends], shape)
+        found[str(child["id"])] = _Set(inset, out, relief, shape)
     return found
 
 
-def _set_end(pieces: list[dict[str, Any]], seam: int, step: int, away: np.ndarray, out: np.ndarray
-             ) -> tuple[float, tuple[float, float] | None] | str | None:
+@dataclass(frozen=True)
+class _End:
+    """How a sheet's outline runs on from one end of a tab (`_set_end`): the inset, the relief (width, depth) or None, its ends' shape,
+    and how many pieces of the outline the step or the relief takes."""
+
+    inset: float
+    relief: tuple[float, float] | None
+    shape: str
+    pieces: int
+
+    def same(self, other: _End) -> bool:
+        if abs(self.inset - other.inset) > SAME_MM or (self.relief is None) != (other.relief is None) or self.shape != other.shape:
+            return False
+        return self.relief is None or other.relief is None or max(abs(a - b) for a, b in zip(self.relief, other.relief)) <= SAME_MM
+
+
+def _set_end(pieces: list[dict[str, Any]], seam: int, step: int, away: np.ndarray, out: np.ndarray) -> _End | str | None:
     """How a sheet's outline runs on from one end of the line a tab stands on (`step` 1: on from its end; -1: back from its start),
     `away` along it from the tab, `out` across it: "corner" where it turns into the sheet at a corner of it (the tab runs to the
-    corner); (inset, None) where it steps out by the inset and runs on (0 where it runs straight on); (inset, (width, depth)) for a
-    relief; None for anything else."""
+    corner); an inset alone where it steps out by it and runs on (0 where it runs straight on); a relief where it is notched back,
+    along (square, or round across a half circle as wide as the notch, amendment 13) and out past the line; None for anything else."""
     n = len(pieces)
+
+    def half_round(j: int) -> tuple[float, int] | None:  # a half circle from the j-th piece on, in one arc or more, its ends `away`
+        first = pieces[(seam + step * j) % n]
+        if not isinstance(first, dict) or first.get("is") != "arc":
+            return None
+        centre, radius = _vector(first["centre_mm"], "An arc's centre"), float(first["radius_mm"])
+        used, turned, last = 1, abs(float(first["turn_degrees"])), first
+        while turned < 180.0 - TANGENT_DEGREES and used < 4:
+            more = pieces[(seam + step * (j + used)) % n]
+            if (not isinstance(more, dict) or more.get("is") != "arc" or abs(float(more["radius_mm"]) - radius) > SAME_MM
+                    or float(np.linalg.norm(_vector(more["centre_mm"], "An arc's centre") - centre)) > SAME_MM):
+                return None
+            used, turned, last = used + 1, turned + abs(float(more["turn_degrees"])), more
+        a = _vector(first["from_mm"] if step > 0 else first["to_mm"], "An arc's start")
+        b = _vector(last["to_mm"] if step > 0 else last["from_mm"], "An arc's end")
+        width = float(np.linalg.norm(b - a))
+        if (abs(turned - 180.0) > TANGENT_DEGREES or abs(width - 2 * radius) > SAME_MM or width <= SAME_MM
+                or not _runs_on((b - a) / width, away) or float(np.linalg.norm((a + b) / 2 - centre)) > SAME_MM):
+            return None
+        return width, used
 
     def run(j: int, way: np.ndarray) -> float | None:  # the length of the j-th piece on from that end, where it is a line running `way`
         pc = pieces[(seam + step * j) % n]
@@ -1199,24 +1231,27 @@ def _set_end(pieces: list[dict[str, Any]], seam: int, step: int, away: np.ndarra
         return length if length > SAME_MM and _runs_on(v / length, way) else None
 
     if run(1, away) is not None:
-        return 0.0, None
+        return _End(0.0, None, "rectangle", 0)
     stepped = run(1, out)
     if stepped is not None:
-        return (stepped, None) if run(2, away) is not None else None
+        return _End(stepped, None, "rectangle", 1) if run(2, away) is not None else None
     depth = run(1, -out)
     if depth is None:
         return None
-    width = run(2, away)
+    width, used, shape = run(2, away), 1, "rectangle"
     if width is None:
-        return "corner" if run(2, -away) is not None else None
-    back = run(3, out)
-    if back is None or run(4, away) is None or back - depth < -SAME_MM:
+        rounded = half_round(2)
+        if rounded is None:
+            return "corner" if run(2, -away) is not None else None
+        (width, used), shape = rounded, "obround"
+    back = run(2 + used, out)
+    if back is None or run(3 + used, away) is None or back - depth < -SAME_MM:
         return None
-    return back - depth, (width, depth)
+    return _End(back - depth, (width, depth + (width / 2 if shape == "obround" else 0.0)), shape, 2 + used)
 
 
 def _fill(base: dict[str, Any], seam: int, cut: list[int], inset: float, out: np.ndarray, relief: tuple[float, float] | None,
-          corner: list[bool]) -> None:
+          corner: list[bool], shape: str = "rectangle") -> None:
     """A sheet's outline redrawn as the edge a tab stands in from (`_set_in`): the `cut` pieces on from each end of the line it
     stands on gone (the relief's notch, or the step out), that line carried out by `inset` to the edge, the pieces it now meets
     running on to it; and the sheet's area and centre with the strip and the notches filled."""
@@ -1233,7 +1268,11 @@ def _fill(base: dict[str, Any], seam: int, cut: list[int], inset: float, out: np
     if relief is not None:
         width, depth = relief
         for end, away, is_corner in ((b, _way(b - a), corner[0]), (a, _way(a - b), corner[1])):
-            if not is_corner:
+            if not is_corner and shape == "obround":  # a strip as deep as its straight sides, and a half circle below it
+                r = width / 2
+                added += [(width * (inset + depth - r), end + r * away + (inset - depth + r) / 2 * out),
+                          (math.pi * r * r / 2, end + r * away - (depth - r + 4 * r / (3 * math.pi)) * out)]
+            elif not is_corner:
                 added.append((width * (inset + depth), end + width / 2 * away + (inset - depth) / 2 * out))
     area = float(base.get("area_mm2") or 0.0)
     centre = _vector(base.get("centre_mm"), "A wall's centre")
@@ -1327,7 +1366,7 @@ def _standing(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str
         angle = math.degrees(math.atan2(abs(lift), float(way @ out)))
         if not SAME_DEGREES < angle < 180 - SAME_DEGREES:
             raise _NotRead(f"{what} lies in that wall's plane, so it is no flange")
-        if placed is not None and float(shift @ out) <= 0:
+        if placed is not None and placed.inset > SAME_MM and float(shift @ out) <= 0:
             raise _NotRead(f"{what} is set in from that side toward the middle of it, and a tab is set in from the side it stands on")
         p, q = p - shift, q - shift  # where the walls meet drawn sharp
         corners[ident] = [p, q, q + height * way, p + height * way]
@@ -1446,6 +1485,8 @@ def _flanges(found: list[_Flange], base: dict[str, Any], outline: dict[str, Any]
             _, width, depth = next(named for named in relief_names if max(abs(named[0][0] - placed.relief[0]),
                                                                           abs(named[0][1] - placed.relief[1])) <= SAME_MM)
             move["relief_width_mm"], move["relief_depth_mm"] = copy.deepcopy(width), copy.deepcopy(depth)
+            if placed.relief_shape != "rectangle":
+                move["relief_shape"] = placed.relief_shape
         if placed is not None and placed.inset > SAME_MM and flange.out is not None:
             inset = next(ref for i, ref in inset_names if abs(i - placed.inset) <= SAME_MM)
             move["inset_mm"] = copy.deepcopy(inset)
