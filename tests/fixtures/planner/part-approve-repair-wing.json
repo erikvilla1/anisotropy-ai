@@ -66,9 +66,9 @@
         "W9"
        ],
        "zero_degrees": [
-        0.999996,
+        0.999998,
         0.0,
-        0.002854
+        0.001923
        ]
       }
      ],
@@ -207,7 +207,7 @@
    "Clamp the end at y = 0 mm, an end of the span: 4 edges of W1 to W4",
    "A pressure of 0.5 kPa on the lower skin (W2), pushing on its side A (the outer side) toward side B"
   ],
-  "base": "b89dceda51151bad83ce25d87ba673ec5c860722778f2dfafbaf37f8b1501bfe",
+  "base": "0307397e1c521558834449e6ae231bfcbb0eef0ad40327adefd034662c35d5dc",
   "question": null,
   "unread": [],
   "reason": null,
@@ -334,9 +334,9 @@
      }
     ],
     "zero_degrees": [
-     0.999996,
+     0.999998,
      0.0,
-     0.002854
+     0.001923
     ]
    }
   ],
@@ -431,7 +431,7 @@
      "nu_yx": 0.31480813669541197,
      "areal_mass_kg_per_m2": 2.3116032,
      "areal_mass_missing": null,
-     "mass_g": 154.0900645738514
+     "mass_g": 154.07511100923685
     }
    ],
    "walls": [
@@ -467,39 +467,39 @@
      "id": "W5",
      "name": null,
      "region": "R2",
-     "area_mm2": 13331.878462,
-     "mass_g": 30.81801291477028
+     "area_mm2": 13330.584679,
+     "mass_g": 30.81502220184737
     },
     {
      "id": "W6",
      "name": null,
      "region": "R2",
-     "area_mm2": 13331.878462,
-     "mass_g": 30.81801291477028
+     "area_mm2": 13330.584679,
+     "mass_g": 30.81502220184737
     },
     {
      "id": "W7",
      "name": null,
      "region": "R2",
-     "area_mm2": 13331.878462,
-     "mass_g": 30.81801291477028
+     "area_mm2": 13330.584679,
+     "mass_g": 30.81502220184737
     },
     {
      "id": "W8",
      "name": null,
      "region": "R2",
-     "area_mm2": 13331.878462,
-     "mass_g": 30.81801291477028
+     "area_mm2": 13330.584679,
+     "mass_g": 30.81502220184737
     },
     {
      "id": "W9",
      "name": null,
      "region": "R2",
-     "area_mm2": 13331.878462,
-     "mass_g": 30.81801291477028
+     "area_mm2": 13330.584679,
+     "mass_g": 30.81502220184737
     }
    ],
-   "mass_g": 4474.258175073405,
+   "mass_g": 4474.243221508791,
    "mass_missing": null
   }
  },

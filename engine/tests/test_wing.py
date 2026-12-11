@@ -68,9 +68,35 @@ def test_naca_cambered_surface_points_lie_on_the_normals_of_the_camber_line():
     assert upper == pytest.approx(yc + yt * math.cos(theta), abs=1e-12)
 
 
+def test_a_naca_outline_is_laid_off_square_to_its_camber_line_as_its_definition_draws_it():
+    # x_u = x - y_t sin(theta), y_u = y_c + y_t cos(theta) and x_l = x + y_t sin(theta), y_l = y_c - y_t cos(theta), at each station
+    upper, lower = naca4("4415").outline_points([0.0, 0.2, 1.0])
+    x, m, p, t = 0.2, 0.04, 0.4, 0.15
+    yt = 5 * t * (0.2969 * math.sqrt(x) - 0.1260 * x - 0.3516 * x**2 + 0.2843 * x**3 - 0.1015 * x**4)
+    yc, theta = m / p**2 * (2 * p * x - x**2), math.atan(2 * m / p**2 * (p - x))
+    assert upper[1] == pytest.approx((x - yt * math.sin(theta), yc + yt * math.cos(theta)), abs=1e-12)
+    assert lower[1] == pytest.approx((x + yt * math.sin(theta), yc - yt * math.cos(theta)), abs=1e-12)
+    assert upper[0] == lower[0] == (0.0, 0.0)
+    # the camber line slopes down at the trailing edge: the upper surface ends past the chord, the lower short of it, the middle on it
+    assert upper[2][0] > 1 > lower[2][0] and (upper[2][0] + lower[2][0]) / 2 == pytest.approx(1.0, abs=1e-15)
+    assert (upper[2][1] + lower[2][1]) / 2 == pytest.approx(0.0, abs=1e-15)
+    # near the nose the upper surface reaches ahead of it, by about 0.05 % of the chord for this one; a symmetric one never does
+    stations = [k / 20000 for k in range(41)]
+    assert min(px for px, _ in naca4("4415").outline_points(stations)[0]) == pytest.approx(-0.000467, abs=2e-6)
+    assert min(px for px, _ in naca4("0012").outline_points(stations)[0]) == 0.0
+    # every point lies on the surface the heights give (the same curve, read at its own x)
+    for px, pz in upper[1:2] + lower[1:2]:
+        assert pz in (pytest.approx(h, abs=1e-12) for h in naca4("4415").surface_heights(px))
+    assert naca4("4415").camber_height(0.4) == pytest.approx(0.04) and naca4("0012").camber_height(0.3) == 0.0
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        naca4("2412").outline_points([1.2])
+
+
 def test_an_airfoil_from_points_is_read_between_them():
     airfoil = Airfoil(name="wedge", upper=((0, 0), (0.5, 0.06), (1, 0)), lower=((0, 0), (1, -0.02)))
     assert airfoil.surface_heights(0.25) == pytest.approx((0.03, -0.005))
+    assert airfoil.outline_points([0.25]) == (((0.25, pytest.approx(0.03)),), ((0.25, pytest.approx(-0.005)),))
+    assert airfoil.camber_height(0.25) == pytest.approx(0.0125)
     with pytest.raises(ValueError, match="x must increase"):
         Airfoil(name="bad", upper=((0, 0), (0.5, 0.06), (0.5, 0.05)), lower=((0, 0), (1, 0)))
     with pytest.raises(ValueError, match="four digits"):

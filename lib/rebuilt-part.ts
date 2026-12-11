@@ -21,10 +21,14 @@ const CHORDWISE: [string, string] = ["along the chord (x)", "across the chord (y
 const CHORD_PLACES: [string, string] = ["along the chord from the nose (x)", "from the chord line toward the upper surface (y)"];
 const STEP = /^step_([xy])(\d+)_mm$/;
 const CORNER = /^(inside_)?corner(?:_([a-z]))?_radius_mm$/;
-/** Flanges standing on the base wall's straight sides (ADR-0226 amendment 4): one, or several of one height and angle, by letter. */
-const FLANGE = /^(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees)$/;
+/** Flanges standing on the base wall's straight sides (ADR-0226 amendment 4): one, or several of one height and angle, by letter; a tab
+ * along part of a side by its length and where its middle is (amendment 7). */
+const FLANGE = /^(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees|length_mm|along(?:_(\d+))?_mm)$/;
+/** A bent flange's bend radius at the middle of the wall's thickness (ADR-0226 amendment 5): one radius, or several by letter. */
+const BEND = /^bend(?:_([a-z]))?_radius_mm$/;
 const BASE: Record<string, string> = { width_mm: "the base wall's width, across it (x)", length_mm: "the base wall's length, along it (y)" };
-const FEATURE = /^(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)$/;
+/** A family of holes, slots or cutouts; those in a flange are placed along it and up it (ADR-0226 amendment 6). */
+const FEATURE = /^(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|along_mm|up_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm)$/;
 const PLURAL: Record<string, string> = { hole: "holes", slot: "slots", cutout: "cutouts" };
 
 /** The axes a rebuilt part is drawn in, said in words: along and across it, or along its chord from the nose where its outline is a NACA
@@ -55,14 +59,28 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
   if (name in OUTLINE) return OUTLINE[name];
   const flange = FLANGE.exec(name);
   if (flange) {
-    const [, word, letter, what] = flange;
+    const [, word, letter, what, number] = flange;
     const label = letter ? ` ${letter.toUpperCase()}` : "";
     const one = label ? `flange${label}` : "the flange";
+    if (what === "length_mm") {
+      return word === "flanges" ? `the length of each of the flanges${label} along the side each stands on (a tab, along part of it)`
+        : `the length of ${one} along the side it stands on (a tab, along part of it)`;
+    }
+    if (what.startsWith("along")) {
+      if (word !== "flanges") return `where the middle of ${one} is along the side it stands on, from the end of that side`;
+      return `where the middle of a flange${label} is along the side it stands on, from the end of that side` + (number ? ` (the ${ordinal(Number(number))} such place)` : "");
+    }
     if (what === "height_mm") {
       return word === "flanges" ? `the height of each of the flanges${label}, from the side each stands on` : `the height of ${one}, from the side it stands on`;
     }
     return word === "flanges" ? `the angle each of the flanges${label} is bent from the wall it stands on (90 stands square)`
       : `the angle ${one} is bent from the wall it stands on (90 stands square)`;
+  }
+  const bend = BEND.exec(name);
+  if (bend) {
+    if (!bend[1]) return "the radius of the bends, at the middle of the wall's thickness (half the thickness more than inside each bend)";
+    const nth = ordinal(bend[1].charCodeAt(0) - "a".charCodeAt(0) + 1);
+    return `the radius of bends ${bend[1].toUpperCase()}, at the middle of the wall's thickness (half the thickness more than inside each bend): the ${nth} radius met building the flanges out from the base wall`;
   }
   const step = STEP.exec(name);
   if (step) return `where the outline steps, ${step[1] === "x" ? x : y}: the ${ordinal(Number(step[2]))} step from the corner`;
@@ -85,21 +103,28 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
   const one = (several ? `each ${word} ${label}` : label ? `${word} ${label}` : `the ${word}`).trim();
   const first = (several ? `the first ${word} ${label}` : label ? `${word} ${label}` : `the ${word}`).trim();
   const many = `${PLURAL[word]} ${label}`.trim();
+  const flanged = [...held].some((other) => FLANGE.test(other)); // a cutout may be in a flange, whose own axes its sides then follow
   const words: Record<string, string> = {
     diameter_mm: `the diameter of ${one}`,
     length_mm: word === "slot" ? `the length of ${one}, tip to tip` : `the length of ${one}`,
-    width_mm: `the width of ${one}` + (word === "slot" ? "" : `, ${x}`),
-    height_mm: `the height of ${one}, ${y}`,
+    width_mm: `the width of ${one}` + (word === "slot" ? "" : flanged ? ": across the base wall (x), or along the edge in a flange" : `, ${x}`),
+    height_mm: `the height of ${one}` + (flanged ? ": along the base wall (y), or up from the edge in a flange" : `, ${y}`),
     corner_radius_mm: `the radius of the rounded corners of ${one}`,
     x_mm: `where ${first}'s centre is, ${atX}`,
     y_mm: `where ${first}'s centre is, ${atY}`,
+    along_mm: `where ${first}'s centre is along its flange, from the end of the edge the flange stands on`,
+    up_mm: `where ${first}'s centre is up its flange, from the edge the flange stands on`,
     count: `how many ${many} in a row`,
     pitch_mm: `the spacing of the ${many}, centre to centre`,
     pitch_x_mm: `the spacing of the ${many}, centre to centre, ${x}`,
     pitch_y_mm: `the spacing of the ${many}, centre to centre, ${y}`,
+    pitch_along_mm: `the spacing of the ${many}, centre to centre, along their flange's edge`,
+    pitch_up_mm: `the spacing of the ${many}, centre to centre, up their flange`,
     row_pitch_mm: `the spacing between the rows of ${many}`,
     row_pitch_x_mm: `the spacing between the rows of ${many}, ${x}`,
     row_pitch_y_mm: `the spacing between the rows of ${many}, ${y}`,
+    row_pitch_along_mm: `the spacing between the rows of ${many}, along their flange's edge`,
+    row_pitch_up_mm: `the spacing between the rows of ${many}, up their flange`,
   };
   return words[what];
 }

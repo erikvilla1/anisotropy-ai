@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -285,3 +285,169 @@ channel and hat, turned anywhere, are a web and flanges of one height sharing on
 a side and a solid bent L each say why they are not rebuilt. All part tests together gave 332 passed. `cd api && uv run pytest`
 (rebuilt part, part-start bank, specialists, part start, part plans, planner kinds, part match, design library/find, tool list) gave
 336 passed, 2 skipped. Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).
+
+## Amendment 5, 2026-12-11 (a bent sheet is the part drawn sharp and its bends' radius)
+
+**Context.** Amendment 4 rebuilt flat walls joined at sharp corners, which is how surfaces are often drawn, but a formed bracket or
+channel sent as a solid has round bends: curved walls between its flat walls, which then do not meet at their mid-surfaces, and the
+rebuild said "a solid of several walls is not read". The description could not draw a bend either: a `flange` met its wall at a sharp
+corner only.
+
+**Options.**
+1. Name a bent part by its outside sizes and inside radius, as sheet-metal drawings often do. Rejected: the part reader and the
+   shell model work at the mid-surface, and outside sizes change with the thickness, so one thickness change would move every size.
+2. Make each bend a move of its own between two flanges. Rejected: a bend never stands alone, and the flange's height and angle would
+   then no longer be the sizes an engineer names.
+3. **Chosen:** a flange takes an optional `bend_radius_mm`, the bend's radius at the middle of the wall's thickness, and every other
+   size stays that of the part drawn sharp (the walls' planes meeting at the edge named). The rebuild folds each bend back into that
+   sharp corner and keeps its radius as a size.
+
+**Decision.**
+- The description (`part_recipe`): a bent flange is drawn as the part drawn sharp, then each flat is taken back from the sharp line
+  by the setback R tan(angle/2) and a round bend (`<flange>.bend`) joins the two smoothly, its area R times the turn in radians times its length. A bend is
+  refused, with words, where it would take back more than a flat is high or long, where it stands on a side whose corners are rounded,
+  where it shortens a side another flange stands on, where the sides beside it are not square to it, and where a cutout lies on it.
+- The rebuild (`part_rebuild._sharpened`): a solid is first carried to its mid-surfaces (`part_recipe.as_mid_surface`, now with its
+  bends: each a cylinder of one thickness tangent to two flat walls); then each bend between two flat walls, round and tangent to both
+  along their whole edges, is folded into the corner where their planes meet and its radius kept. Amendment 4's sheet and flanges
+  follow. The radii are `bend_radius_mm` where all bends share one, else `bend_a_radius_mm`, `bend_b_radius_mm`, ... in the order
+  the flanges are built. The notes say the radius is taken at the middle of the wall's thickness, half the thickness more than inside
+  the bend. The proof is unchanged: the description drawn again must be the file's part within 0.01 mm.
+- Said, never guessed: a solid whose walls meet at sharp corners (welded or machined), a bend that is not round, not of one
+  thickness or not tangent to both its walls along their whole edges.
+- The words: the API and the page say the bend names from the one fixture; three questions join the part-start bank (count 46).
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_map.py tests/test_part_fit.py tests/test_part_recipe.py
+tests/test_part_replace.py tests/test_part_rebuild.py tests/test_part_onto.py tests/test_part_design.py tests/test_drawn_part.py`
+gave 376 passed. A drawn bent L read back as the same part as a solid bent L at its mid-surface. Solid parts rebuilt and drawn again
+within 0.01 mm, plain and turned: an L (59 by 80 mm, flange 39 mm at 90 degrees, bend 4 mm); a lipped channel (bend 3 mm); a Z with
+two radii (4 and 2.5 mm); a hat whose sides lean 71.57 degrees (bend 5 mm). Each was drawn again at a larger radius. A lipped
+channel drawn as bent surfaces rebuilds as the description it was drawn from. A welded L says why. `cd api && uv run pytest`
+(rebuilt part, part-start bank, specialists, part start, planner kinds, part match, design library, part planner) gave 523 passed and
+1 failed: a planner test that fails only after `tests/test_specialists.py` in the same process, on the branch below too. `npm test`
+gave 0 failed. Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).
+
+## Amendment 6, 2026-12-11 (a flange's holes are placed along it and up it)
+
+**Context.** An angle bracket almost always has holes in both legs, and a channel often has them in its sides. Amendment 4 refused
+any flange with holes ("a flange's holes are not drawn yet"), so the most common bracket got no sizes. The description could not
+draw a cutout in a flange either: a cutout went only `in` a sheet, placed at the part's x and y.
+
+**Options.**
+1. Place a flange's holes at the part's x, y and z. Rejected: on a flange leaning at an angle, a place is the angle's sine and cosine
+   times a size, which no named size states, so its numbers could not all be sizes.
+2. **Chosen:** each flange has its own axes, as a sheet has x and y. u runs along the edge the flange stands on, from the end that edge
+   runs from toward +z, else +y, else +x (the rule that names a wall's side A). v runs up the flange from that edge, measured from
+   where the walls would meet drawn sharp. A hole centred on a flange is then half its edge's length or half its height, which are
+   sizes.
+
+**Decision.**
+- The description (`part_recipe`): a `cutout` may be `in` a flange before it, its `at_mm` and its shape in the flange's u and v. A
+  cutout in a flange is a hole, wholly inside its flat and clear of its edges and its bends. One that crosses an edge, lies outside,
+  lies on a bend (its own or that of a flange standing on it) or meets another cutout is refused with words. The tool is laid onto
+  the flange by turns and a move only, which the kernel makes exactly (a general linear map redraws a circle as a spline).
+- The rebuild (`part_rebuild._standing`, `_families`, `_cutouts`): each flange's holes are read in its own axes and placed by
+  `<family>_along_mm` and `<family>_up_mm`. A family of holes is one shape whatever wall each is in, so a bracket's 8 mm holes share
+  one `hole_diameter_mm`. A family's groups on each wall are its rows there, numbered across the part. Rows, grids, shared steps and
+  centred places work as on the base: up is half the flange's height, and along is half its edge where one size is that edge's length.
+- Found and fixed: the description's own slot is drawn a quarter of a circle at a time, and the rebuild read only a slot whose ends are
+  one arc each, so a slot drawn by the description was not rebuilt. Arcs of one centre and radius in a row, and sides that run on, are
+  now read as one (`_merged`).
+- The words: `along_mm`, `up_mm`, `pitch_along_mm`, `pitch_up_mm`, `row_pitch_along_mm` and `row_pitch_up_mm` are said in the API and
+  on the page from the one fixture. Where a part has flanges, a cutout's width and height are said for the base wall and for a flange
+  alike. The planner's `WORDS` say how a flange's holes are placed. Three questions join the part-start bank (count 49).
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_recipe.py tests/test_part_rebuild.py`: the new tests pass. They cover:
+- a hole and a row of slots in a sharp flange, in a flange leaning 60 degrees away, and in a flange on a side along y, each read
+  back where its u and v place it;
+- holes in a bent flange and in the lip bent on it, placed from the edges drawn sharp;
+- five refusals, each with its words;
+- an L bracket with holes in both legs and a slot, rebuilt and drawn again within 0.01 mm: as surfaces with either face up, and bent
+  3 mm;
+- a solid L of 2 mm sheet bent 4 mm, drilled through both legs, rebuilt at its mid-surface and proved.
+
+All part tests (map, fit, recipe, replace, rebuild, onto, design, drawn part): 389 passed. `cd api && uv run pytest` (rebuilt part,
+part-start bank, part start, planner kinds, part match, design library, part planner, specialists): 532 passed. `npm test`: 0 failed.
+Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).
+
+## Amendment 7, 2026-12-11 (a flange along part of a side, a tab, by its length and where its middle is)
+
+**Context.** Sheet-metal parts often carry tabs: a flange bent up along only part of one side. Amendment 4 drew a flange only along a
+whole side, and the rebuild refused any wall standing on part of a side ("a flange is drawn along a whole side today"), so a plate with
+a mounting tab got no sizes. Two faults stood in the way of reading one bent: the rebuild took the straight edge nearest a bend as its
+seam, and on a sheet beside a tab that is the sheet's own edge beyond the tab; and the reading of a solid at its mid-surface
+(`as_mid_surface`) made the same choice.
+
+**Options.**
+1. Draw a tab as a whole flange on a sheet whose outline has a corner at each end of it. Rejected: the sheet's outline would then be
+   a polygon of step sizes, and the tab's length would be the difference of two of them, which is not a size an engineer names.
+2. **Chosen:** a flange may state `length_mm` and `along_mm`: its length along the edge, and where its middle is along it, from the
+   end its holes' u runs from (amendment 6). The tab keeps its own sizes, and centred or at an end it stays so when the side changes.
+
+**Decision.**
+- The description (`part_recipe`): `length_mm` and `along_mm` together, or neither (the whole edge). A tab stands within its edge,
+  running to an end of it or stopping at least `SMALLEST_MM` short. Bent, its sheet's flat is notched under it as deep as the bend
+  takes back, from where the walls would meet drawn sharp; beside it the sheet reaches that line (a relief of no width). Where it runs
+  to a corner, that corner moves in, as for a whole side. Flanges on one side stand apart; none stands on the part of a side a bend
+  shortens. A bend along part of a side stands on a sheet; on a flange it is refused with words. A cutout in the notch's strip is
+  refused as on any bend.
+- The rebuild (`part_rebuild`): the wall each wall stands on is the one whose side it shares only part of (`_part_of_side`), so a tab
+  never becomes the base; walls that meet along part of a side of each are refused with words. A bend's seam is the straight edge
+  beside the bend's middle (`_seam`, and `line_of` in `as_mid_surface`); folding it sharp removes the notch's sides. A tab's family
+  is flanges of one height, angle and length (`flange_length_mm`). Its middle is half the side where centred, half its own length at
+  the start of the side, the side less half its length at the end, else `flange_along_mm` (`flanges_along_mm`, `flanges_along_2_mm`,
+  ... in a family of several). A hole centred along a tab is half the tab's length.
+- A solid sheet-metal tab drawn with reliefs (a slot each side, cut past the bend) is read at its mid-surface as a sheet whose outline
+  runs round the reliefs: a polygon of step sizes, the tab a flange on its side between them. Naming reliefs as reliefs is left for
+  later.
+- The words: `flange_length_mm` and `flange_along_mm` (with letters and numbers as above) are said in the API and on the page from the
+  one fixture. Three questions join the part-start bank (count 52).
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_recipe.py tests/test_part_rebuild.py`: the new tests pass. They cover:
+- a sharp tab placed off the middle with a hole from its own end, two tabs on one side and one on the next, read back where placed;
+- a bent tab notching its sheet 40 by 3 mm, one at the end of its side moving the corner, and two tabs with a whole bent flange;
+- nine refusals, each with its words;
+- a tab on the middle of a side read from surfaces; an off-centre tab, a bent tab at the end of its side, and two tabs with a hole,
+  each with either face up, rebuilt and drawn again within 0.01 mm;
+- a rebuilt part's tabs staying at the start of the side, centred and on their side when the side and the tabs' length change;
+- a solid tab of 2 mm sheet bent 4 mm with 1 mm reliefs, rebuilt at its mid-surface and proved.
+
+All part tests (map, fit, recipe, replace, rebuild, onto, design, drawn part): 409 passed. `cd api && uv run pytest` (rebuilt part,
+part-start bank, part start, planner kinds, part match, design library, part planner, specialists): 540 passed. `npm test`: 0 failed.
+Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).
+
+## Amendment 8, 2026-12-11 (a NACA airfoil is drawn as its definition draws it, and a customer's cambered rib is rebuilt from it)
+
+**Context.** Amendment 3 recorded a limit: the product drew a four-digit NACA airfoil as each surface's height at chord stations 0 to
+1 (`Airfoil._naca_surface`), while the definition lays each point off from the camber line square to it, so a cambered section
+reaches ahead of its nose and its upper surface past the end of its chord (y_t sin(theta): 0.047 % of the chord at the nose of a NACA
+4415, 0.021 % at its trailing edge). A customer's rib drawn the textbook way was named right, but our drawing of it was short, and the
+rebuild placed the chord from the point farthest from the trailing edge, which on such a rib is not the nose: a NACA 4415 rib of
+1000 mm chord rebuilt with its hole 0.01 mm high and was not offered.
+
+**Options.**
+1. Keep the heights and widen the proof's tolerance near the nose. Rejected: the proof would pass parts that differ.
+2. **Chosen:** draw the definition's points, and fit the formula's own outline to the file.
+
+**Decision.**
+- The engine: `Airfoil.outline_points(stations)` gives each surface's points laid off square to the camber line (an airfoil of points
+  gives its heights), and `camber_height(x)` the camber line. `surface_heights` is unchanged, and so are the wing's calculation and its
+  file, which read and draw heights at chord stations 0 to 1 (the same curve inside them).
+- The description (`part_recipe`): a NACA outline is drawn through `AIRFOIL_POINTS` (61) such points a surface as one spline round the
+  nose, cut at the nose so each surface stays a curve of its own (two splines each held square to the camber line at the nose, tried
+  first, ran up to 0.66 mm off a 1000 mm NACA 4415 there). The open trailing edge is the line between the surfaces' ends, square to the camber line; edges are
+  named upper or lower by the camber line, and a wall's box is its points'. A NACA 4415 of 1000 mm reads 103 008.72 mm2 against the
+  definition's 103 008.70 mm2.
+- The rebuild (`part_rebuild._airfoil`): the formula's airfoil, drawn as its definition draws it (`_naca_line`, 1001 stations a
+  surface), has the middle of its trailing edge on its chord at its end. That middle is laid on the file's; the chord's length and way
+  are found by least squares on the distance of every traced point from the formula's outline, for the digits near those the points'
+  thickness and camber suggest (`_naca_digits`), either way up. Where the file's curves meet within the formula's share of the chord of
+  the nose found, the chord runs from that point (a file drawn through the definition's points has one there), so the chord is read
+  exactly. The nearest airfoil within `AIRFOIL_SHARE` names the outline, as before.
+- The reader's two faults this found are ADR-0167 amendment 7: a face bounded by a long spline is integrated along its curves, and a
+  curved outline's box is its own wherever the file lies.
+- Not yet: a rib whose outline is one spline round the nose, uncut, is named right but not offered: the proof compares its 2 edges with
+  our drawing's 3. The wing's file still draws heights. Three questions join the part-start bank (count 55).
+
+**Evidence.** `engine/tests/test_wing.py::test_a_naca_outline_is_laid_off_square_to_its_camber_line_as_its_definition_draws_it`; `fea/tests/test_part_recipe.py::test_a_naca_airfoil_is_drawn_as_its_definition_lays_it_off_square_to_its_camber_line` (NACA 4415 of 1000 mm from x = -0.443 to 1000.208 mm, 2412 of 300 mm to 300.025 mm, 0012 of 450 mm to 450 mm, each area within 0.05 mm2 of the definition's); `fea/tests/test_part_rebuild.py::test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_proved` (a 4415 of 1000 mm through 81 points a surface as two splines, a 2412 of 300 mm through 35 as one spline cut at the nose, turned over, and a 6409 of 500 mm through 101, a 2 mm solid, turned over; each with a hole on its camber line, rebuilt as its digits and chord and proved). Files drawn by hand the same ways, turned in the plane and over, as sheets and solids (4415, 2412 and 6409 at 300 to 1000 mm, 35 to 81 points) were all rebuilt and proved; one uncut spline round the nose was named and not offered, as stated. Local runs: fea part set 522 of 523 passed (the one, ADR-0167 amendment 7's rib fill, fixed and passing); the API set (rebuilt part, part start and its bank, planner kinds, part match, design library, part planner, specialists, part tools, part designs) 569 passed, and the design find and library again with the rib's corrected fill 68 passed, 2 skipped; the page's tests 1107 passed, 0 failed.
+

@@ -152,6 +152,7 @@ from anisotropy_engine.rotation import stress_transformation
 from .calculix import TWIN_MEMORY_FIT, CalculixError, parse_dat, run_calculix
 from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
+from .part_map import _area_and_centre
 from .mesh import _shear_of, _shear_profile
 from .part_setup import FREEDOMS, HOLDS, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms, read_fracture_energies, read_law
 from .part_mesh_quality import mesh_quality
@@ -1403,7 +1404,8 @@ def _check_against_map(gmsh, part_map: dict) -> None:
             raise PartSolveRefused(f"The part map's wall {wall['id']} is not one surface. Map the file again")
         (face,) = wall["side_a"]["faces"]
         mapped.add(face)
-        if face not in faces or not _agrees(float(model.occ.getMass(2, face)), float(wall["area_mm2"])):
+        # the face's area as the map reads it: the kernel's own is off for a face bounded by a long free curve (ADR-0167 am. 7)
+        if face not in faces or not _agrees(_area_and_centre(gmsh, face)[0], float(wall["area_mm2"])):
             raise PartSolveRefused(f"The file does not match its part map: wall {wall['id']} is not where the map put it. Map the file again")
         for edge in wall["edges"]:
             if not set(edge["curves"]) <= curves or not _agrees(sum(float(model.occ.getMass(1, c)) for c in edge["curves"]), float(edge["length_mm"])):
