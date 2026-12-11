@@ -1,9 +1,9 @@
 # ADR-0222: A job is remembered only once an engineer closes it as verified, and its case record says who closed it, on which solve and by which versions
 
-- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3
+- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3; a solver fault fixed since a job's solve pulls the job back since amendment 4
 - Date: 2026-12-11
 - Decided by: the founder ("ok i approve the plan", 2026-12-10, on the Memory and reflection build plan; "ahh ok yes my team", 2026-12-10, on who closes a job) | Drafted by: Claude (agent developer)
-- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
+- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); `api/src/anisotropy_api/solver_faults.py`, `library/solver-faults/`, `api/tests/test_solver_faults.py` (amendment 4); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
 - Area: api, data, assistant, website
 
 ## Context
@@ -213,3 +213,58 @@ yet, and no planner of ours is shown it. The find tells the owner's assistant wh
 account's address), which the page shows only to a sign-in that may close (amendment 1): the plan's gate 3 asks that a memory says
 who closed it, and whether a customer's assistant should name that person is the founder's to confirm. A job found is as good as
 its closing: a job closed on a solver fault found later is still offered until the pull-back of the plan's step 5 is built.
+
+## Amendment 4, 2026-12-11 (a solver fault fixed since a job's solve pulls the job back out of memory until it is solved and closed again, or withdrawn; the plan's step 5, approved by the founder with the plan)
+
+**Context.** A job is closed as verified on one solve. When a fault in the solver, the mesher or the reading of a result is fixed
+later, every job closed on a solve from before the fix may hold a wrong setup choice or a wrong reading of what limited it, and the
+find of amendment 3 would go on offering it. The plan's gate 4 asks that a fault pulls memories back: flag the job, then solve it
+again or withdraw it, and return no flagged job. What tells a solve from before a fix has to be found first: every package's version
+is 0.1.0, and a commit's hash says nothing of what came before it without the repository at hand.
+
+**Options.**
+- Tell "before the fix" by time: a fault file carries the time its fix went live, compared with when the job was solved. Rejected:
+  the time is not known when the fix is written, a solve between the merge and the deploy slips through, and two clocks are compared.
+- Tell it by the commit: keep the ancestry of commits in the service. Rejected: the image holds no history, and a squash merge's
+  hash is not known when the fix is written either.
+- Store a flag on each row when a fault lands (a sweep at start-up or a migration per fault). Rejected: a stored flag can be missed
+  or fall out of step with the fault files; the same answer can be worked out each time from the row and the files.
+- Each solve records the faults its build has fixed, and a job is pulled back by each fault its solve does not list. Chosen: the
+  fault's file ships with its fix, so a build that holds the file has the fix; no clock, no version number, nothing to sweep.
+
+**Decision.**
+- A fault is a reviewed file, `library/solver-faults/<id>.json` (`anisotropy.solver-fault.v1`, held strictly by
+  `solver_faults.checked`), added by the change that fixes it: its id, the day it was found, `what` (one line the job's owner reads:
+  what was wrong in our solver, never where it was found), `touches` and the record of the fix. The fea solver developer's role
+  file says so (rule 13), and the folder's README says how.
+- `touches` narrows which jobs a fault pulls back by what a job's model states before any solve: the analysis, a load's kind, a
+  support's kind, the kind of part. A job is touched when it has one of the names under every key given; a key left out narrows
+  nothing. A job that keeps no model is touched by every fault.
+- A part's solve writes `faults_fixed`, the ids of the fault files its build holds, into its run record; a closing copies the list
+  into the case's `solver`. A solve older than these lists has none, so every fault that touches it applies.
+- A closed job is pulled back (`case_records.pulled_back`) by each fault its solve does not list and that touches it. It stays
+  closed. `GET .../case` answers the faults (`pulled_back`) and `remembered` false; the find of amendment 3 never returns it; the
+  part's page says "Closed as verified · pulled back" to its owner and, to a sign-in that may close, what was wrong and the two
+  ways out.
+- The ways out are the plan's: solve the model again and close it again (the new solve lists the fault, so the job is remembered
+  once more), or withdraw it. A job cannot be closed, the first time or again, on a solve that a fault touches and does not list:
+  the closing is refused with the fault's sentence.
+- Nothing is stored when a fault lands and nothing is swept: whether a job is pulled back is read each time from its row and the
+  fault files of the running build.
+
+**Evidence.** `cd api && uv run pytest tests/test_solver_faults.py tests/test_case_records.py tests/test_past_jobs.py`: 48 passed.
+With made-up faults in a folder of the test's own: a fault that does not touch a closed job changes nothing; one that does leaves it
+closed, answers it as pulled back, takes it out of the find for its owner and everyone else, and refuses a second closing on the
+same solve; solved again by a build that lists the fault and closed again, it is found again. A solve with no list is pulled back by
+every fault that touches it, an open model cannot be closed on such a solve, and a pulled-back job can be withdrawn. A fault file
+with a mistyped key or a name that is not its id is refused, and a test reads every file of the folder and holds its `what` to
+naming no place a fault was found. `npx tsx --test tests/part-case.test.ts`: the page's words; the part page's browser test shows
+them on a pulled-back job. No fault file exists yet, so nothing has been pulled back outside a test: no evidence
+yet that the four things a fault narrows by are the right ones for a real fault.
+
+**Consequences.** The first fault file that touches a kind of job sets aside every job of that kind closed before it, at once and
+without anyone deciding job by job: `touches` is the only control, and narrowing less is the cautious side. The team cannot see
+which customers' jobs a fault pulled back (it reads no customer's job, as before); each owner sees their own. A pulled-back job's
+design stays on its owner's shelf, since a fault in the solver does not make a shape wrong; its one stored result
+(`design_results`) is read by nothing today and must respect the pull-back when something reads it. A fault in the engine's
+laminate theory or in a coupon's or a wing's solve pulls nothing back yet, because only a part's model can be closed.
