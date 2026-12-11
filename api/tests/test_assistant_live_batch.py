@@ -78,3 +78,18 @@ def test_the_check_sends_a_marked_request_and_an_unmarked_one_alike():
     assert sent == for_sending(asked(marked("Read the view.")))
     assert sent["system"] == marked("Read the view.") and "betas" not in sent and "fallbacks" not in sent
     assert {key: value for key, value in sent.items() if key != "system"} == {key: value for key, value in asked("x").items() if key not in ("system", "betas", "fallbacks")}
+
+
+def test_a_request_sent_alone_keeps_how_long_it_took_and_a_batchs_answer_keeps_none(tmp_path):
+    """The practice report's time (ADR-0212 amendment 2): an answer sent alone is kept with the seconds the API took, and the timed
+    answers are read back as (output tokens, seconds) to estimate a batch's, which have no time of their own."""
+    usage = NS(model_dump=lambda mode=None: {"input_tokens": 100, "output_tokens": 250})
+    block = NS(model_dump=lambda mode=None, exclude_none=None: {"type": "text", "text": "{}"})
+    client = NS(messages=NS(create=lambda **params: NS(model=params["model"], stop_reason="end_turn", content=[block], usage=usage)))
+    store = Store(tmp_path)
+    request = {"model": "claude-haiku-5-5", "max_tokens": 10, "messages": [{"role": "user", "content": "a"}]}
+    resolve(client, {"a": request}, store, Spend(1.0), batch=False, log=lambda _: None)
+    assert store.get("a") is not None and store.time_of("a") is not None and store.time_of("a") >= 0
+    store.put("b", {"usage": {"output_tokens": 40}})  # as a batch keeps an answer: no time beside it
+    assert store.time_of("b") is None
+    assert store.timed_calls() == [(250, store.time_of("a"))]

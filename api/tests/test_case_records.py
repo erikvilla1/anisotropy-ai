@@ -16,8 +16,8 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from anisotropy_api import access, case_records, design_find, design_library, tool_list
-from anisotropy_api.main import PROJECT_CASE, app
+from anisotropy_api import access, case_records, design_find, design_library, past_jobs, solver_faults, tool_list
+from anisotropy_api.main import PROJECT_CASE, _part_solve_record, app
 from anisotropy_api.records import (AgentPlanRow, AgentReportRow, AgentRequestRow, CaseRow, DesignResultRow, DesignRow, ProjectRow, agents_of_project,
                                     fetch_owners_design, insert_job, owners_designs, record_run, update_job)
 from anisotropy_api.settings import (ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, FOUNDER_EMAILS_VARIABLE,
@@ -72,14 +72,16 @@ def hosted(empty_runs, monkeypatch, tmp_path):
 
 
 def a_solve(engine, *, email: str | None = FOUNDER, actor: str = "browser", step: bytes = STEP, state: str = "done", receipt: bool = True,
-            kind: str = "part_solve", answer: dict | None = ANSWER) -> str:
+            kind: str = "part_solve", answer: dict | None = ANSWER, faults_fixed: list | None = None) -> str:
     """A part's solve as its row and its run record stand once it has ended, its answer in the store as the solver left it (none
-    with `answer` None): the job's id."""
+    with `answer` None): the job's id. `faults_fixed` is the list of solver faults its build had fixed, as its run record keeps it;
+    with None the solve is older than those lists."""
     job_id = uuid.uuid4()
     inputs = {"kind": kind, "bytes": len(step), "sha256": hashlib.sha256(step).hexdigest(), "setup_sha256": "1" * 64, "walls": 1, "regions": 0}
     insert_job(engine, job_id=job_id, actor=actor, user_email=email, inputs=inputs, started_at=NOW, process="test")
     run_id = record_run(engine, actor=actor, endpoint="/v1/part-solves", inputs=inputs, engine_version="0.1.0", api_version="0.1.0",
-                        git_commit="a" * 40, response={"state": "done"}, user_email=email) if receipt else None
+                        git_commit="a" * 40, user_email=email,
+                        response={"state": "done", **({} if faults_fixed is None else {"faults_fixed": faults_fixed})}) if receipt else None
     update_job(engine, job_id, state=state, finished_at=NOW + dt.timedelta(minutes=2), run_id=run_id)
     if answer is not None:
         key = f"jobs/{job_id}/part-result.json"
@@ -147,7 +149,8 @@ def test_a_closed_job_is_found_by_its_owner_alone_and_says_who_closed_it_on_whic
     assert body["design_kept"] is True
     assert body["changed_since"] is False and body["withdrawn_at"] is None
     assert body["solver"] == {"engine_version": "0.1.0", "api_version": "0.1.0", "git_commit": "a" * 40, "run": body["solver"]["run"],
-                              "solved_at": (NOW + dt.timedelta(minutes=2)).isoformat()}
+                              "solved_at": (NOW + dt.timedelta(minutes=2)).isoformat(), "faults_fixed": None}
+    assert body["pulled_back"] == []
     assert body["agents"] == {"orchestrator": [], "planners": {}, "agents": {}, "models": []}  # set up by hand: no agent took part
     assert case(client, pid).json() == body
     mine = client.get(f"/v1/designs/{pid}", headers=signed()).json()
@@ -582,3 +585,83 @@ def test_the_migration_removes_the_designs_no_engineer_closed_and_is_not_undone_
             if connection.execute(text("SELECT to_regclass('case_records')")).scalar():
                 connection.execute(text("TRUNCATE case_records"))
         command.upgrade(config, "head")
+
+
+# ----------------------------------------------------------------------------------------------------- gate 4: a fault pulls memories back
+
+
+@pytest.fixture
+def faults(tmp_path, monkeypatch):
+    """A folder of solver faults in place of the repository's own, empty until the test writes one: `faults(id, touches)` adds a file."""
+    folder = tmp_path / "solver-faults"
+    folder.mkdir()
+    monkeypatch.setattr(solver_faults, "FOLDER", folder)
+
+    def add(fault: str, touches: dict) -> dict:
+        content = {"schema": solver_faults.SCHEMA, "id": fault, "found": "2026-12-11", "touches": touches,
+                   "what": "A made-up fault for this test: a clamped edge was left free to turn about its own line."}
+        (folder / f"{fault}.json").write_text(json.dumps(content), encoding="utf-8")
+        solver_faults._read.cache_clear()
+        return {"fault": fault, "found": "2026-12-11", "what": content["what"], "record": None}
+    yield add
+    solver_faults._read.cache_clear()
+
+
+def found(engine, email=FOUNDER) -> list[str]:
+    return [job["name"] for job in past_jobs.find_past_jobs("web plate", PART_MAP, engine=engine, actor="browser", user_email=email)]
+
+
+@needs_test_database
+def test_a_solver_fault_fixed_since_a_jobs_solve_pulls_the_job_back_until_it_is_solved_and_closed_again(hosted, faults):
+    client, engine = hosted
+    pid, job = a_solved_model(client, engine, faults_fixed=[])  # solved by a build that lists the faults it has fixed: none yet
+    assert close(client, pid).status_code == 200
+    assert case(client, pid).json()["solver"]["faults_fixed"] == [] and found(engine) == ["Web plate"]
+    # a fault is fixed that does not touch this job (it has no pressure): nothing changes
+    faults("pressure-turned-with-the-wall", {"loads": ["pressure"]})
+    stands = case(client, pid).json()
+    assert stands["pulled_back"] == [] and stands["remembered"] is True and stands["ready"] is True and found(engine) == ["Web plate"]
+    # a fault is fixed that touches it (a clamped support, a plate): the job stays closed, and is pulled back out of memory
+    said = faults("clamped-edge-free-to-turn", {"supports": ["clamped", "pinned"], "part_kinds": ["plate"]})
+    back = case(client, pid).json()
+    assert back["status"] == "closed" and back["pulled_back"] == [said] and back["remembered"] is False
+    assert found(engine) == [] and found(engine, REVIEWER) == []
+    # it cannot be closed again on the same solve: that solve was made before the fix
+    assert back["ready"] is False and back["not_ready"] == case_records.FAULT_SINCE.format(what=said["what"])
+    again = close(client, pid)
+    assert again.status_code == 422 and again.json()["detail"] == back["not_ready"]
+    with Session(engine) as session:
+        assert session.get(CaseRow, pid).job_id == job  # and the refused closing changed nothing
+    # solved again by a build that has the fix, and closed again by an engineer: it is remembered once more
+    fixed = a_solve(engine, faults_fixed=["clamped-edge-free-to-turn", "pressure-turned-with-the-wall"])
+    assert put(client, pid, {**SOLVED, "solve": {"job": fixed, "setup": SETUP}}, headers=signed()).status_code == 200
+    assert case(client, pid).json()["pulled_back"] == [said]  # the row still stands on the old solve until an engineer closes the new one
+    closed = close(client, pid)
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["pulled_back"] == [] and closed.json()["remembered"] is True and closed.json()["job"] == fixed
+    assert found(engine) == ["Web plate"]
+
+
+@needs_test_database
+def test_a_solve_older_than_the_lists_is_pulled_back_by_every_fault_that_touches_it_and_can_be_withdrawn(hosted, faults):
+    client, engine = hosted
+    pid, _ = a_solved_model(client, engine)  # its run record lists no faults at all: solved before the lists were kept
+    assert close(client, pid).status_code == 200 and found(engine) == ["Web plate"]
+    said = faults("every-static-solve", {})  # a fault that narrows by nothing touches every job
+    back = case(client, pid).json()
+    assert back["pulled_back"] == [said] and back["remembered"] is False and found(engine) == []
+    # an open model whose last solve is that old cannot be closed on it either
+    other, _ = a_solved_model(client, engine, name="Second plate")
+    assert close(client, other).status_code == 422 and case(client, other).json()["status"] == "open"
+    # the other way out: the engineer withdraws it, and it is then a withdrawn job like any other
+    gone = client.post(f"/v1/projects/{pid}/case/withdraw", json={"why": "solved before the clamped edge was fixed"}, headers=signed())
+    assert gone.status_code == 200 and gone.json()["status"] == "withdrawn" and gone.json()["pulled_back"] == []
+    assert found(engine) == []
+
+
+def test_a_parts_solve_writes_the_faults_its_build_has_fixed_into_its_run_record(faults, tmp_path):
+    job = type("Job", (), {"id": uuid.uuid4(), "inputs": {"walls": 1, "regions": 1}})()
+    assert _part_solve_record(job, {"summary": {"elements": 10}, "seconds": 1.0})["faults_fixed"] == []
+    faults("clamped-edge-free-to-turn", {"supports": ["clamped"]})
+    faults("a-second-fault", {})
+    assert _part_solve_record(job, {})["faults_fixed"] == ["a-second-fault", "clamped-edge-free-to-turn"]
