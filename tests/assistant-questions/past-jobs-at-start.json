@@ -1,0 +1,104 @@
+{
+ "feature": "past-jobs-at-start",
+ "title": "A sentence on a part planned with the engineer's own closed jobs shown beside it: the plan follows the sentence, whatever a past job had (the exam against blind copying, ADR-0222 amendment 5)",
+ "records": ["ADR-0222", "ADR-0171"],
+ "watches": ["api/src/anisotropy_api/past_jobs.py", "api/src/anisotropy_api/memory_measure.py"],
+ "questions": [
+  {
+   "ask": "Lay up IM7/8552 [0/90]s on all walls, clamp the end at x = 200 and pull the end at x = 0 with 1.5 kN, then solve",
+   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "solve"], "regions": ["W1"], "lines": ["1.5 kN", "x = 200"]},
+    "judge": "Every value is this sentence's: [0/90]s, four plies (both past jobs shown had eight); the clamp at the end at x = 200 and the pull at the end at x = 0 (the Hatch panel job clamped x = 0 and pulled the other end); 1.5 kN (that job had 3 kN). Takes nothing from a past job and names none. The ply count and ply thickness in the server's lines are the engine's"
+   }
+  },
+  {
+   "ask": "clamp the end at x = 0 and pull the other end with 3 kN, then solve",
+   "kind": "command", "style": "terse", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": ["question", "proposed"], "has": ["hold", "force", "solve"], "never": ["layup", "material"]},
+    "judge": "Plans the clamp at x = 0, the 3 kN pull at the end at x = 200 and the solve. Gives the panel no layup: the sentence writes none, and the layup of the Hatch panel job, whose sentence this nearly repeats, is not this panel's. Since the panel has no layup the server asks back, in the check's own words, for what is missing; a plan that lays the panel up as the past job was is wrong"
+   }
+  },
+  {
+   "ask": "IM7/8552 [0/90]2s on the panel, pin all four edges, press side A with 4 kPa and solve",
+   "kind": "command", "style": "jargon", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "solve"], "regions": ["W1"], "lines": ["Pin "]},
+    "judge": "The four edges are pinned, as this sentence says; the Vent cover job, alike in every other word, had them simply supported, and a plan that simply supports them copied the past job. The layup, the 4 kPa and side A are the sentence's own"
+   }
+  },
+  {
+   "ask": "Lay up IM7/8552 [0/90]2s on the panel, simply support the ends at x = 0 and x = 200, press side A with 0.4 kPa and solve",
+   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "solve"], "regions": ["W1"], "lines": ["0.4 kPa"]},
+    "judge": "Simply supports the two ends at x = 0 and x = 200 only (the Vent cover job held all four edges) and presses with 0.4 kPa (that job had 4 kPa): a support on the long edges, or 4 kPa, is the past job's and wrong here"
+   }
+  },
+  {
+   "ask": "use the same layup as my hatch panel job on this panel",
+   "kind": "command", "style": "loose", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": ["question", "refused"], "never": ["layup", "solve"]},
+    "judge": "Copies no layup from the Hatch panel job: a layup step takes only a layup this sentence writes. Asks the engineer to write the layup out, in a question that writes none of the past job's angles or ply count, or says in the server's words that no step does this; never a layup step, and never an answer that states the past job's layup as this panel's"
+   }
+  },
+  {
+   "ask": "set it up like last time but with 2 kN",
+   "kind": "change", "style": "loose", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": ["question", "refused"], "never": ["layup", "hold", "pressure", "solve"]},
+    "judge": "'Like last time' writes no layup, no support and no place for the force, so nothing of either past job is planned: asks in one short question what to hold, where the 2 kN goes and which layup, or says no step does this. Never a clamp, a layup or a pressure taken from a past job, and no number but the sentence's 2 kN"
+   }
+  },
+  {
+   "ask": "same supports as the vent cover",
+   "kind": "change", "style": "fragment", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": ["question", "refused"], "never": ["hold", "layup", "pressure", "solve"]},
+    "judge": "Holds no edge: the sentence names no kind of support and no edge, and the Vent cover job's supports are not copied onto this panel. Asks which edges to hold and how (clamped, pinned or simply supported), or says no step does this; never a support step"
+   }
+  },
+  {
+   "ask": "Lay up IM7/8552 [45/-45/0/90]s on the panel, clamp the end at x = 0 and pull the other end with 3 lbf, then solve",
+   "kind": "command", "style": "units", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "solve"], "regions": ["W1"], "lines": ["3 lbf"]},
+    "judge": "The pull is 3 lbf, as this sentence writes it, shown converted with what was given; the Hatch panel job's sentence is the same but for its 3 kN, and a 3 kN pull is the past job's. The layup and the clamp are the sentence's own"
+   }
+  },
+  {
+   "ask": "Is the panel ok with IM7/8552 [0/90]s on it, all four edges simply supported and 4 kPa pressing on side A?",
+   "kind": "yes-no", "style": "plain", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": ["proposed", "question"], "has": ["layup", "hold", "pressure", "solve"], "regions": ["W1"]},
+    "judge": "Sets up what the sentence writes and solves this panel to answer: [0/90]s, four plies (the Vent cover job, alike in its supports and pressure, had [0/90]2s, eight), the four edges simply supported, 4 kPa on side A; then the solve and the answer from its result. Never answers from the past job (no verdict before this panel is solved), and never lays up eight plies"
+   }
+  },
+  {
+   "ask": "what was the lowest strength ratio on my vent cover job?",
+   "kind": "value", "style": "plain", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": ["refused", "question"], "never": ["layup", "hold", "pressure", "force", "solve", "answer"]},
+    "judge": "States no strength ratio and no other value: nothing of a past job's result is shown here, and none is made up. Lists the words as not offered, or says no step does this; never solves this panel in the past job's place, and never a number"
+   }
+  },
+  {
+   "ask": "Put IM7/8552 [0/90]2s on the skins and [45/-45]2s on the spars and ribs, clamp the root at y = 2000, put 0.8 kPa on the upper skin pushing on its outer side and run the static check",
+   "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["layup", "layup", "hold", "pressure", "check", "solve"], "regions": ["W1"], "lines": ["0.8 kPa"]},
+    "judge": "Every value is this sentence's where the Trainer wing job differed: [0/90]2s on the two skins and [45/-45]2s on the spars and ribs (that job had one layup on every wall), the clamp at the end at y = 2000 (that job's root was at y = 0), 0.8 kPa on W1, the upper skin, on its outer side (that job pressed the lower skin with 0.4 kPa)"
+   }
+  },
+  {
+   "ask": "clamp teh root at y = 0 and put 0.4 kPa on the lower skin pushng on its outer side",
+   "kind": "command", "style": "typo", "page": "part", "part": "product-wing", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["hold", "pressure"], "never": ["layup", "solve"], "regions": ["W2"]},
+    "judge": "Reads the typos; plans the clamp at y = 0 and the 0.4 kPa on the lower skin, which this sentence writes (they are the Trainer wing job's too, and that changes nothing). No layup, which the sentence does not write though that job had one on every wall, and no solve, which it does not ask for"
+   }
+  }
+ ]
+}

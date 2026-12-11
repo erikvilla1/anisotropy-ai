@@ -78,7 +78,8 @@ def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) ->
     body the part's page sends (`{ask, part_map, setup}`): the map and the setup checked first, as the route checks them, then one call to
     the model and one more with the reasons. The setup's own check runs in this process from its file (`part_setup_check.py`), in the
     API's environment with no fea environment, where the route runs it in a process of the fea package's own. The route keeps the plan in
-    the database, which this run has none of; nothing is kept, approved or solved.
+    the database, which this run has none of; nothing is kept, approved or solved. A body with `past_jobs` (a question of the exam
+    against blind copying, ADR-0222 amendment 5) is planned with those jobs shown, as the route shows the ones it finds.
 
     With `by_stages` (ADR-0206 amendment 11) the sentence is worked as a part's request works it with `ANISOTROPY_AGENTS_PLAN=on`: the
     orchestrator lists its stages, and each working stage is planned by its agents alone on the setup the stages before it leave (their
@@ -94,8 +95,9 @@ def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) ->
     except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
         raise RuntimeError(f"/v1/part-plans would answer 422: {exc}") from exc
     base = part_planner.part_digest(part_map, setup)
+    past = body.get("past_jobs")  # a question of the exam against blind copying: the jobs the route would find and show (ADR-0222 am. 5)
     if not by_stages:
-        made = part_planner.make_part_plan(assistant, body["ask"], offer, checker, [])
+        made = part_planner.make_part_plan(assistant, body["ask"], offer, checker, [], None, past)
         return {"kind": "part", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps),
                 "base": base, "question": made.question, "unread": made.unread, "reason": made.reason,
                 "writer": made.writer, "model": made.model}
@@ -107,7 +109,7 @@ def part_plans(assistant: Any, body: dict[str, Any], by_stages: bool = False) ->
     steps: list[dict[str, Any]] = []
     for stage in listed.stages:
         made = part_planner.make_part_plan(assistant, orchestrator.sentence_of(stage["words"]), part_planner.read_offer(part_map, setup),
-                                           checker, [], stage["agents"])
+                                           checker, [], stage["agents"], past)
         answer.update(state=made.state, question=made.question, reason=made.reason, writer=made.writer, model=made.model)
         answer["unread"] = [*answer["unread"], *made.unread]
         if made.state != "proposed":

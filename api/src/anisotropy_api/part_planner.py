@@ -997,8 +997,25 @@ def _part_words(sentence: str, offer: Offer) -> dict[str, Any]:
     return part
 
 
-def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None) -> dict[str, Any]:
-    """What the model is shown (see the module). With `refused`, the plan it gave before and why the server refused it."""
+# What the model is told with the engineer's own closed jobs beside a sentence (ADR-0222 amendment 5). It is words in the view, not in
+# the planner's file: a request with no past job is the request it always was, byte for byte. The checks below hold what it says
+# whatever the model does: a step's value is the sentence's or the step is refused, and a question back writes no number of a job.
+PAST_JOBS_RULE = ("These are jobs this engineer closed as verified on parts like this one: for each, what was asked and how it was set "
+                  "up. They only show how words like these were read before. Plan this sentence alone: every layup, material, "
+                  "support, load, criterion and value of a step is one this sentence writes, never one a past job had. Where the "
+                  "sentence says other than a past job, the sentence is right. Where it leaves out something a past job had, leave "
+                  "it out too: the software asks the engineer for what is missing. Write nothing of a past job in a step or a question.")
+PAST_JOB_KEYS = ("name", "closed", "part", "asked", "set_up", "analysis")
+
+
+def past_jobs_shown(past_jobs: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """The past jobs as the model is shown them: what `past_jobs.start_example` words, without the job's id."""
+    return [{key: job.get(key) for key in PAST_JOB_KEYS} for job in past_jobs or [] if isinstance(job, dict)]
+
+
+def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None, past_jobs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """What the model is shown (see the module). With `refused`, the plan it gave before and why the server refused it. With
+    `past_jobs` (ADR-0222 amendment 5), the engineer's own closed jobs on parts like this one and the rule on them."""
     groups = []
     for group in offer.groups.values():
         kept = _one_per_seam(group.edges, offer)
@@ -1018,6 +1035,9 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
         "setup": _setup_view(offer.setup),
         "tools": [{"name": name, "does": TOOL_WORDS[name][0], "takes": dict(TOOL_WORDS[name][1])} for name in tools_on_offer(offer)],
     }
+    shown = past_jobs_shown(past_jobs)
+    if shown:
+        view["past_jobs"], view["past_jobs_rule"] = shown, PAST_JOBS_RULE
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
     return view
@@ -3384,6 +3404,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         return Checked(reasons=[words], said=words, final=True)
     # a question back may name the ends on offer by where the file puts them ("the end at x = 0 mm or the end at x = 400 mm?"), and any
     # number the view showed by the word it names it by ("the hole of 16 mm", ADR-0139 amendment 1)
+    # The view read here is the one with no past job in it (ADR-0222 amendment 5): a number only a past job wrote is not one the
+    # question may write, so a question back can carry nothing of a past job's setup.
     out, steps = _opened(raw, sentence, " ".join(group.words for group in offer.groups.values()), shown_numbers(part_view(sentence, offer)))
     material_asked = material_question(sentence, offer)
     if material_asked is not None:  # in the server's words, whatever the model planned or asked (ADR-0171 amendment 5)
@@ -3635,17 +3657,19 @@ def stage_specialist(agents: list[str] | tuple[str, ...] | None) -> specialists.
 
 
 def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker, calls: list,
-                   agents: list[str] | tuple[str, ...] | None = None) -> Planned:
+                   agents: list[str] | tuple[str, ...] | None = None, past_jobs: list[dict[str, Any]] | None = None) -> Planned:
     """The plan for a sentence on a part: the root asked back in the server's words when the sentence says the root or the tip and the
     part does not show which end it is (no model is asked), else `planner.plan_with` this module's view, schema and checks. With
-    `agents`, a stage's, the model is given the words of those agents alone and their tools, and a step of another's tool is refused."""
+    `agents`, a stage's, the model is given the words of those agents alone and their tools, and a step of another's tool is refused.
+    With `past_jobs` (ADR-0222 amendment 5), the model is also shown the engineer's own closed jobs on parts like this one; the checks
+    are the same, and they read the sentence alone: nothing a past job had passes them unless the sentence writes it too."""
     specialist = stage_specialist(agents)
     if specialist is not SPECIALIST:
         offer = dataclasses.replace(offer, stage_tools=specialist.tools_offered("part"))
     root = root_of(sentence, offer)
     if root is not None and root[0] == "open":
         return Planned("question", question=root_question(offer), writer="template")
-    return plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused), schema=part_schema(offer),
+    return plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused, past_jobs), schema=part_schema(offer),
                      check=lambda raw: check_part_plan(raw, sentence, offer, checker), system=specialist.instructions)
 
 
