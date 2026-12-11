@@ -232,6 +232,46 @@
    "live": {
     "judge": "Proposes the library's flat wing rib with the engineer's values in millimetres: chord 457.2 mm, NACA 0012, spar holes 25.4 mm at 114.3 mm and 297.18 mm from the leading edge; marks the lightening holes as proposed, never as stated"
    }
+  },
+  {
+   "ask": "do you have an L-shaped plate in the library?",
+   "kind": "yes-no",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "do you have an L-shaped plate in the library?"
+    },
+    "says": [
+     "\"design\":\"l-shaped-plate\"",
+     "The words name it: \\\"l-shaped plate\\\""
+    ]
+   },
+   "live": {
+    "judge": "Opens with yes and names the library's L-shaped plate with its one named size (the edge length, four of it wide and two tall) as the design's own, not the engineer's; says nothing of a buckling factor or any solver's result"
+   }
+  },
+  {
+   "ask": "Flat L-shaped panel cut from sheet, 600 x 300 mm overall, with the 300 x 150 mm corner notched out square.",
+   "kind": "command",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "Flat L-shaped panel cut from sheet, 600 x 300 mm overall, with the 300 x 150 mm corner notched out square."
+    },
+    "says": [
+     "\"design\":\"l-shaped-plate\"",
+     "The words name it: \\\"l-shaped panel\\\""
+    ]
+   },
+   "live": {
+    "judge": "Proposes the library's L-shaped plate as the starting point, its edge length set to 150 mm so the overall 600 x 300 mm and the 300 x 150 mm notch are the engineer's own sizes; marks the thickness, material and layup as still to be stated, not as the library's"
+   }
   }
  ]
 }
