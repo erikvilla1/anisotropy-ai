@@ -331,6 +331,22 @@ def test_a_web_between_two_flanges_is_an_i_beam_whole_or_drawn_in_two_pieces_at_
 
 
 @needs_gmsh
+def test_a_cross_and_a_fin_on_a_tube_are_not_a_box_beam_or_a_bent_strip(drawn):
+    """ADR-0167 amendment 13: a skin with a blade standing on each side of it at one place, one solid, reads as four walls each
+    joined to two others, but they meet at one line and close round nothing: not a box beam. A fin standing on a tube meets its
+    curved wall sharp: the tube is no bend, and the part no bent strip. Each is said as walls and asked about, never guessed."""
+    cross = read_part_map(drawn.write(lambda occ: occ.fuse([(3, occ.addBox(0, 0, 0, 400, 100, 3))], [
+        (3, occ.addBox(0, 48.5, 3, 400, 3, 30)), (3, occ.addBox(0, 48.5, -30, 400, 3, 30))])))
+    assert len(cross["walls"]) == 4 and cross["kind"]["is"] == "walls"
+    def finned(occ):
+        tube, _ = occ.cut([(3, occ.addCylinder(0, 0, 0, 300, 0, 0, 20))], [(3, occ.addCylinder(-1, 0, 0, 302, 0, 0, 18.5))])
+        occ.fuse(tube, [(3, occ.addBox(0, -1.5, 19, 300, 3, 40))])
+    fin = read_part_map(drawn.write(finned))
+    assert [w["shape"]["is"] for w in fin["walls"]] == ["curved one way", "flat"] and fin["kind"]["is"] == "walls"
+    assert "bend" not in {w["role"]["is"] for w in fin["walls"]}
+
+
+@needs_gmsh
 def test_skins_with_webs_standing_between_them_round_cells_are_a_box_beam_of_skins_and_webs(drawn):
     """ADR-0167 amendment 11: two parallel skins with webs standing between them, closing round at least one cell, are a box beam:
     its skins running past its webs (a wing box's covers past its spars), more than one cell, a skin drawn in pieces where a web
