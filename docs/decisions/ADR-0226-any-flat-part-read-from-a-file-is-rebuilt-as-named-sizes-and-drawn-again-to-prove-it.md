@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -503,3 +503,33 @@ a NACA 2412 drawn as one curve at 450 mm reads 450.0 (the fit 450.0001) and its 
 now asks the chord and the hole's x exactly as drawn in all five cases (1000.0 and 300.0, 600.0 and 180.0 for the one-curve ribs).
 Also tried by hand (not in the tests): 123.4567 mm stays 123.4567; 76.2 mm (3 in) reads 76.2; 999.6 mm reads 999.6. The fea part set (13 files):
 460 passed, the two wing solve tests among them once #675's map check was fixed (ADR-0167 amendment 7). API: 287 passed, 2 skipped.
+
+## Amendment 11, 2026-12-11 (a setup along a whole stretch the drawing cuts at other places is carried; within the plan the founder asked to deploy)
+
+**Context.** Amendment 9 proved a part whose file cuts its outline into edges at other places than our drawing does (one curve
+round a rib's nose against our upper and lower edges; a straight side the file draws as two edges), and listed any setup along
+such an edge as not carried. A rib held or loaded along its whole curved edge (fixed to a skin all round, a line load along it) is
+an ordinary setup, and it was lost when the engineer took the sizes.
+
+**Options.**
+1. Carry a setup on one file edge onto the drawing edge nearest it: holds half the rib; wrong.
+2. Cut the drawing's edges where the file's are (pieces, ADR-0187, with boxes): exact for a straight side, but a box round part of a
+   curve can take in part of the other edge (a cambered rib's lower surface rises above its chord aft), and a support's list would
+   name pieces the engineer never made.
+3. **Chosen:** a support or an edge load whose list names every edge of the file's run is carried onto every edge of the drawing's
+   run. The two runs are one stretch of outline (the proof matched their length and centre), a support holds every edge it lists,
+   and an edge force or moment is a total spread evenly along its edges, so nothing changes. One that names only some of a run, and a
+   piece or a finer mesh, which name one edge, are listed as not carried, each saying why.
+
+**Decision.** `part_onto._Onto.along` answers the drawing's edges for a file edge given the whole list it is in; `pairs` (supports'
+and edge loads' `on`) uses it, carries a run once and names no drawing edge twice. `_Onto.edge` (pieces, refine) lists an edge of a
+run as before, now saying that a piece or a finer mesh names one edge.
+
+**Evidence.** `fea/tests/test_part_onto.py::test_a_setup_along_the_whole_curve_the_drawing_cuts_at_its_nose_is_carried_onto_both_its_edges`:
+a NACA 4415 rib of 600 mm drawn as one curve, simply supported and loaded with 600 N along that curve: both carried onto our upper and
+lower edges (together the curve's length to 0.01 mm), the force's total unchanged and turned with the part; a finer mesh along the
+curve listed; the trailing edge's clamp carried as before; the carried setup has no problem on the drawing.
+`test_a_side_the_file_cuts_in_two_is_carried_whole_when_both_halves_are_named_and_listed_when_one_is`: a plate whose file draws a
+side as 45 and 75 mm edges, clamped and loaded along both, is clamped and loaded along the drawing's one side; a clamp along the 45 mm
+edge alone is listed ("part of that stretch"). The onto, replace, recipe and rebuild tests: 210 passed. API (part drawing, part match,
+rebuilt part): 75 passed.

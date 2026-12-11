@@ -106,20 +106,60 @@ def test_a_file_lying_along_its_own_axes_carries_its_held_freedoms_renamed_and_a
         setup_onto_drawing(setup, found, mirror, drawn)
 
 
-def test_an_edge_the_drawing_cuts_at_other_places_is_listed_as_not_carried_and_the_rest_is_carried(tmp_path):
-    # ADR-0226 amendment 9: a rib drawn as one curve round its nose is our upper and lower edges; a support along that curve is not
-    # carried onto them (it is said why), and one on its trailing edge is
+def test_a_setup_along_the_whole_curve_the_drawing_cuts_at_its_nose_is_carried_onto_both_its_edges(tmp_path):
+    # ADR-0226 amendment 11: a rib drawn as one curve round its nose is our upper and lower edges (amendment 9). A support and an edge
+    # force along that whole curve are along both of them, the force's total spread as before; a finer mesh along it names one edge
+    # and is listed; the trailing edge is carried as it was
     found = textbook_file(tmp_path, "4415", 600.0, 61, "one", hole=(12.0, 180.0, 22.5))
     rebuilt, drawn = drawn_of(tmp_path, found)
     wall = found["walls"][0]
     curve, trailing = sorted(wall["edges"], key=lambda e: -e["length_mm"])
-    setup = {"schema": SCHEMA, "supports": [{"id": "S1", "on": [{"wall": wall["id"], "edge": trailing["id"]}], "holds": "clamped"},
-                                            {"id": "S2", "on": [{"wall": wall["id"], "edge": curve["id"]}], "holds": "clamped"}]}
+    on_curve = [{"wall": wall["id"], "edge": curve["id"]}]
+    region = {"id": "R1", "walls": [wall["id"]], "zero_degrees": list(wall["along"]),
+              "plies": [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.375} for a in QUASI]}
+    setup = {"schema": SCHEMA, "regions": [region],
+             "supports": [{"id": "S1", "on": [{"wall": wall["id"], "edge": trailing["id"]}], "holds": "clamped"},
+                          {"id": "S2", "on": on_curve, "holds": "simply supported"}],
+             "loads": [{"id": "L1", "is": "edge force", "on": on_curve, "force_N": [0, 0, 600]}],
+             "refine": [{"id": "F1", "size_mm": 2, **on_curve[0]}]}
     carried, not_found = setup_onto_drawing(setup, found, rebuilt.motion, drawn)
+    assert [(n["in"], n["id"]) for n in not_found] == [("refine", "F1")]
+    assert "names one edge" in not_found[0]["says"]
+    drawn_wall = drawn.part_map["walls"][0]
+    drawn_trailing, *drawn_curve = sorted(drawn_wall["edges"], key=lambda e: e["length_mm"])
+    assert carried["supports"][0]["on"] == [{"wall": drawn_wall["id"], "edge": drawn_trailing["id"]}]
+    both = sorted(e["edge"] for e in carried["supports"][1]["on"])
+    assert {e["wall"] for e in carried["supports"][1]["on"]} == {drawn_wall["id"]} and both == sorted(e["id"] for e in drawn_curve)
+    assert sum(e["length_mm"] for e in drawn_curve) == pytest.approx(curve["length_mm"], abs=0.01)  # the same stretch of outline
+    assert carried["loads"] == [{**setup["loads"][0], "on": carried["supports"][1]["on"],
+                                 "force_N": pytest.approx(carried["loads"][0]["force_N"])}]
+    assert np.linalg.norm(carried["loads"][0]["force_N"]) == pytest.approx(600)  # the total, turned with the part, not split
+    assert check_part_setup(drawn.part_map, carried)["problems"] == []
+
+
+def test_a_side_the_file_cuts_in_two_is_carried_whole_when_both_halves_are_named_and_listed_when_one_is(tmp_path):
+    # ADR-0226 amendment 11 the other way round: the file draws a side as two edges, the drawing as one
+    from test_part_recipe import ROUND, cutout, part, rectangle, sheet
+
+    whole = draw_recipe(read_recipe(part(rectangle(80, 120), cutout("h", [40, 30], **ROUND))), tmp_path / "whole.step")
+    cut = part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [45, 0], [120, 0], [120, 80], [0, 80]]}), cutout("h", [40, 30], **ROUND))
+    in_two = draw_recipe(read_recipe(cut), tmp_path / "in-two.step").part_map
+    wall = in_two["walls"][0]
+    halves = [e for e in wall["edges"] if abs(e["centre_mm"][1]) < 1e-6]
+    assert sorted(round(e["length_mm"]) for e in halves) == [45, 75]
+    short = min(halves, key=lambda e: e["length_mm"])
+    setup = {"schema": SCHEMA, "supports": [{"id": "S1", "on": [{"wall": wall["id"], "edge": e["id"]} for e in halves], "holds": "clamped"},
+                                            {"id": "S2", "on": [{"wall": wall["id"], "edge": short["id"]}], "holds": "clamped"}],
+             "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": wall["id"], "edge": e["id"]} for e in halves],
+                        "force_N": [0, 0, 120]}]}
+    still = {"rotation": np.eye(3).tolist(), "shift_mm": [0.0, 0.0, 0.0]}
+    carried, not_found = setup_onto_drawing(setup, in_two, still, whole)
     assert [(n["in"], n["id"]) for n in not_found] == [("supports", "S2")]
-    assert "cut into edges at other places" in not_found[0]["says"]
-    drawn_trailing = min(drawn.part_map["walls"][0]["edges"], key=lambda e: e["length_mm"])
-    assert carried["supports"] == [{**setup["supports"][0], "on": [{"wall": drawn.part_map["walls"][0]["id"], "edge": drawn_trailing["id"]}]}]
+    assert "without" in not_found[0]["says"] and "part of that stretch" in not_found[0]["says"]
+    drawn_wall = whole.part_map["walls"][0]
+    side = next(e for e in drawn_wall["edges"] if abs(e["centre_mm"][1]) < 1e-6)
+    assert carried["supports"] == [{**setup["supports"][0], "on": [{"wall": drawn_wall["id"], "edge": side["id"]}]}]
+    assert carried["loads"] == [{**setup["loads"][0], "on": [{"wall": drawn_wall["id"], "edge": side["id"]}]}]
 
 
 def test_the_tool_moves_a_part_held_as_its_file_onto_its_drawing_with_its_setup_then_resizes_it(tmp_path):

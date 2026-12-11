@@ -7,8 +7,10 @@ size is a drawing of one description to another (`part_replace.replace_setup`) a
 What was set up on the file before then is carried onto the drawing here:
 
 - a wall, an edge and a hole by the proof's own pairing (`part_recipe.paired_parts`): the drawing's wall at the file's wall's centre,
-  each edge and hole of it at theirs. An edge the drawing cuts at other places (amendment 9: a run of edges paired with a run) is not
-  carried yet, and is listed as such;
+  each edge and hole of it at theirs. Where the drawing cuts a stretch of the outline into edges at other places than the file
+  (amendment 9: a run of edges paired with a run), a support or an edge load that names every edge of the file's run is carried onto
+  every edge of the drawing's (amendment 11): it is the same stretch, and an edge force is a total spread evenly along it. One that
+  names only some of the run, and a piece or a finer mesh, which name one edge, are not carried yet, and are listed as such;
 - a point (a probe, a point force, a path's ends) moved by the motion, then laid on its new wall's mid-surface: it must lie within the
   proof's tolerance, half the file's wall thickness (a solid file's point may be on its face) and a micrometre of it, else it is not
   found;
@@ -72,13 +74,31 @@ class _Onto:
         found = self.edges.get((wall, edge))
         if found is not None:
             return found, ""
-        # an edge of a run the drawing cuts at other places (an airfoil's outline drawn as one curve, ours cut at its nose): what is set
-        # along part of the run cannot be said along the drawing's edges, nor along one of them what is set along the whole
+        # an edge of a run the drawing cuts at other places (an airfoil's outline drawn as one curve, ours cut at its nose): a piece or a
+        # finer mesh names one edge, and the drawing has several there (a support or an edge load is carried by `along`)
         run = next((drawn for (own, edges), drawn in self.runs.items() if own == wall and edge in edges), None)
         if run is not None:
             return None, (f"the edge {edge} of wall {wall} is drawn cut into edges at other places ({', '.join(run[1])} of wall "
-                          f"{run[0]}), and a setup along it is not carried onto them yet")
+                          f"{run[0]}), and a piece of it or a finer mesh along it names one edge, so it is not carried onto them yet")
         return None, f"the edge {edge} of wall {wall} has no edge of the drawing at its place"
+
+    def along(self, wall: Any, edge: Any, named: set[tuple[Any, Any]]) -> tuple[list[tuple[str, str]], list[tuple[str, str]], str]:
+        """The drawing's edges for the file's edge in a list that names `named` (a support's or an edge load's): its own pair, or, for
+        an edge of a run the drawing cuts at other places, every edge of the drawing's run where the list names every edge of the
+        file's (the same stretch of outline, amendment 11); with the file's edges that answer covers, or why none."""
+        found = self.edges.get((wall, edge))
+        if found is not None:
+            return [found], [(wall, edge)], ""
+        for (own, edges), (drawn_wall, drawn_edges) in self.runs.items():
+            if own != wall or edge not in edges:
+                continue
+            missing = [e for e in edges if (own, e) not in named]
+            if missing:
+                return [], [], (f"the edge {edge} of wall {wall} is part of a stretch of its outline that the drawing cuts at other places "
+                                f"(its {', '.join(edges)} are the drawing's {', '.join(drawn_edges)} of wall {drawn_wall}), and the setup "
+                                f"names it without {', '.join(missing)}: a setup along part of that stretch is not carried yet")
+            return [(drawn_wall, e) for e in drawn_edges], [(own, e) for e in edges], ""
+        return [], [], f"the edge {edge} of wall {wall} has no edge of the drawing at its place"
 
     def hole(self, wall: Any, hole: Any) -> tuple[tuple[str, str] | None, str]:
         found = self.holes.get((wall, hole))
@@ -182,16 +202,21 @@ def setup_onto_drawing(setup: dict[str, Any], part_map: dict[str, Any], motion: 
 
         def pairs(listed_pairs: list) -> tuple[list | None, str]:
             out: list[dict] = []
+            named = {(entry["wall"], entry["edge"]) for entry in listed_pairs if "piece" not in entry}
+            covered: set[tuple[Any, Any]] = set()
             for entry in listed_pairs:
                 if "piece" in entry:
                     if entry["piece"] not in pieces_kept:
                         return None, f"its piece {entry['piece']} is not carried"
                     out.append(dict(entry))
                     continue
-                edge, why = onto.edge(entry["wall"], entry["edge"])
-                if edge is None:
+                if (entry["wall"], entry["edge"]) in covered:  # an edge of a run already carried whole
+                    continue
+                edges, done, why = onto.along(entry["wall"], entry["edge"], named)
+                if why:
                     return None, why
-                out.append({"wall": edge[0], "edge": edge[1]})
+                covered.update(done)
+                out += [{"wall": wall, "edge": edge} for wall, edge in edges if {"wall": wall, "edge": edge} not in out]
             return out, ""
 
         def walls(listed_walls: list) -> tuple[list | None, str]:
