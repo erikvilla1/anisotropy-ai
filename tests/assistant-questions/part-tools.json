@@ -293,9 +293,9 @@
     },
     "says": [
      "\"state\":\"running\"",
-     "\"stage\":\"mesh\"",
+     "\"stage\":\"check\"",
      "\"run\":{\"kind\":\"repair\",\"part_id\":\"p1\",\"wall\":\"W2\"",
-     "\"stages_left\":[\"solve\",\"site\",\"repair\"]"
+     "\"stages_left\":[\"mesh\",\"solve\",\"site\",\"repair\"]"
     ]
    }
   },

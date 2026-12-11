@@ -1892,17 +1892,34 @@ class PartSetupResponse(Contract):
     seconds: float
 
 
+class PartMotion(Contract):
+    """How a part's own file lies in its description's axes (ADR-0226 amendment 1): a place in the description is `rotation` times
+    the place in the file plus `shift_mm`."""
+
+    rotation: Matrix3
+    shift_mm: Vector3
+
+
 class PartRedrawRequest(Contract):
     """A part drawn from a description, to be drawn again at other named sizes with its setup carried over (ADR-0206 amendment 26):
     `description`, the `anisotropy.drawn-part.v2` it was drawn from; `sizes`, the named sizes that change, each of the description's
     own; `design`, the id of the library design the model names; `part_map` and `setup`, the part and its setup as the page holds
-    them."""
+    them. With `motion` the part the page holds is its own file, which the description draws laid by that motion (a file matched to
+    a design, or rebuilt from itself: ADR-0226 amendment 1): its setup is carried onto the drawing, and `sizes` may be empty, the
+    part moved onto its own drawing alone."""
 
     description: dict[str, Any]
-    sizes: dict[str, float] = Field(min_length=1, max_length=8)
+    sizes: dict[str, float] = Field(max_length=8)
     design: str = Field(min_length=1, max_length=120)
     part_map: dict[str, Any]
     setup: dict[str, Any]
+    motion: PartMotion | None = None
+
+    @model_validator(mode="after")
+    def _sizes_or_a_motion(self) -> Self:
+        if not self.sizes and self.motion is None:
+            raise ValueError("A part drawn again changes one named size or more, or is moved onto its own drawing with the motion that lays its file there")
+        return self
 
 
 class PartMatchRequest(Contract):
@@ -1926,7 +1943,8 @@ class PartMatch(Contract):
     """The library design a read part is (ADR-0215): the design's `design` id, `name` and `kind`, its named `sizes` as this part has
     them, and `drawn`, the design's description at those sizes, which draws this part: its sizes can be changed. `source` is `library`;
     `file` when no design of the library is the part and it was rebuilt from its own file as named sizes (ADR-0226), its `design` then
-    `rebuilt_part.REBUILT_DESIGN` and `notes` what the rebuild leaves to the setup (a solid file's thickness)."""
+    `rebuilt_part.REBUILT_DESIGN` and `notes` what the rebuild leaves to the setup (a solid file's thickness). `motion` lays the file
+    in the description's axes, where taking the sizes moves the part (ADR-0226 amendment 1)."""
 
     design: str
     name: str
@@ -1935,6 +1953,7 @@ class PartMatch(Contract):
     drawn: dict[str, Any]
     source: Literal["library", "file"] = "library"
     notes: list[str] = []
+    motion: PartMotion | None = None
 
 
 class PartMatchResponse(Contract):

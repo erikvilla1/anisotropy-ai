@@ -150,7 +150,7 @@
   },
   {
    "name": "flange_angle_degrees",
-   "role": "flange angle",
+   "role": "the angle the flange is bent from the wall it stands on (90 stands square)",
    "unit": "degrees"
   },
   {
@@ -204,6 +204,313 @@
     "cutout_count"
    ],
    "role": "the width of each cutout, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "corner_radius_mm",
+   "role": "the radius of the part's rounded corners",
+   "unit": "mm"
+  },
+  {
+   "name": "inside_corner_radius_mm",
+   "role": "the radius of the part's rounded inside corners",
+   "unit": "mm"
+  },
+  {
+   "name": "corner_a_radius_mm",
+   "beside": [
+    "corner_b_radius_mm"
+   ],
+   "role": "the radius of the part's rounded corners A, the 1st radius met going round the outline from its corner nearest x = 0, y = 0",
+   "unit": "mm"
+  },
+  {
+   "name": "corner_b_radius_mm",
+   "beside": [
+    "corner_a_radius_mm"
+   ],
+   "role": "the radius of the part's rounded corners B, the 2nd radius met going round the outline from its corner nearest x = 0, y = 0",
+   "unit": "mm"
+  },
+  {
+   "name": "inside_corner_c_radius_mm",
+   "role": "the radius of the part's rounded inside corners C, the 3rd radius met going round the outline from its corner nearest x = 0, y = 0",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_corner_radius_mm",
+   "role": "the radius of the rounded corners of the cutout",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_b_corner_radius_mm",
+   "role": "the radius of the rounded corners of cutout B",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_corner_radius_mm",
+   "beside": [
+    "cutout_count"
+   ],
+   "role": "the radius of the rounded corners of each cutout",
+   "unit": "mm"
+  },
+  {
+   "name": "chord_mm",
+   "beside": [
+    "hole_a_diameter_mm"
+   ],
+   "role": "the chord of the part's airfoil outline, from its nose to its trailing edge (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_a_x_mm",
+   "beside": [
+    "chord_mm",
+    "hole_a_count"
+   ],
+   "role": "where the first hole A's centre is, along the chord from the nose (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_x_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "where the hole's centre is, along the chord from the nose (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_y_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "where the hole's centre is, from the chord line toward the upper surface (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_a_pitch_x_mm",
+   "beside": [
+    "chord_mm",
+    "hole_a_count"
+   ],
+   "role": "the spacing of the holes A, centre to centre, along the chord (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_width_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "the width of the cutout, along the chord (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_height_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "the height of the cutout, across the chord (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_height_mm",
+   "role": "the height of the flange, from the side it stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_height_mm",
+   "role": "the height of each of the flanges, from the side each stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_angle_degrees",
+   "role": "the angle each of the flanges is bent from the wall it stands on (90 stands square)",
+   "unit": "degrees"
+  },
+  {
+   "name": "flange_b_height_mm",
+   "beside": [
+    "flange_a_height_mm"
+   ],
+   "role": "the height of flange B, from the side it stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_a_angle_degrees",
+   "beside": [
+    "flange_b_angle_degrees"
+   ],
+   "role": "the angle each of the flanges A is bent from the wall it stands on (90 stands square)",
+   "unit": "degrees"
+  },
+  {
+   "name": "width_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the base wall's width, across it (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "length_mm",
+   "beside": [
+    "flanges_height_mm"
+   ],
+   "role": "the base wall's length, along it (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "bend_radius_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the radius of the bends, at the middle of the wall's thickness (half the thickness more than inside each bend)",
+   "unit": "mm"
+  },
+  {
+   "name": "bend_a_radius_mm",
+   "beside": [
+    "bend_b_radius_mm"
+   ],
+   "role": "the radius of bends A, at the middle of the wall's thickness (half the thickness more than inside each bend): the 1st radius met building the flanges out from the base wall",
+   "unit": "mm"
+  },
+  {
+   "name": "bend_b_radius_mm",
+   "beside": [
+    "bend_a_radius_mm"
+   ],
+   "role": "the radius of bends B, at the middle of the wall's thickness (half the thickness more than inside each bend): the 2nd radius met building the flanges out from the base wall",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_2_along_mm",
+   "beside": [
+    "hole_2_count",
+    "flange_height_mm"
+   ],
+   "role": "where the first hole 2's centre is along its flange, from the end of the edge the flange stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_a_up_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "where hole A's centre is up its flange, from the edge the flange stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_2_pitch_along_mm",
+   "beside": [
+    "hole_2_count"
+   ],
+   "role": "the spacing of the holes 2, centre to centre, along their flange's edge",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_b_1_pitch_up_mm",
+   "beside": [
+    "slot_b_1_count"
+   ],
+   "role": "the spacing of the slots B1, centre to centre, up their flange",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_row_pitch_along_mm",
+   "beside": [
+    "cutout_count"
+   ],
+   "role": "the spacing between the rows of cutouts, along their flange's edge",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_row_pitch_up_mm",
+   "beside": [
+    "cutout_count"
+   ],
+   "role": "the spacing between the rows of cutouts, up their flange",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_width_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the width of the cutout: across the base wall (x), or along the edge in a flange",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_height_mm",
+   "beside": [
+    "flanges_a_height_mm"
+   ],
+   "role": "the height of the cutout: along the base wall (y), or up from the edge in a flange",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_length_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the length of the flange along the side it stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_length_mm",
+   "beside": [
+    "flanges_height_mm"
+   ],
+   "role": "the length of each of the flanges along the side each stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_b_length_mm",
+   "beside": [
+    "flanges_b_height_mm"
+   ],
+   "role": "the length of each of the flanges B along the side each stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_along_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "where the middle of the flange is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_a_along_mm",
+   "beside": [
+    "flange_a_height_mm"
+   ],
+   "role": "where the middle of flange A is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_along_mm",
+   "beside": [
+    "flanges_height_mm"
+   ],
+   "role": "where the middle of a flange is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_a_along_2_mm",
+   "beside": [
+    "flanges_a_height_mm"
+   ],
+   "role": "where the middle of a flange A is along the side it stands on, from the end of that side (the 2nd such place)",
+   "unit": "mm"
+  },
+  {
+   "name": "width_mm",
+   "beside": [
+    "flange_length_mm"
+   ],
+   "role": "the base wall's width, across it (x)",
    "unit": "mm"
   }
  ]

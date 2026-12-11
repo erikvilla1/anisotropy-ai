@@ -723,3 +723,69 @@ def test_the_part_pages_example_is_read_as_a_channel_of_three_walls():
     mapped = read_part_map(Path(__file__).parents[2] / "public" / "examples" / "c-channel.step")
     assert mapped["kind"]["is"] == "bent strip"
     assert sorted(round(w["area_mm2"]) for w in mapped["walls"]) == [12000, 12000, 24000]  # two 30 mm flanges and a 60 mm web, 400 mm long
+
+
+def airfoil_face(tmp_path, name, pieces, turned=None):
+    """The map of a NACA 4415 rib of 450 mm chord drawn through the definition's points (61 a surface), its outline in `pieces`: one
+    spline round the nose ("one"), that spline cut at the nose ("cut") or two splines from the nose ("two"); turned anywhere if asked."""
+    import gmsh
+    from anisotropy_engine.wing.airfoil import naca4
+
+    stations = [(1 - math.cos(math.pi * k / 60)) / 2 for k in range(61)]
+    upper, lower = ([(x * 450, z * 450) for x, z in surface] for surface in naca4("4415").outline_points(stations))
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.add(name)
+        occ = gmsh.model.occ
+        if pieces == "two":
+            nose = occ.addPoint(0, 0, 0)
+            top = [nose] + [occ.addPoint(x, y, 0) for x, y in upper[1:]]
+            bottom = [nose] + [occ.addPoint(x, y, 0) for x, y in lower[1:]]
+            curves = [occ.addSpline(top), occ.addLine(top[-1], bottom[-1]), occ.addSpline(bottom)]
+            occ.remove([(0, t) for t in top[1:-1] + bottom[1:-1]])  # a file holds no loose points
+        else:
+            tags = [occ.addPoint(x, y, 0) for x, y in upper[::-1] + lower[1:]]
+            curves = [occ.addSpline(tags), occ.addLine(tags[-1], tags[0])]
+            occ.remove([(0, t) for t in tags[1:-1] if pieces == "one" or t != tags[60]])
+            if pieces == "cut":
+                _, (halves, aft, *_) = occ.fragment([(1, c) for c in curves], [(0, tags[60])])
+                curves = [t for _, t in halves] + [aft[0][1]]
+        face = [(2, occ.addPlaneSurface([occ.addCurveLoop(curves)]))]
+        if turned is not None:
+            axis, degrees, shift = turned
+            occ.rotate(face, 0, 0, 0, *axis, math.radians(degrees))
+            occ.translate(face, *shift)
+        occ.synchronize()
+        path = tmp_path / f"{name}.step"
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+    (wall,) = read_part_map(path)["walls"]
+    return wall
+
+
+@needs_gmsh
+def test_a_flat_wall_bounded_by_long_splines_reads_one_area_and_centre_however_its_outline_is_split(tmp_path):
+    # The kernel's own rule read the one spline's face 0.16 % large; integrated along its curves, each reading is the shoelace sum of
+    # the definition's 40 001 points a surface (6 999.1 mm2 here) to a few hundredths of a square millimetre, the splines' own
+    # difference from the formula
+    from anisotropy_engine.wing.airfoil import naca4
+
+    upper, lower = naca4("4415").outline_points([(1 - math.cos(math.pi * k / 40000)) / 2 for k in range(40001)])
+    points = [(x * 450, z * 450) for x, z in list(upper)[::-1] + list(lower)[1:]]
+    exact = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))) / 2
+    walls = {pieces: airfoil_face(tmp_path, pieces, pieces) for pieces in ("one", "cut", "two")}
+    for wall in walls.values():
+        assert wall["area_mm2"] == pytest.approx(exact, abs=0.02)
+        assert wall["centre_mm"] == pytest.approx(walls["cut"]["centre_mm"], abs=2e-4)
+
+
+@needs_gmsh
+def test_a_curved_outlines_box_runs_along_its_longest_reach_wherever_the_file_lies(tmp_path):
+    # a cambered rib's box was the file's axes' where they gave the smallest: turned, another; now its longest reach (near its chord)
+    flat = airfoil_face(tmp_path, "flat", "cut")
+    turned = airfoil_face(tmp_path, "turned", "cut", turned=((1.0, 2.0, 3.0), 37.0, (250.0, -80.0, 33.3)))
+    assert turned["size_mm"] == pytest.approx(flat["size_mm"], abs=1e-5)
+    assert flat["size_mm"][0] == pytest.approx(450.306, abs=1e-3)  # from the trailing edge's upper end to the nose's farthest point
+    assert abs(flat["along"][0]) > 0.9999  # along the chord, near enough
