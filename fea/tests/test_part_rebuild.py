@@ -13,7 +13,7 @@ import pytest
 
 from anisotropy_fea import part_map, part_recipe
 from anisotropy_fea.part_fit import match_design
-from anisotropy_fea.part_rebuild import SAME_PART_MM, prove, rebuild, rebuild_part, size_unit
+from anisotropy_fea.part_rebuild import SAME_MM, SAME_PART_MM, prove, rebuild, rebuild_part, size_unit
 
 gmsh = pytest.importorskip("gmsh")
 
@@ -389,6 +389,29 @@ def test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_prov
     assert rebuilt.description["moves"][0]["outline"] == {"is": "airfoil", "naca": digits, "chord_mm": {"size": "chord_mm"}}
     assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, "hole_diameter_mm": 12.0, "hole_x_mm": 0.3 * chord,
                                                           "hole_y_mm": camber}, abs=1e-3)
+    # the chord as drawn, from the point at the nose or made round where the file cannot tell (amendment 10), and the hole from it
+    assert (rebuilt.description["sizes"]["chord_mm"], rebuilt.description["sizes"]["hole_x_mm"]) == (chord, round(0.3 * chord, 4))
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+@pytest.mark.parametrize("chord, read", [
+    (450.0, 450.0),  # a whole millimetre: the fit's hair off it (450.0001) is no size of the file's
+    (457.2, 457.2),  # eighteen inches: a tenth, never the whole millimetre beside it, which lies farther from the points
+    (300.004, None),  # four micrometres off round: farther than the file can be off, so the fit's chord stands
+])
+def test_a_fitted_chord_is_made_round_only_where_the_file_cannot_tell_it_from_the_round_one(tmp_path, chord, read):
+    # ADR-0226 amendment 10: a rib drawn as one curve round its nose has no point there, and its chord is the fit's
+    from anisotropy_engine.wing.airfoil import naca4
+
+    camber = naca4("2412").camber_height(0.3) * chord
+    found = textbook_file(tmp_path, "2412", chord, 61, "one", hole=(6.0, 0.3 * chord, camber))
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    sizes = rebuilt.description["sizes"]
+    if read is not None:
+        assert (sizes["chord_mm"], sizes["hole_x_mm"]) == (read, round(0.3 * read, 4))
+    else:
+        assert sizes["chord_mm"] == pytest.approx(chord, abs=SAME_MM) and sizes["chord_mm"] != round(chord, 2)
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 

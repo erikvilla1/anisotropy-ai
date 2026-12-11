@@ -30,6 +30,7 @@ How a description is written (`rebuild`):
   in the order met going round from the corner nearest the origin). A rectangle rounded alike at all four corners stays a rectangle.
   An outline of curves is an airfoil (`_airfoil`): the NACA four-digit airfoil, drawn as its definition draws it (each surface laid
   off square to the camber line), that lies within `AIRFOIL_SHARE` of its chord of every point traced, by its digits and `chord_mm`;
+  a chord found by fitting alone is stated round where the file cannot tell it from the round one (`_round_chord`);
   the axes then have their origin at its nose, x along its chord and y toward its upper surface, as the description draws an airfoil.
 - The flanges (`_flanges`): each wall standing on the sheet, or on a flange, as the wall it stands on and which straight side, its
   height from that side and its angle from that wall's plane, turned toward that wall's side A or away from it, as the description
@@ -70,6 +71,7 @@ from __future__ import annotations
 import copy
 import functools
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -681,6 +683,29 @@ def _naca_digits(chain: np.ndarray, at: int) -> list[str]:
     return tried
 
 
+ROUND_CHORD_MM = (1.0, 0.1, 0.01)  # the round chords a fitted one is tried at, coarsest first
+
+
+def _round_chord(off: Callable[[float, float], np.ndarray], far: float, turn: float, chord: float) -> tuple[float, float, float]:
+    """The chord a fit found (`_airfoil`), made round where the file cannot tell the two apart: the coarsest of a whole millimetre, a
+    tenth or a hundredth nearest it whose outline, its way found again with that chord held, lies no more than `SAME_MM` farther from
+    the traced points than the fitted one's. A fit's chord is the nearest of all, and so a hair off what the file was drawn at (a
+    thousand millimetres read 1000.0007): where a round one fits as well as the file can tell, it is that one. Else the fit's stands.
+    `off` gives each traced point's distance from the outline as a share of the chord, `far` its largest at the fit."""
+    from scipy.optimize import least_squares
+
+    for step in ROUND_CHORD_MM:
+        rounded = round(round(chord / step) * step, 6)  # 457.2, not 457.20000000000005
+        if abs(rounded - chord) <= 1e-9:
+            return far, turn, chord
+        fit = least_squares(lambda v, c=rounded: off(turn + v[0], c), [0.0], x_scale=[1e-3], xtol=1e-12, ftol=1e-12, max_nfev=40)
+        held = turn + float(fit.x[0])
+        out = float(np.max(off(held, rounded)))
+        if out * rounded <= far * chord + SAME_MM:
+            return out, held, rounded
+    return far, turn, chord
+
+
 def _airfoil(pieces: list[_Piece], frame: _Frame, sizes: _Sizes) -> dict[str, Any]:
     """An outline of curves read as a NACA four-digit airfoil: its trailing edge the straight piece that closes it (an open trailing
     edge) or the one corner where its pieces meet at an angle (a closed one). The formula's airfoil, drawn as its definition draws it
@@ -742,14 +767,17 @@ def _airfoil(pieces: list[_Piece], frame: _Frame, sizes: _Sizes) -> dict[str, An
     # A file drawn through the definition's points has a point at its nose, where its upper and lower curves meet: a joint of the
     # outline within the formula's share of the chord of the nose found is that point, and the chord runs from it.
     nose = tail - chord * np.array([math.cos(turn), math.sin(turn)])
+    jointed = False
     for joint in sorted(joints, key=lambda j: float(np.linalg.norm(j - nose))):
         if float(np.linalg.norm(joint - nose)) > AIRFOIL_SHARE * chord:
             break
         at_joint = (math.atan2(*(tail - joint)[::-1]), float(np.linalg.norm(tail - joint)))
         off = float(np.max(_off_line(laid(*at_joint, sign), digits)))
         if off <= AIRFOIL_SHARE:
-            far, (turn, chord) = off, at_joint
+            far, (turn, chord), jointed = off, at_joint, True
         break
+    if not jointed and far <= AIRFOIL_SHARE:
+        far, turn, chord = _round_chord(lambda t, c: _off_line(laid(t, c, sign), digits), far, turn, chord)
     if far > AIRFOIL_SHARE:
         raise _NotRead(f"Its outline has curved edges that are no NACA four-digit airfoil (the nearest, NACA {digits}, lies "
                        f"{far * chord:.3g} mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and "

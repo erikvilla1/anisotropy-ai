@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -476,3 +476,30 @@ kernel's centre of its side face, 0.49 mm off for a 600 mm rib) is ADR-0167 amen
 squares alone, so it is stated to a tenth of a micrometre as found (600.0005 mm for a 600 mm rib), not rounded.
 
 **Evidence.** `fea/tests/test_part_rebuild.py::test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_proved` gains a NACA 4415 of 1000 mm through 81 points a surface as one uncut spline, and the same of 600 mm through 61 points as a 3 mm solid turned over: both rebuilt and proved. `fea/tests/test_part_recipe.py::test_an_outline_cut_into_edges_at_other_places_is_the_same_outline_and_its_runs_are_paired`: a plate whose file cuts a side in two (45 and 75 mm) is the plate drawn whole, either way round, with one run paired; the same side bent 0.5 mm is not. `test_same_part_compares_each_edge_so_notches_moved_to_other_sides_are_a_difference` still finds the moved notches. `fea/tests/test_part_onto.py::test_an_edge_the_drawing_cuts_at_other_places_is_listed_as_not_carried_and_the_rest_is_carried`. Measured on the 600 mm solid rib: the file's curve 1238.9685 mm long, centre (293.9166, 16.3090) mm; our upper and lower as a run 1238.9695 mm, (293.9168, 16.3090) mm. The fea part set: 527 passed.
+
+## Amendment 10, 2026-12-11 (a fitted chord is made round where the file cannot tell it apart; within the plan the founder asked to deploy)
+
+**Context.** Amendment 9 left a rib drawn as one curve round its nose with a chord read by least squares alone: 1000.0007 mm for a
+1000 mm rib, 600.0005 mm for a 600 mm one, and the hole placed from that nose at 300.0007 mm and 180.0005 mm. The rebuild proved,
+but the engineer is offered sizes nobody drew, and the next change ("chord 1200") starts from them. The fit is the nearest of all
+chords, so it lands a hair off what the file was drawn at; nothing in the file tells the two apart.
+
+**Options.**
+1. State every size rounded to a hundredth of a millimetre: a size drawn in inches (3.175 mm) or to a micrometre would change, and the
+   rounded part may no longer be the file's.
+2. Leave the fit's chord: true to the fit, untidy for the engineer, and every place measured from the nose carries the hair.
+3. **Chosen:** where no joint of the file's curves fixed the chord (amendment 8), try the round chord nearest the fit, coarsest
+   first (a whole millimetre, a tenth, a hundredth); for each, find the chord's way again with that chord held, and take the first
+   whose outline lies no more than `SAME_MM` (1 µm) farther from the traced points than the fit's. Else the fit's chord stands.
+   The part drawn from it is then proved against the file as any other.
+
+**Decision.** `part_rebuild._round_chord` (steps `ROUND_CHORD_MM`), called by `_airfoil` when the chord did not come from a nose
+joint. Only the chord is made round: the hole and flange places follow from the nose it places; no other size is touched. A chord a
+few micrometres off round is a different chord to the file and stays as fitted.
+
+**Evidence.** `fea/tests/test_part_rebuild.py::test_a_fitted_chord_is_made_round_only_where_the_file_cannot_tell_it_from_the_round_one`:
+a NACA 2412 drawn as one curve at 450 mm reads 450.0 (the fit 450.0001) and its hole 135.0; at 457.2 mm (18 in) it reads 457.2, not
+457; at 300.004 mm it stays 300.0041 (within 1 µm of the drawn chord, not 300.0); each proved. `test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_proved`
+now asks the chord and the hole's x exactly as drawn in all five cases (1000.0 and 300.0, 600.0 and 180.0 for the one-curve ribs).
+Also tried by hand (not in the tests): 123.4567 mm stays 123.4567; 76.2 mm (3 in) reads 76.2; 999.6 mm reads 999.6. The fea part set:
+FEA_RESULT.
