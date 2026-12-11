@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { routeWorkspace } from "../lib/draft";
-import { PART_START_KEY, bytesOf, lengthsIn, plateStartsOnModel, putPartStart, startOutcome, startsAPart, statesSizes, takePartStart } from "../lib/part-start";
+import { PART_START_KEY, bytesOf, holdsOrLoadsAtAPoint, lengthsIn, plateNeedsAPart, plateStartsOnModel, putPartStart, startOutcome, startsAPart, statesSizes, takePartStart } from "../lib/part-start";
 import { readPartDrawn, readPlanOutput } from "../lib/studio-api";
 
 // ADR-0206 amendment 2: a whole problem with no file, sent from the start box, read for the shape of its part, drawn and handed to the part's page
@@ -111,6 +111,25 @@ test("a plate with its sizes starts on the one model only where the deployment s
   assert.equal(plateStartsOnModel(coupon, routeWorkspace(coupon, READS), on), false, "a coupon of a test keeps its page");
   const wing = "Design a wing with a 2 m span and a 300 mm chord, check it at 500 N";
   assert.equal(plateStartsOnModel(wing, routeWorkspace(wing, READS), on), false);
+});
+
+// ADR-0206 amendment 27: a plate held or loaded at a point or a corner starts as a part, which can state that place
+
+test("a plate held or loaded at a point or a corner starts as a part on every deployment; a place a result is read at changes nothing", () => {
+  const READS = { modelReads: true, plates: true };
+  const needs = (said: string) => plateNeedsAPart(said, routeWorkspace(said, READS), { plates: true });
+  const sign = "Check a flat plate 420 mm by 260 mm, [0/90]3s IM7/8552, clamped along the left edge with a 3 kg lamp hung from the far top corner";
+  assert.deepEqual(routeWorkspace(sign, READS), { route: "draft", page: "coupon" }, "today it is sent for a first draft on the plate's page");
+  assert.equal(needs(sign), true);
+  assert.equal(needs("Analyse a carbon plate 600 x 400 mm, [0/45/-45/90]s, resting on its four corners under 2 kPa"), true, "held at corners");
+  assert.equal(needs("Analyse a glass plate 15 in by 10 in, [0/90]4s, clamped on all edges with a point load of 40 lbf in the middle"), true);
+  assert.equal(needs("Run a plate 300 mm by 200 mm, [0/90]2s IM7/8552, fixed on the left edge, and a concentrated force of 50 N at the centre"), true);
+  const face = "Analyse a flat plate 300 mm by 200 mm, [0/45/-45/90]s IM7/8552, simply supported on all edges under 10 kPa, and tell me the deflection at the free corner";
+  assert.equal(needs(face), false, "a result read at a corner is no load there");
+  assert.equal(needs("Analyse a plate 300 mm by 200 mm, [0/90]2s IM7/8552, fix the left edge and pull the right edge with 500 N"), false);
+  assert.equal(needs("Analyse a carbon plate clamped on one edge with 2 kg hung from a corner"), false, "no sizes to draw a panel from");
+  assert.equal(holdsOrLoadsAtAPoint("a bracket with rounded corners, 200 mm by 80 mm"), false, "a corner of the shape is no place held or loaded");
+  assert.equal(holdsOrLoadsAtAPoint("a 5 N load at each corner"), true);
 });
 
 test("a shape stated as a library design is read with its sizes and where each came from (ADR-0215)", async () => {
