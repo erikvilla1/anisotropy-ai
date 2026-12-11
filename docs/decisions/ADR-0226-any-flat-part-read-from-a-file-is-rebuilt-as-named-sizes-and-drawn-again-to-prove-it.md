@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -368,4 +368,50 @@ draw a cutout in a flange either: a cutout went only `in` a sheet, placed at the
 
 All part tests (map, fit, recipe, replace, rebuild, onto, design, drawn part): 389 passed. `cd api && uv run pytest` (rebuilt part,
 part-start bank, part start, planner kinds, part match, design library, part planner, specialists): 532 passed. `npm test`: 0 failed.
+Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).
+
+## Amendment 7, 2026-12-11 (a flange along part of a side, a tab, by its length and where its middle is)
+
+**Context.** Sheet-metal parts often carry tabs: a flange bent up along only part of one side. Amendment 4 drew a flange only along a
+whole side, and the rebuild refused any wall standing on part of a side ("a flange is drawn along a whole side today"), so a plate with
+a mounting tab got no sizes. Two faults stood in the way of reading one bent: the rebuild took the straight edge nearest a bend as its
+seam, and on a sheet beside a tab that is the sheet's own edge beyond the tab; and the reading of a solid at its mid-surface
+(`as_mid_surface`) made the same choice.
+
+**Options.**
+1. Draw a tab as a whole flange on a sheet whose outline has a corner at each end of it. Rejected: the sheet's outline would then be
+   a polygon of step sizes, and the tab's length would be the difference of two of them, which is not a size an engineer names.
+2. **Chosen:** a flange may state `length_mm` and `along_mm`: its length along the edge, and where its middle is along it, from the
+   end its holes' u runs from (amendment 6). The tab keeps its own sizes, and centred or at an end it stays so when the side changes.
+
+**Decision.**
+- The description (`part_recipe`): `length_mm` and `along_mm` together, or neither (the whole edge). A tab stands within its edge,
+  running to an end of it or stopping at least `SMALLEST_MM` short. Bent, its sheet's flat is notched under it as deep as the bend
+  takes back, from where the walls would meet drawn sharp; beside it the sheet reaches that line (a relief of no width). Where it runs
+  to a corner, that corner moves in, as for a whole side. Flanges on one side stand apart; none stands on the part of a side a bend
+  shortens. A bend along part of a side stands on a sheet; on a flange it is refused with words. A cutout in the notch's strip is
+  refused as on any bend.
+- The rebuild (`part_rebuild`): the wall each wall stands on is the one whose side it shares only part of (`_part_of_side`), so a tab
+  never becomes the base; walls that meet along part of a side of each are refused with words. A bend's seam is the straight edge
+  beside the bend's middle (`_seam`, and `line_of` in `as_mid_surface`); folding it sharp removes the notch's sides. A tab's family
+  is flanges of one height, angle and length (`flange_length_mm`). Its middle is half the side where centred, half its own length at
+  the start of the side, the side less half its length at the end, else `flange_along_mm` (`flanges_along_mm`, `flanges_along_2_mm`,
+  ... in a family of several). A hole centred along a tab is half the tab's length.
+- A solid sheet-metal tab drawn with reliefs (a slot each side, cut past the bend) is read at its mid-surface as a sheet whose outline
+  runs round the reliefs: a polygon of step sizes, the tab a flange on its side between them. Naming reliefs as reliefs is left for
+  later.
+- The words: `flange_length_mm` and `flange_along_mm` (with letters and numbers as above) are said in the API and on the page from the
+  one fixture. Three questions join the part-start bank (count 52).
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_recipe.py tests/test_part_rebuild.py`: the new tests pass. They cover:
+- a sharp tab placed off the middle with a hole from its own end, two tabs on one side and one on the next, read back where placed;
+- a bent tab notching its sheet 40 by 3 mm, one at the end of its side moving the corner, and two tabs with a whole bent flange;
+- nine refusals, each with its words;
+- a tab on the middle of a side read from surfaces; an off-centre tab, a bent tab at the end of its side, and two tabs with a hole,
+  each with either face up, rebuilt and drawn again within 0.01 mm;
+- a rebuilt part's tabs staying at the start of the side, centred and on their side when the side and the tabs' length change;
+- a solid tab of 2 mm sheet bent 4 mm with 1 mm reliefs, rebuilt at its mid-surface and proved.
+
+All part tests (map, fit, recipe, replace, rebuild, onto, design, drawn part): 409 passed. `cd api && uv run pytest` (rebuilt part,
+part-start bank, part start, planner kinds, part match, design library, part planner, specialists): 540 passed. `npm test`: 0 failed.
 Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).

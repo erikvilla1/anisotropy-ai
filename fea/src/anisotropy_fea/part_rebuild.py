@@ -10,11 +10,11 @@ What it reads today is one flat wall, drawn as a solid of one thickness or as a 
 polygon of straight edges, a circle or a NACA four-digit airfoil, its corners sharp or rounded, with holes that are round, slots,
 rectangles or polygons, their corners sharp or rounded alike (ADR-0226 amendments 2 and 3); and flat walls of a file of surfaces joined
 edge to edge as a tree (a bracket, a channel, a Z or a hat section): the wall at the middle is the sheet, every other wall a flange,
-a rectangle along a whole straight side of the wall it stands on (amendment 4); and the same walls joined by round bends, drawn as a
-solid of one thickness (read at its mid-surfaces) or as surfaces, rebuilt as the part drawn sharp with each bend's radius a size
-(amendment 5); a flange's holes placed in its own axes (amendment 6). A solid whose walls meet at sharp corners (welded or machined),
-walls that close round (a tube, a box), a flange along part of a side, an outline of curves that is no four-digit airfoil or an arc
-that is not a rounded corner is said not to be read yet, never guessed.
+a rectangle along a straight side of the wall it stands on (amendment 4), the whole of it or part of it (a tab, amendment 7); and the
+same walls joined by round bends, drawn as a solid of one thickness (read at its mid-surfaces) or as surfaces, rebuilt as the part
+drawn sharp with each bend's radius a size (amendment 5); a flange's holes placed in its own axes (amendment 6). A solid whose walls
+meet at sharp corners (welded or machined), walls that close round (a tube, a box), walls that meet along part of a side of each, an
+outline of curves that is no four-digit airfoil or an arc that is not a rounded corner is said not to be read yet, never guessed.
 
 How a description is written (`rebuild`):
 
@@ -33,10 +33,16 @@ How a description is written (`rebuild`):
   upper surface, as the description draws an airfoil.
 - The flanges (`_flanges`): each wall standing on the sheet, or on a flange, as the wall it stands on and which straight side, its
   height from that side and its angle from that wall's plane, turned toward that wall's side A or away from it, as the description
-  draws a flange. Flanges of one height and angle are one family: `flange_height_mm` and `flange_angle_degrees` for one flange,
-  `flanges_height_mm` and `flanges_angle_degrees` where several share them, a letter each where there are several families
-  (`flange_a_height_mm`, ...), in the order they are built. The point that names the side a flange stands on is a sum of the sizes
-  that place that side, so the flange follows its side when a size changes.
+  draws a flange. Flanges of one height and angle, along whole sides or along parts of sides of one length, are one family:
+  `flange_height_mm` and `flange_angle_degrees` for one flange, `flanges_height_mm` and `flanges_angle_degrees` where several
+  share them, a letter each where there are several families (`flange_a_height_mm`, ...), in the order they are built. The point
+  that names the side a flange stands on is a sum of the sizes that place that side, so the flange follows its side when a size
+  changes. The wall each other wall stands on is the one whose side it shares only part of (a tab stands on its sheet), so the base
+  is the wall at the middle of those it can be. A flange along part of a side (amendment 7) is its family's `flange_length_mm`
+  long, its middle placed along the side from the end its holes' u runs from: half the side where it is centred, half its own
+  length where it runs to that end, the side less half its length where it runs to the other, else `flange_along_mm` (in a family
+  of several, `flanges_along_mm`, `flanges_along_2_mm`, ... for each place). A bent tab's sheet is notched under its bend; folded
+  sharp, the notch is gone. A solid's tab drawn with reliefs is read at its mid-surface as a sheet whose outline runs round them.
 - The bends (`_sharpened`): each wall curved one way between two flat walls, tangent to both along their whole edges, is folded into
   the corner where the two walls' planes meet, so heights and widths are those of the part drawn sharp at the middle of the wall's
   thickness (not the outside mould lines a sheet-metal drawing often uses); its radius there is `bend_radius_mm` where all
@@ -175,7 +181,25 @@ def _walls(part_map: Any) -> tuple[dict[str, Any], list[tuple[dict[str, Any], di
     if sum(len(n) for n in near.values()) // 2 != len(by_id) - 1:
         raise _NotRead("Its walls close round on themselves (a tube, a box or a ring of walls), which is not rebuilt yet")
     holes = lambda ident: sum(1 for lp in by_id[ident]["loops"] if isinstance(lp, dict) and lp.get("is") == "hole")  # noqa: E731
-    base = min(by_id, key=lambda i: (max(reach(i).values()), -holes(i), -float(by_id[i].get("area_mm2") or 0), i))
+
+    def stands_on(start: str) -> bool:  # each wall, built out from `start`, stands along a whole side of its own (amendment 7)
+        found, edge = {start}, [start]
+        while edge:
+            nxt = []
+            for parent in edge:
+                for child in near[parent]:
+                    if child not in found:
+                        if _part_of_side(by_id[child], by_id[parent]):
+                            return False
+                        found.add(child)
+                        nxt.append(child)
+            edge = nxt
+        return True
+
+    bases = [i for i in by_id if stands_on(i)]
+    if not bases:
+        raise _NotRead("Its walls meet along part of a side of each, and a flange stands along a whole side of its own today")
+    base = min(bases, key=lambda i: (max(reach(i).values()), -holes(i), -float(by_id[i].get("area_mm2") or 0), i))
     order, done, edge = [], {base}, [base]
     while edge:
         nxt = []
@@ -187,6 +211,32 @@ def _walls(part_map: Any) -> tuple[dict[str, Any], list[tuple[dict[str, Any], di
                     nxt.append(child)
         edge = nxt
     return by_id[base], order, bends
+
+
+def _part_of_side(wall: dict[str, Any], other: dict[str, Any]) -> bool:
+    """Whether the edge a wall shares with another is only part of a straight side of it: a straight piece of its outline that is a
+    piece of the other's, with a piece beside it running straight on (a tab on a sheet is part of the sheet's side, its own whole)."""
+    mine = [pc for pc in _outline_pieces(wall) if isinstance(pc, dict)]
+    theirs = [(_vector(pc.get("from_mm"), "A piece's start"), _vector(pc.get("to_mm"), "A piece's end"))
+              for pc in _outline_pieces(other) if isinstance(pc, dict) and pc.get("is") == "line"]
+
+    def run(piece: dict[str, Any]) -> np.ndarray | None:
+        if piece.get("is") != "line":
+            return None
+        a, b = _vector(piece.get("from_mm"), "A piece's start"), _vector(piece.get("to_mm"), "A piece's end")
+        return _way(b - a) if float(np.linalg.norm(b - a)) > SAME_MM else None
+
+    for k, piece in enumerate(mine):
+        own = run(piece)
+        if own is None:
+            continue
+        a, b = _vector(piece.get("from_mm"), "A piece's start"), _vector(piece.get("to_mm"), "A piece's end")
+        if not any(min(np.linalg.norm(a - c) + np.linalg.norm(b - d), np.linalg.norm(a - d) + np.linalg.norm(b - c)) <= 2 * SAME_MM
+                   for c, d in theirs):
+            continue
+        beside = [run(mine[k - 1]), run(mine[(k + 1) % len(mine)])]
+        return any(way is not None and _runs_on(way, own) for way in beside)
+    return False
 
 
 def _sharpened(part_map: dict[str, Any]) -> tuple[dict[str, Any], Bends]:
@@ -262,14 +312,18 @@ def _outline_pieces(wall: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _seam(wall: dict[str, Any], axis: np.ndarray, near: np.ndarray) -> tuple[int, np.ndarray, np.ndarray] | None:
-    """The straight piece of a wall's outline along a bend (running its way, the nearest such to the bend's centre): its place in the
-    outline and its ends, first the one less far along."""
+    """The straight piece of a wall's outline along a bend (running its way, beside the bend's middle, the nearest such to the bend's
+    centre; a wall notched under a bend along part of its side has others along it, beyond the bend's ends): its place in the outline
+    and its ends, first the one less far along."""
     found = []
+    middle = float(near @ axis)
     for k, piece in enumerate(_outline_pieces(wall)):
         if not isinstance(piece, dict) or piece.get("is") != "line":
             continue
         a, b = _vector(piece.get("from_mm"), "A piece's start"), _vector(piece.get("to_mm"), "A piece's end")
         if abs(float((b - a) @ axis)) < math.cos(math.radians(TANGENT_DEGREES)) * float(np.linalg.norm(b - a)):
+            continue
+        if not min(float(a @ axis), float(b @ axis)) - SAME_MM <= middle <= max(float(a @ axis), float(b @ axis)) + SAME_MM:
             continue
         off = (near - a) - float((near - a) @ axis) * axis
         found.append((float(np.linalg.norm(off)), k, *sorted((a, b), key=lambda p: float(p @ axis))))
@@ -277,8 +331,9 @@ def _seam(wall: dict[str, Any], axis: np.ndarray, near: np.ndarray) -> tuple[int
 
 
 def _carry_out(wall: dict[str, Any], k: int, by: np.ndarray, what: str) -> None:
-    """A wall's outline carried out across its piece k by `by` (square to it), the straight pieces beside it lengthened to meet it, and
-    its area and centre with the strip added."""
+    """A wall's outline carried out across its piece k by `by` (square to it), the straight pieces beside it lengthened to meet it (or
+    gone, where they were the sides of a notch under a bend along part of a side, as deep as the strip), and its area and centre with
+    the strip added."""
     pieces = _outline_pieces(wall)
     n = len(pieces)
     reach = float(np.linalg.norm(by))
@@ -295,6 +350,8 @@ def _carry_out(wall: dict[str, Any], k: int, by: np.ndarray, what: str) -> None:
     seam["from_mm"], seam["to_mm"] = [float(v) for v in a + by], [float(v) for v in b + by]
     pieces[(k - 1) % n]["to_mm"] = seam["from_mm"]
     pieces[(k + 1) % n]["from_mm"] = seam["to_mm"]
+    pieces[:] = [pc for pc in pieces if pc.get("is") != "line" or float(np.linalg.norm(_vector(pc["to_mm"], "A piece's end")
+                                                                                       - _vector(pc["from_mm"], "A piece's start"))) > SAME_MM]
     area = float(wall.get("area_mm2") or 0.0)
     strip = reach * length
     centre = _vector(wall.get("centre_mm"), "A wall's centre")
@@ -992,6 +1049,7 @@ class _Flange:
     normal: np.ndarray  # its side A, as the description's reader names it
     plane: _Plane  # its own axes, where its holes are placed (amendment 6)
     holes: list[_Hole]
+    span: tuple[float, float] | None = None  # along part of the side (amendment 7): from and to, from that side's first corner
 
 
 def _corner_lins(outline: dict[str, Any]) -> list[list[_Lin]] | None:
@@ -1005,9 +1063,9 @@ def _corner_lins(outline: dict[str, Any]) -> list[list[_Lin]] | None:
     return None
 
 
-def _stands(own: list[np.ndarray], lines: list[tuple[np.ndarray, np.ndarray]], sides: list[np.ndarray]) -> tuple[int, int, bool] | None:
-    """Which side k of a flange's four corners is a straight edge (one of `lines`) of the wall it stands on, on which side j of that
-    wall's corners it lies, and whether it is that side's whole straight edge (no other edge lies on it); None when no side is."""
+def _stands(own: list[np.ndarray], lines: list[tuple[np.ndarray, np.ndarray]], sides: list[np.ndarray]) -> tuple[int, int] | None:
+    """Which side k of a flange's four corners is a straight edge (one of `lines`) of the wall it stands on, and on which side j of that
+    wall's corners it lies; None when no side is."""
     for k in range(4):
         a, b = own[k], own[(k + 1) % 4]
         if not any(min(np.linalg.norm(a - c) + np.linalg.norm(b - d), np.linalg.norm(a - d) + np.linalg.norm(b - c)) <= 2 * SAME_MM
@@ -1019,17 +1077,15 @@ def _stands(own: list[np.ndarray], lines: list[tuple[np.ndarray, np.ndarray]], s
             t = (q - p) / run
             off = [float(np.linalg.norm((point - p) - float((point - p) @ t) * t)) for point in (a, b)]
             if max(off) <= SAME_MM and -SAME_MM <= float(((a + b) / 2 - p) @ t) <= run + SAME_MM:
-                on = [(c, d) for c, d in lines if all(float(np.linalg.norm((e - p) - float((e - p) @ t) * t)) <= SAME_MM for e in (c, d))
-                      and -SAME_MM <= float(((c + d) / 2 - p) @ t) <= run + SAME_MM]
-                return k, j, len(on) == 1
+                return k, j
     return None
 
 
 def _standing(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str, Any], outline: dict[str, Any], frame: _Frame,
               sizes: _Sizes) -> list[_Flange]:
-    """The walls standing on the base, and on each other, as flanges (ADR-0226 amendment 4): each a rectangle along the whole of a
-    straight side of the wall it stands on, by its height from that side and its angle from that wall's plane, with its holes in its
-    own axes (amendment 6). Anything else is said, never guessed."""
+    """The walls standing on the base, and on each other, as flanges (ADR-0226 amendment 4): each a rectangle along a straight side
+    of the wall it stands on, the whole of it or part of it (amendment 7), by its height from that side and its angle from that wall's
+    plane, with its holes in its own axes (amendment 6). Anything else is said, never guessed."""
     corners_lin = _corner_lins(outline)
     if corners_lin is None:
         raise _NotRead(f"Walls stand on its {outline['is']} outline, and a flange is drawn on a straight side of a rectangle or a "
@@ -1044,17 +1100,16 @@ def _standing(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str
         outer = [lp for lp in loops if lp.get("is") == "outline"]
         pieces = outer[0].get("pieces") if len(outer) == 1 else None
         if not isinstance(pieces, list) or len(pieces) != 4 or any(not isinstance(pc, dict) or pc.get("is") != "line" for pc in pieces):
-            raise _NotRead(f"{what} is no rectangle, and a flange is drawn as a rectangle along a whole straight side today")
+            raise _NotRead(f"{what} is no rectangle, and a flange is drawn as a rectangle along a straight side today")
         own = [frame.place(pc["from_mm"]) for pc in pieces]
         lines = [(frame.place(pc["from_mm"]), frame.place(pc["to_mm"]))
                  for lp in parent["loops"] if isinstance(lp, dict) and lp.get("is") == "outline"
                  for pc in lp.get("pieces") or [] if isinstance(pc, dict) and pc.get("is") == "line"]
         sides = corners[under]
         stood = _stands(own, lines, sides)
-        if stood is None or not stood[2]:
-            raise _NotRead(f"{what} does not stand along the whole of one straight side of it, and a flange is drawn along a whole side "
-                           "today")
-        k, j, _ = stood
+        if stood is None:
+            raise _NotRead(f"{what} does not stand along one straight side of it, and a flange is drawn along a straight side today")
+        k, j = stood
         a, b = own[k], own[(k + 1) % 4]
         far = (own[(k + 2) % 4] + own[(k + 3) % 4]) / 2
         across = far - (a + b) / 2
@@ -1065,6 +1120,10 @@ def _standing(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str
             raise _NotRead(f"{what} is no rectangle square to the side it stands on, and a flange is drawn so today")
         p, q = sides[j], sides[(j + 1) % len(sides)]
         along = (q - p) / float(np.linalg.norm(q - p))
+        span = None
+        s0, s1 = sorted(float((e - p) @ along) for e in (a, b))
+        if s0 > SAME_MM or s1 < float(np.linalg.norm(q - p)) - SAME_MM:
+            p, q, span = p + s0 * along, p + s1 * along, (s0, s1)
         normal = normals[under]
         out = np.cross(along, normal)
         if float((frame.place(parent["centre_mm"]) - p) @ out) > 0:  # away from the middle of the wall it stands on, as it is drawn
@@ -1079,30 +1138,40 @@ def _standing(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str
         read = frame.way(_vector(wall.get("normal"), f"The facing of {ident}"))
         plane = _Plane(frame, p if float(u @ along) > 0 else q, u, way, 1.0 if float(np.cross(u, way) @ read) > 0 else -1.0)
         holes = [_hole(lp, plane) for lp in loops if lp.get("is") == "hole"]
-        found.append(_Flange(wall, under, j, height, angle, "a" if lift > 0 else "b", way, normals[ident], plane, holes))
+        found.append(_Flange(wall, under, j, height, angle, "a" if lift > 0 else "b", way, normals[ident], plane, holes, span))
     return found
 
 
 def _flanges(found: list[_Flange], base: dict[str, Any], outline: dict[str, Any], sizes: _Sizes, bends: Bends
              ) -> tuple[list[dict[str, Any]], list[dict[str, dict[str, Any] | None]]]:
-    """The flanges' moves: flanges of one height and angle are one family and share those sizes; each bend's radius a size. And for
-    each flange the sizes a hole's place in it may be half of: its edge's length (`along`) where one size is it, its height (`up`)."""
+    """The flanges' moves: flanges of one height and angle, along whole sides or along parts of sides of one length, are one family
+    and share those sizes; each bend's radius a size. A flange along part of a side (amendment 7) by its length and the place of its
+    middle along that side, from the end its holes' u runs from: half the side where it is centred, half its own length where it
+    runs to that end, the side less half its length where it runs to the other, else a size of its own. And for each flange the
+    sizes a hole's place in it may be half of: its edge's length (`along`) where one size is it, its height (`up`)."""
     corners_lin = {str(base["id"]): _corner_lins(outline)}
     families: list[list[_Flange]] = []
+
+    def run(flange: _Flange) -> float | None:  # its length along a part of a side; None along the whole side
+        return None if flange.span is None else flange.span[1] - flange.span[0]
+
     for flange in found:
-        family = next((f for f in families if abs(f[0].height - flange.height) <= SAME_MM and abs(f[0].angle - flange.angle) <= SAME_DEGREES),
+        family = next((f for f in families if abs(f[0].height - flange.height) <= SAME_MM and abs(f[0].angle - flange.angle) <= SAME_DEGREES
+                       and (run(f[0]) is None) == (run(flange) is None) and abs((run(f[0]) or 0.0) - (run(flange) or 0.0)) <= SAME_MM),
                       None)
         if family is None:
             families.append([flange])
         else:
             family.append(flange)
-    named: dict[str, tuple[str, str]] = {}
+    named: dict[str, tuple[str, str, str | None, str]] = {}
     for n, family in enumerate(families):
         stem = ("flanges" if len(family) > 1 else "flange") + ("" if len(families) == 1 else f"_{chr(ord('a') + n)}")
         height = sizes.size(f"{stem}_height_mm", float(np.mean([f.height for f in family])))["size"]
         angle = sizes.size(f"{stem}_angle_degrees", float(np.mean([f.angle for f in family])))["size"]
+        length = (None if family[0].span is None
+                  else sizes.size(f"{stem}_length_mm", float(np.mean([run(f) or 0.0 for f in family])))["size"])
         for flange in family:
-            named[str(flange.wall["id"])] = (height, angle)
+            named[str(flange.wall["id"])] = (height, angle, length, stem)
     radii: list[float] = []
     for flange in found:  # the bends' radii in the order the flanges are built, one size for each radius
         radius = bends.get(frozenset((str(flange.wall["id"]), flange.parent)), 0.0)
@@ -1111,29 +1180,60 @@ def _flanges(found: list[_Flange], base: dict[str, Any], outline: dict[str, Any]
     bend_names = [(r, sizes.size(f"bend_{letter}_radius_mm" if letter else "bend_radius_mm", r)) for letter, r in
                   zip(_letters(len(radii)), radii, strict=True)]
     moves, ids, centred = [], {str(base["id"]): PLATE}, []
+    places: dict[str, list[tuple[float, str]]] = {}  # each family's places along a side, as named
     for n, flange in enumerate(found, start=1):
         ident = str(flange.wall["id"])
         ids[ident] = f"flange-{n}"
         stands = corners_lin[flange.parent]
         p, q = stands[flange.side_of], stands[(flange.side_of + 1) % len(stands)]
-        height, angle = named[ident]
-        rise = [_Lin({height: float(v)}) for v in flange.way]
-        corners_lin[ident] = [p, q, [c + r for c, r in zip(q, rise)], [c + r for c, r in zip(p, rise)]]
+        height, angle, length, stem = named[ident]
         move = {"id": ids[ident], "move": "flange",
                 "on": {"wall": ids[flange.parent], "edge_at_mm": [(c + d).times(0.5).ref() for c, d in zip(p, q)]},
                 "height_mm": {"size": height}, "angle_degrees": {"size": angle}, "side": flange.turn}
         radius = bends.get(frozenset((ident, flange.parent)), 0.0)
         if radius > 0:
             move["bend_radius_mm"] = copy.deepcopy(next(ref for r, ref in bend_names if abs(r - radius) <= SAME_MM))
-        moves.append(move)
-        edge = [d + c.times(-1) for c, d in zip(p, q)]  # its edge, start to end, as sums of sizes
+        edge = [d + c.times(-1) for c, d in zip(p, q)]  # the side it stands on, start to end, as sums of sizes
         axis = int(np.argmax(np.abs(flange.plane.u)))
-        length = edge[axis].times(1.0 if edge[axis].value(sizes.values) >= 0 else -1.0)
-        named_length = [(name, k) for name, k in length.terms.items() if abs(k) > 1e-6]
-        whole = (abs(abs(flange.plane.u[axis]) - 1.0) <= 1e-9 and len(named_length) == 1 and abs(named_length[0][1] - 1.0) <= 1e-9
-                 and abs(length.const) <= 1e-9)
-        centred.append({"along": {"size": named_length[0][0], "value": sizes.values[named_length[0][0]]} if whole else None,
-                        "up": {"size": height, "value": sizes.values[height]}})
+        square = abs(abs(flange.plane.u[axis]) - 1.0) <= 1e-9  # it runs along an axis: its length is a sum of sizes
+        side = edge[axis].times(1.0 if edge[axis].value(sizes.values) >= 0 else -1.0)
+        named_side = [(name, k) for name, k in side.terms.items() if abs(k) > 1e-6]
+        one = square and len(named_side) == 1 and abs(named_side[0][1] - 1.0) <= 1e-9 and abs(side.const) <= 1e-9
+        a, b = p, q
+        if flange.span is not None and length is not None:
+            ends = np.asarray([[c.value(sizes.values) for c in point] for point in (p, q)])
+            whole = float(np.linalg.norm(ends[1] - ends[0]))
+            t = (ends[1] - ends[0]) / whole
+            forward = float(flange.plane.u @ t) > 0
+            s0, s1 = flange.span
+            low, high = (s0, s1) if forward else (whole - s1, whole - s0)
+            middle, own = (low + high) / 2, _Lin({length: 1.0})
+            if one and abs(middle - whole / 2) <= SAME_MM:
+                place = side.times(0.5)
+            elif abs(low) <= SAME_MM:
+                place = own.times(0.5)
+            elif square and abs(high - whole) <= SAME_MM:
+                place = side + own.times(-0.5)
+            else:
+                known = places.setdefault(stem, [])
+                name = next((nm for v, nm in known if abs(v - middle) <= SAME_MM), None)
+                if name is None:
+                    name = f"{stem}_along_mm" if not known else f"{stem}_along_{len(known) + 1}_mm"
+                    sizes.size(name, middle)
+                    known.append((middle, name))
+                place = _Lin({name: 1.0})
+            move["length_mm"], move["along_mm"] = {"size": length}, place.ref()
+            span = side if square else _Lin({}, whole)
+            from_low, from_high = place + own.times(-0.5), place + own.times(0.5)
+            first, last = (from_low, from_high) if forward else (span + from_high.times(-1.0), span + from_low.times(-1.0))
+            a = [c + first.times(float(k)) for c, k in zip(p, t)]
+            b = [c + last.times(float(k)) for c, k in zip(p, t)]
+        moves.append(move)
+        rise = [_Lin({height: float(v)}) for v in flange.way]
+        corners_lin[ident] = [a, b, [c + r for c, r in zip(b, rise)], [c + r for c, r in zip(a, rise)]]
+        along = ({"size": length, "value": sizes.values[length]} if length is not None
+                 else {"size": named_side[0][0], "value": sizes.values[named_side[0][0]]} if one else None)
+        centred.append({"along": along, "up": {"size": height, "value": sizes.values[height]}})
     return moves, centred
 
 

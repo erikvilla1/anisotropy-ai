@@ -19,7 +19,9 @@ The grammar (ADR-0226):
   `flanges_angle_degrees` (several of one height and angle), a letter each where there are several families (`flange_a_height_mm`);
   where a part has flanges its outline's width and length are its base wall's; a bent flange's bend radius, at the middle of the
   wall's thickness, `bend_radius_mm` (one radius) or `bend_a_radius_mm`, `bend_b_radius_mm`, ... (several, in the order the flanges
-  are built out from the base wall) (ADR-0226 amendment 5);
+  are built out from the base wall) (ADR-0226 amendment 5); a flange along part of a side, a tab, by its family's `flange_length_mm`
+  and, where it is neither centred nor at an end of its side, `flange_along_mm`, where its middle is along that side from its end
+  (`flanges_along_mm`, `flanges_along_2_mm`, ... each place of a family of several) (ADR-0226 amendment 7);
 - the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
   number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
   and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
@@ -41,8 +43,9 @@ NAME = "Your part, rebuilt from its file"
 WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as named sizes: its outline (a rectangle, a polygon of straight "
          "edges, a circle or a NACA four-digit airfoil, its corners sharp or rounded), its holes (round holes, slots and cutouts, a "
          "cutout's corners sharp or rounded, those in a row by their count and spacing) and any flanges standing on its straight sides "
-         "(each a rectangle along a whole side, by its height and its angle from the wall it stands on, flanges of one height and angle "
-         "sharing those sizes: a bracket, a channel, a Z or a hat section), each joined sharp or by a bend, a bend's radius taken at "
+         "(each a rectangle along a side, the whole of it or part of it as a tab by its length and where its middle is along the side, by "
+         "its height and its angle from the wall it stands on, flanges of one height, angle and length sharing those sizes: a bracket, a "
+         "channel, a Z or a hat section), each joined sharp or by a bend, a bend's radius taken at "
          "the middle of the wall's thickness and its walls' sizes reaching where they would meet drawn sharp, a flange's holes placed "
          "along it from the end of the edge it stands on and up it from that edge. Drawn again at these sizes it is the file's part "
          "to within 0.01 mm. Places are measured from the corner of the part's outline where x and y are least (where a rounded corner's "
@@ -57,7 +60,7 @@ _CHORDWISE = ("along the chord (x)", "across the chord (y)")  # a part whose out
 _CHORD_PLACES = ("along the chord from the nose (x)", "from the chord line toward the upper surface (y)")  # where on it
 _STEP = re.compile(r"step_([xy])(\d+)_mm")
 _CORNER = re.compile(r"(inside_)?corner(?:_([a-z]))?_radius_mm")
-_FLANGE = re.compile(r"(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees)")
+_FLANGE = re.compile(r"(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees|length_mm|along(?:_(\d+))?_mm)")
 _BEND = re.compile(r"bend(?:_([a-z]))?_radius_mm")
 _BASE = {"width_mm": "the base wall's width, across it (x)", "length_mm": "the base wall's length, along it (y)"}  # a part with flanges
 _FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|"
@@ -90,8 +93,17 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
         return _OUTLINE[name]
     flange = _FLANGE.fullmatch(name)
     if flange:
-        word, letter, what = flange.groups()
+        word, letter, what, number = flange.groups()
         label = f" {letter.upper()}" if letter else ""
+        one = "flange" + label if label else "the flange"
+        if what == "length_mm":
+            return (f"the length of each of the flanges{label} along the side each stands on (a tab, along part of it)" if word == "flanges"
+                    else f"the length of {one} along the side it stands on (a tab, along part of it)")
+        if what.startswith("along"):
+            if word == "flanges":
+                return (f"where the middle of a flange{label} is along the side it stands on, from the end of that side"
+                        + (f" (the {_ordinal(int(number))} such place)" if number else ""))
+            return f"where the middle of {one} is along the side it stands on, from the end of that side"
         if what == "height_mm":
             return (f"the height of each of the flanges{label}, from the side each stands on" if word == "flanges" else
                     f"the height of {'flange' + label if label else 'the flange'}, from the side it stands on")
