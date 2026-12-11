@@ -1,0 +1,112 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "t-stiffener",
+ "name": "T-section stiffener",
+ "called": [
+  "t-stiffener",
+  "t stiffener",
+  "t-section",
+  "t section",
+  "tee section",
+  "tee stiffener",
+  "t-stringer",
+  "t stringer"
+ ],
+ "kind": "stiffened panel",
+ "words": "A T-section stiffener: a flat flange with a web standing on its middle, square to it. Also called a tee section, a T-stringer or a tee stiffener; bonded or fastened to a skin by its flange to stiffen it.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "length_mm",
+   "role": "the stiffener's length, along x",
+   "value": 500,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "web_mm",
+   "role": "the web's height, from the flange's mid-surface (z)",
+   "value": 30,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "flange_mm",
+   "role": "the flange's width, across the stiffener (y), the web at its middle",
+   "value": 40,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "length_mm": 500,
+   "web_mm": 30,
+   "flange_mm": 40
+  },
+  "moves": [
+   {
+    "id": "tee",
+    "move": "profile",
+    "section_mm": [
+     [
+      0,
+      0
+     ],
+     [
+      {
+       "size": "flange_mm"
+      },
+      0
+     ]
+    ],
+    "branches_mm": [
+     [
+      [
+       {
+        "size": "flange_mm",
+        "times": 0.5
+       },
+       0
+      ],
+      [
+       {
+        "size": "flange_mm",
+        "times": 0.5
+       },
+       {
+        "size": "web_mm"
+       }
+      ]
+     ]
+    ],
+    "length_mm": {
+     "size": "length_mm"
+    },
+    "along": "x"
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "stiffened panel",
+  "walls": [
+   [
+    500,
+    30
+   ],
+   [
+    500,
+    40
+   ]
+  ],
+  "holes": 0,
+  "fills": [
+   1.0,
+   1.0
+  ]
+ }
+}

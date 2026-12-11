@@ -42,8 +42,8 @@ REPO = Path(__file__).resolve().parents[3]
 OURS = REPO / "library" / "designs"
 # The kinds our part reader names a part (`fea/src/anisotropy_fea/part_roles.py`, `_kind`); `api/tests/test_design_library.py` holds
 # the two equal, so a kind the reader cannot name is never a design's.
-KINDS = ("angle", "bent strip", "block", "box beam", "closed box", "curved panel", "parts that touch", "pinned joint", "plate", "shell",
-         "stepped plate", "stiffened panel", "tube", "walls", "wing")
+KINDS = ("I beam", "angle", "bent strip", "bent tube", "block", "box beam", "closed box", "curved panel", "parts that touch", "pinned joint",
+         "plate", "shell", "stepped plate", "stiffened panel", "tube", "walls", "wing")
 OUR_SOURCES = tuple(source for source in DESIGN_SOURCES if source != CUSTOMER_SOURCE)
 # A design drawn from a published example (the CalculiX examples, MIT): its `model` is that example's setup, cited, with the result its
 # deck gives and ours, kept in the file as the setup's proof and never answered (`view` answers the setup and where it is cited from).
