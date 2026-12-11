@@ -52,6 +52,14 @@ LONG_PROMPT_TOKENS = 100_000
 LONG_PROMPT_PRICES: dict[str, tuple[str, str, str, str, str]] = {
     "claude-haiku-5-5": ("0.50", "0.625", "1", "0.05", "2.50"),
 }
+# Fast mode (`speed: "fast"`, ADR-0225): the same model writing up to 2.5 times faster, priced apart on the same page, read 2026-12-11:
+# Claude Opus 5.5 at $8 and $40 per million tokens in and out, Claude Fable 5.2 at $16 and $80, the prompt cache's multipliers on top
+# (1.25x and 2x the input price to write, 0.05x and 0.025x to read). A model not listed here has no fast price: its call is not priced.
+FAST_PRICES_AS_OF = "2026-12-11"
+FAST_PRICES: dict[str, tuple[str, str, str, str, str]] = {
+    "claude-opus-5-5": ("8", "10", "16", "0.40", "40"),
+    "claude-fable-5-2": ("16", "20", "32", "0.40", "80"),
+}
 US_ONLY_FACTOR = Decimal("1.1")  # `inference_geo` "us": every price times 1.1; the default, global routing, is standard pricing
 PER_TOKEN = Decimal(1_000_000)
 CENT_FRACTION = Decimal("0.000001")  # costs are kept to a millionth of a dollar
@@ -103,11 +111,15 @@ def _tokens(entry: Any, model: str) -> Tokens:
                   cache_read=_int(getattr(entry, "cache_read_input_tokens", 0)), output=_int(getattr(entry, "output_tokens", 0)))
 
 
-def price(tokens: Tokens, us_only: bool = False) -> Decimal | None:
-    """The attempt's cost in US dollars at the list's prices; None for a model the list does not hold."""
+def price(tokens: Tokens, us_only: bool = False, fast: bool = False) -> Decimal | None:
+    """The attempt's cost in US dollars at the list's prices, the fast list's for a call in fast mode; None for a model the list does
+    not hold."""
     prompt = tokens.input + tokens.cache_write_5m + tokens.cache_write_1h + tokens.cache_read
-    row = LONG_PROMPT_PRICES.get(tokens.model) if prompt > LONG_PROMPT_TOKENS else None
-    row = row or PRICES.get(tokens.model)
+    if fast:
+        row = FAST_PRICES.get(tokens.model)
+    else:
+        row = LONG_PROMPT_PRICES.get(tokens.model) if prompt > LONG_PROMPT_TOKENS else None
+        row = row or PRICES.get(tokens.model)
     if row is None:
         return None
     rates = [Decimal(rate) for rate in row]
@@ -131,9 +143,9 @@ def measure(feature: str, asked_model: str, effort: str | None, response: Any, a
     iterations = list(getattr(usage, "iterations", None) or [])
     attempts = [_tokens(entry, str(getattr(entry, "model", None) or asked_model)) for entry in iterations] or [_tokens(usage, answered_by)]
     us_only = str(getattr(usage, "inference_geo", "") or "").lower() == "us"
-    fast = str(getattr(usage, "speed", "") or "").lower() == "fast"  # fast mode is priced apart and not on this list
-    costs = [price(attempt, us_only) for attempt in attempts]
-    cost = None if fast or any(c is None for c in costs) else sum(costs, Decimal(0)).quantize(CENT_FRACTION)
+    fast = str(getattr(usage, "speed", "") or "").lower() == "fast"  # fast mode is priced on its own list (ADR-0225)
+    costs = [price(attempt, us_only, fast) for attempt in attempts]
+    cost = None if any(c is None for c in costs) else sum(costs, Decimal(0)).quantize(CENT_FRACTION)
     details = getattr(usage, "output_tokens_details", None)
     thinking = getattr(details, "thinking_tokens", None) if details is not None else None
     return ModelCall(
@@ -142,7 +154,7 @@ def measure(feature: str, asked_model: str, effort: str | None, response: Any, a
         thinking_tokens=_int(thinking) if thinking is not None else None,
         cache_read_tokens=sum(a.cache_read for a in attempts), cache_write_tokens=sum(a.cache_write_5m + a.cache_write_1h for a in attempts),
         answer_characters=len(answer), stop_reason=getattr(response, "stop_reason", None), seconds=round(seconds, 3),
-        cost_usd=cost, prices_as_of=PRICES_AS_OF if cost is not None else None,
+        cost_usd=cost, prices_as_of=(FAST_PRICES_AS_OF if fast else PRICES_AS_OF) if cost is not None else None,
         attempts=tuple({"type": str(getattr(entry, "type", "message")), "model": a.model, "input_tokens": a.input, "output_tokens": a.output,
                         "cache_read_tokens": a.cache_read, "cache_write_tokens": a.cache_write_5m + a.cache_write_1h}
                        for entry, a in zip(iterations, attempts)) if len(iterations) > 1 else None,
