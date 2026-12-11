@@ -568,6 +568,124 @@
    ],
    "role": "the base wall's width, across it (x)",
    "unit": "mm"
+  },
+  {
+   "name": "width_mm",
+   "beside": [
+    "height_mm",
+    "length_mm"
+   ],
+   "role": "the width of the part's section, across it (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "height_mm",
+   "beside": [
+    "width_mm",
+    "length_mm"
+   ],
+   "role": "the height of the part's section (z), from its bottom to its top: z points from the wall most of its walls stand on toward them, or square to a closed box's widest side",
+   "unit": "mm"
+  },
+  {
+   "name": "length_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the part's length, along it (y), which every wall of its section runs",
+   "unit": "mm"
+  },
+  {
+   "name": "step_x1_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where a wall of the section stands or turns, across it (x): the 1st such place from its side where x is least (a place as far in from its other side moves with it)",
+   "unit": "mm"
+  },
+  {
+   "name": "step_z2_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where a wall of the section stands or turns, up it (z): the 2nd such place from its bottom (a place as far down from its top moves with it)",
+   "unit": "mm"
+  },
+  {
+   "name": "height_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "height",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_1_along_mm",
+   "beside": [
+    "height_mm",
+    "hole_1_count"
+   ],
+   "role": "where the first hole 1's centre is along the part (y), from its end where y is least",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_across_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where the hole's centre is across its wall of the section, from the wall's lower edge (from its edge where x is least, where the wall lies flat)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_1_pitch_mm",
+   "beside": [
+    "height_mm",
+    "hole_1_count"
+   ],
+   "role": "the spacing of the holes 1, centre to centre",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_width_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the width of the cutout, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_height_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the height of the cutout, across its wall of the section",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_width_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the width of the slot",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_pitch_across_mm",
+   "beside": [
+    "height_mm",
+    "hole_count"
+   ],
+   "role": "the spacing of the holes, centre to centre, across their wall",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_b_row_pitch_along_mm",
+   "beside": [
+    "height_mm",
+    "hole_b_count"
+   ],
+   "role": "the spacing between the rows of holes B, along the part (y)",
+   "unit": "mm"
   }
  ]
 }
