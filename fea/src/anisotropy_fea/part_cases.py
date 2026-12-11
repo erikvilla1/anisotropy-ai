@@ -205,15 +205,23 @@ def all_loads(setup: dict) -> dict:
 def load_case_row(case: dict, answer: dict) -> dict:
     """What one load case's answer gives to set beside the others: its id and name, the solver that answered it, the numbers a sweep's
     case gives (`case_numbers`), each load's total, and the paths' readings where the setup states paths."""
-    return {"id": case["id"], "name": case.get("name"), "solver": (answer.get("solver") or {}).get("name"), **case_numbers(answer),
+    from .part_solve import lowest_core_ratio
+
+    core = {"lowest_core_shear_ratio": lowest_core_ratio(answer)} if "core_shear" in answer else {}  # ADR-0169 amendment 14
+    return {"id": case["id"], "name": case.get("name"), "solver": (answer.get("solver") or {}).get("name"), **case_numbers(answer), **core,
             "loads": answer.get("loads") or [], **({"paths": answer["paths"]} if answer.get("paths") else {})}
 
 
 def governing(rows: list[dict]) -> int:
-    """The governing case's place in `rows`: the lowest strength ratio where a case has one, else the largest displacement."""
-    rated = [k for k, row in enumerate(rows) if row["lowest_strength_ratio"] is not None]
+    """The governing case's place in `rows`: the lowest strength ratio where a case has one, a ply's or a core's shear (ADR-0169
+    amendment 14), else the largest displacement."""
+    def lowest(row: dict) -> float | None:
+        ratios = [r for r in (row["lowest_strength_ratio"], row.get("lowest_core_shear_ratio")) if r is not None]
+        return min(ratios) if ratios else None
+
+    rated = [k for k, row in enumerate(rows) if lowest(row) is not None]
     if rated:
-        return min(rated, key=lambda k: rows[k]["lowest_strength_ratio"])
+        return min(rated, key=lambda k: lowest(rows[k]))
     return max(range(len(rows)), key=lambda k: rows[k]["largest_displacement_mm"] or 0.0)
 
 
