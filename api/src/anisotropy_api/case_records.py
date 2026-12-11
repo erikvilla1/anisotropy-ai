@@ -41,7 +41,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from . import design_library
+from . import design_library, solver_faults
 from .coupon_jobs import PART_SOLVE
 from .records import (CaseRow, JobRow, ProjectRow, Run, agents_of_project, close_case, fetch_case, fetch_job, fetch_run, inputs_digest,
                       last_report_of_project, requests_of_project, withdraw_case)
@@ -55,6 +55,8 @@ NO_FILE = "This model keeps no part file, so the part that was solved cannot be 
 PART_CHANGED = "The part has been drawn or read again since the last solve. Solve the model again, then close the job."
 NO_RECEIPT = "The last solve has no receipt, so the versions that solved it are not known. Solve the model again, then close the job."
 NOT_A_MODEL = "Only a model's job can be closed."
+FAULT_SINCE = ("A fault in the solver was fixed after this model was last solved, and it touches this job: {what} Solve the model "
+               "again, then close the job.")
 NO_ANSWER = "The last solve's answer could not be read right now, so the job cannot be closed on it. Try again in a minute; if it stays so, solve the model again."
 RECORD_SCHEMA = "anisotropy.case-record.v1"
 RESULT_SCHEMA = "anisotropy.part-result.v1"
@@ -93,6 +95,9 @@ def _solve_job(engine: Engine, project: ProjectRow, model: dict[str, Any]) -> tu
     run = None if job.run_id is None else fetch_run(engine, job.run_id)
     if run is None or run.status != "solved":
         raise NotReady(NO_RECEIPT)
+    since = solver_faults.touching(solver_faults.features(model), solver_of(job, run)["faults_fixed"])
+    if since:  # a solve made before a fault was fixed is no solve to close a job on (the plan's gate 4)
+        raise NotReady(FAULT_SINCE.format(what=since[0]["what"]))
     return job, run
 
 
@@ -110,9 +115,20 @@ def not_ready(engine: Engine, project: ProjectRow) -> str | None:
 
 def solver_of(job: JobRow, run: Run) -> dict[str, Any]:
     """The versions that solved a job, from its receipt: the engine's and the API's versions, the commit the service was built from,
-    the run record and when the solve ended."""
+    the run record, when the solve ended, and the solver faults that build had fixed (`solver_faults.fixed_here`, as the solve's run
+    record lists them; None for a solve older than those lists)."""
     return {"engine_version": run.engine_version, "api_version": run.api_version, "git_commit": run.git_commit, "run": str(run.id),
-            "solved_at": None if job.finished_at is None else job.finished_at.isoformat()}
+            "solved_at": None if job.finished_at is None else job.finished_at.isoformat(),
+            "faults_fixed": (run.response or {}).get("faults_fixed") if isinstance((run.response or {}).get("faults_fixed"), list) else None}
+
+
+def pulled_back(row: CaseRow) -> list[dict[str, Any]]:
+    """The solver faults that pull a closed job back (ADR-0222 amendment 4): each fault fixed since its solve that touches what it
+    solved, as `solver_faults.touching` tells them; none for a job that is not closed. A job pulled back is not remembered: it is
+    found by no one until it is solved again and closed again, or withdrawn."""
+    if row.status != "closed":
+        return []
+    return solver_faults.touching(solver_faults.features(row.model), (row.solver or {}).get("faults_fixed"))
 
 
 def solved_job(engine: Engine, project: ProjectRow) -> uuid.UUID:
@@ -226,7 +242,8 @@ def withdraw(engine: Engine, project: ProjectRow, *, by: str, why: str, now: dt.
 
 def view(engine: Engine, project: ProjectRow, *, may_close: bool) -> dict[str, Any]:
     """A project's case as its owner reads it: open, closed or withdrawn; who closed it and when, on which solve, by which versions;
-    whether the model has changed since it was closed; whether it is remembered (closed, with its case record) and whether a design
+    whether the model has changed since it was closed; the solver faults fixed since its solve that pull it back (`pulled_back`);
+    whether it is remembered (closed, with its case record, and not pulled back) and whether a design
     of it is on the owner's shelf; the case record while it is closed; and whether it can be closed now (`ready`, else `not_ready`
     says why) and whether this requester may close it."""
     row = fetch_case(engine, project.id)
@@ -235,14 +252,15 @@ def view(engine: Engine, project: ProjectRow, *, may_close: bool) -> dict[str, A
     shown: dict[str, Any] = {"status": OPEN if row is None else row.status, "may_close": may_close, "ready": reason is None, "not_ready": reason,
                              "closed_by": None, "closed_at": None, "withdrawn_by": None, "withdrawn_at": None, "withdrawn_why": None,
                              "job": None, "solver": None, "agents": None, "changed_since": None, "remembered": False, "design_kept": False,
-                             "record": None}
+                             "record": None, "pulled_back": []}
     if row is None:
         return shown
     changed = None if not isinstance(model, dict) else model_digest(model) != row.model_sha256
+    since = pulled_back(row)
     return {**shown, "closed_by": row.closed_by, "closed_at": row.closed_at.isoformat(), "withdrawn_by": row.withdrawn_by,
             "withdrawn_at": None if row.withdrawn_at is None else row.withdrawn_at.isoformat(), "withdrawn_why": row.withdrawn_why,
             "job": row.job_id, "solver": row.solver, "agents": row.agents, "changed_since": changed,
-            "remembered": row.status == "closed" and row.record is not None,
+            "pulled_back": since, "remembered": row.status == "closed" and row.record is not None and not since,
             "design_kept": row.status == "closed"
             and design_library.design(str(project.id), engine=engine, actor=project.actor, user_email=project.user_email) is not None,
             "record": row.record if row.status == "closed" else None}

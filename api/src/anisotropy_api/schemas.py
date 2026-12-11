@@ -1509,7 +1509,9 @@ class CaseOutput(Contract):
     """A model project's case (ADR-0222), to its owner alone: `open` until an engineer named to do so closes the job as verified, then
     `closed`, or `withdrawn` once it is taken back out of memory. Only a closed job is found as memory. Who closed it and when, the
     solve it was closed on and the versions that made it; whether the model has changed since it was closed; whether it is remembered
-    (`remembered`: closed, with its case record) and whether its design is on the owner's shelf now (`design_kept`); the case record
+    (`remembered`: closed, with its case record, and not pulled back) and whether its design is on the owner's shelf now
+    (`design_kept`); the solver faults fixed since its solve that pull it back out of memory until it is solved and closed again or
+    withdrawn (`pulled_back`, ADR-0222 amendment 4: each fault's id, the day it was found and what was wrong); the case record
     while it is closed (`record`, `anisotropy.case-record.v1`: what was asked, the part, the layups, supports and loads, what governed
     and the checks, as the model and the closed solve's answer state them); whether it can be closed as it stands (`ready`, else
     `not_ready` says why in a sentence) and whether this sign-in may close it (`may_close`)."""
@@ -1530,6 +1532,7 @@ class CaseOutput(Contract):
     remembered: bool
     design_kept: bool = False
     record: dict[str, Any] | None = None
+    pulled_back: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class CaseWithdrawal(Contract):

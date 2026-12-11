@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { closeCase, getCase, StudioError, withdrawCase, type CaseRecord } from "@/lib/studio-api";
-import { caseBadge, caseLine, WHY_MOST } from "@/lib/part-case";
+import { caseBadge, caseLine, casePulledBack, WHY_MOST } from "@/lib/part-case";
 import { usePart } from "./part-context";
 
 /** A kept model's sign-off as the server last said it (ADR-0222), by project, shared by the tree's badge and the control under the
@@ -90,12 +90,14 @@ export function CaseControl() {
   useEffect(() => { setAsking(false); setWhy(""); }, [record?.status]);
   if (!record || !record.may_close) return null;
   const line = caseLine(record);
+  const pulled = casePulledBack(record);
   const closes = work.solved && (record.status !== "closed" || record.changed_since === true);
   if (!line && !closes) return null;
   const reason = why.trim();
   return (
     <div className="part-plate-offer part-case" data-testid="part-case" data-status={record.status}>
       {line ? <p className="cv-answer-note" data-testid="part-case-line">{line}</p> : null}
+      {pulled ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-case-pulled">{pulled}</p> : null}
       {record.status === "closed" && record.changed_since ? (
         <p className="cv-answer-note studio-alert" role="status" data-testid="part-case-changed">The model has changed since. The job remembered is the one that was closed{work.solved ? "." : ": solve again to close this one."}</p>
       ) : null}

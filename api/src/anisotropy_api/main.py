@@ -110,7 +110,7 @@ from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import airfoil_library, case_records, design_find, design_library, past_jobs, rebuilt_part
+from . import airfoil_library, case_records, design_find, design_library, past_jobs, rebuilt_part, solver_faults
 from .schemas import PastJobFound, PastJobsFindRequest, PastJobsFindResponse
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
@@ -203,10 +203,11 @@ def job_recorder(app: FastAPI):
 
 def _part_solve_record(job: Job, outcome: dict) -> dict:
     """What a done part's solve's run record answers (ADR-0170): its state, the counts of walls and regions its setup's check found and of
-    the elements its mesh held, and the seconds its tool took, as the tool counted them."""
+    the elements its mesh held, and the seconds its tool took, as the tool counted them; and the solver faults the build that solved
+    it had fixed (ADR-0222 amendment 4), by which a job closed on it is told from one solved before a later fix."""
     summary = outcome.get("summary") if isinstance(outcome.get("summary"), dict) else {}
     return {"state": "done", "walls": job.inputs.get("walls"), "regions": job.inputs.get("regions"), "elements": summary.get("elements"),
-            "seconds": outcome.get("seconds"), "job_id": str(job.id)}
+            "seconds": outcome.get("seconds"), "job_id": str(job.id), "faults_fixed": solver_faults.fixed_here()}
 
 
 def _part_design_record(job: Job, outcome: dict) -> dict:
@@ -279,7 +280,7 @@ async def lifespan(app: FastAPI):
     # a plan's run is settled from its job's own outcome as the job ends, whoever is looking, and at each start (ADR-0144 amendment 2)
     app.state.coupon_jobs.on_end = lambda job_id=None, state=None: settle_runs(app, job_id, state)
     settle_runs(app)
-    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model)  # the template unless a provider is named (ADR-0052)
+    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model, settings.assistant.fast)  # the template unless a provider is named (ADR-0052)
     if settings.assistant.model is not None and settings.assistant.model not in CHECKED_MODELS:  # said, not refused (ADR-0121 amendment 8)
         print(f"the assistant's model {settings.assistant.model} is not one the Assistant check has been run with (CHECKED_MODELS)", flush=True)
     # our kernel's answer to every edit (ADR-0086): warm workers, started on the first live request
@@ -4555,7 +4556,8 @@ def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
     try:
         for stage in kept.stages:
             plan = fetch_any_plan(engine, uuid.UUID(stage["plan"])) if stage.get("plan") else None
-            stages.append(StageOutput(**{**stage, "plan": None if plan is None else _plan_output(request, engine, plan),
+            shown = {key: value for key, value in stage.items() if key != "answered"}  # how a stage was picked up is the server's (amendment 17)
+            stages.append(StageOutput(**{**shown, "plan": None if plan is None else _plan_output(request, engine, plan),
                                          "step_agents": {} if plan is None else _step_agents(kept.kind, plan)}))
         made, _ = trace_calls(engine, kept.id)
     except SQLAlchemyError as exc:
@@ -4599,14 +4601,14 @@ def work_a_request(project_id: uuid.UUID, problem: AgentRequestIn, actor: Actor,
         if left is not None and left <= 0:
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
-            made = orchestrator.make_stages(_assistant(request, actor), problem.ask, kind, calls,
-                                            answer=_stage_answer(request, engine, actor, kind, problem.ask))
+            made = _stages_for(request, engine, actor, kind, problem.ask, row.id,
+                               lambda answer: orchestrator.make_stages(_assistant(request, actor), problem.ask, kind, calls, answer=answer))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
             kept = add_request(engine, id=request_id, project_id=row.id, kind=kind, user_email=_email(request), actor=actor, ask=problem.ask,
                                state=made.state, stages=made.stages, question=made.question, reason=made.reason, writer=made.writer,
-                               model=made.model, orchestrator_version=specialists.orchestrator().version if calls else None,
+                               model=made.model, orchestrator_version=made.version or (specialists.orchestrator().version if calls else None),
                                cost_cap_usd=getattr(settings, "orchestrator_cost_cap_usd", orchestrator.COST_CAP_DEFAULT),
                                created_at=now, updated_at=now)
         except SQLAlchemyError as exc:
@@ -4718,7 +4720,8 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
     if capped:
         stage.pop("given_back", None)
         return {"state": "capped", "reason": capped}
-    if stage["from_result"] and not stage.get("given_back"):  # a stage planned again carries the words it was planned with
+    # a stage planned again carries the words it was planned with, and so does one picked up again with the answer to its question
+    if stage["from_result"] and not stage.get("given_back") and not stage.get("answered"):
         chosen, reason = orchestrator.make_next(_assistant(request, actor), kept.ask, stages, stage["n"], calls)
         if chosen is None:
             return {"state": "unavailable", "reason": reason}
@@ -5101,15 +5104,30 @@ def _plan_repair_stage(request: Request, actor: str, engine, repair: dict[str, A
 ANSWER_WITHIN = dt.timedelta(hours=2)  # how long after a stage's question a sentence that continues its own is read as the answer
 
 
-def _stage_answer(request: Request, engine, actor: str, kind: str, ask: str) -> str | None:
-    """The part of this sentence that answers a stage's question back (ADR-0191 amendment 14): the asker's latest request of this kind
-    ended with a stage's plan asking, and this sentence is that one with words after it, as each page sends an answer. None otherwise,
-    and when the earlier requests cannot be read: the stages are then listed as for any sentence."""
+def _stage_answer(request: Request, engine, actor: str, kind: str, ask: str) -> tuple[str | None, Any]:
+    """The part of this sentence that answers a stage's question back (ADR-0191 amendment 14), and the request that asked it: the
+    asker's latest request of this kind ended with a stage's plan asking, and this sentence is that one with words after it, as each
+    page sends an answer. (None, None) otherwise, and when the earlier requests cannot be read: the stages are then listed as for any
+    sentence."""
     try:
         earlier = stage_question(engine, kind, _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN)
     except SQLAlchemyError:
-        return None
-    return None if earlier is None else orchestrator.answer_of(earlier, ask)
+        return None, None
+    answer = None if earlier is None else orchestrator.answer_of(earlier.ask, ask)
+    return (answer, earlier) if answer else (None, None)
+
+
+def _stages_for(request: Request, engine, actor: str, kind: str, ask: str, project_id: uuid.UUID | None,
+                make: Callable[[str | None], orchestrator.Staged]) -> orchestrator.Staged:
+    """A sentence's stages: when it answers the question a stage of the asker's latest request asked, on the same project (or none),
+    that request's stages picked up again with the answer, with no call to the model (amendment 17); otherwise the stages the model
+    lists (`make`, given the answer when there is one, amendment 14)."""
+    answer, earlier = _stage_answer(request, engine, actor, kind, ask)
+    if earlier is not None and earlier.project_id == project_id:
+        stages = orchestrator.resume(earlier.stages, answer)
+        if stages is not None:
+            return orchestrator.Staged("staged", stages=stages, writer=earlier.writer, model=earlier.model, version=earlier.orchestrator_version)
+    return make(answer)
 
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
@@ -5129,15 +5147,15 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
             part_map = getattr(request.state, "part_map", None)  # a length that is a size of the part held is the part's own
-            made = orchestrator.make_stages(_assistant(request, actor), ask, kind, calls, part_held,
-                                            answer=_stage_answer(request, engine, actor, kind, ask), sized=sized,
-                                            sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None)
+            made = _stages_for(request, engine, actor, kind, ask, project_id, lambda answer: orchestrator.make_stages(
+                _assistant(request, actor), ask, kind, calls, part_held, answer=answer, sized=sized,
+                sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
             kept = add_request(engine, id=request_id, project_id=project_id, kind=kind, user_email=_email(request), actor=actor, ask=ask,
                                state=made.state, stages=made.stages, question=made.question, reason=made.reason, writer=made.writer,
-                               model=made.model, orchestrator_version=specialists.orchestrator().version if calls else None,
+                               model=made.model, orchestrator_version=made.version or (specialists.orchestrator().version if calls else None),
                                cost_cap_usd=getattr(settings, "orchestrator_cost_cap_usd", orchestrator.COST_CAP_DEFAULT),
                                created_at=now, updated_at=now)
         except SQLAlchemyError as exc:

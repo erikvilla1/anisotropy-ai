@@ -1,7 +1,8 @@
 """The find of similar past jobs (ADR-0222 amendment 3): the requester's own closed jobs most like a part, a sentence, or both.
 
 A past job is a model project an engineer closed as verified, with the record its closing kept (`case_records`). Only those are read,
-and only their owner's: an open or a withdrawn job, and anyone else's, is never found. Nothing here calls a model, solves or draws.
+and only their owner's: an open or a withdrawn job, and anyone else's, is never found. Nor is a job a solver fault has pulled back
+(amendment 4, `case_records.pulled_back`): one solved before a fault that touches it was fixed. Nothing here calls a model, solves or draws.
 Two things are compared, each as code:
 
 - The part, from its map as our reader made it: what kind of part it is (a job of another kind is never offered for a part map), the
@@ -32,7 +33,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from . import meaning
+from . import case_records, meaning
 from .records import CaseRow, owners_closed_cases
 
 MOST_FOUND = 5
@@ -206,6 +207,8 @@ def find_past_jobs(words: str | None = None, part_map: dict[str, Any] | None = N
         return []
     found = []
     for row in owners_closed_cases(engine, actor=actor, user_email=user_email):
+        if case_records.pulled_back(row):
+            continue  # a job solved before a solver fault was fixed is set aside until it is solved and closed again (gate 4)
         past_map = (row.model or {}).get("part_map")
         on_map = by_map(part_map, past_map) if part_map is not None and isinstance(past_map, dict) else None
         if part_map is not None and on_map is None:
