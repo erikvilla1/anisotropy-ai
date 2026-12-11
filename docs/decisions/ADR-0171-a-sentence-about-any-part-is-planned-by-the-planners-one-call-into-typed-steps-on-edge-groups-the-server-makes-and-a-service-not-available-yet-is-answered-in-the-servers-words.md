@@ -257,3 +257,14 @@ Amendment 6 is the open-hole offer, on main; this one is numbered after it.
 7. The page shows the lowest buckling factor and where mode 1 moves most first in the answer card, a note of what linear buckling leaves out, the modes in the details, and answers a buckling question with the factor, each load at it (the load as applied times the solve's factor) and the mark where it moves most; a static result asked about buckling says it found none and how to ask.
 
 **Evidence.** `cd api && uv run pytest -q tests/test_part_planner_buckling.py tests/test_part_planner.py tests/test_part_plan_questions.py tests/test_tool_list_part.py tests/test_specialists.py` and `npx tsx --test tests/part-page.test.ts tests/part-chat.test.ts`, on a made-up compression of the 200 by 80 mm panel and a made-up buckling answer on its recorded static one; one question added to `tests/assistant-questions/part-agent.json` (the bank's count 108).
+
+## Amendment 12, 2026-12-11 (a point named by a wall's end or edge is read at that edge's middle, and the answer names its criterion; not yet confirmed by the founder)
+
+**Context.** The first practice score (FINDINGS part 2, 2026-12-11) found "how far does the loaded end of the web move" given no point read: a probe took only x, y and z, which the sentence did not write, so the page answered with the largest displacement, on another wall. It also found a lowest strength ratio said "not known from this model" with no criterion named, and a study's line ending "no buckling, large displacement or mesh study" after saying it studies the mesh.
+
+**Decision.**
+1. A probe may name, in place of its point, the one edge group holding the edge of its wall the sentence names in words ("the free end of the stiffener" on the end at x = 200 mm): the point is the middle of that wall's edge there, as the part map gives it, and the line names the edge and its point. A group holding none or several edges of the wall is refused with why; heights through the thickness are still asked at a point given as x, y and z.
+2. A lowest strength ratio said not known from this model, on the card and in the answer to "does it hold", names its criterion ("by maximum stress").
+3. A study's line ends "Static and linear only: no buckling or large displacement" (`STUDY_BASIS`); a solve's keeps its own.
+
+**Evidence.** `cd api && uv run pytest -q tests/test_part_planner_places.py tests/test_part_planner.py tests/test_part_plan_questions.py tests/test_tool_list_part.py` on the made-up stiffened skin (its stiffener's free end read at (200, 50, 15) mm) and `npx tsx --test tests/part-page.test.ts`; one question added to `tests/assistant-questions/part-agent.json` (the bank's count 109).

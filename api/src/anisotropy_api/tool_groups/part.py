@@ -109,6 +109,9 @@ STEPS: tuple[Tool, ...] = (
                 'a share of the thickness h, or a length). One step for each point the sentence asks about; each value asked of it is '
                 'an answer after the solve.'),
          takes={'walls': 'the one wall the point is on, by id', 'at': AT_WORDS,
+                'edges': 'when the sentence names the point only by an end or an edge of the wall ("the loaded end of the web", '
+                         '"the free edge of the flange"), the one edge group holding that edge, with at []: the point is read at the '
+                         "middle of the wall's edge there; null otherwise",
                 'quantities': 'each height through the thickness the sentence asks the stresses at, as {"what": "height", "text": copied '
                               'exactly as written, such as "z = +h/4", "the top surface (z = +h/2)", "the mid-plane (z = 0)" or '
                               '"z = 0.5 mm"}; [] when it asks none'}),

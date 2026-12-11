@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A point a sentence names by a wall's end or edge ("how far the free end of the stiffener moves") is read at the middle of that edge (ADR-0171 amendment 12); a lowest strength ratio not known from the model names its criterion, and a mesh study's line no longer says it is no mesh study
 - A part's buckling asked in words is planned and solved (ADR-0171 amendment 11): a buckling step in place of the solve, the setup checked with its buckling, the lowest factor, where it moves most and each load at it shown on the part's page; the part's chat plans a buckling load or factor asked
 - The part agent reads the common ways engineers state a part's problem (ADR-0171 amendment 10): a support in the supports library's words ("rests on", "latched", "gripped"), a pressure in bar or mbar, Tsai-Wu with its interaction term, an edge load per unit of width, a count of plies at one angle (a woven ply's 0/90 its warp and fill) and a woven ply named by its weave.
 - The airfoil shelf (ADR-0218): twelve NACA four-digit airfoils (0006 to 0021, 2412 to 2418, 4412 to 4418) as reviewed files in `library/airfoils/`, each proved against its name by a test; found by name (`airfoil_library.by_name`) and by the one search (`search_references`), which also says plainly which airfoils are not held so none is guessed.
