@@ -565,20 +565,87 @@ def test_a_request_past_its_cost_cap_or_its_calls_asks_the_model_no_more(staged,
 @needs_test_database
 def test_a_stage_whose_plan_is_refused_stops_the_request_and_a_stop_quotes_the_fact(staged, monkeypatch):
     wrong = plan(wing_step("add_plies", CHANGE, part="spar_caps", angle="0", count="4"))
-    model = scripted(monkeypatch, GOOD, GO, wrong, wrong, GOOD, {"action": "stop", "quotes": [], "because": CHANGE})
+    # refused by its planner's two answers, the stage goes back once more with why (amendment 16), and then the request stops
+    model = scripted(monkeypatch, GOOD, GO, wrong, wrong, wrong, wrong, GOOD, {"action": "stop", "quotes": [], "because": CHANGE})
     client = staged.client
     pid = project(client, {"wing": capped()}, kind="wing")
     rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
     client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
     stopped = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
     assert stopped["state"] == "stopped" and stopped["stages"][1]["state"] == "failed" and stopped["stages"][1]["plan"]["state"] == "refused"
-    assert stopped["reason"] == stopped["stages"][1]["note"] == stopped["stages"][1]["plan"]["reason"] and len(model.asked) == 4
+    assert stopped["reason"] == stopped["stages"][1]["note"] == stopped["stages"][1]["plan"]["reason"] and len(model.asked) == 6
+    assert stopped["stages"][1]["again"] == [stopped["reason"]] and len(stopped["stages"][1]["replaced"]) == 1
+    given = json.loads(model.asked[4]["messages"][0]["content"])["refused"]
+    assert given["plan"] is None and given["reasons"] == [stopped["reason"]], "the planner is first shown why its plan was refused"
     assert client.get(f"/v1/projects/{pid}").json()["content"]["wing"] == capped()
 
     second = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
     client.post(f"/v1/projects/{pid}/requests/{second}/advance")
     ended_ = client.post(f"/v1/projects/{pid}/requests/{second}/advance").json()
     assert (ended_["state"], ended_["reason"]) == ("stopped", CHANGE) and ended_["stages"][1]["state"] == "skipped" and ended_["stages"][1]["plan"] is None
+
+
+@needs_test_database
+def test_a_plan_that_stops_at_a_step_goes_back_to_its_planner_once_with_the_step_and_why_and_a_second_stop_ends_the_request(staged, monkeypatch):
+    """ADR-0191 amendment 16."""
+    model = scripted(monkeypatch, GOOD, GO, WING_PLAN, WING_PLAN)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    waited = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()["stages"][1]
+    first = waited["plan"]
+    why = "The finite element check stopped: the mesh could not be made"
+
+    def stop(the_plan: dict) -> dict:
+        assert client.post(f"/v1/projects/{pid}/plans/{the_plan['id']}/approve", json={"base": the_plan["base"]}).status_code == 200
+        assert client.post(f"/v1/projects/{pid}/plans/{the_plan['id']}/steps/2", json={"state": "failed", "note": why}).status_code == 200
+        return client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+
+    again = stop(first)
+    two = again["stages"][1]
+    assert again["state"] == "waiting" and two["state"] == "waiting" and two["plan"]["state"] == "proposed" and two["plan"]["id"] != first["id"]
+    assert two["again"] == [why] and two["replaced"] == [first["id"]] and two["words"] == waited["words"], "it carries the words it was planned with"
+    assert len(model.asked) == 4, "the planner is asked once more, and the stage's words are not chosen again"
+    given = json.loads(model.asked[3]["messages"][0]["content"])["refused"]
+    assert given["reasons"] == [f"step 2 failed when it was applied: {why}",
+                                "step 1 was applied before it and the model stands as changed: plan what is still to do"]
+    assert [(s["tool"], s["state"]) for s in given["plan"]] == [("add_plies", "done"), ("check", "failed"), ("answer", "skipped")]
+    assert {str(c.trace_id) for c in calls(staged.engine)} == {rid}, "the call counts in the request"
+    # nothing runs until the engineer approves the plan that took its place; when that one stops too, the request stops
+    ended_ = stop(two["plan"])
+    assert (ended_["state"], ended_["reason"]) == ("stopped", why) and ended_["stages"][1]["state"] == "failed" and len(model.asked) == 4
+    assert ended_["stages"][1]["again"] == [why]
+
+
+@needs_test_database
+def test_a_list_that_leaves_a_stated_quantity_in_no_stage_is_asked_again_with_what_it_left_out_and_refused_when_it_still_does(staged, monkeypatch):
+    """ADR-0191 amendment 16, on a made-up statement: a number with a unit and a layup in brackets are looked for; a bare number is not."""
+    said = ("Make the skin [0/45/-45/90]2s, pull the tip with 350 N in 3 steps and check it with the finite element model. "
+            "Keep the deflection under 12 mm.")
+    short = listed(stage(["layup", "fea"], "Lay up the skin and check it", ["check it with the finite element model"]))
+    whole = listed(stage(["layup", "fea"], "Lay up the skin, load the tip and check it",
+                         ["Make the skin [0/45/-45/90]2s", "pull the tip with 350 N", "check it with the finite element model",
+                          "Keep the deflection under 12 mm"]))
+    model = scripted(monkeypatch, short, whole, short, short)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    body = client.post(f"/v1/projects/{pid}/requests", json={"ask": said}).json()
+    assert body["state"] == "staged" and len(body["stages"][0]["words"]) == 4 and len(model.asked) == 2
+    told = json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"]
+    assert len(told) == 1 and told[0].startswith("the stages leave out [0/45/-45/90]2s, 350 N, 12 mm: "), "named as written, in order; not the 3"
+    refused = client.post(f"/v1/projects/{pid}/requests", json={"ask": said}).json()
+    assert refused["state"] == "refused" and refused["stages"] == [] and "[0/45/-45/90]2s, 350 N, 12 mm" in refused["reason"]
+
+
+def test_what_a_list_leaves_out_counts_the_answer_carried_and_not_a_size_of_the_part_held():
+    said = "Hold the 2000 mm wing at its root and pull the tip with 40 lbf. 0.25 mm"
+    stages = [{"words": ["Hold the 2000 mm wing at its root"]}, {"words": ["and the tip"]}]
+    assert orchestrator.left_out(said, stages) == ["40 lbf", "0.25 mm"]
+    assert orchestrator.left_out(said, stages, answer="0.25 mm") == ["40 lbf"]
+    assert orchestrator.left_out(said, [{"words": ["pull the tip with 40 lbf"]}], "0.25 mm", [Decimal(2000)]) == []
+    kept = orchestrator.Checked(stages=[{"words": []}])
+    assert orchestrator.check_carried(kept, "Tell me what governs in step 2.").ok, "a sentence that states no quantity leaves none out"
 
 
 @needs_test_database
@@ -735,12 +802,15 @@ def test_a_number_the_statement_writes_and_no_stage_or_step_holds_is_listed_besi
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
     words = [step["quote"] for step in WING_PLAN["steps"]]
     said = f"{WING_ASK} The wing is 2000 mm long. Then pull the tip with 37.5 kN."
-    scripted(monkeypatch, listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve", words)), WING_PLAN)
+    # (a list whose stages leave a quantity out is asked again, ADR-0191 amendment 16: the stage carries the second load, and its plan
+    # takes no step from it and lists it nowhere)
+    scripted(monkeypatch, listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve",
+                                       [*words, "Then pull the tip with 37.5 kN"])), WING_PLAN)
     client = parts_api.client
     held = {"part_map": part_map("product-wing"), "setup": empty()}
     asked = client.post("/v1/part-requests", json={"ask": said, **held})
     assert asked.status_code == 200, asked.text
-    assert asked.json()["not_placed"] == ["37.5 kN"], "no stage carries the second load; the 2000 mm is the part's own length"
+    assert asked.json()["not_placed"] == [], "the stage still to be planned carries the second load; the 2000 mm is the part's own length"
     moved = client.post(f"/v1/part-requests/{asked.json()['id']}/advance", json=held)
     assert moved.status_code == 200 and moved.json()["stages"][0]["plan"]["state"] == "proposed", moved.text
     assert moved.json()["not_placed"] == ["37.5 kN"]
@@ -966,7 +1036,9 @@ def test_a_statement_with_no_part_is_staged_with_the_shape_first_drawn_on_the_en
     # the statement states the shape and, in the words the part's planner is scripted for, the rest
     ask = f"{PANEL} {WING_ASK}"
     shape = stage(["cad"], SHAPE_LINE, ["panel 320 mm long and 48 mm wide", "8 mm diameter hole at its centre"])
-    rest = stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve", [step["quote"] for step in WING_PLAN["steps"]])
+    # (every quantity of the statement stands in a stage, amendment 16: the shape's own layup and load go with the work on the part)
+    rest = stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve",
+                 [*(step["quote"] for step in WING_PLAN["steps"]), "layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick", "pulled with 12 kN at the other"])
     model = scripted(monkeypatch, listed(shape, rest), PANEL_GOOD, WING_PLAN)
     client = parts_api.client
     at = "/v1/part-requests"
@@ -1130,8 +1202,8 @@ def test_a_shape_stage_stated_as_a_library_design_is_planned_from_the_librarys_f
                                    map=part_map("product-wing"), drawing=None, seconds=0.1)
 
     monkeypatch.setattr("anisotropy_api.main.draw_a_part", draw)
-    shape = stage(["cad"], "Start from the library's wing rib", ["wing rib with a 450 mm chord"])
-    rest = stage(["layup", "fea"], "Lay it up, hold the front spar, load the rear spar", ["8 plies of IM7/8552"])
+    shape = stage(["cad"], "Start from the library's wing rib", ["wing rib with a 450 mm chord", "three lightening holes of 1 in diameter"])
+    rest = stage(["layup", "fea"], "Lay it up, hold the front spar, load the rear spar", ["8 plies of IM7/8552", "200 N on the rear spar"])
     model = scripted(monkeypatch, listed(shape, rest), RIB_GOOD)
     client, at = parts_api.client, "/v1/part-requests"
     rid = client.post(at, json={"ask": RIB}).json()["id"]

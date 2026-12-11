@@ -96,7 +96,7 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     for region in stated.regions:
         if any(ply.density_kg_m3 is None for ply in region.plies):  # the setup's check refuses it first; a direct call is refused here
             raise PartSolveRefused(f"Region {region.id}'s mass is not known: a ply's material states no density")
-    inertias = tuple(section_inertia(stack, [ply.density_kg_m3 for ply in reversed(region.plies)])
+    inertias = tuple(section_inertia(stack, [ply.density_kg_m3 for ply in reversed(region.plies)], region.offset_m)
                      for stack, region in zip(ours.plies, stated.regions, strict=True))
     _, held = our_holds(model, stated, ours)
     stage("solve")
