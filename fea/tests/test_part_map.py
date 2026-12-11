@@ -298,6 +298,123 @@ def test_walls_no_rule_fits_are_described_as_walls_and_the_part_is_asked_about(d
     assert mapped["kind"]["open"] == ["what is this part, and what does it carry?"]
 
 
+def _section(occ, *segments, length=400.0):
+    """Flat surfaces along x, one a segment [(y, z), (y, z)] of a section, as a surface model draws a beam: each its own surface."""
+    for (y0, z0), (y1, z1) in segments:
+        corners = [occ.addPoint(0, y0, z0), occ.addPoint(0, y1, z1), occ.addPoint(length, y1, z1), occ.addPoint(length, y0, z0)]
+        occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(corners[k], corners[(k + 1) % 4]) for k in range(4)])])
+
+
+@needs_gmsh
+def test_a_web_between_two_flanges_is_an_i_beam_whole_or_drawn_in_two_pieces_at_the_web(drawn):
+    """ADR-0167 amendment 10: a web standing between two flanges along the part is an I beam, its flanges whole (the web stands on
+    each, a tee) or each in two pieces in one plane either side of the web, as a surface model drawn for meshing draws one; an H
+    beam where its flanges are about as wide as it is deep. A T, a channel and a box of skins past their spars are not."""
+    library = read_part_map(Path(__file__).resolve().parents[2] / "library" / "fe-examples" / "i-beam-loaded-at-its-tip.step")
+    assert library["kind"]["is"] == "I beam" and library["kind"]["depth_mm"] == pytest.approx(40)
+    assert library["kind"]["says"] == ("an I beam 200 mm long along x: a web 40 mm deep between two flanges 20 mm wide, each drawn in two "
+                                       "pieces either side of the web")
+    assert [w["role"]["is"] for w in library["walls"]] == ["web", "flange", "flange", "flange", "flange"]
+    whole = read_part_map(drawn.write(lambda occ: _section(occ, ((-40, 0), (40, 0)), ((0, 0), (0, 120)), ((-30, 120), (30, 120)))))
+    assert whole["kind"]["says"] == "an I beam 400 mm long along x: a web 120 mm deep between two flanges 60 and 80 mm wide"
+    assert sorted(w["role"]["is"] for w in whole["walls"]) == ["flange", "flange", "web"]
+    wide = read_part_map(drawn.write(lambda occ: _section(occ, ((-60, 0), (0, 0)), ((0, 0), (60, 0)), ((0, 0), (0, 120)),
+                                                          ((-60, 120), (60, 120)))))
+    assert wide["kind"]["says"] == ("an H beam 400 mm long along x: a web 120 mm deep between two flanges 120 mm wide, one drawn in two "
+                                    "pieces either side of the web")
+    assert wide["kind"]["why"][-1] == "its flanges about as wide as it is deep: an H beam, an I beam with wide flanges"
+    tee = read_part_map(drawn.write(lambda occ: _section(occ, ((-40, 0), (40, 0)), ((0, 0), (0, 120)))))
+    channel = read_part_map(drawn.write(lambda occ: _section(occ, ((0, 0), (40, 0)), ((0, 0), (0, 120)), ((0, 120), (40, 120)))))
+    boxed = read_part_map(drawn.write(lambda occ: _section(occ, ((0, 0), (300, 0)), ((30, 0), (30, 60)), ((270, 0), (270, 60)),
+                                                           ((0, 60), (300, 60)))))
+    assert [m["kind"]["is"] for m in (tee, channel, boxed)] == ["stiffened panel", "bent strip", "walls"]
+
+
+@needs_gmsh
+def test_a_cross_and_a_fin_on_a_tube_are_not_a_box_beam_or_a_bent_strip(drawn):
+    """ADR-0167 amendment 13: a skin with a blade standing on each side of it at one place, one solid, reads as four walls each
+    joined to two others, but they meet at one line and close round nothing: not a box beam. A fin standing on a tube meets its
+    curved wall sharp: the tube is no bend, and the part no bent strip. Each is said as walls and asked about, never guessed."""
+    cross = read_part_map(drawn.write(lambda occ: occ.fuse([(3, occ.addBox(0, 0, 0, 400, 100, 3))], [
+        (3, occ.addBox(0, 48.5, 3, 400, 3, 30)), (3, occ.addBox(0, 48.5, -30, 400, 3, 30))])))
+    assert len(cross["walls"]) == 4 and cross["kind"]["is"] == "walls"
+    def finned(occ):
+        tube, _ = occ.cut([(3, occ.addCylinder(0, 0, 0, 300, 0, 0, 20))], [(3, occ.addCylinder(-1, 0, 0, 302, 0, 0, 18.5))])
+        occ.fuse(tube, [(3, occ.addBox(0, -1.5, 19, 300, 3, 40))])
+    fin = read_part_map(drawn.write(finned))
+    assert [w["shape"]["is"] for w in fin["walls"]] == ["curved one way", "flat"] and fin["kind"]["is"] == "walls"
+    assert "bend" not in {w["role"]["is"] for w in fin["walls"]}
+
+
+@needs_gmsh
+def test_skins_with_webs_standing_between_them_round_cells_are_a_box_beam_of_skins_and_webs(drawn):
+    """ADR-0167 amendment 11: two parallel skins with webs standing between them, closing round at least one cell, are a box beam:
+    its skins running past its webs (a wing box's covers past its spars), more than one cell, a skin drawn in pieces where a web
+    stands, or a blade standing on a skin (a stiffener). A ring of four walls alone stays a box of four box walls. Before, each of
+    these read as walls joined some other way."""
+    past = read_part_map(drawn.write(lambda occ: _section(occ, ((0, 0), (300, 0)), ((30, 0), (30, 60)), ((270, 0), (270, 60)),
+                                                          ((0, 60), (300, 60)), length=800)))
+    assert past["kind"]["is"] == "box beam" and past["kind"]["cells"] == 1
+    assert past["kind"]["says"] == ("a box beam 800 mm long along x: 2 skins and 2 webs between them, 1 cell, the skins running past "
+                                    "the webs, its ends open")
+    assert sorted(w["role"]["is"] for w in past["walls"]) == ["skin", "skin", "web", "web"]
+    cells = read_part_map(drawn.write(lambda occ: _section(occ, ((0, 0), (300, 0)), ((0, 0), (0, 60)), ((120, 0), (120, 60)),
+                                                           ((300, 0), (300, 60)), ((0, 60), (300, 60)), length=800)))
+    assert cells["kind"]["says"] == "a box beam 800 mm long along x: 2 skins and 3 webs between them, 2 cells, its ends open"
+    pieces = read_part_map(drawn.write(lambda occ: _section(
+        occ, ((0, 0), (120, 0)), ((120, 0), (300, 0)), ((0, 0), (0, 60)), ((120, 0), (120, 60)), ((300, 0), (300, 60)),
+        ((0, 60), (120, 60)), ((120, 60), (300, 60)), length=800)))
+    assert pieces["kind"]["says"] == ("a box beam 800 mm long along x: 2 skins and 3 webs between them, 2 cells (a skin or web drawn in "
+                                      "pieces in one plane counts as one), its ends open")
+    assert pieces["kind"]["why"][0] == "W5, W6 and W7 flat along the length, each standing between the skins W1+W3 and W2+W4"
+    blade = read_part_map(drawn.write(lambda occ: _section(occ, ((0, 0), (300, 0)), ((0, 0), (0, 60)), ((300, 0), (300, 60)),
+                                                           ((0, 60), (300, 60)), ((50, 60), (50, 80)), length=800)))
+    assert blade["kind"]["says"] == ("a box beam 800 mm long along x: 2 skins and 2 webs between them, 1 cell, 1 stiffener on a skin, "
+                                     "its ends open")
+    assert sorted(w["role"]["is"] for w in blade["walls"]) == ["skin", "skin", "stiffener", "web", "web"]
+    ring = read_part_map(drawn.write(lambda occ: _section(occ, ((0, 0), (300, 0)), ((300, 0), (300, 60)), ((300, 60), (0, 60)),
+                                                          ((0, 60), (0, 0)), length=800)))
+    assert ring["kind"]["says"] == "a box beam 800 mm long along x: 4 walls round its section, its ends open"
+    assert {w["role"]["is"] for w in ring["walls"]} == {"box wall"}
+    tilted = read_part_map(drawn.write(lambda occ: _section(occ, ((0, 0), (300, 0)), ((30, 0), (60, 60)), ((270, 0), (270, 60)),
+                                                            ((0, 60), (300, 60)), length=800)))
+    assert tilted["kind"]["is"] == "walls"  # a web leaning more than 20 degrees off square: three ways, not skins and webs
+
+
+def _elbow(occ, solid: bool) -> None:
+    """A round tube 40 mm across turning a quarter turn 100 mm round between two straight lengths of 150 mm: three surfaces, or a
+    solid 2 mm thick."""
+    def pieces(radius):
+        return [occ.addTorus(0, 0, 0, 100, radius, angle=math.pi / 2), occ.addCylinder(100, 0, 0, 0, -150, 0, radius),
+                occ.addCylinder(0, 100, 0, -150, 0, 0, radius)]
+
+    if solid:
+        outer, inner = pieces(20), pieces(18)
+        whole, _ = occ.fuse([(3, outer[0])], [(3, v) for v in outer[1:]])
+        hollow, _ = occ.fuse([(3, inner[0])], [(3, v) for v in inner[1:]])
+        occ.cut(whole, hollow)
+        return
+    import gmsh
+
+    solids = pieces(20)
+    occ.synchronize()
+    sides = {f for v in solids for d, f in gmsh.model.getBoundary([(3, v)], oriented=False) if gmsh.model.getType(d, f) != "Plane"}
+    occ.remove([(3, v) for v in solids])
+    occ.synchronize()
+    occ.remove([(2, f) for _, f in gmsh.model.getEntities(2) if f not in sides], recursive=True)
+
+
+@needs_gmsh
+@pytest.mark.parametrize("solid", [False, True], ids=["surfaces", "solid"])
+def test_a_tube_turning_between_straight_lengths_is_a_bent_tube(drawn, solid):
+    """ADR-0167 amendment 10: walls each closed round on itself, joined end to end, are a bent tube: a wall curved one way a straight
+    length of it, one curved both ways a bend. Before, an elbow read as a bent strip of three bends."""
+    mapped = read_part_map(drawn.write(lambda occ: _elbow(occ, solid)))
+    assert mapped["kind"]["is"] == "bent tube" and mapped["kind"]["says"] == "a bent tube 40 mm across: 2 straight lengths and 1 bend"
+    assert sorted(w["role"]["is"] for w in mapped["walls"]) == ["bend", "tube wall", "tube wall"]
+    assert [j["is"] for j in mapped["wall_joins"]] == ["smooth", "smooth"]
+
+
 @needs_gmsh
 def test_a_surface_is_a_wall_drawn_at_its_mid_surface_with_its_edges_and_holes_and_no_thickness(drawn):
     step = drawn.write(skin_panel_surface)
@@ -555,7 +672,7 @@ def distances_to_faces(path: Path, mapped: dict, drawing: dict) -> dict[str, flo
         gmsh.model.occ.importShapes(str(path), highestDimOnly=False)
         gmsh.model.occ.synchronize()
         farthest = {}
-        sides = _drawn_sides(mapped)
+        sides = _drawn_sides(mapped, gmsh)
         for wall, drawn in zip(mapped["walls"], drawing["walls"], strict=True):
             worst = 0.0
             for point in triples(drawn["positions"]):
@@ -563,6 +680,22 @@ def distances_to_faces(path: Path, mapped: dict, drawing: dict) -> dict[str, flo
                                        for face in sides.get(wall["id"], wall["side_a"]["faces"])))
             farthest[wall["id"]] = worst
         return farthest
+    finally:
+        gmsh.finalize()
+
+
+def drawn_sides(path: Path, mapped: dict) -> dict[str, list[int]]:
+    """The faces each solid wall is drawn on (`_drawn_sides`), from the file read again as the reader reads it."""
+    import gmsh
+
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.option.setString("Geometry.OCCTargetUnit", "MM")
+        gmsh.option.setNumber("Geometry.OCCImportLabels", 1 if mapped["names_read"] else 0)
+        gmsh.model.occ.importShapes(str(path), highestDimOnly=False)
+        gmsh.model.occ.synchronize()
+        return _drawn_sides(mapped, gmsh)
     finally:
         gmsh.finalize()
 
@@ -628,7 +761,7 @@ def test_a_wall_under_a_face_other_walls_share_is_measured_on_its_own_side_and_j
         assert [edge["centre_mm"] for edge in long_sides] == [pytest.approx([x, y, 6.0 - t / 2], abs=1e-6) for y in (0.0, 40.0)]
     thin, middle, thick = (by_thickness[t]["id"] for t in (2, 4, 6))
     assert by_thickness[2]["joins"] == [middle] and by_thickness[6]["joins"] == [middle] and sorted(by_thickness[4]["joins"]) == sorted([thin, thick])
-    sides = _drawn_sides(mapped)
+    sides = drawn_sides(path, mapped)
     assert all(sides[wall["id"]] == wall["side_b"]["faces"] for wall in mapped["walls"])  # drawn on its own tread, not the top face
     for wall, drawn_wall in zip(mapped["walls"], drawing["walls"], strict=True):
         assert area(drawn_wall) == pytest.approx(wall["area_mm2"], rel=0.02), wall["id"]
@@ -691,7 +824,7 @@ def test_the_library_holds_parts_of_every_kind_the_map_names():
     seams = {(kind, stitched) for part in LIBRARY for kind, _, _, stitched in part.facts.seams}
     assert shapes == {"flat", "curved one way", "curved both ways"}
     assert joins == {"smooth", "corner", "step"}
-    assert seams == {("tee", False), ("corner", False), ("corner", True)}
+    assert seams == {("tee", False), ("corner", False), ("corner", True), ("smooth", False)}
     assert any(wall.thickness is None and wall.shape != "flat" for part in LIBRARY for wall in part.facts.walls)
     assert any(part.facts.blocks for part in LIBRARY) and any(part.facts.body_joins for part in LIBRARY)
     assert any(isinstance(wall.thickness, tuple) for part in LIBRARY for wall in part.facts.walls)
@@ -700,7 +833,7 @@ def test_the_library_holds_parts_of_every_kind_the_map_names():
 
 AGENT_FIXTURES = Path(__file__).parents[2] / "tests" / "fixtures" / "part-agent"
 AGENT_PARTS = ("product-wing", "plate-two-holes", "t-joint", "skin-panel-surface", "stiffened-skin-surfaces", "open-hole-panel-surface",
-               "doubler-on-plate-surfaces")
+               "doubler-on-plate-surfaces", "i-beam-surfaces", "wing-box-surfaces")
 AGENT_MM = 1e-5  # how far a number of a committed map may lie from today's read: the map writes six decimals
 
 

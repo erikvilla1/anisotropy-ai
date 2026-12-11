@@ -584,7 +584,7 @@
     "width_mm",
     "length_mm"
    ],
-   "role": "the height of the part's section (z), from the wall most of its walls stand on toward them",
+   "role": "the height of the part's section (z), from its bottom to its top: z points from the wall most of its walls stand on toward them, or square to a closed box's widest side",
    "unit": "mm"
   },
   {

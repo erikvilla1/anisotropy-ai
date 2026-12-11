@@ -6848,6 +6848,321 @@
     "judge": "The beam's length, length_mm = 200 mm, becomes 300 mm; its section (the flanges' width and the depth) stays"
    },
    "source": "made up for a customer's I beam drawn for meshing, each flange two walls running on from each other where the web stands, rebuilt as one section swept along its length (ADR-0226 amendment 17), 2026-12-11"
+  },
+  {
+   "ask": "Make the box 80 mm deep.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 120.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 120.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ],
+        [
+         0,
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "height_mm": 80.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the box 80 mm deep",
+       "args": {
+        "name": "height_mm",
+        "value": "80",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The box's depth is the height of its section, height_mm = 60 mm from its floor to its lid: it becomes 80 mm; the sides and the inner web grow with it, and the width, where the web is across the box and the length stay"
+   },
+   "source": "made up for a customer's box beam with a web inside it, its four walls closing round the box at corners and the web standing on its floor and lid, rebuilt as one closed section swept along its length (ADR-0226 amendment 18), 2026-12-11"
+  },
+  {
+   "ask": "inner web at 150mm across",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 120.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 120.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ],
+        [
+         0,
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "step_x1_mm": 150.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "inner web at 150mm across",
+       "args": {
+        "name": "step_x1_mm",
+        "value": "150",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The inner web stands 120 mm across the box from its side where x is least, step_x1_mm: it moves to 150 mm; the box's width, depth and length stay"
+   },
+   "source": "made up for a customer's box beam with a web inside it, its four walls closing round the box at corners and the web standing on its floor and lid, rebuilt as one closed section swept along its length (ADR-0226 amendment 18), 2026-12-11"
+  },
+  {
+   "ask": "could the box be 1.2 m long instead",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 120.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 120.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ],
+        [
+         0,
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "length_mm": 1200.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "could the box be 1.2 m long instead",
+       "args": {
+        "name": "length_mm",
+        "value": "1.2",
+        "unit": "m",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The box's length, length_mm = 800 mm, becomes 1.2 m (1200 mm); its section (the width, the depth and where the inner web stands) stays"
+   },
+   "source": "made up for a customer's box beam with a web inside it, its four walls closing round the box at corners and the web standing on its floor and lid, rebuilt as one closed section swept along its length (ADR-0226 amendment 18), 2026-12-11"
   }
  ]
 }

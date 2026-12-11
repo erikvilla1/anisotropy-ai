@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12; a tab's reliefs may be round-ended, drawn and rebuilt so, since amendment 13; a NACA airfoil's digits are rebuilt as three sizes in percent of its chord, so a sentence changes them, since amendment 14; walls standing on each other (tees) are drawn as a profile's section of several polylines and rebuilt as one section swept along the part, each place in it a size, since amendment 15; a section's walls may have holes, placed along the part and across each wall, since amendment 16; a wall drawn in two pieces where a wall stands between them (an I beam drawn for meshing, its flanges split at the web) is drawn and rebuilt as one section, since amendment 17
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12; a tab's reliefs may be round-ended, drawn and rebuilt so, since amendment 13; a NACA airfoil's digits are rebuilt as three sizes in percent of its chord, so a sentence changes them, since amendment 14; walls standing on each other (tees) are drawn as a profile's section of several polylines and rebuilt as one section swept along the part, each place in it a size, since amendment 15; a section's walls may have holes, placed along the part and across each wall, since amendment 16; a wall drawn in two pieces where a wall stands between them (an I beam drawn for meshing, its flanges split at the web) is drawn and rebuilt as one section, since amendment 17; walls closing round a cell (a box beam, a box with webs inside it) are drawn as a closed section and rebuilt so, since amendment 18; a solid of flat walls meeting sharp (a machined or welded T, I, angle, channel or box) is read at its walls' mid-surfaces drawn sharp and rebuilt so, since amendment 19
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -767,3 +767,78 @@ drawn so, turned anywhere and either face up, rebuild and prove; two pieces with
 each face where they meet, are refused in words. Three questions join `tests/assistant-questions/part-start.json` (68) on the rebuilt
 I beam: "Make the flanges 30 mm wide.", "beam 20mm deeper" and "can you stretch it out to 300 mm long"; their real-model check is
 owed.
+
+## Amendment 18, 2026-12-11 (walls closing round a cell: a box beam drawn and rebuilt as one closed section; within the plan the founder asked to deploy)
+
+**Context.** A box beam, or a wing box whose skins end at its spars, is four flat walls joined at corners all the way round, and a
+box with a web inside it is that ring with a wall standing on its floor and its lid. Amendments 15 to 17 rebuilt walls standing on
+each other only when no walls closed round a cell, and refused such a file in words ("close round a cell"); the moves could draw a
+box only as a rectangle `tube`, centred on the axis, with no wall inside it, no wall standing on it and no hole placed in one wall.
+The library's box spar (`library/designs/box-spar.json`), drawn as a customer sends it, was refused for the same reason.
+
+**Options.**
+1. Rebuild a box of four walls as a rectangle `tube`: it covers no web inside it, no blade on it, no taper and no hole in a wall,
+   and a second move would be needed for each of those.
+2. A new `box` move: one more move for the agent to learn, and its webs and blades would repeat what a profile's branches already
+   state.
+3. **Chosen:** let a profile's section close round a cell, its last point its first: one wall a segment, the last joined to the first
+   at a corner; branches stand on it (inside it as webs, outside it as blades) and holes go in its walls as before. The rebuild reads
+   flat walls joined at corners round a cell as that one closed polyline.
+
+**Decision.** `part_recipe._polyline` takes a closed section (`closes`): at least three segments, refused as "closes on itself in 2
+segments"; a corner where it closes, refused as "runs straight on where it closes; start a closed section at a corner"; its last
+segment may touch its first. Only the section closes: a branch that closes is refused ("only a profile's section closes round a
+cell"). `_swept_walls` joins the closed section's walls round the cell, the last to the first. `part_rebuild._stands_in` also routes
+to `_section` a part whose walls, every one flat, close round on themselves at corners; `_ring` states such walls as one closed
+polyline from its corner whose place comes first, toward the nearer of its neighbours, so the description does not depend on the
+order the file lists its walls in. The closed polyline is the section and the other walls its branches; walls closing round two
+cells apart from each other are refused ("a section is rebuilt with one closed polyline, its branches standing on it, today"). A
+box's skins drawn in two pieces at its web (amendment 17) are one ring with a straight point there. The base wall is the one most
+walls stand on, then the one most other walls are square or parallel to, then the widest, so a tapering box lies on its square side.
+The size words say what `height_mm` is in a box (`api/src/anisotropy_api/rebuilt_part.py`, `lib/rebuilt-part.ts`): from the
+section's bottom to its top, z from the wall most walls stand on toward them, or square to a closed box's widest side. Curved walls
+that close round (a round tube) are still refused.
+
+**Evidence.** `fea/tests/test_part_recipe.py`: a box drawn as a closed section is the same part as the rectangle tube of its sizes
+(`same_part`, within 0.001 mm), read as a box beam of four walls and four corners at 90 degrees; a box with a web inside reads five
+walls, four corners and two tees, with a hole in its side placed in that wall's own axes; a section closing in two segments or at a
+straight point, and a branch that closes, are refused. `fea/tests/test_part_rebuild.py`: a box beam, two cells with the web whole
+and with the skins in pieces at it, a tapering box, a box with a blade on it and a box with a hole in a side, each turned anywhere and
+either face up, rebuild and prove; a box with a web inside drawn by another CAD program rebuilds as 100 x 40 x 300, its web at half
+the width; the library's box spar, drawn as a customer sends it, now rebuilds and proves; two boxes standing on each other are
+refused in words. Three questions join `tests/assistant-questions/part-start.json` (71) on a rebuilt box beam with a web inside it:
+"Make the box 80 mm deep.", "inner web at 150mm across" and "could the box be 1.2 m long instead"; their real-model check is owed.
+
+## Amendment 19, 2026-12-11 (a solid of flat walls meeting sharp, read at their mid-surfaces drawn sharp; within the plan the founder asked to deploy)
+
+**Context.** A machined, extruded or welded part (a T, an I beam, an angle, a channel, a box) is one solid whose flat walls meet sharp:
+one wall's face runs into the other's, with no bend between. Amendments 15 to 18 rebuilt such shapes only from a file of surfaces;
+a solid was refused ("meet at a sharp corner in a solid ... rebuilt when they are joined by bends today"), and `as_mid_surface`
+called such a body surfaces without carrying its walls, so a solid I beam never matched the library's I beam either. Most customers'
+CAD programs send solids.
+
+**Options.** (1) Rebuild the solid as solids (a profile with a thickness per wall): the description draws a part at its mid-surfaces,
+the layup gives the thickness, and every move would need a solid twin. (2) Ask the customer for a mid-surface model: a step the CAD
+program can do, but it puts work on the customer for what the file already shows. (3) **Chosen:** carry the solid to its
+mid-surfaces as a surface model drawn sharp meets: at each join, a wall's straight side that lies at the other wall (within half the
+other's thickness of its mid-surface) is carried along its own plane to the other's mid-surface. Where only one wall's side lies at
+the other, that wall stands on it inside its outline: a tee, the wall its stem. Where both do, they turn a corner, whichever wall
+the file gave the corner's block to. The surfaces then rebuild as before.
+
+**Decision.** `part_recipe.as_mid_surface` carries a body of flat walls of one thickness each whose joins are all corners
+(`_mid_sharp`): each wall's outline straight, no loop that bounds no hole, no side at two walls and no two sides of a wall next to
+each other carried (three walls at one corner); else the body is left a solid. Each wall's area and centre are then its outline's
+less its holes' (`_loop_measure`: a polygon through its pieces and each arc's segment beyond its chord), its edges the pieces of its
+outline, a carried side meeting the wall it was carried to; each join is relabelled a tee (with its stem) or a corner, its length the
+carried side's. `part_rebuild._carried` does this before `_stands_in`, so a T, an I, a box and a box with a web rebuild as a section
+(amendments 15 to 18) and an angle or a channel as a sheet and its flanges (amendment 4); each says "The file's walls are 4 and 2 mm
+thick. The sizes are their mid-surfaces', where the walls meet drawn sharp: the layup gives the thickness." A solid whose walls meet
+both at bends and sharp, or with a wall that is not flat (a tube with a fin), is refused in words. It needed the reader to measure a
+flange on its whole side (ADR-0167 amendment 12).
+
+**Evidence.** `fea/tests/test_part_rebuild.py`: a solid T 100 x 31 x 400, a T 60 wide with its 2 mm web 11 mm in from a side on a
+4 mm flange, an I beam 60 x 94 x 500 (6 mm flanges, 4 mm web), a box 97 x 37 x 400 and the same with a web half way across, an angle
+59 x 80 with a 39 mm leg, a channel 77 wide with 41.5 mm walls and a T with an 8 mm hole in its flange, each turned and shifted as a
+file from anywhere is, rebuild at those mid-surface sizes and prove against the file; a tube with a fin is refused in words. A solid
+I beam, its flanges' mid-surfaces 100 apart, matches the library's I beam (`library/designs/i-beam.json`) at 800 / 100 / 60. What
+the agent is told of a rebuilt part is unchanged in kind (the same sizes and note sentences), so no bank question is added.

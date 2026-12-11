@@ -37,7 +37,7 @@ const BASE: Record<string, string> = { width_mm: "the base wall's width, across 
 /** A part of one section swept along its length, its walls standing on each other (ADR-0226 amendment 15): its sizes name `height_mm`. */
 const SECTION: Record<string, string> = {
   width_mm: "the width of the part's section, across it (x)",
-  height_mm: "the height of the part's section (z), from the wall most of its walls stand on toward them",
+  height_mm: "the height of the part's section (z), from its bottom to its top: z points from the wall most of its walls stand on toward them, or square to a closed box's widest side",
   length_mm: "the part's length, along it (y), which every wall of its section runs",
 };
 const SECTION_STEPS: Record<string, [string, string, string]> = {
