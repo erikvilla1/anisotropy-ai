@@ -59,6 +59,7 @@ from .part_mesh_study import STUDY_STAGE, study
 from .part_modes import BUCKLING_TWIN, modes_twin_check
 from .part_settle import DISPLACEMENT_CHECK, REFINE_STAGE, settle
 from .part_shell import SOLVER, second_solver_check, twin_not_run
+from .part_size_study import solve_study
 from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
 from .part_standing import standing_of
 from .wing_shape import ShapeError
@@ -123,6 +124,18 @@ def headline(answer: dict) -> str:
     amendment 6); and, when the displacement has not settled, the error the study estimates is left in it, or that it is not known from
     this mesh, or, where its walls' joints moved it as the mesh was refined, that it is not known to better than how the part's corners
     are modelled (ADR-0182 amendment 10)."""
+    found = answer.get("size_study")
+    if isinstance(found, dict):  # a study of a size (ADR-0224): how many samples, the pick, then the sample answered's own line
+        unit = f" {found['unit']}" if found.get("unit") else ""
+        solved = sum(1 for sample in found["samples"] if sample["solved"])
+        if found.get("best") is not None:
+            best = found["samples"][found["best"]]
+            said = f"the lightest that passes its rules is {best['value']:.4g}{unit}, {best['numbers']['mass_g']:.4g} g"
+        else:
+            said = "no sample passes its rules"
+        shown = found["samples"][found["shown"]]
+        return (f"Studied {found['size']} at {len(found['samples'])} values, {solved} solved: {said}. At {shown['value']:.4g}{unit}: "
+                f"{headline({key: value for key, value in answer.items() if key != 'size_study'})}")
     if answer.get("analysis") == "frequencies":  # ADR-0202
         hz = ", ".join(f"{mode['hz']:.4g}" for mode in answer["modes"])
         return f"Solved: the lowest natural frequencies are {hz} Hz"
@@ -211,12 +224,18 @@ def main(argv: list[str] | None = None) -> int:
     progress(None)
     try:
         step, part_map, setup, size = read_request(args.request)
-        found = cases = load_cases = None
+        found = cases = load_cases = size_study = None
+        sample_fields: dict = {}
         swept = sweep_asked(args.request)
         if has_load_cases(setup):  # each case its own setup (ADR-0169 amendment 13); the governing one's setup from here on
             if study_asked(args.request):
                 raise PartSolveRefused("A request asks for a mesh study of a setup with load cases: study one case's setup")
             solved, setup, load_cases = solve_load_cases(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+        elif isinstance(swept, dict) and swept.get("what") == "size":  # the part drawn and solved at each size listed (ADR-0224): the
+            # sample answered is the lightest that passes, and the second solver, the standing and the files are that sample's
+            solved, own, size_study, sample_fields = solve_study(step, part_map, setup, swept, size, most_elements=args.most,
+                                                                on_stage=progress, out=args.out)
+            step, part_map, setup = own["step"], own["part_map"], own["setup"]
         elif swept is not None:
             solved, cases = solve_cases(step, part_map, setup, swept, size, most_elements=args.most, on_stage=progress)
         elif study_asked(args.request):
@@ -239,6 +258,8 @@ def main(argv: list[str] | None = None) -> int:
         answer["mesh_study"] = found
     if cases is not None:  # the first case's answer, whole, and every case's numbers beside it (ADR-0171 amendment 7)
         answer["cases"] = cases
+    if size_study is not None:  # the sample answered, whole, with every sample of the study beside it (ADR-0224)
+        answer["size_study"] = size_study
     if load_cases is not None:  # the governing case's answer, whole, and every case beside it (ADR-0169 amendment 13)
         answer["governing_case"] = load_cases["governing"]
         answer["load_cases"] = load_cases["cases"]
@@ -275,13 +296,17 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:
         traceback.print_exc()
     try:  # each element's and node's values for the page's 3D view (ADR-0223): a solve whose field cannot be written is still a solve
-        outputs[FIELD_KEY] = str(write_field(solved, args.out).resolve())
+        shown = size_study["samples"][size_study["shown"]] if size_study is not None else None
+        outputs[FIELD_KEY] = str(write_field(solved, args.out, shows=None if shown is None else {
+            "swept": "size", "size": size_study["size"], "value": shown["value"], "unit": size_study["unit"]}).resolve())
     except Exception:
         traceback.print_exc()
+    outputs.update({key: str(path.resolve()) for key, path in sample_fields.items()})  # each sample's, for the study's slider
     summary = {"elements": answer["mesh"]["elements"], "nodes": answer["mesh"]["nodes"], "walls": len(answer["walls"]),
                "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"], "round_a_hole": solved.model.round_a_hole,
                **({"meshes": len(found["meshes"]), "settled": found["settled"]} if found is not None else {}),
                **({"cases": len(cases["cases"])} if cases is not None else {}),
+               **({"samples": len(size_study["samples"]), "best": size_study["best"]} if size_study is not None else {}),
                **({"load_cases": len(load_cases["cases"]), "governing_case": load_cases["governing"]} if load_cases is not None else {})}
     return end("done", headline(answer), outputs, summary)
 

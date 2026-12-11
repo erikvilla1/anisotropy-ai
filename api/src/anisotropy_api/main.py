@@ -104,7 +104,7 @@ from .schemas import (
 from .records import delete_project, fetch_projectless_request, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
-from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
+from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
 from . import report as report_agent
 from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
@@ -114,6 +114,7 @@ from . import airfoil_library, case_records, design_find, design_library, past_j
 from .schemas import PastJobFound, PastJobsFindRequest, PastJobsFindResponse
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
+from .schemas import PART_STUDY_SAMPLES
 from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, LibraryDesign, LibraryDesignListed, LibraryFound
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -1678,6 +1679,7 @@ PART_MODEL_KEYS = {"abaqus": "abaqus_model", "ansys": "ansys_model"}  # the part
 PART_MODEL_NAMES = {"abaqus": "part-abaqus.inp", "ansys": "part-ansys.cdb"}  # as `anisotropy_fea.part_files` names them
 PART_MODEL_GONE = "This solve kept no model file. Solve the part again to get one."
 PART_FIELD_KEY = "result_field"  # the part job's result field among its outputs (anisotropy_fea.part_field.OUTPUT_KEY, ADR-0223)
+PART_SAMPLE_FIELD_KEY = "result_field_sample_{n}"  # a study's sample's field (anisotropy_fea.part_size_study.FIELD_KEY, ADR-0224)
 PART_FIELD_GONE = "This solve kept no values by element. Solve the part again to see them."
 PART_SOLVE_TOO_LARGE = (f"A part's solve takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup of at most "
                         f"{PART_SETUP_LIMIT_BYTES} bytes")
@@ -1961,20 +1963,22 @@ def part_solve_model(job_id: uuid.UUID, request: Request, program: ModelProgram)
 
 @app.get(PART_SOLVES + "/{job_id}/field", response_model=None,
          responses={200: {"content": {"application/json": {}}, "description": "The result field"}})
-def part_solve_field(job_id: uuid.UUID, request: Request) -> Response:
+def part_solve_field(job_id: uuid.UUID, request: Request,
+                     sample: Annotated[int | None, Query(ge=1, le=PART_STUDY_SAMPLES)] = None) -> Response:
     """A done solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh
     its answer came from, as the job wrote it beside its part-result (`anisotropy_fea.part_field`, `anisotropy.part-field.v1`), for the
-    page to colour the part element by element. Read from the job's folder or the store; nothing is solved and no model is asked. 409
-    while the solve has not ended done, 404 when it kept no field (a solve of before ADR-0223, or one whose field could not be written);
-    the cause goes to the log."""
+    page to colour the part element by element. `sample`, for a study of a size, is the field of that sample, counted from 1 in the
+    study's order (ADR-0224). Read from the job's folder or the store; nothing is solved and no model is asked. 409 while the solve has
+    not ended done, 404 when it kept no field (a solve of before ADR-0223, one whose field could not be written, or a sample that was
+    not solved); the cause goes to the log."""
     jobs = _coupon_jobs(request)
     job = _part_solve_job(request, jobs, job_id)
     if job.state != "done":
         raise HTTPException(status_code=409, detail="The values by element are written once the solve is done.")
     try:
-        content = jobs.output_file(job, PART_FIELD_KEY).read_bytes()
+        content = jobs.output_file(job, PART_FIELD_KEY if sample is None else PART_SAMPLE_FIELD_KEY.format(n=sample)).read_bytes()
     except (KeyError, OSError, PermissionError) as exc:
-        print(f"part solve {job_id}: no result field: {exc}", flush=True)
+        print(f"part solve {job_id}: no result field{'' if sample is None else f' of sample {sample}'}: {exc}", flush=True)
         raise HTTPException(status_code=404, detail=PART_FIELD_GONE) from exc
     return Response(content, media_type="application/json", headers={"Cache-Control": "private, max-age=3600"})
 
@@ -6740,10 +6744,12 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         statement = " ".join([kept.ask, *stage.get("changes", []), *([change.strip()] if change and change.strip() else [])])
         part, description = _sized_part(request, actor, problem.design)
         draw = _part_drawer(request)
+        limits = problem.design.may_change if problem.design else None
 
         def sizes(_sentence: str, calls: list[ModelCall]) -> PlanOutput:
             return _plan_and_keep(request, actor, engine, statement, kind="draft", project_id=None, base=part_start.resize_digest(description),
-                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw),
+                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw,
+                                                                                limits),
                                   calls=calls, specialist=part_start.SPECIALIST)
 
         return sizes
@@ -6763,6 +6769,23 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         return shape
     if problem.part_map is None or problem.setup is None:
         raise HTTPException(status_code=422, detail=PART_NOT_SENT)
+    if stage is not None and orchestrator.is_study_stage(stage):
+        # a study of a named size (ADR-0224 amendment 1): planned in the Optimization agent's own call on the design as the part has it,
+        # the setup the page holds and what the engineer lets change; kept as a part's plan whose solve carries the study
+        part, description = _sized_part(request, actor, problem.design)
+        part_map, setup, limits = problem.part_map, problem.setup, problem.design.may_change if problem.design else None
+
+        def study(sentence: str, calls: list[ModelCall]) -> PlanOutput:
+            checker, _ = _read_part(request, part_map, setup)
+            try:
+                check = checker(part_planner.nameless(part_map), setup)
+            except part_planner.CheckRefused as exc:
+                raise HTTPException(status_code=422, detail=f"The setup cannot be checked: {exc}") from exc
+            return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
+                                  make=lambda assistant: size_study.make_study(assistant, sentence, calls, part, description, setup, check, limits),
+                                  calls=calls, specialist=size_study.WORDS)  # type: ignore[arg-type]
+
+        return study
     alone = stage is not None and bool(getattr(getattr(request.app.state, "settings", None), "agents_plan", False))
     return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup, list(stage["agents"]) if alone else None)
 

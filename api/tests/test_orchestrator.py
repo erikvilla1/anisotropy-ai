@@ -1317,7 +1317,8 @@ def test_a_held_part_that_is_a_library_design_is_offered_the_cad_agent_with_the_
     from test_part_start import PANEL
     sentence = "Make the chord 500 mm and solve it again."
     held, sized = orchestrator.stages_view(PANEL, "part"), orchestrator.stages_view(PANEL, "part", sized=True)
-    assert [a["name"] for a in sized["agents"]] == ["cad", *[a["name"] for a in held["agents"]]]
+    # ... and the Optimization agent with the one step that studies a size (ADR-0224 amendment 1), alone and last (test_size_study.py)
+    assert [a["name"] for a in sized["agents"]] == ["cad", "optimization", *[a["name"] for a in held["agents"]]]
     assert [t["name"] for t in sized["agents"][0]["tools"]] == ["change_size"] and sized["part_is_a_design"] == orchestrator.PART_IS_A_DESIGN
     assert {k: v for k, v in sized.items() if k not in ("agents", "part_is_a_design")} == {k: v for k, v in held.items() if k != "agents"}
     assert "change_size" not in json.dumps(orchestrator.stages_view(PANEL, "part", part_held=False)), "a part not yet drawn has no size to change"

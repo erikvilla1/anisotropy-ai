@@ -7,6 +7,7 @@
 import { setupRows, wallList } from "./part-page";
 import { REBUILT_WITHIN_MM } from "./rebuilt-part";
 import type { PartCheck, PartMap, PartSetup, Plan, PlanStep } from "./studio-api";
+import { limitWords, type SizeLimits } from "./size-limits";
 
 /** Where a row's value came from: the engineer's own words, the file brought, an agent's proposal, or a written rule of ours. */
 export type RowSource = "said" | "file" | "agent" | "rule";
@@ -123,6 +124,8 @@ export type TreeDesign = {
   name: string; proposed: boolean; sizes: readonly { name: string; role: string; value: number; unit: string; measured: boolean }[];
   /** `file`: no design of the library, the part rebuilt from its own file as named sizes (ADR-0226); the library's otherwise */
   from?: "library" | "file"; notes?: readonly string[];
+  /** what the engineer lets change of the sizes (ADR-0224 amendment 1), on the model's own design; null or absent until they say */
+  limits?: SizeLimits | null;
 };
 
 /** The library design a part is, in a sentence or two (ADR-0215): proposed, with how many of its named sizes the file's shape gave;
@@ -165,7 +168,8 @@ export function designRows(design: TreeDesign | null | undefined, sources: Sourc
   const offered = sizeSources(design);
   return [
     { id: "design", numbered: false, label: "This part is", value: design.name, detail: null, source: "agent", quote: null, proposed },
-    ...design.sizes.map((size): TreeRow => ({ id: size.name, numbered: false, label: capital(size.role), value: sizeWords(size.value, size.unit), detail: null,
+    ...design.sizes.map((size): TreeRow => ({ id: size.name, numbered: false, label: capital(size.role), value: sizeWords(size.value, size.unit),
+      detail: proposed ? null : limitWords(design.limits?.[size.name], size.unit),
       // a rebuilt part's sizes are the agent's finding until the engineer takes them (ADR-0226); taken, they are the file's
       ...(proposed ? (design.from === "file" ? { source: "agent" as const, quote: null } : offered[size.name]) : sources[size.name] ?? { source: "agent" as const, quote: null }),
       // a size nobody gave and no file shows is the design's own value: it stays a proposal on the model (ADR-0215)

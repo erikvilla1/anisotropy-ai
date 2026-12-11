@@ -96,8 +96,12 @@ export const PART_START_ROUTES = ["start"] as const;
 /** The Verification agent's one call (ADR-0221): a sentence that states what a part's result should read, read into a pass rule. Its
  * bank waits like the Report agent's; `api/tests/test_verification_bank.py` and the real-model run read it meanwhile. */
 export const VERIFICATION_ROUTES = ["target"] as const;
+/** The Optimization agent's study of a named size of a part that is a library design (ADR-0224 amendment 1): a sentence read into the
+ * size, its values and the rules each must pass. The orchestrator gives it its stage, so its bank waits like the Verification agent's;
+ * `api/tests/test_size_study_bank.py` and the real-model run read it meanwhile. */
+export const STUDY_ROUTES = ["study"] as const;
 export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number] | (typeof PART_START_ROUTES)[number]
-  | (typeof VERIFICATION_ROUTES)[number];
+  | (typeof VERIFICATION_ROUTES)[number] | (typeof STUDY_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
 export type Style = (typeof STYLES)[number];
