@@ -1765,9 +1765,43 @@ def _copied(raw: Any, sentence: str, whats: tuple[str, ...], step: str) -> tuple
 _VALUE = re.compile(r"\s*(?:=|:|is|of|equal\s+to|equals)?\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?)")
 
 
-def _labelled(what: str, text: str) -> tuple[Decimal | None, str, str]:
+MATERIAL_MODULI = ("E1", "E2", "G12", "G13", "G23")
+_LIST_GAP = re.compile(r"\s*(?:[,;]\s*(?:and\s+)?|and\s+)")  # between two values of a list: ", ", "; ", ", and ", " and "
+
+
+def _run_unit(plain: str, end: int, kind: tuple[str, ...]) -> str:
+    """The stress unit a value of a material, its number ending at `end`, is written in: the one right after it, else the one after the
+    last value of the list it starts, each value of that list a label of the same kind (`kind`: the strengths, or the moduli) and a
+    number with no unit; "" when there is none."""
+    while True:
+        own = UNIT_AFTER.match(plain, end)
+        if own and unit_named(own.group(1)) in STRESS_UNITS:
+            return unit_named(own.group(1))
+        gap = _LIST_GAP.match(plain, end)
+        label = next((m for m in (MATERIAL_LABELS[w].match(plain, gap.end()) for w in kind) if m), None) if gap else None
+        value = _VALUE.match(plain, label.end()) if label else None
+        if value is None:
+            return ""
+        end = value.end()
+
+
+def _list_unit(what: str, number: Decimal, sentence: str) -> str:
+    """The unit the sentence gives a strength or a modulus copied with none (ADR-0171 amendment 13): a list of values of one kind may
+    write one unit after its last value, as engineers do ("Xt 2100, Xc 1300, Yt 60, Yc 210, S 90 MPa"), and every value of that list is
+    in it. "" when the sentence writes that label and number in no such list, or in two places with different units."""
+    kind = MATERIAL_STRENGTHS if what in MATERIAL_STRENGTHS else MATERIAL_MODULI if what in MATERIAL_MODULI else ()
+    if not kind:
+        return ""
+    plain = _plain(sentence)
+    units = {_run_unit(plain, value.end(), kind) for label in MATERIAL_LABELS[what].finditer(plain)
+             if (value := _VALUE.match(plain, label.end())) is not None and Decimal(value.group(1)) == number}
+    return units.pop() if len(units) == 1 else ""
+
+
+def _labelled(what: str, text: str, sentence: str = "") -> tuple[Decimal | None, str, str]:
     """One value of a material as copied: the label that says what it is, then its number and unit, nothing after; the number, the unit
-    as written ("" for none) and why not ("" when it is one)."""
+    as written ("" for none) and why not ("" when it is one). A strength or a modulus copied with no unit takes the one the sentence
+    writes after the last value of its list (`_list_unit`)."""
     plain = _plain(text)
     label = MATERIAL_LABELS[what].search(plain)
     if label is None:
@@ -1789,6 +1823,8 @@ def _labelled(what: str, text: str) -> tuple[Decimal | None, str, str]:
             unit, end = unit_named(after.group(1)), after.end()
     if numbers_written(plain[end:]):
         return None, "", f"its copy of {MATERIAL_WORDS[what]} holds more than one value: copy one label and its value"
+    if not unit and sentence:
+        unit = _list_unit(what, number, sentence)
     return number, unit, ""
 
 
@@ -1812,7 +1848,7 @@ def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
     words = []
     shear = [what for what in MATERIAL_SHEAR if what in given]
     for what in (*MATERIAL_NEEDS, *shear, *strengths, *(["density"] if "density" in given else [])):
-        number, unit, reason = _labelled(what, given[what])
+        number, unit, reason = _labelled(what, given[what], sentence)
         if reason:
             out.reasons.append(reason)
             continue

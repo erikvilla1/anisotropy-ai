@@ -132,6 +132,15 @@
    "source": "the ply material stated by its constants slice, 2026-12-04 (ADR-0171 amendment 4)"
   },
   {
+   "ask": "Lay up all walls with [0/90]2s of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, Xt 1800, Xc 1100, Yt 55, Yc 190, S 85 MPa, 1.2 mm thick in total; clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N and solve",
+   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {
+    "plan": {"state": "proposed", "tools": ["material", "layup", "hold", "point_force", "check", "solve"], "regions": ["W1"]},
+    "judge": "States the tape as a ply material of the sentence's own: E1, E2, G12 and nu12 each copied with its label and unit, and all five strengths Xt 1800, Xc 1100, Yt 55, Yc 190 and S 85 copied with their labels and taken in MPa, the one unit the list writes after its last value (F1t = 1800 MPa, F1c = 1100 MPa, F2t = 55 MPa, F2c = 190 MPa, F6 = 85 MPa); asks nothing about the strengths' unit; lays up W1 with the stated material [0/90]2s from the 1.2 mm total; clamps the end at x = 0; puts 50 N up at the corner point; then the check and the solve. Invents no value and writes no number of its own"
+   },
+   "source": "one unit written after a list's last value, 2026-12-11 (ADR-0171 amendment 13)"
+  },
+  {
    "ask": "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls",
    "kind": "change", "style": "loose", "page": "part", "part": "skin-panel-surface", "route": "plan",
    "live": {
