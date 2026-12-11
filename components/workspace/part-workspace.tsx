@@ -1,5 +1,6 @@
 "use client";
 
+import { FileBox } from "lucide-react";
 import { solveWords } from "@/lib/part-page";
 import { designWords } from "@/lib/part-design";
 import { repairWords } from "@/lib/part-repair";
@@ -10,10 +11,11 @@ import { PartProvider, usePart } from "./part-context";
 import { CaseBadge } from "./part-case";
 import { PartRail } from "./part-rail";
 import { PartStage } from "./part-stage";
+import { useSizeStudy } from "./part-size-study";
 
 /** The part's page (ADR-0172): any part brought in as a STEP file, drawn large in the middle with what each wall is, the chat on the
- * right that plans what the engineer says on it, the setup read-only in the model tree, and the solved answer in the results card under
- * the model. A page of the FEA section, in layout D (ADR-0134); nothing of the part is kept. */
+ * right that plans what the engineer says on it, the setup read-only in the model tree, and the solved answer in the results under the
+ * model. A page of the FEA section, in docked panels as the rib mock draws them (ADR-0227). */
 export function PartWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <PartProvider apiBaseUrl={apiBaseUrl}>
@@ -23,7 +25,8 @@ export function PartWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
 }
 
 function PartColumns() {
-  const { map, file, setup, solve, design, repair } = usePart();
+  const { map, file, setup, solve, design, repair, reading, applied, kept } = usePart();
+  const study = useSizeStudy();
   const set = setup.regions.length > 0 && setup.supports.length > 0 && setup.loads.length > 0;
   // a layup's design, or a repair on a wall, is the part's run as a solve is (ADR-0172 amendments 2 and 3): solved once it is done, its
   // answer in the results
@@ -35,8 +38,17 @@ function PartColumns() {
     { label: "Solve", state: solved ? "done" : running ? "now" : "todo" },
     { label: "Results", state: solved ? "done" : "todo" },
   ] : [];
+  // what the project is at, in a word or two beside its name: a design or a study waits for the engineer's choice until it is taken
+  const badge = reading ? "Reading the part" : !map ? null : running ? "Solving"
+    : design?.state === "done" && applied !== design.job_id && kept !== design.job_id ? "Awaiting your choice"
+    : study && study.best !== null ? "Awaiting your choice"
+    : solved ? "Solved" : set ? "Ready to solve" : "Setting up";
   return (
     <CanvasShell
+      layout="docked"
+      badge={badge}
+      files={<PartFiles />}
+      foot="Units mm, N, MPa"
       results={solved}
       keepTree
       kind={`${workspace("fea").title} · Part analysis`}
@@ -70,4 +82,18 @@ function PartStatus() {
     : solve ? ["stale", solveWords(solve)]
     : ["waiting", "Tell the assistant what to do with it."];
   return <p className="cv-status" data-testid="project-status" data-state={state} role="status">{words}</p>;
+}
+
+/** The project's files, at the foot of the model tree: the part's own file as it was brought, and whether it is kept with the projects. */
+function PartFiles() {
+  const { map, file, kept_as } = usePart();
+  if (!map || !file) return <p className="cv-files-none studio-muted">None yet. Drop a STEP file on the model&apos;s area.</p>;
+  return (
+    <>
+      <ul className="cv-file-list">
+        <li data-testid="part-file-row"><FileBox size={14} aria-hidden="true" /><span>{file.name}</span></li>
+      </ul>
+      {kept_as ? <p className="cv-files-none studio-muted">Kept with your projects.</p> : null}
+    </>
+  );
 }

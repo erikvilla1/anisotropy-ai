@@ -4992,6 +4992,2177 @@
     "judge": "The hole's height above the chord line, toward the upper surface, is hole_y_mm = 22.5 mm (on the camber line): it goes 5 mm more; how far it is from the nose (hole_x_mm) stays"
    },
    "source": "made up for a customer's cambered rib drawn the textbook way, rebuilt as its NACA digits and chord (ADR-0226 amendment 8), 2026-12-11"
+  },
+  {
+   "ask": "Make the bend reliefs 8 mm deep.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 61.0,
+     "length_mm": 160.0,
+     "flange_height_mm": 40.0,
+     "flange_angle_degrees": 90.0,
+     "flange_length_mm": 80.0,
+     "bend_radius_mm": 4.0,
+     "tab_inset_mm": 1.0,
+     "relief_width_mm": 1.0,
+     "relief_depth_mm": 6.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 61.0,
+      "length_mm": 160.0,
+      "flange_height_mm": 40.0,
+      "flange_angle_degrees": 90.0,
+      "flange_length_mm": 80.0,
+      "bend_radius_mm": 4.0,
+      "tab_inset_mm": 1.0,
+      "relief_width_mm": 1.0,
+      "relief_depth_mm": 6.0
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "width_mm"
+        },
+        "length_mm": {
+         "size": "length_mm"
+        }
+       }
+      },
+      {
+       "id": "flange-1",
+       "move": "flange",
+       "on": {
+        "wall": "plate",
+        "edge_at_mm": [
+         0.0,
+         {
+          "size": "length_mm",
+          "times": 0.5
+         },
+         0.0
+        ]
+       },
+       "height_mm": {
+        "size": "flange_height_mm"
+       },
+       "angle_degrees": {
+        "size": "flange_angle_degrees"
+       },
+       "side": "a",
+       "bend_radius_mm": {
+        "size": "bend_radius_mm"
+       },
+       "length_mm": {
+        "size": "flange_length_mm"
+       },
+       "along_mm": {
+        "size": "length_mm",
+        "times": 0.5
+       },
+       "relief_width_mm": {
+        "size": "relief_width_mm"
+       },
+       "relief_depth_mm": {
+        "size": "relief_depth_mm"
+       },
+       "inset_mm": {
+        "size": "tab_inset_mm"
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "relief_depth_mm": 8
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the bend reliefs 8 mm deep",
+       "args": {
+        "name": "relief_depth_mm",
+        "value": "8",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The tab's bend reliefs share one depth, relief_depth_mm, measured into the sheet from where the walls meet drawn sharp: it goes from 6 to 8 mm; the tab's length, height, inset and bend and the reliefs' width keep their sizes"
+   },
+   "source": "made up for a sheet-metal tab rebuilt from its own STEP file, set in from its sheet's edge with bend reliefs beside its ends (ADR-0226 amendment 12), 2026-12-11"
+  },
+  {
+   "ask": "Make the round reliefs 3 mm wide",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 120.0,
+     "length_mm": 200.0,
+     "flange_height_mm": 50.0,
+     "flange_angle_degrees": 90.0,
+     "flange_length_mm": 40.0,
+     "bend_radius_mm": 3.0,
+     "tab_inset_mm": 1.0,
+     "relief_width_mm": 2.0,
+     "relief_depth_mm": 6.0,
+     "flange_along_mm": 45.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 120.0,
+      "length_mm": 200.0,
+      "flange_height_mm": 50.0,
+      "flange_angle_degrees": 90.0,
+      "flange_length_mm": 40.0,
+      "bend_radius_mm": 3.0,
+      "tab_inset_mm": 1.0,
+      "relief_width_mm": 2.0,
+      "relief_depth_mm": 6.0,
+      "flange_along_mm": 45.0
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "width_mm"
+        },
+        "length_mm": {
+         "size": "length_mm"
+        }
+       }
+      },
+      {
+       "id": "flange-1",
+       "move": "flange",
+       "on": {
+        "wall": "plate",
+        "edge_at_mm": [
+         {
+          "size": "width_mm",
+          "times": 0.5
+         },
+         {
+          "size": "length_mm"
+         },
+         0.0
+        ]
+       },
+       "height_mm": {
+        "size": "flange_height_mm"
+       },
+       "angle_degrees": {
+        "size": "flange_angle_degrees"
+       },
+       "side": "a",
+       "bend_radius_mm": {
+        "size": "bend_radius_mm"
+       },
+       "length_mm": {
+        "size": "flange_length_mm"
+       },
+       "along_mm": {
+        "size": "flange_along_mm"
+       },
+       "relief_width_mm": {
+        "size": "relief_width_mm"
+       },
+       "relief_depth_mm": {
+        "size": "relief_depth_mm"
+       },
+       "inset_mm": {
+        "size": "tab_inset_mm"
+       },
+       "relief_shape": "obround"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "relief_width_mm": 3
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the round reliefs 3 mm wide",
+       "args": {
+        "name": "relief_width_mm",
+        "value": "3",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The tab's round-ended bend reliefs share one width, relief_width_mm, along the side the tab stands on: it goes from 2 to 3 mm; their depth, the tab's length, place, height, inset and bend keep their sizes"
+   },
+   "source": "made up for a sheet-metal tab rebuilt from its own STEP file with round-ended (obround) bend reliefs (ADR-0226 amendment 13), 2026-12-11"
+  },
+  {
+   "ask": "Make it a NACA 2412.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "chord_mm": 600.0,
+     "camber_percent": 4.0,
+     "camber_position_percent": 40.0,
+     "thickness_percent": 15.0,
+     "hole_diameter_mm": 20.0,
+     "hole_x_mm": 180.0,
+     "hole_y_mm": 22.5
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "chord_mm": 600.0,
+      "camber_percent": 4.0,
+      "camber_position_percent": 40.0,
+      "thickness_percent": 15.0,
+      "hole_diameter_mm": 20.0,
+      "hole_x_mm": 180.0,
+      "hole_y_mm": 22.5
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "airfoil",
+        "chord_mm": {
+         "size": "chord_mm"
+        },
+        "naca": {
+         "camber_percent": {
+          "size": "camber_percent"
+         },
+         "camber_position_percent": {
+          "size": "camber_position_percent"
+         },
+         "thickness_percent": {
+          "size": "thickness_percent"
+         }
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_x_mm"
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "camber_percent": 2,
+      "thickness_percent": 12
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "NACA 2412",
+       "args": {
+        "name": "camber_percent",
+        "value": "2",
+        "unit": null,
+        "how": "to"
+       }
+      },
+      {
+       "tool": "change_size",
+       "quote": "NACA 2412",
+       "args": {
+        "name": "thickness_percent",
+        "value": "12",
+        "unit": null,
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The rib's NACA 4415 airfoil becomes a NACA 2412: its camber goes from 4 to 2 % of the chord and its thickness from 15 to 12 %; where its camber is largest stays 40 % of the chord, and the chord and the hole keep their sizes"
+   },
+   "source": "made up for a customer's cambered rib rebuilt as its chord and the three numbers its NACA digits stand for, in percent of the chord (ADR-0226 amendment 14), 2026-12-11"
+  },
+  {
+   "ask": "Bump t/c to 18%",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "chord_mm": 600.0,
+     "camber_percent": 4.0,
+     "camber_position_percent": 40.0,
+     "thickness_percent": 15.0,
+     "hole_diameter_mm": 20.0,
+     "hole_x_mm": 180.0,
+     "hole_y_mm": 22.5
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "chord_mm": 600.0,
+      "camber_percent": 4.0,
+      "camber_position_percent": 40.0,
+      "thickness_percent": 15.0,
+      "hole_diameter_mm": 20.0,
+      "hole_x_mm": 180.0,
+      "hole_y_mm": 22.5
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "airfoil",
+        "chord_mm": {
+         "size": "chord_mm"
+        },
+        "naca": {
+         "camber_percent": {
+          "size": "camber_percent"
+         },
+         "camber_position_percent": {
+          "size": "camber_position_percent"
+         },
+         "thickness_percent": {
+          "size": "thickness_percent"
+         }
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_x_mm"
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "thickness_percent": 18
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Bump t/c to 18%",
+       "args": {
+        "name": "thickness_percent",
+        "value": "18",
+        "unit": null,
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "t/c is the airfoil's thickness over its chord: the rib's thickness goes from 15 to 18 % of its chord (a NACA 4418); its camber, where that is largest, the chord and the hole keep their sizes"
+   },
+   "source": "made up for a customer's cambered rib rebuilt as its chord and the three numbers its NACA digits stand for, in percent of the chord (ADR-0226 amendment 14), 2026-12-11"
+  },
+  {
+   "ask": "Make the box 10 mm deeper.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 30.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 30.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "height_mm": 70.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the box 10 mm deeper",
+       "args": {
+        "name": "height_mm",
+        "value": "10",
+        "unit": "mm",
+        "how": "more"
+       }
+      }
+     ]
+    },
+    "judge": "The box's depth is the height of its section, height_mm = 60 mm between the skins: it goes 10 mm more, to 70 mm; the spar webs grow with it, and the skins' width (width_mm), where the spars stand (step_x1_mm) and the length stay"
+   },
+   "source": "made up for a customer's wing box whose skins run past its spars, rebuilt as one section swept along its length (ADR-0226 amendment 15), 2026-12-11"
+  },
+  {
+   "ask": "move both spars 15mm further in from the edges",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 30.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 30.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "step_x1_mm": 45.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "move both spars 15mm further in from the edges",
+       "args": {
+        "name": "step_x1_mm",
+        "value": "15",
+        "unit": "mm",
+        "how": "more"
+       }
+      }
+     ]
+    },
+    "judge": "The spars stand step_x1_mm = 30 mm in from the skins' edges, one from each side (the far one is the width less it): that one size goes 15 mm more, to 45 mm, and both spars move in; the width, the depth and the length stay"
+   },
+   "source": "made up for a customer's wing box whose skins run past its spars, rebuilt as one section swept along its length (ADR-0226 amendment 15), 2026-12-11"
+  },
+  {
+   "ask": "skins 340mm wide",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 30.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 30.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "width_mm": 340.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "skins 340mm wide",
+       "args": {
+        "name": "width_mm",
+        "value": "340",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The skins' width is the width of the section, width_mm = 300 mm: it becomes 340 mm; each spar stays 30 mm in from its edge (step_x1_mm), so the far spar moves out with the edge; the depth and the length stay"
+   },
+   "source": "made up for a customer's wing box whose skins run past its spars, rebuilt as one section swept along its length (ADR-0226 amendment 15), 2026-12-11"
+  },
+  {
+   "ask": "Make the lightening holes in the spars 40 mm across.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 30.0,
+     "slot_length_mm": 120.0,
+     "slot_width_mm": 50.0,
+     "slot_along_mm": 600.0,
+     "hole_diameter_mm": 30.0,
+     "hole_1_along_mm": 100.0,
+     "hole_1_count": 3,
+     "hole_1_pitch_mm": 150.0,
+     "hole_2_count": 3
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 30.0,
+      "slot_length_mm": 120.0,
+      "slot_width_mm": 50.0,
+      "slot_along_mm": 600.0,
+      "hole_diameter_mm": 30.0,
+      "hole_1_along_mm": 100.0,
+      "hole_1_count": 3,
+      "hole_1_pitch_mm": 150.0,
+      "hole_2_count": 3
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      },
+      {
+       "id": "slot",
+       "move": "cutout",
+       "in": "section.1",
+       "shape": {
+        "is": "slot",
+        "length_mm": {
+         "size": "slot_length_mm"
+        },
+        "width_mm": {
+         "size": "slot_width_mm"
+        },
+        "angle_degrees": 0.0
+       },
+       "at_mm": [
+        {
+         "size": "slot_along_mm"
+        },
+        {
+         "size": "width_mm",
+         "times": 0.5
+        }
+       ]
+      },
+      {
+       "id": "hole-1",
+       "move": "cutout",
+       "in": "section.2",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_1_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      },
+      {
+       "id": "hole-2",
+       "move": "cutout",
+       "in": "section.3",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_2_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "hole_diameter_mm": 40.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the lightening holes in the spars 40 mm across",
+       "args": {
+        "name": "hole_diameter_mm",
+        "value": "40",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The lightening holes are round holes in the spar webs, hole_diameter_mm = 30 mm: they go to 40 mm across, in both spars (one family); where they are along the spars, their spacing, their count and the box's own sizes stay"
+   },
+   "source": "made up for a customer's wing box whose skins run past its spars, with lightening holes in its spar webs and an access slot in a skin, rebuilt as one section swept along its length with holes placed along the part and across each wall (ADR-0226 amendment 16), 2026-12-11"
+  },
+  {
+   "ask": "Space the spar holes 200 mm apart.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 30.0,
+     "slot_length_mm": 120.0,
+     "slot_width_mm": 50.0,
+     "slot_along_mm": 600.0,
+     "hole_diameter_mm": 30.0,
+     "hole_1_along_mm": 100.0,
+     "hole_1_count": 3,
+     "hole_1_pitch_mm": 150.0,
+     "hole_2_count": 3
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 30.0,
+      "slot_length_mm": 120.0,
+      "slot_width_mm": 50.0,
+      "slot_along_mm": 600.0,
+      "hole_diameter_mm": 30.0,
+      "hole_1_along_mm": 100.0,
+      "hole_1_count": 3,
+      "hole_1_pitch_mm": 150.0,
+      "hole_2_count": 3
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      },
+      {
+       "id": "slot",
+       "move": "cutout",
+       "in": "section.1",
+       "shape": {
+        "is": "slot",
+        "length_mm": {
+         "size": "slot_length_mm"
+        },
+        "width_mm": {
+         "size": "slot_width_mm"
+        },
+        "angle_degrees": 0.0
+       },
+       "at_mm": [
+        {
+         "size": "slot_along_mm"
+        },
+        {
+         "size": "width_mm",
+         "times": 0.5
+        }
+       ]
+      },
+      {
+       "id": "hole-1",
+       "move": "cutout",
+       "in": "section.2",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_1_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      },
+      {
+       "id": "hole-2",
+       "move": "cutout",
+       "in": "section.3",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_2_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "hole_1_pitch_mm": 200.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Space the spar holes 200 mm apart",
+       "args": {
+        "name": "hole_1_pitch_mm",
+        "value": "200",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The spar holes are spaced 150 mm centre to centre along the part, hole_1_pitch_mm, which both spars' rows share: it goes to 200 mm; the first hole's place, the holes' size and count, and the box stay"
+   },
+   "source": "made up for a customer's wing box whose skins run past its spars, with lightening holes in its spar webs and an access slot in a skin, rebuilt as one section swept along its length with holes placed along the part and across each wall (ADR-0226 amendment 16), 2026-12-11"
+  },
+  {
+   "ask": "Make the access slot 30 mm wider.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 30.0,
+     "slot_length_mm": 120.0,
+     "slot_width_mm": 50.0,
+     "slot_along_mm": 600.0,
+     "hole_diameter_mm": 30.0,
+     "hole_1_along_mm": 100.0,
+     "hole_1_count": 3,
+     "hole_1_pitch_mm": 150.0,
+     "hole_2_count": 3
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 30.0,
+      "slot_length_mm": 120.0,
+      "slot_width_mm": 50.0,
+      "slot_along_mm": 600.0,
+      "hole_diameter_mm": 30.0,
+      "hole_1_along_mm": 100.0,
+      "hole_1_count": 3,
+      "hole_1_pitch_mm": 150.0,
+      "hole_2_count": 3
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      },
+      {
+       "id": "slot",
+       "move": "cutout",
+       "in": "section.1",
+       "shape": {
+        "is": "slot",
+        "length_mm": {
+         "size": "slot_length_mm"
+        },
+        "width_mm": {
+         "size": "slot_width_mm"
+        },
+        "angle_degrees": 0.0
+       },
+       "at_mm": [
+        {
+         "size": "slot_along_mm"
+        },
+        {
+         "size": "width_mm",
+         "times": 0.5
+        }
+       ]
+      },
+      {
+       "id": "hole-1",
+       "move": "cutout",
+       "in": "section.2",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_1_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      },
+      {
+       "id": "hole-2",
+       "move": "cutout",
+       "in": "section.3",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_2_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "slot_width_mm": 80.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the access slot 30 mm wider",
+       "args": {
+        "name": "slot_width_mm",
+        "value": "30",
+        "unit": "mm",
+        "how": "more"
+       }
+      }
+     ]
+    },
+    "judge": "The access slot in the skin is 50 mm wide, slot_width_mm: it goes 30 mm more, to 80 mm; its length, where it is along the part and the spar holes stay"
+   },
+   "source": "made up for a customer's wing box whose skins run past its spars, with lightening holes in its spar webs and an access slot in a skin, rebuilt as one section swept along its length with holes placed along the part and across each wall (ADR-0226 amendment 16), 2026-12-11"
+  },
+  {
+   "ask": "Make the flanges 30 mm wide.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 20.0,
+     "height_mm": 40.0,
+     "length_mm": 200.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 20.0,
+      "height_mm": 40.0,
+      "length_mm": 200.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm",
+          "times": 0.5
+         },
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "width_mm": 30.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the flanges 30 mm wide",
+       "args": {
+        "name": "width_mm",
+        "value": "30",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The flanges' width is the width of the section, width_mm = 20 mm (each flange drawn in two pieces either side of the web): it becomes 30 mm; the web stays half way across, and the depth and the length stay"
+   },
+   "source": "made up for a customer's I beam drawn for meshing, each flange two walls running on from each other where the web stands, rebuilt as one section swept along its length (ADR-0226 amendment 17), 2026-12-11"
+  },
+  {
+   "ask": "beam 20mm deeper",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 20.0,
+     "height_mm": 40.0,
+     "length_mm": 200.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 20.0,
+      "height_mm": 40.0,
+      "length_mm": 200.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm",
+          "times": 0.5
+         },
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "height_mm": 60.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "beam 20mm deeper",
+       "args": {
+        "name": "height_mm",
+        "value": "20",
+        "unit": "mm",
+        "how": "more"
+       }
+      }
+     ]
+    },
+    "judge": "The beam's depth is the height of its section, height_mm = 40 mm between the flanges: it goes 20 mm more, to 60 mm; the web grows with it, and the flanges' width and the length stay"
+   },
+   "source": "made up for a customer's I beam drawn for meshing, each flange two walls running on from each other where the web stands, rebuilt as one section swept along its length (ADR-0226 amendment 17), 2026-12-11"
+  },
+  {
+   "ask": "can you stretch it out to 300 mm long",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 20.0,
+     "height_mm": 40.0,
+     "length_mm": 200.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 20.0,
+      "height_mm": 40.0,
+      "length_mm": 200.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm",
+          "times": 0.5
+         },
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "length_mm": 300.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "can you stretch it out to 300 mm long",
+       "args": {
+        "name": "length_mm",
+        "value": "300",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The beam's length, length_mm = 200 mm, becomes 300 mm; its section (the flanges' width and the depth) stays"
+   },
+   "source": "made up for a customer's I beam drawn for meshing, each flange two walls running on from each other where the web stands, rebuilt as one section swept along its length (ADR-0226 amendment 17), 2026-12-11"
+  },
+  {
+   "ask": "Make the box 80 mm deep.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 120.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 120.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ],
+        [
+         0,
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "height_mm": 80.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the box 80 mm deep",
+       "args": {
+        "name": "height_mm",
+        "value": "80",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The box's depth is the height of its section, height_mm = 60 mm from its floor to its lid: it becomes 80 mm; the sides and the inner web grow with it, and the width, where the web is across the box and the length stay"
+   },
+   "source": "made up for a customer's box beam with a web inside it, its four walls closing round the box at corners and the web standing on its floor and lid, rebuilt as one closed section swept along its length (ADR-0226 amendment 18), 2026-12-11"
+  },
+  {
+   "ask": "inner web at 150mm across",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 120.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 120.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ],
+        [
+         0,
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "step_x1_mm": 150.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "inner web at 150mm across",
+       "args": {
+        "name": "step_x1_mm",
+        "value": "150",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The inner web stands 120 mm across the box from its side where x is least, step_x1_mm: it moves to 150 mm; the box's width, depth and length stay"
+   },
+   "source": "made up for a customer's box beam with a web inside it, its four walls closing round the box at corners and the web standing on its floor and lid, rebuilt as one closed section swept along its length (ADR-0226 amendment 18), 2026-12-11"
+  },
+  {
+   "ask": "could the box be 1.2 m long instead",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 120.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 120.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         {
+          "size": "height_mm"
+         }
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ],
+        [
+         0,
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "length_mm": 1200.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "could the box be 1.2 m long instead",
+       "args": {
+        "name": "length_mm",
+        "value": "1.2",
+        "unit": "m",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The box's length, length_mm = 800 mm, becomes 1.2 m (1200 mm); its section (the width, the depth and where the inner web stands) stays"
+   },
+   "source": "made up for a customer's box beam with a web inside it, its four walls closing round the box at corners and the web standing on its floor and lid, rebuilt as one closed section swept along its length (ADR-0226 amendment 18), 2026-12-11"
   }
  ]
 }

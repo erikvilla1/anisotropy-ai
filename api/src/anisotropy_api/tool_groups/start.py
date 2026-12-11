@@ -41,7 +41,7 @@ STEPS: tuple[Tool, ...] = (
          words="One named size of the part changed, when the part shown has named sizes (a design of the library, or the engineer's "
                "own part rebuilt from its file) and the sentence asks for "
                "another size of it: name (the part's own name of the size), value as written, unit (the unit of length the sentence "
-               "writes beside it; null for a count or an angle) and how: to, when the value is the new size (\"make the chord 500 mm\", "
+               "writes beside it; null for a count, an angle or a percent) and how: to, when the value is the new size (\"make the chord 500 mm\", "
                "\"four holes instead of three\"); more or less, when the value is how much the size grows or shrinks (\"10 mm wider\", "
                "\"move it 20 mm further back\"). The part is drawn again at the new size and its setup is carried over to it."),
 )
