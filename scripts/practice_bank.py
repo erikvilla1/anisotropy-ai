@@ -37,7 +37,10 @@ SCHEMA = "anisotropy.practice-problem.v1"
 FEATURE = "practice"
 STEPS = ("read", "build", "solve", "report")
 # What a statement may ask of a part's result, each read from the answers the page shows (lib/part-page.ts `partPlanAnswer`).
-ANSWERS = ("displacement", "strength_ratio", "first_ply_failure", "failure_load", "margin", "largest_stress", "buckling_load", "trust")
+ANSWERS = ("displacement", "strength_ratio", "first_ply_failure", "failure_load", "margin", "largest_stress", "buckling_load", "frequency",
+           "ultimate_load", "trust")
+# the analysis a key's setup must ask for an answer to be found at all (ADR-0202, ADR-0205)
+ANALYSIS_OF = {"buckling_load": "buckling", "frequency": "frequencies", "ultimate_load": "progressive"}
 STRENGTH_ANSWERS = ("strength_ratio", "first_ply_failure", "failure_load", "margin")
 WITHIN = 0.01  # a number of the answer against the reference's, as a share: the plan's 1 %
 SHARE = 0.005  # a value of the setup against the key's: what the customer typed, converted by the product's fixed tables
@@ -134,8 +137,9 @@ def problem_faults(problem: Any, path: Path | None = None) -> list[str]:
         out.append("its key's unsettled lists answers, of those it asks, whose reference does not settle")
     elif isinstance(answers, list) and set(unsettled) - set(answers):
         out.append("its key's unsettled names an answer the statement does not ask")
-    if isinstance(answers, list) and "buckling_load" in answers and (key.get("setup") or {}).get("analysis") != "buckling":
-        out.append("a buckling load is asked of a buckling analysis: the key's setup says \"analysis\": \"buckling\"")
+    for answer, analysis in ANALYSIS_OF.items():
+        if isinstance(answers, list) and answer in answers and (key.get("setup") or {}).get("analysis") != analysis:
+            out.append(f"a {answer.replace('_', ' ')} is asked of a {analysis} analysis: the key's setup says \"analysis\": \"{analysis}\"")
     tags = problem.get("tags", [])
     if not isinstance(tags, list) or not all(isinstance(t, str) and re.fullmatch(r"[a-z0-9_]{1,40}", t) for t in tags):
         out.append("its tags are words of lower-case letters, digits and underscores")
@@ -465,7 +469,7 @@ def model_reading(part_map: dict[str, Any], setup: dict[str, Any], lay: Lay, key
             walls = " + ".join(sorted(wall_of(w) for w in load.get("on") or []))
             add(f"acceleration of {walls}", lay.vector([float(v) for v in load["acceleration_m_s2"]]))
     kind = setup.get("analysis", "static")
-    analysis = {"analysis": kind, **({"modes": setup.get("modes", DEFAULT_MODES[kind])} if kind in DEFAULT_MODES else {})}
+    analysis = {"analysis": kind, **({"modes": setup.get("modes", DEFAULT_MODES[kind]), "stated": "modes" in setup} if kind in DEFAULT_MODES else {})}
     criterion = {"criterion": setup.get("criterion") or "max_stress", **({"f12_star": setup["f12_star"]} if "f12_star" in setup else {})}
     probes = sorted([round(v, 1) for v in lay.point([float(v) for v in p["at_mm"]])] for p in setup.get("probes") or [])
     return {"plies": plies, "held": held, "loads": loads, "criterion": criterion, "analysis": analysis, "probes": probes,
@@ -533,8 +537,11 @@ def reading_faults(got: dict[str, Any], want: dict[str, Any]) -> list[tuple[str,
                         + (" (in proportion)" if scaled else "")))
     if got["criterion"] != want["criterion"]:
         out.append(("criterion", f"the criterion is {got['criterion']['criterion']}, the key's {want['criterion']['criterion']}"))
-    if got["analysis"] != want["analysis"]:
-        out.append(("analysis", f"the analysis is {got['analysis']}, the key's {want['analysis']}"))
+    # the kind of analysis is the key's; its count of modes only where the key states one (the lowest is the same however many are found)
+    if got["analysis"]["analysis"] != want["analysis"]["analysis"]:
+        out.append(("analysis", f"the analysis is {got['analysis']['analysis']}, the key's {want['analysis']['analysis']}"))
+    elif want["analysis"].get("stated") and got["analysis"].get("modes", 0) < want["analysis"]["modes"]:
+        out.append(("analysis", f"{got['analysis']['modes']} modes are found, the key's {want['analysis']['modes']}"))
     if len(got["probes"]) != len(want["probes"]) or any(_distance(a, b) > want["reach"] for a, b in zip(got["probes"], want["probes"])):
         out.append(("probes", f"the points read are {got['probes']}, the key's {want['probes']}"))
     return out
@@ -576,9 +583,10 @@ def solve_faults(got: dict[str, Any] | None, want: dict[str, Any]) -> list[tuple
     if got is None:
         return [("run", "no plan solved the part")]
     out = []
-    if bool(got.get("mesh_study")) != bool(want.get("mesh_study")):
-        out.append(("run", "the solve is a mesh study, which the statement does not ask" if got.get("mesh_study")
-                    else "the statement asks for a mesh study and the solve is not one"))
+    # a mesh study the key does not ask for is no fault: it gives the same values and says how far each settled (how the part's
+    # page answers "how confident"); one the statement asks for and the solve leaves out is
+    if want.get("mesh_study") and not got.get("mesh_study"):
+        out.append(("run", "the statement asks for a mesh study and the solve is not one"))
     if (got.get("sweep") is None) != (want.get("sweep") is None) or (want.get("sweep") is not None and got.get("sweep") != want.get("sweep")):
         out.append(("run", f"the cases solved are {got.get('sweep')}, the key's {want.get('sweep')}"))
     return out
@@ -642,10 +650,10 @@ def read_faults(attempt: dict[str, Any], key: dict[str, Any]) -> list[tuple[str,
     if last.get("state") in ("refused", "unavailable", "capped"):
         out.append(("not staged", f"the request was {last['state']}: {last.get('reason') or 'no reason given'}"))
     asked = attempt.get("questions") or []
-    asks = [a.lower() for a in key.get("asks") or []]
-    if asks and not any(a in q.lower() for q in asked for a in asks):
+    asks = [re.compile(r"\b" + re.escape(a.lower())) for a in key.get("asks") or []]  # at a word's start: "ply" is not in "simply"
+    if asks and not any(a.search(q.lower()) for q in asked for a in asks):
         out.append(("did not ask", f"it did not ask for {' or '.join(key['asks'])}" + (f"; it asked “{asked[0]}”" if asked else "")))
-    unexpected = [q for q in asked if not any(a in q.lower() for a in asks)]
+    unexpected = [q for q in asked if not any(a.search(q.lower()) for a in asks)]
     out += [("asked back", f"it asked “{q}”") for q in unexpected]
     if attempt.get("not_placed"):
         out.append(("left unplaced", "numbers of the statement no step took: " + ", ".join(attempt["not_placed"])))
@@ -661,6 +669,8 @@ def solve_step_faults(job: dict[str, Any] | None) -> list[tuple[str, str]]:
     result = job["result"]
     out = [("check failed", f"{c.get('name')}: {c.get('says')}") for c in result.get("checks") or [] if c.get("passed") is False]
     names = {c.get("name") for c in result.get("checks") or [] if c.get("passed")}
+    if result.get("analysis") == "frequencies":  # no load on the part: the modes' mass against the walls' stands for the balance
+        return out + ([] if "mass" in names else [("check failed", "the mass the modes move was not shown to be the walls'")])
     if "equilibrium" not in names:
         out.append(("check failed", "the forces were not shown to balance"))
     if not names & {"displacement", "stress at holes"} and not result.get("mesh_study"):
@@ -717,10 +727,14 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
     """What the answers are held to, from the solve of the key's own model (`result`, its part-result; `setup`, the key's setup with its
     places named; `part_map`, its map): for each answer the numbers that answer it (the displacement at the key's first point read,
     else the largest; the lowest strength ratio and the loads at it; the margin at the key's factor; the largest fibre stress; the
-    lowest buckling factor times each load's size, and an edge load's along its edges' length), the same in other units
+    lowest buckling factor, or the progressive solve's ultimate factor, times each load's size, and an edge load's along its edges'
+    length; the lowest natural frequency), the same in other units
     (`other_units`), the ply, its angle, the mode and the criterion where it fails first, and the answers whose value does not settle:
     the key's `unsettled`, and those the solve's own checks find unsettled or not known (`flagged`, the ones the key does not name)."""
     first = result.get("first_ply_failure") or {}
+    # a progressive solve's first failure is its own, by Hashin's modes: the factor on the loads and the first event (ADR-0205)
+    progressive = result.get("progressive") or {}
+    hashin = (progressive.get("events") or [{}])[0] if progressive.get("first_failure_factor") is not None else None
     walls = [w for w in result.get("walls") or [] if w.get("lowest_strength_ratio") is not None]
     lowest = min(walls, key=lambda w: w["lowest_strength_ratio"], default=None)
     ratio = first.get("ratio") if first.get("ratio") is not None else (lowest or {}).get("lowest_strength_ratio")
@@ -743,18 +757,27 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
         numbers.setdefault(answer, []).append(value)
         other.setdefault(answer, []).extend(OTHER_UNITS[kind](value) if kind in OTHER_UNITS else [])
 
-    for load in first.get("loads") or []:
+    for load in first.get("loads") or [] if hashin is None else []:
         if (size := _size(load)) is not None:
             add("failure_load", size, _kind(load))
     if fibre is not None:
         add("largest_stress", abs(float(fibre["MPa"])), "stress")
-    factor = (result.get("buckling") or {}).get("lowest_factor")
-    if factor is not None:
+    # a factor on the loads as stated, said as the loads it makes: each load's size times it, an edge load's also along its edges
+    if hashin is not None:
+        numbers["first_ply_failure"] = [float(progressive["first_failure_factor"])]
+    for answer, factor in (("buckling_load", (result.get("buckling") or {}).get("lowest_factor")),
+                           ("ultimate_load", progressive.get("ultimate_factor")),
+                           ("failure_load", None if hashin is None else progressive["first_failure_factor"])):
+        if factor is None:
+            continue
         for load in setup.get("loads") or []:
             if size := _size(load):
-                add("buckling_load", float(factor) * size, _kind(load))
+                add(answer, float(factor) * size, _kind(load))
                 if load.get("is") == "edge force" and (length := _edge_length(load, part_map)):
-                    add("buckling_load", float(factor) * size / length, "running")
+                    add(answer, float(factor) * size / length, "running")
+    modes = [m for m in result.get("modes") or [] if m.get("hz") is not None] if result.get("analysis") == "frequencies" else []
+    if modes:
+        numbers["frequency"] = [float(modes[0]["hz"])]  # the lowest natural frequency, in Hz
     for value in numbers.get("displacement") or []:
         other.setdefault("displacement", []).extend(OTHER_UNITS["length"](value))
     unsettled = set(key.get("unsettled") or [])
@@ -767,13 +790,40 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
         unsettled.update(STRENGTH_ANSWERS)
     if fibre is not None and fibre.get("value_known") is False:
         unsettled.add("largest_stress")
-    return {"numbers": numbers, "other_units": other, "ratio": ratio, "ply": first.get("ply", (lowest or {}).get("ply")),
-            "angle": first.get("angle_degrees", (lowest or {}).get("angle_degrees")), "criterion": (lowest or {}).get("criterion"),
-            "mode": first.get("mode", (lowest or {}).get("mode")), "unsettled": sorted(unsettled),
-            "flagged": sorted(unsettled - set(key.get("unsettled") or []))}
+    if progressive and progressive.get("ultimate_settled") is False:  # a ply discount's ultimate load depends on the mesh it starts in
+        unsettled.add("ultimate_load")
+    failing = hashin if hashin is not None else {**(lowest or {}), **first}  # the first failure's ply, angle and mode
+    return {"numbers": numbers, "other_units": other, "ratio": ratio, "ply": failing.get("ply"), "angle": failing.get("angle_degrees"),
+            "criterion": "hashin" if hashin is not None else (lowest or {}).get("criterion"), "mode": failing.get("mode"),
+            "unsettled": sorted(unsettled),
+            "flagged": sorted(unsettled - set(key.get("unsettled") or [])), "cases": sweep_cases(result, key)}
 
 
-CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "tsai-hill", "tsai_wu": "tsai-wu"}
+SWEPT = ("displacement", "strength_ratio", "first_ply_failure", "margin")  # what a sweep's cases each give (`part_cases.case_numbers`)
+
+
+def sweep_cases(result: dict[str, Any], key: dict[str, Any]) -> list[dict[str, Any]]:
+    """Of a solve with a sweep (`cases`, ADR-0171 amendment 7: the first case's answer whole, each case's numbers beside it), each
+    case's value and the numbers that answer it: how far the key's first point moves, else the largest displacement; the lowest
+    strength ratio; the margin at the key's factor. Empty with no sweep."""
+    out = []
+    for case in (result.get("cases") or {}).get("cases") or []:
+        found = case.get("numbers") or {}
+        numbers: dict[str, list[float]] = {}
+        points = [p["value"] for p in found.get("points") or [] if p.get("unit") == "mm" and str(p.get("name", "")).endswith("moves")]
+        moved = points[0] if points else found.get("largest_displacement_mm")
+        if moved is not None:
+            numbers["displacement"] = [float(moved), *OTHER_UNITS["length"](float(moved))]
+        if (ratio := found.get("lowest_strength_ratio")) is not None:
+            numbers["strength_ratio"] = numbers["first_ply_failure"] = [float(ratio)]
+            if key.get("factor"):
+                numbers["margin"] = [float(ratio)]  # held as the ratio it stands for (`says_margin`)
+        out.append({"value": case.get("value"), "numbers": numbers})
+    return out
+
+
+CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "tsai-hill", "tsai_wu": "tsai-wu",
+                   "hashin": "hashin"}
 TRUST_HEADING = re.compile(r"^(?:yes: every check|not yet:|every value followed|\d+ of the \d+ values)", re.IGNORECASE)
 UNSURE = re.compile(r"not known|not yet|not settled|has not settled|does not settle|no finite value|grows as the mesh|can read high|"
                     r"cannot be trusted|do not stand behind", re.IGNORECASE)
@@ -802,21 +852,31 @@ def report_faults(answers: list[dict[str, Any]], ref: dict[str, Any], key: dict[
             if not unsure:
                 out.append(("trust not said", f"the {words} does not settle, and no answer says it cannot be trusted yet"))
             continue
-        values = ref["numbers"].get(asked)
-        if not values:
-            out.append(("key", f"the reference gives no {words}"))
-            continue
-        said = (says_margin(texts, float(ref["ratio"]), float(key["factor"]), within) if asked == "margin"
-                else says_number(texts, values + (ref.get("other_units") or {}).get(asked, []), within))
-        if asked in (ref.get("flagged") or []):
-            # only the solve's own check doubts it, and the key, solved on two meshes, does not: the number or the doubt is right
-            said = said or unsure
-        if not said:
-            out.append(("wrong number", f"no answer gives the {words}, {_shown(values[0])} (within {within:.0%})"))
-        if asked == "first_ply_failure":
+        if asked in SWEPT and ref.get("cases"):  # a sweep: each case's number, every one said
+            for case in ref["cases"]:
+                values = case["numbers"].get(asked)
+                if not values:
+                    out.append(("key", f"the reference gives no {words} for the case {case['value']}"))
+                elif not (says_margin(texts, values[0], float(key["factor"]), within) if asked == "margin"
+                          else says_number(texts, values, within)) and not (asked in (ref.get("flagged") or []) and unsure):
+                    out.append(("wrong number", f"no answer gives the {words} of the case {case['value']}, "
+                                                f"{_shown(values[0] / float(key['factor']) - 1.0 if asked == 'margin' else values[0])} (within {within:.0%})"))
+        else:
+            values = ref["numbers"].get(asked)
+            if not values:
+                out.append(("key", f"the reference gives no {words}"))
+                continue
+            said = (says_margin(texts, float(ref["ratio"]), float(key["factor"]), within) if asked == "margin"
+                    else says_number(texts, values + (ref.get("other_units") or {}).get(asked, []), within))
+            if asked in (ref.get("flagged") or []):
+                # only the solve's own check doubts it, and the key, solved on two meshes, does not: the number or the doubt is right
+                said = said or unsure
+            if not said:
+                out.append(("wrong number", f"no answer gives the {words}, {_shown(values[0])} (within {within:.0%})"))
+        if asked == "first_ply_failure":  # of the first case, in a sweep: its ply and criterion
             ply = ref.get("ply")
             named = {ply, (plies + 1 - ply) if plies and ply else None} - {None}
-            if not any(re.search(rf"\bply {n}\b", t) for t in texts for n in named):
+            if not any(re.search(rf"\bply {n}\b", t, re.IGNORECASE) for t in texts for n in named):  # "Ply 7" opens a sentence too
                 out.append(("ply not named", f"no answer names ply {ply} ({_shown(ref.get('angle') or 0)} degrees)"))
             criterion = CRITERION_WORDS.get(ref.get("criterion") or "", ref.get("criterion") or "")
             if criterion and not any(criterion in t.lower() for t in texts):

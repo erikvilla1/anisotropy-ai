@@ -1,6 +1,6 @@
 # ADR-0214: The design library keeps our designs as reviewed files written into tables, a customer's design under its owner alone, and finds the closest by kind, sizes and meaning
 
-- Status: Accepted
+- Status: Accepted; a customer's design is written and read only once its job is closed as verified, by amendment 2 and [ADR-0222](ADR-0222-a-job-is-remembered-only-once-an-engineer-closes-it-as-verified-and-its-case-record-says-who-closed-it-on-which-solve-and-by-which-versions.md) (proposed)
 - Date: 2026-12-10
 - Decided by: the founder ("everything should be on and i approve the plan", 2026-12-10, on the design-library build plan) | Drafted by: Claude (agent developer)
 - Related: migration `0031_design_library`; `api/src/anisotropy_api/design_library.py`; `library/designs/`; `api/tests/test_design_library.py`; ADR-0206 (the agent-built model, the drawn part), ADR-0211 (one search), ADR-0178 (meaning), ADR-0104 (owner-only records), ADR-0213 (the part description v2), ADR-0215 (the library in the part flow)
@@ -109,3 +109,23 @@ value came from, the description it was drawn from (`drawn`) and its last done s
 
 **Consequences.** A customer's past parts are found for them alone (`yours: true`) by `find_designs` and listed by `GET /v1/designs`. A
 customer may not yet remove one design and keep the project; deleting the project removes it.
+
+## Amendment 2, 2026-12-11 (a customer's design is kept when its job is closed, not when its model is saved; proposed, within the founder's approval of the Memory and reflection plan of 2026-12-10)
+
+**Context.** Amendment 1 kept every model saved with a done solve on its owner's shelf, where `find_designs` found it again. No engineer
+had looked at the answer, so a wrong or unchecked result was remembered. The founder's plan names this the first risk to close.
+
+**Options.**
+1. Keep amendment 1 and mark each kept design unchecked: rejected, an agent would still find it.
+2. **Keep a design only when an engineer closes the model's job as verified (chosen)**, the gate of [ADR-0222](ADR-0222-a-job-is-remembered-only-once-an-engineer-closes-it-as-verified-and-its-case-record-says-who-closed-it-on-which-solve-and-by-which-versions.md).
+
+**Decision.**
+- Saving a model project keeps nothing. Amendment 1's rule "kept when the model is saved with a done solve" no longer holds.
+- A closing writes the design, in its own transaction, as amendment 1 describes it (one per model project, its id the project's,
+  consent false, deleted with the project). A later save does not rewrite it; closing again does. A withdrawal removes it.
+- A customer's design is read only through a join to a closed case (`records._owners_designs`): by `designs`, `design`,
+  `find_designs` and `GET /v1/designs` alike. Ours are untouched.
+- Migration 0033 deletes the customer designs amendment 1 kept: none was closed by an engineer. Nothing of a customer's is lost: each
+  was written from its model project, which is kept, and is written again from it at closing. The 0031 downgrade guard stays.
+
+**Evidence.** `api/tests/test_case_records.py`, `api/tests/test_design_keep.py` (see ADR-0222).

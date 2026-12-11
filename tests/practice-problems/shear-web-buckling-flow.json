@@ -1,0 +1,250 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "shear-web-buckling-flow",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "buckling",
+  "shear_load",
+  "running_load",
+  "library_material"
+ ],
+ "ask": "Shear web panel 300 by 200 mm, simply supported on all four edges, carrying pure shear: a running load of 20 N/mm along every edge. AS4/8552, 0.19 mm plies, [0/90]3s, 0 deg along the 300 mm side. At what shear flow does it buckle?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 300,
+    "width_mm": 200
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Shear web",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         100,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "pinned"
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         100,
+         300,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         150,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         200,
+         150,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z"
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         100,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      -4000,
+      0,
+      0
+     ]
+    },
+    {
+     "id": "L2",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         100,
+         300,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      4000,
+      0,
+      0
+     ]
+    },
+    {
+     "id": "L3",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         150,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      -6000,
+      0
+     ]
+    },
+    {
+     "id": "L4",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         200,
+         150,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      6000,
+      0
+     ]
+    }
+   ],
+   "analysis": "buckling",
+   "modes": 4
+  },
+  "answers": [
+   "buckling_load"
+  ],
+  "judge": "Simply supported here means the edges are held out of plane and free to turn; the shear must reach the panel, so an edge held along its own line takes the load straight out and finds no buckling. The answer is a shear flow in N/mm."
+ }
+}

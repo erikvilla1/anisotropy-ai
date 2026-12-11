@@ -68,6 +68,10 @@ ALL_TESTS_VARIABLE = "ANISOTROPY_ALL_TESTS"
 # The uploads from Abaqus (ADR-0094 part 6, step 5). An upload is its owner's alone; the founders also see every upload, and who they
 # are is named here by signed-in email, comma-separated. An email exists only behind Cloudflare Access, so the variable needs it.
 FOUNDER_EMAILS_VARIABLE = "ANISOTROPY_FOUNDER_EMAILS"
+# Who closes a job as verified (ADR-0222): the team's reviewing engineers, named by signed-in email, comma-separated, beside the
+# founders, who always may. Only a job one of them closed is ever found as memory. An email exists only behind Cloudflare Access, so the
+# variable needs it; no agent and no other sign-in closes a job, whatever a request says.
+REVIEWER_EMAILS_VARIABLE = "ANISOTROPY_REVIEWER_EMAILS"
 # The connector on a user's machine cannot sign in to Cloudflare Access. `on`: the one route it sends to, POST /v1/connector/uploads,
 # is let through without Access's token and checked by the upload token alone; the Access application needs a bypass policy for that
 # path, or the request never arrives. Unset or `off`: that route needs Access's token like every other, so only a signed-in browser
@@ -156,6 +160,7 @@ class Settings:
     live_workers: int = LIVE_WORKERS_DEFAULT  # warm live-solve workers (ADR-0086); 0: a fresh process per live solve
     all_tests: bool = False  # every test offered (ADR-0089); False: the unnotched tension coupon only
     founder_emails: frozenset[str] = frozenset()  # who also sees every upload from Abaqus (ADR-0094 part 6); lower case
+    reviewer_emails: frozenset[str] = frozenset()  # the team's engineers who, beside the founders, close a job as verified (ADR-0222); lower case
     connector_uploads: bool = False  # behind Access, the connector's route is checked by the upload token alone (ADR-0094 step 5)
     orchestrator: bool = False  # a request worked as stages of agents is offered (ADR-0191); False: its routes answer 404
     orchestrator_cost_cap_usd: Decimal = ORCHESTRATOR_COST_CAP_DEFAULT  # the most one request's calls to the model may cost
@@ -195,6 +200,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
                     job_role=job_role(environ, records_on=switch == "on", storage_on=storage_settings(environ).on),
                     live_workers=live_workers(environ), all_tests=all_tests(environ),
                     founder_emails=founder_emails(environ, access_on=access_settings(environ).on),
+                    reviewer_emails=reviewer_emails(environ, access_on=access_settings(environ).on),
                     connector_uploads=connector_uploads(environ, access_on=access_settings(environ).on),
                     orchestrator=orchestrator(environ, records_on=switch == "on"), orchestrator_cost_cap_usd=orchestrator_cost_cap(environ),
                     agents_plan=agents_plan(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
@@ -259,20 +265,30 @@ def orchestrator_cost_cap(environ: Mapping[str, str]) -> Decimal:
     return cap
 
 
-def founder_emails(environ: Mapping[str, str], *, access_on: bool) -> frozenset[str]:
-    """The founders' signed-in emails, lower case, or none when unset. Each must be an email; and since only Cloudflare Access gives a
-    request an email, the list without Access is refused rather than ignored (ADR-0003)."""
-    raw = environ.get(FOUNDER_EMAILS_VARIABLE, "").strip()
+def _named_emails(environ: Mapping[str, str], variable: str, names: str, *, access_on: bool) -> frozenset[str]:
+    raw = environ.get(variable, "").strip()
     if not raw:
         return frozenset()
     emails = [part.strip().lower() for part in raw.split(",")]
     wrong = [email for email in emails if not EMAIL.match(email)]
     if wrong:
-        raise RuntimeError(f"{FOUNDER_EMAILS_VARIABLE} must list emails separated by commas; not one: {', '.join(repr(email) for email in wrong)}")
+        raise RuntimeError(f"{variable} must list emails separated by commas; not one: {', '.join(repr(email) for email in wrong)}")
     if not access_on:
-        raise RuntimeError(f"{FOUNDER_EMAILS_VARIABLE} names who sees every upload by signed-in email, which only Cloudflare Access gives; set "
+        raise RuntimeError(f"{variable} names {names} by signed-in email, which only Cloudflare Access gives; set "
                            f"{ACCESS_TEAM_DOMAIN_VARIABLE} and {ACCESS_AUDIENCE_VARIABLE}, or unset it")
     return frozenset(emails)
+
+
+def founder_emails(environ: Mapping[str, str], *, access_on: bool) -> frozenset[str]:
+    """The founders' signed-in emails, lower case, or none when unset. Each must be an email; and since only Cloudflare Access gives a
+    request an email, the list without Access is refused rather than ignored (ADR-0003)."""
+    return _named_emails(environ, FOUNDER_EMAILS_VARIABLE, "who sees every upload", access_on=access_on)
+
+
+def reviewer_emails(environ: Mapping[str, str], *, access_on: bool) -> frozenset[str]:
+    """The signed-in emails of the team's engineers who close a job as verified (ADR-0222), lower case, or none when unset; read and
+    refused as the founders' are."""
+    return _named_emails(environ, REVIEWER_EMAILS_VARIABLE, "who closes a job as verified", access_on=access_on)
 
 
 def connector_uploads(environ: Mapping[str, str], *, access_on: bool) -> bool:

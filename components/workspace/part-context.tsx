@@ -3,13 +3,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isStepName, NOT_A_STEP_NAME } from "@/lib/step-file";
 import {
+  redrawPart,
   deleteModel, EMPTY_PART_SETUP, getProject, keepModelFile, matchPart, readDesignNames, readKeptModel, readModelFile, readPartDesignState, readPartFile, saveModel, readPartRepairState, readPartSolveJob, startPartDesign, startPartRepair, startPartSolve, StudioError,
   type KeptSolve, type ModelDesign, type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartDrawnAgain, type PartMap, type PartMatch, type PartResult, type PartSetup, type PartSolve, type PartSweep, type Plan,
 } from "@/lib/studio-api";
 import { planTouches } from "@/lib/part-page";
 import { designedCheck } from "@/lib/part-design";
 import { sizeSources, sourcesAfter, sourcesDesigned, type Sources, type TreeDesign } from "@/lib/one-tree";
-import { DRAWN_FILE_NAME, type StatedDesign } from "@/lib/part-start";
+import { bytesOf, DRAWN_FILE_NAME, type StatedDesign } from "@/lib/part-start";
+import { gapChange, type GapChange } from "@/lib/part-bond-gap";
 import type { PartRepairAsk, PartRepairJob } from "@/lib/part-repair";
 
 /** How often a solve under way is read again. */
@@ -74,6 +76,11 @@ export type PartState = {
   /** the part drawn again at other named sizes (ADR-0215): the new file takes the old one's place on the same model, with the setup
    * carried over and the design's sizes as drawn; `said` is where each changed size came from */
   redraw(file: File, again: PartDrawnAgain, said?: Sources): Promise<void>;
+  /** the gap between sheets bonded face to face made to follow their layups (ADR-0206 amendment 26): where the check of the setup a
+   * plan just left says the sheets are drawn another distance apart than their bond asks, and the model names a design that lays
+   * its sheets at one named size the engineer did not state, the part is drawn again at that size with the setup carried over. The
+   * setup as carried and what changed, or null when nothing was drawn again (the check's own words then stand). */
+  fitBondGap(setup: PartSetup, check: PartCheck | null): Promise<{ setup: PartSetup; change: GapChange; notFound: PartDrawnAgain["notFound"] } | null>;
   /** a plan approved: the setup its changes leave becomes the part's, with its check, and what it touched is lit */
   adopt(plan: Plan, setup: PartSetup, check: PartCheck | null): void;
   /** the solve started on the file, the map and the setup given (the one a plan just left), then read again until it ends; the job
@@ -220,6 +227,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       if (n !== opened.current) return;
       if (found.state === "refused") { setProblem(found.problem); return; }
       setRead({ map: found.map, drawing: found.drawing, shape: found.shape });
+      live.current = { file: next, read: { map: found.map, drawing: found.drawing, shape: found.shape } }; // what a solve started now reads
       setSetup(again.setup);
       setNamed((before) => (before && before.design === again.design.id
         ? { ...before, drawn: again.description, sizes: before.sizes.map((s) => ({ ...s, value: again.design.sizes[s.name] ?? s.value })) } : before));
@@ -232,6 +240,24 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       if (n === opened.current) setReading(false);
     }
   }, [apiBaseUrl]);
+  const fitting = useRef({ named, sources });
+  fitting.current = { named, sources };
+  const fitBondGap = useCallback(async (now: PartSetup, checked: PartCheck | null) => {
+    const { named: design, sources: from } = fitting.current;
+    const part = live.current.read;
+    if (!apiBaseUrl || !design || !part || !checked) return null;
+    const change = gapChange(design.drawn, checked.connections);
+    if (!change || from[change.size]?.source === "said") return null; // a gap the engineer stated is theirs: the check says what does not fit
+    try {
+      const drawn = await redrawPart(apiBaseUrl, { description: design.drawn, sizes: { [change.size]: change.becomes }, design: design.design, part_map: part.map, setup: now });
+      const bytes = drawn.state === "drawn" && drawn.again ? bytesOf(drawn.file_base64) : null;
+      if (drawn.state !== "drawn" || !drawn.again || !bytes) return null;
+      await redraw(new File([bytes as BlobPart], live.current.file?.name ?? DRAWN_FILE_NAME, { type: "model/step" }), drawn.again);
+      return { setup: drawn.again.setup, change, notFound: drawn.again.notFound };
+    } catch {
+      return null; // the part stays as drawn, and the check's own words say what does not fit
+    }
+  }, [apiBaseUrl, redraw]);
   const modelDesign = useMemo(() => (named ? { id: named.design, sizes: Object.fromEntries(named.sizes.map((s) => [s.name, s.value])), description: named.drawn } : null), [named]);
 
   // a page opened on a kept model (`?project=<id>`): its file is read back and read as a dropped one is, then its setup and sources
@@ -383,9 +409,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     : design?.state === "done" && design.result && applied === design.job_id ? design.result.part_result : null;
 
   const value = useMemo<PartState>(() => ({
-    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, kept_as: keptAs, forget, touched, solve, solvedSetup,
+    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, fitBondGap, kept_as: keptAs, forget, touched, solve, solvedSetup,
     design, designedOn, applied, kept, repair, shownResult, open, adopt, startSolve, startDesign, startRepair, applyDesign, keepDesign,
-  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
+  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, fitBondGap, fitBondGap, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
     startSolve, startDesign, startRepair, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

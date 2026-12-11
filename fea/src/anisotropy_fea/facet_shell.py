@@ -94,6 +94,20 @@ class Laminate:
     B: np.ndarray  # (3, 3), N
     D: np.ndarray  # (3, 3), N m
     H: np.ndarray  # (2, 2), N/m
+    # Where the plies' middle lies from the element's surface along its z, m (ADR-0169 amendment 15): A, B and D are then the plies'
+    # about the element's surface, `about_surface`, and a ply's strain is eps0 + (z + offset) kappa with z from the plies' middle.
+    offset: float = 0.0
+
+
+def about_surface(A: np.ndarray, B: np.ndarray, D: np.ndarray, offset: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A laminate's A, B and D about a surface its middle lies `offset` from along z (m): z = z_middle + offset, so B' = B + offset A
+    and D' = D + 2 offset B + offset^2 A (A is the same)."""
+    return A, B + offset * A, D + 2.0 * offset * B + offset**2 * A
+
+
+def at_middle(strain: np.ndarray, curvature: np.ndarray, offset: float) -> np.ndarray:
+    """The membrane strain at the plies' middle from the strain at the element's surface, which the middle lies `offset` from."""
+    return strain + offset * curvature if offset else strain
 
 
 @dataclass(frozen=True)
@@ -869,7 +883,7 @@ def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=
     if len(plies) != len(shell.sections):
         raise KernelError(f"{len(plies)} ply lists for {len(shell.sections)} sections")
     for s, (section, stack) in enumerate(zip(shell.sections, plies)):
-        A, B, D = abd_matrices(list(stack))
+        A, B, D = about_surface(*abd_matrices(list(stack)), section.offset)
         scale = max(float(np.abs(section.A).max()), 1e-300)
         length = max(float(np.sqrt(np.abs(section.D).max() / scale)), 1e-300)  # a length that makes B and D comparable with A
         if (np.abs(A - section.A).max() > SAME_LAW * scale or np.abs(B - section.B).max() > SAME_LAW * scale * length
@@ -890,14 +904,16 @@ def facet_ply_faces(solution: FacetSolution, plies: Sequence[list[Ply]], points=
         if not members.size:
             continue
         count, n = len(stack), members.size * len(points)
-        _, _, _, stress_12 = ply_surface_arrays(list(stack), strain[members].reshape(n, 3), curvature[members].reshape(n, 3))
+        offset = shell.sections[s].offset
+        kappa = curvature[members].reshape(n, 3)
+        _, _, _, stress_12 = ply_surface_arrays(list(stack), at_middle(strain[members].reshape(n, 3), kappa, offset), kappa)
         z = ply_interfaces(list(stack))
         element = np.repeat(members, len(points) * count * 2)
         point = np.tile(np.repeat(np.arange(len(points)), count * 2), members.size)
         ply = np.tile(np.repeat(np.arange(count), 2), n)
         face = np.tile([0, 1], n * count)
         height = z[ply + face]
-        place = middle[element, point] + height[:, None] * normal[element]
+        place = middle[element, point] + (height + offset)[:, None] * normal[element]
         rows.append((element, point, ply, face, height, place, stress_12.reshape(n * count * 2, 3)))
     if not rows:
         return PlyFaces(*(np.zeros(0, dtype=int) for _ in range(4)), np.zeros(0), np.zeros((0, 3)), np.zeros((0, 3)))

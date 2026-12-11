@@ -1,0 +1,243 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "compression-panel-built-in-sides",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "buckling",
+  "mixed_supports",
+  "decimal_comma",
+  "stated_material",
+  "no_strengths"
+ ],
+ "ask": "Platte 300 x 200 mm, compression along the 300 mm direction, applied on the two 200 mm edges, which are simply supported. The two 300 mm sides are built in against rotation but free to slide in the plane. Material: E1 = 135,5 GPa, E2 = 9,2 GPa, G12 = 5,1 GPa, nu12 = 0,31; plies 0,15 mm, [0/45/-45/90]2s with 0 deg along the load. What total compressive force, in kN, buckles it?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 300,
+    "width_mm": 200
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "materials": [
+    {
+     "id": "M1",
+     "name": "Customer's carbon tape",
+     "E1_MPa": 135500,
+     "E2_MPa": 9200,
+     "G12_MPa": 5100,
+     "nu12": 0.31,
+     "source": "stated by the customer"
+    }
+   ],
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Panel",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 90,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": -45,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 45,
+       "thickness_mm": 0.15
+      },
+      {
+       "material": "M1",
+       "angle_degrees": 0,
+       "thickness_mm": 0.15
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         100,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "y",
+      "z"
+     ]
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         100,
+         300,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z"
+     ]
+    },
+    {
+     "id": "S3",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         150,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "x",
+      "z",
+      "ry"
+     ]
+    },
+    {
+     "id": "S4",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         200,
+         150,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z",
+      "ry"
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         100,
+         300,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      -1000,
+      0
+     ]
+    }
+   ],
+   "analysis": "buckling",
+   "modes": 4
+  },
+  "answers": [
+   "buckling_load"
+  ]
+ }
+}
