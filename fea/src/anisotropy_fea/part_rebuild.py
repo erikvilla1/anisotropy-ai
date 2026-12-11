@@ -7,8 +7,9 @@ flat wall's `loops`), so that every number of the description is a named size or
 is the same part (`prove`).
 
 What it reads today is one flat wall, drawn as a solid of one thickness or as a surface: a sheet whose outline is a rectangle, a
-polygon of straight edges or a circle, with holes that are round, slots, rectangles or polygons. A bent sheet, a part of several walls,
-an outline with a rounded corner or a curved edge is said not to be read yet, never guessed.
+polygon of straight edges or a circle, its corners sharp or rounded, with holes that are round, slots, rectangles or polygons, their
+corners sharp or rounded alike (ADR-0226 amendment 2). A bent sheet, a part of several walls, an outline with a curved edge or an arc
+that is not a rounded corner is said not to be read yet, never guessed.
 
 How a description is written (`rebuild`):
 
@@ -18,9 +19,12 @@ How a description is written (`rebuild`):
 - The outline: a rectangle by its `width_mm` (across x) and `length_mm` (along y); a circle by its `diameter_mm`; a polygon by its
   corners, each coordinate the place it shares with other corners: the least x is 0, the largest `width_mm`, every other place across
   x a size of its own (`step_x1_mm`, ...), and the same along y. So one size moves every corner on one line, as an engineer moves an
-  edge.
+  edge. A rounded corner is an arc between two sides that runs on from both: its corner is where those sides would meet, as a
+  drawing dimensions it, and its radius a size: `corner_radius_mm` for an outside corner, `inside_corner_radius_mm` for an inside one,
+  one size for the corners rounded alike (a letter each where corners of one kind are rounded to several radii, `corner_a_radius_mm`,
+  in the order met going round from the corner nearest the origin). A rectangle rounded alike at all four corners stays a rectangle.
 - The holes: those of one shape are one family (round holes of one diameter, slots of one length, width and angle, ...); each family's
-  shape is its sizes (`hole_diameter_mm`, `slot_length_mm`, `cutout_width_mm`, ...). A family's holes are placed as a row (equal
+  shape is its sizes (`hole_diameter_mm`, `slot_length_mm`, `cutout_width_mm`, `cutout_corner_radius_mm`, ...). A family's holes are placed as a row (equal
   steps along a line: the first one's place, its step, its `count`), a grid (rows of one count and step, the rows equal steps apart: one
   cutout per row, each row's place the first row's plus a whole number of `row_pitch_mm`) or one by one. A place where a hole is
   centred on the part (half its width or length) follows that size; a place another hole family already sizes is that size again;
@@ -46,6 +50,7 @@ import numpy as np
 SCHEMA = "anisotropy.drawn-part.v2"
 SAME_MM = 1e-3  # two places, sizes or steps of a part closer than this are one: the map states its places to a nanometre
 SAME_DEGREES = 1e-3  # two angles closer than this are one
+TANGENT_DEGREES = 0.1  # an arc between two sides that runs on from each within this is a rounded corner (drawn again, the proof decides)
 HALF_TURN = 180.0
 DIGITS = 4  # a size is stated to a tenth of a micrometre
 SAME_PART_MM = 0.01  # how near the description drawn again must lie to the file for its sizes to be offered (part_fit's)
@@ -228,8 +233,72 @@ def _levels(values: list[float]) -> list[float]:
     return [float(np.mean(group)) for group in out]
 
 
-def _straight_corners(pieces: list[_Piece]) -> list[np.ndarray] | None:
-    return [piece.start for piece in pieces] if all(piece.is_ == "line" for piece in pieces) else None
+def _way(v: np.ndarray) -> np.ndarray:
+    return v / float(np.linalg.norm(v))
+
+
+def _runs_on(one: np.ndarray, two: np.ndarray) -> bool:
+    return float(one @ two) >= math.cos(math.radians(TANGENT_DEGREES))
+
+
+def _corners(pieces: list[_Piece], what: str) -> tuple[np.ndarray, list[float]]:
+    """A loop of straight sides as its corners in order round it, each with its radius: 0 where two sides meet; an arc's radius where
+    an arc between two sides runs on from both (a rounded corner), the corner then where those sides would meet. Anything else in the
+    loop is said, never guessed: a curved edge, or an arc that is not a rounded corner."""
+    kinds = {piece.is_ for piece in pieces}
+    if "curve" in kinds:
+        raise _NotRead(f"{what} has curved edges, and an outline is rebuilt from straight edges, rounded corners and whole circles today")
+    corners: list[np.ndarray] = []
+    radii: list[float] = []
+    for k, piece in enumerate(pieces):
+        if piece.is_ != "line":
+            continue
+        before = pieces[k - 1]
+        if before.is_ == "line":
+            if not _runs_on(_way(before.end - before.start), _way(piece.end - piece.start)):  # one side cut in two is no corner
+                corners.append(piece.start)
+                radii.append(0.0)
+            continue
+        side = pieces[k - 2]
+        if side.is_ != "line" or side is piece:
+            raise _NotRead(f"{what} has arcs that are not rounded corners between straight sides, which is not rebuilt yet")
+        sign = 1.0 if before.turn > 0 else -1.0
+        leaves = sign * _way(np.array([-(before.start - before.centre)[1], (before.start - before.centre)[0]]))
+        arrives = sign * _way(np.array([-(before.end - before.centre)[1], (before.end - before.centre)[0]]))
+        if (abs(before.turn) >= HALF_TURN - TANGENT_DEGREES or not _runs_on(leaves, _way(side.end - side.start))
+                or not _runs_on(arrives, _way(piece.end - piece.start))):
+            raise _NotRead(f"{what} has an arc that does not run on smoothly from the sides beside it, which is not rebuilt yet")
+        d1, d2 = _way(side.end - side.start), _way(piece.end - piece.start)
+        along = np.linalg.solve(np.column_stack([d1, -d2]), piece.start - side.end)
+        corners.append(side.end + along[0] * d1)
+        radii.append(float(before.radius))
+    if len(corners) < 3:
+        raise _NotRead(f"{what} has arcs that are not rounded corners between straight sides, which is not rebuilt yet")
+    return np.asarray(corners), radii
+
+
+def _corner_radii(corners: np.ndarray, radii: list[float], sizes: _Sizes) -> list[Any]:
+    """Each corner's radius as a named size, 0 where it is sharp: an outside corner's `corner_radius_mm`, an inside corner's
+    `inside_corner_radius_mm`; where corners of one kind are rounded to several radii, a letter for each radius (`corner_a_radius_mm`,
+    `corner_b_radius_mm`, ...), in the order they are met going round the outline (counterclockwise) from its corner nearest the
+    origin."""
+    n = len(corners)
+    start = min(range(n), key=lambda k: (round(float(np.linalg.norm(corners[k])) / SAME_MM), k))
+    kinds: dict[int, str] = {}
+    met: dict[str, list[float]] = {"corner": [], "inside_corner": []}
+    for k in ((start + i) % n for i in range(n)):
+        if radii[k] <= 0:
+            continue
+        into, out = corners[k] - corners[k - 1], corners[(k + 1) % n] - corners[k]
+        kinds[k] = "corner" if float(into[0] * out[1] - into[1] * out[0]) > 0 else "inside_corner"  # the loop runs counterclockwise
+        if not any(abs(r - radii[k]) <= SAME_MM for r in met[kinds[k]]):
+            met[kinds[k]].append(radii[k])
+    named: dict[str, list[tuple[float, Any]]] = {}
+    for word, values in met.items():
+        named[word] = [(r, sizes.size(f"{word}_{letter}_radius_mm" if letter else f"{word}_radius_mm", r))
+                       for letter, r in zip(_letters(len(values)), values, strict=True)]
+    return [copy.deepcopy(next(ref for r, ref in named[kinds[k]] if abs(r - radii[k]) <= SAME_MM)) if k in kinds else 0
+            for k in range(n)]
 
 
 def _outline(loop: Any, frame: _Frame, sizes: _Sizes) -> tuple[dict[str, Any], dict[str, dict[str, Any] | None]]:
@@ -238,12 +307,7 @@ def _outline(loop: Any, frame: _Frame, sizes: _Sizes) -> tuple[dict[str, Any], d
     if len(pieces) == 1 and pieces[0].is_ == "arc" and abs(abs(pieces[0].turn) - 360.0) <= SAME_DEGREES:
         frame.origin = frame.origin + pieces[0].centre
         return {"is": "circle", "diameter_mm": sizes.size("diameter_mm", 2 * pieces[0].radius)}, {"x": None, "y": None}
-    corners = _straight_corners(pieces)
-    if corners is None:
-        kinds = sorted({piece.is_ for piece in pieces} - {"line"})
-        raise _NotRead(f"Its outline has {' and '.join('rounded corners or arcs' if k == 'arc' else 'curved edges' for k in kinds)}, and an "
-                       "outline is rebuilt from straight edges and whole circles today")
-    corners = np.asarray(corners)
+    corners, radii = _corners(pieces, "Its outline")
     low = corners.min(axis=0)
     frame.origin = frame.origin + low
     corners = corners - low
@@ -252,8 +316,10 @@ def _outline(loop: Any, frame: _Frame, sizes: _Sizes) -> tuple[dict[str, Any], d
                                           for a, b in zip(corners, np.roll(corners, -1, axis=0), strict=True))
     w, l = sizes.size("width_mm", width), sizes.size("length_mm", length)
     centred = {"x": {"size": "width_mm", "value": width}, "y": {"size": "length_mm", "value": length}}
-    if rectangle:
+    if rectangle and all(r <= 0 for r in radii):
         return {"is": "rectangle", "width_mm": w, "length_mm": l}, centred
+    if rectangle and all(abs(r - radii[0]) <= SAME_MM for r in radii):
+        return {"is": "rectangle", "width_mm": w, "length_mm": l, "corner_radius_mm": sizes.size("corner_radius_mm", radii[0])}, centred
     named: dict[str, list[tuple[float, Any]]] = {}
     for axis, k, top, reference in (("x", 0, width, w), ("y", 1, length, l)):
         inner = [v for v in _levels([float(c[k]) for c in corners]) if SAME_MM < v < top - SAME_MM]
@@ -262,7 +328,10 @@ def _outline(loop: Any, frame: _Frame, sizes: _Sizes) -> tuple[dict[str, Any], d
     def at(axis: str, value: float) -> Any:
         return copy.deepcopy(min(named[axis], key=lambda level: abs(level[0] - value))[1])
 
-    return {"is": "polygon", "points_mm": [[at("x", float(c[0])), at("y", float(c[1]))] for c in corners]}, centred
+    outline = {"is": "polygon", "points_mm": [[at("x", float(c[0])), at("y", float(c[1]))] for c in corners]}
+    if any(r > 0 for r in radii):
+        outline["corner_radii_mm"] = _corner_radii(corners, radii, sizes)
+    return outline, centred
 
 
 @dataclass
@@ -271,13 +340,17 @@ class _Hole:
     kind: str  # round, slot, rectangle, polygon
     dims: tuple[float, ...]  # round (d,), slot (length, width, angle), rectangle (width, height), polygon (offsets flattened)
     centre: np.ndarray
+    radius: float = 0.0  # a rectangle's corners rounded alike; a polygon's rounded corners, all to this radius
+    rounded: tuple[bool, ...] = ()  # a polygon's corners that are rounded, in the order of its offsets
 
 
 def _hole(loop: Any, frame: _Frame) -> _Hole:
     ident = str(loop.get("hole") or "a hole")
     pieces = _pieces(loop, frame, f"The hole {ident}")
     kinds = [piece.is_ for piece in pieces]
-    if kinds == ["arc"] and abs(abs(pieces[0].turn) - 360.0) <= SAME_DEGREES:
+    if (set(kinds) == {"arc"} and abs(abs(sum(p.turn for p in pieces)) - 360.0) <= SAME_DEGREES
+            and all(abs(p.radius - pieces[0].radius) <= SAME_MM and float(np.linalg.norm(p.centre - pieces[0].centre)) <= SAME_MM
+                    for p in pieces)):  # a circle, whether the file draws it as one arc or several
         return _Hole(ident, "round", (_n(2 * pieces[0].radius),), pieces[0].centre)
     if sorted(kinds) == ["arc", "arc", "line", "line"] and kinds[0] != kinds[1]:
         arcs = [p for p in pieces if p.is_ == "arc"]
@@ -292,25 +365,33 @@ def _hole(loop: Any, frame: _Frame) -> _Hole:
                 angle = 0.0
             radius = (arcs[0].radius + arcs[1].radius) / 2
             return _Hole(ident, "slot", (_n(between + 2 * radius), _n(2 * radius), round(angle, 6) + 0.0), (one + two) / 2)
-    corners = _straight_corners(pieces)
-    if corners is None:
-        raise _NotRead(f"The hole {ident} has an outline that is no circle, slot or polygon of straight edges, which is not rebuilt yet")
-    corners = np.asarray(corners)
+    try:
+        corners, radii = _corners(pieces, f"The hole {ident}")
+    except _NotRead as stopped:
+        raise _NotRead(f"The hole {ident} has an outline that is no circle, slot or polygon of straight edges and rounded corners, "
+                       "which is not rebuilt yet") from stopped
+    rounded = [r for r in radii if r > 0]
+    if any(abs(r - rounded[0]) > SAME_MM for r in rounded):
+        raise _NotRead(f"The hole {ident} has corners rounded to different radii, which is not rebuilt yet")
+    radius = _n(rounded[0]) if rounded else 0.0
     low, high = corners.min(axis=0), corners.max(axis=0)
     centre = (low + high) / 2
-    if len(corners) == 4 and all(min(abs(a[0] - b[0]), abs(a[1] - b[1])) <= SAME_MM
-                                 for a, b in zip(corners, np.roll(corners, -1, axis=0), strict=True)):
-        return _Hole(ident, "rectangle", (_n(high[0] - low[0]), _n(high[1] - low[1])), centre)
-    return _Hole(ident, "polygon", tuple(_n(v) for c in corners - centre for v in c), centre)
+    if len(corners) == 4 and len(rounded) in (0, 4) and all(min(abs(a[0] - b[0]), abs(a[1] - b[1])) <= SAME_MM
+                                                            for a, b in zip(corners, np.roll(corners, -1, axis=0), strict=True)):
+        return _Hole(ident, "rectangle", (_n(high[0] - low[0]), _n(high[1] - low[1])), centre, radius)
+    return _Hole(ident, "polygon", tuple(_n(v) for c in corners - centre for v in c), centre, radius,
+                 tuple(r > 0 for r in radii) if rounded else ())
 
 
 def _same_shape(a: _Hole, b: _Hole) -> bool:
-    if a.kind != b.kind or len(a.dims) != len(b.dims):
+    if a.kind != b.kind or len(a.dims) != len(b.dims) or abs(a.radius - b.radius) > SAME_MM:
         return False
-    if a.kind == "polygon":  # the same corners, from wherever each loop starts
-        one = sorted(map(tuple, np.round(np.asarray(a.dims).reshape(-1, 2) / SAME_MM)))
-        two = sorted(map(tuple, np.round(np.asarray(b.dims).reshape(-1, 2) / SAME_MM)))
-        return one == two
+    if a.kind == "polygon":  # the same corners, each rounded or sharp alike, from wherever each loop starts
+        def corners(hole: _Hole) -> list[tuple]:
+            rounded = hole.rounded or (False,) * (len(hole.dims) // 2)
+            return sorted((*point, round_) for point, round_ in zip(map(tuple, np.round(np.asarray(hole.dims).reshape(-1, 2) / SAME_MM)),
+                                                                     rounded, strict=True))
+        return corners(a) == corners(b)
     return all(abs(x - y) <= (SAME_DEGREES if a.kind == "slot" and n == 2 else SAME_MM) for n, (x, y) in enumerate(zip(a.dims, b.dims, strict=True)))
 
 
@@ -448,8 +529,16 @@ def _shape(hole: _Hole, stem: str, sizes: _Sizes) -> dict[str, Any]:
         return {"is": "slot", "length_mm": sizes.size(f"{stem}_length_mm", hole.dims[0]), "width_mm": sizes.size(f"{stem}_width_mm", hole.dims[1]),
                 "angle_degrees": hole.dims[2]}
     if hole.kind == "rectangle":
-        return {"is": "rectangle", "width_mm": sizes.size(f"{stem}_width_mm", hole.dims[0]), "height_mm": sizes.size(f"{stem}_height_mm", hole.dims[1])}
-    return {"is": "polygon", "points_mm": [[hole.dims[k], hole.dims[k + 1]] for k in range(0, len(hole.dims), 2)]}
+        shape = {"is": "rectangle", "width_mm": sizes.size(f"{stem}_width_mm", hole.dims[0]),
+                 "height_mm": sizes.size(f"{stem}_height_mm", hole.dims[1])}
+        if hole.radius > 0:
+            shape["corner_radius_mm"] = sizes.size(f"{stem}_corner_radius_mm", hole.radius)
+        return shape
+    shape = {"is": "polygon", "points_mm": [[hole.dims[k], hole.dims[k + 1]] for k in range(0, len(hole.dims), 2)]}
+    if hole.radius > 0:
+        radius = sizes.size(f"{stem}_corner_radius_mm", hole.radius)
+        shape["corner_radii_mm"] = [copy.deepcopy(radius) if rounded else 0 for rounded in hole.rounded]
+    return shape
 
 
 def rebuild(part_map: Any) -> Rebuilt:

@@ -24,6 +24,10 @@ recipe and the model record keeps as `drawn`:
     thickness along +y, its points fractions of the chord from the leading edge, drawn as a spline through them for each surface
     (a NACA four-digit airfoil through `AIRFOIL_POINTS` points from its formula, closer at the nose), an open trailing edge closed
     by a straight line.
+    A rectangle's corners may be rounded, all four to one `corner_radius_mm`, and a polygon's each to its own, `corner_radii_mm`
+    [r, ...] one for each corner, 0 where it is sharp (ADR-0226 amendment 2): an arc of that radius tangent to both sides, so that a
+    rounded corner turns in (an outside corner) or out (an inside corner) as its sides do. Each side keeps a straight part at least
+    `SMALLEST_MM` long between its corners' arcs. A side keeps its name (`side.k`, from corner k); the arc of corner k is `corner.k`.
     A sheet may be laid `on` another (ADR-0213 amendment 4): {"sheet": a sheet before it, laid on no other, "side": "a" | "b",
     "gap_mm": a reference to the named sizes, "at_mm": [x, y]}: parallel to that sheet, its mid-surface `gap_mm` from that sheet's
     toward its side A (+z, "a") or away from it ("b"), its outline's origin at `at_mm`, over part of it at least (a doubler on a
@@ -32,7 +36,8 @@ recipe and the model record keeps as `drawn`:
     drawn again. A laid sheet is a sheet like any other: cutouts go `in` it at the part's x-y, and flanges stand on it.
   - `cutout`: through the wall `in` (a sheet before it): a `round` {diameter_mm}, a `slot` {length_mm tip to tip, width_mm,
     angle_degrees from x toward y}, a `rectangle` {width_mm along x, height_mm along y} or a `polygon` {points_mm, offsets from the
-    centre}, centred `at_mm` [x, y]. One wholly inside its wall and clear of the wall's edges is a hole; one that crosses the outline
+    centre}, centred `at_mm` [x, y], a rectangle's or a polygon's corners rounded as an outline's are (`corner_radius_mm`,
+    `corner_radii_mm`). One wholly inside its wall and clear of the wall's edges is a hole; one that crosses the outline
     is a notch, and changes the outline. `repeat` {count, step_mm: [dx, dy]} makes a row of the same cutout, each copy its own
     feature (`id.1`, `id.2`, ...). Cutouts lie apart from each other.
   - `flange` (ADR-0213 amendment 1): a flat wall `height_mm` high standing `on` {"wall": a sheet or a flange before it,
@@ -113,6 +118,11 @@ class Outline:
     lower: tuple[tuple[float, float], ...] = ()
     length_mm: float = 0.0
     width_mm: float = 0.0  # a rectangle's width, a circle's diameter
+    radii: tuple[float, ...] = ()  # a rectangle's or a polygon's corners rounded (amendment 2): one radius a corner, 0 sharp; () none
+
+    @property
+    def rounded(self) -> bool:
+        return any(r > 0 for r in self.radii)
 
 
 @dataclass(frozen=True)
@@ -124,6 +134,19 @@ class Shape:
     height_mm: float = 0.0
     angle_degrees: float = 0.0
     points: tuple[tuple[float, float], ...] = ()  # polygon offsets
+    radii: tuple[float, ...] = ()  # as an outline's
+
+    @property
+    def rounded(self) -> bool:
+        return any(r > 0 for r in self.radii)
+
+    @property
+    def corners(self) -> tuple[tuple[float, float], ...]:
+        """A rectangle's or a polygon's corners from its centre, in order."""
+        if self.is_ == "rectangle":
+            w, h = self.width_mm / 2, self.height_mm / 2
+            return ((-w, -h), (w, -h), (w, h), (-w, h))
+        return self.points
 
     @property
     def area_mm2(self) -> float:
@@ -131,6 +154,8 @@ class Shape:
             return math.pi * self.diameter_mm**2 / 4
         if self.is_ == "slot":
             return (self.length_mm - self.width_mm) * self.width_mm + math.pi * self.width_mm**2 / 4
+        if self.rounded:
+            return _round_area(self.corners, self.radii)
         if self.is_ == "rectangle":
             return self.width_mm * self.height_mm
         return abs(_shoelace(self.points))
@@ -365,6 +390,158 @@ def _simple(points: tuple[tuple[float, float], ...], what: str) -> None:
         raise RecipeRefused(f"{what} encloses no area")
 
 
+@dataclass(frozen=True)
+class _Corner:
+    """A corner of a polygon as drawn (amendment 2): sharp (`radius` 0, `a` and `b` the corner itself), or rounded by an arc of
+    `radius` tangent to both its sides, from `a` on the side before it to `b` on the side after it, about `centre`, turning `turn`
+    radians (counterclockwise positive): the way its sides turn."""
+
+    at: np.ndarray
+    a: np.ndarray
+    b: np.ndarray
+    radius: float = 0.0
+    centre: np.ndarray | None = None
+    turn: float = 0.0
+
+    def on_arc(self, p: np.ndarray) -> float | None:
+        """How far round the arc from `a` (radians) the point's direction from the centre lies, or None when it lies past the arc."""
+        da, dp = self.a - self.centre, np.asarray(p, dtype=float) - self.centre
+        phi = math.atan2(float(da[0] * dp[1] - da[1] * dp[0]), float(da @ dp)) * (1.0 if self.turn > 0 else -1.0)
+        phi %= 2 * math.pi
+        return phi if phi <= abs(self.turn) + 1e-12 else None
+
+    def along(self, share: float) -> np.ndarray:
+        """The point `share` of the way round the arc from `a`."""
+        angle = self.turn * share
+        d = self.a - self.centre
+        return self.centre + np.array([d[0] * math.cos(angle) - d[1] * math.sin(angle), d[0] * math.sin(angle) + d[1] * math.cos(angle)])
+
+
+def _rounded(points: tuple[tuple[float, float], ...], radii: tuple[float, ...], what: str | None = None) -> list[_Corner]:
+    """A polygon's corners as drawn with their radii (amendment 2). With `what`, a rounding that cannot be drawn is refused: a rounded
+    corner whose sides run straight on, two corners rounded more than the side between them is long (each side keeps a straight part
+    at least `SMALLEST_MM` long), or arcs that cross the polygon's other sides."""
+    xy = [np.asarray(p, dtype=float) for p in points]
+    n = len(xy)
+    corners: list[_Corner] = []
+    for k in range(n):
+        r = float(radii[k]) if radii else 0.0
+        at = xy[k]
+        if r <= 0:
+            corners.append(_Corner(at, at, at))
+            continue
+        u = (at - xy[k - 1]) / float(np.linalg.norm(at - xy[k - 1]))
+        v = (xy[(k + 1) % n] - at) / float(np.linalg.norm(xy[(k + 1) % n] - at))
+        turn = math.atan2(float(u[0] * v[1] - u[1] * v[0]), float(u @ v))
+        if what is not None and r * abs(turn) < SMALLEST_MM:
+            raise RecipeRefused(f"{what}: corner {k + 1} is rounded to {_mm(r)}, and its sides turn too little there for an arc to be drawn")
+        t = r * math.tan(abs(turn) / 2)
+        a, b = at - t * u, at + t * v
+        centre = a + math.copysign(r, turn) * np.array([-u[1], u[0]])
+        corners.append(_Corner(at, a, b, r, centre, turn))
+    if what is None:
+        return corners
+    for k in range(n):
+        one, two = corners[k], corners[(k + 1) % n]
+        side = float(np.linalg.norm(two.at - one.at))
+        taken = float(np.linalg.norm(one.b - one.at) + np.linalg.norm(two.at - two.a))
+        if taken > 0 and side - taken < SMALLEST_MM:
+            raise RecipeRefused(f"{what}: corners {k + 1} and {(k + 1) % n + 1} are rounded more than side {k + 1} between them is long "
+                                f"({_mm(side)}, of which their arcs take {_mm(taken)}): each side keeps a straight part")
+    rim = [p for c in corners for p in ((c.at,) if c.radius <= 0 else (c.a, c.along(0.25), c.along(0.5), c.along(0.75), c.b))]
+    m = len(rim)
+    for i in range(m):
+        for j in range(i + 2, m):
+            if i == 0 and j == m - 1:
+                continue
+            if _segments_cross(rim[i], rim[(i + 1) % m], rim[j], rim[(j + 1) % m]):
+                raise RecipeRefused(f"{what}: its rounded corners cross its other sides, so it is not one outline")
+    return corners
+
+
+def _round_area(points: tuple[tuple[float, float], ...], radii: tuple[float, ...]) -> float:
+    """A polygon's area with its corners rounded: each arc takes r^2 (tan(a/2) - a/2) from an outside corner that turns by a, and adds
+    it at an inside one."""
+    signed = _shoelace(points)
+    way = 1.0 if signed > 0 else -1.0
+    change = sum(c.radius**2 * (math.tan(abs(c.turn) / 2) - abs(c.turn) / 2) * (1.0 if c.turn * way > 0 else -1.0)
+                 for c in _rounded(points, radii) if c.radius > 0)
+    return abs(signed) - change
+
+
+def _round_through(corners: list[_Corner]) -> list[tuple[float, float]]:
+    """The points a rounded polygon's curves pass through: each sharp corner; each arc's ends and middle."""
+    through = []
+    for c in corners:
+        through += [tuple(c.at)] if c.radius <= 0 else [tuple(c.a), tuple(c.along(0.5)), tuple(c.b)]
+    return [(float(x), float(y)) for x, y in through]
+
+
+def _round_extent(corners: list[_Corner]) -> tuple[np.ndarray, np.ndarray]:
+    """The box round a rounded polygon: its sharp corners, its arcs' ends, and each arc's point farthest along x or y where the arc
+    reaches it."""
+    found = [p for c in corners for p in ((c.at,) if c.radius <= 0 else (c.a, c.b))]
+    for c in (c for c in corners if c.radius > 0):
+        for way in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)):
+            far = c.centre + c.radius * np.asarray(way)
+            if c.on_arc(far) is not None:
+                found.append(far)
+    stacked = np.asarray(found, dtype=float)
+    return stacked.min(axis=0), stacked.max(axis=0)
+
+
+def _round_part(corners: list[_Corner], p: np.ndarray) -> tuple[str, float, float]:
+    """Which part of a rounded polygon's boundary a point lies nearest: a side (`side.k`, how far along it from corner k, as
+    `_nearest_side` says) or a corner's arc (`corner.k`, how far round it); and how far the point lies from it."""
+    p = np.asarray(p, dtype=float)
+    n = len(corners)
+    best: tuple[float, str, float] | None = None
+    for k in range(n):
+        one, two = corners[k], corners[(k + 1) % n]
+        gap = _segment_distance(p, one.b, two.a)
+        if best is None or gap < best[0]:
+            best = (gap, f"side.{k + 1}", float((p - one.at) @ (two.at - one.at)))
+        if one.radius > 0:
+            round_ = one.on_arc(p)
+            gap = abs(float(np.linalg.norm(p - one.centre)) - one.radius) if round_ is not None else \
+                min(float(np.linalg.norm(p - one.a)), float(np.linalg.norm(p - one.b)))
+            if gap < best[0]:
+                best = (gap, f"corner.{k + 1}", round_ if round_ is not None else 0.0)
+    return best[1], best[2], best[0]
+
+
+def _round_surface(occ, corners: list[_Corner], at: tuple[float, float] = (0.0, 0.0)) -> int:
+    """A rounded polygon as one plane surface at z = 0, its corners moved by `at`: a line along each side's straight part, an arc
+    round each rounded corner."""
+    x, y = at
+    def point(v: np.ndarray) -> int:
+        return occ.addPoint(float(v[0]) + x, float(v[1]) + y, 0.0)
+    ends = [(point(c.at),) * 2 if c.radius <= 0 else (point(c.a), point(c.b)) for c in corners]
+    curves, centres = [], []
+    for k, c in enumerate(corners):
+        if c.radius > 0:
+            centre = point(c.centre)
+            centres.append(centre)
+            curves.append(occ.addCircleArc(ends[k][0], centre, ends[k][1]))
+        curves.append(occ.addLine(ends[k][1], ends[(k + 1) % len(corners)][0]))
+    surface = occ.addPlaneSurface([occ.addCurveLoop(curves)])
+    occ.remove([(0, t) for t in centres])
+    return surface
+
+
+def _radii(found: dict, key: str, count: int, what: str, reader: _Reader, move: str, path: str) -> tuple[float, ...]:
+    """A rectangle's `corner_radius_mm` (all four corners) or a polygon's `corner_radii_mm` (one a corner, 0 sharp); () if none."""
+    if key not in found:
+        return ()
+    if key == "corner_radius_mm":
+        return (reader.size(found[key], f"{what}'s corner radius", move, f"{path}.{key}"),) * count
+    listed = found[key]
+    if not isinstance(listed, list) or len(listed) != count:
+        raise RecipeRefused(f"{what}'s corner radii are not stated as a list of {count}, one for each corner (0 where it is sharp)")
+    return tuple(0.0 if (not isinstance(r, (bool, dict)) and r == 0) else
+                 reader.size(r, f"{what}'s corner {n} radius", move, f"{path}.{key}.{n - 1}") for n, r in enumerate(listed, start=1))
+
+
 def _airfoil(found: dict, what: str, reader: _Reader, move: str) -> Outline:
     from anisotropy_engine.wing.airfoil import Airfoil
 
@@ -423,15 +600,20 @@ def _outline(raw: Any, reader: _Reader, move: str) -> Outline:
         r = diameter / 2
         return Outline("circle", points=((r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)), width_mm=diameter)
     if raw["is"] == "rectangle":
-        found = _keys(raw, what, ("is", "length_mm", "width_mm"))
+        found = _keys(raw, what, ("is", "length_mm", "width_mm"), ("corner_radius_mm",))
         length = reader.size(found["length_mm"], f"{what}'s length", move, "outline.length_mm")
         width = reader.size(found["width_mm"], f"{what}'s width", move, "outline.width_mm")
-        return Outline("rectangle", points=((0.0, 0.0), (width, 0.0), (width, length), (0.0, length)), length_mm=length, width_mm=width)
+        points = ((0.0, 0.0), (width, 0.0), (width, length), (0.0, length))
+        radii = _radii(found, "corner_radius_mm", 4, what, reader, move, "outline")
+        _rounded(points, radii, what)
+        return Outline("rectangle", points=points, length_mm=length, width_mm=width, radii=radii)
     if raw["is"] == "polygon":
-        found = _keys(raw, what, ("is", "points_mm"))
+        found = _keys(raw, what, ("is", "points_mm"), ("corner_radii_mm",))
         points = reader.points(found["points_mm"], what, move, "outline.points_mm")
         _simple(points, what)
-        return Outline("polygon", points=points)
+        radii = _radii(found, "corner_radii_mm", len(points), what, reader, move, "outline")
+        _rounded(points, radii, what)
+        return Outline("polygon", points=points, radii=radii)
     return _airfoil(_keys(raw, what, ("is", "chord_mm"), ("naca", "points")), what, reader, move)
 
 
@@ -452,13 +634,18 @@ def _shape(raw: Any, reader: _Reader, move: str) -> Shape:
         return Shape("slot", length_mm=length, width_mm=width,
                      angle_degrees=reader.angle(found["angle_degrees"], f"{what}'s angle", move, "shape.angle_degrees"))
     if kind == "rectangle":
-        found = _keys(raw, what, ("is", "width_mm", "height_mm"))
-        return Shape("rectangle", width_mm=reader.size(found["width_mm"], f"{what}'s width", move, "shape.width_mm"),
+        found = _keys(raw, what, ("is", "width_mm", "height_mm"), ("corner_radius_mm",))
+        shape = Shape("rectangle", width_mm=reader.size(found["width_mm"], f"{what}'s width", move, "shape.width_mm"),
                       height_mm=reader.size(found["height_mm"], f"{what}'s height", move, "shape.height_mm"))
-    found = _keys(raw, what, ("is", "points_mm"))
+        radii = _radii(found, "corner_radius_mm", 4, what, reader, move, "shape")
+        _rounded(shape.corners, radii, what)
+        return Shape("rectangle", width_mm=shape.width_mm, height_mm=shape.height_mm, radii=radii)
+    found = _keys(raw, what, ("is", "points_mm"), ("corner_radii_mm",))
     points = reader.points(found["points_mm"], what, move, "shape.points_mm")
     _simple(points, what)
-    return Shape("polygon", points=points)
+    radii = _radii(found, "corner_radii_mm", len(points), what, reader, move, "shape")
+    _rounded(points, radii, what)
+    return Shape("polygon", points=points, radii=radii)
 
 
 FRAMES = {"x": ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),  # along: the section's u, its v, and the axis swept along
@@ -684,6 +871,9 @@ class Drawn:
 
 def _outline_surface(occ, outline: Outline) -> tuple[int, list[tuple[float, float]]]:
     """The outline as one plane surface at z = 0, and the points its curves must pass through."""
+    if outline.rounded:
+        corners = _rounded(outline.points, outline.radii)
+        return _round_surface(occ, corners), _round_through(corners)
     if outline.is_ == "rectangle":
         return occ.addRectangle(0.0, 0.0, 0.0, outline.width_mm, outline.length_mm), list(outline.points)
     if outline.is_ == "circle":
@@ -739,7 +929,9 @@ def _stadium(occ, shape: Shape, at: tuple[float, float]) -> int:
 def _cut_surface(occ, cut: Cut) -> int:
     """The cutout as a plane surface in its sheet's plane."""
     shape, (x, y) = cut.shape, cut.at
-    if shape.is_ == "round":
+    if shape.rounded:
+        tag = _round_surface(occ, _rounded(shape.corners, shape.radii), cut.at)
+    elif shape.is_ == "round":
         tag = occ.addDisk(x, y, 0.0, shape.diameter_mm / 2, shape.diameter_mm / 2)
     elif shape.is_ == "rectangle":
         tag = occ.addRectangle(x - shape.width_mm / 2, y - shape.height_mm / 2, 0.0, shape.width_mm, shape.height_mm)
@@ -775,11 +967,9 @@ def _on_boundary(cut: Cut, point: np.ndarray) -> float:
         s = (shape.length_mm - shape.width_mm) / 2
         t = float(np.clip(p @ d, -s, s))
         return abs(float(np.linalg.norm(p - t * d)) - shape.width_mm / 2)
-    if shape.is_ == "rectangle":
-        w, h = shape.width_mm / 2, shape.height_mm / 2
-        corners = [(-w, -h), (w, -h), (w, h), (-w, h)]
-    else:
-        corners = list(shape.points)
+    if shape.rounded:
+        return _round_part(_rounded(shape.corners, shape.radii), p)[2]
+    corners = list(shape.corners)
     return min(_segment_distance(p, np.asarray(corners[k]), np.asarray(corners[(k + 1) % len(corners)])) for k in range(len(corners)))
 
 
@@ -878,7 +1068,8 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
             raise ShapeError(f"{what} was not built as one surface")
         area = occ.getMass(2, tag)
         if sheet.outline.is_ != "airfoil":
-            expected = abs(_shoelace(sheet.outline.points)) if sheet.outline.is_ != "circle" else math.pi * sheet.outline.width_mm**2 / 4
+            expected = (math.pi * sheet.outline.width_mm**2 / 4 if sheet.outline.is_ == "circle"
+                        else _round_area(sheet.outline.points, sheet.outline.radii))
             if abs(area - expected) > AREA_SHARE * expected:
                 raise ShapeError(f"{what} was not built with its outline's area")
         for x, y, z in through:
@@ -1160,18 +1351,19 @@ def _cut_part(shape: Shape, q: np.ndarray) -> tuple[str, float]:
         if abs(along) < straight - READ_MM:
             return ("side.1" if q @ n > 0 else "side.2"), along
         return ("end.1" if along > 0 else "end.2"), float(q @ n)
-    if shape.is_ == "rectangle":
-        w, h = shape.width_mm / 2, shape.height_mm / 2
-        corners = [np.array(c) for c in ((-w, -h), (w, -h), (w, h), (-w, h))]
-    else:
-        corners = [np.asarray(c, dtype=float) for c in shape.points]
-    k, along = _nearest_side(corners, q)
+    if shape.rounded:
+        part, along, _ = _round_part(_rounded(shape.corners, shape.radii), q)
+        return part, along
+    k, along = _nearest_side([np.asarray(c, dtype=float) for c in shape.corners], q)
     return f"side.{k + 1}", along
 
 
 def _outline_part(outline: Outline, p: np.ndarray) -> tuple[str, float]:
     """Which part of a sheet's outline a point of it lies on: a side of a rectangle or a polygon, a circle's rim, an airfoil's upper or
     lower surface or its open trailing edge."""
+    if outline.rounded:
+        part, along, _ = _round_part(_rounded(outline.points, outline.radii), p)
+        return part, along
     if outline.is_ in ("rectangle", "polygon"):
         k, along = _nearest_side([np.asarray(c, dtype=float) for c in outline.points], p)
         return f"side.{k + 1}", along
@@ -1223,6 +1415,8 @@ def _wall_box(wall: _Wall) -> tuple[np.ndarray, np.ndarray]:
         if outline.is_ == "airfoil":
             heights = [z for _, z in outline.upper + outline.lower]
             corners = np.array([[0.0, min(heights) * outline.chord_mm], [outline.chord_mm, max(heights) * outline.chord_mm]])
+        elif outline.rounded and outline.is_ == "polygon":  # a rectangle's sides each keep a straight part: its box is its corners'
+            corners = np.vstack(_round_extent(_rounded(outline.points, outline.radii)))
         else:
             corners = np.asarray(outline.points, dtype=float)
         low, high = corners.min(axis=0), corners.max(axis=0)

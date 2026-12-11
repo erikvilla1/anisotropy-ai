@@ -72,6 +72,43 @@ def slanting_row(occ):
     occ.cut([(3, plate)], [(3, occ.addCylinder(20 + 25 * k, 30 + 40 * k, -1, 0, 0, 5, 4)) for k in range(3)])
 
 
+def _prism(occ, face, thickness):
+    return [e for e in occ.extrude([(2, face)], 0, 0, thickness) if e[0] == 3]
+
+
+def rounded_plate(occ):
+    # 80 x 250 x 3, its corners rounded to 12 mm; a row of three 20 mm holes and a 30 x 20 window rounded to 4 mm, on the middle line
+    plate = _prism(occ, occ.addRectangle(0, 0, 0, 80, 250, roundedRadius=12), 3)
+    tools = [(3, occ.addCylinder(40, 60 + 65 * k, -1, 0, 0, 5, 10)) for k in range(3)]
+    tools += _prism(occ, occ.addRectangle(25, 215, -1, 30, 20, roundedRadius=4), 5)
+    occ.cut(plate, tools)
+
+
+def _filleted(occ, points, radii, thickness=2.0):
+    """A plate of these corners whose upright edges are rounded where a radius is given, as a CAD program fillets them."""
+    tags = [occ.addPoint(x, y, 0) for x, y in points]
+    face = occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(tags[k], tags[(k + 1) % len(tags)]) for k in range(len(tags))])])
+    plate = _prism(occ, face, thickness)
+    occ.synchronize()
+    edges, sizes = [], []
+    for (x, y), r in zip(points, radii, strict=True):
+        if r:
+            found = gmsh.model.getEntitiesInBoundingBox(x - 1e-3, y - 1e-3, -1e-3, x + 1e-3, y + 1e-3, thickness + 1e-3, 1)
+            edges += [t for _, t in found]
+            sizes += [r] * len(found)
+    occ.fillet([t for _, t in plate], edges, sizes)
+
+
+def filleted_l(occ):
+    # an L: three outside corners rounded to 8 mm, the inside corner to 5 mm, two corners left sharp
+    _filleted(occ, [(0, 0), (100, 0), (100, 40), (40, 40), (40, 120), (0, 120)], [0, 8, 8, 5, 8, 0])
+
+
+def two_radii(occ):
+    # a 60 x 140 plate with two corners rounded to 10 mm and two to 4 mm
+    _filleted(occ, [(0, 0), (60, 0), (60, 140), (0, 140)], [10, 4, 10, 4], thickness=1.5)
+
+
 def test_a_solid_plate_with_a_row_of_holes_is_rebuilt_as_the_library_writes_that_part(tmp_path):
     found, _ = solid(tmp_path, "row", plate_with_a_row)
     rebuilt = rebuild(found)
@@ -126,6 +163,92 @@ def test_a_slanting_row_is_stated_by_a_step_each_way(tmp_path):
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
+def test_rounded_corners_are_rebuilt_as_their_radius_and_drawn_again_to_prove_it(tmp_path):
+    # ADR-0226 amendment 2: a rectangle rounded alike stays a rectangle; its window keeps its rounding as a size of its own
+    found, _ = solid(tmp_path, "rounded", rounded_plate)
+    answer = rebuild_part(found, tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert answer["description"]["sizes"] == {
+        "width_mm": 80.0, "length_mm": 250.0, "corner_radius_mm": 12.0, "hole_diameter_mm": 20.0, "hole_y_mm": 60.0, "hole_count": 3,
+        "hole_pitch_mm": 65.0, "cutout_width_mm": 30.0, "cutout_height_mm": 20.0, "cutout_corner_radius_mm": 4.0, "cutout_y_mm": 225.0}
+    plate, _, window = answer["description"]["moves"]
+    assert plate["outline"] == {"is": "rectangle", "width_mm": {"size": "width_mm"}, "length_mm": {"size": "length_mm"},
+                                "corner_radius_mm": {"size": "corner_radius_mm"}}
+    assert window["shape"]["corner_radius_mm"] == {"size": "cutout_corner_radius_mm"}
+    # the corner of an L is where its sides would meet, as a drawing dimensions it; an inside corner's radius is a size of its own
+    found, _ = solid(tmp_path, "l", filleted_l)
+    answer = rebuild_part(found, tmp_path / "again-l.step")
+    assert answer["rebuilt"], answer["why_not"]
+    sizes = answer["description"]["sizes"]
+    assert sizes == {"width_mm": 100.0, "length_mm": 120.0, "step_x1_mm": 40.0, "step_y1_mm": 40.0, "corner_radius_mm": 8.0,
+                     "inside_corner_radius_mm": 5.0} or sizes == {"width_mm": 120.0, "length_mm": 100.0, "step_x1_mm": 80.0,
+                                                                  "step_y1_mm": 60.0, "corner_radius_mm": 8.0, "inside_corner_radius_mm": 5.0}
+    radii = answer["description"]["moves"][0]["outline"]["corner_radii_mm"]
+    assert sorted(json.dumps(r) for r in radii) == sorted(json.dumps(r) for r in [0, 0, {"size": "inside_corner_radius_mm"}]
+                                                           + [{"size": "corner_radius_mm"}] * 3)
+    # corners of one kind rounded to two radii: a letter each, in the order met going round from the corner nearest the origin
+    found, _ = solid(tmp_path, "two", two_radii)
+    answer = rebuild_part(found, tmp_path / "again-two.step")
+    assert answer["rebuilt"], answer["why_not"]
+    outline = answer["description"]["moves"][0]["outline"]
+    origin = outline["points_mm"].index([0, 0])
+    assert outline["is"] == "polygon" and outline["corner_radii_mm"][origin] == {"size": "corner_a_radius_mm"}
+    assert sorted(v for n, v in answer["description"]["sizes"].items() if "radius" in n) == [4.0, 10.0]
+    assert sorted(json.dumps(r) for r in outline["corner_radii_mm"]) == sorted(
+        [json.dumps({"size": "corner_a_radius_mm"})] * 2 + [json.dumps({"size": "corner_b_radius_mm"})] * 2)
+
+
+def _resplit(found, loop_is, change):
+    """The map with the first loop of a kind changed as another CAD program might write it."""
+    changed = json.loads(json.dumps(found))
+    loop = next(lp for lp in changed["walls"][0]["loops"] if lp["is"] == loop_is)
+    loop["pieces"] = change(loop["pieces"])
+    return changed
+
+
+def test_a_side_cut_in_two_and_a_circle_drawn_as_two_arcs_are_read_as_one(tmp_path):
+    # an exporter may split a straight side at a point along it, or write a circle as two arcs: the part is the same
+    found, _ = solid(tmp_path, "row", plate_with_a_row, turned=None)
+    plain = rebuild(found).description
+
+    def halve_a_side(pieces):
+        side = pieces[0]
+        middle = [(a + b) / 2 for a, b in zip(side["from_mm"], side["to_mm"], strict=True)]
+        return [{**side, "to_mm": middle}, {**side, "from_mm": middle}] + pieces[1:]
+
+    assert rebuild(_resplit(found, "outline", halve_a_side)).description == plain
+
+    def two_arcs(pieces):
+        (whole,) = pieces
+        centre, start = whole["centre_mm"], whole["from_mm"]
+        across = [2 * c - s for c, s in zip(centre, start, strict=True)]
+        return [{**whole, "to_mm": across, "turn_degrees": 180.0}, {**whole, "from_mm": across, "turn_degrees": 180.0}]
+
+    assert rebuild(_resplit(found, "hole", two_arcs)).description == plain
+
+
+def test_a_hole_whose_corners_are_rounded_to_different_radii_says_so(tmp_path):
+    def build(occ):
+        plate = occ.addBox(0, 0, 0, 100, 100, 2)
+        tool = _prism(occ, occ.addRectangle(30, 30, -1, 40, 30), 4)
+        occ.synchronize()
+        edges = [t for x, y in ((30, 30), (70, 30)) for _, t in gmsh.model.getEntitiesInBoundingBox(x - 1e-3, y - 1e-3, -1.001, x + 1e-3,
+                                                                                                      y + 1e-3, 3.001, 1)]
+        rounded = occ.fillet([t for _, t in tool], edges, [3.0] * len(edges))
+        occ.cut([(3, plate)], rounded)
+    found, _ = solid(tmp_path, "odd", build)
+    holes = [lp for lp in found["walls"][0]["loops"] if lp["is"] == "hole"]
+    assert len(holes) == 1
+    stated = rebuild(found)
+    assert stated.reasons == () and stated.description["moves"][1]["shape"]["corner_radii_mm"].count(0) == 2  # two rounded alike: read
+
+    def unlike(pieces):  # the same hole with one corner's arc read at another radius
+        arc = next(p for p in pieces if p["is"] == "arc")
+        return [({**p, "radius_mm": arc["radius_mm"] + 1} if p is arc else p) for p in pieces]
+
+    assert rebuild(_resplit(found, "hole", unlike)).reasons == ("The hole H1 has corners rounded to different radii, which is not rebuilt yet",)
+
+
 def _library():
     return [pytest.param(json.loads(path.read_text(encoding="utf-8")), id=path.stem) for path in sorted(DESIGNS.glob("*.json"))]
 
@@ -138,7 +261,7 @@ def test_each_design_of_the_library_drawn_as_a_customer_would_send_it_is_rebuilt
     answer = rebuild_part(found, tmp_path / "again.step")
     walls = found["walls"]
     flat = len(walls) == 1 and walls[0]["shape"]["is"] == "flat"
-    curved_outline = any(piece["is"] != "line" for loop in walls[0].get("loops") or [] if loop["is"] == "outline" for piece in loop["pieces"])
+    curved_outline = any(piece["is"] == "curve" for loop in walls[0].get("loops") or [] if loop["is"] == "outline" for piece in loop["pieces"])
     if flat and not curved_outline:
         assert answer["rebuilt"], answer["why_not"]
         assert len(answer["sizes"]) <= len(recipe["sizes"]) + 3
@@ -160,7 +283,8 @@ def test_a_solid_file_of_a_library_design_is_matched_to_it_at_its_mid_surface(tm
 def test_a_part_of_several_walls_or_a_curved_outline_says_why_and_is_never_guessed(tmp_path):
     rib = json.loads((DESIGNS / "flat-wing-rib.json").read_text(encoding="utf-8"))["recipe"]
     found = part_recipe.draw_recipe(part_recipe.read_recipe(rib), tmp_path / "rib.step").part_map
-    assert rebuild(found).reasons == ("Its outline has curved edges, and an outline is rebuilt from straight edges and whole circles today",)
+    assert rebuild(found).reasons == (
+        "Its outline has curved edges, and an outline is rebuilt from straight edges, rounded corners and whole circles today",)
     bracket = json.loads((DESIGNS / "angle-bracket.json").read_text(encoding="utf-8"))["recipe"]
     found = part_recipe.draw_recipe(part_recipe.read_recipe(bracket), tmp_path / "bracket.step").part_map
     assert rebuild(found).reasons == ("A part is rebuilt into named sizes from one flat wall today, and this part has 2 walls",)

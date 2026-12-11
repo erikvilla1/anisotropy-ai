@@ -42,7 +42,7 @@ if play == "SECOND":  # the first fits and is another part, the second is the pa
          "seen": ids})
 elif play == "NONE":
     say({"state": "matched", "matches": [{"id": i, **none} for i in ids], "rebuilt": {"rebuilt": False, "sizes": [], "description": None,
-         "motion": None, "notes": [], "why_not": ["Its outline has curved edges, and an outline is rebuilt from straight edges and whole circles today"]}})
+         "motion": None, "notes": [], "why_not": ["Its outline has curved edges, and an outline is rebuilt from straight edges, rounded corners and whole circles today"]}})
 elif play in ("REBUILT", "ODD"):  # no design is the part: it is rebuilt from its own file, when the request asks
     names = ["width_mm", "length_mm", "hole_diameter_mm", "hole_y_mm", "hole_count", "hole_pitch_mm"] + (["web_mm"] if play == "ODD" else [])
     values = [80.0, 250.0, 40.0, 55.0, 3, 70.0, 5.0]
@@ -110,7 +110,7 @@ def test_a_part_no_design_is_is_rebuilt_from_its_own_file_with_every_size_read_o
 def test_no_design_that_is_the_part_is_none_and_what_stops_the_tool_is_said(tool):
     none = client.post(PART_MATCHES, json={"part_map": {"play": "NONE"}}).json()
     assert none["state"] == "none" and none["match"] is None and none["held"] >= 2
-    assert none["why_not"] == ["Its outline has curved edges, and an outline is rebuilt from straight edges and whole circles today"]
+    assert none["why_not"] == ["Its outline has curved edges, and an outline is rebuilt from straight edges, rounded corners and whole circles today"]
     refused = client.post(PART_MATCHES, json={"part_map": {"play": "REFUSED"}}).json()
     assert refused["state"] == "refused" and refused["problem"] == "The part map could not be read as one: KeyError."
     slow = client.post(PART_MATCHES, json={"part_map": {"play": "SLEEPS"}}).json()

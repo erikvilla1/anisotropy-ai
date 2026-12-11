@@ -184,6 +184,19 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(tube({"is": "hexagon"})), "not round or a rectangle"),
     (part(tube({"is": "round", "diameter_mm": 0})), "the smallest size drawn"),
     (part(rectangle(), {"id": "lip", "move": "extrude"}), "not a sheet, a cutout, a flange, a profile or a tube"),
+    # rounded corners (ADR-0226 amendment 2): each side keeps a straight part, and the arcs make one outline
+    (part(sheet(**{"is": "rectangle", "length_mm": 200, "width_mm": 20, "corner_radius_mm": 10})),
+     "corners 1 and 2 are rounded more than side 1 between them is long (20 mm, of which their arcs take 20 mm)"),
+    (part(sheet(**{"is": "rectangle", "length_mm": 200, "width_mm": 20, "corner_radius_mm": 0})), "the smallest size drawn"),
+    (part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [10, 0], [0, 10]], "corner_radii_mm": [0, 1]})),
+     "not stated as a list of 3, one for each corner (0 where it is sharp)"),
+    (part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [10, 0], [20, 0], [0, 10]], "corner_radii_mm": [0, 1, 0, 0]})),
+     "corner 2 is rounded to 1 mm, and its sides turn too little there"),
+    (part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [20, 0], [20, 2], [2, 2], [2, 20], [0, 20]],
+                   "corner_radii_mm": [8, 0, 0, 0, 0, 0]})), "its rounded corners cross its other sides"),
+    (part(rectangle(), cutout("h", [60, 100], **{"is": "rectangle", "width_mm": 20, "height_mm": 8, "corner_radius_mm": 4})),
+     "corners 2 and 3 are rounded more than side 2 between them is long"),
+    (part(rectangle(), cutout("h", [60, 100], **{"is": "round", "diameter_mm": 8, "corner_radius_mm": 1})), "states corner_radius_mm"),
 ])
 def test_what_cannot_be_drawn_is_refused_in_a_sentence(description, says):
     with pytest.raises(RecipeRefused) as refused:
@@ -259,6 +272,54 @@ def test_a_polygon_a_circle_and_an_airfoil_of_points_are_drawn_with_polygon_and_
                                                                                     "lower": [[0, 0], [0.3, -0.05], [1, 0]]}}))
     drawn = draw_recipe(read_recipe(wedge), tmp_path / "fin.step")
     assert drawn.part_map["kind"]["is"] == "plate" and len(drawn.part_map["walls"][0]["edges"]) == 2  # a closed trailing edge
+
+
+@needs_gmsh
+def test_rounded_corners_are_drawn_tangent_to_their_sides_and_each_arc_is_a_named_edge(tmp_path):
+    # ADR-0226 amendment 2: an arc of r at a corner turning by a takes r^2 (tan(a/2) - a/2) from an outside corner, adds it at an inside one
+    square = 1 - math.pi / 4
+    plate = part(sheet(**{"is": "rectangle", "width_mm": 80, "length_mm": 200, "corner_radius_mm": {"size": "corner_radius_mm"}}),
+                 cutout("window", [40, 150], **{"is": "rectangle", "width_mm": 30, "height_mm": 20, "corner_radius_mm": 4}),
+                 sizes={"corner_radius_mm": 10})
+    drawn = draw_recipe(read_recipe(plate), tmp_path / "plate.step")
+    wall = drawn.part_map["walls"][0]
+    assert wall["area_mm2"] == pytest.approx(80 * 200 - 4 * 100 * square - (600 - 4 * 16 * square), abs=1e-5)
+    assert sorted(drawn.edge_names["W1"].values()) == ["corner.1", "corner.2", "corner.3", "corner.4", "side.1", "side.2", "side.3",
+                                                       "side.4"]
+    edges = {e["id"]: e for e in wall["edges"]}
+    named = {name: edges[e] for e, name in drawn.edge_names["W1"].items()}
+    assert named["side.1"]["length_mm"] == pytest.approx(60) and named["side.2"]["length_mm"] == pytest.approx(180)
+    assert named["corner.3"]["length_mm"] == pytest.approx(5 * math.pi) and named["corner.3"]["centre_mm"][0] > 75
+    assert drawn.boxes["W1"] == [[0.0, 0.0, 0.0], [80.0, 200.0, 0.0]]  # each side keeps a straight part: the box is the rectangle's
+    hole = wall["holes"][0]
+    assert hole["is"] == "other" and hole["size_mm"] == pytest.approx([30, 20], abs=1e-3) and drawn.features["window"]["is"] == "hole"
+    assert draw_recipe(with_sizes(read_recipe(plate), {"corner_radius_mm": 30}), tmp_path / "wider.step").part_map["walls"][0][
+        "area_mm2"] == pytest.approx(80 * 200 - 4 * 900 * square - (600 - 4 * 16 * square), abs=1e-5)
+    with pytest.raises(RecipeRefused, match="corners 1 and 2 are rounded more than side 1"):
+        with_sizes(read_recipe(plate), {"corner_radius_mm": 40})
+    # an L: three outside corners of 8 mm, the inside corner of 5 mm (it adds what an outside corner takes); a rounded notch
+    l_plate = part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [100, 0], [100, 40], [40, 40], [40, 120], [0, 120]],
+                            "corner_radii_mm": [0, 8, 8, 5, 8, 0]}),
+                   cutout("notch", [0, 80], **{"is": "rectangle", "width_mm": 20, "height_mm": 20, "corner_radius_mm": 3}))
+    drawn = draw_recipe(read_recipe(l_plate), tmp_path / "l.step")
+    wall = drawn.part_map["walls"][0]
+    assert wall["area_mm2"] == pytest.approx(100 * 40 + 40 * 80 - 3 * 64 * square + 25 * square - (200 - 2 * 9 * square), abs=1e-5)
+    names = set(drawn.edge_names["W1"].values())
+    assert {"corner.2", "corner.3", "corner.4", "corner.5", "notch:corner.2", "notch:corner.3"} <= names
+    assert "corner.1" not in names and "notch:corner.1" not in names  # sharp, and the notch's corners outside the plate are not drawn
+    inside = next(e for e in wall["edges"] if drawn.edge_names["W1"][e["id"]] == "corner.4")
+    assert inside["length_mm"] == pytest.approx(5 * math.pi / 2)
+
+
+@needs_gmsh
+def test_a_rounded_tip_draws_the_wall_box_short_of_where_its_sides_would_meet(tmp_path):
+    tip = part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [100, 0], [0, 70]], "corner_radii_mm": [0, 10, 0]}))
+    drawn = draw_recipe(read_recipe(tip), tmp_path / "tip.step")
+    half = math.atan2(70, 100) / 2  # half the angle between the sides at the tip
+    reach = 100 - 10 / math.tan(half) + 10  # the arc's centre lies 10 / tan(half) back from the tip along the base, its rim 10 past it
+    assert drawn.boxes["W1"][1][0] == pytest.approx(reach, abs=1e-9) and drawn.boxes["W1"][0] == pytest.approx([0, 0, 0], abs=1e-12)
+    wall = drawn.part_map["walls"][0]
+    assert wall["area_mm2"] == pytest.approx(3500 - 100 * (1 / math.tan(half) - (math.pi / 2 - half)), abs=1e-5)
 
 
 @needs_gmsh
