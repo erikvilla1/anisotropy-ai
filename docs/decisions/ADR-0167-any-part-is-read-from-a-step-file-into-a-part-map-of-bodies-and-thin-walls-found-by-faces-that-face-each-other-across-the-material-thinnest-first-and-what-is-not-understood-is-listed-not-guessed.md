@@ -1,6 +1,6 @@
 # ADR-0167: Any part is read from a STEP file into a part map of bodies and thin walls, found by faces that face each other across the material, thinnest first; what is not understood is listed, not guessed
 
-- Status: Proposed; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4
+- Status: Proposed; a flat face bounded by a free curve is integrated along its curves and a curved outline's box turned to its longest reach since amendment 7; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4
 - Date: 2026-12-03
 - Decided by: Founder, 2026-12-03 ("we need to develop code for what we have been talking about", after asking on 2026-12-02 for "an agentic system where it understands what it is reading" for any customer part, "not hard coded to a wing, or a coupon"); 2026-12-03 (amendment 1: "Surfaces, names, joins next", on trying the reader on his wing: "our AI needs to understand what it is reading, needs to undesrtand eveything of the part"); 2026-12-03 (amendment 2: "continue with the slices, deploy parallel agents, make no mistakes", the build order naming roles and the part's kind as step 1c); 2026-12-03 (amendment 3: the same words, on slice 4c, the part's page; the workspace layout "Chat right", 2026-11-21) | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/main.py` (`read_part_map`), `api/tests/test_part_map_api.py`, [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md) (the flat panel reader, whose file checks this reuses), [ADR-0146](ADR-0146-a-coupon-or-a-plate-leaves-the-workspace-as-a-step-file-of-one-solid-per-part-at-its-real-thickness-and-the-layup-goes-with-it-as-a-part-table.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `fea/src/anisotropy_fea/part_map.py`, `fea/tests/part_library.py`, `fea/tests/test_part_map.py`, `fea/tools/studio_tool.py` (`part-map`)
@@ -138,3 +138,29 @@ list of `line`, `arc` or `curve` pieces counterclockwise seen from side A; an ou
 passes; the part agent's maps (`tests/fixtures/part-agent/`) were written again: their walls gain loops and the product wing's ribs
 read 422.7532 mm (9 points a curve gave 422.7490).
 
+## Amendment 7, 2026-12-11 (a flat face bounded by a free curve is integrated along its curves; a curved outline's box is its own wherever the file lies; within the plan the founder asked to deploy, ADR-0226)
+
+**Context.** Rebuilding a customer's cambered rib (ADR-0226 amendment 8) proves it by drawing it again and comparing the two maps
+within 0.01 mm. Two of the map's measures failed that for reasons of the reader, not of the part:
+- A face's area and centre came from the kernel (`occ.getMass`, `getCenterOfMass`), which integrates with a fixed rule along each
+  curve: exact for lines and circles, not for a long free curve. A NACA 0012 rib of 450 mm chord drawn as one spline round its nose
+  read 16 674.5 mm2; the same curve cut at the nose read 16 647.5 mm2, as a dense shoelace sum of the curve gives. The product wing's
+  ribs read 13 331.88 mm2 where the dense sum gives 13 330.58 mm2.
+- A flat wall's box was the smallest among the file's own axes, the sampled points' principal direction and its straight edges. A
+  cambered airfoil's trailing edge is not square to its chord when drawn as its definition draws it, so the file's axes won when the
+  chord lay along x and something else when the file was turned: 300.048 by 36.479 mm against 300.042 by 36.764 mm for one rib.
+
+**Options.** For the area: (1) mesh each face and sum the triangles: slow, and a sampling still; (2) integrate a flat face with a free
+curve along its boundary (Green's theorem) with Gauss points over short stretches of each curve: chosen; faces of lines and circles
+keep the kernel's exact answer. For the box: (a) the smallest box over the edges of the outline's hull: placement-free, but it turns a
+cambered rib a degree or more off its chord, and a rib's layup takes 0 degrees along the way its wall runs; (b) the outline's straight
+edges and its longest reach (its two points farthest apart, found on the curves, near enough its chord), each box measured on the
+curves: chosen.
+
+**Decision.** `_area_and_centre` integrates a flat face bounded by any curve that is not a line or a circle along its curves
+(`FREE_SPANS` = 512 stretches a curve, `GAUSS_POINTS` = 4); the drawing (`part_recipe`) records its walls' areas and centres the same way,
+so what it reads back agrees. `_rectangle_along` turns the box of an outline with such a curve only to its straight edges and to its
+longest reach (`_longest_reach`: the farthest pair among the hull corners of `HULL_SAMPLES` points a curve, each end sought again along
+its curve), measuring each candidate on the curves (`_reach`). Other walls are read as before.
+
+**Evidence.** `fea/tests/test_part_map.py`: a NACA 4415 of 450 mm drawn as one spline, as one cut at the nose and as two reads one area within 0.02 mm2 of a dense sum of its outline and one centre within 0.0002 mm (`test_a_flat_wall_bounded_by_long_splines_reads_one_area_and_centre_however_its_outline_is_split`), and the same box turned with the file, to 0.00001 mm (`test_a_curved_outlines_box_runs_along_its_longest_reach_wherever_the_file_lies`). Measured: a NACA 0012 of 450 mm as one spline read 16 674.46 mm2 by the kernel against the definition's 16 647.53 mm2, which it reads now; so the library's flat wing rib fills 0.685 of its box, not 0.686, and its file states 0.68 (it stated 0.69). The product wing's ribs read 13 330.58 mm2 (a dense sum gives 13 330.58; the kernel gave 13 331.88), their 0 degrees along the chord to 0.999998, and the wing fixtures that hold its map were written again. The fea part set: 522 of 523 passed, and the one that failed (the rib's stated fill) passes with its file corrected.

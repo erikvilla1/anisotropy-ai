@@ -28,9 +28,9 @@ How a description is written (`rebuild`):
   drawing dimensions it, and its radius a size: `corner_radius_mm` for an outside corner, `inside_corner_radius_mm` for an inside one,
   one size for the corners rounded alike (a letter each where corners of one kind are rounded to several radii, `corner_a_radius_mm`,
   in the order met going round from the corner nearest the origin). A rectangle rounded alike at all four corners stays a rectangle.
-  An outline of curves is an airfoil (`_airfoil`): the NACA four-digit airfoil whose formula lies within `AIRFOIL_SHARE` of its chord
-  of every point traced, by its digits and `chord_mm`; the axes then have their origin at its nose, x along its chord and y toward its
-  upper surface, as the description draws an airfoil.
+  An outline of curves is an airfoil (`_airfoil`): the NACA four-digit airfoil, drawn as its definition draws it (each surface laid
+  off square to the camber line), that lies within `AIRFOIL_SHARE` of its chord of every point traced, by its digits and `chord_mm`;
+  the axes then have their origin at its nose, x along its chord and y toward its upper surface, as the description draws an airfoil.
 - The flanges (`_flanges`): each wall standing on the sheet, or on a flange, as the wall it stands on and which straight side, its
   height from that side and its angle from that wall's plane, turned toward that wall's side A or away from it, as the description
   draws a flange. Flanges of one height and angle, along whole sides or along parts of sides of one length, are one family:
@@ -68,6 +68,7 @@ the description drawn again must lie to the file for its sizes to be offered (`p
 from __future__ import annotations
 
 import copy
+import functools
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -79,6 +80,7 @@ SCHEMA = "anisotropy.drawn-part.v2"
 SAME_MM = 1e-3  # two places, sizes or steps of a part closer than this are one: the map states its places to a nanometre
 SAME_DEGREES = 1e-3  # two angles closer than this are one
 AIRFOIL_SHARE = 5e-4  # an outline of curves is a NACA four-digit airfoil when every point traced lies this share of its chord from it
+AIRFOIL_STATIONS = 1001  # chord stations of a NACA airfoil's surface a traced point is measured from (closer at the nose)
 SHARP_DEGREES = 30.0  # where an outline of curves turns this much or more between two pieces, it has a corner: a closed trailing edge
 TANGENT_DEGREES = 0.1  # an arc between two sides that runs on from each within this is a rounded corner (drawn again, the proof decides)
 HALF_TURN = 180.0
@@ -633,43 +635,64 @@ def _tangent(piece: _Piece, at_end: bool) -> np.ndarray:
     return _way(points[-1] - points[-2]) if at_end else _way(points[1] - points[0])
 
 
-def _naca_fit(surfaces: tuple[np.ndarray, np.ndarray]) -> tuple[str, float]:
-    """The NACA four-digit airfoil nearest an upper and a lower surface (points as fractions of the chord, the nose at 0, the trailing
-    edge at 1), and the farthest any point lies from it, as a share of the chord. Its digits are estimated from the largest thickness
-    and camber of the points, then each digit tried one either side: the formula's surfaces, as the engine draws them, decide."""
+@functools.lru_cache(maxsize=64)
+def _naca_line(digits: str) -> tuple[np.ndarray, Any]:
+    """The NACA four-digit airfoil of these digits as its definition draws it (`Airfoil.outline_points`), as fractions of the chord:
+    one line of `AIRFOIL_STATIONS` points a surface from the upper surface's end round the nose to the lower's, and a tree to find
+    the point of it nearest any other."""
     from anisotropy_engine.wing.airfoil import Airfoil
+    from scipy.spatial import cKDTree
 
-    upper, lower = (s[np.argsort(s[:, 0])] for s in surfaces)
+    upper, lower = Airfoil(name=f"NACA {digits}", naca=digits).outline_points(
+        [float(v) for v in (1 - np.cos(np.linspace(0.0, math.pi, AIRFOIL_STATIONS))) / 2])
+    line = np.vstack([np.array(upper)[::-1], np.array(lower)[1:]])
+    return line, cKDTree(line)
+
+
+def _off_line(points: np.ndarray, digits: str) -> np.ndarray:
+    """How far each point lies from the airfoil of these digits (`_naca_line`): from the nearer of the two pieces of the line that
+    meet at its point nearest it."""
+    line, tree = _naca_line(digits)
+    _, k = tree.query(points)
+    far = np.full(len(points), np.inf)
+    for a, b in ((np.maximum(k - 1, 0), k), (k, np.minimum(k + 1, len(line) - 1))):
+        run = line[b] - line[a]
+        span = np.maximum(np.einsum("ij,ij->i", run, run), 1e-30)
+        t = np.clip(np.einsum("ij,ij->i", points - line[a], run) / span, 0.0, 1.0)
+        far = np.minimum(far, np.linalg.norm(points - line[a] - t[:, None] * run, axis=1))
+    return far
+
+
+def _naca_digits(chain: np.ndarray, at: int) -> list[str]:
+    """The four-digit airfoils to try for an outline laid in the formula's axes (fractions of the chord, the point `at` its nose): its
+    largest thickness and camber, and where that camber is, estimated between the two halves of it either side of the nose, and each
+    digit one either side."""
+    halves = [chain[: at + 1], chain[at:]]
+    halves = [h[np.argsort(h[:, 0])] for h in halves]
     x = np.linspace(0.02, 0.98, 49)
-    top, bottom = np.interp(x, upper[:, 0], upper[:, 1]), np.interp(x, lower[:, 0], lower[:, 1])
+    one, two = (np.interp(x, h[:, 0], h[:, 1]) for h in halves)
+    top, bottom = np.maximum(one, two), np.minimum(one, two)
     thickness, camber = float(np.max(top - bottom)), (top + bottom) / 2
     m, p, t = round(100 * float(np.max(camber))), round(10 * float(x[int(np.argmax(camber))])), round(100 * thickness)
-    tried: list[tuple[float, str]] = []
+    tried = []
     for mm in sorted({max(0, min(9, m + k)) for k in (-1, 0, 1)}):
         for pp in ([0] if mm == 0 else sorted({max(1, min(9, p + k)) for k in (-1, 0, 1)})):
-            for tt in sorted({max(1, min(99, t + k)) for k in (-1, 0, 1)}):
-                digits = f"{mm}{pp}{tt:02d}"
-                try:
-                    foil = Airfoil(name=f"NACA {digits}", naca=digits)
-                except ValueError:
-                    continue
-                far = 0.0
-                for side, points in ((0, upper), (1, lower)):
-                    for xf, yf in points:
-                        far = max(far, abs(float(yf) - foil.surface_heights(min(max(float(xf), 0.0), 1.0))[side]))
-                tried.append((far, digits))
-    if not tried:
-        raise _NotRead("Its outline has curved edges, and an outline is rebuilt from straight edges, rounded corners, whole circles and "
-                       "NACA four-digit airfoils today")
-    far, digits = min(tried)
-    return digits, far
+            tried += [f"{mm}{pp}{tt:02d}" for tt in sorted({max(1, min(99, t + k)) for k in (-1, 0, 1)})]
+    return tried
 
 
 def _airfoil(pieces: list[_Piece], frame: _Frame, sizes: _Sizes) -> dict[str, Any]:
     """An outline of curves read as a NACA four-digit airfoil: its trailing edge the straight piece that closes it (an open trailing
-    edge) or the one corner where its pieces meet at an angle (a closed one), its nose the point farthest from that, its chord from the
-    nose to the middle of the trailing edge. The axes turn to the description's: the nose the origin, x along the chord, y toward the
-    upper surface (the axes turned half a turn about x where the camber lies the other way). Anything else is said, never guessed."""
+    edge) or the one corner where its pieces meet at an angle (a closed one). The formula's airfoil, drawn as its definition draws it
+    (`_naca_line`), has the middle of its trailing edge on its chord, at its end: that middle is laid on the file's, and the chord's
+    length and the way it runs are found so that the traced points lie nearest the formula's outline (least squares, from the chord
+    to the point farthest from that middle), for each set of digits near those the points' thickness and camber suggest
+    (`_naca_digits`) and either way up. The nearest airfoil names the outline; where the file's curves meet at its nose, the chord
+    runs from that point (a file drawn through the definition's points has one there). The axes turn to the description's: the nose the
+    origin, x along the chord, y toward the upper surface (the axes turned half a turn about x where the camber lies the other way).
+    Anything else is said, never guessed."""
+    from scipy.optimize import least_squares
+
     curved = ("Its outline has curved edges that are no NACA four-digit airfoil, and an outline is rebuilt from straight edges, rounded "
               "corners, whole circles and NACA four-digit airfoils today")
     lines = [piece for piece in pieces if piece.is_ == "line"]
@@ -686,41 +709,53 @@ def _airfoil(pieces: list[_Piece], frame: _Frame, sizes: _Sizes) -> dict[str, An
             raise _NotRead(curved)
         first = sharp[0]
         tail = pieces[first].start
-    # the curves in turn from one end of the trailing edge round to the other, the nose the point farthest from its middle
-    chain = np.vstack([piece.samples() for piece in pieces[first:] + pieces[:first] if piece.is_ != "line"])
+    # the curves in turn from one end of the trailing edge round to the other; the point farthest from its middle is near the nose
+    curves = [piece for piece in pieces[first:] + pieces[:first] if piece.is_ != "line"]
+    chain = np.vstack([piece.samples() for piece in curves])
+    joints = [piece.end for piece in curves[:-1]]  # where one curve of the outline ends and the next begins
     reach = np.linalg.norm(chain - tail, axis=1)
     at = int(np.argmax(reach))
-    nose, reach_mm = chain[at], float(reach[at])
+    turn0, chord0 = math.atan2(*(tail - chain[at])[::-1]), float(reach[at])
 
-    def surfaces(sign: float, tilt: float) -> tuple[tuple[np.ndarray, np.ndarray], np.ndarray, float]:
-        # the chord, from the nose, `tilt` below the middle of the trailing edge on the upper surface's side (sign: which side that is)
-        turn = math.atan2(float(tail[1] - nose[1]), float(tail[0] - nose[0])) - sign * tilt
+    def laid(turn: float, chord: float, sign: float) -> np.ndarray:
+        # the traced points in the formula's axes, the middle of the trailing edge at (1, 0) and the chord running `turn` in the file
         along = np.array([math.cos(turn), math.sin(turn)])
-        across, chord = np.array([-along[1], along[0]]), reach_mm * math.cos(tilt)
-        one, two = (np.column_stack([(part - nose) @ along, sign * ((part - nose) @ across)]) / chord
-                    for part in (chain[: at + 1], chain[at:]))
-        return ((one, two) if float(np.mean(one[:, 1])) > float(np.mean(two[:, 1])) else (two, one)), along, chord
+        across = np.array([-along[1], along[0]])
+        return np.column_stack([(chain - tail) @ along / chord + 1.0, sign * ((chain - tail) @ across) / chord])
 
-    from anisotropy_engine.wing.airfoil import Airfoil
-
-    best: tuple[float, str, float, np.ndarray, float] | None = None
+    best: tuple[float, str, float, float, float] | None = None
     for sign in (1.0, -1.0):
-        tilt = 0.0
-        for _ in range(4):  # the formula's trailing edge need not be halved by its chord: the middle's height tilts the chord
-            found, along, chord = surfaces(sign, tilt)
-            digits, far = _naca_fit(found)
-            upper, lower = Airfoil(name=f"NACA {digits}", naca=digits).surface_heights(1.0)
-            if abs(math.atan((upper + lower) / 2) - tilt) < 1e-12:
-                break
-            tilt = math.atan((upper + lower) / 2)
-        if best is None or far < best[0] - 1e-12:
-            best = (far, digits, sign, along, chord)
-    far, digits, sign, along, chord = best
+        for digits in _naca_digits(laid(turn0, chord0, sign), at):
+            try:
+                _naca_line(digits)
+            except ValueError:  # no four-digit airfoil: a camber without its place, or the other way round
+                continue
+            fit = least_squares(lambda v, d=digits, s=sign: _off_line(laid(turn0 + v[0], chord0 * (1 + v[1]), s), d), [0.0, 0.0],
+                                x_scale=[1e-3, 1e-3], xtol=1e-12, ftol=1e-12, max_nfev=60)
+            turn, chord = turn0 + float(fit.x[0]), chord0 * (1 + float(fit.x[1]))
+            far = float(np.max(_off_line(laid(turn, chord, sign), digits)))
+            if best is None or far < best[0] - 1e-12:
+                best = (far, digits, sign, turn, chord)
+    if best is None:
+        raise _NotRead(curved)
+    far, digits, sign, turn, chord = best
+    # A file drawn through the definition's points has a point at its nose, where its upper and lower curves meet: a joint of the
+    # outline within the formula's share of the chord of the nose found is that point, and the chord runs from it.
+    nose = tail - chord * np.array([math.cos(turn), math.sin(turn)])
+    for joint in sorted(joints, key=lambda j: float(np.linalg.norm(j - nose))):
+        if float(np.linalg.norm(joint - nose)) > AIRFOIL_SHARE * chord:
+            break
+        at_joint = (math.atan2(*(tail - joint)[::-1]), float(np.linalg.norm(tail - joint)))
+        off = float(np.max(_off_line(laid(*at_joint, sign), digits)))
+        if off <= AIRFOIL_SHARE:
+            far, (turn, chord) = off, at_joint
+        break
     if far > AIRFOIL_SHARE:
         raise _NotRead(f"Its outline has curved edges that are no NACA four-digit airfoil (the nearest, NACA {digits}, lies "
                        f"{far * chord:.3g} mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and "
                        "NACA four-digit airfoils today")
-    frame.origin = frame.origin + nose
+    along = np.array([math.cos(turn), math.sin(turn)])
+    frame.origin = frame.origin + tail - chord * along
     frame.turn(along)
     if sign < 0:
         frame.flip()

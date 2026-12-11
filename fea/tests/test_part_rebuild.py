@@ -320,6 +320,74 @@ def test_an_airfoil_part_is_rebuilt_from_its_nose_wherever_and_whichever_face_up
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
+def textbook_file(tmp_path, digits, chord, points, round_nose, thickness=None, flip=False, hole=None):
+    """The map of a NACA rib as a customer's CAD program draws it through the definition's points (`points` a surface at cosine
+    stations, each laid off square to the camber line): one spline round the nose cut there (`round_nose`), or two splines from the
+    nose; the open trailing edge a line. Cut with a round hole (diameter, x, y), or a solid `thickness` thick drilled through, turned
+    half a turn about x (`flip`), then turned and shifted anywhere."""
+    from anisotropy_engine.wing.airfoil import naca4
+
+    stations = [(1 - math.cos(math.pi * k / (points - 1))) / 2 for k in range(points)]
+    upper, lower = ([(x * chord, z * chord) for x, z in surface] for surface in naca4(digits).outline_points(stations))
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.add(f"naca{digits}")
+        occ = gmsh.model.occ
+        if round_nose:
+            tags = [occ.addPoint(x, y, 0) for x, y in upper[::-1] + lower[1:]]
+            nose, trailing = tags[points - 1], occ.addLine(tags[-1], tags[0])
+            spline = occ.addSpline(tags)
+            occ.remove([(0, t) for t in tags[1:-1] if t != nose])
+            _, (halves, aft, *_) = occ.fragment([(1, spline), (1, trailing)], [(0, nose)])
+            curves = [t for _, t in halves] + [aft[0][1]]
+        else:
+            nose = occ.addPoint(0, 0, 0)
+            top = [nose] + [occ.addPoint(x, y, 0) for x, y in upper[1:]]
+            bottom = [nose] + [occ.addPoint(x, y, 0) for x, y in lower[1:]]
+            curves = [occ.addSpline(top), occ.addLine(top[-1], bottom[-1]), occ.addSpline(bottom)]
+            occ.remove([(0, t) for t in top[1:-1] + bottom[1:-1]])
+        shapes = [(2, occ.addPlaneSurface([occ.addCurveLoop(curves)]))]
+        if thickness is None and hole is not None:
+            shapes, _ = occ.cut(shapes, [(2, occ.addDisk(hole[1], hole[2], 0, hole[0] / 2, hole[0] / 2))])
+        if thickness is not None:
+            shapes = [shape for shape in occ.extrude(shapes, 0, 0, thickness) if shape[0] == 3]
+            if hole is not None:
+                shapes, _ = occ.cut(shapes, [(3, occ.addCylinder(hole[1], hole[2], -thickness, 0, 0, 3 * thickness, hole[0] / 2))])
+        if flip:
+            occ.rotate(shapes, 0, 0, 0, 1, 0, 0, math.pi)
+        axis, degrees, shift = TURNED
+        occ.rotate(shapes, 0, 0, 0, *axis, math.radians(degrees))
+        occ.translate(shapes, *shift)
+        occ.synchronize()
+        path = tmp_path / f"textbook-{digits}.step"
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+    return part_map.read_part_map(path)
+
+
+@pytest.mark.parametrize("digits, chord, points, round_nose, thickness, flip", [
+    ("4415", 1000.0, 81, False, None, False),  # two splines from the nose, through more points than the product draws
+    ("2412", 300.0, 35, True, None, True),  # one spline round the nose, through fewer, the other face up
+    ("6409", 500.0, 101, False, 2.0, True),  # cambered most where its camber is, thin: a solid, drilled, the other face up
+])
+def test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_proved(tmp_path, digits, chord, points, round_nose, thickness,
+                                                                                   flip):
+    # ADR-0226 amendment 8: the formula's airfoil drawn as its definition draws it is laid on the file's (the middle of its trailing
+    # edge on the file's, the chord's length and way by least squares, the chord from the point where its curves meet at the nose)
+    from anisotropy_engine.wing.airfoil import naca4
+
+    camber = naca4(digits).camber_height(0.3) * chord
+    found = textbook_file(tmp_path, digits, chord, points, round_nose, thickness, flip, hole=(12.0, 0.3 * chord, camber))
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["moves"][0]["outline"] == {"is": "airfoil", "naca": digits, "chord_mm": {"size": "chord_mm"}}
+    assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, "hole_diameter_mm": 12.0, "hole_x_mm": 0.3 * chord,
+                                                          "hole_y_mm": camber}, abs=1e-3)
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
 ANGLED = {"schema": "anisotropy.drawn-part.v2", "sizes": {"lip_mm": 30, "tab_mm": 20, "tip_mm": 12, "lip_degrees": 75, "tab_degrees": 110,
                                                           "tip_degrees": 90}, "moves": [
     {"id": "base", "move": "sheet", "outline": {"is": "polygon", "points_mm": [[0, 0], [120, 0], [120, 50], [50, 50], [50, 90], [0, 90]]}},

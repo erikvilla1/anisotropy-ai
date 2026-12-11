@@ -22,8 +22,9 @@ recipe and the model record keeps as `drawn`:
     the length from 0, as v1's panel; a `circle` {diameter_mm} centred on the origin; a `polygon` {points_mm: [[x, y], ...]}, a simple one of 3 to `MOST_POINTS` corners; or an
     `airfoil` {chord_mm, naca: "dddd" | points: {upper: [[x, z], ...], lower: [...]}}, the chord along x from 0 and the airfoil's
     thickness along +y, its points fractions of the chord from the leading edge, drawn as a spline through them for each surface
-    (a NACA four-digit airfoil through `AIRFOIL_POINTS` points from its formula, closer at the nose), an open trailing edge closed
-    by a straight line.
+    (a NACA four-digit airfoil through `AIRFOIL_POINTS` points from its formula, closer at the nose, each laid off from the camber
+    line square to it as the definition draws it, so a cambered one reaches a little ahead of its nose and past the end of its chord;
+    one spline runs round its nose and is cut there), an open trailing edge closed by a straight line.
     A rectangle's corners may be rounded, all four to one `corner_radius_mm`, and a polygon's each to its own, `corner_radii_mm`
     [r, ...] one for each corner, 0 where it is sharp (ADR-0226 amendment 2): an arc of that radius tangent to both sides, so that a
     rounded corner turns in (an outside corner) or out (an inside corner) as its sides do. Each side keeps a straight part at least
@@ -101,7 +102,7 @@ MOST_COPIES = 64  # copies of one repeated cutout
 MOST_CUTOUTS = 256  # cutouts of a whole part, copies counted
 MOST_DEPTH = 8  # references inside references
 MOST_DEGREES = 360.0
-AIRFOIL_POINTS = 61  # points of a NACA airfoil's surface, as the wing's file draws it
+AIRFOIL_POINTS = 61  # points of a NACA airfoil's surface, at the chord stations the wing's file draws it at
 NAME_LONGEST = 64
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 IDENT = re.compile(r"[a-z][a-z0-9-]*")
@@ -574,10 +575,7 @@ def _airfoil(found: dict, what: str, reader: _Reader, move: str) -> Outline:
             foil = Airfoil(name=f"NACA {digits}", naca=digits)
         except ValueError as exc:
             raise RecipeRefused(f"{what}: NACA {digits} is not a four-digit airfoil with a thickness") from exc
-        x = (1 - np.cos(np.linspace(0.0, math.pi, AIRFOIL_POINTS))) / 2
-        heights = [foil.surface_heights(float(v)) for v in x]
-        upper = tuple((float(v), h[0]) for v, h in zip(x, heights))
-        lower = tuple((float(v), h[1]) for v, h in zip(x, heights))
+        upper, lower = foil.outline_points([float(v) for v in (1 - np.cos(np.linspace(0.0, math.pi, AIRFOIL_POINTS))) / 2])
         return Outline("airfoil", chord_mm=chord, naca=digits, upper=upper, lower=lower)
     points = _keys(found["points"], f"{what}'s points", ("upper", "lower"))
     surfaces = []
@@ -914,17 +912,24 @@ def _outline_surface(occ, outline: Outline) -> tuple[int, list[tuple[float, floa
     chord = outline.chord_mm
     upper = [(x * chord, z * chord) for x, z in outline.upper]
     lower = [(x * chord, z * chord) for x, z in outline.lower]
+    if outline.naca is not None:
+        # The formula's nose is round: one spline runs round it through both surfaces' points, from the upper surface's end to the
+        # lower's, as a CAD program draws an outline through the definition's points, and is cut at the nose so that each surface is a
+        # curve of its own. (Two splines each held square to the camber line at the nose bulge ahead of a cambered one's nose.)
+        tags = [occ.addPoint(x, y, 0.0) for x, y in upper[::-1] + lower[1:]]
+        round_nose = occ.addSpline(tags)
+        nose = tags[len(upper) - 1]
+        trailing = occ.addLine(tags[-1], tags[0])
+        occ.remove([(0, t) for t in tags[1:-1] if t != nose])
+        _, (halves, aft, *_) = occ.fragment([(1, round_nose), (1, trailing)], [(0, nose)])
+        top, bottom = sorted((t for _, t in halves), key=lambda t: -occ.getBoundingBox(1, t)[4])  # the upper surface reaches higher
+        return occ.addPlaneSurface([occ.addCurveLoop([top, bottom, aft[0][1]])]), upper + lower
     nose = occ.addPoint(upper[0][0], upper[0][1], 0.0)
 
     def spline(points: list[tuple[float, float]], end: int | None, side: int) -> tuple[int, int]:
         tags = [nose] + [occ.addPoint(x, y, 0.0) for x, y in points[1:-1]]
         tags.append(end if end is not None else occ.addPoint(points[-1][0], points[-1][1], 0.0))
-        if outline.naca is not None:  # the formula's nose is round: each surface leaves it square to the chord, as the wing's skins do
-            tangents = [0.0] * (3 * len(tags))
-            tangents[1] = float(side)
-            tag = occ.addSpline(tags, tangents=tangents)
-        else:
-            tag = occ.addSpline(tags)
+        tag = occ.addSpline(tags)
         occ.remove([(0, t) for t in tags[1:-1]])
         return tag, tags[-1]
 
@@ -1132,6 +1137,8 @@ def _quad(start: np.ndarray, end: np.ndarray, way: np.ndarray) -> tuple:
 
 def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
     """Each sheet's outline and cutouts measured, each cutout placed (a hole, a notch, or refused), each sheet cut."""
+    from .part_map import _area_and_centre
+
     occ = gmsh.model.occ
     outlines: dict[str, int] = {}
     for sheet in recipe.sheets:
@@ -1166,7 +1173,7 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
     made: list[_Wall] = []
     for sheet in recipe.sheets:
         outline = outlines[sheet.id]
-        outline_area = occ.getMass(2, outline)
+        outline_area = _area_and_centre(gmsh, outline)[0]  # as the map reads it (a free curve's face is integrated along it)
         outline_curves = _boundary(gmsh, 2, outline)
         holes, notches, removed = [], [], 0.0
         for cut in (c for c in in_sheets if c.sheet == sheet.id):
@@ -1174,7 +1181,8 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
             # On copies: where the result is a copy itself (a cutout wholly inside), the kernel lists it only in the map of pieces.
             _, pieces = occ.intersect(occ.copy([(2, outline)]), occ.copy([(2, tool)]))
             found = sorted({piece for listed in pieces for piece in listed if piece[0] == 2})
-            inside = sum(occ.getMass(2, t) for _, t in found)
+            occ.synchronize()
+            inside = sum(_area_and_centre(gmsh, t)[0] for _, t in found)
             occ.remove(found, recursive=True)
             occ.synchronize()
             clear = min(_distance(occ, (1, a), (1, b)) for a in outline_curves for b in _boundary(gmsh, 2, tool))
@@ -1202,7 +1210,7 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
             crossing = ", ".join(n.feature for n in notches)
             raise RecipeRefused(f"The cutouts crossing the outline of the sheet {sheet.id} ({crossing}) cut it into {len(surfaces)} pieces; "
                                 "a sheet is drawn as one piece")
-        area = occ.getMass(2, surfaces[0])
+        area = _area_and_centre(gmsh, surfaces[0])[0]  # as the map reads it
         if abs(area - (outline_area - removed)) > AREA_SHARE * outline_area:
             raise ShapeError(f"The sheet {sheet.id} was not built with the area of its outline less its cutouts")
         made.append(_Wall(sheet.id, "sheet", True, area, surfaces[0], holes_cut=holes, notches=notches, normal=np.array([0.0, 0.0, 1.0]),
@@ -1713,7 +1721,7 @@ def _measure(gmsh, recipe: Recipe) -> _Built:
     """The check build (see the module): every outline and cutout measured, each cutout placed, each sheet cut; each wall standing on
     another or swept built where its move puts it; no two walls meeting where no move joins them; the walls cut where they meet, each
     still one surface; and what the reader will find on each."""
-    from .part_map import _sheet_edges
+    from .part_map import _area_and_centre, _sheet_edges
 
     occ = gmsh.model.occ
     joins: list[_Join] = []
@@ -1762,9 +1770,9 @@ def _measure(gmsh, recipe: Recipe) -> _Built:
         if len(gmsh.model.getEntities(2)) != len(walls):
             raise ShapeError("The walls were not built as one surface each")
     for wall in walls:
-        if abs(occ.getMass(2, wall.tag) - wall.area) > AREA_SHARE * max(wall.area, 1.0):
+        area, wall.centre = _area_and_centre(gmsh, wall.tag)  # as the map reads them
+        if abs(area - wall.area) > AREA_SHARE * max(wall.area, 1.0):
             raise ShapeError(f"The wall {wall.feature} lost or gained area where the walls were joined")
-        wall.centre = np.asarray(occ.getCenterOfMass(2, wall.tag), dtype=float)
         edges, holes = _sheet_edges(gmsh, _Tag(wall.tag))
         wall.edges, wall.holes = [e for e, _ in edges], holes
         for edge, _ in edges:
@@ -1825,10 +1833,19 @@ def _outline_part(outline: Outline, p: np.ndarray) -> tuple[str, float]:
     if outline.is_ == "circle":
         return "rim", math.atan2(p[1], p[0])
     chord = outline.chord_mm
-    if outline.upper[-1] != outline.lower[-1] and abs(p[0] - chord) <= READ_MM * max(1.0, chord):
-        return "trailing", float(p[1])
+    if outline.upper[-1] != outline.lower[-1]:  # the open trailing edge: a straight line from the upper surface's end to the lower's
+        a, b = np.array(outline.upper[-1]) * chord, np.array(outline.lower[-1]) * chord
+        t = float(np.clip((p[:2] - a) @ (b - a) / float((b - a) @ (b - a)), 0.0, 1.0))
+        if float(np.linalg.norm(p[:2] - a - t * (b - a))) <= READ_MM * max(1.0, chord):
+            return "trailing", float(p[1])
+    # the camber line parts the surfaces: a cambered NACA airfoil's upper surface reaches ahead of the nose, where it is the only one
     x = float(np.clip(p[0] / chord, 0.0, 1.0))
-    mean = (np.interp(x, *np.array(outline.upper).T) + np.interp(x, *np.array(outline.lower).T)) / 2 * chord
+    if outline.naca is not None:
+        from anisotropy_engine.wing.airfoil import Airfoil
+
+        mean = Airfoil(name=f"NACA {outline.naca}", naca=outline.naca).camber_height(x) * chord
+    else:
+        mean = (np.interp(x, *np.array(outline.upper).T) + np.interp(x, *np.array(outline.lower).T)) / 2 * chord
     return ("upper" if p[1] > mean else "lower"), float(p[0])
 
 
@@ -1876,8 +1893,7 @@ def _wall_box(wall: _Wall) -> tuple[np.ndarray, np.ndarray]:
     if wall.move == "sheet":
         outline = wall.outline
         if outline.is_ == "airfoil":
-            heights = [z for _, z in outline.upper + outline.lower]
-            corners = np.array([[0.0, min(heights) * outline.chord_mm], [outline.chord_mm, max(heights) * outline.chord_mm]])
+            corners = np.array(outline.upper + outline.lower) * outline.chord_mm  # a cambered NACA one reaches past 0 and the chord
         elif outline.rounded and outline.is_ == "polygon":  # a rectangle's sides each keep a straight part: its box is its corners'
             corners = np.vstack(_round_extent(_rounded(outline.points, outline.radii)))
         else:

@@ -242,6 +242,29 @@ def test_the_rib_is_drawn_read_back_as_a_plate_and_each_hole_is_its_cutout(tmp_p
     assert wall["area_mm2"] + holes == pytest.approx(0.0821 * 450**2, rel=2e-3)
 
 
+def formula_area(digits: str, chord: float) -> float:
+    """A NACA four-digit section's area as its definition draws it, from 40 001 points a surface (the shoelace sum)."""
+    from anisotropy_engine.wing.airfoil import naca4
+
+    upper, lower = naca4(digits).outline_points([(1 - math.cos(math.pi * k / 40000)) / 2 for k in range(40001)])
+    points = [(x * chord, z * chord) for x, z in list(upper)[::-1] + list(lower)[1:]]
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))) / 2
+
+
+@needs_gmsh
+@pytest.mark.parametrize("digits, chord, ahead, past", [("4415", 1000.0, -0.443, 1000.208), ("2412", 300.0, 0.0, 300.025),
+                                                         ("0012", 450.0, 0.0, 450.0)])
+def test_a_naca_airfoil_is_drawn_as_its_definition_lays_it_off_square_to_its_camber_line(tmp_path, digits, chord, ahead, past):
+    # ADR-0226 amendment 8: each point laid off from the camber line square to it, so a cambered one reaches ahead of its nose and its
+    # upper surface past the end of its chord (the box by its points); one spline round the nose, cut there, keeps the nose's round
+    described = part(sheet("web", **{"is": "airfoil", "naca": digits, "chord_mm": chord}))
+    drawn = draw_recipe(read_recipe(described), tmp_path / "web.step")
+    (wall,) = drawn.part_map["walls"]
+    assert wall["area_mm2"] == pytest.approx(formula_area(digits, chord), abs=0.05)
+    assert sorted(drawn.edge_names["W1"].values()) == ["lower", "trailing", "upper"]
+    assert drawn.boxes["W1"][0][0] == pytest.approx(ahead, abs=1e-3) and drawn.boxes["W1"][1][0] == pytest.approx(past, abs=1e-3)
+
+
 @needs_gmsh
 def test_a_slot_is_a_hole_and_a_cutout_across_the_outline_is_a_notch_of_its_edges(tmp_path):
     described = part(rectangle(200, 120),
