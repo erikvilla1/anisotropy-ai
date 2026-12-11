@@ -42,6 +42,11 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
   ply, each said so in the line; the outer and the inner side by the map's side A. A verdict the sentence asks for ("strong enough",
   "margin") is answered in the line in the server's words and never read as a number. The step carries `repair`, the request
   ADR-0175's repair reads.
+- Two walls bonded face to face (amendment 9, ADR-0204): a `bond_walls` step names the wall bonded to, then the wall bonded on it, and
+  writes the setup's own connection. An adhesive layer is bonded only through the values the words tie to what they are (`_bond`,
+  `BOND_TIES`, `POISSON`), read without the other steps' quotes; its thickness, shear modulus and Poisson's ratio are asked back
+  once in the server's words where the sentence names a layer and leaves one out; with no layer named and no value of one, the walls
+  are tied directly. Where the walls lie is the drawing's, so a problem the check finds with a bond is asked back, never refused.
 """
 
 from __future__ import annotations
@@ -70,7 +75,7 @@ from .tool_groups import part as part_group
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
-CHANGES = ("material", "layup", "hold", "force", "point_force", "pressure", "criterion", "free", "unload", "probe")
+CHANGES = ("material", "layup", "hold", "force", "point_force", "pressure", "criterion", "free", "unload", "probe", "bond_walls")
 # What a model may name, in the order it is shown them: the part planner's file's (ADR-0185, api/specialists/planners/part/); `check` is the
 # server's, before the run.
 SPECIALIST = specialists.load("part")
@@ -144,7 +149,10 @@ MATERIAL_QUANTITIES = ("name", "E1", "E2", "G12", "nu12", "G13", "G23", "F1t", "
 MATERIAL_SHEAR = ("G13", "G23")  # the transverse shear moduli, taken when written (ADR-0168 amendment 3), else the solve's rule
 MATERIAL_NEEDS = ("E1", "E2", "G12", "nu12")
 MATERIAL_STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
-QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness", "height", "load_size", "ratio_size")
+# Two walls bonded face to face (ADR-0204, ADR-0171 amendment 9): the adhesive's values, each by what it is, and its name as written.
+BOND_QUANTITIES = ("adhesive_thickness", "shear_modulus", "poisson_ratio", "shear_strength", "peel_strength", "adhesive_name")
+QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness", "height", "load_size", "ratio_size",
+              "poisson_ratio", "peel_strength", "adhesive_name")
 MOST_HEIGHTS = 20  # part_setup.MOST_HEIGHTS: the heights one probe reads the plies' stresses at (ADR-0198 amendment 4)
 # A height through a wall as an engineer writes it (ADR-0198 amendment 4), read by fixed patterns: the middle, a face by its side or by
 # up and down, a share of the thickness h along an axis ("z = +h/4", "-3h/8"), or a length along an axis ("z = 0.5 mm"); an axis is the
@@ -263,6 +271,23 @@ REPAIR_TIES: dict[str, tuple[re.Pattern, dict[str, Decimal]]] = {
     "shear_strength": (re.compile(r"\bstrength\w*(?![\s-]*ratio)|\ballowable\w*|τ|\btau\b"), STRESS_UNITS),
 }
 TIED_AS = {"patch_overlap": "overlap", "cover_overlap": "overlap"}
+# A bond's adhesive (ADR-0171 amendment 9), its values tied to their words as a repair's are, by its own keywords: a peel strength is
+# not a shear strength, so "strength" after "peel" is the peel's. Its Poisson's ratio is a bare number right after its label.
+BOND_TIES: dict[str, tuple[re.Pattern, dict[str, Decimal]]] = {
+    "adhesive_thickness": REPAIR_TIES["adhesive_thickness"],
+    "shear_modulus": REPAIR_TIES["shear_modulus"],
+    "shear_strength": (re.compile(r"(?<!peel\s)(?<!peel-)\b(?:strength\w*(?![\s-]*ratio)|allowable\w*)|τ|\btau\b"), STRESS_UNITS),
+    # the whole label, so its nearest value is the one after "peel strength", not a shear strength before "peel"
+    "peel_strength": (re.compile(r"\bpeel\w*(?:[\s-]+(?:strength|allowable)\w*)?"), STRESS_UNITS),
+}
+BOND_NEEDS = ("adhesive_thickness", "shear_modulus", "poisson_ratio")  # a layer the solve takes: `part_setup.read_adhesive`
+BOND_WORDS = {"adhesive_thickness": "thickness", "shear_modulus": "shear modulus", "poisson_ratio": "Poisson's ratio",
+              "shear_strength": "shear strength", "peel_strength": "peel strength", "adhesive_name": "name"}
+POISSON = re.compile(r"\bpoisson'?s?\s+ratio\b|(?<![a-z0-9])(?:nu|ν)(?![a-z0-9])")
+# an adhesive layer named in words: without one, and with no value of one, two walls are bonded directly (tied)
+ADHESIVE_SAID = re.compile(r"\badhesives?\b|\b(?:bond|glue)[\s-]?lines?\b")
+MOST_POISSON = Decimal("0.49")  # part_setup.ADHESIVE_LIMITS["poisson_ratio"]
+MOST_NAME = 60
 _SIGNED = r"([-+]?(?:\d+(?:\.\d*)?|\.\d+))"
 _LENGTH_WORD = r"(?:\s*(mm|cm|m|inch(?:es)?|in(?!\s+(?:the|a|an|its|this|that|each|every)\b)|millimet(?:re|er)s?)(?![a-z]))"
 POINT_EACH = re.compile(rf"(?<![a-z0-9])x\s*=\s*{_SIGNED}{_LENGTH_WORD}?\s*,?\s*(?:and\s+)?y\s*=\s*{_SIGNED}{_LENGTH_WORD}?\s*,?\s*"
@@ -1041,6 +1066,7 @@ class Typed:
     walls: list[str] = field(default_factory=list)
     groups: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
+    ask: str | None = None  # a bond's question back for an adhesive's values the sentence does not give (ADR-0171 amendment 9)
 
 
 def _walls(value: Any, offer: Offer) -> tuple[list[str] | None, list[str]]:
@@ -2200,16 +2226,18 @@ def read_point(text: str) -> RepairPoint:
 
 
 
-def tied_measures(text: str, away: tuple[int, int] = (0, 0)) -> dict[str, list[tuple[Decimal, str]]]:
+def tied_measures(text: str, away: tuple[int, int] = (0, 0),
+                  ties: dict[str, tuple[re.Pattern, dict[str, Decimal]]] | None = None) -> dict[str, list[tuple[Decimal, str]]]:
     """The values the words tie to what they are ("a 25 mm hole", "4 steps 12.5 mm long", "shear modulus 1000 MPa", "0.1 mm thick"): each
     place a keyword of `REPAIR_TIES` is written claims the number with a unit of its table nearest to it, before or after, within
     `TIE_REACH` characters; a number claimed by two goes to the nearer, and a number of the point (`away`) is none of them. Each value
-    once, in the order written; a value with no word that says what it is, is tied to nothing."""
-    tied: dict[str, list[tuple[Decimal, str]]] = {what: [] for what in REPAIR_TIES}
+    once, in the order written; a value with no word that says what it is, is tied to nothing. A bond's adhesive is tied by `BOND_TIES`."""
+    ties = REPAIR_TIES if ties is None else ties
+    tied: dict[str, list[tuple[Decimal, str]]] = {what: [] for what in ties}
     for table in (LENGTH_UNITS, STRESS_UNITS):
         measures = [m for m in _measures(text, table) if not (away[0] <= m[0] < away[1])]
         claims = []
-        for what, (keyword, its_table) in REPAIR_TIES.items():
+        for what, (keyword, its_table) in ties.items():
             if its_table is not table:
                 continue
             for word in keyword.finditer(text):
@@ -2656,6 +2684,139 @@ def repair_request(read: RepairRead) -> dict[str, Any]:
 
 # ===================================================================================================== the change, a pure function
 
+# ======================================================================================================= two walls bonded
+
+def _bond_value(what: str, given: dict[str, str], text: str, tied: dict[str, list[tuple[Decimal, str]]], out: Typed,
+                read: dict[str, Any], words: list[str]) -> None:
+    """One value of a bond's adhesive held to the words (ADR-0171 amendment 9): the value they tie to what it is (`tied_measures` by
+    `BOND_TIES`, a Poisson's ratio by `POISSON`), the step's copy agreeing; nothing where they tie none, so it is asked back when needed.
+    Its value goes into `read` in the setup's units (mm, MPa) and its words into `words`."""
+    label = BOND_WORDS[what]
+    if what == "poisson_ratio":
+        values = []
+        for found in POISSON.finditer(text):
+            value = _VALUE.match(text, found.end())
+            if value is not None and Decimal(value.group(1)) not in values:
+                values.append(Decimal(value.group(1)))
+        copied = given.get(what)
+        if copied is not None:
+            numbers = [Decimal(m.group()) for m in NUMBER_IN_TEXT.finditer(_plain(copied))]
+            if len(numbers) != 1 or (values and numbers[0] not in values):
+                out.reasons.append(f"its copy of the adhesive's {label} is not the one number the sentence writes after its label")
+                return
+        if not values:
+            return
+        if len(values) > 1:
+            out.reasons.append(f"the sentence gives the adhesive's {label} more than once: {_listed([_written(v) for v in values])}")
+            return
+        if not Decimal(0) <= values[0] <= MOST_POISSON:
+            out.reasons.append(f"an adhesive's {label} is from 0 to {MOST_POISSON}, and the sentence gives {_written(values[0])}")
+            return
+        read["poisson_ratio"] = float(values[0])
+        words.append(f"{label} {_written(values[0])}")
+        return
+    keyword, table = BOND_TIES[what]
+    values = tied[what]
+    copied = given.get(what)
+    if copied is not None:
+        measured = _measures(_plain(copied), table)
+        if len(measured) != 1:
+            out.reasons.append(f"its copy of the adhesive's {label} is not one number with its unit ({', '.join(table)})")
+            return
+        _, _, number, unit = measured[0]
+        if values and (number, unit) not in values:
+            out.reasons.append(f"the sentence gives the adhesive's {label} as {_written(values[0][0])} {values[0][1]}, not "
+                               f"{_written(number)} {unit}")
+            return
+    if not values:
+        return
+    if len(values) > 1:
+        out.reasons.append(f"the sentence gives the adhesive's {label} more than once: {_listed([f'{_written(n)} {u}' for n, u in values])}")
+        return
+    number, unit = values[0]
+    if number <= 0:
+        out.reasons.append(f"the adhesive's {label} is more than 0, and the sentence gives {_written(number)} {unit}")
+        return
+    key = {"adhesive_thickness": "thickness_mm", "shear_modulus": "shear_modulus_mpa", "shear_strength": "shear_strength_mpa",
+           "peel_strength": "peel_strength_mpa"}[what]
+    read[key] = float(number * table[unit])
+    words.append(f"{label} {_measure_words(number, unit, table)}" if what != "adhesive_thickness"
+                 else f"{_measure_words(number, unit, table)} thick")
+
+
+def _bond(args: dict[str, Any], sentence: str, offer: Offer, quote: str, others: list[str]) -> Typed:
+    """A bond of two walls face to face (ADR-0171 amendment 9, ADR-0204): the two walls by id as the step lists them, the wall bonded to
+    first; an adhesive layer when the words name one ("adhesive", a bond line) or give any of its values, its thickness, shear modulus
+    and Poisson's ratio each as the words tie it (`_bond_value`), its strengths when written and its name as copied, else asked back
+    once in the server's words (`ask`); without either, the walls are tied directly. Read from the sentence without the other steps'
+    quotes, so a layup's thickness is no adhesive's. Whether the walls lie as bonded walls lie is the setup's check's."""
+    out = Typed()
+    raw = args.get("walls")
+    named = raw if isinstance(raw, list) else [] if raw is None else [raw]
+    if len(named) != 2 or "all" in named or named[0] == named[1]:
+        out.reasons.append("a bond names its two walls by id: the wall bonded to, then the wall bonded on it")
+        return out
+    unknown = [w for w in named if w not in offer.walls]
+    if unknown:
+        out.reasons.append(f"{shown(unknown[0], 'the wall given')} is not a wall of this part; it has {_id_words(list(offer.walls))}")
+        return out
+    base, on = named
+    given, reasons = _copied_bond(args.get("quantities"), sentence)
+    out.reasons += reasons
+    text = repair_text(sentence, quote, others)
+    tied = tied_measures(text, ties=BOND_TIES)
+    read: dict[str, Any] = {}
+    words: list[str] = []
+    for what in BOND_QUANTITIES[:-1]:
+        _bond_value(what, given, text, tied, out, read, words)
+    name = given.get("adhesive_name")
+    if name is not None and (len(name) > MOST_NAME or _measures(_plain(name), STRESS_UNITS) or _measures(_plain(name), LENGTH_UNITS)):
+        out.reasons.append(f"its copy of the adhesive's name is its name alone, without its values, in at most {MOST_NAME} characters")
+    if out.reasons:
+        return out
+    out.walls = [base, on]
+    pair = f"{_walls_words([on], sentence, offer)} on {_walls_words([base], sentence, offer)}"
+    layer = bool(read) or name is not None or ADHESIVE_SAID.search(text) is not None
+    if not layer:
+        out.change = {"action": "bond", "walls": [base, on]}
+        out.line = f"Bond {pair} face to face, tied directly with no adhesive layer between them"
+        return out
+    missing = [BOND_WORDS[what] for what in BOND_NEEDS if {"adhesive_thickness": "thickness_mm", "shear_modulus": "shear_modulus_mpa",
+                                                             "poisson_ratio": "poisson_ratio"}[what] not in read]
+    if missing:
+        out.ask = (f"An adhesive layer is bonded only with the values the sentence writes, and it does not give the adhesive's "
+                   f"{_listed(missing)}: {'what is it' if len(missing) == 1 else 'what are they'}? Or say to bond {pair} directly, with "
+                   "no layer.")
+        out.walls = []
+        return out
+    adhesive = {**({"name": name} if name else {}), **read}
+    out.change = {"action": "bond", "walls": [base, on], "adhesive": adhesive}
+    called = f" ({name})" if name else ""
+    out.line = f"Bond {pair} face to face through an adhesive layer{called} {_listed(words)}"
+    return out
+
+
+def _copied_bond(raw: Any, sentence: str) -> tuple[dict[str, str], list[str]]:
+    """A bond's values as the step copies them, by what each is: each one a bond takes, given once, in words of the sentence."""
+    given: dict[str, str] = {}
+    reasons: list[str] = []
+    for item in raw if isinstance(raw, list) else []:
+        what = item.get("what") if isinstance(item, dict) else None
+        text = item.get("text") if isinstance(item, dict) else None
+        if what not in BOND_QUANTITIES:
+            reasons.append(f"{shown(what, 'a value given')} is not a value a bond takes; they are {', '.join(BOND_QUANTITIES)}")
+        elif not isinstance(text, str) or not text.strip():
+            continue  # nothing copied: as if not given
+        elif what in given:
+            reasons.append(f"it gives the adhesive's {BOND_WORDS[what]} twice")
+        elif _squash(text) not in _squash(sentence):
+            reasons.append(f"its copy of the adhesive's {BOND_WORDS[what]} is not words of the sentence: a value is copied as the "
+                           "sentence writes it")
+        else:
+            given[what] = text.strip()
+    return given, reasons
+
+
 def _next_id(items: list[dict[str, Any]], prefix: str, also: list[str]) -> str:
     numbers = [int(str(item.get("id"))[1:]) for item in items if re.fullmatch(rf"{prefix}\d+", str(item.get("id")))]
     numbers += [int(ident[1:]) for ident in also if re.fullmatch(rf"{prefix}\d+", ident)]
@@ -2726,6 +2887,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
       the setup reads that point already (then its heights are added to it);
     - `pressure`: a pressure, its walls taken out of every other pressure;
     - `criterion`: the criterion;
+    - `bond`: two walls bonded face to face (ADR-0204), the wall bonded to first, through the adhesive layer stated or tied directly,
+      in place of a bond of the same two walls in either order (ADR-0171 amendment 9);
     - `material`: a ply material the sentence states by its constants, in place of the setup's own of the same name; a `layup` of the
       `stated` material after it takes its id (without one, the setup's only material of its own);
     - `free`, `unload`: the edges out of every support; every force on an edge named (or on a wall named) and the walls named out of every
@@ -2835,6 +2998,17 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                           "pushes_on": change["pushes_on"], **({"distribution": "sine"} if change.get("distribution") == "sine" else {})})
             made.append(ident)
             made_ids.append(ident)
+        elif action == "bond":
+            connections = new.setdefault("connections", [])
+            pair = set(change["walls"])
+            gone = [c["id"] for c in connections if isinstance(c, dict) and set(c.get("walls") or []) == pair]
+            emptied += gone
+            connections[:] = [c for c in connections if not (isinstance(c, dict) and c.get("id") in gone)]
+            ident = _next_id(setup.get("connections") or [], "J", made_ids)
+            connections.append({"id": ident, "is": "bonded", "walls": list(change["walls"]),
+                                **({"adhesive": copy.deepcopy(change["adhesive"])} if change.get("adhesive") else {})})
+            made.append(ident)
+            made_ids.append(ident)
         elif action == "criterion":
             new["criterion"] = change["criterion"]
         elif action == "unload":
@@ -2849,7 +3023,7 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
 
 
 REPLACED = {"layup": "the layup", "hold": "the support", "force": "the force", "point_force": "the force", "pressure": "the pressure",
-            "material": "the stated material of that name"}
+            "material": "the stated material of that name", "bond_walls": "the bond of those two walls"}
 
 
 def _replaced_words(tool: str, effect: dict[str, list[str]]) -> str:
@@ -2863,10 +3037,13 @@ def _replaced_words(tool: str, effect: dict[str, list[str]]) -> str:
 # ===================================================================================================== the checks before a plan is kept
 
 def _owners(planned: list[tuple], effects: list[dict[str, list[str]]]) -> dict[str, int]:
-    """Which step a problem of the check is about: the ids each step made, the walls each layup gives a layup, and the criterion."""
+    """Which step a problem of the check is about: the ids each step made (a bond's aside), the walls each layup gives a layup, and the
+    criterion."""
     owners: dict[str, int] = {}
     changed = [entry for entry in planned if entry[2] is not None]
     for (index, tool, typed, *_), effect in zip(changed, effects, strict=True):
+        if tool == "bond_walls":
+            continue  # where two bonded walls lie is the drawing's: a problem of it is asked back before the solve, never refused
         for ident in effect["made"]:
             owners[ident] = index
         if tool == "layup":
@@ -2961,6 +3138,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     cases: CasesRead | None = None
     quotes = [s.get("quote") if isinstance(s, dict) and isinstance(s.get("quote"), str) else "" for s in steps]
     stated: dict[str, Any] | None = None  # the ply material a material step states, for a layup after it
+    bond_asked: str | None = None  # an adhesive's values a bond needs and the sentence does not give, asked back (ADR-0171 amendment 9)
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -3019,7 +3197,11 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         if solved_at is not None:
             refuse("a change after the solve would not be in it: the changes come before the solve")
             continue
-        typed = _typed(tool, args, sentence, offer, stated)
+        typed = (_bond(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:]) if tool == "bond_walls"
+                 else _typed(tool, args, sentence, offer, stated))
+        if typed.ask is not None and not typed.reasons:
+            bond_asked = bond_asked or typed.ask
+            continue
         if tool == "material" and not typed.reasons:
             stated = typed.change["material"]
         if not typed.reasons and root_group is not None and typed.groups:
@@ -3041,6 +3223,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
                                   refused=bool(out.reasons))
     if out.reasons:
         return out
+    if bond_asked is not None:  # in the server's words, once, as a material's constants are (ADR-0171 amendment 5)
+        return Checked(question=bond_asked, unread=out.unread)
 
     changes = [(index, typed.change) for index, _, typed, _, _ in planned if typed is not None]
     try:

@@ -104,6 +104,16 @@ STEPS: tuple[Tool, ...] = (
                 'quantities': 'each height through the thickness the sentence asks the stresses at, as {"what": "height", "text": copied '
                               'exactly as written, such as "z = +h/4", "the top surface (z = +h/2)", "the mid-plane (z = 0)" or '
                               '"z = 0.5 mm"}; [] when it asks none'}),
+    Tool(group=GROUP, name='bond_walls', kind='changes', fits=PART, doors=PART_PLANNER, carries='bond_walls',
+         words=('Bond two walls face to face, such as a doubler on a skin, a flange on a web or one strap lapped on another: the wall '
+                'bonded on moves with the wall under it wherever it lies over it. Through the adhesive layer the sentence gives (its '
+                "thickness, shear modulus and Poisson's ratio, and its shear and peel strengths when written), or tied directly when the "
+                'sentence names no adhesive. It takes the place of a bond between the same two walls.'),
+         takes={'walls': 'the two walls, by id: the wall bonded to first, then the wall bonded on it (the skin, then the doubler)',
+                'quantities': "each value of the adhesive the sentence writes, by what it is, copied exactly as written with its label and "
+                              'unit: adhesive_thickness (such as "0.2 mm thick"), shear_modulus (such as "shear modulus 800 MPa"), '
+                              'poisson_ratio (such as "Poisson\'s ratio 0.35"), shear_strength, peel_strength, and adhesive_name (its '
+                              'name as written, without its values); leave out what it does not write, and [] for any other tool'}),
     Tool(group=GROUP, name='solve', kind='starts_run', fits=PART, doors=PART_PLANNER, carries='solve', service='static_check',
          words=('Solve the part as the changes before it leave it, the static check: the largest displacement, how far each point read '
                 "moves and its plies' stresses, each wall's lowest strength ratio and the supports' reactions. The software checks the "

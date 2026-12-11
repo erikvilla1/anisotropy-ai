@@ -61,6 +61,18 @@ test("the drawn part is read as its file or the sentence of why not", () => {
   assert.throws(() => readPartDrawn({ state: "drawn" }));
 });
 
+test("a part drawn again is read whole: its description, its named sizes, the set-up carried and what could not be", () => {
+  const again = { state: "drawn", file_base64: "SVNP", description: { schema: "anisotropy.drawn-part.v2" }, design: { id: "flat-wing-rib", sizes: { chord_mm: 400 } },
+    setup: { regions: [], supports: [{ id: "s1" }], loads: [] }, not_found: [{ in: "loads", id: "l1", was: "edge 4", says: "No edge is where this one was." }] };
+  assert.deepEqual(readPartDrawn(again), { state: "drawn", file_base64: "SVNP", again: { description: again.description, design: again.design, setup: again.setup,
+    notFound: [{ id: "l1", was: "edge 4", says: "No edge is where this one was." }] } });
+  const bare = readPartDrawn({ ...again, not_found: undefined });
+  assert.deepEqual(bare.state === "drawn" ? bare.again?.notFound : null, []);
+  // a set-up without its named sizes, or with a list missing, is not taken in part
+  assert.throws(() => readPartDrawn({ ...again, design: null }));
+  assert.throws(() => readPartDrawn({ ...again, setup: { regions: [], supports: [] } }));
+});
+
 function storage() {
   const kept = new Map<string, string>();
   return { kept, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } };
@@ -99,4 +111,38 @@ test("a plate with its sizes starts on the one model only where the deployment s
   assert.equal(plateStartsOnModel(coupon, routeWorkspace(coupon, READS), on), false, "a coupon of a test keeps its page");
   const wing = "Design a wing with a 2 m span and a 300 mm chord, check it at 500 N";
   assert.equal(plateStartsOnModel(wing, routeWorkspace(wing, READS), on), false);
+});
+
+test("a shape stated as a library design is read with its sizes and where each came from (ADR-0215)", async () => {
+  const { statedDesign, DESIGN_STEP } = await import("../lib/part-start");
+  const step = (change: Record<string, unknown>) => ({ steps: [{ n: 1, role: "Geometry", tool: DESIGN_STEP, line: "", quote: "wing rib", regions: [], change, question: null, state: "proposed", note: null }] }) as never;
+  const change = { description: { schema: "anisotropy.drawn-part.v2" }, design: { id: "flat-wing-rib", sizes: { chord_mm: 450, hole_count: 3 } },
+    sources: { chord_mm: { source: "said", quote: "450 mm chord" }, hole_count: { source: "agent", quote: null } }, proposed: ["hole_count"],
+    shown: { name: "Flat wing rib", sizes: [{ name: "chord_mm", role: "the chord", unit: "mm" }, { name: "hole_count", role: "how many lightening holes", unit: "count" }] } };
+  const stated = statedDesign(step(change));
+  assert.deepEqual(stated?.design, { design: "flat-wing-rib", name: "Flat wing rib", kind: "", drawn: change.description, sizes: [
+    { name: "chord_mm", role: "the chord", unit: "mm", value: 450, measured: false }, { name: "hole_count", role: "how many lightening holes", unit: "count", value: 3, measured: false }] });
+  assert.deepEqual(stated?.sources, { chord_mm: { source: "said", quote: "450 mm chord" }, hole_count: { source: "agent", quote: null } });
+  // a step that does not read names no design: the part is still a drawn part
+  assert.equal(statedDesign(step({ ...change, shown: null })), null);
+  assert.equal(statedDesign(step({ ...change, design: { id: "flat-wing-rib", sizes: { chord_mm: 450 } } })), null);
+  assert.equal(statedDesign({ steps: [] } as never), null);
+});
+
+test("a statement that names a library design before any word of another kind of work starts as a part (ADR-0215)", async () => {
+  const { namedDesignStarts } = await import("../lib/part-start");
+  const route = (words: string) => routeWorkspace(words, { modelReads: true, plates: true });
+  const rib = "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.";
+  assert.equal(route(rib).route, "draft", "by its words alone the start box would draft a wing");
+  assert.equal(namedDesignStarts(rib, "wing rib", route), true);
+  assert.equal(namedDesignStarts("A flat rib for a NACA 2412 wing, chord 300 mm", "rib", route), true);
+  assert.equal(namedDesignStarts("Rib with a NACA 23012 section, 400 mm chord.", "rib", route), true);
+  assert.equal(namedDesignStarts("an L-bracket with 50 mm legs", "l bracket", route), true, "a name spelled with a hyphen is the same name");
+  // another kind of work named first keeps its page
+  assert.equal(namedDesignStarts("a 2 m wing with a rib every 200 mm", "rib", route), false);
+  assert.equal(namedDesignStarts("Repair the C-channel with a stepped patch", "c-channel", route), false);
+  // no name, or a name the statement does not spell: nothing changes
+  assert.equal(namedDesignStarts(rib, null, route), false);
+  assert.equal(namedDesignStarts(rib, "hat stringer", route), false);
+  assert.equal(namedDesignStarts("a calibre 50 mm tube", "rib", route), false, "a name inside another word is not the name");
 });
