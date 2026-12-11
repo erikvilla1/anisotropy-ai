@@ -11,6 +11,7 @@ from anisotropy_api.assistant import PROPOSAL_SCHEMA, ClaudeAssistant
 from anisotropy_api.main import app
 from anisotropy_api.plate_proposals import DIRECTIONS, EDGE_NORMAL, PLATE_SYSTEM, REGION_KINDS, plate_guard, plate_schema, plate_view
 from anisotropy_api.schemas import PLATE_REGION_KINDS
+from conftest import instructions
 
 from test_proposals import COUPON_ROWS, StubClient
 
@@ -147,7 +148,7 @@ def test_the_endpoint_offers_the_plate_to_the_model_and_returns_what_the_guard_k
     seen = json.loads(call["messages"][0]["content"])
     assert seen["plate"]["here"] == ["Face", "Edge-Top"] and [r["name"] for r in seen["plate"]["regions"]] == [r["name"] for r in REGIONS]
     assert call["output_config"]["format"]["schema"]["properties"]["loads"]["items"]["properties"]["region"]["enum"] == [r["name"] for r in REGIONS]
-    assert call["system"].endswith(PLATE_SYSTEM)
+    assert instructions(call).endswith(PLATE_SYSTEM)
     # a message with no plate is read as before: the rows' schema, no plate in the view, no supports or loads in the answer
     plain = StubClient(json.dumps({"proposals": [], "conditions": [], "question": None, "unread": []}))
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=plain), raising=False)
