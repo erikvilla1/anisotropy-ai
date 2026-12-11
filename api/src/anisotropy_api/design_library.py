@@ -223,6 +223,35 @@ def _example_model(found: Any) -> dict[str, Any]:
     return model
 
 
+def _values(found: Any, what: str) -> dict[str, float]:
+    if not isinstance(found, dict) or not found:
+        raise DesignRefused(f"{what} are not named numbers")
+    for name, value in found.items():
+        if not isinstance(name, str) or not VALUE_NAME.fullmatch(name):
+            raise DesignRefused(f"{what} name a value {name!r} that is not lower-case words joined by underscores")
+        _finite(value, f"{what}' {name}")
+    return found
+
+
+def _example_model(found: Any) -> dict[str, Any]:
+    """A published example's model (`EXAMPLE_SOURCE`), read strictly: its setup (a part setup, `SETUP_SCHEMA`, whose places are the
+    recipe's drawing's: a test checks it with the part's own setup check), the file and step of the example it is cited from, the
+    solver and values the example's deck gives (`theirs`), and ours with what solved them."""
+    model = _keys(found, "the example's model", EXAMPLE_MODEL_KEYS)
+    if not isinstance(model["setup"], dict) or model["setup"].get("schema") != SETUP_SCHEMA:
+        raise DesignRefused(f"the example's setup is not a part setup ({SETUP_SCHEMA})")
+    _text(model["cites"], "what the example's model cites", 600)
+    theirs = _keys(model["theirs"], "the example's own result", ("solver", "values"))
+    _text(theirs["solver"], "the solver of the example's own result", 200)
+    _values(theirs["values"], "the example's own values")
+    mine = _keys(model["ours"], "our result", ("values", "solved_by"))
+    _values(mine["values"], "our values")
+    _text(mine["solved_by"], "what solved our result", 300)
+    if missing := sorted(set(mine["values"]) - set(theirs["values"])):
+        raise DesignRefused(f"our values name {', '.join(missing)}, which the example's own values do not")
+    return model
+
+
 def read_design(found: Any, *, ours: bool = True) -> dict[str, Any]:
     """A design as a file (`SCHEMA`) states it, read strictly; refused with a `DesignRefused` that says why. Our own ids are lower-case
     words and hyphens; a customer's is the id it was kept under."""
