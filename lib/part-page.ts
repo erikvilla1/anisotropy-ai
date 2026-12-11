@@ -87,8 +87,20 @@ export type SetupRows = { regions: { id: string; walls: string; layup: string; d
   loads: { id: string; is: string; on: string }[]; probes: { id: string; on: string }[]; criterion: string;
   materials: { id: string; name: string; constants: string }[] };
 
-const edgeList = (on: readonly (string | { wall: string; edge: string })[]): string => {
-  const edges = on.map((o) => (typeof o === "string" ? o : `${o.wall} ${o.edge}`));
+type PieceRow = { id: string; wall?: string; edge?: string; hole?: string };
+/** What a support or a load is on, as the tree says it: a wall, a wall's edge or hole, or a named piece of an edge or a hole (ADR-0187)
+ * said by its id and where it lies, "C1 (W1 H1)"; a place the page cannot read is said by nothing, never as "undefined". */
+const edgeList = (on: readonly unknown[], pieces: readonly PieceRow[] = []): string => {
+  const edges = on.map((o) => {
+    if (typeof o === "string") return o;
+    const at = (o ?? {}) as { wall?: unknown; edge?: unknown; hole?: unknown; piece?: unknown };
+    if (typeof at.piece === "string") {
+      const piece = pieces.find((p) => p.id === at.piece);
+      const where = piece ? [piece.wall, piece.edge ?? piece.hole].filter((x) => typeof x === "string").join(" ") : "";
+      return where ? `${at.piece} (${where})` : at.piece;
+    }
+    return [at.wall, at.edge ?? at.hole].filter((x) => typeof x === "string").join(" ") || "–";
+  });
   return edges.length > 4 ? `${edges.length} edges: ${edges.slice(0, 3).join(", ")}…` : edges.join(", ");
 };
 
@@ -121,6 +133,7 @@ export function drawnWords(at: PartRegion["drawn_at"]): string {
 
 export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows {
   const own = new Map((setup.materials ?? []).map((m) => [m.id, m.name] as const)); // the setup's own materials, by their names
+  const pieces = (Array.isArray((setup as { pieces?: unknown }).pieces) ? (setup as { pieces?: unknown[] }).pieces : []) as PieceRow[];
   return {
     regions: setup.regions.map((r) => {
       const materials = [...new Set(r.plies.map((p) => p.core ?? p.material))].map((id) => own.get(id) ?? materialName(id)).join(", ");
@@ -128,8 +141,8 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
       const thickness = typeof checked?.thickness_mm === "number" ? `, ${shown(checked.thickness_mm, 4)} mm` : ""; // the check's, never added up here
       return { id: r.id, walls: wallList(r.walls), layup: `${materials} ${layupWords(r.plies)}`, detail: `${r.plies.length} plies${thickness}${drawnWords(r.drawn_at)}` };
     }),
-    supports: setup.supports.map((s) => ({ id: s.id, holds: holdWords(s), on: edgeList(s.on) })),
-    loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
+    supports: setup.supports.map((s) => ({ id: s.id, holds: holdWords(s), on: edgeList(s.on, pieces) })),
+    loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on, pieces) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),
     probes: (setup.probes ?? []).map((p) => ({ id: p.id, on: `${p.wall} at ${at(p.at_mm)}` })),
     materials: (setup.materials ?? []).map((m) => ({ id: m.id, name: m.name,
       constants: `E1 ${shown(m.E1_MPa, 4)} MPa, E2 ${shown(m.E2_MPa, 4)} MPa, G12 ${shown(m.G12_MPa, 4)} MPa, nu12 ${shown(m.nu12, 3)}`
