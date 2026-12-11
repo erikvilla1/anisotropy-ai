@@ -9,7 +9,7 @@ import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
 import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
-import { EXAMPLE_PART } from "@/lib/part-page";
+import { BUCKLING_MODES, EXAMPLE_PART } from "@/lib/part-page";
 import { designWords } from "@/lib/one-tree";
 import { bytesOf, DRAWN_FILE_NAME, statedDesign, takePartStart } from "@/lib/part-start";
 import { tabStorage } from "@/components/studio/project-context";
@@ -278,7 +278,9 @@ export function PartChat() {
     const solveStep = approved.plan.steps.find((s) => s.tool === "solve");
     if (!solveStep || solveStep.state !== "planned") return;
     try {
-      const job = await startSolve(approved.setup, solveStep.mesh_study === true, solveStep.sweep);
+      // a buckling step solves the setup with its analysis set to buckling; the page's own setup stays static (ADR-0171 amendment 11)
+      const solved = solveStep.analysis === "buckling" ? { ...approved.setup, analysis: "buckling", modes: BUCKLING_MODES } : approved.setup;
+      const job = await startSolve(solved, solveStep.mesh_study === true, solveStep.sweep);
       updateFlow(id, (f) => ({ ...f, solve: job }));
     } catch (error) {
       updateFlow(id, (f) => ({ ...f, solveProblem: error instanceof StudioError ? error.message : "The solve could not be started. Try again." }));
