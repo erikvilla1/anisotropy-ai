@@ -67,7 +67,8 @@ def test_the_part_named_first_leads_though_another_is_named_after_it():
 @needs_meaning
 def test_words_that_name_no_design_find_none_and_meaning_alone_finds_only_what_is_very_close():
     assert find_designs("do you have a design for a drone motor arm?") == []
-    assert find_designs("an I-beam 2 m long") == []
+    assert find_designs("a cylindrical pressure vessel") == []
+    assert ids(find_designs("an I-beam 2 m long")) == ["i-beam"]  # named since the I beam joined the library (ADR-0214 amendment 5)
     assert ids(find_designs("make me a wing rib")) == ["flat-wing-rib"]
 
 

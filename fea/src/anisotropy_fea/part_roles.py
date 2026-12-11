@@ -30,7 +30,7 @@ SHARP_DEGREES = 120.0  # two skins meeting at a corner turned past this are a sh
 # The words a name may use for a role, and the roles they agree with. A name with none of them is not checked.
 _NAME_WORDS = {
     "skin": {"skin", "panel", "plate"}, "panel": {"skin", "panel", "plate"}, "plate": {"skin", "panel", "plate", "lug"},
-    "spar": {"spar"}, "web": {"spar", "stiffener", "web"}, "rib": {"rib", "end wall"}, "bulkhead": {"rib", "end wall"},
+    "spar": {"spar", "web"}, "web": {"spar", "stiffener", "web"}, "rib": {"rib", "end wall"}, "bulkhead": {"rib", "end wall"},
     "frame": {"rib", "end wall"}, "stiffener": {"stiffener"}, "stringer": {"stiffener"}, "tube": {"tube wall", "bend"},
     "pipe": {"tube wall", "bend"}, "elbow": {"bend"}, "leg": {"leg"}, "flange": {"leg", "stiffener", "box wall", "flange"},
     "lug": {"lug", "plate"},
@@ -287,15 +287,18 @@ def _stiffened(reading: _Reading) -> dict | None:
 
 
 def _box(reading: _Reading) -> dict | None:
-    """Flat walls along the part's length joined edge to edge into a ring: a box beam; with walls across it at both ends, closed."""
+    """Flat walls along the part's length joined edge to edge into a ring: a box beam; with walls across it at both ends, closed.
+    Walls closing round more than one cell, or skins running past the webs standing on them, are a box of skins and webs
+    (`_skins_and_webs`, ADR-0167 amendment 11)."""
     if reading.length is None or not all(wall["shape"]["is"] == "flat" for wall in reading.walls.values()):
         return None
     ring = {w for w, wall in reading.walls.items() if reading.runs_along(wall) and not reading.faces_along(wall)}
     ends = set(reading.walls) - ring
-    if len(ring) < 3 or not all(len(reading.corners[w] & ring) == 2 for w in ring):
+    if not all(reading.faces_along(reading.walls[w]) for w in ends):
         return None
-    if not _connected(ring, lambda w: reading.corners[w] & ring) or not all(reading.faces_along(reading.walls[w]) for w in ends):
-        return None
+    if len(ring) < 3 or not all(len(reading.corners[w] & ring) == 2 for w in ring) or not _connected(
+            ring, lambda w: reading.corners[w] & ring) or _in_one_plane(reading, ring):
+        return _skins_and_webs(reading, ring, ends)
     for w in ring:
         reading.roles[w] = ("box wall", "flat, along the length, joined to two others edge to edge round the section")
     for w in ends:
@@ -305,6 +308,125 @@ def _box(reading: _Reading) -> dict | None:
             f"{_count(len(ring), 'wall')} round its section" + (f" and {_count(len(ends), 'end wall')}" if ends else ", its ends open"))
     return _kind("closed box" if closed else "box beam", says, [f"{_ids(ring)} joined into a ring round the length"],
                  _layup_open(*reading.walls.values()))
+
+
+def _in_one_plane(reading: _Reading, ring: set[str]) -> bool:
+    """Whether two walls of a ring lie in one plane (ADR-0167 amendment 13): a ring round a cell has each wall in a plane of its own,
+    while four walls meeting at one line (a cross, a skin with a blade standing on each side of it at one place) are joined each
+    to two others and close round nothing."""
+    walls = sorted(ring, key=lambda w: int(w[1:]))
+    for k, one in enumerate(walls):
+        normal = np.asarray(reading.walls[one]["normal"], dtype=float)
+        centre = np.asarray(reading.walls[one]["centre_mm"], dtype=float)
+        for two in walls[k + 1:]:
+            other = np.asarray(reading.walls[two]["normal"], dtype=float)
+            apart = float((np.asarray(reading.walls[two]["centre_mm"], dtype=float) - centre) @ normal)
+            thick = max(float(reading.walls[w].get("thickness_mm") or 0.0) for w in (one, two))
+            if abs(abs(float(normal @ other)) - 1.0) < 1e-6 and abs(apart) <= thick / 2 + 1e-6:
+                return True
+    return False
+
+
+def _skins_and_webs(reading: _Reading, along: set[str], ends: set[str]) -> dict | None:
+    """Skins, parallel, with webs standing between them, square to them, closing round at least one cell: a box beam of more
+    than one cell, or one whose skins run past its webs, as a wing box's covers run past its spars (ADR-0167 amendment 11). A wall
+    drawn in pieces in one plane (joined smoothly, as a model drawn for meshing draws a skin cut where a web stands) is one wall
+    here. A wall standing on a skin with nothing else on it is a stiffener. Which walls are the skins: the walls the webs stand on
+    (where a web stands on a skin, a tee), else the fewer."""
+    walls = reading.walls
+    if any(reading.joined(w) - along - ends for w in along) or any(reading.crosses[w] | reading.steps[w] for w in along):
+        return None
+    group_of: dict[str, int] = {}
+    groups: list[set[str]] = []
+    for w in sorted(along, key=lambda w: int(w[1:])):
+        if w not in group_of:
+            group, queue = set(), [w]
+            while queue:
+                one = queue.pop()
+                if one not in group:
+                    group.add(one)
+                    queue.extend(reading.smooth[one] & along)
+            for one in group:
+                group_of[one] = len(groups)
+            groups.append(group)
+    near = {n: set() for n in range(len(groups))}
+    stands = {n: set() for n in range(len(groups))}  # each group, the groups it stands on
+    for w in along:
+        for other in (reading.corners[w] | reading.stands_on[w] | reading.bases[w]) & along:
+            if group_of[other] != group_of[w]:
+                near[group_of[w]].add(group_of[other])
+        stands[group_of[w]] |= {group_of[b] for b in reading.stands_on[w] & along}
+    pairs = sum(len(n) for n in near.values()) // 2
+    if not _connected(set(near), lambda n: near[n]) or pairs - len(groups) + 1 < 1:
+        return None  # not one part, or no cell closed
+    normal = {n: np.asarray(walls[next(iter(g))]["normal"], dtype=float) for n, g in enumerate(groups)}
+    centre = {n: np.mean([np.asarray(walls[w]["centre_mm"], dtype=float) for w in g], axis=0) for n, g in enumerate(groups)}
+    family = [{0}]
+    for n in range(1, len(groups)):
+        for f in family:
+            if _angle(normal[n], normal[next(iter(f))]) <= PARALLEL_DEGREES:
+                f.add(n)
+                break
+        else:
+            family.append({n})
+    if len(family) != 2 or abs(90 - _angle(normal[next(iter(family[0]))], normal[next(iter(family[1]))])) > PARALLEL_DEGREES:
+        return None
+
+    def read_as(skins: set[int], webs: set[int]) -> tuple[set[int], set[int]] | None:
+        """The webs and stiffeners, where `skins` are the skins: each web joined to two skins either side of it along their normal,
+        each stiffener to one skin only; each skin joined to two webs or more and to no skin."""
+        up = normal[next(iter(skins))]
+        between, stiffeners = set(), set()
+        for n in webs:
+            on = near[n] & skins
+            heights = sorted(float((centre[k] - centre[n]) @ up) for k in on)
+            if near[n] - skins:
+                return None
+            if len(on) == 2 and heights[0] < 0 < heights[1]:
+                between.add(n)
+            elif len(on) == 1 and stands[n] == on:
+                stiffeners.add(n)
+            else:
+                return None
+        if len(between) < 2 or any(near[k] & skins or len(near[k] & between) < 2 for k in skins):
+            return None
+        return between, stiffeners
+
+    found = []
+    for skins, webs in ((family[0], family[1]), (family[1], family[0])):
+        read = read_as(skins, webs)
+        if read is not None:
+            standing = sum(1 for n in read[0] | read[1] if stands[n] & skins)
+            found.append((-standing, len(skins), sorted(min(int(w[1:]) for w in groups[k]) for k in skins), skins, *read))
+    if not found:
+        return None
+    *_, skins, webs, stiffeners = min(found, key=lambda f: f[:3])
+    run_past = all(stands[n] == near[n] for n in webs)  # every web stands on the skins, none meets one at a corner
+    cells = pairs - len(groups) + 1
+    named = {"skin": skins, "web": webs, "stiffener": stiffeners}
+    pieces = any(len(groups[n]) > 1 for n in range(len(groups)))
+    for role, members in named.items():
+        why = {"skin": "flat, along the length, the box's webs joined to it", "web": "flat, along the length, standing between the two skins",
+               "stiffener": "flat, along the length, standing on a skin with its other edge free"}[role]
+        for n in members:
+            for w in groups[n]:
+                reading.roles[w] = (role, why + (", one of its pieces in one plane" if len(groups[n]) > 1 else ""))
+    for w in ends:
+        reading.roles[w] = ("end wall", "flat, across the length, closing an end")
+    closed = len(ends) >= 2
+    says = (f"a {'closed box' if closed else 'box beam'} {_n(reading.length_mm)} mm long along {_axis_name(reading.length)}: "
+            f"{_count(len(skins), 'skin')} and {_count(len(webs), 'web')} between them, {_count(cells, 'cell')}"
+            + (", the skins running past the webs" if run_past else "")
+            + (f", {_count(len(stiffeners), 'stiffener')} on a skin" if stiffeners else "")
+            + (" (a skin or web drawn in pieces in one plane counts as one)" if pieces else "")
+            + (f", {_count(len(ends), 'end wall')}" if ends else ", its ends open"))
+    ids = {role: set().union(*(groups[n] for n in members)) if members else set() for role, members in named.items()}
+    skin_ids = _and(["+".join(sorted(groups[n], key=lambda w: int(w[1:]))) for n in sorted(skins, key=lambda n: min(
+        int(w[1:]) for w in groups[n]))])
+    why = [f"{_ids(ids['web'])} flat along the length, each standing between the skins {skin_ids}",
+           f"{_count(cells, 'cell')} closed round by skins and webs"]
+    why += [f"{_ids(ids['stiffener'])} standing on a skin with its other edge free"] if stiffeners else []
+    return _kind("closed box" if closed else "box beam", says, why, _layup_open(*walls.values()), cells=cells)
 
 
 def _bent_tube(reading: _Reading) -> dict | None:
@@ -346,6 +468,8 @@ def _strip(reading: _Reading) -> dict | None:
         return None
     if not _connected(set(walls), lambda w: links[w]) or sum(len(n) for n in links.values()) != 2 * (len(walls) - 1):
         return None  # not one open chain
+    if any(walls[w]["shape"]["is"] != "flat" and links[w] - reading.smooth[w] for w in walls):
+        return None  # a curved wall another meets sharp is no bend (a fin on a tube; amendment 13)
     flats = [w for w in walls if walls[w]["shape"]["is"] == "flat"]
     bends = [w for w in walls if walls[w]["shape"]["is"] != "flat"]
     ends = [w for w in walls if len(links[w]) == 1]

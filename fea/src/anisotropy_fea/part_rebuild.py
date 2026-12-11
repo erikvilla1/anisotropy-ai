@@ -15,10 +15,11 @@ same walls joined by round bends, drawn as a solid of one thickness (read at its
 drawn sharp with each bend's radius a size (amendment 5); a flange's holes placed in its own axes (amendment 6); and walls of a file of
 surfaces standing on each other (a tee), each a rectangle as long as the others, as one section swept along the part (`_section`,
 amendment 15), with holes in its walls placed in each wall's own axes (amendment 16), a wall drawn in two pieces where another
-stands (amendment 17) and flat walls closing round a cell at corners (amendment 18: a box beam, a box with a web inside it). A solid
-whose walls meet at sharp corners (welded or machined), curved walls that close round (a tube), walls that meet along part of a side
-of each, an outline of curves that is no four-digit airfoil or an arc that is not a rounded corner is said not to be read yet, never
-guessed.
+stands (amendment 17) and flat walls closing round a cell at corners (amendment 18: a box beam, a box with a web inside it); and the
+same walls drawn as a solid, meeting sharp (machined, extruded or welded: a T, an I, an angle, a box, amendment 19), read at their
+mid-surfaces as a surface model drawn sharp meets (`_carried`, `part_recipe.as_mid_surface`). A solid whose walls meet both at bends
+and sharp, curved walls that close round (a tube), walls that meet along part of a side of each, an outline of curves that is no
+four-digit airfoil or an arc that is not a rounded corner is said not to be read yet, never guessed.
 
 How a description is written (`rebuild`):
 
@@ -255,6 +256,49 @@ def _part_of_side(wall: dict[str, Any], other: dict[str, Any]) -> bool:
         beside = [run(mine[k - 1]), run(mine[(k + 1) % len(mine)])]
         return any(way is not None and _runs_on(way, own) for way in beside)
     return False
+
+
+def _carried(part_map: Any) -> Any:
+    """A part of solid walls meeting sharp (a T, an I, an angle, a box: machined, extruded or welded) as its mid-surfaces read it
+    (amendment 19, `part_recipe.as_mid_surface`): each wall's side at a join carried to the other wall's mid-surface, as a surface
+    model drawn sharp meets there, a wall standing inside another's outline its stem (a tee). The map as it is where no solid's walls
+    meet sharp; a solid whose walls cannot be so carried is said."""
+    from .part_recipe import as_mid_surface
+
+    if not isinstance(part_map, dict):
+        return part_map
+    joins = [j for j in part_map.get("wall_joins") or [] if isinstance(j, dict)]
+    solids = [b for b in part_map.get("bodies") or [] if isinstance(b, dict) and b.get("is") == "walls" and len(b.get("walls") or []) > 1]
+    sharp = [j for body in solids for j in joins if {j.get("wall"), j.get("with")} <= set(body["walls"]) and j.get("is") != "smooth"]
+    if not sharp:
+        return part_map
+    if any(j.get("is") == "smooth" for body in solids for j in joins if {j.get("wall"), j.get("with")} <= set(body["walls"])):
+        raise _NotRead(f"Its walls {sharp[0]['wall']} and {sharp[0]['with']} meet sharp in a solid whose other walls meet at bends, "
+                       "which is not rebuilt yet")
+    carried = as_mid_surface(part_map)
+    if any(isinstance(b, dict) and b.get("is") == "walls" and len(b.get("walls") or []) > 1 for b in carried.get("bodies") or []):
+        raise _NotRead(f"Its walls {sharp[0]['wall']} and {sharp[0]['with']} meet at a sharp {sharp[0].get('is')} in a solid, and such a "
+                       "solid is rebuilt where its walls are each flat, of one thickness and edged straight, and each two meet once, "
+                       "at a corner or one standing on the other inside its outline")
+    return carried
+
+
+def _thick(part_map: Any) -> tuple[str, ...]:
+    """What the sizes of a solid of walls meeting sharp are (amendment 19): its walls' mid-surfaces', where they meet drawn sharp."""
+    if not isinstance(part_map, dict):
+        return ()
+    solids = {w for b in part_map.get("bodies") or [] if isinstance(b, dict) and b.get("is") == "walls" and len(b.get("walls") or []) > 1
+              for w in b.get("walls") or []}
+    joins = part_map.get("wall_joins") or []
+    if not solids or not any(isinstance(j, dict) and j.get("is") != "smooth" and j.get("wall") in solids for j in joins):
+        return ()
+    found = sorted({float(w["thickness_mm"]) for w in part_map.get("walls") or []
+                    if isinstance(w, dict) and w.get("id") in solids and isinstance(w.get("thickness_mm"), (int, float))}, reverse=True)
+    if not found:
+        return ()
+    said = f"{found[0]:g}" if len(found) == 1 else ", ".join(f"{t:g}" for t in found[:-1]) + f" and {found[-1]:g}"
+    return (f"The file's walls are {said} mm thick. The sizes are their mid-surfaces', where the walls meet drawn sharp: the layup "
+            "gives the thickness.",)
 
 
 def _sharpened(part_map: dict[str, Any]) -> tuple[dict[str, Any], Bends]:
@@ -1911,7 +1955,9 @@ def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
     from .part_recipe import MOST_SIZES, NACA_SHARES, RecipeRefused, naca_digits, read_recipe
 
     set_in: dict[str, _Set] = {}
+    given = part_map
     try:
+        part_map = _carried(part_map)
         if _stands_in(part_map):
             description, frame = _section(part_map)
             try:
@@ -1919,7 +1965,7 @@ def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
             except RecipeRefused as refused:
                 raise _NotRead(f"Its description cannot be drawn: {refused}") from refused
             return Rebuilt(description, tuple({"name": name, "value": value, "unit": size_unit(name)}
-                                              for name, value in description["sizes"].items()), frame.motion())
+                                              for name, value in description["sizes"].items()), frame.motion(), _thick(given))
         wall, standing, bends = _walls(part_map)
         set_in = _set_in(wall, standing) if tabs_set_in else {}
         frame = _frame(wall)
@@ -1954,20 +2000,23 @@ def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
             raise _NotRead(f"Its description cannot be drawn: {refused}") from refused
     except _NotRead as stopped:
         if set_in:
-            return rebuild(part_map, tabs_set_in=False)
+            return rebuild(given, tabs_set_in=False)
         return Rebuilt(None, reasons=(str(stopped),))
     except (KeyError, TypeError, ValueError, IndexError) as exc:  # a map that is not one: said, never a traceback
         if set_in:
-            return rebuild(part_map, tabs_set_in=False)
+            return rebuild(given, tabs_set_in=False)
         return Rebuilt(None, reasons=(f"The part map could not be read as one ({type(exc).__name__})",))
     notes: tuple[str, ...] = ()
     if outline["is"] == "airfoil":
         digits = naca_digits(*(description["sizes"][key] for key in NACA_SHARES), "Its outline")
         notes += (f"Its outline is the NACA {digits} airfoil, {description['sizes']['chord_mm']:g} mm chord, as the four-digit "
                   "formula draws it.",)
-    read = next((w for w in part_map["walls"] if isinstance(w, dict) and w.get("id") == wall.get("id")), wall)
+    read = next((w for w in given["walls"] if isinstance(w, dict) and w.get("id") == wall.get("id")), wall)
     thickness = read.get("thickness_mm") if read.get("drawn_as") == "solid" else None
-    if isinstance(thickness, (int, float)):
+    sharp = _thick(given) if given is not part_map else ()
+    if sharp:
+        notes += sharp
+    elif isinstance(thickness, (int, float)):
         notes += (f"The file's wall is {float(thickness):g} mm thick. The sizes are its mid-surface's: the layup gives the thickness.",)
     radii = sorted({v for name, v in description["sizes"].items() if name.startswith("bend_")})
     if radii and isinstance(thickness, (int, float)):
