@@ -1,0 +1,87 @@
+{
+ "about": "The engineer's own closed jobs a part's planner is shown beside a sentence (ADR-0222 amendment 5), as the API words them for an engineer whose closed jobs are the made-up look-alikes of api/tests/past_job_exam.py (no real part, customer or result), for each part the bank tests/assistant-questions/past-jobs-at-start.json asks on; written by api/tests/test_past_jobs_at_start.py with ANISOTROPY_WRITE_PAST_JOB_FIXTURES=1; read by the bank's harness.",
+ "shown": {
+  "skin-panel-surface": [
+   {
+    "name": "Vent cover",
+    "closed": "2026-12-11",
+    "part": "a flat panel 200 x 80 mm with 2 round holes",
+    "asked": [
+     "IM7/8552 [0/90]2s on the cover, simply support all four edges, press side A with 4 kPa and solve"
+    ],
+    "set_up": [
+     {
+      "is": "layup",
+      "as": "8 plies of im7-8552 at 0/90/0/90/90/0/90/0 degrees on 1 wall",
+      "said": "IM7/8552 [0/90]2s on the cover"
+     },
+     {
+      "is": "support",
+      "as": "simply supported on 4 edges",
+      "said": "simply support all four edges"
+     },
+     {
+      "is": "load",
+      "as": "pressure on 1 wall",
+      "said": "press side A with 4 kPa"
+     }
+    ],
+    "analysis": "static"
+   },
+   {
+    "name": "Hatch panel",
+    "closed": "2026-12-11",
+    "part": "a flat panel 210 x 85 mm with 2 round holes",
+    "asked": [
+     "Lay up IM7/8552 [45/-45/0/90]s on the panel, clamp the end at x = 0 and pull the other end with 3 kN, then solve"
+    ],
+    "set_up": [
+     {
+      "is": "layup",
+      "as": "8 plies of im7-8552 at 45/-45/0/90/90/0/-45/45 degrees on 1 wall",
+      "said": "Lay up IM7/8552 [45/-45/0/90]s on the panel"
+     },
+     {
+      "is": "support",
+      "as": "clamped on 1 edge",
+      "said": "clamp the end at x = 0"
+     },
+     {
+      "is": "load",
+      "as": "edge force on 1 edge",
+      "said": "pull the other end with 3 kN"
+     }
+    ],
+    "analysis": "static"
+   }
+  ],
+  "product-wing": [
+   {
+    "name": "Trainer wing",
+    "closed": "2026-12-11",
+    "part": "a wing 1900 mm long: 2 skins, 2 spars along the span and 5 ribs",
+    "asked": [
+     "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.4 kPa on the lower skin pushing on its outer side and run the static check"
+    ],
+    "set_up": [
+     {
+      "is": "layup",
+      "as": "8 plies of im7-8552 at 45/-45/0/90/90/0/-45/45 degrees on 9 walls",
+      "said": "Put IM7/8552 [45/-45/0/90]s on every wall"
+     },
+     {
+      "is": "support",
+      "as": "clamped on 4 edges",
+      "said": "clamp the root at y = 0"
+     },
+     {
+      "is": "load",
+      "as": "pressure on 1 wall",
+      "said": "put 0.4 kPa on the lower skin pushing on its outer side"
+     }
+    ],
+    "analysis": "static"
+   }
+  ]
+ }
+}

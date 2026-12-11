@@ -23,6 +23,11 @@ What a job found gives, and what it never gives (the plan's gates 2 and 3):
 - Never a result's value. The past job's strength ratio, displacement, reactions and the place they were read at stay in its record:
   `RESULT_VALUES` names the keys left out, and a test holds that no such number leaves. A past answer is no answer to another part.
 - `came_from`: where the memory came from: who closed it and when, when it was solved and by which versions of the solver and the agents.
+
+Beside a new sentence (amendment 5, `jobs_at_start`): the part's planner may be shown the closest of the owner's past jobs, each as
+what was asked and how that was set up, in words (`start_example`). They show how words like these were read before and nothing
+else: the planner's own checks still take every value of a step from the engineer's sentence, so nothing of a past job can be
+planned onto another part.
 """
 
 from __future__ import annotations
@@ -47,6 +52,8 @@ MAP_LEAST = 0.45  # a job is found by its map at least this close: the same kind
 WORDS_ADD = 0.5  # with a part map: the share of the way to 1 that words wholly like the job raise its score
 WORDS_LEAST = 0.25  # a job is found by words at least this close
 ASKED_SHOWN = 3  # the sentences of a past job a find shows, the first ones
+AT_START = 2  # the past jobs a planner is shown beside a sentence, the closest
+START_LEAST = 0.6  # each at least this close: the same kind of part with sizes or words to match, never a job that is only somewhat alike
 SENTENCE_MOST = 300
 # The keys of a past answer that are a result's values: none leaves a find (gate 2). What governed is told by which wall, ply and mode.
 RESULT_VALUES = frozenset({"lowest_strength_ratio", "at_mm", "largest_mm", "vector_mm", "force_N", "moment_N_mm", "about_mm", "says"})
@@ -203,6 +210,12 @@ def find_past_jobs(words: str | None = None, part_map: dict[str, Any] | None = N
         raise ValueError("the part map is not one our reader made: it has no walls")
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= MOST_FOUND:
         raise ValueError(f"a find answers 1 to {MOST_FOUND} past jobs")
+    return [found_job(row, score, why) for row, score, why in _found(words, part_map, engine=engine, actor=actor, user_email=user_email)[:limit]]
+
+
+def _found(words: str | None, part_map: dict[str, Any] | None, *, engine: Engine | None, actor: str,
+           user_email: str | None) -> list[tuple[CaseRow, float, list[str]]]:
+    """The requester's own closed jobs that are close, best first, each with its score and why: what both readers of memory share."""
     if engine is None:
         return []
     found = []
@@ -225,4 +238,59 @@ def find_past_jobs(words: str | None = None, part_map: dict[str, Any] | None = N
         found.append((row, score, [line for _, why in parts for line in why]))
     found.sort(key=lambda item: (-item[1], -item[0].closed_at.timestamp(), str(item[0].project_id)))
     assert all(math.isfinite(score) and 0 <= score <= 1 for _, score, _ in found)
-    return [found_job(row, score, why) for row, score, why in found[:limit]]
+    return found
+
+
+def _count(n: int, one: str) -> str:
+    return f"{n} {one}" if n == 1 else f"{n} {one}s"
+
+
+def _plies(n: Any) -> str:
+    return "1 ply" if n == 1 else f"{n if isinstance(n, int) else 0} plies"
+
+
+def _degrees(angles: list[Any]) -> str:
+    return "/".join(f"{a:g}" if isinstance(a, (int, float)) and not isinstance(a, bool) else "?" for a in angles)
+
+
+def start_example(row: CaseRow) -> dict[str, Any]:
+    """A past job as a planner is shown it beside a new sentence (amendment 5): its name and the day it was closed, what our reader
+    said its part is, what its engineer asked, and how that was set up, in words: each layup, support and load by what it is, with the
+    engineer's own words that stated it where the model kept them. No id of a wall or an edge of the past part (they name nothing on
+    another part), no size of a load, and nothing of its result."""
+    record = row.record or {}
+    part = record.get("part") if isinstance(record.get("part"), dict) else {}
+    said = {entry.get("id"): entry["quote"][:SENTENCE_MOST] for entry in record.get("stated") or []
+            if isinstance(entry, dict) and entry.get("source") == "engineer" and isinstance(entry.get("quote"), str) and entry["quote"].strip()}
+
+    def stated(what: str, thing: dict[str, Any], words: str) -> dict[str, Any]:
+        return {"is": what, "as": words, **({"said": said[thing.get("id")]} if thing.get("id") in said else {})}
+
+    set_up = []
+    for layup in record.get("layups") or []:
+        materials = ", ".join(str(m) for m in layup.get("materials") or []) or "a stated material"
+        set_up.append(stated("layup", layup, f"{_plies(layup.get('plies'))} of {materials} at "
+                                             f"{_degrees(layup.get('angles_degrees') or [])} degrees on {_count(len(layup.get('walls') or []), 'wall')}"))
+    for support in record.get("supports") or []:
+        holds = support.get("holds") if isinstance(support.get("holds"), str) else "held in chosen freedoms"
+        set_up.append(stated("support", support, f"{holds} on {_count(len(support.get('on') or []), 'edge')}"))
+    for load in record.get("loads") or []:
+        kind = load.get("is") if isinstance(load.get("is"), str) else "edge force"
+        on = load.get("on")
+        where = ("at one point" if kind == "point force" else _count(len(on or []), "wall") if kind in ("pressure", "acceleration")
+                 else _count(len(on or []), "edge"))
+        set_up.append(stated("load", load, f"{kind} {'on ' if kind != 'point force' else ''}{where}"))
+    asked = [a["ask"][:SENTENCE_MOST] for a in record.get("asked") or [] if isinstance(a, dict) and isinstance(a.get("ask"), str)]
+    return {"job": str(row.project_id), "name": record.get("name"), "closed": row.closed_at.date().isoformat(), "part": part.get("says"),
+            "asked": asked[:ASKED_SHOWN], "set_up": set_up, "analysis": record.get("analysis")}
+
+
+def jobs_at_start(words: str, part_map: dict[str, Any], *, engine: Engine | None, actor: str = "",
+                  user_email: str | None = None) -> list[dict[str, Any]]:
+    """The requester's own closed jobs a planner is shown beside a sentence on a part (amendment 5): at most `AT_START`, each at
+    least `START_LEAST` close by the part and the sentence together, best first, as `start_example` words it. None where no records
+    are kept, where no job is that close, or for a map our reader did not make. Read only: nothing is kept of the asking."""
+    if not isinstance(part_map, dict) or not isinstance(part_map.get("walls"), list):
+        return []
+    found = _found((words or "")[:MOST_WORDS] or None, part_map, engine=engine, actor=actor, user_email=user_email)
+    return [start_example(row) for row, score, _ in found if score >= START_LEAST][:AT_START]

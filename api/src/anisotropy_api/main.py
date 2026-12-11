@@ -6497,6 +6497,20 @@ def _requesters_part_plan(request: Request, actor: str, plan_id: uuid.UUID):
     return engine, plan
 
 
+
+def _past_jobs_at_start(request: Request, actor: str, sentence: str, part_map: dict[str, Any]) -> list[dict[str, Any]]:
+    """The requester's own closed jobs a part's planner is shown beside a sentence (ADR-0222 amendment 5, `past_jobs.jobs_at_start`):
+    none unless the deployment's switch is on, which it can be only once memory was measured to help (`settings.past_jobs_at_start`).
+    Memory is a help and never a need: where the rows cannot be read, the sentence is planned with none."""
+    if not getattr(getattr(request.app.state, "settings", None), "past_jobs_at_start", False):
+        return []
+    try:
+        return past_jobs.jobs_at_start(sentence, part_map, engine=_designs_engine(request), actor=actor, user_email=_email(request))
+    except SQLAlchemyError as exc:
+        print(f"past jobs not read for a part's plan: {type(exc).__name__}", flush=True)
+        return []
+
+
 @app.post(PART_PLANS, response_model=PlanOutput)
 def plan_a_part(actor: Actor, request: Request, response: Response,
                 problem: Annotated[PartPlanRequest, Depends(_read_part_plan)]) -> PlanOutput:
@@ -6515,6 +6529,7 @@ def plan_a_part(actor: Actor, request: Request, response: Response,
     data = _map_and_setup(problem.part_map, problem.setup)
     receipt = PartPlanReceipt(ask=problem.ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
     calls: list[ModelCall] = []
+    shown: list[dict[str, Any]] = []  # the engineer's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 5)
 
     def compute() -> PlanOutput:
         checker = _part_checker(request)
@@ -6523,12 +6538,17 @@ def plan_a_part(actor: Actor, request: Request, response: Response,
             offer = part_planner.read_offer(problem.part_map, problem.setup)
         except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
             raise HTTPException(status_code=422, detail=f"{str(exc).rstrip('.')}.") from exc
+        shown.extend(_past_jobs_at_start(request, actor, problem.ask, problem.part_map))
         return _plan_and_keep(request, actor, engine, problem.ask, kind="part", project_id=None,
                               base=part_planner.part_digest(problem.part_map, problem.setup),
-                              make=lambda assistant: part_planner.make_part_plan(assistant, problem.ask, offer, checker, calls), calls=calls,
-                              specialist=part_planner.SPECIALIST)
+                              make=lambda assistant: part_planner.make_part_plan(assistant, problem.ask, offer, checker, calls, None, shown),
+                              calls=calls, specialist=part_planner.SPECIALIST)
 
-    return _deliver(request, response, actor, receipt, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_PLANS)
+    def recorded(body: PlanOutput) -> dict[str, Any]:  # the plan as answered, and which past jobs its planner was shown, by id
+        kept = body.model_dump(mode="json", exclude={"run_id"})
+        return {**kept, "past_jobs_shown": [job["job"] for job in shown]} if shown else kept
+
+    return _deliver(request, response, actor, receipt, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_PLANS, recorded=recorded)
 
 
 @app.get(PART_PLANS + "/{plan_id}", response_model=PlanOutput)
@@ -6677,9 +6697,10 @@ def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, A
     (ADR-0206 amendment 11), by those agents alone: their words and their tools, and the plan's row names them as the ones placed."""
     def plan(sentence: str, calls: list[ModelCall]) -> PlanOutput:
         checker, offer = _read_part(request, part_map, setup)
+        shown = _past_jobs_at_start(request, actor, sentence, part_map)  # the engineer's own closed jobs (ADR-0222 amendment 5)
         return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
-                              make=lambda assistant: part_planner.make_part_plan(assistant, sentence, offer, checker, calls, agents), calls=calls,
-                              specialist=part_planner.stage_specialist(agents))
+                              make=lambda assistant: part_planner.make_part_plan(assistant, sentence, offer, checker, calls, agents, shown),
+                              calls=calls, specialist=part_planner.stage_specialist(agents))
 
     return plan
 
