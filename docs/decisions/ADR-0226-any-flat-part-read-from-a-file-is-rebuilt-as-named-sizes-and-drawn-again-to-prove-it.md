@@ -501,5 +501,5 @@ few micrometres off round is a different chord to the file and stays as fitted.
 a NACA 2412 drawn as one curve at 450 mm reads 450.0 (the fit 450.0001) and its hole 135.0; at 457.2 mm (18 in) it reads 457.2, not
 457; at 300.004 mm it stays 300.0041 (within 1 µm of the drawn chord, not 300.0); each proved. `test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_proved`
 now asks the chord and the hole's x exactly as drawn in all five cases (1000.0 and 300.0, 600.0 and 180.0 for the one-curve ribs).
-Also tried by hand (not in the tests): 123.4567 mm stays 123.4567; 76.2 mm (3 in) reads 76.2; 999.6 mm reads 999.6. The fea part set:
-FEA_RESULT.
+Also tried by hand (not in the tests): 123.4567 mm stays 123.4567; 76.2 mm (3 in) reads 76.2; 999.6 mm reads 999.6. The fea part set (13 files):
+460 passed, the two wing solve tests among them once #675's map check was fixed (ADR-0167 amendment 7). API: 287 passed, 2 skipped.
