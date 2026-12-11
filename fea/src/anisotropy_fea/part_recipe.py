@@ -2145,7 +2145,7 @@ def _compared(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float,
     if len(walls_a) != len(walls_b):
         differences.append(f"{len(walls_a)} walls against {len(walls_b)}")
     match: dict[str, str] = {}
-    paired: dict[str, dict] = {"walls": {}, "edges": {}, "holes": {}}
+    paired: dict[str, dict] = {"walls": {}, "edges": {}, "holes": {}, "edge_runs": {}}
     free = {w["id"]: w for w in walls_b}
     # Each wall is matched to the other part's wall nearest its centre, within half its own largest size, nearest pairs first; a match
     # whose centres differ by more than the tolerance is a difference, and so is a wall left with none.
@@ -2177,21 +2177,32 @@ def _compared(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float,
             turned = abs(float(np.dot(wall["normal"], rotation @ np.asarray(other["normal"], dtype=float))))
             if math.degrees(math.acos(min(1.0, turned))) > angle_degrees:
                 differences.append(f"{what} does not lie in the same plane")
-        if len(wall.get("edges") or []) != len(other.get("edges") or []):
-            differences.append(f"{what} has {len(wall['edges'])} edges against {len(other['edges'])}")
         # Each edge is matched as each hole is, by its centre, and compared by its length: a count alone passes a rib turned end
         # for end in its own plane, whose walls and holes can all lie where the other's do.
         edges_b = list(other.get("edges") or [])
+        left_a: list[dict] = []
         for edge in wall.get("edges") or []:
             near_edge = min(edges_b, key=lambda e: float(np.linalg.norm(place(e["centre_mm"]) - np.asarray(edge["centre_mm"]))),
                             default=None)
             if near_edge is None or float(np.linalg.norm(place(near_edge["centre_mm"]) - np.asarray(edge["centre_mm"]))) > tolerance:
-                differences.append(f"{what}'s edge {edge['id']} at {_where(edge['centre_mm'])} has no edge of the other part there")
+                left_a.append(edge)
                 continue
             edges_b.remove(near_edge)
             paired["edges"][(other["id"], near_edge["id"])] = (wall["id"], edge["id"])
             if abs(edge["length_mm"] - near_edge["length_mm"]) > tolerance:
                 differences.append(f"{what}'s edge {edge['id']} is {_mm(edge['length_mm'])} long against {_mm(near_edge['length_mm'])}")
+        # An outline cut into edges at other places (one curve round an airfoil's nose against two, a straight side in two pieces) is
+        # the same outline: what is left on each side is taken in runs of edges that follow one another round it, and a run is matched
+        # to the other's as one edge is, by the centre and length of the run as a whole (ADR-0226 amendment 9).
+        if left_a and edges_b:
+            for run_a, run_b in _runs_matched(wall, left_a, other, edges_b, place, tolerance):
+                left_a = [e for e in left_a if e not in run_a]
+                edges_b = [e for e in edges_b if e not in run_b]
+                paired["edge_runs"][(other["id"], tuple(e["id"] for e in run_b))] = (wall["id"], tuple(e["id"] for e in run_a))
+        if (left_a or edges_b) and len(wall.get("edges") or []) != len(other.get("edges") or []):
+            differences.append(f"{what} has {len(wall['edges'])} edges against {len(other['edges'])}")
+        for edge in left_a:
+            differences.append(f"{what}'s edge {edge['id']} at {_where(edge['centre_mm'])} has no edge of the other part there")
         for edge in edges_b:
             differences.append(f"{what} has no edge at {_where(place(edge['centre_mm']))}, where the other has {edge['id']}")
         holes_b = list(other.get("holes") or [])
@@ -2234,6 +2245,60 @@ def _compared(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float,
     if kind_a != kind_b:
         differences.append(f"the part reads as a {kind_a} against a {kind_b}")
     return differences, paired
+
+
+def _runs_matched(wall_a: dict, left_a: list[dict], wall_b: dict, left_b: list[dict], place, tolerance: float) -> list[tuple[list[dict], list[dict]]]:
+    """The runs of the edges left on each wall that are one another's (`_compared`): each run edges that follow one another round
+    the wall's outline, one at least of the pair more than one edge, the two with their centres (the centre of the run's length)
+    within `tolerance` and their lengths within it. None is matched when a wall's outline does not name every edge left."""
+    runs_a, runs_b = _edge_runs(wall_a, left_a), _edge_runs(wall_b, left_b)
+    if runs_a is None or runs_b is None:
+        return []
+
+    def measured(run: list[dict]) -> tuple[float, np.ndarray]:
+        length = sum(float(edge["length_mm"]) for edge in run)
+        return length, sum(float(edge["length_mm"]) * np.asarray(edge["centre_mm"], dtype=float) for edge in run) / length
+
+    found = []
+    free = list(runs_b)
+    for run in runs_a:
+        length, centre = measured(run)
+        for other in free:
+            other_length, other_centre = measured(other)
+            if (len(run) > 1 or len(other) > 1) and abs(length - other_length) <= tolerance \
+                    and float(np.linalg.norm(place(other_centre) - centre)) <= tolerance:
+                found.append((run, other))
+                free.remove(other)
+                break
+    return found
+
+
+def _edge_runs(wall: dict, left: list[dict]) -> list[list[dict]] | None:
+    """The edges `left` of a wall in runs of edges that follow one another round its outline (the outer loop of `loops`), one run
+    of them all when the whole outline is left; None when the wall states no outline, or one that does not name each edge once."""
+    outline = next((loop for loop in wall.get("loops") or [] if loop.get("is") == "outline"), None)
+    if outline is None:
+        return None
+    order: list[str] = []
+    for piece in outline.get("pieces") or []:
+        edge = piece.get("edge")
+        if edge is not None and (not order or order[-1] != edge):
+            order.append(edge)
+    if len(order) > 1 and order[0] == order[-1]:
+        order.pop()
+    by_id = {edge["id"]: edge for edge in left}
+    if len(set(order)) != len(order) or not set(by_id) <= set(order):
+        return None
+    start = next((n for n, edge in enumerate(order) if edge not in by_id), None)
+    if start is None:
+        return [[by_id[edge] for edge in order]]
+    runs: list[list[dict]] = [[]]
+    for edge in order[start:] + order[:start]:
+        if edge in by_id:
+            runs[-1].append(by_id[edge])
+        elif runs[-1]:
+            runs.append([])
+    return [run for run in runs if run]
 
 
 def as_mid_surface(part_map: dict[str, Any]) -> dict[str, Any]:

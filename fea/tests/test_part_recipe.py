@@ -427,6 +427,26 @@ def test_same_part_compares_each_edge_so_notches_moved_to_other_sides_are_a_diff
     assert same_part(a, a, 1e-6) == (True, [])
 
 
+@needs_gmsh
+def test_an_outline_cut_into_edges_at_other_places_is_the_same_outline_and_its_runs_are_paired(tmp_path):
+    # ADR-0226 amendment 9: a file may cut a straight side in two (or an airfoil's outline at its nose, or not): the edges left over on
+    # each side are matched in runs that follow one another round the outline, by the run's centre and length
+    from anisotropy_fea.part_recipe import paired_parts
+
+    whole = draw_recipe(read_recipe(part(rectangle(80, 120), cutout("h", [40, 30], **ROUND))), tmp_path / "a.step").part_map
+    cut = part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [45, 0], [120, 0], [120, 80], [0, 80]]}), cutout("h", [40, 30], **ROUND))
+    in_two = draw_recipe(read_recipe(cut), tmp_path / "b.step").part_map
+    assert (len(whole["walls"][0]["edges"]), len(in_two["walls"][0]["edges"])) == (4, 5)
+    assert same_part(whole, in_two, 1e-3) == (True, []) and same_part(in_two, whole, 1e-3) == (True, [])
+    pairs = paired_parts(whole, in_two, 1e-3)
+    assert len(pairs["edges"]) == 3 and len(pairs["holes"]) == 1
+    ((wall_b, run_b), (wall_a, run_a)), = pairs["edge_runs"].items()
+    assert (wall_b, len(run_b), wall_a, len(run_a)) == ("W1", 2, "W1", 1)
+    bent = part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [45, 0.5], [120, 0], [120, 80], [0, 80]]}), cutout("h", [40, 30], **ROUND))
+    ok, differences = same_part(whole, draw_recipe(read_recipe(bent), tmp_path / "c.step").part_map, 1e-3)
+    assert not ok and any("4 edges against 5" in d for d in differences)
+
+
 def test_with_sizes_leaves_the_recipe_it_was_given_as_it_was():
     recipe = read_recipe(rib())
     before = copy.deepcopy(recipe.description)

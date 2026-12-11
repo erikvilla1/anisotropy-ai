@@ -995,6 +995,18 @@ def _holes(gmsh, wall: _Wall, edges: list[int], faces: dict[int, _Face], by_curv
         shared = [curve for curve in faces[tag].curves if by_curve[curve] & side_a]
         face = faces[tag]
         centre = face.centre if shift is None or not shared else _curve_points(gmsh, shared).mean(axis=0) + shift
+        if shared and any(model.getType(1, c) not in ("Line", "Circle") for c in shared):
+            # An edge along a free curve (an airfoil's): the kernel's centre of a face along one is not its middle, nor are points at
+            # equal steps of a spline's parameter at equal steps along it. The middle of the curves by their length is taken, moved off
+            # the own side as the face's centre is (or by `shift`), so the edge's centre does not depend on how the file splits it.
+            along = _curve_centre(gmsh, shared)
+            normals = [faces[t].normals for t in own if len(faces[t].normals)]
+            if shift is not None:
+                centre = along + shift
+            elif normals and not _bent(wall, faces):
+                normal = np.mean(np.vstack(normals), axis=0)
+                normal /= np.linalg.norm(normal)
+                centre = along + float((face.centre - along) @ normal) * normal
         sides.append({"id": f"E{n}", "face": tag, "length_mm": _mm(sum(float(model.occ.getMass(1, c)) for c in shared)),
                       "centre_mm": _point(centre),
                       "facing": None if face.kind != "Plane" or not len(face.normals) else [round(float(v), 9) + 0.0 for v in face.normals[0]]})
@@ -1115,6 +1127,13 @@ def _one_cylinder(gmsh, tags: list[int], faces: dict[int, _Face]) -> float | Non
         if float(np.linalg.norm(off)) > SIZE_TOLERANCE_MM:
             return None
     return float(np.mean(radii))
+
+
+def _curve_centre(gmsh, curves: list[int]) -> np.ndarray:
+    """The middle of curves by their length: each curve's centre as the kernel states it, weighed by its length."""
+    lengths = np.array([float(gmsh.model.occ.getMass(1, curve)) for curve in curves])
+    centres = np.array([gmsh.model.occ.getCenterOfMass(1, curve) for curve in curves], dtype=float)
+    return (lengths[:, None] * centres).sum(axis=0) / lengths.sum()
 
 
 def _curve_points(gmsh, curves: list[int], n: int = 16) -> np.ndarray:

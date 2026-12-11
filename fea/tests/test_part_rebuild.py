@@ -320,10 +320,10 @@ def test_an_airfoil_part_is_rebuilt_from_its_nose_wherever_and_whichever_face_up
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
-def textbook_file(tmp_path, digits, chord, points, round_nose, thickness=None, flip=False, hole=None):
+def textbook_file(tmp_path, digits, chord, points, nose, thickness=None, flip=False, hole=None):
     """The map of a NACA rib as a customer's CAD program draws it through the definition's points (`points` a surface at cosine
-    stations, each laid off square to the camber line): one spline round the nose cut there (`round_nose`), or two splines from the
-    nose; the open trailing edge a line. Cut with a round hole (diameter, x, y), or a solid `thickness` thick drilled through, turned
+    stations, each laid off square to the camber line): one spline round the nose (`nose` "one"), the same cut at the nose ("cut"), or
+    two splines from the nose ("two"); the open trailing edge a line. Cut with a round hole (diameter, x, y), or a solid `thickness` thick drilled through, turned
     half a turn about x (`flip`), then turned and shifted anywhere."""
     from anisotropy_engine.wing.airfoil import naca4
 
@@ -334,17 +334,19 @@ def textbook_file(tmp_path, digits, chord, points, round_nose, thickness=None, f
         gmsh.option.setNumber("General.Terminal", 0)
         gmsh.model.add(f"naca{digits}")
         occ = gmsh.model.occ
-        if round_nose:
+        if nose in ("one", "cut"):
             tags = [occ.addPoint(x, y, 0) for x, y in upper[::-1] + lower[1:]]
-            nose, trailing = tags[points - 1], occ.addLine(tags[-1], tags[0])
+            tip, trailing = tags[points - 1], occ.addLine(tags[-1], tags[0])
             spline = occ.addSpline(tags)
-            occ.remove([(0, t) for t in tags[1:-1] if t != nose])
-            _, (halves, aft, *_) = occ.fragment([(1, spline), (1, trailing)], [(0, nose)])
-            curves = [t for _, t in halves] + [aft[0][1]]
+            occ.remove([(0, t) for t in tags[1:-1] if t != tip or nose == "one"])
+            curves = [spline, trailing]
+            if nose == "cut":
+                _, (halves, aft, *_) = occ.fragment([(1, spline), (1, trailing)], [(0, tip)])
+                curves = [t for _, t in halves] + [aft[0][1]]
         else:
-            nose = occ.addPoint(0, 0, 0)
-            top = [nose] + [occ.addPoint(x, y, 0) for x, y in upper[1:]]
-            bottom = [nose] + [occ.addPoint(x, y, 0) for x, y in lower[1:]]
+            tip = occ.addPoint(0, 0, 0)
+            top = [tip] + [occ.addPoint(x, y, 0) for x, y in upper[1:]]
+            bottom = [tip] + [occ.addPoint(x, y, 0) for x, y in lower[1:]]
             curves = [occ.addSpline(top), occ.addLine(top[-1], bottom[-1]), occ.addSpline(bottom)]
             occ.remove([(0, t) for t in top[1:-1] + bottom[1:-1]])
         shapes = [(2, occ.addPlaneSurface([occ.addCurveLoop(curves)]))]
@@ -367,19 +369,21 @@ def textbook_file(tmp_path, digits, chord, points, round_nose, thickness=None, f
     return part_map.read_part_map(path)
 
 
-@pytest.mark.parametrize("digits, chord, points, round_nose, thickness, flip", [
-    ("4415", 1000.0, 81, False, None, False),  # two splines from the nose, through more points than the product draws
-    ("2412", 300.0, 35, True, None, True),  # one spline round the nose, through fewer, the other face up
-    ("6409", 500.0, 101, False, 2.0, True),  # cambered most where its camber is, thin: a solid, drilled, the other face up
+@pytest.mark.parametrize("digits, chord, points, nose, thickness, flip", [
+    ("4415", 1000.0, 81, "two", None, False),  # two splines from the nose, through more points than the product draws
+    ("2412", 300.0, 35, "cut", None, True),  # one spline round the nose cut there, through fewer, the other face up
+    ("6409", 500.0, 101, "two", 2.0, True),  # cambered most where its camber is, thin: a solid, drilled, the other face up
+    ("4415", 1000.0, 81, "one", None, False),  # one spline round the nose, uncut: its 2 edges are our 3 (amendment 9)
+    ("4415", 600.0, 61, "one", 3.0, True),  # the same as a solid, whose edge along the curve is the curve's (ADR-0167 amendment 8)
 ])
-def test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_proved(tmp_path, digits, chord, points, round_nose, thickness,
+def test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_proved(tmp_path, digits, chord, points, nose, thickness,
                                                                                    flip):
     # ADR-0226 amendment 8: the formula's airfoil drawn as its definition draws it is laid on the file's (the middle of its trailing
     # edge on the file's, the chord's length and way by least squares, the chord from the point where its curves meet at the nose)
     from anisotropy_engine.wing.airfoil import naca4
 
     camber = naca4(digits).camber_height(0.3) * chord
-    found = textbook_file(tmp_path, digits, chord, points, round_nose, thickness, flip, hole=(12.0, 0.3 * chord, camber))
+    found = textbook_file(tmp_path, digits, chord, points, nose, thickness, flip, hole=(12.0, 0.3 * chord, camber))
     rebuilt = rebuild(found)
     assert rebuilt.reasons == ()
     assert rebuilt.description["moves"][0]["outline"] == {"is": "airfoil", "naca": digits, "chord_mm": {"size": "chord_mm"}}

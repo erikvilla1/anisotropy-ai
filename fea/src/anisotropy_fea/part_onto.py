@@ -7,7 +7,8 @@ size is a drawing of one description to another (`part_replace.replace_setup`) a
 What was set up on the file before then is carried onto the drawing here:
 
 - a wall, an edge and a hole by the proof's own pairing (`part_recipe.paired_parts`): the drawing's wall at the file's wall's centre,
-  each edge and hole of it at theirs;
+  each edge and hole of it at theirs. An edge the drawing cuts at other places (amendment 9: a run of edges paired with a run) is not
+  carried yet, and is listed as such;
 - a point (a probe, a point force, a path's ends) moved by the motion, then laid on its new wall's mid-surface: it must lie within the
   proof's tolerance, half the file's wall thickness (a solid file's point may be on its face) and a micrometre of it, else it is not
   found;
@@ -48,6 +49,7 @@ class _Onto:
         self.walls: dict[str, str] = pairs["walls"]
         self.edges: dict[tuple[str, str], tuple[str, str]] = pairs["edges"]
         self.holes: dict[tuple[str, str], tuple[str, str]] = pairs["holes"]
+        self.runs: dict[tuple[str, tuple[str, ...]], tuple[str, tuple[str, ...]]] = pairs.get("edge_runs") or {}
         self.rotation, self.shift = _moved(motion)
         self.mirror = float(np.linalg.det(self.rotation)) < 0
         self.file_walls = {w["id"]: w for w in self.file.get("walls") or []}
@@ -68,7 +70,15 @@ class _Onto:
 
     def edge(self, wall: Any, edge: Any) -> tuple[tuple[str, str] | None, str]:
         found = self.edges.get((wall, edge))
-        return (found, "") if found is not None else (None, f"the edge {edge} of wall {wall} has no edge of the drawing at its place")
+        if found is not None:
+            return found, ""
+        # an edge of a run the drawing cuts at other places (an airfoil's outline drawn as one curve, ours cut at its nose): what is set
+        # along part of the run cannot be said along the drawing's edges, nor along one of them what is set along the whole
+        run = next((drawn for (own, edges), drawn in self.runs.items() if own == wall and edge in edges), None)
+        if run is not None:
+            return None, (f"the edge {edge} of wall {wall} is drawn cut into edges at other places ({', '.join(run[1])} of wall "
+                          f"{run[0]}), and a setup along it is not carried onto them yet")
+        return None, f"the edge {edge} of wall {wall} has no edge of the drawing at its place"
 
     def hole(self, wall: Any, hole: Any) -> tuple[tuple[str, str] | None, str]:
         found = self.holes.get((wall, hole))

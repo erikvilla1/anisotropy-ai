@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from test_part_rebuild import plate_with_a_row, solid
+from test_part_rebuild import plate_with_a_row, solid, textbook_file
 
 from anisotropy_fea.part_onto import setup_onto_drawing
 from anisotropy_fea.part_rebuild import rebuild
@@ -104,6 +104,22 @@ def test_a_file_lying_along_its_own_axes_carries_its_held_freedoms_renamed_and_a
     mirror = {"rotation": (rotation @ np.diag([1.0, 1.0, -1.0])).tolist(), "shift_mm": rebuilt.motion["shift_mm"]}
     with pytest.raises(Exception, match="not this file's part"):  # mirrored, the file does not lie on the drawing at all
         setup_onto_drawing(setup, found, mirror, drawn)
+
+
+def test_an_edge_the_drawing_cuts_at_other_places_is_listed_as_not_carried_and_the_rest_is_carried(tmp_path):
+    # ADR-0226 amendment 9: a rib drawn as one curve round its nose is our upper and lower edges; a support along that curve is not
+    # carried onto them (it is said why), and one on its trailing edge is
+    found = textbook_file(tmp_path, "4415", 600.0, 61, "one", hole=(12.0, 180.0, 22.5))
+    rebuilt, drawn = drawn_of(tmp_path, found)
+    wall = found["walls"][0]
+    curve, trailing = sorted(wall["edges"], key=lambda e: -e["length_mm"])
+    setup = {"schema": SCHEMA, "supports": [{"id": "S1", "on": [{"wall": wall["id"], "edge": trailing["id"]}], "holds": "clamped"},
+                                            {"id": "S2", "on": [{"wall": wall["id"], "edge": curve["id"]}], "holds": "clamped"}]}
+    carried, not_found = setup_onto_drawing(setup, found, rebuilt.motion, drawn)
+    assert [(n["in"], n["id"]) for n in not_found] == [("supports", "S2")]
+    assert "cut into edges at other places" in not_found[0]["says"]
+    drawn_trailing = min(drawn.part_map["walls"][0]["edges"], key=lambda e: e["length_mm"])
+    assert carried["supports"] == [{**setup["supports"][0], "on": [{"wall": drawn.part_map["walls"][0]["id"], "edge": drawn_trailing["id"]}]}]
 
 
 def test_the_tool_moves_a_part_held_as_its_file_onto_its_drawing_with_its_setup_then_resizes_it(tmp_path):
