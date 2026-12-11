@@ -1790,6 +1790,20 @@ def withdraw_case(engine: Engine, project_id: uuid.UUID, *, by: str, why: str, n
         return row
 
 
+CASES_READ = 200  # the closed jobs of one owner a find reads, the last closed first: a plain search, no index (ADR-0222 amendment 3)
+
+
+def owners_closed_cases(engine: Engine, *, actor: str, user_email: str | None, limit: int = CASES_READ) -> list[CaseRow]:
+    """The requester's own closed jobs that keep their record (ADR-0222), the last closed first: never another owner's, never an open
+    or a withdrawn job, never one closed before a record was kept. The owner is the signed-in email, or locally the actor, as a
+    project's is."""
+    statement = select(CaseRow).where(CaseRow.status == "closed", CaseRow.record.isnot(None), CaseRow.model.isnot(None))
+    statement = statement.where(CaseRow.user_email == user_email) if user_email is not None \
+        else statement.where(CaseRow.user_email.is_(None), CaseRow.actor == actor)
+    with Session(engine, expire_on_commit=False) as session:
+        return list(session.scalars(statement.order_by(CaseRow.closed_at.desc(), CaseRow.project_id).limit(limit)))
+
+
 def airfoil_digest(entry: dict) -> str:
     """An airfoil entry's sha256 over its JSON with sorted keys: the same entry, the same digest."""
     return hashlib.sha256(json.dumps(entry, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
