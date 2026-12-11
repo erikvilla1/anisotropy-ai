@@ -89,10 +89,14 @@ def test_on_our_shell_the_strip_bends_as_a_sandwich_beam_and_its_core_shear_is_b
     assert abs(tip) == pytest.approx(deflection(LENGTH * 1e-3, theory), rel=0.005)
     assert P * LENGTH * 1e-3 / (theory["shear"] * WIDTH * 1e-3) > 0.9 * abs(tip)  # the core's shear is most of it
     [row] = solved.answer["core_shear"]
-    assert row | {"largest_shear_MPa": None, "at_mm": None, "strength_ratio": None} == {
+    assert row | {"largest_shear_MPa": None, "at_mm": None, "strength_ratio": None, "largest_away": None} == {
         "wall": "W1", "region": "R1", "ply": 3, "core": "M1", "largest_shear_MPa": None, "at_mm": None, "shear_strength_MPa": STRENGTH,
-        "strength_ratio": None}
+        "strength_ratio": None, "largest_away": None}
     assert row["largest_shear_MPa"] == pytest.approx(theory["tau_Pa"] / 1e6, rel=0.005)
+    # away from the clamp the shear force is the same, so the core's shear is too: read on elements that touch no held node
+    away = row["largest_away"]
+    assert away["ply"] == 3 and away["at_mm"][0] > 2.5 and away["largest_shear_MPa"] == pytest.approx(theory["tau_Pa"] / 1e6, rel=0.005)
+    assert away["strength_ratio"] == pytest.approx(STRENGTH / away["largest_shear_MPa"], rel=1e-5)
     assert row["strength_ratio"] == pytest.approx(STRENGTH / row["largest_shear_MPa"], rel=1e-5)
     # the faces are rated by the criterion and the core is not: no ply lacks a strength
     assert solved.answer["strength_ratios_missing"] is None
@@ -112,6 +116,7 @@ def test_as_solid_plies_the_strip_bends_the_same_way_away_from_its_clamp_and_its
     assert abs(at[LENGTH] - at[45.0]) == pytest.approx(deflection(LENGTH * 1e-3, theory) - deflection(0.045, theory), rel=0.02)
     [row] = solved.answer["core_shear"]
     assert row["ply"] == 3 and row["largest_shear_MPa"] == pytest.approx(theory["tau_Pa"] / 1e6, rel=0.02)
+    assert row["largest_away"]["largest_shear_MPa"] == pytest.approx(theory["tau_Pa"] / 1e6, rel=0.02)
     assert solved.answer["strength_ratios_missing"] is None
 
 
