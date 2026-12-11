@@ -258,7 +258,7 @@
    "kind": "command",
    "style": "plain",
    "page": "start",
-   "route": "set-up",
+   "route": "general",
    "mcp": {
     "tool": "find_designs",
     "args": {
