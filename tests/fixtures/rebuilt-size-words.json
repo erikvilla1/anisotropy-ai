@@ -385,6 +385,47 @@
    "unit": "mm"
   },
   {
+   "name": "tab_inset_mm",
+   "beside": [
+    "flange_height_mm",
+    "flange_length_mm"
+   ],
+   "role": "how far a tab stands in from the edge of the sheet beside it, where the walls meet drawn sharp (half the thickness where its outside face is flush with that edge)",
+   "unit": "mm"
+  },
+  {
+   "name": "tab_inset_b_mm",
+   "beside": [
+    "tab_inset_a_mm"
+   ],
+   "role": "how far tabs B stand in from the edge of the sheet beside them, where the walls meet drawn sharp: the 2nd inset met building the flanges out from the base wall",
+   "unit": "mm"
+  },
+  {
+   "name": "relief_width_mm",
+   "beside": [
+    "relief_depth_mm"
+   ],
+   "role": "the width of the bend reliefs beside a tab's ends, along the side it stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "relief_depth_mm",
+   "beside": [
+    "relief_width_mm"
+   ],
+   "role": "the depth of the bend reliefs beside a tab's ends, into the sheet from where the walls meet drawn sharp",
+   "unit": "mm"
+  },
+  {
+   "name": "relief_a_depth_mm",
+   "beside": [
+    "relief_b_depth_mm"
+   ],
+   "role": "the depth of bend reliefs A beside a tab's ends, into the sheet from where the walls meet drawn sharp: the 1st relief met building the flanges out from the base wall",
+   "unit": "mm"
+  },
+  {
    "name": "hole_2_along_mm",
    "beside": [
     "hole_2_count",

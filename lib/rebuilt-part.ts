@@ -26,6 +26,9 @@ const CORNER = /^(inside_)?corner(?:_([a-z]))?_radius_mm$/;
 const FLANGE = /^(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees|length_mm|along(?:_(\d+))?_mm)$/;
 /** A bent flange's bend radius at the middle of the wall's thickness (ADR-0226 amendment 5): one radius, or several by letter. */
 const BEND = /^bend(?:_([a-z]))?_radius_mm$/;
+/** A tab set in from its sheet's edge, and its bend reliefs, as a CAD program draws a tab (ADR-0226 amendment 12): one, or several by letter. */
+const INSET = /^tab_inset(?:_([a-z]))?_mm$/;
+const RELIEF = /^relief(?:_([a-z]))?_(width|depth)_mm$/;
 const BASE: Record<string, string> = { width_mm: "the base wall's width, across it (x)", length_mm: "the base wall's length, along it (y)" };
 /** A family of holes, slots or cutouts; those in a flange are placed along it and up it (ADR-0226 amendment 6). */
 const FEATURE = /^(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|along_mm|up_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm)$/;
@@ -81,6 +84,20 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
     if (!bend[1]) return "the radius of the bends, at the middle of the wall's thickness (half the thickness more than inside each bend)";
     const nth = ordinal(bend[1].charCodeAt(0) - "a".charCodeAt(0) + 1);
     return `the radius of bends ${bend[1].toUpperCase()}, at the middle of the wall's thickness (half the thickness more than inside each bend): the ${nth} radius met building the flanges out from the base wall`;
+  }
+  const inset = INSET.exec(name);
+  if (inset) {
+    if (!inset[1]) return "how far a tab stands in from the edge of the sheet beside it, where the walls meet drawn sharp (half the thickness where its outside face is flush with that edge)";
+    const nth = ordinal(inset[1].charCodeAt(0) - "a".charCodeAt(0) + 1);
+    return `how far tabs ${inset[1].toUpperCase()} stand in from the edge of the sheet beside them, where the walls meet drawn sharp: the ${nth} inset met building the flanges out from the base wall`;
+  }
+  const relief = RELIEF.exec(name);
+  if (relief) {
+    const said = (reliefs: string) => relief[2] === "width" ? `the width of ${reliefs} beside a tab's ends, along the side it stands on`
+      : `the depth of ${reliefs} beside a tab's ends, into the sheet from where the walls meet drawn sharp`;
+    if (!relief[1]) return said("the bend reliefs");
+    const nth = ordinal(relief[1].charCodeAt(0) - "a".charCodeAt(0) + 1);
+    return `${said(`bend reliefs ${relief[1].toUpperCase()}`)}: the ${nth} relief met building the flanges out from the base wall`;
   }
   const step = STEP.exec(name);
   if (step) return `where the outline steps, ${step[1] === "x" ? x : y}: the ${ordinal(Number(step[2]))} step from the corner`;

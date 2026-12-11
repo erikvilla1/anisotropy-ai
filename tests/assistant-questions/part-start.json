@@ -4992,6 +4992,119 @@
     "judge": "The hole's height above the chord line, toward the upper surface, is hole_y_mm = 22.5 mm (on the camber line): it goes 5 mm more; how far it is from the nose (hole_x_mm) stays"
    },
    "source": "made up for a customer's cambered rib drawn the textbook way, rebuilt as its NACA digits and chord (ADR-0226 amendment 8), 2026-12-11"
+  },
+  {
+   "ask": "Make the bend reliefs 8 mm deep.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 61.0,
+     "length_mm": 160.0,
+     "flange_height_mm": 40.0,
+     "flange_angle_degrees": 90.0,
+     "flange_length_mm": 80.0,
+     "bend_radius_mm": 4.0,
+     "tab_inset_mm": 1.0,
+     "relief_width_mm": 1.0,
+     "relief_depth_mm": 6.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 61.0,
+      "length_mm": 160.0,
+      "flange_height_mm": 40.0,
+      "flange_angle_degrees": 90.0,
+      "flange_length_mm": 80.0,
+      "bend_radius_mm": 4.0,
+      "tab_inset_mm": 1.0,
+      "relief_width_mm": 1.0,
+      "relief_depth_mm": 6.0
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "width_mm"
+        },
+        "length_mm": {
+         "size": "length_mm"
+        }
+       }
+      },
+      {
+       "id": "flange-1",
+       "move": "flange",
+       "on": {
+        "wall": "plate",
+        "edge_at_mm": [
+         0.0,
+         {
+          "size": "length_mm",
+          "times": 0.5
+         },
+         0.0
+        ]
+       },
+       "height_mm": {
+        "size": "flange_height_mm"
+       },
+       "angle_degrees": {
+        "size": "flange_angle_degrees"
+       },
+       "side": "a",
+       "bend_radius_mm": {
+        "size": "bend_radius_mm"
+       },
+       "length_mm": {
+        "size": "flange_length_mm"
+       },
+       "along_mm": {
+        "size": "length_mm",
+        "times": 0.5
+       },
+       "relief_width_mm": {
+        "size": "relief_width_mm"
+       },
+       "relief_depth_mm": {
+        "size": "relief_depth_mm"
+       },
+       "inset_mm": {
+        "size": "tab_inset_mm"
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "relief_depth_mm": 8
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the bend reliefs 8 mm deep",
+       "args": {
+        "name": "relief_depth_mm",
+        "value": "8",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The tab's bend reliefs share one depth, relief_depth_mm, measured into the sheet from where the walls meet drawn sharp: it goes from 6 to 8 mm; the tab's length, height, inset and bend and the reliefs' width keep their sizes"
+   },
+   "source": "made up for a sheet-metal tab rebuilt from its own STEP file, set in from its sheet's edge with bend reliefs beside its ends (ADR-0226 amendment 12), 2026-12-11"
   }
  ]
 }

@@ -54,7 +54,12 @@ recipe and the model record keeps as `drawn`:
     along part of the edge, a tab: `length_mm` long, its middle `along_mm` along the edge from the end its cutouts' u runs from
     (below), running to an end of the edge or stopping at least `SMALLEST_MM` short of it. Bent, its sheet's flat is notched under
     it as deep as the bend takes back, where the walls would meet drawn sharp; beside it the sheet reaches that line (a relief of
-    no width; a wider one is drawn as the outline's own corners). A bend along part of a side stands on a sheet.
+    no width). A bend along part of a side stands on a sheet. A tab on a sheet may (amendment 12) stand `inset_mm` in from the
+    edge named, where a CAD program stands it inside the sheet's edge (half the thickness, for a tab whose outside face is flush
+    with that edge): the walls meet drawn sharp on the line that far in, and the sheet is notched under the tab to it (and on by
+    the bend's set back); and it may have bend reliefs, `relief_width_mm` and `relief_depth_mm` together: beside each end of it
+    short of the edge's end a notch that wide along the edge and that deep into the sheet from the line where the walls meet,
+    deeper than its bend takes back.
   - `profile` (amendment 1): an open polyline `section_mm` [[u, v], ...] swept straight from 0 to `length_mm` `along` x, y or z, one
     flat wall per segment (`id.1`, `id.2`, ...) joined where the section turns: an L, a C, a Z, a hat. Along x the section's [u, v]
     lies in (y, z), along y in (x, z), along z in (x, y) (`FRAMES`).
@@ -219,6 +224,12 @@ class Flange:
     # from; None: along the whole edge
     length_mm: float | None = None
     along_mm: float | None = None
+    # a tab's bend reliefs (amendment 12): a notch this wide along the edge beside each end of the tab that stops short of the edge's
+    # end, this deep into its sheet from where the walls would meet drawn sharp; None: no relief beyond the bend's own notch
+    relief_width_mm: float | None = None
+    relief_depth_mm: float | None = None
+    # a tab standing in from its sheet's edge (amendment 12): the walls meet drawn sharp on the line this far in from the edge named
+    inset_mm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -677,7 +688,8 @@ def _along(raw: Any, what: str) -> str:
 
 def _flange(move: dict, ident: str, reader: _Reader, walls: set[str]) -> Flange:
     what = f"The flange {ident}"
-    found = _keys(move, what, ("id", "move", "on", "height_mm", "angle_degrees", "side"), ("bend_radius_mm", "length_mm", "along_mm"))
+    found = _keys(move, what, ("id", "move", "on", "height_mm", "angle_degrees", "side"),
+                  ("bend_radius_mm", "length_mm", "along_mm", "relief_width_mm", "relief_depth_mm", "inset_mm"))
     on = _keys(found["on"], f"{what}'s place", ("wall", "edge_at_mm"))
     if on["wall"] not in walls:
         raise RecipeRefused(f"{what} stands on {str(on['wall'])[:NAME_LONGEST]}, which is no sheet or flange before it")
@@ -695,11 +707,21 @@ def _flange(move: dict, ident: str, reader: _Reader, walls: set[str]) -> Flange:
     if ("length_mm" in found) != ("along_mm" in found):
         raise RecipeRefused(f"{what} states its length along its edge and where its middle is along it together, or neither (then it "
                             "stands along the whole edge)")
+    if ("relief_width_mm" in found) != ("relief_depth_mm" in found):
+        raise RecipeRefused(f"{what} states its bend reliefs' width and depth together, or neither")
     if "length_mm" not in found:
+        if "relief_width_mm" in found or "inset_mm" in found:
+            kind = "bend reliefs" if "relief_width_mm" in found else "an inset"
+            raise RecipeRefused(f"{what} stands along its whole edge, and {kind} belong to a tab (with its length and where its middle "
+                                "is): a whole edge set in is a smaller sheet, and it has no ends short of the edge's to relieve")
         return Flange(ident, on["wall"], point, height, angle, found["side"], bend)
+    relief = ((reader.size(found["relief_width_mm"], f"{what}'s bend reliefs' width", ident, "relief_width_mm"),
+               reader.size(found["relief_depth_mm"], f"{what}'s bend reliefs' depth", ident, "relief_depth_mm"))
+              if "relief_width_mm" in found else (None, None))
+    inset = reader.size(found["inset_mm"], f"{what}'s inset from its edge", ident, "inset_mm") if "inset_mm" in found else None
     return Flange(ident, on["wall"], point, height, angle, found["side"], bend,
                   reader.size(found["length_mm"], f"{what}'s length along its edge", ident, "length_mm"),
-                  reader.size(found["along_mm"], f"{what}'s middle along its edge", ident, "along_mm"))
+                  reader.size(found["along_mm"], f"{what}'s middle along its edge", ident, "along_mm"), *relief, inset)
 
 
 def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
@@ -1320,9 +1342,10 @@ def _flange_span(flange: Flange, start: np.ndarray, end: np.ndarray) -> tuple[np
 
 def _flange_wall(gmsh, flange: Flange, base: _Wall) -> _Wall:
     """The flange's quadrilateral on the straight edge of its wall nearest the point it states, along the whole of it or the part
-    it states."""
+    it states, or on the line `inset_mm` in from that part (amendment 12)."""
     start, end, out = _flange_edge(gmsh, flange, base)
     start, end = _flange_span(flange, start, end)
+    start, end = start - (flange.inset_mm or 0.0) * out, end - (flange.inset_mm or 0.0) * out
     way = _flange_way(flange, out, base.normal)
     geometry = _quad(start, end, way)
     normal = _side_a(np.cross(end - start, way) / float(np.linalg.norm(np.cross(end - start, way))))
@@ -1409,11 +1432,19 @@ class _Stood:
 
 @dataclass
 class _Trim:
-    """A bend taking a wall's flat back from one of its sides, by `setback`, along `span` of it (as `_Stood.span`)."""
+    """A bend taking a wall's flat back from one of its sides, by `setback`, along `span` of it (as `_Stood.span`); for a tab
+    (amendment 12) also its inset, and its bend reliefs beside it."""
 
     setback: float
     flange: str
     span: tuple[float, float, float]
+    relief: tuple[float, float] | None = None  # its bend reliefs' width along the side and depth into the sheet (amendment 12)
+    inset: float = 0.0  # how far in from the side the walls meet drawn sharp (amendment 12)
+
+    @property
+    def back(self) -> float:
+        """How far the sheet is taken back from its side under the flange: its inset and its bend's setback."""
+        return self.inset + self.setback
 
     def flush(self, end: int) -> bool:
         """Whether it runs to the side's first corner (0) or its second (1)."""
@@ -1454,6 +1485,7 @@ def _stood(gmsh, recipe: Recipe) -> dict[str, _Stood]:
         base = walls[move.on]
         edge_start, edge_end, out = _flange_edge(gmsh, move, base)
         start, end = _flange_span(move, edge_start, edge_end)
+        start, end = start - (move.inset_mm or 0.0) * out, end - (move.inset_mm or 0.0) * out
         wall = _flange_wall(gmsh, move, base)
         gmsh.model.occ.synchronize()
         walls[move.id] = wall
@@ -1466,6 +1498,11 @@ def _stood(gmsh, recipe: Recipe) -> dict[str, _Stood]:
             span = (s0, s1, length)
         found[move.id] = _Stood(start, end, out, base.normal, side, tuple(wall.geometry[1]), span)
     return found
+
+
+def _notched(flange: Flange) -> bool:
+    """Whether a flange takes its wall back from the edge it stands on: bent, relieved or set in from it."""
+    return bool(flange.bend_radius_mm or flange.relief_width_mm is not None or flange.inset_mm)
 
 
 def _setback(flange: Flange) -> float:
@@ -1490,22 +1527,31 @@ def _bent_walls(gmsh, recipe: Recipe) -> tuple[Recipe, list[_Wall], list[_Join],
     sheet_ids = {s.id for s in recipe.sheets}
     sides = {s.id: len(s.outline.points) for s in recipe.sheets} | {f.id: 4 for f in flanges}
     trims: dict[str, dict[int, list[_Trim]]] = {}
-    for flange in (f for f in flanges if f.bend_radius_mm):
+    for flange in (f for f in flanges if _notched(f)):
         place = stood[flange.id]
+        relieved = flange.relief_width_mm is not None and flange.relief_depth_mm is not None
+        if (relieved or flange.inset_mm) and flange.on not in sheet_ids:
+            kind = "has bend reliefs" if relieved else "is set in from its edge"
+            raise RecipeRefused(f"The flange {flange.id} {kind} and stands on the flange {flange.on}; a tab with bend reliefs or set in "
+                                "from its edge stands on a sheet")
         if place.side is None or place.span is None:
             under = next((s for s in recipe.sheets if s.id == flange.on), None)
             if under is not None and under.outline.rounded:
                 raise RecipeRefused(f"The bend of {flange.id} stands on a side of {flange.on} whose corners are rounded; a bend stands on a "
                                     "side with sharp corners")
-            raise RecipeRefused(f"The flange {flange.id} is bent where it stands on an edge of {flange.on} that is no whole side of its "
-                                "outline or its quadrilateral; a bend is drawn along a straight side")
+            kind = "bent" if flange.bend_radius_mm else "relieved" if relieved else "set in"
+            raise RecipeRefused(f"The flange {flange.id} is {kind} where it stands on an edge of {flange.on} that is no whole side of its "
+                                "outline or its quadrilateral; a bend, a relief or an inset is drawn along a straight side")
         if not place.whole and flange.on not in sheet_ids:
             raise RecipeRefused(f"The flange {flange.id} is bent along part of a side of the flange {flange.on}; a bend along part of a "
                                 "side stands on a sheet today")
-        setback = _setback(flange)
-        trims.setdefault(flange.on, {}).setdefault(place.side, []).append(_Trim(setback, flange.id, place.span))
-        own = float(np.linalg.norm(place.end - place.start))
-        trims.setdefault(flange.id, {})[0] = [_Trim(setback, flange.id, (0.0, own, own))]
+        setback = _setback(flange) if flange.bend_radius_mm else 0.0
+        relief = (flange.relief_width_mm, flange.relief_depth_mm) if relieved else None
+        trims.setdefault(flange.on, {}).setdefault(place.side, []).append(_Trim(setback, flange.id, place.span, relief,
+                                                                                  flange.inset_mm or 0.0))
+        if flange.bend_radius_mm:
+            own = float(np.linalg.norm(place.end - place.start))
+            trims.setdefault(flange.id, {})[0] = [_Trim(setback, flange.id, (0.0, own, own))]
     for flange in flanges:
         place, cut = stood[flange.id], trims.get(flange.on, {})
         if not cut:
@@ -1515,13 +1561,15 @@ def _bent_walls(gmsh, recipe: Recipe) -> tuple[Recipe, list[_Wall], list[_Join],
             raise RecipeRefused(f"The flange {flange.id} stands on a side of {flange.on} that the bend of {by} shortens; a flange stands "
                                 "on a side no bend shortens")
         n, (s0, s1, length) = sides[flange.on], place.span
-        shortened = ([t.flange for t in cut.get((place.side - 1) % n, []) if t.flush(1) and s0 < t.setback - READ_MM]
-                     + [t.flange for t in cut.get((place.side + 1) % n, []) if t.flush(0) and s1 > length - t.setback + READ_MM])
+        shortened = ([t.flange for t in cut.get((place.side - 1) % n, []) if t.flush(1) and s0 < t.back - READ_MM]
+                     + [t.flange for t in cut.get((place.side + 1) % n, []) if t.flush(0) and s1 > length - t.back + READ_MM])
         if shortened:
             raise RecipeRefused(f"The flange {flange.id} stands on a side of {flange.on} that the bend of {shortened[0]} shortens; a flange "
                                 "stands on a side no bend shortens, or on the part of it the bend leaves")
+        own_relief = next((t.relief[0] for t in cut.get(place.side, []) if t.flange == flange.id and t.relief), 0.0)
         beside = [t.flange for t in cut.get(place.side, []) if t.flange != flange.id
-                  and s0 < t.span[1] + SMALLEST_MM and t.span[0] < s1 + SMALLEST_MM]
+                  and s0 - own_relief < t.span[1] + (t.relief[0] if t.relief else 0.0) + SMALLEST_MM
+                  and t.span[0] - (t.relief[0] if t.relief else 0.0) < s1 + own_relief + SMALLEST_MM]
         if beside:
             raise RecipeRefused(f"The flanges {flange.id} and {beside[0]} stand on parts of one side of {flange.on} that meet; flanges on "
                                 "one side stand apart")
@@ -1598,14 +1646,28 @@ def _cut_back(sheet: Sheet, trims: dict[int, list[_Trim]], stood: dict[str, _Sto
                 if abs(float(side @ run)) > READ_MM * length:
                     raise RecipeRefused(f"{what} stands on a side of {sheet.id} whose neighbouring sides are not square to it; a bend "
                                         "runs to a corner of a side only where that corner is square")
-                if 0 < float(side @ inward) < trim.setback + SMALLEST_MM:  # a side running out from it (a notch's) grows instead
-                    raise RecipeRefused(f"{what} takes {_mm(trim.setback)} back from its side of {sheet.id}, more than the sides beside it "
+                if 0 < float(side @ inward) < trim.back + SMALLEST_MM:  # a side running out from it (a notch's) grows instead
+                    raise RecipeRefused(f"{what} takes {_mm(trim.back)} back from its side of {sheet.id}, more than the sides beside it "
                                         "are long; a smaller radius or a longer side is drawn")
-                moved[corner] = moved[corner] + trim.setback * inward
+                moved[corner] = moved[corner] + trim.back * inward
             low, high = a + trim.span[0] * run, a + trim.span[1] * run
-            deep = trim.setback * inward
-            inserted.setdefault(k, []).extend(([] if trim.flush(0) else [low, low + deep]) + ([] if trim.flush(1) else [high + deep, high]))
-            bands.append(([low, high, high + deep, low + deep], trim.flange))
+            deep, line = trim.back * inward, trim.inset * inward
+            first, last = [low, low + deep], [high + deep, high]
+            if trim.relief is not None:  # a notch beside each end short of the side's, `width` along it and `depth` into the sheet
+                width, depth = trim.relief
+                if depth < trim.setback + SMALLEST_MM:
+                    raise RecipeRefused(f"The bend reliefs of {trim.flange} are {_mm(depth)} deep, and its bend takes the sheet "
+                                        f"{_mm(trim.setback)} back; a relief reaches at least {_mm(SMALLEST_MM)} deeper than its bend")
+                side = float(np.linalg.norm(b - a))
+                if (not trim.flush(0) and trim.span[0] - width < SMALLEST_MM) or (not trim.flush(1) and trim.span[1] + width > side - SMALLEST_MM):
+                    raise RecipeRefused(f"The bend reliefs of {trim.flange}, {_mm(width)} wide beside its ends, run past the ends of its side "
+                                        f"of {sheet.id}; a relief stops at least {_mm(SMALLEST_MM)} short of a corner")
+                notch = line + depth * inward
+                first = [low - width * run, low - width * run + notch, low + notch, low + deep]
+                last = [high + deep, high + notch, high + width * run + notch, high + width * run]
+            inserted.setdefault(k, []).extend(([] if trim.flush(0) else first) + ([] if trim.flush(1) else last))
+            if trim.setback > 0:
+                bands.append(([low + line, high + line, high + deep, low + deep], trim.flange))
     corners: list[tuple[float, float]] = []
     radii: list[float] = []
     for k in range(n):
@@ -1727,7 +1789,7 @@ def _measure(gmsh, recipe: Recipe) -> _Built:
     joins: list[_Join] = []
     moves: dict[str, list[str]] = {}
     bent: set[frozenset[str]] = set()
-    if any(isinstance(move, Flange) and move.bend_radius_mm for move in recipe.walls):
+    if any(isinstance(move, Flange) and _notched(move) for move in recipe.walls):
         drawn, walls, joins, bent = _bent_walls(gmsh, recipe)
     else:
         drawn, walls = recipe, _sheets(gmsh, recipe)

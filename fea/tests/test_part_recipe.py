@@ -781,6 +781,88 @@ def test_a_flange_along_part_of_a_side_that_cannot_be_drawn_is_refused_saying_wh
     assert not list(tmp_path.iterdir())
 
 
+# --- tabs set in from their edge, with bend reliefs (ADR-0226 amendment 12) --------------------------------------------------------
+
+def cad_tab(length, along, inset=None, relief=None, radius=None, **changed):
+    """A tab as a CAD program draws it: set in `inset` from its edge, with reliefs (width, depth) beside its ends, bent or sharp."""
+    move = tab(length, along, **changed)
+    if inset is not None:
+        move["inset_mm"] = inset
+    if relief is not None:
+        move["relief_width_mm"], move["relief_depth_mm"] = relief
+    return bent(move, radius) if radius else move
+
+
+def outline_of(drawn, feature="plate"):
+    wall = next(w for w in drawn.part_map["walls"] if w["id"] == drawn.features[feature]["wall"])
+    return wall, [tuple(round(v, 6) + 0.0 for v in pc["from_mm"][:2]) for pc in next(lp for lp in wall["loops"] if lp["is"] == "outline")["pieces"]]
+
+
+@needs_gmsh
+def test_a_tab_set_in_from_its_edge_with_reliefs_notches_its_sheet_as_a_cad_program_draws_it(tmp_path):
+    # the far side (y = 200) runs along x; a tab 40 long centred 60 along it, set in 1 mm: the walls meet on y = 199, and the plate is
+    # notched under the tab to that line and on by its bend (3 mm), to y = 196; a relief 1.5 wide beside each end reaches 5 mm past
+    # the line, to y = 194. Beside the reliefs the plate runs out to its edge.
+    drawn = draw_recipe(read_recipe(part(rectangle(), cad_tab(40, 60, 1, (1.5, 5), 3))), tmp_path / "tab.step")
+    plate, points = outline_of(drawn)
+    assert plate["area_mm2"] == pytest.approx(200 * 120 - 40 * 4 - 2 * 1.5 * 6)
+    assert points == [(0, 0), (120, 0), (120, 200), (81.5, 200), (81.5, 194), (80, 194), (80, 196), (40, 196), (40, 194), (38.5, 194),
+                      (38.5, 200), (0, 200)]
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    lip, bend = walls[drawn.features["lip"]["wall"]], walls[drawn.features["lip.bend"]["wall"]]
+    assert lip["area_mm2"] == pytest.approx(47 * 40) and lip["centre_mm"][1] == pytest.approx(199)
+    assert bend["area_mm2"] == pytest.approx(3 * math.pi / 2 * 40)
+    # sharp, the plate is notched to the line the walls meet on; set in alone, it steps out beside the tab
+    sharp = draw_recipe(read_recipe(part(rectangle(), cad_tab(40, 60, 1, (1.5, 5)))), tmp_path / "sharp.step")
+    plate, points = outline_of(sharp)
+    assert plate["area_mm2"] == pytest.approx(200 * 120 - 40 * 1 - 2 * 1.5 * 6) and len(points) == 12
+    assert [(j["is"], j["angle_degrees"]) for j in sharp.part_map["wall_joins"]] == [("corner", 90.0)]
+    assert next(w for w in sharp.part_map["walls"] if w["id"] == sharp.features["lip"]["wall"])["centre_mm"] == pytest.approx(
+        [60, 199, 25], abs=1e-6)
+    stepped = draw_recipe(read_recipe(part(rectangle(), cad_tab(40, 60, 1))), tmp_path / "stepped.step")
+    plate, points = outline_of(stepped)
+    assert plate["area_mm2"] == pytest.approx(200 * 120 - 40) and len(points) == 8
+    # relieved alone, the notches start at the edge; a tab run to the end of its side is relieved at its other end only, and set
+    # in, the corner it runs to moves in
+    relieved = draw_recipe(read_recipe(part(rectangle(), cad_tab(40, 60, None, (1.5, 5), 3))), tmp_path / "relieved.step")
+    assert outline_of(relieved)[0]["area_mm2"] == pytest.approx(200 * 120 - 40 * 3 - 2 * 1.5 * 5)
+    at_end = draw_recipe(read_recipe(part(rectangle(), cad_tab(40, 100, 1, (1.5, 5), 3))), tmp_path / "end.step")
+    plate, points = outline_of(at_end)
+    assert plate["area_mm2"] == pytest.approx(200 * 120 - 40 * 4 - 1.5 * 6)
+    assert (120, 196) in points and (120, 200) not in points and len(points) == 8
+
+
+@pytest.mark.parametrize("described, says", [
+    (part(rectangle(), {**tab(40, 60), "relief_width_mm": 2}), "states its bend reliefs' width and depth together, or neither"),
+    (part(rectangle(), {**flange(), "relief_width_mm": 2, "relief_depth_mm": 5}),
+     "stands along its whole edge, and bend reliefs belong to a tab"),
+    (part(rectangle(), {**flange(), "inset_mm": 1}), "stands along its whole edge, and an inset belong to a tab"),
+    (part(rectangle(), cad_tab(40, 60, 0)), "The flange lip's inset from its edge is 0 mm"),
+])
+def test_a_tab_set_in_or_relieved_stated_wrong_is_refused_saying_why(described, says):
+    with pytest.raises(RecipeRefused, match=re.escape(says)):
+        read_recipe(described)
+
+
+@needs_gmsh
+@pytest.mark.parametrize("described, says", [
+    (part(rectangle(), cad_tab(40, 60, 1, (1.5, 3), 3)),
+     "The bend reliefs of lip are 3 mm deep, and its bend takes the sheet 3 mm back; a relief reaches at least"),
+    (part(rectangle(), cad_tab(40, 21, None, (2, 5))), "The bend reliefs of lip, 2 mm wide beside its ends, run past the ends of its side"),
+    (part(rectangle(), cad_tab(30, 20, None, (3, 5), ident="one"), cad_tab(30, 55, None, (3, 5), ident="two")),
+     "The flanges one and two stand on parts of one side of plate that meet"),
+    (part(rectangle(), flange(at=(120, 100, 0), ident="side"), cad_tab(50, 100, 1, wall="side", at=(120, 100, 50), height=10, ident="top")),
+     "The flange top is set in from its edge and stands on the flange side; a tab with bend reliefs or set in from its edge stands on a "
+     "sheet"),
+    (part(rectangle(10, 120), cad_tab(40, 100, 6, None, 5, at=(60, 10, 0))),
+     "The bend of lip takes 11 mm back from its side of plate, more than the sides beside it are long"),
+])
+def test_a_tab_set_in_or_relieved_that_cannot_be_drawn_is_refused_saying_why(tmp_path, described, says):
+    with pytest.raises(RecipeRefused, match=re.escape(says)):
+        draw_recipe(read_recipe(described), tmp_path / "part.step")
+    assert not list(tmp_path.iterdir())
+
+
 # --- a sheet laid on another (amendment 4) -----------------------------------------------------------------------------------------
 
 

@@ -21,7 +21,11 @@ The grammar (ADR-0226):
   wall's thickness, `bend_radius_mm` (one radius) or `bend_a_radius_mm`, `bend_b_radius_mm`, ... (several, in the order the flanges
   are built out from the base wall) (ADR-0226 amendment 5); a flange along part of a side, a tab, by its family's `flange_length_mm`
   and, where it is neither centred nor at an end of its side, `flange_along_mm`, where its middle is along that side from its end
-  (`flanges_along_mm`, `flanges_along_2_mm`, ... each place of a family of several) (ADR-0226 amendment 7);
+  (`flanges_along_mm`, `flanges_along_2_mm`, ... each place of a family of several) (ADR-0226 amendment 7); a tab set in from its
+  sheet's edge as a CAD program stands it, by `tab_inset_mm`, how far in from that edge the walls meet drawn sharp, and its bend
+  reliefs beside its ends by `relief_width_mm` (along the side) and `relief_depth_mm` (into the sheet from that line), a letter each
+  where tabs differ (`tab_inset_a_mm`, `relief_a_width_mm`, `relief_a_depth_mm`, in the order the flanges are built) (ADR-0226
+  amendment 12);
 - the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
   number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
   and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
@@ -45,7 +49,8 @@ WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as name
          "cutout's corners sharp or rounded, those in a row by their count and spacing) and any flanges standing on its straight sides "
          "(each a rectangle along a side, the whole of it or part of it as a tab by its length and where its middle is along the side, by "
          "its height and its angle from the wall it stands on, flanges of one height, angle and length sharing those sizes: a bracket, a "
-         "channel, a Z or a hat section), each joined sharp or by a bend, a bend's radius taken at "
+         "channel, a Z or a hat section), a tab set in from its sheet's edge and relieved beside its ends as a CAD program draws it, "
+         "each joined sharp or by a bend, a bend's radius taken at "
          "the middle of the wall's thickness and its walls' sizes reaching where they would meet drawn sharp, a flange's holes placed "
          "along it from the end of the edge it stands on and up it from that edge. Drawn again at these sizes it is the file's part "
          "to within 0.01 mm. Places are measured from the corner of the part's outline where x and y are least (where a rounded corner's "
@@ -62,6 +67,8 @@ _STEP = re.compile(r"step_([xy])(\d+)_mm")
 _CORNER = re.compile(r"(inside_)?corner(?:_([a-z]))?_radius_mm")
 _FLANGE = re.compile(r"(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees|length_mm|along(?:_(\d+))?_mm)")
 _BEND = re.compile(r"bend(?:_([a-z]))?_radius_mm")
+_INSET = re.compile(r"tab_inset(?:_([a-z]))?_mm")  # a tab set in from its sheet's edge (ADR-0226 amendment 12)
+_RELIEF = re.compile(r"relief(?:_([a-z]))?_(width|depth)_mm")  # a tab's bend reliefs (amendment 12)
 _BASE = {"width_mm": "the base wall's width, across it (x)", "length_mm": "the base wall's length, along it (y)"}  # a part with flanges
 _FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|"
                       r"along_mm|up_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|row_pitch_mm|row_pitch_x_mm|"
@@ -76,7 +83,8 @@ def size_unit(name: str) -> str:
 
 def is_rebuilt_name(name: Any) -> bool:
     """Whether a name is one a rebuilt part's size can have (the grammar above)."""
-    return isinstance(name, str) and (name in _OUTLINE or any(grammar.fullmatch(name) for grammar in (_STEP, _CORNER, _FLANGE, _BEND, _FEATURE)))
+    return isinstance(name, str) and (name in _OUTLINE or any(grammar.fullmatch(name) for grammar in (_STEP, _CORNER, _FLANGE, _BEND, _INSET, _RELIEF,
+                                                                                       _FEATURE)))
 
 
 def size_role(name: str, names: Iterable[str] = ()) -> str:
@@ -116,6 +124,23 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
             return "the radius of the bends, at the middle of the wall's thickness (half the thickness more than inside each bend)"
         return (f"the radius of bends {letter.upper()}, at the middle of the wall's thickness (half the thickness more than inside each "
                 f"bend): the {_ordinal(ord(letter) - ord('a') + 1)} radius met building the flanges out from the base wall")
+    inset = _INSET.fullmatch(name)
+    if inset:
+        letter = inset.group(1)
+        if not letter:
+            return ("how far a tab stands in from the edge of the sheet beside it, where the walls meet drawn sharp (half the thickness "
+                    "where its outside face is flush with that edge)")
+        return (f"how far tabs {letter.upper()} stand in from the edge of the sheet beside them, where the walls meet drawn sharp: the "
+                f"{_ordinal(ord(letter) - ord('a') + 1)} inset met building the flanges out from the base wall")
+    relief = _RELIEF.fullmatch(name)
+    if relief:
+        letter, what = relief.groups()
+        said = ("the width of {} beside a tab's ends, along the side it stands on" if what == "width" else
+                "the depth of {} beside a tab's ends, into the sheet from where the walls meet drawn sharp")
+        if not letter:
+            return said.format("the bend reliefs")
+        return (said.format(f"bend reliefs {letter.upper()}") + f": the {_ordinal(ord(letter) - ord('a') + 1)} relief met building the "
+                "flanges out from the base wall")
     step = _STEP.fullmatch(name)
     if step:
         axis, n = step.groups()

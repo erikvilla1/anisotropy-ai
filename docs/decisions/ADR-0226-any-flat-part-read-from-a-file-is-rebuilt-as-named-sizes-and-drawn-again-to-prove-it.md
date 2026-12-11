@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -533,3 +533,39 @@ curve listed; the trailing edge's clamp carried as before; the carried setup has
 side as 45 and 75 mm edges, clamped and loaded along both, is clamped and loaded along the drawing's one side; a clamp along the 45 mm
 edge alone is listed ("part of that stretch"). The onto, replace, recipe and rebuild tests: 210 passed. API (part drawing, part match,
 rebuilt part): 75 passed.
+
+## Amendment 12, 2026-12-11 (a tab set in from its sheet's edge, with bend reliefs, as a CAD program draws it; within the plan the founder asked to deploy)
+
+**Context.** A sheet-metal tab from a CAD program is not a flange on the sheet's edge. Its outside face is flush with that edge, so
+at the mid-surface the walls meet half the thickness in from it and the sheet beside the tab reaches past that line; and a bend that
+stops short of a corner has a relief cut beside each end of it, a narrow notch deeper than the bend, so the metal does not tear.
+Amendment 7 read such a file, but as a polygon round the notches: a 61 x 160 mm sheet with a 2 mm tab came back as eight sizes
+(`step_x1_mm` 1, `step_x2_mm` 7, `step_y1_mm` 39 ... `step_y4_mm` 121) that an engineer cannot change as a tab, and a tab made
+longer left its reliefs where they were.
+
+**Options.**
+1. Keep the polygon: every size proved, none of them a tab's.
+2. Tie the inset to the thickness (half of it): the rebuild reads mid-surfaces and the layup gives the thickness, so the sheet's
+   outline would change when the plies do; and other CAD programs place a tab elsewhere ("bend outside", an offset).
+3. **Chosen:** two named things on a tab on a sheet, each a size. `inset_mm`: the walls meet drawn sharp on the line that far in from
+   the edge named, and the sheet is notched under the tab to that line and on by the bend's set back. `relief_width_mm` with
+   `relief_depth_mm`: beside each end of the tab short of the side's end, a notch that wide along the edge and that deep into the
+   sheet from where the walls meet, deeper than the bend takes back. A whole-edge flange, or a tab on a flange, takes neither.
+
+**Decision.** `part_recipe` draws them (`Flange.inset_mm`, `relief_width_mm`, `relief_depth_mm`; `_cut_back` notches the sheet).
+`part_rebuild._set_in` reads them from the sheet's outline beside each end of a tab on the base: a step out to the edge running on
+(set in), or a notch back from where the walls meet, along the edge and out past that line to the edge running on (a relief, and the
+inset where it steps out past the line); a tab run to a corner says nothing at that end. Both ends must agree; then the outline is
+read as the edge the tab stands in from, and the sizes are `tab_inset_mm`, `relief_width_mm` and `relief_depth_mm` (letters where
+tabs differ, in the order the flanges are built). A sheet notched any other way keeps its own corners, and a part the reading leaves
+unread is read again as before this amendment, so no part read before is lost. The API and the page say each size in words.
+
+**Evidence.** `fea/tests/test_part_rebuild.py::test_a_solid_tab_bent_with_reliefs_is_rebuilt_set_in_from_its_sheets_edge_with_its_reliefs_named`:
+the 2 mm CAD tab is a 61 x 160 mm rectangle with a tab 80 long, set in 1 mm (the note says: half the thickness, its outside face
+flush), reliefs 1 mm wide and 6 mm deep, bend 4 mm, proved; drawn again with deeper reliefs and a longer tab. Round trips, either face
+up, of sharp and bent tabs, set in and relieved alone or together, a tab run to the end of its side, and two tabs that differ
+(`tab_inset_a_mm`, `relief_b_depth_mm`): all proved with no `step_` size. A sheet stepped 1 mm beside one end of a tab and 2 mm
+beside the other stays a proved polygon. `fea/tests/test_part_recipe.py`: the drawn outline point by point, areas, and nine
+refusals. The fea part tests: 325 passed. API (rebuilt part, part start and its bank, part match, plans, designs, orchestrator):
+see the pull request. One question joins `tests/assistant-questions/part-start.json` (56): "Make the bend reliefs 8 mm deep."; its
+real-model check is owed.

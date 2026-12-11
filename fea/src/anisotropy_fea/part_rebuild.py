@@ -43,7 +43,11 @@ How a description is written (`rebuild`):
   long, its middle placed along the side from the end its holes' u runs from: half the side where it is centred, half its own
   length where it runs to that end, the side less half its length where it runs to the other, else `flange_along_mm` (in a family
   of several, `flanges_along_mm`, `flanges_along_2_mm`, ... for each place). A bent tab's sheet is notched under its bend; folded
-  sharp, the notch is gone. A solid's tab drawn with reliefs is read at its mid-surface as a sheet whose outline runs round them.
+  sharp, the notch is gone. A tab as a CAD program draws it (`_set_in`, amendment 12) stands in from its sheet's edge, the sheet
+  beside it reaching past the line the walls meet on (half the thickness, where the tab's outside face is flush with the edge),
+  with a bend relief beside each end of it: its `tab_inset_mm`, and its reliefs' `relief_width_mm` along the edge and
+  `relief_depth_mm` into the sheet from that line (letters where tabs differ, `tab_inset_a_mm`, `relief_a_width_mm`, ...), the
+  sheet's outline read as the edge it stands in from. A sheet notched otherwise is read as its outline's own corners.
 - The bends (`_sharpened`): each wall curved one way between two flat walls, tangent to both along their whole edges, is folded into
   the corner where the two walls' planes meet, so heights and widths are those of the part drawn sharp at the middle of the wall's
   thickness (not the outside mould lines a sheet-metal drawing often uses); its radius there is `bend_radius_mm` where all
@@ -1113,6 +1117,130 @@ class _Flange:
     plane: _Plane  # its own axes, where its holes are placed (amendment 6)
     holes: list[_Hole]
     span: tuple[float, float] | None = None  # along part of the side (amendment 7): from and to, from that side's first corner
+    set_in: _Set | None = None  # a tab standing in from its sheet's edge, with its reliefs (amendment 12)
+    out: np.ndarray | None = None  # across the side it stands on, away from that wall's middle, in the description's axes
+
+
+@dataclass
+class _Set:
+    """A tab's place on its sheet as the sheet's outline shows it (ADR-0226 amendment 12): how far in from the sheet's edge the walls
+    meet drawn sharp, the way out across that edge in the file's axes, and its bend reliefs' width along the edge and depth into
+    the sheet from that line (None: none)."""
+
+    inset: float
+    out: np.ndarray
+    relief: tuple[float, float] | None
+
+
+def _set_in(base: dict[str, Any], order: list[tuple[dict[str, Any], dict[str, Any]]]) -> dict[str, _Set]:
+    """Each tab on the base that a CAD program has set in from the sheet's edge or relieved, read from the sheet's outline beside
+    each end of it short of a corner: a step out to a line running on beyond it (set in), or a notch back from the line the walls
+    meet on, along the edge and out past that line to the edge running on beyond it (a relief, and the inset where it steps out
+    past the line). Both ends alike, the outline is redrawn as the edge the tab stands in from: the notches filled, the line under
+    the tab carried out to the edge. A sheet notched any other way is left as it is, its corners its own (amendment 12)."""
+    found: dict[str, _Set] = {}
+    normal = _way(_vector(base.get("normal"), "The wall's facing"))
+    middle = _vector(base.get("centre_mm"), "The wall's centre")
+    for child, parent in order:
+        if parent is not base:
+            continue
+        own = [pc for pc in _outline_pieces(child) if isinstance(pc, dict)]
+        if len(own) != 4 or any(pc.get("is") != "line" for pc in own):
+            continue
+        feet = [(_vector(pc["from_mm"], "A piece's start"), _vector(pc["to_mm"], "A piece's end")) for pc in own]
+        pieces = _outline_pieces(base)
+        n = len(pieces)
+        seam = next((k for k, pc in enumerate(pieces) if isinstance(pc, dict) and pc.get("is") == "line"
+                     and any(min(np.linalg.norm(_vector(pc["from_mm"], "A piece's start") - c) + np.linalg.norm(_vector(pc["to_mm"], "A piece's end") - d),
+                                 np.linalg.norm(_vector(pc["from_mm"], "A piece's start") - d) + np.linalg.norm(_vector(pc["to_mm"], "A piece's end") - c))
+                             <= 2 * SAME_MM for c, d in feet)), None)
+        if seam is None or n < 5:
+            continue
+        a, b = _vector(pieces[seam]["from_mm"], "A piece's start"), _vector(pieces[seam]["to_mm"], "A piece's end")
+        along = _way(b - a)
+        out = _way(np.cross(along, normal))  # the outline runs counterclockwise seen from side A, so the sheet lies to its left
+        if float((middle - a) @ out) >= 0:  # and the flange's way out is away from the sheet's middle, as the description draws it
+            continue
+        ends = [_set_end(pieces, seam, step, along * step, out) for step in (1, -1)]
+        if any(end is None for end in ends) or all(end == "corner" for end in ends):
+            continue
+        read = [end for end in ends if end != "corner"]
+        inset, relief = read[0]
+        if any(abs(i - inset) > SAME_MM or (r is None) != (relief is None)
+               or (r is not None and relief is not None and max(abs(r[0] - relief[0]), abs(r[1] - relief[1])) > SAME_MM)
+               for i, r in read[1:]):
+            continue
+        if inset <= SAME_MM and relief is None:
+            continue
+        inset = max(inset, 0.0)
+        cut = [0 if end == "corner" else 3 if relief is not None else 1 if inset > SAME_MM else 0 for end in ends]
+        if n < 1 + sum(cut) + 2:
+            continue
+        _fill(base, seam, cut, inset, out, relief, [end == "corner" for end in ends])
+        found[str(child["id"])] = _Set(inset, out, relief)
+    return found
+
+
+def _set_end(pieces: list[dict[str, Any]], seam: int, step: int, away: np.ndarray, out: np.ndarray
+             ) -> tuple[float, tuple[float, float] | None] | str | None:
+    """How a sheet's outline runs on from one end of the line a tab stands on (`step` 1: on from its end; -1: back from its start),
+    `away` along it from the tab, `out` across it: "corner" where it turns into the sheet at a corner of it (the tab runs to the
+    corner); (inset, None) where it steps out by the inset and runs on (0 where it runs straight on); (inset, (width, depth)) for a
+    relief; None for anything else."""
+    n = len(pieces)
+
+    def run(j: int, way: np.ndarray) -> float | None:  # the length of the j-th piece on from that end, where it is a line running `way`
+        pc = pieces[(seam + step * j) % n]
+        if not isinstance(pc, dict) or pc.get("is") != "line":
+            return None
+        a, b = _vector(pc["from_mm"], "A piece's start"), _vector(pc["to_mm"], "A piece's end")
+        v = (b - a) if step > 0 else (a - b)
+        length = float(np.linalg.norm(v))
+        return length if length > SAME_MM and _runs_on(v / length, way) else None
+
+    if run(1, away) is not None:
+        return 0.0, None
+    stepped = run(1, out)
+    if stepped is not None:
+        return (stepped, None) if run(2, away) is not None else None
+    depth = run(1, -out)
+    if depth is None:
+        return None
+    width = run(2, away)
+    if width is None:
+        return "corner" if run(2, -away) is not None else None
+    back = run(3, out)
+    if back is None or run(4, away) is None or back - depth < -SAME_MM:
+        return None
+    return back - depth, (width, depth)
+
+
+def _fill(base: dict[str, Any], seam: int, cut: list[int], inset: float, out: np.ndarray, relief: tuple[float, float] | None,
+          corner: list[bool]) -> None:
+    """A sheet's outline redrawn as the edge a tab stands in from (`_set_in`): the `cut` pieces on from each end of the line it
+    stands on gone (the relief's notch, or the step out), that line carried out by `inset` to the edge, the pieces it now meets
+    running on to it; and the sheet's area and centre with the strip and the notches filled."""
+    pieces = _outline_pieces(base)
+    n = len(pieces)
+    a, b = _vector(pieces[seam]["from_mm"], "A piece's start"), _vector(pieces[seam]["to_mm"], "A piece's end")
+    shift = inset * out
+    pieces[seam]["from_mm"], pieces[seam]["to_mm"] = [float(v) for v in a + shift], [float(v) for v in b + shift]
+    pieces[(seam + cut[0] + 1) % n]["from_mm"] = pieces[seam]["to_mm"]
+    pieces[(seam - cut[1] - 1) % n]["to_mm"] = pieces[seam]["from_mm"]
+    gone = {(seam + j) % n for j in range(1, cut[0] + 1)} | {(seam - j) % n for j in range(1, cut[1] + 1)}
+    pieces[:] = [pc for k, pc in enumerate(pieces) if k not in gone]
+    added = [(float(np.linalg.norm(b - a)) * inset, (a + b) / 2 + shift / 2)]
+    if relief is not None:
+        width, depth = relief
+        for end, away, is_corner in ((b, _way(b - a), corner[0]), (a, _way(a - b), corner[1])):
+            if not is_corner:
+                added.append((width * (inset + depth), end + width / 2 * away + (inset - depth) / 2 * out))
+    area = float(base.get("area_mm2") or 0.0)
+    centre = _vector(base.get("centre_mm"), "A wall's centre")
+    more = sum(w for w, _ in added)
+    if area + more > 0:
+        base["centre_mm"] = [float(v) for v in (area * centre + sum(w * c for w, c in added)) / (area + more)]
+    base["area_mm2"] = area + more
 
 
 def _corner_lins(outline: dict[str, Any]) -> list[list[_Lin]] | None:
@@ -1145,10 +1273,12 @@ def _stands(own: list[np.ndarray], lines: list[tuple[np.ndarray, np.ndarray]], s
 
 
 def _standing(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str, Any], outline: dict[str, Any], frame: _Frame,
-              sizes: _Sizes) -> list[_Flange]:
+              sizes: _Sizes, set_in: dict[str, _Set] | None = None) -> list[_Flange]:
     """The walls standing on the base, and on each other, as flanges (ADR-0226 amendment 4): each a rectangle along a straight side
     of the wall it stands on, the whole of it or part of it (amendment 7), by its height from that side and its angle from that wall's
-    plane, with its holes in its own axes (amendment 6). Anything else is said, never guessed."""
+    plane, with its holes in its own axes (amendment 6); a tab set in from its sheet's edge (`set_in`, amendment 12) standing on the
+    side it is set in from. Anything else is said, never guessed."""
+    set_in = set_in or {}
     corners_lin = _corner_lins(outline)
     if corners_lin is None:
         raise _NotRead(f"Walls stand on its {outline['is']} outline, and a flange is drawn on a straight side of a rectangle or a "
@@ -1169,7 +1299,9 @@ def _standing(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str
                  for lp in parent["loops"] if isinstance(lp, dict) and lp.get("is") == "outline"
                  for pc in lp.get("pieces") or [] if isinstance(pc, dict) and pc.get("is") == "line"]
         sides = corners[under]
-        stood = _stands(own, lines, sides)
+        placed = set_in.get(ident)
+        shift = frame.way(placed.inset * placed.out) if placed is not None else np.zeros(3)
+        stood = _stands([corner + shift for corner in own], lines, sides)
         if stood is None:
             raise _NotRead(f"{what} does not stand along one straight side of it, and a flange is drawn along a straight side today")
         k, j = stood
@@ -1195,13 +1327,17 @@ def _standing(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str
         angle = math.degrees(math.atan2(abs(lift), float(way @ out)))
         if not SAME_DEGREES < angle < 180 - SAME_DEGREES:
             raise _NotRead(f"{what} lies in that wall's plane, so it is no flange")
+        if placed is not None and float(shift @ out) <= 0:
+            raise _NotRead(f"{what} is set in from that side toward the middle of it, and a tab is set in from the side it stands on")
+        p, q = p - shift, q - shift  # where the walls meet drawn sharp
         corners[ident] = [p, q, q + height * way, p + height * way]
         normals[ident] = _side_a(np.cross(along, way))
         u = _side_a(along)  # its holes' axes, as the description draws them: along its edge from the end it runs from, up from it
         read = frame.way(_vector(wall.get("normal"), f"The facing of {ident}"))
         plane = _Plane(frame, p if float(u @ along) > 0 else q, u, way, 1.0 if float(np.cross(u, way) @ read) > 0 else -1.0)
         holes = [_hole(lp, plane) for lp in loops if lp.get("is") == "hole"]
-        found.append(_Flange(wall, under, j, height, angle, "a" if lift > 0 else "b", way, normals[ident], plane, holes, span))
+        found.append(_Flange(wall, under, j, height, angle, "a" if lift > 0 else "b", way, normals[ident], plane, holes, span, placed,
+                             out))
     return found
 
 
@@ -1242,6 +1378,20 @@ def _flanges(found: list[_Flange], base: dict[str, Any], outline: dict[str, Any]
             radii.append(radius)
     bend_names = [(r, sizes.size(f"bend_{letter}_radius_mm" if letter else "bend_radius_mm", r)) for letter, r in
                   zip(_letters(len(radii)), radii, strict=True)]
+    insets: list[float] = []  # the tabs' insets and reliefs, likewise (amendment 12)
+    reliefs: list[tuple[float, float]] = []
+    for flange in found:
+        placed = flange.set_in
+        if placed is not None and placed.inset > SAME_MM and not any(abs(placed.inset - i) <= SAME_MM for i in insets):
+            insets.append(placed.inset)
+        if placed is not None and placed.relief is not None and not any(max(abs(placed.relief[0] - w), abs(placed.relief[1] - d)) <= SAME_MM
+                                                                         for w, d in reliefs):
+            reliefs.append(placed.relief)
+    inset_names = [(i, sizes.size(f"tab_inset_{letter}_mm" if letter else "tab_inset_mm", i)) for letter, i in
+                   zip(_letters(len(insets)), insets, strict=True)]
+    relief_names = [((w, d), sizes.size(f"relief_{letter}_width_mm" if letter else "relief_width_mm", w),
+                     sizes.size(f"relief_{letter}_depth_mm" if letter else "relief_depth_mm", d))
+                    for letter, (w, d) in zip(_letters(len(reliefs)), reliefs, strict=True)]
     moves, ids, centred = [], {str(base["id"]): PLATE}, []
     places: dict[str, list[tuple[float, str]]] = {}  # each family's places along a side, as named
     for n, flange in enumerate(found, start=1):
@@ -1291,6 +1441,16 @@ def _flanges(found: list[_Flange], base: dict[str, Any], outline: dict[str, Any]
             first, last = (from_low, from_high) if forward else (span + from_high.times(-1.0), span + from_low.times(-1.0))
             a = [c + first.times(float(k)) for c, k in zip(p, t)]
             b = [c + last.times(float(k)) for c, k in zip(p, t)]
+        placed = flange.set_in
+        if placed is not None and placed.relief is not None:
+            _, width, depth = next(named for named in relief_names if max(abs(named[0][0] - placed.relief[0]),
+                                                                          abs(named[0][1] - placed.relief[1])) <= SAME_MM)
+            move["relief_width_mm"], move["relief_depth_mm"] = copy.deepcopy(width), copy.deepcopy(depth)
+        if placed is not None and placed.inset > SAME_MM and flange.out is not None:
+            inset = next(ref for i, ref in inset_names if abs(i - placed.inset) <= SAME_MM)
+            move["inset_mm"] = copy.deepcopy(inset)
+            back = [_Lin({inset["size"]: -float(v)}) if abs(float(v)) > 1e-9 else _Lin() for v in flange.out]
+            a, b = [c + k for c, k in zip(a, back)], [c + k for c, k in zip(b, back)]  # where the walls meet drawn sharp
         moves.append(move)
         rise = [_Lin({height: float(v)}) for v in flange.way]
         corners_lin[ident] = [a, b, [c + r for c, r in zip(b, rise)], [c + r for c, r in zip(a, rise)]]
@@ -1300,13 +1460,17 @@ def _flanges(found: list[_Flange], base: dict[str, Any], outline: dict[str, Any]
     return moves, centred
 
 
-def rebuild(part_map: Any) -> Rebuilt:
+def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
     """The part as building moves whose numbers are named sizes (see the module), or why it cannot be rebuilt yet. Nothing is drawn: a
-    description is offered only once it is drawn again and found to be the same part (`prove`, `rebuild_part`)."""
+    description is offered only once it is drawn again and found to be the same part (`prove`, `rebuild_part`). Where tabs read as
+    set in from their sheet's edge or relieved (`_set_in`) leave the part unread, it is read again with the sheet's outline as its
+    own corners (`tabs_set_in` False), as it was read before amendment 12."""
     from .part_recipe import MOST_SIZES, RecipeRefused, read_recipe
 
+    set_in: dict[str, _Set] = {}
     try:
         wall, standing, bends = _walls(part_map)
+        set_in = _set_in(wall, standing) if tabs_set_in else {}
         frame = _frame(wall)
         loops = wall["loops"]
         outer = [loop for loop in loops if isinstance(loop, dict) and loop.get("is") == "outline"]
@@ -1321,7 +1485,7 @@ def rebuild(part_map: Any) -> Rebuilt:
             # through the centre runs along x and the description does not depend on how the file was turned
             frame.turn(max(off, key=lambda hole: round(float(np.linalg.norm(hole.centre)) / SAME_MM)).centre)
             holes = [_hole(loop, frame) for loop in loops if isinstance(loop, dict) and loop.get("is") == "hole"]
-        found = _standing(standing, wall, outline, frame, sizes) if standing else []
+        found = _standing(standing, wall, outline, frame, sizes, set_in) if standing else []
         families = _families([holes] + [f.holes for f in found])
         moves = [{"id": PLATE, "move": "sheet", "outline": outline}, *_cutouts(families, 0, PLATE, sizes, centred)]
         if found:
@@ -1338,8 +1502,12 @@ def rebuild(part_map: Any) -> Rebuilt:
         except RecipeRefused as refused:
             raise _NotRead(f"Its description cannot be drawn: {refused}") from refused
     except _NotRead as stopped:
+        if set_in:
+            return rebuild(part_map, tabs_set_in=False)
         return Rebuilt(None, reasons=(str(stopped),))
     except (KeyError, TypeError, ValueError, IndexError) as exc:  # a map that is not one: said, never a traceback
+        if set_in:
+            return rebuild(part_map, tabs_set_in=False)
         return Rebuilt(None, reasons=(f"The part map could not be read as one ({type(exc).__name__})",))
     notes: tuple[str, ...] = ()
     if outline["is"] == "airfoil":
@@ -1355,6 +1523,11 @@ def rebuild(part_map: Any) -> Rebuilt:
                   f"{float(thickness) / 2:g} mm more than inside the bend and {float(thickness) / 2:g} mm less than outside it.",)
     elif radii:
         notes += ("Its bends' radius is the radius of the surface drawn, the middle of the wall's thickness.",)
+    insets = sorted({v for name, v in description["sizes"].items() if name.startswith("tab_inset")})
+    if insets:
+        half = isinstance(thickness, (int, float)) and all(abs(i - float(thickness) / 2) <= SAME_MM for i in insets)
+        notes += (f"A tab stands {', '.join(f'{i:g}' for i in insets)} mm in from the edge of the sheet beside it, where the walls meet "
+                  "drawn sharp" + (": half the wall's thickness, its outside face flush with that edge." if half else "."),)
     listed = tuple({"name": name, "value": value, "unit": size_unit(name)}
                    for name, value in description["sizes"].items())
     return Rebuilt(description, listed, frame.motion(), notes)

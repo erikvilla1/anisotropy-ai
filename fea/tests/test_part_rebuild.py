@@ -636,10 +636,11 @@ def test_a_rebuilt_tab_stays_centred_or_at_its_end_when_a_size_changes(tmp_path)
     assert len(walls) == 6 and mids == [25.0, 90.0, 180.0]  # at the start (half its new 50 mm), centred on 180, and on the side x = 180
 
 
-def test_a_solid_tab_bent_with_reliefs_is_rebuilt_its_sheets_outline_round_them(tmp_path):
+def test_a_solid_tab_bent_with_reliefs_is_rebuilt_set_in_from_its_sheets_edge_with_its_reliefs_named(tmp_path):
     # a sheet-metal tab as a CAD program draws it: 2 mm sheet, the tab bent up 4 mm (at the mid-surface) along 80 mm of a 160 mm side,
     # a relief 1 mm wide cut 2 mm past the bend at each end of it, and the sheet beside it reaching the tab's outside face. At the
-    # mid-surface the sheet is the polygon round the reliefs, and the tab a flange on its side between them.
+    # mid-surface the sheet is a 61 x 160 rectangle, the tab standing 1 mm in from its edge (half the thickness), its reliefs 1 mm
+    # wide and 6 mm deep from where the walls meet drawn sharp (ADR-0226 amendment 12).
     prof = bent_profile([(60, 0), (0, 0), (0, 40)], [4.0], 2.0, 80.0)
 
     def build(occ):
@@ -654,9 +655,90 @@ def test_a_solid_tab_bent_with_reliefs_is_rebuilt_its_sheets_outline_round_them(
     found, _ = solid(tmp_path, "tab", build)
     rebuilt = rebuild(found)
     assert rebuilt.reasons == ()
-    assert rebuilt.description["sizes"] == {"width_mm": 61.0, "length_mm": 160.0, "step_x1_mm": 1.0, "step_x2_mm": 7.0, "step_y1_mm": 39.0,
-                                            "step_y2_mm": 40.0, "step_y3_mm": 120.0, "step_y4_mm": 121.0, "flange_height_mm": 40.0,
-                                            "flange_angle_degrees": 90.0, "bend_radius_mm": 4.0}
+    assert rebuilt.description["sizes"] == {"width_mm": 61.0, "length_mm": 160.0, "flange_height_mm": 40.0, "flange_angle_degrees": 90.0,
+                                            "flange_length_mm": 80.0, "bend_radius_mm": 4.0, "tab_inset_mm": 1.0, "relief_width_mm": 1.0,
+                                            "relief_depth_mm": 6.0}
+    assert rebuilt.description["moves"][0]["outline"]["is"] == "rectangle"
+    assert rebuilt.notes[-1] == ("A tab stands 1 mm in from the edge of the sheet beside it, where the walls meet drawn sharp: half the "
+                                 "wall's thickness, its outside face flush with that edge.")
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+    # the reliefs made deeper and the tab longer, the part is drawn again with them
+    changed = {**rebuilt.description["sizes"], "relief_depth_mm": 9.0, "flange_length_mm": 100.0}
+    drawn = part_recipe.draw_recipe(part_recipe.read_recipe({**rebuilt.description, "sizes": changed}), tmp_path / "changed.step")
+    plate = next(w for w in drawn.part_map["walls"] if w["id"] == drawn.features["plate"]["wall"])
+    assert plate["area_mm2"] == pytest.approx(61 * 160 - 100 * 5 - 2 * 1 * 10)
+
+
+def cad_tabs(*tabs, thickness=None):
+    """A plate with tabs as a CAD program draws them: each (id, length, middle along the far side or None at its end, inset, relief
+    (width, depth) or None, bend radius or None)."""
+    moves = [{"id": "plate", "move": "sheet", "outline": {"is": "rectangle", "width_mm": 120, "length_mm": 200}}]
+    for ident, length, along, inset, relief, bend in tabs:
+        move = {"id": ident, "move": "flange", "on": {"wall": "plate", "edge_at_mm": FAR}, "height_mm": 50, "angle_degrees": 90,
+                "side": "a", "length_mm": length, "along_mm": along if along is not None else 120 - length / 2}
+        move |= {"inset_mm": inset} if inset else {}
+        move |= {"relief_width_mm": relief[0], "relief_depth_mm": relief[1]} if relief else {}
+        moves.append(move | ({"bend_radius_mm": bend} if bend else {}))
+    return {"schema": "anisotropy.drawn-part.v2", "moves": moves}
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("recipe, sizes", [
+    (cad_tabs(("tab", 40, 45, 1, (1.5, 5), None)), {"tab_inset_mm": 1.0, "relief_width_mm": 1.5, "relief_depth_mm": 5.0}),
+    (cad_tabs(("tab", 40, 45, 1, None, 3)), {"tab_inset_mm": 1.0, "bend_radius_mm": 3.0}),
+    (cad_tabs(("tab", 40, 45, None, (2, 6), 3)), {"relief_width_mm": 2.0, "relief_depth_mm": 6.0, "bend_radius_mm": 3.0}),
+    (cad_tabs(("tab", 40, None, 1, (1.5, 5), 3)), {"tab_inset_mm": 1.0, "relief_width_mm": 1.5, "relief_depth_mm": 5.0}),
+    (cad_tabs(("tab", 40, None, 1, None, 3)), {"tab_inset_mm": 1.0, "flange_length_mm": 40.0}),
+    (cad_tabs(("one", 30, 20, 1, (1, 5), 3), ("two", 30, 80, 2, (1, 6), 3)),
+     {"tab_inset_a_mm": 1.0, "tab_inset_b_mm": 2.0, "relief_a_width_mm": 1.0, "relief_a_depth_mm": 5.0, "relief_b_width_mm": 1.0,
+      "relief_b_depth_mm": 6.0}),
+])
+def test_tabs_set_in_and_relieved_are_rebuilt_by_their_inset_and_reliefs_whichever_face_up_the_file_lies(tmp_path, flip, recipe, sizes):
+    # the sheet's outline is the rectangle each tab is set in from: its insets and reliefs sizes of their own, a letter each where
+    # tabs differ; a tab run to the end of its side is relieved at its other end only, and set in, its corner moves in
+    found = drawn_file(tmp_path, "tabs", recipe, flip=flip)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    got = rebuilt.description["sizes"]
+    assert {k: got[k] for k in sizes} == sizes and (got["width_mm"], got["length_mm"]) == (120.0, 200.0)
+    assert not any(name.startswith("step_") for name in got) and rebuilt.description["moves"][0]["outline"]["is"] == "rectangle"
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_a_sheet_stepped_unevenly_beside_a_tab_keeps_its_own_corners(tmp_path):
+    # beside one end of the tab the sheet steps out 1 mm, beside the other 2 mm: no one inset says both, so the outline is a polygon
+    # of its own corners, as before amendment 12, and the tab stands on its side between the steps
+    def build(occ):
+        points = [(0, 0), (120, 0), (120, 202), (80, 202), (80, 200), (40, 200), (40, 201), (0, 201)]
+        tags = [occ.addPoint(x, y, 0) for x, y in points]
+        occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(tags[k], tags[(k + 1) % len(tags)]) for k in range(len(tags))])])
+        occ.addRectangle(40, 200, 0, 40, 50)
+        occ.rotate([(2, occ.getEntities(2)[-1][1])], 40, 200, 0, 1, 0, 0, math.pi / 2)
+        occ.fragment(occ.getEntities(2), [])
+
+    found = surfaces(tmp_path, "uneven", build)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    got = rebuilt.description["sizes"]
+    assert rebuilt.description["moves"][0]["outline"]["is"] == "polygon" and not any(n.startswith(("tab_inset", "relief")) for n in got)
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_tabs_read_as_set_in_that_leave_the_part_unread_are_read_again_as_the_outlines_own_corners(tmp_path, monkeypatch):
+    # whatever stops a part read with its tabs set in, it is read again as it was before amendment 12 rather than not at all
+    from anisotropy_fea import part_rebuild
+
+    found = drawn_file(tmp_path, "tab", cad_tabs(("tab", 40, 45, 1, (1.5, 5), 3)))
+    standing = part_rebuild._standing
+
+    def refusing(*args, **kwargs):
+        if len(args) > 5 and args[5]:
+            raise part_rebuild._NotRead("a reading this test refuses")
+        return standing(*args, **kwargs)
+
+    monkeypatch.setattr(part_rebuild, "_standing", refusing)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == () and rebuilt.description["moves"][0]["outline"]["is"] == "polygon"
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
