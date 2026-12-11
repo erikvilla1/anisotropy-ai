@@ -1775,8 +1775,12 @@ export type PartModelLimit = { kind: "theory limit" | "second solver"; says: str
 export type PartMeshStudy = { meshes: { element_size_mm: number; elements: number }[]; numbers: PartStudied[]; read?: PartStudied[];
   model?: PartModelLimit[]; settled: boolean; says: string };
 /** What a part solved once for each value listed of one quantity asks (ADR-0171 amendment 7), as the plan's solve step carries it: a
- * total thickness in mm on the walls named, or the size of one load by its id (N for a force, kPa for a pressure). */
-export type PartSweep = { what: "total_thickness" | "load"; walls?: string[]; load?: string; values: number[] };
+ * total thickness in mm on the walls named, or the size of one load by its id (N for a force, kPa for a pressure). Or a study of one
+ * of the model's named sizes (ADR-0224): the part drawn again from its description at each value and solved, each held to the rules
+ * (`lib/part-size-study.ts`). */
+export type PartSweep = { what: "total_thickness" | "load"; walls?: string[]; load?: string; values: number[] }
+  | { what: "size"; size: string; description: Record<string, unknown>; values: number[];
+    rules?: { least_strength_ratio?: number; least_buckling_factor?: number; least_web_mm?: number } };
 /** One case's numbers, to set beside the others: the lowest strength ratio and where, the largest displacement, the values read at
  * points. */
 export type PartCaseNumbers = { lowest_strength_ratio: number | null; wall: string | null; ply: number | null; criterion: string | null;
@@ -1823,6 +1827,9 @@ export type PartResult = {
   mesh_study?: PartMeshStudy;
   /** every case's numbers, where the part was solved once for each value listed (ADR-0171 amendment 7); the rest is the first case's */
   cases?: PartCases;
+  /** a study of one of the model's named sizes (ADR-0224): every sample's numbers, the rules and the pick; the rest is the answer of the
+   * sample it names as shown, whole. Read through `readSizeStudy` (`lib/part-size-study.ts`) */
+  size_study?: unknown;
   /** what the solve found (ADR-0202): absent or "static" for the answer to the loads alone */
   analysis?: string;
   /** a buckling solve's factors on the loads (ADR-0202 amendment 1), the lowest first; the rest of the result is its static answer */
@@ -2270,9 +2277,11 @@ export async function partModelFile(apiBase: string, job: string, program: Model
 }
 
 /** A done part solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh the
- * answer came from, as its job wrote them beside the part-result; `readField` (`lib/part-field.ts`) reads it for the 3D view. */
-export async function partSolveField(apiBase: string, job: string, signal?: AbortSignal): Promise<unknown> {
-  return call(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}/field`, { method: "GET", headers, signal }, "the values by element",
+ * answer came from, as its job wrote them beside the part-result; `readField` (`lib/part-field.ts`) reads it for the 3D view. `sample`,
+ * for a study of a size, is that sample's field, counted from 1 in the study's order (ADR-0224). */
+export async function partSolveField(apiBase: string, job: string, signal?: AbortSignal, sample?: number): Promise<unknown> {
+  const which = sample === undefined ? "" : `?sample=${encodeURIComponent(String(sample))}`;
+  return call(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}/field${which}`, { method: "GET", headers, signal }, "the values by element",
     "This solve kept no values by element. Solve the part again to see them.");
 }
 

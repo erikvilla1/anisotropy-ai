@@ -27,6 +27,14 @@ come from the same solve. The smallest of the library's parts drawn as surfaces,
 
     python scripts/make-part-page-fixtures.py <folder with angle-surfaces.step> --field
 
+With `--study` it writes a study of a size (ADR-0224) on the design library's flat wing rib (library/designs/flat-wing-rib.json, a
+design of our own): the rib drawn from its description, read, pinned at its two spar holes and pushed up along its upper and lower
+edges, its lightening holes studied from 20 to 40 mm against the rules, solved as the page polls it at a 5 mm element size, with each
+shown sample's values by element and the last one's as GET /v1/part-solves/{id}/field?sample=n answers them, the design as GET
+/v1/designs/{id} answers it and the rib drawn again at the size picked as POST /v1/part-redrawings answers it, one file (rib-study.json). It needs no STEP file.
+
+    python scripts/make-part-page-fixtures.py --study
+
 With `--references` it writes what the part's chat is answered from for a question of rules or theory (ADR-0127 amendment 1): POST
 /v1/workspace/theory-sections with `about` "part", as the page asks it, for the bank's questions of the pages and one the pages do not
 cover (part-references.json). It needs no STEP file; `--api` names another address of the API.
@@ -110,6 +118,59 @@ def field(folder: Path) -> None:
     print(result["mesh"]["elements"], result["walls"][0]["lowest_strength_ratio"], result["displacement"]["largest_mm"], values["left_out"])
 
 
+def study() -> None:
+    """The library's flat wing rib, its lightening holes studied as the page asks it, and each sample's field."""
+    design = json.loads(Path("library/designs/flat-wing-rib.json").read_text(encoding="utf-8"))
+    status, _, drawn = asked("POST", "/v1/part-drawings", {"description": design["recipe"]})
+    assert status == 200 and drawn["state"] == "drawn", drawn
+    step = drawn["file_base64"]
+    _, _, read = asked("POST", "/v1/part-maps", {"file_base64": step})
+    read["run_id"] = None
+    wall = read["map"]["walls"][0]
+    sizes = design["recipe"]["sizes"]
+    hole = {name: min(wall["holes"], key=lambda h, x=sizes[name]: abs(h["centre_mm"][0] - x))["id"] for name in ("front_spar_at_mm", "rear_spar_at_mm")}
+    upper = max(wall["edges"], key=lambda e: e["centre_mm"][1])
+    lower = min(wall["edges"], key=lambda e: e["centre_mm"][1])
+    setup = {"schema": "anisotropy.part-setup.v1", "analysis": "buckling",
+             "regions": [{"id": "R1", "name": "Rib", "walls": [wall["id"]], "zero_degrees": [1, 0, 0],
+                          "plies": [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.18288} for a in (0, 45, -45, 90, 90, -45, 45, 0)]}],
+             "pieces": [{"id": "C1", "name": "front spar hole", "wall": wall["id"], "hole": hole["front_spar_at_mm"]},
+                        {"id": "C2", "name": "rear spar hole", "wall": wall["id"], "hole": hole["rear_spar_at_mm"]}],
+             "supports": [{"id": "S1", "on": [{"piece": "C1"}], "holds": "pinned"}, {"id": "S2", "on": [{"piece": "C2"}], "holds": "pinned"}],
+             "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": wall["id"], "edge": upper["id"]}], "force_N": [0, 300, 0]},
+                       {"id": "L2", "is": "edge force", "on": [{"wall": wall["id"], "edge": lower["id"]}], "force_N": [0, 100, 0]}]}
+    sweep = {"what": "size", "size": "hole_d_mm", "description": design["recipe"], "values": [20, 24, 28, 32, 36, 40],
+             "rules": {"least_strength_ratio": 1, "least_buckling_factor": 1, "least_web_mm": 5}}
+    polls = polled({"file_base64": step, "part_map": read["map"], "setup": setup, "element_size_mm": 5, "sweep": sweep}, "/v1/part-solves")
+    assert polls[-1]["state"] == "done", polls[-1]
+    found = polls[-1]["result"]["size_study"]
+    fields = {}  # the shown sample's field and the last one solved: every field of the study would be three megabytes
+    kept = {found["shown"] + 1, max(n for n, sample in enumerate(found["samples"], start=1) if sample["field"])}
+    for n, sample in enumerate(found["samples"], start=1):
+        if sample["field"] and n in kept:
+            status, _, values = asked("GET", f"/v1/part-solves/{polls[-1]['job_id']}/field?sample={n}")
+            assert status == 200, values
+            fields[str(n)] = values
+    _, _, named = asked("GET", f"/v1/designs/{design['id']}")
+    # the pick taken: the rib drawn again at that size with the setup carried over, as POST /v1/part-redrawings answers it, kept to what the
+    # page reads of it (the map and drawing it also answers are read again from the file, as the page does)
+    pick = found["samples"][found["best"]]["value"]
+    status, _, redrawn = asked("POST", "/v1/part-redrawings", {"description": design["recipe"], "sizes": {"hole_d_mm": pick}, "design": design["id"],
+                                                               "part_map": read["map"], "setup": setup})
+    assert status == 200 and redrawn["state"] == "drawn", redrawn
+    redrawn = {key: redrawn[key] for key in ("state", "file_base64", "description", "setup", "not_found", "design")}
+    about = ("Answers of the API for the part page's browser test of a study of a size (ADR-0224), from the design library's flat wing "
+             "rib; written by scripts/make-part-page-fixtures.py --study from a running API")
+    with open(OUT / "rib-study.json", "w", encoding="utf-8", newline="\n") as f:
+        json.dump({"about": about, "read": read, "setup": setup, "sweep": sweep, "polls": polls, "fields": fields, "design": named, "redrawn": redrawn},
+                  f, ensure_ascii=False, separators=(",", ":"))
+        f.write("\n")
+    for sample in found["samples"]:
+        print(sample["value"], sample["solved"], sample["passes"], sample["fails"], sample["problem"], sample["numbers"] and
+              {k: sample["numbers"][k] for k in ("mass_g", "lowest_strength_ratio", "buckling_factor", "web_mm", "elements")})
+    print("best", found["best"], "shown", found["shown"], polls[-1]["message"])
+
+
 def polled(started_with: dict, route: str = "/v1/part-repairs") -> list[dict]:
     """A job started and polled until it ends: each state and stage once, and the end; the run ids taken out. Polled often, since the
     check, the site and the hand working each take a second or two."""
@@ -186,6 +247,8 @@ if __name__ == "__main__":
         API = sys.argv[sys.argv.index("--api") + 1]
     if "--references" in sys.argv[1:]:
         references()
+    elif "--study" in sys.argv[1:]:
+        study()
     elif "--field" in sys.argv[2:]:
         field(Path(sys.argv[1]))
     elif "--repairs" in sys.argv[2:]:

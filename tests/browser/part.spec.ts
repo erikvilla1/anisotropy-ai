@@ -11,7 +11,11 @@ import type { PartMap, PartResult } from "../../lib/studio-api";
 
 type Recorded = { read: { map: unknown; drawing: { walls: { id: string }[] } }; setup: unknown; polls: Record<string, unknown>[];
   /** the values by element the solve's job kept (ADR-0223), where it kept them */
-  field?: unknown };
+  field?: unknown;
+  /** a study of a size (ADR-0224): the values by element of the samples kept, by their number from 1; the design the model names, as
+   * GET /v1/designs/{id} answers it; and the part drawn again at the size picked, as POST /v1/part-redrawings answers it */
+  fields?: Record<string, unknown>; design?: { id: string; recipe: Record<string, unknown>; sizes: { name: string; value: number }[] }; redrawn?: unknown;
+  /** the study as the page sends it */ sweep?: unknown };
 const recorded = (name: string): Recorded => JSON.parse(readFileSync(`tests/fixtures/part-page/${name}.json`, "utf8"));
 const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
 // the sections the API finds for a question of rules or theory (ADR-0127 amendment 1), by question: written by
@@ -25,7 +29,7 @@ const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nEN
 
 type Asked = { maps: Record<string, unknown>[]; plans: Record<string, unknown>[]; approvals: Record<string, unknown>[];
   solves: Record<string, unknown>[]; designs: Record<string, unknown>[]; repairs: Record<string, unknown>[]; analyzed: Record<string, unknown>[];
-  steps: { n: number; body: Record<string, unknown> }[]; searched: Record<string, unknown>[]; models: (string | null)[] };
+  steps: { n: number; body: Record<string, unknown> }[]; searched: Record<string, unknown>[]; models: (string | null)[]; redrawings: Record<string, unknown>[] };
 /** A layup's design as the API answers it (ADR-0173), or a repair on a wall (slice 6): polled from its start to its end, or refused at its
  * start (422) with a sentence. */
 type Designing = { polls: Record<string, unknown>[] } | { refused: string };
@@ -35,7 +39,7 @@ type Repairing = Designing & { analyze?: Record<string, unknown> };
  * polled to its end, and the repair page's hand calculation of a repair opened there. */
 async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls, design?: Designing,
   repair?: Repairing): Promise<Asked> {
-  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [], models: [] };
+  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [], models: [], redrawings: [] };
   let polled = 0, designPolled = 0, repairPolled = 0;
   const job = String(polls[0].job_id);
   const designs = design && "polls" in design ? design.polls : null;
@@ -61,9 +65,13 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
       return json(polls[0], 202, { Location: `/v1/part-solves/${job}` });
     }
     if (path === `/v1/part-solves/${job}`) { polled = Math.min(polled + 1, polls.length - 1); return json(polls[polled]); }
-    if (path === `/v1/part-solves/${job}/field`) {  // the values by element the job kept (ADR-0223), or none
-      return part.field ? json(part.field) : json({ detail: "This solve kept no values by element. Solve the part again to see them." }, 404);
+    if (path === `/v1/part-solves/${job}/field`) {  // the values by element the job kept (ADR-0223), or none; a study's by sample (ADR-0224)
+      const sample = new URL(request.url()).searchParams.get("sample");
+      const kept = sample === null ? part.field : part.fields?.[sample];
+      return kept ? json(kept) : json({ detail: "This solve kept no values by element. Solve the part again to see them." }, 404);
     }
+    if (part.design && path === `/v1/designs/${part.design.id}`) return json(part.design);
+    if (part.redrawn && path === "/v1/part-redrawings" && request.method() === "POST") { asked.redrawings.push(request.postDataJSON()); return json(part.redrawn); }
     if (path === `/v1/part-solves/${job}/model`) {  // the model solved, as the job wrote it for Abaqus or Ansys (ADR-0180)
       const program = new URL(request.url()).searchParams.get("program");
       asked.models.push(program);
@@ -1685,5 +1693,108 @@ test("a proposed design not taken is put away and the model names none; a part t
   await expect(page.getByTestId("part-forget")).toBeVisible();
   await expect.poll(() => none.matches.length).toBe(1);
   await expect(page.getByTestId("part-tree-design")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+// The design library's flat wing rib, its lightening holes studied from 20 to 40 mm against three rules, solved by the API's own job:
+// written by scripts/make-part-page-fixtures.py --study from a running API, so the card, the table, the chart and the part come from one study
+const RIB_STUDY = recorded("rib-study");
+
+test("a study of a size: the card offers each size and the lightest that passes, a size picked shows its own part and numbers, the details hold the table and the chart, and Take draws the model at it (ADR-0224)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const done = RIB_STUDY.polls.at(-1)!;
+  const asked = await api(page, RIB_STUDY, [], {}, [done, done]);
+  const kept = await keeping(page);
+  const id = "5a1f3c2e-7b4d-4e8a-9c61-0d2e3f4a5b6c";
+  const file = { file_base64: Buffer.from("ISO-10303-21;\nEND-ISO-10303-21;\n").toString("base64"), name: "rib.step" };
+  kept.files.set(id, file);
+  const design = RIB_STUDY.design!;
+  kept.projects.set(id, { id, kind: "model", name: "rib.step", form_version: null, units: null, designation: null, last_check_run_id: null,
+    created_at: "2026-12-11T04:00:00Z", updated_at: "2026-12-11T04:00:00Z", jobs: [],
+    content: { model: { schema: "anisotropy.model.v1", part_map: RIB_STUDY.read.map, setup: RIB_STUDY.setup, sources: {}, solve: { job: String(done.job_id), setup: RIB_STUDY.setup },
+      design: { id: design.id, sizes: Object.fromEntries(design.sizes.map((s) => [s.name, s.value])) }, drawn: design.recipe,
+      file: { name: file.name, bytes: 32, sha256: "0".repeat(64) } } } });
+  await page.goto(`/workspace/part?project=${id}`);
+  const model = page.getByTestId("part-model");
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  type Sample = { value: number; solved: boolean; passes: boolean; fails: string[]; numbers: { mass_g: number; lowest_strength_ratio: number; buckling_factor: number; web_mm: number; elements: number } };
+  const study = (done.result as { size_study: { best: number; shown: number; samples: Sample[] } }).size_study;
+  const best = study.samples[study.best];
+  // the card: every size with its result, the lightest that passes picked, and its numbers as the study answered them
+  const card = page.getByTestId("part-study");
+  await expect(card).toHaveAttribute("data-picked", String(study.shown + 1));
+  await expect(page.getByTestId("part-study-counts")).toHaveText(`6 sizes, 6 solved, 4 pass. Lightest that passes: ${best.value} mm, ${Number(best.numbers.mass_g.toPrecision(4))} g.`);
+  const picks = page.getByTestId("part-study-pick");
+  await expect(picks).toHaveCount(6);
+  await expect(picks.nth(study.best)).toHaveAttribute("data-best", "true");
+  await expect(picks.nth(4)).toHaveAttribute("data-result", "fail");
+  await expect(page.getByTestId("part-study-numbers")).toContainText(`${Number(best.numbers.mass_g.toPrecision(4))} g`);
+  await expect(page.getByTestId("part-study-result")).toHaveText("ResultPasses");
+  // the part shown is the sample's own mesh, coloured by its values by element
+  await expect(model).toHaveAttribute("data-elements", String(best.numbers.elements));
+  await expect(page.getByTestId("part-field-shows")).toHaveText(`Shown: the diameter of each lightening hole at ${best.value} mm`);
+  // a size that fails a rule, picked: its own part and the rule it fails, in the study's words
+  await picks.nth(5).click();
+  const last = study.samples[5];
+  await expect(model).toHaveAttribute("data-elements", String(last.numbers.elements));
+  await expect(page.getByTestId("part-study-result")).toHaveText(`Result${last.fails[0].charAt(0).toUpperCase()}${last.fails[0].slice(1)}`);
+  await expect(page.getByTestId("part-study-numbers")).toContainText(`${Number(last.numbers.web_mm.toPrecision(3))} mm`);
+  // a size whose values by element were not kept here keeps the model's own walls
+  await picks.nth(0).click();
+  await expect(model).toHaveAttribute("data-field", "");
+  // the details: the rules, every size's row and the chart, a row picked as a button is
+  await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("part-study-rules")).toContainText("Each size must reach a strength ratio of at least 1, a buckling factor of at least 1 and at least 5 mm of web round its holes.");
+  const rows = page.getByTestId("part-study-row");
+  await expect(rows).toHaveCount(6);
+  await expect(rows.nth(study.best)).toContainText("Lightest pass");
+  await expect(rows.nth(4)).toHaveAttribute("data-result", "fail");
+  await expect(page.getByTestId("part-study-point")).toHaveCount(6);
+  await rows.nth(study.best).click();
+  await expect(card).toHaveAttribute("data-picked", String(study.best + 1));
+  await expect(page.getByTestId("part-details")).toContainText(`at ${best.value} mm, the lightest size that passes`);
+  await page.getByTestId("details-toggle").click();
+  // Take: the part drawn again at that size, the setup carried over, the size the engineer's own
+  await page.getByTestId("part-study-take").click();
+  await expect.poll(() => asked.redrawings.length).toBe(1);
+  expect(asked.redrawings[0]).toMatchObject({ sizes: { hole_d_mm: best.value }, design: design.id });
+  await expect(page.getByTestId("part-study")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("a study started by hand: offered once the model names a design and its setup can be solved, the sizes from first to last a step apart and the rules sent with the design's description, and its answer shown as it ends (ADR-0224)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const asked = await api(page, RIB_STUDY, [], {});
+  const kept = await keeping(page);
+  const id = "6b2a4d3f-8c5e-4f9b-8d72-1e3f4a5b6c7d";
+  const file = { file_base64: Buffer.from("ISO-10303-21;\nEND-ISO-10303-21;\n").toString("base64"), name: "rib.step" };
+  kept.files.set(id, file);
+  const design = RIB_STUDY.design!;
+  kept.projects.set(id, { id, kind: "model", name: "rib.step", form_version: null, units: null, designation: null, last_check_run_id: null,
+    created_at: "2026-12-11T04:00:00Z", updated_at: "2026-12-11T04:00:00Z", jobs: [],
+    content: { model: { schema: "anisotropy.model.v1", part_map: RIB_STUDY.read.map, setup: RIB_STUDY.setup, sources: {}, solve: null,
+      design: { id: design.id, sizes: Object.fromEntries(design.sizes.map((s) => [s.name, s.value])) }, drawn: design.recipe,
+      file: { name: file.name, bytes: 32, sha256: "0".repeat(64) } } } });
+  await page.goto(`/workspace/part?project=${id}`);
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await page.getByTestId("part-study-open").click();
+  const form = page.getByTestId("part-study-form");
+  await form.getByTestId("part-study-size").selectOption("hole_d_mm");
+  await form.getByTestId("part-study-from").fill("20");
+  await form.getByTestId("part-study-to").fill("40");
+  await form.getByTestId("part-study-step").fill("1");
+  await expect(form.getByTestId("part-study-values")).toHaveText("That is 21 values; a study solves at most 10. Take a larger step.");
+  await expect(form.getByTestId("part-study-run")).toBeDisabled();
+  await form.getByTestId("part-study-step").fill("4");
+  await expect(form.getByTestId("part-study-values")).toHaveText("6 sizes: 20, 24, 28, 32, 36, 40 mm");
+  await form.getByTestId("part-study-buckling").fill("1");
+  await form.getByTestId("part-study-web").fill("5");
+  await form.getByTestId("part-study-run").click();
+  await expect.poll(() => asked.solves.length).toBe(1);
+  expect(asked.solves[0].sweep).toEqual(RIB_STUDY.sweep);
+  await expect(page.getByTestId("part-study")).toHaveAttribute("data-picked", "4", { timeout: 30_000 }); // polled every two seconds to its end
+  await expect(page.getByTestId("part-study-form")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

@@ -113,6 +113,7 @@ from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 from . import airfoil_library, case_records, design_find, design_library
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
+from .schemas import PART_STUDY_SAMPLES
 from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, LibraryDesign, LibraryDesignListed, LibraryFound
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -1645,6 +1646,7 @@ PART_MODEL_KEYS = {"abaqus": "abaqus_model", "ansys": "ansys_model"}  # the part
 PART_MODEL_NAMES = {"abaqus": "part-abaqus.inp", "ansys": "part-ansys.cdb"}  # as `anisotropy_fea.part_files` names them
 PART_MODEL_GONE = "This solve kept no model file. Solve the part again to get one."
 PART_FIELD_KEY = "result_field"  # the part job's result field among its outputs (anisotropy_fea.part_field.OUTPUT_KEY, ADR-0223)
+PART_SAMPLE_FIELD_KEY = "result_field_sample_{n}"  # a study's sample's field (anisotropy_fea.part_size_study.FIELD_KEY, ADR-0224)
 PART_FIELD_GONE = "This solve kept no values by element. Solve the part again to see them."
 PART_SOLVE_TOO_LARGE = (f"A part's solve takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup of at most "
                         f"{PART_SETUP_LIMIT_BYTES} bytes")
@@ -1928,20 +1930,22 @@ def part_solve_model(job_id: uuid.UUID, request: Request, program: ModelProgram)
 
 @app.get(PART_SOLVES + "/{job_id}/field", response_model=None,
          responses={200: {"content": {"application/json": {}}, "description": "The result field"}})
-def part_solve_field(job_id: uuid.UUID, request: Request) -> Response:
+def part_solve_field(job_id: uuid.UUID, request: Request,
+                     sample: Annotated[int | None, Query(ge=1, le=PART_STUDY_SAMPLES)] = None) -> Response:
     """A done solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh
     its answer came from, as the job wrote it beside its part-result (`anisotropy_fea.part_field`, `anisotropy.part-field.v1`), for the
-    page to colour the part element by element. Read from the job's folder or the store; nothing is solved and no model is asked. 409
-    while the solve has not ended done, 404 when it kept no field (a solve of before ADR-0223, or one whose field could not be written);
-    the cause goes to the log."""
+    page to colour the part element by element. `sample`, for a study of a size, is the field of that sample, counted from 1 in the
+    study's order (ADR-0224). Read from the job's folder or the store; nothing is solved and no model is asked. 409 while the solve has
+    not ended done, 404 when it kept no field (a solve of before ADR-0223, one whose field could not be written, or a sample that was
+    not solved); the cause goes to the log."""
     jobs = _coupon_jobs(request)
     job = _part_solve_job(request, jobs, job_id)
     if job.state != "done":
         raise HTTPException(status_code=409, detail="The values by element are written once the solve is done.")
     try:
-        content = jobs.output_file(job, PART_FIELD_KEY).read_bytes()
+        content = jobs.output_file(job, PART_FIELD_KEY if sample is None else PART_SAMPLE_FIELD_KEY.format(n=sample)).read_bytes()
     except (KeyError, OSError, PermissionError) as exc:
-        print(f"part solve {job_id}: no result field: {exc}", flush=True)
+        print(f"part solve {job_id}: no result field{'' if sample is None else f' of sample {sample}'}: {exc}", flush=True)
         raise HTTPException(status_code=404, detail=PART_FIELD_GONE) from exc
     return Response(content, media_type="application/json", headers={"Cache-Control": "private, max-age=3600"})
 

@@ -680,6 +680,9 @@ class Drawn:
     # wall's box in the part's axes by its moves' own arithmetic, [[x0, y0, z0], [x1, y1, z1]] (`part_replace` carries a setup by both).
     edge_names: dict[str, dict[str, str]] = field(default_factory=dict)
     boxes: dict[str, list[list[float]]] = field(default_factory=dict)
+    # Each sheet's narrowest web round its holes (ADR-0224) by the map's wall id: {"least_mm", "between": [a hole's feature, another's
+    # or "edge"]}; a sheet without holes is not listed.
+    webs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def _outline_surface(occ, outline: Outline) -> tuple[int, list[tuple[float, float]]]:
@@ -800,6 +803,30 @@ def _distance(occ, one: tuple[int, int], two: tuple[int, int]) -> float:
     return found
 
 
+EDGE = "edge"  # what a hole's web to its sheet's outline lies between, beside the hole's feature
+
+
+def _web(occ, holes: list[Cut], clears: dict[str, float], tools: dict[str, int], boxes: dict[str, np.ndarray]) -> tuple[float, str, str] | None:
+    """A sheet's narrowest web round its holes (ADR-0224): the least distance between two of its holes, or between a hole and the sheet's
+    outline, measured by the kernel on the shapes built, and the two it lies between (two holes' features, or a hole's and `EDGE`).
+    Notches cross the outline, so they bound no web here. None for a sheet without holes. A pair whose boxes lie further apart than
+    the narrowest web found so far cannot be narrower, so it is not measured."""
+    found: tuple[float, str, str] | None = None
+    for cut in holes:
+        if found is None or clears[cut.feature] < found[0]:
+            found = (clears[cut.feature], cut.feature, EDGE)
+    for i, one in enumerate(holes):
+        for two in holes[i + 1:]:
+            a, b = boxes[one.feature], boxes[two.feature]
+            gap = float(np.max(np.maximum(a[:3] - b[3:], b[:3] - a[3:])))  # the boxes' gap along the axis they are furthest apart
+            if found is not None and gap >= found[0]:
+                continue
+            apart = _distance(occ, (2, tools[one.feature]), (2, tools[two.feature]))
+            if found is None or apart < found[0]:
+                found = (apart, one.feature, two.feature)
+    return found
+
+
 @dataclass
 class _Wall:
     """One wall as the check build made it: the move or feature it is, how it is built again (`geometry`, for a wall that is not a
@@ -824,6 +851,7 @@ class _Wall:
     edge_names: dict[str, str] = field(default_factory=dict)
     offset: np.ndarray | None = None  # a sheet's: where its outline's origin lies, [x, y, z]
     overlap: tuple[float, list[list[float]]] | None = None  # a laid sheet's: its area over the sheet under it, and that area's box in x-y
+    web: tuple[float, str, str] | None = None  # a sheet's narrowest web round its holes: mm, and the two it lies between (`_web`)
 
 
 @dataclass
@@ -909,6 +937,7 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
         outline_area = occ.getMass(2, outline)
         outline_curves = _boundary(gmsh, 2, outline)
         holes, notches, removed = [], [], 0.0
+        clears: dict[str, float] = {}
         for cut in (c for c in recipe.cuts if c.sheet == sheet.id):
             tool = tools[cut.feature]
             # On copies: where the result is a copy itself (a cutout wholly inside), the kernel lists it only in the map of pieces.
@@ -927,12 +956,14 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
                     raise RecipeRefused(f"{where}, touches the edge of the sheet {sheet.id}: a cutout lies clear of the edges (a hole) or "
                                         "crosses them (a notch)")
                 holes.append(cut)
+                clears[cut.feature] = clear
                 removed += full
             else:
                 if inside >= outline_area * (1 - 1e-7):
                     raise RecipeRefused(f"{where}, takes the whole sheet {sheet.id} away")
                 notches.append(cut)
                 removed += inside
+        web = _web(occ, holes, clears, tools, boxes)
         cut_out = [(2, outline)]
         if holes or notches:
             cut_out, _ = occ.cut([(2, outline)], [(2, tools[c.feature]) for c in holes + notches], removeObject=True, removeTool=True)
@@ -946,7 +977,7 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
         if abs(area - (outline_area - removed)) > AREA_SHARE * outline_area:
             raise ShapeError(f"The sheet {sheet.id} was not built with the area of its outline less its cutouts")
         made.append(_Wall(sheet.id, "sheet", True, area, surfaces[0], holes_cut=holes, notches=notches, normal=np.array([0.0, 0.0, 1.0]),
-                          outline=sheet.outline, offset=np.array([*sheet.at, sheet.z])))
+                          outline=sheet.outline, offset=np.array([*sheet.at, sheet.z]), web=web))
     for sheet in (s for s in recipe.sheets if s.on is not None):
         _overlap(gmsh, sheet, next(w for w in made if w.feature == sheet.id), next(w for w in made if w.feature == sheet.on))
     return made
@@ -1394,7 +1425,9 @@ def draw_recipe(recipe: Recipe, step_path: Path | str) -> Drawn:
     except BaseException:
         step_path.unlink(missing_ok=True)
         raise
-    return Drawn(step_path, mapped, drawing, features, names, boxes)
+    webs = {features[wall.feature]["wall"]: {"least_mm": round(wall.web[0], 6), "between": [wall.web[1], wall.web[2]]}
+            for wall in built.walls if wall.web is not None and features.get(wall.feature, {}).get("is") == "wall"}
+    return Drawn(step_path, mapped, drawing, features, names, boxes, webs)
 
 
 # --- two maps compared ----------------------------------------------------------------------------------------------------------

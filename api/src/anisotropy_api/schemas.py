@@ -2005,15 +2005,34 @@ class PartJobRequest(Contract):
         return self._file
 
 
-class PartSweep(Contract):
-    """A part solved once for each of listed values of one quantity, as cases (ADR-0171 amendment 7), as
-    `anisotropy_fea.part_cases.read_sweep` reads it: a total thickness in mm on the walls named, or a load's size (N for a force, kPa
-    for a pressure) by the load's id; two to eight values, each above 0, none twice."""
+class PartStudyRules(Contract):
+    """What a study of a size holds each sample to (ADR-0224), as `anisotropy_fea.part_size_study.judge` reads it: the lowest strength
+    ratio, the lowest buckling factor and the narrowest web round its holes in mm a sample must reach to pass; each above 0, any left
+    out not judged."""
 
-    what: Literal["total_thickness", "load"]
+    least_strength_ratio: Annotated[FiniteFloat, Field(gt=0)] | None = None
+    least_buckling_factor: Annotated[FiniteFloat, Field(gt=0)] | None = None
+    least_web_mm: Annotated[FiniteFloat, Field(gt=0)] | None = None
+
+
+PART_SWEEP_CASES = 8  # the cases one sweep of a thickness or a load solves (anisotropy_fea.part_cases.MOST_CASES)
+PART_STUDY_SAMPLES = 10  # the samples one study of a size draws and solves (anisotropy_fea.part_size_study.MOST_SAMPLES)
+
+
+class PartSweep(Contract):
+    """A part solved once for each of listed values of one quantity. As cases (ADR-0171 amendment 7), as
+    `anisotropy_fea.part_cases.read_sweep` reads it: a total thickness in mm on the walls named, or a load's size (N for a force, kPa
+    for a pressure) by the load's id; two to eight values, each above 0, none twice. Or as a study of a size (ADR-0224), as
+    `anisotropy_fea.part_size_study.read_study` reads it: `size`, a named size of `description`, the `anisotropy.drawn-part.v2` the part
+    was drawn from, the part drawn again and solved at each of two to ten values, none twice, and held to `rules`."""
+
+    what: Literal["total_thickness", "load", "size"]
     walls: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(default=None, max_length=200)
     load: Annotated[str, Field(min_length=1, max_length=64)] | None = None
-    values: list[Annotated[FiniteFloat, Field(gt=0)]] = Field(min_length=2, max_length=8)
+    size: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    description: dict[str, Any] | None = None
+    rules: PartStudyRules | None = None
+    values: list[FiniteFloat] = Field(min_length=2, max_length=PART_STUDY_SAMPLES)
 
     @model_validator(mode="after")
     def names_what_it_changes(self) -> Self:
@@ -2021,6 +2040,14 @@ class PartSweep(Contract):
             raise ValueError("a sweep of a total thickness names its walls")
         if self.what == "load" and not self.load:
             raise ValueError("a sweep of a load names the load, by its id")
+        if self.what == "size" and (not self.size or self.description is None):
+            raise ValueError("a study of a size names the size and carries the description the part was drawn from")
+        if self.what == "size" and (self.walls is not None or self.load is not None):
+            raise ValueError("a study of a size changes the size alone: it names no walls and no load")
+        if self.what != "size" and (self.size is not None or self.description is not None or self.rules is not None):
+            raise ValueError("only a study of a size names a size, a description and rules")
+        if self.what != "size" and (len(self.values) > PART_SWEEP_CASES or any(v <= 0 for v in self.values)):
+            raise ValueError(f"a sweep of a thickness or a load lists up to {PART_SWEEP_CASES} values, each above 0")
         if len(set(self.values)) != len(self.values):
             raise ValueError("a sweep lists each value once")
         return self
@@ -2029,7 +2056,8 @@ class PartSweep(Contract):
 class PartSolveRequest(PartJobRequest):
     """A part's solve started as a job (ADR-0170): what every job on a part is sent, and `mesh_study`: true solves the part on three
     meshes, each finer everywhere by 1.5, and answers with the study (ADR-0189), or `sweep`: the part solved once for each value listed,
-    the cases' numbers in its answer (ADR-0171 amendment 7); not both. A design or a repair is not sent either."""
+    the cases' numbers in its answer (ADR-0171 amendment 7), or drawn again at each value of a size and solved, the study beside its
+    answer (ADR-0224); not both. A design or a repair is not sent either."""
 
     mesh_study: bool = False
     sweep: PartSweep | None = None
