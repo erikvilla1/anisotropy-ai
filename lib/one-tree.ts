@@ -5,7 +5,7 @@
  * it; a reader for each other record follows. Nothing here computes a result (ADR-0001). Pure, so `tests/one-tree.test.ts` holds it.
  */
 import { setupRows, wallList } from "./part-page";
-import { REBUILT_WITHIN_MM } from "./rebuilt-part";
+import { REBUILT_WITHIN_MM, rebuiltAxes } from "./rebuilt-part";
 import type { PartCheck, PartMap, PartSetup, Plan, PlanStep } from "./studio-api";
 
 /** Where a row's value came from: the engineer's own words, the file brought, an agent's proposal, or a written rule of ours. */
@@ -134,7 +134,7 @@ export function designWords(design: TreeDesign): string {
     const notes = (design.notes ?? []).map((note) => ` ${note}`).join("");
     // taken, the part moves onto that drawing, laid in the description's own axes, what was set up on the file going with it (amendment 1)
     return design.proposed
-      ? `No design of the library is this part, so the CAD agent rebuilt it from your file as ${all} named size${all === 1 ? "" : "s"} and drew it again: the drawing is your part to within ${REBUILT_WITHIN_MM} mm.${notes} Use them and the part is that drawing from here on, in its own axes: x across it, y along it.`
+      ? `No design of the library is this part, so the CAD agent rebuilt it from your file as ${all} named size${all === 1 ? "" : "s"} and drew it again: the drawing is your part to within ${REBUILT_WITHIN_MM} mm.${notes} Use them and the part is that drawing from here on, in its own axes: ${rebuiltAxes(design.sizes.map((size) => size.name))}.`
       : `This part is your file, rebuilt as ${all} named size${all === 1 ? "" : "s"}. Name a size and its new value to change it: the part is drawn again, and what you set up on it is carried over or said where it cannot be.`;
   }
   if (!design.proposed) {

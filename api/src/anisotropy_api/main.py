@@ -1608,10 +1608,24 @@ def _rebuilt_match(rebuilt: Any, part_map: dict[str, Any]) -> tuple[dict[str, An
     kind = part_map.get("kind")
     kind = kind.get("is") if isinstance(kind, dict) else kind
     notes = [str(n).strip()[:STEP_WORDS_LIMIT] for n in rebuilt.get("notes") or [] if isinstance(n, str) and n.strip()][:MOST_REBUILT_REASONS]
+    shelf = _shelf_words(drawn)
+    if shelf and len(notes) < MOST_REBUILT_REASONS:
+        notes.append(shelf)
     return {"design": rebuilt_part.REBUILT_DESIGN, "name": rebuilt_part.NAME, "kind": kind if isinstance(kind, str) and kind else "plate",
             "drawn": drawn, "source": "file", "notes": notes, "motion": _motion(rebuilt.get("motion")),
             "sizes": [{"name": size["name"], "role": size["role"], "value": float(values[size["name"]]), "unit": size["unit"], "measured": True}
                       for size in design["sizes"]]}, []
+
+
+def _shelf_words(drawn: dict[str, Any]) -> str | None:
+    """What the airfoil shelf says of a rebuilt part's outline when it is a NACA airfoil the shelf holds (ADR-0218, ADR-0226 amendment
+    3): the outline named by its digits is the shelf's entry of that name. The public shelf only: a rebuild asks no database."""
+    moves = drawn.get("moves")
+    outline = moves[0].get("outline") if isinstance(moves, list) and moves and isinstance(moves[0], dict) else None
+    if not isinstance(outline, dict) or outline.get("is") != "airfoil" or not isinstance(outline.get("naca"), str):
+        return None
+    entry = airfoil_library.by_name(f"NACA {outline['naca']}")
+    return entry["means"] if entry and isinstance(entry.get("means"), str) else None
 
 
 def _motion(found: Any) -> dict[str, Any] | None:

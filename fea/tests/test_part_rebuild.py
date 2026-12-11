@@ -249,20 +249,89 @@ def test_a_hole_whose_corners_are_rounded_to_different_radii_says_so(tmp_path):
     assert rebuild(_resplit(found, "hole", unlike)).reasons == ("The hole H1 has corners rounded to different radii, which is not rebuilt yet",)
 
 
+def drawn_file(tmp_path, name, recipe, turned=TURNED, flip=False, thickness=None, drilled=()):
+    """The map of a part drawn from a description as another CAD program would send it: its sheet made a solid `thickness` thick (or
+    left a sheet) and drilled through with round holes (diameter, x, y), turned half a turn about x (`flip`, the other face up), then
+    turned and shifted anywhere."""
+    sheet = part_recipe.draw_recipe(part_recipe.read_recipe(recipe), tmp_path / f"{name}-sheet.step")
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.add(name)
+        occ = gmsh.model.occ
+        shapes = occ.importShapes(str(tmp_path / f"{name}-sheet.step"))
+        if thickness is not None:
+            faces = [shape for shape in shapes if shape[0] == 2]
+            shapes = [shape for shape in occ.extrude(faces, 0, 0, thickness) if shape[0] == 3]
+            occ.translate(shapes, 0, 0, -thickness / 2)
+            if drilled:
+                shapes, _ = occ.cut(shapes, [(3, occ.addCylinder(x, y, -thickness, 0, 0, 2 * thickness, d / 2)) for d, x, y in drilled])
+        if flip:
+            occ.rotate(shapes, 0, 0, 0, 1, 0, 0, math.pi)
+        axis, degrees, shift = turned
+        occ.rotate(shapes, 0, 0, 0, *axis, math.radians(degrees))
+        occ.translate(shapes, *shift)
+        occ.synchronize()
+        path = tmp_path / f"{name}.step"
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+    assert sheet.part_map["walls"]
+    return part_map.read_part_map(path)
+
+
+def airfoil_sheet(digits, chord, holes=()):
+    moves = [{"id": "web", "move": "sheet", "outline": {"is": "airfoil", "naca": digits, "chord_mm": {"size": "chord_mm"}}}]
+    moves += [{"id": f"hole-{k}", "move": "cutout", "in": "web", "shape": {"is": "round", "diameter_mm": d}, "at_mm": [x, y]}
+              for k, (d, x, y) in enumerate(holes, start=1)]
+    return {"schema": "anisotropy.drawn-part.v2", "sizes": {"chord_mm": chord}, "moves": moves}
+
+
+def test_the_library_rib_is_rebuilt_as_its_naca_airfoil_and_chord_with_its_rows_of_holes(tmp_path):
+    # ADR-0226 amendment 3: the outline is named by the four-digit formula that draws it, the holes are placed from its nose
+    rib = json.loads((DESIGNS / "flat-wing-rib.json").read_text(encoding="utf-8"))["recipe"]
+    found = part_recipe.draw_recipe(part_recipe.read_recipe(rib), tmp_path / "rib.step").part_map
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["moves"][0]["outline"] == {"is": "airfoil", "naca": "0012", "chord_mm": {"size": "chord_mm"}}
+    assert rebuilt.description["sizes"] == {"chord_mm": 450.0, "hole_a_diameter_mm": 30.0, "hole_a_x_mm": 160.0, "hole_a_count": 3,
+                                            "hole_a_pitch_mm": 42.5, "hole_b_diameter_mm": 20.0, "hole_b_x_mm": 112.5, "hole_b_count": 2,
+                                            "hole_b_pitch_mm": 180.0}
+    assert rebuilt.notes == ("Its outline is the NACA 0012 airfoil, 450 mm chord, as the four-digit formula draws it.",)
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+@pytest.mark.parametrize("digits, chord, flip, thickness", [
+    ("2412", 300.0, False, None),  # cambered, its sheet turned anywhere
+    ("4415", 1000.0, True, None),  # cambered more, a longer chord, the other face up: the axes turn back so the camber lies up
+    ("0009", 160.0, True, 2.0),  # a solid file, read at its mid-surface
+])
+def test_an_airfoil_part_is_rebuilt_from_its_nose_wherever_and_whichever_face_up_the_file_lies(tmp_path, digits, chord, flip, thickness):
+    hole = (12.0, 0.3 * chord, 0.0)
+    if thickness is None:
+        found = drawn_file(tmp_path, f"naca{digits}", airfoil_sheet(digits, chord, [hole]), flip=flip)
+    else:  # the hole drilled through the solid, as a CAD program cuts it
+        found = drawn_file(tmp_path, f"naca{digits}", airfoil_sheet(digits, chord), flip=flip, thickness=thickness, drilled=[hole])
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["moves"][0]["outline"]["naca"] == digits
+    assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, "hole_diameter_mm": 12.0, "hole_x_mm": 0.3 * chord}, abs=1e-3)
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
 def _library():
     return [pytest.param(json.loads(path.read_text(encoding="utf-8")), id=path.stem) for path in sorted(DESIGNS.glob("*.json"))]
 
 
 @pytest.mark.parametrize("design", _library())
 def test_each_design_of_the_library_drawn_as_a_customer_would_send_it_is_rebuilt_or_says_why(tmp_path, design):
-    # no rule for any one design: a flat sheet of straight edges and round holes is rebuilt and proved, any other part says why
+    # no rule for any one design: a flat sheet of straight edges, rounded corners or a NACA airfoil, with round holes, is rebuilt and
+    # proved; any other part says why
     recipe = design["recipe"]
     found = part_recipe.draw_recipe(part_recipe.read_recipe(recipe), tmp_path / "theirs.step").part_map
     answer = rebuild_part(found, tmp_path / "again.step")
     walls = found["walls"]
-    flat = len(walls) == 1 and walls[0]["shape"]["is"] == "flat"
-    curved_outline = any(piece["is"] == "curve" for loop in walls[0].get("loops") or [] if loop["is"] == "outline" for piece in loop["pieces"])
-    if flat and not curved_outline:
+    if len(walls) == 1 and walls[0]["shape"]["is"] == "flat":
         assert answer["rebuilt"], answer["why_not"]
         assert len(answer["sizes"]) <= len(recipe["sizes"]) + 3
     else:
@@ -280,11 +349,16 @@ def test_a_solid_file_of_a_library_design_is_matched_to_it_at_its_mid_surface(tm
     assert answer["sizes"] == pytest.approx({name: float(value) for name, value in design["sizes"].items()}, abs=2e-3)
 
 
-def test_a_part_of_several_walls_or_a_curved_outline_says_why_and_is_never_guessed(tmp_path):
-    rib = json.loads((DESIGNS / "flat-wing-rib.json").read_text(encoding="utf-8"))["recipe"]
-    found = part_recipe.draw_recipe(part_recipe.read_recipe(rib), tmp_path / "rib.step").part_map
-    assert rebuild(found).reasons == (
-        "Its outline has curved edges, and an outline is rebuilt from straight edges, rounded corners and whole circles today",)
+def test_a_part_of_several_walls_or_a_curved_outline_that_is_no_naca_airfoil_says_why_and_is_never_guessed(tmp_path):
+    # an airfoil stated by its points, a cambered plank of a section: curved, and no four-digit airfoil lies within 0.05 % of its chord
+    plank = {"schema": "anisotropy.drawn-part.v2", "sizes": {"chord_mm": 400}, "moves": [{"id": "web", "move": "sheet", "outline": {
+        "is": "airfoil", "chord_mm": {"size": "chord_mm"},
+        "points": {"upper": [[0, 0], [0.05, 0.05], [0.3, 0.09], [0.7, 0.07], [1, 0.004]],
+                   "lower": [[0, 0], [0.05, -0.02], [0.3, -0.02], [0.7, -0.005], [1, -0.004]]}}}]}
+    found = part_recipe.draw_recipe(part_recipe.read_recipe(plank), tmp_path / "plank.step").part_map
+    (reason,) = rebuild(found).reasons
+    assert reason.startswith("Its outline has curved edges that are no NACA four-digit airfoil (the nearest, NACA ") and reason.endswith(
+        "mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and NACA four-digit airfoils today")
     bracket = json.loads((DESIGNS / "angle-bracket.json").read_text(encoding="utf-8"))["recipe"]
     found = part_recipe.draw_recipe(part_recipe.read_recipe(bracket), tmp_path / "bracket.step").part_map
     assert rebuild(found).reasons == ("A part is rebuilt into named sizes from one flat wall today, and this part has 2 walls",)

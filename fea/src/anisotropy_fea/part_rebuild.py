@@ -7,9 +7,9 @@ flat wall's `loops`), so that every number of the description is a named size or
 is the same part (`prove`).
 
 What it reads today is one flat wall, drawn as a solid of one thickness or as a surface: a sheet whose outline is a rectangle, a
-polygon of straight edges or a circle, its corners sharp or rounded, with holes that are round, slots, rectangles or polygons, their
-corners sharp or rounded alike (ADR-0226 amendment 2). A bent sheet, a part of several walls, an outline with a curved edge or an arc
-that is not a rounded corner is said not to be read yet, never guessed.
+polygon of straight edges, a circle or a NACA four-digit airfoil, its corners sharp or rounded, with holes that are round, slots,
+rectangles or polygons, their corners sharp or rounded alike (ADR-0226 amendments 2 and 3). A bent sheet, a part of several walls, an
+outline of curves that is no four-digit airfoil or an arc that is not a rounded corner is said not to be read yet, never guessed.
 
 How a description is written (`rebuild`):
 
@@ -23,6 +23,9 @@ How a description is written (`rebuild`):
   drawing dimensions it, and its radius a size: `corner_radius_mm` for an outside corner, `inside_corner_radius_mm` for an inside one,
   one size for the corners rounded alike (a letter each where corners of one kind are rounded to several radii, `corner_a_radius_mm`,
   in the order met going round from the corner nearest the origin). A rectangle rounded alike at all four corners stays a rectangle.
+  An outline of curves is an airfoil (`_airfoil`): the NACA four-digit airfoil whose formula lies within `AIRFOIL_SHARE` of its chord
+  of every point traced, by its digits and `chord_mm`; the axes then have their origin at its nose, x along its chord and y toward its
+  upper surface, as the description draws an airfoil.
 - The holes: those of one shape are one family (round holes of one diameter, slots of one length, width and angle, ...); each family's
   shape is its sizes (`hole_diameter_mm`, `slot_length_mm`, `cutout_width_mm`, `cutout_corner_radius_mm`, ...). A family's holes are placed as a row (equal
   steps along a line: the first one's place, its step, its `count`), a grid (rows of one count and step, the rows equal steps apart: one
@@ -50,6 +53,8 @@ import numpy as np
 SCHEMA = "anisotropy.drawn-part.v2"
 SAME_MM = 1e-3  # two places, sizes or steps of a part closer than this are one: the map states its places to a nanometre
 SAME_DEGREES = 1e-3  # two angles closer than this are one
+AIRFOIL_SHARE = 5e-4  # an outline of curves is a NACA four-digit airfoil when every point traced lies this share of its chord from it
+SHARP_DEGREES = 30.0  # where an outline of curves turns this much or more between two pieces, it has a corner: a closed trailing edge
 TANGENT_DEGREES = 0.1  # an arc between two sides that runs on from each within this is a rounded corner (drawn again, the proof decides)
 HALF_TURN = 180.0
 DIGITS = 4  # a size is stated to a tenth of a micrometre
@@ -125,6 +130,12 @@ class _Frame:
         x = way[0] * self.x + way[1] * self.y
         self.x, self.y = x / float(np.linalg.norm(x)), np.cross(self.z, x) / float(np.linalg.norm(x))
         self.origin = np.asarray([float(middle @ self.x), float(middle @ self.y)])
+
+    def flip(self) -> None:
+        """Turn the axes half a turn about x: y and z the other way, the origin where it lies."""
+        self.y, self.z = -self.y, -self.z
+        self.origin = np.asarray([self.origin[0], -self.origin[1]])
+        self.depth = -self.depth
 
     def motion(self) -> dict[str, Any]:
         rotation = np.vstack([self.x, self.y, self.z])
@@ -307,6 +318,8 @@ def _outline(loop: Any, frame: _Frame, sizes: _Sizes) -> tuple[dict[str, Any], d
     if len(pieces) == 1 and pieces[0].is_ == "arc" and abs(abs(pieces[0].turn) - 360.0) <= SAME_DEGREES:
         frame.origin = frame.origin + pieces[0].centre
         return {"is": "circle", "diameter_mm": sizes.size("diameter_mm", 2 * pieces[0].radius)}, {"x": None, "y": None}
+    if any(piece.is_ == "curve" for piece in pieces):
+        return _airfoil(pieces, frame, sizes), {"x": None, "y": None}
     corners, radii = _corners(pieces, "Its outline")
     low = corners.min(axis=0)
     frame.origin = frame.origin + low
@@ -332,6 +345,111 @@ def _outline(loop: Any, frame: _Frame, sizes: _Sizes) -> tuple[dict[str, Any], d
     if any(r > 0 for r in radii):
         outline["corner_radii_mm"] = _corner_radii(corners, radii, sizes)
     return outline, centred
+
+
+def _tangent(piece: _Piece, at_end: bool) -> np.ndarray:
+    """The way a piece runs where it starts or ends."""
+    if piece.is_ == "line":
+        return _way(piece.end - piece.start)
+    if piece.is_ == "arc":
+        d = (piece.end if at_end else piece.start) - piece.centre
+        return (1.0 if piece.turn > 0 else -1.0) * _way(np.array([-d[1], d[0]]))
+    points = piece.points
+    return _way(points[-1] - points[-2]) if at_end else _way(points[1] - points[0])
+
+
+def _naca_fit(surfaces: tuple[np.ndarray, np.ndarray]) -> tuple[str, float]:
+    """The NACA four-digit airfoil nearest an upper and a lower surface (points as fractions of the chord, the nose at 0, the trailing
+    edge at 1), and the farthest any point lies from it, as a share of the chord. Its digits are estimated from the largest thickness
+    and camber of the points, then each digit tried one either side: the formula's surfaces, as the engine draws them, decide."""
+    from anisotropy_engine.wing.airfoil import Airfoil
+
+    upper, lower = (s[np.argsort(s[:, 0])] for s in surfaces)
+    x = np.linspace(0.02, 0.98, 49)
+    top, bottom = np.interp(x, upper[:, 0], upper[:, 1]), np.interp(x, lower[:, 0], lower[:, 1])
+    thickness, camber = float(np.max(top - bottom)), (top + bottom) / 2
+    m, p, t = round(100 * float(np.max(camber))), round(10 * float(x[int(np.argmax(camber))])), round(100 * thickness)
+    tried: list[tuple[float, str]] = []
+    for mm in sorted({max(0, min(9, m + k)) for k in (-1, 0, 1)}):
+        for pp in ([0] if mm == 0 else sorted({max(1, min(9, p + k)) for k in (-1, 0, 1)})):
+            for tt in sorted({max(1, min(99, t + k)) for k in (-1, 0, 1)}):
+                digits = f"{mm}{pp}{tt:02d}"
+                try:
+                    foil = Airfoil(name=f"NACA {digits}", naca=digits)
+                except ValueError:
+                    continue
+                far = 0.0
+                for side, points in ((0, upper), (1, lower)):
+                    for xf, yf in points:
+                        far = max(far, abs(float(yf) - foil.surface_heights(min(max(float(xf), 0.0), 1.0))[side]))
+                tried.append((far, digits))
+    if not tried:
+        raise _NotRead("Its outline has curved edges, and an outline is rebuilt from straight edges, rounded corners, whole circles and "
+                       "NACA four-digit airfoils today")
+    far, digits = min(tried)
+    return digits, far
+
+
+def _airfoil(pieces: list[_Piece], frame: _Frame, sizes: _Sizes) -> dict[str, Any]:
+    """An outline of curves read as a NACA four-digit airfoil: its trailing edge the straight piece that closes it (an open trailing
+    edge) or the one corner where its pieces meet at an angle (a closed one), its nose the point farthest from that, its chord from the
+    nose to the middle of the trailing edge. The axes turn to the description's: the nose the origin, x along the chord, y toward the
+    upper surface (the axes turned half a turn about x where the camber lies the other way). Anything else is said, never guessed."""
+    curved = ("Its outline has curved edges that are no NACA four-digit airfoil, and an outline is rebuilt from straight edges, rounded "
+              "corners, whole circles and NACA four-digit airfoils today")
+    lines = [piece for piece in pieces if piece.is_ == "line"]
+    if any(piece.is_ == "arc" for piece in pieces) or len(lines) > 1:
+        raise _NotRead(curved)
+    if lines:
+        first = (pieces.index(lines[0]) + 1) % len(pieces)
+        tail = (lines[0].start + lines[0].end) / 2
+    else:
+        sharp = [k for k in range(len(pieces))
+                 if math.degrees(math.acos(max(-1.0, min(1.0, float(_tangent(pieces[k - 1], True) @ _tangent(pieces[k], False))))))
+                 >= SHARP_DEGREES]
+        if len(sharp) != 1:
+            raise _NotRead(curved)
+        first = sharp[0]
+        tail = pieces[first].start
+    # the curves in turn from one end of the trailing edge round to the other, the nose the point farthest from its middle
+    chain = np.vstack([piece.samples() for piece in pieces[first:] + pieces[:first] if piece.is_ != "line"])
+    reach = np.linalg.norm(chain - tail, axis=1)
+    at = int(np.argmax(reach))
+    nose, reach_mm = chain[at], float(reach[at])
+
+    def surfaces(sign: float, tilt: float) -> tuple[tuple[np.ndarray, np.ndarray], np.ndarray, float]:
+        # the chord, from the nose, `tilt` below the middle of the trailing edge on the upper surface's side (sign: which side that is)
+        turn = math.atan2(float(tail[1] - nose[1]), float(tail[0] - nose[0])) - sign * tilt
+        along = np.array([math.cos(turn), math.sin(turn)])
+        across, chord = np.array([-along[1], along[0]]), reach_mm * math.cos(tilt)
+        one, two = (np.column_stack([(part - nose) @ along, sign * ((part - nose) @ across)]) / chord
+                    for part in (chain[: at + 1], chain[at:]))
+        return ((one, two) if float(np.mean(one[:, 1])) > float(np.mean(two[:, 1])) else (two, one)), along, chord
+
+    from anisotropy_engine.wing.airfoil import Airfoil
+
+    best: tuple[float, str, float, np.ndarray, float] | None = None
+    for sign in (1.0, -1.0):
+        tilt = 0.0
+        for _ in range(4):  # the formula's trailing edge need not be halved by its chord: the middle's height tilts the chord
+            found, along, chord = surfaces(sign, tilt)
+            digits, far = _naca_fit(found)
+            upper, lower = Airfoil(name=f"NACA {digits}", naca=digits).surface_heights(1.0)
+            if abs(math.atan((upper + lower) / 2) - tilt) < 1e-12:
+                break
+            tilt = math.atan((upper + lower) / 2)
+        if best is None or far < best[0] - 1e-12:
+            best = (far, digits, sign, along, chord)
+    far, digits, sign, along, chord = best
+    if far > AIRFOIL_SHARE:
+        raise _NotRead(f"Its outline has curved edges that are no NACA four-digit airfoil (the nearest, NACA {digits}, lies "
+                       f"{far * chord:.3g} mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and "
+                       "NACA four-digit airfoils today")
+    frame.origin = frame.origin + nose
+    frame.turn(along)
+    if sign < 0:
+        frame.flip()
+    return {"is": "airfoil", "naca": digits, "chord_mm": sizes.size("chord_mm", chord)}
 
 
 @dataclass
@@ -575,9 +693,12 @@ def rebuild(part_map: Any) -> Rebuilt:
         return Rebuilt(None, reasons=(str(stopped),))
     except (KeyError, TypeError, ValueError, IndexError) as exc:  # a map that is not one: said, never a traceback
         return Rebuilt(None, reasons=(f"The part map could not be read as one ({type(exc).__name__})",))
-    notes = ()
+    notes: tuple[str, ...] = ()
+    if outline["is"] == "airfoil":
+        notes += (f"Its outline is the NACA {outline['naca']} airfoil, {description['sizes']['chord_mm']:g} mm chord, as the four-digit "
+                  "formula draws it.",)
     if wall.get("drawn_as") == "solid" and isinstance(wall.get("thickness_mm"), (int, float)):
-        notes = (f"The file's wall is {float(wall['thickness_mm']):g} mm thick. The sizes are its mid-surface's: the layup gives the "
+        notes += (f"The file's wall is {float(wall['thickness_mm']):g} mm thick. The sizes are its mid-surface's: the layup gives the "
                  "thickness.",)
     listed = tuple({"name": name, "value": value, "unit": size_unit(name)}
                    for name, value in description["sizes"].items())

@@ -53,6 +53,20 @@ test("a rebuilt part's sizes are the agent's proposal until taken, then the file
   assert.deepEqual(designRows(taken, sizeSources(taken)).map((r) => [r.source, r.proposed]), [["agent", false], ["file", false], ["file", false]]);
 });
 
+test("a part rebuilt as its NACA airfoil is said in its chord's axes, from the nose (ADR-0226 amendment 3)", () => {
+  const names = ["chord_mm", "hole_a_diameter_mm", "hole_a_x_mm", "hole_a_count", "hole_a_pitch_mm"];
+  const sizes = names.map((name, k) => ({ name, role: sizeRole(name, names), value: [450, 30, 160, 3, 42.5][k], unit: sizeUnit(name), measured: true }));
+  const rib = { name: REBUILT_NAME, proposed: true, sizes, from: "file" as const,
+    notes: ["Its outline is the NACA 0012 airfoil, 450 mm chord, as the four-digit formula draws it."] };
+  assert.equal(designWords(rib), "No design of the library is this part, so the CAD agent rebuilt it from your file as 5 named sizes and drew it "
+    + "again: the drawing is your part to within 0.01 mm. Its outline is the NACA 0012 airfoil, 450 mm chord, as the four-digit formula draws it. "
+    + "Use them and the part is that drawing from here on, in its own axes: x along its chord from the nose, y toward its upper surface.");
+  assert.deepEqual(designRows(rib).slice(1, 4).map((r) => [r.label, r.value]), [
+    ["The chord of the part's airfoil outline, from its nose to its trailing edge (x)", "450 mm"],
+    ["The diameter of each hole A", "30 mm"],
+    ["Where the first hole A's centre is, along the chord from the nose (x)", "160 mm"]]);
+});
+
 test("a match's motion is read when it is a rotation and a shift, and left out when it is not", () => {
   const motion = { rotation: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]], shift_mm: [0, 125, -1.5] };
   const read = readPartMatch({ state: "matched", match: { ...rebuilt, motion } })!;

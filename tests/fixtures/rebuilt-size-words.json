@@ -254,6 +254,64 @@
    ],
    "role": "the radius of the rounded corners of each cutout",
    "unit": "mm"
+  },
+  {
+   "name": "chord_mm",
+   "beside": [
+    "hole_a_diameter_mm"
+   ],
+   "role": "the chord of the part's airfoil outline, from its nose to its trailing edge (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_a_x_mm",
+   "beside": [
+    "chord_mm",
+    "hole_a_count"
+   ],
+   "role": "where the first hole A's centre is, along the chord from the nose (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_x_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "where the hole's centre is, along the chord from the nose (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_y_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "where the hole's centre is, from the chord line toward the upper surface (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_a_pitch_x_mm",
+   "beside": [
+    "chord_mm",
+    "hole_a_count"
+   ],
+   "role": "the spacing of the holes A, centre to centre, along the chord (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_width_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "the width of the cutout, along the chord (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_height_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "the height of the cutout, across the chord (y)",
+   "unit": "mm"
   }
  ]
 }

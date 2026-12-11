@@ -38,6 +38,12 @@ from anisotropy_api.rebuilt_part import is_rebuilt_name, rebuilt_design, size_ro
      "the radius of the part's rounded corners B, the 2nd radius met going round the outline from its corner nearest x = 0, y = 0"),
     ("cutout_corner_radius_mm", [], "the radius of the rounded corners of the cutout"),
     ("cutout_b_corner_radius_mm", ["cutout_b_count"], "the radius of the rounded corners of each cutout B"),
+    # a NACA airfoil outline (ADR-0226 amendment 3): its chord, and x and y said along and across it, places from the nose
+    ("chord_mm", [], "the chord of the part's airfoil outline, from its nose to its trailing edge (x)"),
+    ("hole_a_x_mm", ["chord_mm", "hole_a_count"], "where the first hole A's centre is, along the chord from the nose (x)"),
+    ("hole_y_mm", ["chord_mm"], "where the hole's centre is, from the chord line toward the upper surface (y)"),
+    ("hole_pitch_x_mm", ["chord_mm"], "the spacing of the holes, centre to centre, along the chord (x)"),
+    ("cutout_height_mm", ["chord_mm"], "the height of the cutout, across the chord (y)"),
 ])
 def test_each_size_of_a_rebuilt_part_says_what_it_is_from_its_name_and_the_parts_other_names(name, beside, words):
     # a family is one hole until the part names its count, then each of a row and the first of it

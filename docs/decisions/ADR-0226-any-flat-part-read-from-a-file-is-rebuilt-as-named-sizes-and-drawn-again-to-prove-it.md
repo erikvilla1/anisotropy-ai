@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -201,3 +201,47 @@ outside and 5 mm inside, and a plate with two radii, each made by Gmsh's own fil
 and drawn again within 0.01 mm. All part tests together (map, fit, recipe, replace, rebuild, onto, library designs, drawn part) gave
 324 passed. `cd api && uv run pytest tests/test_rebuilt_part.py` gave 28 passed. Real-model check of the three new bank questions: not
 yet run (asked at the merge desk, within the daily cap).
+
+## Amendment 3, 2026-12-11 (an outline of curves is named as the NACA four-digit airfoil that draws it)
+
+**Context.** The plan's piece D names curved outlines from the airfoil shelf ([ADR-0218](ADR-0218-the-airfoil-shelf-holds-named-airfoils-as-reviewed-files-each-proved-against-its-name-found-by-name-and-by-the-one-search-and-never-guesses-one-it-does-not-hold.md)).
+Until now a rib's outline, two curves and a trailing edge, stopped the rebuild ("curved edges ... today"). A drawn part's sheet can
+already be a NACA four-digit airfoil by its digits and chord ([ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md)),
+drawn by the formula the shelf's twelve `naca4` entries name (their `points` are null). So a rib that is such an airfoil can be stated
+by two things, its digits and its chord, and drawn again to prove it.
+
+**Options.**
+1. Fit only the shelf's twelve entries. Rejected: a NACA 2410 or 0010 is on no shelf yet is drawn by the same formula. Fitting the
+   formula covers every four-digit airfoil, the shelf's among them, and the shelf still names those it holds (below).
+2. State the outline as its traced points (a `points` airfoil). Rejected: some 60 numbers, none an engineer can name or change.
+3. **Chosen:** fit the four-digit formula. The digits are estimated from the traced outline's largest thickness and camber and where
+   the camber lies, each digit is tried one either side, and the nearest is kept when every traced point lies within 0.05 % of the
+   chord of it. The chord is the one size, `chord_mm`; the digits are stated in the description and are not a size.
+
+**Decision.**
+- The rebuild (`part_rebuild._airfoil`): an outline of curves with no arc and at most one straight piece is read as an airfoil. Its
+  trailing edge is that straight piece (open) or the one place its pieces meet at 30 degrees or more (closed); its nose is the point
+  farthest from the trailing edge's middle. The chord runs from the nose, tilted as the formula's own trailing edge lies (where the
+  airfoil is cambered its middle is not on the chord), found in turn with the digits. Both faces are tried, and the axes turn so that
+  the camber lies toward +y (half a turn about x when the file lies the other face up). The description's axes: origin at the nose,
+  x along the chord, y toward the upper surface. A note says the outline ("Its outline is the NACA 0012 airfoil, 450 mm chord, as the
+  four-digit formula draws it."), and the API adds the shelf's own sentence when the shelf holds those digits. An outline of curves
+  that is no four-digit airfoil says so and names the nearest ("the nearest, NACA dddd, lies X mm from it"). The proof is unchanged.
+- The words: `chord_mm` is "the chord of the part's airfoil outline, from its nose to its trailing edge (x)". Where a part names its
+  chord, x and y are said along and across the chord, a place from the nose and from the chord line (`rebuilt_part.size_role`, the
+  page's `sizeRole`, one fixture), and the page names those axes. Three questions join the part-start bank (count 40).
+- Not yet: changing the digits by a sentence; other families (five-digit, the private store's coordinate entries).
+- A limit found: the product draws a four-digit airfoil as the height of each surface at chord stations 0 to 1 (`Airfoil._naca_surface`,
+  as the wing's file does). The textbook construction lays each surface off normal to the camber line, so a cambered section reaches
+  ahead of the nose and past the trailing edge by up to y_t sin(theta), about 0.05 % of the chord at the nose of a NACA 4415. A
+  customer's cambered rib drawn the textbook way is named right (NACA 2412, 300 mm) but our drawing of it is 0.05 mm short, so it is not
+  offered: the proof says why. Symmetric sections are the same both ways. Drawing by the textbook construction is a geometry change for
+  its own slice.
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_rebuild.py` gave 27 passed: the library rib rebuilt as NACA 0012, 450 mm, with
+its two rows of holes placed from the nose; NACA 2412 at 300 mm turned anywhere, 4415 at 1000 mm the other face up, and a 2 mm solid
+0009 at 160 mm with a drilled hole, each rebuilt and drawn again within 0.01 mm; an airfoil of stated points that is no four-digit
+airfoil says why. All part tests together gave 328 passed. `cd api && uv run pytest tests/test_part_match_api.py` gave 15 passed: the
+real tool rebuilds a cambered rib with the shelf's sentence, and refuses a curved outline that is no NACA airfoil. A NACA 4415 at
+1000 mm drawn the textbook way (a scratch file, not a test): named NACA 4415, 1000 mm; not offered, its area 0.04 % off ours. Real-model
+check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).
