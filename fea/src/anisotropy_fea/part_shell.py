@@ -18,7 +18,9 @@ flow reads it and solves the same mesh:
 - Loads, as nodal forces on the corners: an edge force over its edges' whole length, half of each element edge's share to each end;
   a point force on the element that holds its point (`part_solve.place_on_wall`), each corner taking its bilinear shape function
   there; a pressure as the consistent forces over each element's plane (`facet_shell.facet_pressure_loads`), pushing toward side B
-  when it pushes on side A; a sine (ADR-0169 amendment 9) at its mean over each element (`element_means`). Each load states the total
+  when it pushes on side A; a sine (ADR-0169 amendment 9) or a line (amendment 12) at its mean over each element (`element_means`); a
+  pressure that acts along a direction as a force per area, p |n . along| along, over each element (`facet_traction_loads`, amendment
+  12), with the other forces, not with the pressures (it does not follow the wall's normal). Each load states the total
   it put on. The S8R element's edges are straight and its middle nodes halfway,
   so it maps a place (xi, eta) to the point the bilinear element does: a point force's moment is the force's at its point.
 - Supports hold a node's six freedoms when clamped, its three translations when pinned, the freedoms a support names when held in
@@ -51,7 +53,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -73,8 +75,11 @@ from .facet_shell import (
     facet_ply_faces,
     facet_pressure_loads,
     facet_strength_ratios,
+    facet_traction_loads,
     recovered_curvature,
+    combined_solution,
     solve_facet,
+    solve_facet_many,
     tie_softening,
 )
 from .fields import THICK_FROM
@@ -114,7 +119,7 @@ from .part_solve import (
     read_setup,
     refined_mesh,
     setup_ready,
-    sine_shape,
+    pressure_shape,
     small_features,
     solve,
     support_named,
@@ -253,15 +258,20 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
             np.add.at(put, shell.elements, (traction * area[:, None] / 4)[:, None, :])
         else:
             on = np.isin(model.wall_of, list(load.on))
-            signed = np.zeros(shell.element_count)
-            signed[on] = load.pressure_Pa if load.pushes_on == "side_a" else -load.pressure_Pa  # positive pushes against the normal
-            if load.axes is not None:  # a sine (ADR-0169 amendment 9): each element carries the sine's mean over it
-                chosen = np.flatnonzero(on)
-                shape = sine_shape(model.mesh.nodes[np.unique(model.mesh.elements[on])], load.axes)
-                signed[chosen] *= element_means(model.mesh.nodes[shell.elements[chosen]], shape)
-            pressure += signed
-            put = facet_pressure_loads(shell, signed)[:, :3]
-        if load.kind != "pressure":
+            chosen = np.flatnonzero(on)
+            shape = pressure_shape(model.mesh, load, on)
+            # a sine (ADR-0169 amendment 9) or a line (amendment 12): each element carries the shape's mean over it
+            means = np.ones(chosen.size) if shape is None else element_means(model.mesh.nodes[shell.elements[chosen]], shape)
+            if load.acts is not None:  # along its direction, per the area seen along it (ADR-0169 amendment 12): a force per area
+                traction = np.zeros((shell.element_count, 3))
+                traction[chosen] = (load.pressure_Pa * means * np.abs(model.normals[chosen] @ load.acts))[:, None] * load.acts[None, :]
+                put = facet_traction_loads(shell, traction)[:, :3]
+            else:
+                signed = np.zeros(shell.element_count)
+                signed[chosen] = (load.pressure_Pa if load.pushes_on == "side_a" else -load.pressure_Pa) * means  # positive against the normal
+                pressure += signed
+                put = facet_pressure_loads(shell, signed)[:, :3]
+        if load.kind != "pressure" or load.acts is not None:
             forces[:, :3] += put
         nodal += put
         by_load[load.id] = put.sum(axis=0)
@@ -679,6 +689,12 @@ def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Cal
         raise solve_refusal(exc) from exc
     seconds = time.perf_counter() - solving
     stage("read")
+    return read_kept(model, stated, part_map, ours, loads, owned, solution, probes, seconds, began), solution, held
+
+
+def read_kept(model: PartModel, stated: Setup, part_map: dict, ours: OurShell, loads: OurLoads, owned: dict[str, np.ndarray],
+              solution: FacetSolution, probes: dict, seconds: float, began: float) -> Solved:
+    """Our shell's solution read into the part flow's solve, kept whole (`solve_model_kept`'s `read` stage)."""
     answer, displacements, points, edges = read_our_answer(model, stated, part_map, ours, loads, owned, solution, probes)
     checks = answer["checks"]  # after the mesh check, before the holes' (which their study puts last)
     checks.insert(next((i + 1 for i, c in enumerate(checks) if c["name"] == MESH_CHECK), len(checks)), curved_walls_check(model, solution))
@@ -692,7 +708,53 @@ def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Cal
         couples = np.zeros(model.mesh.nodes.shape)
         couples[: ours.corners] = loads.forces[:, 3:]
     return Solved(model, stated, Applied(nodal, loads.by_load, loads.points, couples, loads.moments), displacements, points, answer, share,
-                  wall_shares, edges), solution, held
+                  wall_shares, edges)
+
+
+def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float,
+                      drilling: float | None, cases: list[tuple[dict, Setup, dict[str, float]]]) -> Solved:
+    """A setup's load cases on our shell (ADR-0169 amendment 13), the setup `stated` with all its loads, each case (its entry, its own
+    setup read, each load's factor): a static solve is linear, so each load is solved once, at its stated size, on the stiffness
+    factored once (`solve_facet_many`), and each case's solution is the loads' solutions times its factors, summed
+    (`combined_solution`), and a moved support's own solution once in every case. Each case is read as its own setup is, its ratios
+    from its own stresses (a ratio is not linear in the loads, but the stresses are). The governing case (`part_cases.governing`) is
+    answered whole, with `governing_case` and every case's row (`part_cases.load_case_row`) as `load_cases`. The supports, and the
+    holds a part free to move as a whole takes (ADR-0169 amendment 10), are those of the setup with all its loads, the same in every
+    case."""
+    from .part_cases import governing, load_case_row
+
+    ours = our_shell(model, stated, drilling)
+    owned, held = our_holds(model, stated, ours)
+    probes = {probe.id: _placed(model, stated, probe.wall, probe.at_m, f"Probe {probe.id}'s point") for probe in stated.probes}
+    path_places(model, stated)
+    stage("solve")
+    solving = time.perf_counter()
+    used = [load for load in stated.loads if any(factors.get(load.id, 0.0) != 0.0 for _, _, factors in cases)]
+    still = dict.fromkeys(held, 0.0)
+    loadings = [(still, our_loads(model, replace(stated, loads=[load]), ours)) for load in used]
+    moved = any(value != 0.0 for value in held.values())
+    try:
+        solutions = solve_facet_many(ours.shell, [(hold, loads.forces + facet_pressure_loads(ours.shell, loads.pressure))
+                                                  for hold, loads in loadings]
+                                     + ([(held, np.zeros((ours.shell.node_count, DOFS)))] if moved else []),
+                                     ties=model.ties, glued=model.glued)
+    except KernelError as exc:
+        raise solve_refusal(exc) from exc
+    seconds = (time.perf_counter() - solving) / len(cases)
+    stage("read")
+    rows, best = [], None
+    for case, own, factors in cases:
+        weights = [factors.get(load.id, 0.0) for load in used] + ([1.0] if moved else [])
+        solution = combined_solution(solutions, weights)
+        loads = our_loads(model, own, ours)
+        solved = read_kept(model, own, part_map, ours, loads, owned, solution, probes, seconds, began)
+        rows.append(load_case_row(case, solved.answer))
+        if governing(rows) == len(rows) - 1:
+            best = solved
+    assert best is not None
+    best.answer["governing_case"] = rows[governing(rows)]["id"]
+    best.answer["load_cases"] = rows
+    return best
 
 
 def shear_shares(model: PartModel, solution: FacetSolution) -> tuple[float | None, dict[str, float | None]]:

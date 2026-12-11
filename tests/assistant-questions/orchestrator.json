@@ -2260,6 +2260,134 @@
     }
    },
    "source": "made up for ADR-0206 amendment 16: a plate stated with its sizes, with no part yet"
+  },
+  {
+   "ask": "Make the chord 500 mm",
+   "kind": "change",
+   "style": "terse",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "One stage of CAD alone carrying the size as written: the part is a design of the library, so a named size is changed and the part drawn again; no other agent is named",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "chord 500 mm"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a held part that is a library design (ADR-0215), 2026-12-10"
+  },
+  {
+   "ask": "Make the flanges 10 mm wider and solve it again",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: CAD alone changes the size, then FEA solves on the part drawn again. The solve is not put in the CAD stage and does not wait on a result",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "flanges 10 mm wider"
+       ]
+      },
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "solve it again"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a held part that is a library design (ADR-0215), 2026-12-10"
+  },
+  {
+   "ask": "Use four lightening holes instead of three, then put [0/90]2s on every wall",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: the count of holes is the CAD agent's alone and comes first, since the layup is put on the part as drawn again; the layup is the Layup agent's",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "four lightening holes"
+       ]
+      },
+      {
+       "agents": [
+        "layup"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/90]2s on every wall"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a held part that is a library design (ADR-0215), 2026-12-10"
+  },
+  {
+   "ask": "Hold the end at x = 0 fixed, pull the end at x = 200 with 3 kN and run the static check",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "One stage of FEA alone: the sentence changes no size, so the CAD agent is not named though the part is a library design",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "Hold the end at x = 0 fixed",
+        "pull the end at x = 200 with 3 kN",
+        "run the static check"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a held part that is a library design (ADR-0215), 2026-12-10"
   }
  ]
 }

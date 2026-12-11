@@ -39,8 +39,9 @@ def our_file(design_id: str) -> dict:
 
 def test_our_designs_read_and_each_file_is_named_for_its_design():
     found = design_library.ours()
-    assert [d["id"] for d in found] == ["angle-bracket", "box-spar", "c-channel", "flat-wing-rib", "hat-stringer", "lightened-plate",
-                                        "tube-spar", "z-stiffener"]
+    assert [d["id"] for d in found] == ["angle-bracket", "box-spar", "c-channel", "double-lap-joint", "doubler-on-skin",
+                                        "flat-wing-rib", "hat-stringer", "lightened-plate", "single-lap-joint", "tube-spar",
+                                        "z-stiffener"]
     for design in found:
         assert design["source"] == "ours" and design["licence"] == "ours" and design["model"] is None  # no usual setup until it can be cited
         assert design["recipe"]["schema"] == "anisotropy.drawn-part.v2" and design["reads_as"]["kind"] == design["kind"]
@@ -180,8 +181,8 @@ def library(empty_runs):
 
 @needs_test_database
 def test_ours_are_written_as_the_files_state_them_and_written_again_alike(library):
-    assert design_library.write_ours(library, NOW) == (8, 0)
-    assert design_library.write_ours(library, NOW + dt.timedelta(hours=1)) == (8, 0)
+    assert design_library.write_ours(library, NOW) == (11, 0)
+    assert design_library.write_ours(library, NOW + dt.timedelta(hours=1)) == (11, 0)
     with Session(library) as session:
         rows = {row.id: row for row in session.scalars(select(DesignRow))}
         sizes = session.scalars(select(DesignSizeRow).where(DesignSizeRow.design_id == "flat-wing-rib").order_by(DesignSizeRow.position)).all()
@@ -204,7 +205,7 @@ def test_one_the_files_no_longer_hold_is_removed_and_a_customers_is_never_touche
         session.add(mine)
         session.add(DesignResultRow(design_id="box-spar", analysis="static", summary={}, solver="ours", made_at=NOW))
         session.commit()
-    assert write_our_designs(library, [d for d in ours if d["id"] != "box-spar"], NOW) == (7, 1)
+    assert write_our_designs(library, [d for d in ours if d["id"] != "box-spar"], NOW) == (10, 1)
     with Session(library) as session:
         assert session.get(DesignRow, "box-spar") is None and session.scalars(select(DesignResultRow)).all() == []
         assert session.get(DesignRow, mine.id) is not None
@@ -237,7 +238,7 @@ def test_a_customers_design_is_its_owners_alone_and_goes_with_its_project(librar
         assert client.get(f"/v1/designs/{mine.id}").json()["yours"] is True
         assert client.get(f"/v1/designs/{mine.id}", headers={"X-Anisotropy-Actor": "test"}).status_code == 404
         assert mine.id not in [d["id"] for d in client.get("/v1/designs", headers={"X-Anisotropy-Actor": "test"}).json()]
-        assert len(client.get("/v1/designs").json()) == 9
+        assert len(client.get("/v1/designs").json()) == 12
 
     delete_project(library, pid)
     with Session(library) as session:

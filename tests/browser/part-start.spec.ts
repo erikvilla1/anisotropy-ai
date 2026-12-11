@@ -182,3 +182,143 @@ test("where the deployment says so, a plate stated with its sizes in the start b
   await expect.poll(() => requested).toEqual([{ ask: plate }]);
   expect(drafts).toEqual([]);
 });
+
+test("a shape stage stated as a library design names the design on the drawn model: sizes said are the engineer's, the rest stay dashed proposals (ADR-0215)", async ({ page }) => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
+  await api(page, () => PROPOSED);
+  const description = { schema: "anisotropy.drawn-part.v2", sizes: { chord_mm: 450, hole_count: 3, hole_d_mm: 30 }, moves: [] };
+  const use = { n: 1, role: "Geometry", tool: "use_design", line: "Start from the library's Flat wing rib, with the chord 450 mm; how many lightening holes 3. 1 of its sizes you did not give stay as the design has them, as proposals",
+    quote: "wing rib", regions: [], question: null, state: "proposed", note: null,
+    change: { description, sha256: "0".repeat(64), design: { id: "flat-wing-rib", sizes: description.sizes }, proposed: ["hole_d_mm"],
+      sources: { chord_mm: { source: "said", quote: "450 mm chord" }, hole_count: { source: "said", quote: "three holes" }, hole_d_mm: { source: "agent", quote: null } },
+      shown: { name: "Flat wing rib", sizes: [{ name: "chord_mm", role: "the chord", unit: "mm" }, { name: "hole_count", role: "how many lightening holes", unit: "count" },
+        { name: "hole_d_mm", role: "the diameter of each lightening hole", unit: "mm" }] } } };
+  type StageIn = { n: number; plan: { steps: object[] } | null };
+  const withDesign = (request: { stages: StageIn[] }, state: string) => ({ ...request, stages: request.stages.map((s) => (s.n === 1 && s.plan
+    ? { ...s, plan: { ...s.plan, state, steps: [{ ...use, state }] }, step_agents: { 1: "CAD" } } : s)) });
+  const saved: { model: { design: unknown; drawn: unknown; sources: unknown } }[] = [];
+  let drawn = 0;
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*|designs\/find|projects\/.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/designs/find") return json({ run_id: null, designs: [{ design: "flat-wing-rib", name: "Flat wing rib", named: "wing rib" }] });
+    if (path.startsWith("/v1/projects/")) {
+      if (request.method() === "PUT") { saved.push((request.postDataJSON() as { content: (typeof saved)[number] }).content); return json({ detail: "not kept in this scenario" }, 503); }
+      return json({ detail: "not in this scenario" }, 404);
+    }
+    if (path === "/v1/part-requests") return json(contract.staged);
+    if (path.endsWith("/stages/1/draw")) { drawn += 1; return json({ ...PANEL.read, run_id: null, state: "drawn", file_base64: FILE.toString("base64") }); }
+    if (request.method() === "GET") return json(withDesign(contract.shape, "done"));
+    return json(drawn ? contract.drawn : withDesign(contract.shape, "proposed"));
+  });
+  // the words alone would open the wing's page: the library names a design in them first, so the statement is the part page's
+  await startWith(page, "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.");
+  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  const card = page.getByTestId("stage-card");
+  await expect(card.getByTestId("plan-steps").first()).toContainText("Start from the library's Flat wing rib", { timeout: 15_000 });
+  await card.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  // the model names the design; nothing is offered, for the engineer approved the plan that stated it
+  const rows = page.getByTestId("part-tree-design").locator("[data-row]");
+  await expect(rows).toHaveCount(4);
+  await expect(page.getByTestId("part-design-offer")).toHaveCount(0);
+  await expect(rows.nth(0)).toContainText("Flat wing rib");
+  await expect(page.locator('[data-size="chord_mm"]')).toHaveAttribute("data-source", "said");
+  await expect(page.locator('[data-size="chord_mm"]')).not.toHaveAttribute("data-proposed", "true");
+  await expect(page.locator('[data-size="hole_d_mm"]')).toHaveAttribute("data-proposed", "true");
+  // kept with the model from its first save: the design by its id with every size, the description that draws it, and each size's source
+  await expect.poll(() => saved.length).toBeGreaterThan(0);
+  expect(saved[0].model.design).toEqual({ id: "flat-wing-rib", sizes: description.sizes });
+  expect(saved[0].model.drawn).toEqual(description);
+  expect(saved[0].model.sources).toEqual(use.change.sources);
+});
+
+test("a sentence that changes a named size of the model's design is a stage of its own: approved, the part is drawn again on the same model, its set-up carried and what could not be carried said (ADR-0215)", async ({ page }) => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
+  const sent = await api(page, () => PROPOSED);
+  const sizes = { chord_mm: 450, hole_count: 3, hole_d_mm: 30 };
+  const description = { schema: "anisotropy.drawn-part.v2", sizes, moves: [] };
+  const larger = { ...description, sizes: { ...sizes, chord_mm: 500 } };
+  const step = { n: 1, role: "Geometry", regions: [], question: null, state: "proposed", note: null };
+  const use = { ...step, tool: "use_design", line: "Start from the library's Flat wing rib, with the chord 450 mm", quote: "wing rib",
+    change: { description, sha256: "0".repeat(64), design: { id: "flat-wing-rib", sizes }, proposed: ["hole_d_mm"],
+      sources: { chord_mm: { source: "said", quote: "450 mm chord" }, hole_count: { source: "said", quote: "three holes" }, hole_d_mm: { source: "agent", quote: null } },
+      shown: { name: "Flat wing rib", sizes: [{ name: "chord_mm", role: "the chord", unit: "mm" }, { name: "hole_count", role: "how many lightening holes", unit: "count" },
+        { name: "hole_d_mm", role: "the diameter of each lightening hole", unit: "mm" }] } } };
+  const resize = { ...step, tool: "change_size", line: "Change the chord from 450 mm to 500 mm", quote: "chord 500 mm",
+    change: { size: "chord_mm", was: 450, becomes: 500, sizes: larger.sizes, from: description, description: larger, sha256: "1".repeat(64), design: { id: "flat-wing-rib", sizes: larger.sizes } } };
+  type StageIn = { n: number; state: string; plan: { steps: object[] } | null };
+  // each request is its shape stage alone: the first states the design, the second changes one of its sizes
+  const only = (id: string, of: object, state: "proposed" | "done") => ({ ...contract.shape, id, state: state === "done" ? "done" : "waiting",
+    stages: (contract.shape.stages as StageIn[]).filter((s) => s.n === 1).map((s) => ({ ...s, state: state === "done" ? "done" : "waiting",
+      plan: { ...s.plan, state, steps: [{ ...of, state }] }, step_agents: { 1: "CAD" } })) });
+  const FIRST: string = contract.shape.id, SECOND = "7c1b6d1e-5a0f-4a53-9d55-0c2f5b6f1a11";
+  const asked: Record<string, unknown>[] = [], drawn: { path: string; body: Record<string, unknown> }[] = [];
+  const saved: { model: { design: unknown; drawn: unknown; sources: Record<string, unknown> } }[] = [];
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*|designs\/find|projects\/.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/designs/find") return json({ run_id: null, designs: [{ design: "flat-wing-rib", name: "Flat wing rib", named: "wing rib" }] });
+    if (path.startsWith("/v1/projects/")) {
+      if (request.method() !== "PUT") return json({ detail: "not in this scenario" }, 404);
+      if (path.endsWith("/part-file")) return json({});
+      const body = request.postDataJSON() as { kind: string; name: string; content: (typeof saved)[number] };
+      saved.push(body.content);
+      return json({ id: path.split("/")[3], kind: body.kind, name: body.name, content: body.content, form_version: null, units: null, designation: null,
+        last_check_run_id: null, created_at: "2026-12-10T08:00:00Z", updated_at: "2026-12-10T08:00:00Z", jobs: [] });
+    }
+    if (path === "/v1/part-requests") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      asked.push(body);
+      return json({ ...contract.staged, id: body.design ? SECOND : FIRST, ask: body.ask, stages: contract.staged.stages.slice(0, 1) });
+    }
+    const [id, of] = path.includes(SECOND) ? [SECOND, resize] : [FIRST, use];
+    const done = drawn.some((d) => d.path.includes(id));
+    if (path.endsWith("/stages/1/draw")) {
+      drawn.push({ path, body: request.postDataJSON() as Record<string, unknown> });
+      const file = { ...PANEL.read, run_id: null, state: "drawn", file_base64: FILE.toString("base64") };
+      return json(id === FIRST ? file : { ...file, description: larger, design: { id: "flat-wing-rib", sizes: larger.sizes },
+        setup: { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] }, not_found: [{ in: "loads", id: "load-1", was: "The load on edge 4", says: "No edge of the part drawn again is where that one was." }] });
+    }
+    return json(only(id, of, done ? "done" : "proposed"));
+  });
+  await startWith(page, "Create a composite UAV wing rib with a 450 mm chord and three holes.");
+  const cards = page.getByTestId("stage-card");
+  await expect(cards.first().getByTestId("plan-steps").first()).toContainText("Start from the library's Flat wing rib", { timeout: 15_000 });
+  await cards.first().getByTestId("plan-approve").click();
+  await expect(page.locator('[data-size="chord_mm"]')).toContainText("450");
+  await expect(page).toHaveURL(/project=/);
+
+  // the sentence goes with the design the model names: its id, its sizes and the description that draws it
+  const box = page.getByRole("textbox", { name: "Message the part assistant" });
+  await box.fill("Make the chord 500 mm");
+  await box.press("Enter");
+  await expect(cards.last().getByTestId("plan-steps").first()).toContainText("Change the chord from 450 mm to 500 mm", { timeout: 15_000 });
+  expect(asked).toHaveLength(2);
+  expect(asked[1].design).toEqual({ id: "flat-wing-rib", sizes, description });
+  expect(asked[1].part_map).toEqual(PANEL.read.map);
+  expect(drawn).toHaveLength(1); // nothing is drawn again before the engineer says so
+  const read = sent.maps.length;
+  await cards.last().getByTestId("plan-approve").click();
+  // drawn again on the map and the set-up the page holds, the new file read as the part's
+  await expect(page.locator('[data-size="chord_mm"]')).toContainText("500");
+  expect(drawn[1].body.part_map).toEqual(PANEL.read.map);
+  expect(drawn[1].body.setup).toMatchObject({ regions: [], supports: [], loads: [] });
+  expect(sent.maps.length).toBe(read + 1);
+  await expect(page.locator('[data-size="chord_mm"]')).toHaveAttribute("data-source", "said");
+  await expect(page.locator('[data-size="hole_d_mm"]')).toHaveAttribute("data-proposed", "true");
+  // what the new shape could not take is said, never dropped in silence; both conversations stay
+  const checks = page.getByTestId("part-chat-checks").last();
+  await expect(checks).toContainText("Not carried over to the part drawn again");
+  await expect(checks).toContainText("The load on edge 4: No edge of the part drawn again is where that one was.");
+  await expect(cards).toHaveCount(2);
+  // the same model is saved again with the sizes as drawn and where the changed one came from
+  await expect.poll(() => (saved.at(-1)?.model.design as { sizes: { chord_mm: number } } | undefined)?.sizes.chord_mm).toBe(500);
+  expect(saved.at(-1)?.model.drawn).toEqual(larger);
+  expect(saved.at(-1)?.model.sources.chord_mm).toEqual({ source: "said", quote: "chord 500 mm" });
+  expect(new Set(drawn.map((d) => d.path)).size).toBe(2);
+});

@@ -770,6 +770,30 @@
    "takes_for": {}
   },
   {
+   "id": "part.bond_walls",
+   "name": "bond_walls",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Bond two walls face to face, such as a doubler on a skin, a flange on a web or one strap lapped on another: the wall bonded on moves with the wall under it wherever it lies over it. Through the adhesive layer the sentence gives (its thickness, shear modulus and Poisson's ratio, and its shear and peel strengths when written), or tied directly when the sentence names no adhesive. It takes the place of a bond between the same two walls.",
+   "takes": {
+    "walls": "the two walls, by id: the wall bonded to first, then the wall bonded on it (the skin, then the doubler)",
+    "quantities": "each value of the adhesive the sentence writes, by what it is, copied exactly as written with its label and unit: adhesive_thickness (such as \"0.2 mm thick\"), shear_modulus (such as \"shear modulus 800 MPa\"), poisson_ratio (such as \"Poisson's ratio 0.35\"), shear_strength, peel_strength, and adhesive_name (its name as written, without its values); leave out what it does not write, and [] for any other tool"
+   },
+   "input": null,
+   "route": null,
+   "carries": "bond_walls",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
    "id": "part.solve",
    "name": "solve",
    "group": "part",
@@ -4672,6 +4696,48 @@
    "input": null,
    "route": null,
    "carries": "hole",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "start.use_design",
+   "name": "use_design",
+   "group": "start",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "start"
+   ],
+   "words": "A design of the library drawn at the engineer's sizes, when one of the designs shown is the part the sentence describes: design, its id as shown; sizes, one entry for each of the design's named sizes that the sentence gives: name (the design's own name of the size), value as written, unit (the unit of length the sentence writes beside it; null for a count or an angle) and quote, the sentence's own words for that size. A size the sentence does not give is left out: it stays as the design has it and is shown to the engineer as a proposal. Used alone, in place of panel and hole.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "design",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "start.change_size",
+   "name": "change_size",
+   "group": "start",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "start"
+   ],
+   "words": "One named size of the part's design changed, when the part shown is a design of the library and the sentence asks for another size of it: name (the design's own name of the size), value as written, unit (the unit of length the sentence writes beside it; null for a count or an angle) and how: to, when the value is the new size (\"make the chord 500 mm\", \"four holes instead of three\"); more or less, when the value is how much the size grows or shrinks (\"10 mm wider\", \"move it 20 mm further back\"). The part is drawn again at the new size and its setup is carried over to it.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "size",
    "service": null,
    "generated": false,
    "words_for": {},

@@ -195,13 +195,14 @@ OWNERS = {
                     "move_rib": "cad", "add_steps": "repair", "remove_steps": "repair", "set_steps": "repair", "regroup": "repair",
                     "regroup_steps": "repair"},
     "part": {"material": "composite", "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "pressure": "fea",
-             "criterion": "composite", "free": "fea", "unload": "fea", "probe": "fea", "solve": "fea", "study": "fea", "cases": "fea", "design": "layup", "repair": "repair",
+             "criterion": "composite", "free": "fea", "unload": "fea", "probe": "fea", "bond_walls": "fea", "solve": "fea", "study": "fea", "cases": "fea", "design": "layup",
+             "repair": "repair",
              "answer": "fea", "coupon": "fea"},
     "repair": {name: "repair" for name in ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps",
                                            "sweep", "use_pick", "solve", "bond", "plies", "answer")},
     "wing": {"add_plies": "layup", "remove_plies": "layup", "analyze": "fea", "check": "fea", "answer": "fea"},
     "joint": {"describe": "fea", "answer": "fea"},
-    "part-start": {"panel": "cad", "hole": "cad"},
+    "part-start": {"panel": "cad", "hole": "cad", "use_design": "cad", "change_size": "cad"},
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
 WORDS_ON = {"cad": ["first-draft", "part-start"], "composite": ["part"], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": [],
