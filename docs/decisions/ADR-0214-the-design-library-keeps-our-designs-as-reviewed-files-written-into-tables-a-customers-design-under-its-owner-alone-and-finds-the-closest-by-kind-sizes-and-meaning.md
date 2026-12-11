@@ -185,3 +185,35 @@ flat design without a hole could not be fitted to a part (`part_fit` reshaped an
 - The words-based bank answers are unchanged.
 
 **Consequences.** A rib's outline is not told apart from an L's by its fill (0.70 against 0.75); the rib's five holes against the L's none rank it lower. A wall's sizes stay the first thing compared; the fill only leaves a design out.
+
+## Amendment 5, 2026-12-11 (an I beam and a T-section stiffener join the library; within the founder's approval of the plan, ADR-0226)
+
+**Context.** The library held no section where three walls meet at one line: no I beam and no T. The drawing moves could not draw one
+until a profile's section could branch (ADR-0226 amendment 15), and the part reader named no I beam until ADR-0167 amendment 10.
+The find answered "an I-beam" with nothing (As built, part 2), and an I beam or a T stiffener could come only from a customer's file.
+FINDINGS row "Drawing moves: no T or I section" kept the design row open.
+
+**Options.** (a) **Two designs drawn with whole flanges: the web stands on each flange (a tee), three walls for the I beam and two for
+the T (chosen).** It is the section an engineer draws, and the I beam a meshing model draws with split flanges is rebuilt as sizes
+(ADR-0226 amendment 17). (b) Draw the I beam with each flange in two pieces, as the library's FE example is: it fits only files drawn
+for meshing, and the find compares walls one by one, so a file of whole flanges would not be offered it.
+
+**Decision.**
+- `library/designs/i-beam.json`: the I beam, kind "I beam", sizes `length_mm` 800, `web_mm` 100 (the web's depth between the flanges'
+  mid-surfaces) and `flange_mm` 60 (each flange's width, the web at its middle); called an I-beam, I-section, H beam, wide-flange
+  or universal beam. No bare "beam": a box beam, a channel and a tube are beams too.
+- `library/designs/t-stiffener.json`: the T-section stiffener, kind "stiffened panel" (the reader names a T so), sizes `length_mm`
+  500, `web_mm` 30 and `flange_mm` 40; called a T-stiffener, T-section, tee section, tee stiffener or T-stringer. No bare
+  "stiffener" or "stringer", as for the Z.
+- Both are profiles with one branch or two, drawn by their recipe and read back as their `reads_as` says.
+
+**Evidence.**
+- `fea/tests/test_library_designs.py`: both draw and read back as their files say (an I beam of three walls 800 x 60, 800 x 60 and
+  800 x 100; a stiffened panel of two walls).
+- `fea/tests/test_part_rebuild.py`: each, drawn as a customer would send it, rebuilds and proves.
+- `api/tests/test_design_find.py`: "an I-beam 2 m long" now finds the I beam, where it found none; "a cylindrical pressure vessel"
+  still finds none.
+- The stand-in's answers (`tests/fixtures/design-library/find.json`) are rewritten from the find. "any design for a z stiffener?"
+  now lists the T stiffener second, at 0.339, by meaning; the other answers are unchanged.
+- Two questions join `tests/assistant-questions/design-library.json` (15): "is there a starting design for an I-beam 2 m long?" and
+  "T-section stringer, 600 long". Their real-model check is owed.

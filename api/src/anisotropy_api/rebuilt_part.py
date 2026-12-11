@@ -27,8 +27,9 @@ The grammar (ADR-0226):
   reliefs beside its ends by `relief_width_mm` (along the side) and `relief_depth_mm` (into the sheet from that line), a letter each
   where tabs differ (`tab_inset_a_mm`, `relief_a_width_mm`, `relief_a_depth_mm`, in the order the flanges are built) (ADR-0226
   amendment 12), a round-ended relief's depth to the bottom of its round (amendment 13);
-- a part of one section swept along its length, its walls standing on each other (amendment 15; a section names `height_mm`): the
-  section's `width_mm` across it (x) and `height_mm` (z, from the wall most walls stand on toward them), the part's `length_mm` along
+- a part of one section swept along its length, its walls standing on each other (amendment 15) or closing round a cell (a box beam,
+  amendment 18; a section names `height_mm`): the section's `width_mm` across it (x) and `height_mm` (z, from its bottom to its top;
+  z from the wall most walls stand on toward them, or square to a closed box's widest side), the part's `length_mm` along
   it (y), and each other place where a wall of the section stands or turns `step_x<k>_mm` (across) or `step_z<k>_mm` (up), the k-th
   from the side where x or z is least; a place as far in from the far side is that size taken back from the width or height;
 - the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
@@ -60,9 +61,9 @@ WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as name
          "its height and its angle from the wall it stands on, flanges of one height, angle and length sharing those sizes: a bracket, a "
          "channel, a Z or a hat section), a tab set in from its sheet's edge and relieved beside its ends as a CAD program draws it "
          "(square or round-ended reliefs), "
-         "or walls standing on each other as one section swept along the part's length (an I or T beam, a panel with blades, a wing "
-         "box whose skins run past its spars: each place where a wall of the section stands or turns a size of it, holes in its walls "
-         "placed along the part and across their wall), "
+         "or walls standing on each other or closing round a cell as one section swept along the part's length (an I or T beam, a "
+         "panel with blades, a wing box whose skins run past its spars, a box beam with or without webs inside it: each place where a "
+         "wall of the section stands or turns a size of it, holes in its walls placed along the part and across their wall), "
          "each joined sharp or by a bend, a bend's radius taken at "
          "the middle of the wall's thickness and its walls' sizes reaching where they would meet drawn sharp, a flange's holes placed "
          "along it from the end of the edge it stands on and up it from that edge. Drawn again at these sizes it is the file's part "
@@ -89,7 +90,8 @@ _INSET = re.compile(r"tab_inset(?:_([a-z]))?_mm")  # a tab set in from its sheet
 _RELIEF = re.compile(r"relief(?:_([a-z]))?_(width|depth)_mm")  # a tab's bend reliefs (amendment 12)
 _BASE = {"width_mm": "the base wall's width, across it (x)", "length_mm": "the base wall's length, along it (y)"}  # a part with flanges
 _SECTION = {"width_mm": "the width of the part's section, across it (x)",  # a section swept along the part (amendment 15)
-            "height_mm": "the height of the part's section (z), from the wall most of its walls stand on toward them",
+            "height_mm": ("the height of the part's section (z), from its bottom to its top: z points from the wall most of its walls "
+                          "stand on toward them, or square to a closed box's widest side"),
             "length_mm": "the part's length, along it (y), which every wall of its section runs"}
 _SECTION_STEPS = {"x": ("across it (x)", "its side where x is least", "in from its other side"),
                   "z": ("up it (z)", "its bottom", "down from its top")}
