@@ -34,3 +34,8 @@ Batch E2 (2026-12-11): a fan panel's lowest natural frequency against 3000 rpm, 
 web's buckling shear flow, a panel with a central hole asked what it takes before it buckles, a margin at a factor of safety
 of 1.5, a splice plate's first and last ply (progressive failure), and a cover's deflection at three thicknesses (a sweep).
 Three more of the batch are held back.
+
+Batch E3 (2026-12-11): seven parts brought as STEP files, each drawn with the product's own building moves (ADR-0213):
+a Z stringer, a box beam under a torque, a strip bent through 120 degrees, a round tube at three wall thicknesses, a strap with a
+row of slots, a tray's first frequency against a requirement and a hat beam under crown pressure; and a plate with a hole whose
+mesh study is asked in words. Two more of the batch are held back.

@@ -1,0 +1,222 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "hat-beam-crown-pressure",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "step_file",
+  "hat_section",
+  "simply_supported_beam",
+  "pressure",
+  "library_material"
+ ],
+ "ask": "Hat-section beam, STEP attached: 420 mm long, a 30 mm crown 35 mm up, sloping webs, 20 mm flanges. It sits on supports at both ends: one end pinned, the other free to slide lengthwise. 4 kPa presses down on the crown. IM7/8552, 0.183 mm plies, [0/45/-45/90]s on every wall, 0 deg along the length. Mid-span deflection of the crown?",
+ "step": "hat-beam-crown-pressure.step",
+ "key": {
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Hat",
+     "walls": [
+      "W1",
+      "W2",
+      "W3",
+      "W4",
+      "W5"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         -20,
+         0,
+         17.5
+        ]
+       }
+      },
+      {
+       "wall": "W2",
+       "edge": {
+        "at_mm": [
+         20,
+         0,
+         17.5
+        ]
+       }
+      },
+      {
+       "wall": "W3",
+       "edge": {
+        "at_mm": [
+         0,
+         0,
+         35
+        ]
+       }
+      },
+      {
+       "wall": "W4",
+       "edge": {
+        "at_mm": [
+         -35,
+         0,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W5",
+       "edge": {
+        "at_mm": [
+         35,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "pinned"
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         -20,
+         420,
+         17.5
+        ]
+       }
+      },
+      {
+       "wall": "W2",
+       "edge": {
+        "at_mm": [
+         20,
+         420,
+         17.5
+        ]
+       }
+      },
+      {
+       "wall": "W3",
+       "edge": {
+        "at_mm": [
+         0,
+         420,
+         35
+        ]
+       }
+      },
+      {
+       "wall": "W4",
+       "edge": {
+        "at_mm": [
+         -35,
+         420,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W5",
+       "edge": {
+        "at_mm": [
+         35,
+         420,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "x",
+      "z"
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W3"
+     ],
+     "pressure_kPa": 4,
+     "pushes_on": "side_a"
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "wall": "W3",
+     "at_mm": [
+      0,
+      210,
+      35
+     ]
+    }
+   ]
+  },
+  "answers": [
+   "displacement"
+  ]
+ }
+}
