@@ -1,6 +1,6 @@
 # ADR-0222: A job is remembered only once an engineer closes it as verified, and its case record says who closed it, on which solve and by which versions
 
-- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1
+- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2
 - Date: 2026-12-11
 - Decided by: the founder ("ok i approve the plan", 2026-12-10, on the Memory and reflection build plan; "ahh ok yes my team", 2026-12-10, on who closes a job) | Drafted by: Claude (agent developer)
 - Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
@@ -114,3 +114,50 @@ shows and a customer's does not: his yes on this amendment's pull request.
 
 **As built.** `components/workspace/part-case.tsx` (`CaseBadge` under the model's name in `part-workspace.tsx`, `CaseControl` under
 the answer in `part-stage.tsx`), `lib/part-case.ts` (the words), `lib/studio-api.ts` (`getCase`, `closeCase`, `withdrawCase`).
+
+## Amendment 2, 2026-12-11 (what a closed job keeps: the model as it was closed and a case record read from it and from the solve's answer; the plan's step 2, approved by the founder with the plan)
+
+**Context.** After the first pull request a closed job's row said who closed it, on which solve and by which versions, and pointed at
+the model project by a digest. It kept nothing of the job: the project can be changed the minute after it is closed, a part's solve
+names no project, and a solve's answer is a file of the job that the store may drop. The plan's step 2 asks for the case record: the
+brief as fields, what governed, the engineer's corrections and the report, the owner's alone. A part's model keeps no versions
+(`model_versions` is written by the coupon and plate pages), so an engineer's correction is not a row anywhere today.
+
+**Options.** (a) Keep only the pointer and read the project when a past job is asked for. Rejected: what is remembered would drift
+from what was verified. (b) Have a model write a summary of the job. Rejected: the plan's gate 5 (agents do not write their own
+lessons), and its words would be checked by no one. (c) A table of its own for the record. Rejected: it is one per job, with the
+job's owner and the job's lifetime, which is the row there is. (d) Two columns on `case_records`, written at each closing by code
+alone: the model as it is closed, and a record read from it, from the closed solve's answer and from the rows the project's
+requests left. Chosen.
+
+**Decision.** Migration 0034 adds `model` and `record` (both JSONB, null for a row closed before it). At a closing the route reads the
+answer of the solve the model names (`anisotropy.part-result.v1`, from the job's file) and hands it in; a job is closed only with a
+solved answer in hand, and is refused with a sentence when it cannot be read. `record` is `anisotropy.case-record.v1`:
+
+- `asked`: the engineer's sentences on the project in order (the last 60), each with when, how its request ended, and each stage's
+  agents, what it was to do and how it ended. The sentences after the first are where an engineer's corrections are read.
+- `part`: the name, what our reader says it is, the walls counted by role, the library design it is and its named sizes.
+- `layups`, `supports`, `loads`, `analysis`: the setup as the model states it; a region's plies as materials, angles and thicknesses.
+- `stated`: each thing of the setup with its source (the engineer's words quoted, the file, an agent, our rule).
+- `governed`: the wall whose lowest strength ratio is the lowest the answer printed, as the answer printed that wall. This choice
+  of one row is the only thing the record decides. `displacement`, `checks`, `mesh` and `solver` are the answer's own.
+- `report`: the project's last report that was not set aside, by id, title and time, or none.
+
+No value is computed: a test holds that every number in a record is one the model or the answer printed, or a count of walls or
+plies. The closed solve's answer is also written as the design's one result (`design_results`, ADR-0214: the governing wall and
+the displacement as printed, the solver as the answer names it, and whether the displacement settled only when the answer has that
+check), replacing the one before; a withdrawal removes it with the design. `GET .../case` answers the record to the owner while the
+job is closed, and none once it is withdrawn. `remembered` now means closed with its record; `design_kept` says whether a design is
+on the shelf. No model reads any of this yet: the find of similar past jobs is step 4.
+
+**Evidence.** `cd api && uv run pytest tests/test_case_records.py`: 18 passed. A closing keeps the model whose digest the row holds
+and the record; a model changed afterwards changes neither; another project's sentences are not in it; a second closing reads it
+again with the report written since; the answer missing, not solved or not a part-result refuses the closing and writes nothing;
+another sign-in reads none of it; the migration is not undone over a kept record. That these fields are the right ones for finding
+a similar job: no evidence yet; the known-pairs test of step 4 measures it.
+
+**Consequences.** More of a customer's job is kept than before: their own sentences and the model as closed, in their own row, deleted
+with the project. A change the engineer makes on the page without a sentence leaves no trace as a correction; only its result, the
+setup and each thing's source, is kept. The record lists no pass criterion beyond the criterion the answer names per wall: the
+model states none yet, and the Verification agent's pass rule (the plan's step 3) is where one would come from. A part's report does not exist
+yet (reports are written for a wing, a coupon and a plate), so `report` is none for every part job today.
