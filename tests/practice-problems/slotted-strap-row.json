@@ -1,0 +1,185 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "slotted-strap-row",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "step_file",
+  "slots",
+  "free_free",
+  "tsai_hill",
+  "library_material"
+ ],
+ "ask": "Strap 300 x 120 mm (STEP attached) with a row of three slots along its centre line, each 30 mm tip to tip and 10 mm wide, running lengthwise, 60 mm apart. It's pulled along its length by fittings that spread 12 kN evenly over each 120 mm end; nothing else holds it. AS4/8552, 0.19 mm plies, [45/-45/0/90]2s, 0 deg along the length. Lowest strength ratio by Tsai-Hill, and where?",
+ "step": "slotted-strap-row.step",
+ "key": {
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Strap",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         60,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "y",
+      "z",
+      "rx"
+     ]
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         150,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "x"
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         60,
+         300,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      12000,
+      0
+     ]
+    }
+   ],
+   "criterion": "tsai_hill"
+  },
+  "answers": [
+   "strength_ratio",
+   "first_ply_failure"
+  ]
+ }
+}

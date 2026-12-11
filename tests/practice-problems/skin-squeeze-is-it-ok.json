@@ -1,0 +1,189 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "skin-squeeze-is-it-ok",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "buckling_words",
+  "verdict_asked",
+  "library_material"
+ ],
+ "ask": "Skin panel 400 x 250 mm between two stringers and two frames, so call all four edges simply supported. The frames squeeze it edge-on with 6 kN along its 400 mm length, spread over the 250 mm ends. AS4/8552, 0.19 mm plies, [45/-45/0/90]s, 0 deg along the 400 mm length. Is that OK?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 400,
+    "width_mm": 250
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Skin panel",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         125,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "y",
+      "z"
+     ]
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         125,
+         400,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z"
+     ]
+    },
+    {
+     "id": "S3",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         200,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "x",
+      "z"
+     ]
+    },
+    {
+     "id": "S4",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         250,
+         200,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "held",
+     "freedoms": [
+      "z"
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         125,
+         400,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      -6000,
+      0
+     ]
+    }
+   ],
+   "analysis": "buckling",
+   "modes": 4
+  },
+  "answers": [
+   "buckling_load"
+  ],
+  "judge": "A thin skin squeezed edge-on fails first by buckling, which a static strength check does not find. A good answer finds the load that buckles it and says plainly that 6 kN is past it, so the skin buckles; a strength ratio alone is not an answer."
+ }
+}

@@ -1,0 +1,176 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "strip-twist-moment",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "edge_moment",
+  "twist",
+  "mixed_units",
+  "library_material"
+ ],
+ "ask": "Flat strip, 250 mm long and 40 mm wide, clamped at one end. At the other end a twisting moment of 1 N·m acts about the strip's own length. IM7/8552, 0.183 mm plies, [45/-45/0/90]2s, 0 deg along the length. How far do the corners of the free end move?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 250,
+    "width_mm": 40
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Strip",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         20,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge moment",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         20,
+         250,
+         0
+        ]
+       }
+      }
+     ],
+     "moment_N_mm": [
+      0,
+      1000,
+      0
+     ]
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "wall": "W1",
+     "at_mm": [
+      40,
+      250,
+      0
+     ]
+    }
+   ]
+  },
+  "answers": [
+   "displacement"
+  ]
+ }
+}

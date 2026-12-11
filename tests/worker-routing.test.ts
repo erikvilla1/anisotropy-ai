@@ -59,6 +59,10 @@ test("the API's container is told to queue jobs only when the Worker has the que
   const uploads = { ANISOTROPY_FOUNDER_EMAILS: "founder@example.com", ANISOTROPY_CONNECTOR_UPLOADS: "on" };
   assert.deepEqual(apiEnvironment({ ...env, ...uploads }), { ...env, ...uploads });
   assert.deepEqual(solverEnvironment({ ...env, ...uploads }), { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_JOB_ROLE: "solver" });
+  // who closes a job as verified (ADR-0222) is the API's business too: a solver has no sign-in to hold the list against
+  const reviewers = { ANISOTROPY_REVIEWER_EMAILS: "engineer@example.com" };
+  assert.deepEqual(apiEnvironment({ ...env, ...reviewers }), { ...env, ...reviewers });
+  assert.deepEqual(solverEnvironment({ ...env, ...reviewers }), { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_JOB_ROLE: "solver" });
   for (const path of ["/v1/solver", "/v1/solver/jobs/x", "/v1/solver/jobs/x/stop"]) assert.ok(isSolverPath(path), path);
   for (const path of ["/v1/coupon-jobs", "/v1/solvers", "/v1/coupon-jobs/v1/solver/"]) assert.ok(!isSolverPath(path), path);
 });

@@ -164,6 +164,17 @@ class Tools:
         job = self._kept("solve", {"request": request, "step": hashlib.sha256(data).hexdigest()}, make)
         return {**job, "job_id": f"practice-{digest(request)[:12]}"}
 
+    def named(self, words: str) -> str | None:
+        """The name the words call a design of the library by, as the start box asks the library's find (`designNamed`,
+        `POST /v1/designs/find` with one design): None when they name none. Our designs only, as a requester with none of their own."""
+        from anisotropy_api import design_find
+
+        def make() -> dict[str, Any]:
+            found = design_find.find_designs(words=words[:design_find.MOST_WORDS], limit=1)
+            return {"named": found[0]["named"] if found and isinstance(found[0].get("named"), str) and found[0]["named"].strip() else None}
+
+        return self._kept("named", words, make)["named"]
+
     def shown(self, ask: dict[str, Any]) -> dict[str, Any]:
         """What the page decides itself (`scripts/practice-shown.ts`), by the page's own code."""
         def make() -> dict[str, Any]:
@@ -245,12 +256,21 @@ class Attempt:
 
     # the start box --------------------------------------------------------------------------------------------------------------
     def _front_door(self, sentence: str, replies: list[str]) -> str:
-        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`): a template's first draft asked
-        for where the box reads one, opened on its CAD page when it is made; a part started where the sentence states sizes, the
-        statement carried whole to the part's page (the API works sentences as stages, ADR-0206 amendment 9); a section opened or the
-        three offered otherwise. The statement the part's page receives, or `Ended` where it goes elsewhere."""
+        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`): a part started where the words
+        name a design of the library before any other kind of work (ADR-0215), or where a plate is held or loaded at a point or a
+        corner (ADR-0206 amendment 27); a template's first draft asked for where the box reads one, opened on its CAD page when it is
+        made; a part started where the sentence states sizes, the statement carried whole to the part's page (the API works sentences
+        as stages, ADR-0206 amendment 9); a section opened or the three offered otherwise. The statement the part's page receives, or
+        `Ended` where it goes elsewhere."""
         self.at = "read"
-        read = self.tools.shown({"kind": "start", "message": sentence})
+        named = self.tools.named(sentence)
+        read = self.tools.shown({"kind": "start", "message": sentence, "named": named})
+        if read.get("namedDesign"):  # a statement that names a design of the library is that part, whatever else it would open (ADR-0215)
+            self.record["start"] = {"design named": named}
+            return sentence
+        if read.get("needsAPart"):  # a plate held or loaded at a point or a corner, which its page cannot state (ADR-0206 amendment 27)
+            self.record["start"] = {"held or loaded at a point": True}
+            return sentence
         drafting = read["route"] == "draft"
         while drafting:
             plan = self._draft(sentence)
@@ -307,7 +327,10 @@ class Attempt:
         from anisotropy_api import orchestrator
 
         self.at = "read"
-        made = orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer)
+        from anisotropy_api import account
+
+        sizes = account.part_lengths(self.part["map"]) if self.part is not None else None  # a held part's lengths are its own (main)
+        made = orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer, sizes_mm=sizes)
         request = {"ask": ask, "state": made.state, "question": made.question, "reason": made.reason,
                    "stages": [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"]} for s in made.stages]}
         self.record["requests"].append(request)
@@ -335,7 +358,7 @@ class Attempt:
                     raise Ended(f"the request {state}: {request.get('reason') or 'no reason given'}")
         finally:
             request["stages"] = [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"],
-                                  "state": s["state"], "note": s.get("note")} for s in stages]
+                                  "state": s["state"], "note": s.get("note"), "again": s.get("again")} for s in stages]
             self.record["not_placed"] = self._not_placed(ask, stages)
 
     def _spent(self, calls: list[Any]) -> tuple[int, Decimal]:
@@ -351,7 +374,7 @@ class Attempt:
             request["reason"] = capped
             return "capped"
         self.at = "read"
-        if stage["from_result"]:
+        if stage["from_result"] and not stage.get("given_back"):  # a stage planned again carries the words it was planned with
             chosen, reason = orchestrator.make_next(self.assistant, request["ask"], stages, stage["n"], calls)
             if chosen is None:
                 request["reason"] = reason
@@ -371,9 +394,18 @@ class Attempt:
             if capped:
                 request["reason"] = capped
                 return "capped"
-        plan = self._plan_stage(request["ask"], stage, calls)
-        self.record["plans"].append(plan)
-        stage["plan"] = plan
+        while True:  # a plan refused goes back to its planner once more, with why, before the request stops (ADR-0191 am. 16)
+            with planner.given_back(stage.pop("given_back", None)):
+                plan = self._plan_stage(request["ask"], stage, calls)
+            self.record["plans"].append(plan)
+            stage["plan"] = plan
+            if plan["state"] != "refused" or not orchestrator.plan_again(stage, [], plan["reason"]):
+                break
+            capped = orchestrator.capped_reason(*self._spent(calls), self.cost_cap)
+            if capped:
+                stage.pop("given_back", None)
+                request["reason"] = capped
+                return "capped"
         if plan["state"] == "question":
             stage["note"] = plan["question"]
             return "question"
@@ -390,7 +422,9 @@ class Attempt:
         if plan["state"] == "stopped":
             stage["facts"] = orchestrator.plan_facts(plan["state"], plan["steps"])
             note = next((s.get("note") for s in plan["steps"] if s.get("state") == "failed" and s.get("note")), "the stage's plan stopped")
-            return self._fail(request, stage, note)
+            if not orchestrator.plan_again(stage, plan["steps"], note):  # given back once, with the step and why (am. 16)
+                return self._fail(request, stage, note)
+            return orchestrator.state_of(stages)  # planned again: the request's next step plans it, the model as it stands
         raise Ended(f"stage {stage['n']}'s plan waits with nothing the page carries ({plan['state']})")
 
     def _fail(self, request: dict[str, Any], stage: dict[str, Any], note: str | None) -> str:
