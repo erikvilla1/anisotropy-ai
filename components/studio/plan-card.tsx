@@ -5,7 +5,7 @@ import { Check, Circle, CircleAlert, LoaderCircle, Minus, X } from "lucide-react
 import { answerResult, readPlace, readResultRequest, reportPlanStep, type Plan, type StepState } from "@/lib/studio-api";
 import { asksPlace, placeShown, placeStepAnswer } from "@/lib/place-answer";
 import { resultOffer } from "@/lib/result-question";
-import { answerDue, planCase, planCount, planDrawing, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
+import { answerDue, planCase, planCount, planDrawing, planPastJobs, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
 import { factsOf, readAt, whyLines } from "@/lib/result-why";
 import { answerStat, statHeading } from "@/lib/studio-answer";
@@ -210,6 +210,13 @@ export function PlanAnswerBlock({ answer, n, children }: { answer: PlanAnswerSho
   );
 }
 
+/** The past jobs a plan was read beside, said on its card (ADR-0222 amendment 7): the engineer sees which of their closed jobs the
+ * assistant was shown with the message. Nothing for a plan shown none. */
+function PastJobsNote({ plan }: { plan: Plan }) {
+  const said = planPastJobs(plan);
+  return said ? <p className="chat-note" data-testid="plan-past-jobs">{said}</p> : null;
+}
+
 /** The card a plan is shown on (ADR-0144), the same on every page that plans: a question back, under the steps read when the server asked
  * it on what they leave (ADR-0172 amendment 1); a refused or capped plan with its reason
  * and the ways on; or the steps under their roles, one plain line each, ticking off as they run, with Approve and Edit before the
@@ -258,6 +265,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
         ) : null}
         <p className="proposal-question" data-testid="plan-question">{customerText(plan.question) ?? "Which region do you mean?"}</p>
         <p className="chat-note">Answer here, and the plan is made again with your answer.</p>
+        <PastJobsNote plan={plan} />
       </div>
     );
   }
@@ -271,6 +279,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
           ? <ul className="plan-reasons" data-testid="plan-reason">{said.map((line) => <li key={line}>{line}</li>)}</ul>
           : <p data-testid="plan-reason">{said[0] ?? fallback}</p>}
         <UnreadList lines={unreadLines(plan.unread)} />
+        <PastJobsNote plan={plan} />
         {stage === "edited" ? null : (
           <div className="chat-chips">
             {onUsual ? <button type="button" data-testid="plan-usual" onClick={onUsual}>Read it the usual way</button> : null}
@@ -302,6 +311,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
         ))}
       </ol>
       {drawn ? <p className="chat-note" data-testid="plan-drawn">The regions it holds and loads are drawn dashed on the model.</p> : null}
+      <PastJobsNote plan={plan} />
       {/* what the sentence asked that no step does, shown before the approval as a refused plan shows it (ADR-0144, step 4) */}
       {stage === "proposed" || stage === "approving" ? <UnreadList lines={unreadLines(plan.unread)} /> : null}
       {blocked.length ? <ul className="chat-understood" data-testid="plan-blocked">{blocked.map((line) => <li key={line}>{line}</li>)}</ul> : null}

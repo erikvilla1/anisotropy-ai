@@ -1924,19 +1924,24 @@ class PartMatchSize(Contract):
 
 class PartMatch(Contract):
     """The library design a read part is (ADR-0215): the design's `design` id, `name` and `kind`, its named `sizes` as this part has
-    them, and `drawn`, the design's description at those sizes, which draws this part: its sizes can be changed."""
+    them, and `drawn`, the design's description at those sizes, which draws this part: its sizes can be changed. `source` is `library`;
+    `file` when no design of the library is the part and it was rebuilt from its own file as named sizes (ADR-0226), its `design` then
+    `rebuilt_part.REBUILT_DESIGN` and `notes` what the rebuild leaves to the setup (a solid file's thickness)."""
 
     design: str
     name: str
     kind: str
     sizes: list[PartMatchSize]
     drawn: dict[str, Any]
+    source: Literal["library", "file"] = "library"
+    notes: list[str] = []
 
 
 class PartMatchResponse(Contract):
     """A read part held against the design library (ADR-0215). `state` is `matched`, with `match`: the part is that design at the
-    sizes given, shown as a proposal for the engineer to accept; `none`: no design of the library, drawn at sizes fitted to the part,
-    is this part; or `refused`, with `problem`. `held` counts the designs it was held against. Nothing is kept."""
+    sizes given, shown as a proposal for the engineer to accept (the part rebuilt from its own file when no design is it, ADR-0226);
+    `none`: no design of the library, drawn at sizes fitted to the part, is this part, and it could not be rebuilt (`why_not`, a
+    sentence each); or `refused`, with `problem`. `held` counts the designs it was held against. Nothing is kept."""
 
     run_id: str | None
     state: Literal["matched", "none", "refused"]
@@ -1944,6 +1949,7 @@ class PartMatchResponse(Contract):
     held: int = 0
     problem: str | None = None
     seconds: float
+    why_not: list[str] = []
 
 
 class PartPlateResponse(Contract):
@@ -2328,6 +2334,22 @@ CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload
                             "remove_rib", "move_rib", "layup", "criterion"})
 
 
+class PlanPastJob(Contract):
+    """A past job a plan's planner was shown beside the sentence (ADR-0222 amendment 7): the asker's own job closed as verified, by its
+    project, its name and the day it was closed. The plan's card names it; nothing of its setup or its result is here."""
+
+    job: str
+    name: str | None
+    closed: str | None
+
+    @classmethod
+    def read(cls, kept: Any) -> "list[PlanPastJob]":
+        """The rows a plan's row keeps, read leniently: an entry that is not a past job's is left out, never an error on a plan's read."""
+        text = lambda value: value if isinstance(value, str) and value.strip() else None  # noqa: E731
+        return [cls(job=entry["job"], name=text(entry.get("name")), closed=text(entry.get("closed")))
+                for entry in kept or [] if isinstance(entry, dict) and text(entry.get("job"))]
+
+
 class PlanOutput(Contract):
     """A plan as the page reads it (`plan-proposed.json`, `plan-question.json`, `wing-plan-proposed.json`, `repair-plan-proposed.json`):
     what it plans on (`kind`: a coupon, a plate, a wing, a repair, a first `draft` of a part from one sentence, ADR-0163, or a `part`
@@ -2362,6 +2384,16 @@ class PlanOutput(Contract):
     # a sentence of several cases (ADR-0144 amendment 5): the words of each, in order, and the one this plan sets up; [] and null for one
     cases: list[str] = []
     case: str | None = None
+    # the asker's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 7), for the card to name. A plan shown
+    # none is answered without the key, so every plan made while memory at the start is off is answered as it always was.
+    past_jobs: list[PlanPastJob] = []
+
+    @model_serializer(mode="wrap")
+    def _names_past_jobs_only_when_shown(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        answered = handler(self)
+        if not answered.get("past_jobs"):
+            answered.pop("past_jobs", None)
+        return answered
 
     @classmethod
     def of(cls, row, version=None, requests_left: int | None = None) -> "PlanOutput":
@@ -2372,7 +2404,8 @@ class PlanOutput(Contract):
                    unread=[UnreadPart(**part) for part in row.unread], reason=row.reason, writer=row.writer, model=row.model, job=row.job_id,
                    version=None if version is None else ModelVersionOutput.of(version), requests_left=requests_left,
                    created_at=row.created_at.isoformat(), approved_at=None if row.approved_at is None else row.approved_at.isoformat(),
-                   withheld=row.state == "refused", cases=list(getattr(row, "cases", None) or []), case=getattr(row, "case_words", None))
+                   withheld=row.state == "refused", cases=list(getattr(row, "cases", None) or []), case=getattr(row, "case_words", None),
+                   past_jobs=PlanPastJob.read(getattr(row, "past_jobs", None)))
 
 
 class ApproveRequest(Contract):

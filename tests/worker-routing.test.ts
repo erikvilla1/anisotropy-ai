@@ -47,6 +47,15 @@ test("the orchestrator's switch and its cost cap reach the API's container and n
   assert.ok(!("ANISOTROPY_ORCHESTRATOR" in solver) && !("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD" in solver));
 });
 
+test("fast mode's switch reaches the API's container and never a solver's, and the site sets it with the higher cap (ADR-0225 amendment 1)", () => {
+  const set = { ANISOTROPY_FAST_FEATURES: "plan_stages,plan_steps", DATABASE_URL: "postgresql://u:p@h/db" };
+  assert.equal(containerEnvironment(set).ANISOTROPY_FAST_FEATURES, "plan_stages,plan_steps");
+  assert.ok(!("ANISOTROPY_FAST_FEATURES" in solverEnvironment(set)), "a solver calls no model");
+  const vars = readFileSync("wrangler.jsonc", "utf8");
+  assert.match(vars, /"ANISOTROPY_FAST_FEATURES": "plan_stages,plan_steps"/);
+  assert.match(vars, /"ANISOTROPY_ORCHESTRATOR_COST_CAP_USD": "0\.60"/);
+});
+
 test("the API's container is told to queue jobs only when the Worker has the queue", async () => {
   const { apiEnvironment, isSolverPath, solverEnvironment } = await import("../worker/routing");
   const env = { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_ACCESS_AUD: "aud", ANISOTROPY_JOBS_PER_USER_PER_DAY: "20" };

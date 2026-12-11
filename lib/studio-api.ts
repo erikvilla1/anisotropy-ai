@@ -1464,7 +1464,11 @@ export type Plan = {
   /** a sentence of several cases, planned one case at a time (ADR-0144 amendment 5): the words of each, in the sentence's order, and the
    * one this plan sets up; [] and null for a sentence of one case */
   cases: string[]; case: string | null;
+  /** the engineer's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 7), for the card to name; [] for none */
+  past_jobs: PlanPastJob[];
 };
+/** A past job a plan was read beside: its project, its name and the day it was closed (`YYYY-MM-DD`), as the service kept them. */
+export type PlanPastJob = { job: string; name: string | null; closed: string | null };
 /** A run an approval carried (ADR-0144, step 5): the step's number, its tool, and what that tool's own route answers. On a wing:
  * `analyze` (as `/v1/wings/analyze`) and `check` (as `/v1/wings/checks`, queued). On a repair: `sweep` (as `/v1/repairs/sweeps`),
  * `solve` (`{headline, report}`, and after the sweep's pick its `check`) and `bond` (`{headline, report}`); a repair's `plies` is a job
@@ -1509,6 +1513,8 @@ export function readPlanOutput(payload: unknown): Plan {
     version: payload.version ?? null, requests_left: wholeNumber(payload.requests_left) ? payload.requests_left : null,
     created_at: isText(payload.created_at) ? payload.created_at : "", approved_at: textOr(payload.approved_at),
     cases: Array.isArray(payload.cases) ? payload.cases.filter(isText) : [], case: textOr(payload.case),
+    past_jobs: (Array.isArray(payload.past_jobs) ? payload.past_jobs : []).filter((j): j is Record<string, unknown> => isObject(j) && isText(j.job) && !!j.job)
+      .map((j) => ({ job: j.job as string, name: textOr(j.name), closed: textOr(j.closed) })),
   };
 }
 
@@ -2335,10 +2341,15 @@ export async function partAsJoint(apiBase: string, partMap: PartMap, setup: Part
 
 /** One named size of a matched design as the part has it; `measured` says the file's shape gave the value. */
 export type PartMatchSize = { name: string; role: string; value: number; unit: string; measured: boolean };
-/** The library design a read part is: its id, name and kind, its named sizes as the part has them, and the description that draws it. */
-export type PartMatch = { design: string; name: string; kind: string; sizes: PartMatchSize[]; drawn: Record<string, unknown> };
+/** The library design a read part is: its id, name and kind, its named sizes as the part has them, and the description that draws it.
+ * `source` is `file` for a part no design is, rebuilt from its own file as named sizes (ADR-0226), with `notes` (what the rebuild
+ * leaves to the setup: a solid file's thickness). */
+export type PartMatch = {
+  design: string; name: string; kind: string; sizes: PartMatchSize[]; drawn: Record<string, unknown>; source?: "library" | "file"; notes?: string[];
+};
 
-/** `/v1/part-matches` read: the match, or null when the part is no design of the library or the answer does not read. */
+/** `/v1/part-matches` read: the match (a design of the library, or the part rebuilt from its own file), or null when the part is
+ * neither or the answer does not read. */
 export function readPartMatch(payload: unknown): PartMatch | null {
   if (!isObject(payload) || payload.state !== "matched" || !isObject(payload.match)) return null;
   const m = payload.match;
@@ -2349,7 +2360,8 @@ export function readPartMatch(payload: unknown): PartMatch | null {
       || typeof size.unit !== "string" || typeof size.measured !== "boolean") return null;
     sizes.push({ name: size.name, role: size.role, value: size.value, unit: size.unit, measured: size.measured });
   }
-  return { design: m.design, name: m.name, kind: m.kind, sizes, drawn: m.drawn };
+  const notes = Array.isArray(m.notes) ? m.notes.filter((n): n is string => typeof n === "string") : [];
+  return { design: m.design, name: m.name, kind: m.kind, sizes, drawn: m.drawn, source: m.source === "file" ? "file" : "library", notes };
 }
 
 /** The library design a read part is, with its named sizes, or null: no model is asked, the part's map is held against the library. */

@@ -1,0 +1,98 @@
+"""A customer's part rebuilt from its own file as named sizes (ADR-0226), as the page and the agents name it.
+
+The fea package rebuilds a flat part read from a STEP file as an `anisotropy.drawn-part.v2` description whose numbers are named sizes
+(`anisotropy_fea.part_rebuild`), and draws it again to prove it is the file's part (`studio_tool.py part-match` with `rebuild`). The
+names follow one grammar, so that what each size is can be said from its name alone, here, wherever the part is shown: the answer of
+`POST /v1/part-matches`, the size a sentence changes (`change_size`, `part_start.part_shown`) and a finished model kept as a design
+(`design_library.kept_design`). Nothing here reads a file or draws; the part's description and sizes are the page's, sent back as the
+model holds them, and checked against these names.
+
+The grammar (ADR-0226):
+
+- the outline: `width_mm` (across the part, x), `length_mm` (along it, y), `diameter_mm` (a round part); a polygon's corners step at
+  `step_x<k>_mm` and `step_y<k>_mm`, the k-th place from the corner;
+- the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
+  number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
+  and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `x_mm` and `y_mm` (where the first one's centre is); `count`,
+  `pitch_mm` (or `pitch_x_mm` and `pitch_y_mm`, a slanting row) and `row_pitch_mm` (or `row_pitch_x_mm`, `row_pitch_y_mm`).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from typing import Any
+
+REBUILT_DESIGN = "rebuilt-from-your-file"  # the id a model's `design` holds for a part rebuilt from its own file: no library design's
+NAME = "Your part, rebuilt from its file"
+WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as named sizes: its outline (a rectangle, a polygon of straight "
+         "edges or a circle) and its holes (round holes, slots and cutouts, those in a row by their count and spacing). Drawn again at "
+         "these sizes it is the file's part to within 0.01 mm. Places are measured from the corner of the part's outline where x and y "
+         "are least (a round part's centre); y runs along the part, x across it.")
+SAME_MM = 0.01  # how near the drawing at these sizes lay to the customer's file (`part_rebuild.SAME_PART_MM`)
+UNITS = {"_mm": "mm", "_degrees": "degrees", "_count": "count"}
+_OUTLINE = {"width_mm": "the part's width, across it (x)", "length_mm": "the part's length, along it (y)", "diameter_mm": "the part's diameter"}
+_STEP = re.compile(r"step_([xy])(\d+)_mm")
+_FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|x_mm|y_mm|count|pitch_mm|"
+                      r"pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)")
+_PLURAL = {"hole": "holes", "slot": "slots", "cutout": "cutouts"}
+
+
+def size_unit(name: str) -> str:
+    """A named size's unit, from its name's ending."""
+    return next((unit for ending, unit in UNITS.items() if name.endswith(ending)), "mm")
+
+
+def is_rebuilt_name(name: Any) -> bool:
+    """Whether a name is one a rebuilt part's size can have (the grammar above)."""
+    return isinstance(name, str) and (name in _OUTLINE or bool(_STEP.fullmatch(name)) or bool(_FEATURE.fullmatch(name)))
+
+
+def size_role(name: str, names: Iterable[str] = ()) -> str:
+    """What a named size of a rebuilt part is, in words, from its name and the other names of the part: the same words wherever the
+    part's sizes are read, so the page and the agents say one thing. A family of holes is said as one (`hole A`) unless the part names
+    its count, then as each and the first of them. A name outside the grammar is said as its own words."""
+    if name in _OUTLINE:
+        return _OUTLINE[name]
+    step = _STEP.fullmatch(name)
+    if step:
+        axis, n = step.groups()
+        return f"where the outline steps, {'across the part (x)' if axis == 'x' else 'along the part (y)'}: the {_ordinal(int(n))} step from the corner"
+    feature = _FEATURE.fullmatch(name)
+    if not feature:
+        return name.rsplit("_", 1)[0].replace("_", " ") if name.endswith(tuple(UNITS)) else name.replace("_", " ")
+    word, letter, number, what = feature.groups()
+    label = (letter or "").upper() + (number or "")
+    family = name[: feature.start(4)]  # `hole_b_2_`: the family's names begin so
+    several = f"{family}count" in set(names)
+    one = (f"each {word} {label}" if several else f"{word} {label}" if label else f"the {word}").strip()
+    first = (f"the first {word} {label}" if several else f"{word} {label}" if label else f"the {word}").strip()
+    many = f"{_PLURAL[word]} {label}".strip()
+    return {
+        "diameter_mm": f"the diameter of {one}",
+        "length_mm": f"the length of {one}, tip to tip" if word == "slot" else f"the length of {one}",
+        "width_mm": f"the width of {one}" + ("" if word == "slot" else ", across the part (x)"),
+        "height_mm": f"the height of {one}, along the part (y)",
+        "x_mm": f"where {first}'s centre is, across the part (x)",
+        "y_mm": f"where {first}'s centre is, along the part (y)",
+        "count": f"how many {many} in a row",
+        "pitch_mm": f"the spacing of the {many}, centre to centre",
+        "pitch_x_mm": f"the spacing of the {many}, centre to centre, across the part (x)",
+        "pitch_y_mm": f"the spacing of the {many}, centre to centre, along the part (y)",
+        "row_pitch_mm": f"the spacing between the rows of {many}",
+        "row_pitch_x_mm": f"the spacing between the rows of {many}, across the part (x)",
+        "row_pitch_y_mm": f"the spacing between the rows of {many}, along the part (y)",
+    }[what]
+
+
+def rebuilt_design(names: list[str]) -> dict[str, Any] | None:
+    """A rebuilt part as a design reads (`design_library.view`'s `id`, `name`, `words` and `sizes`, each size's `name`, `role` and
+    `unit`), for the planner of sizes; None when a name is not one a rebuilt part's size can have."""
+    if not names or not all(is_rebuilt_name(name) for name in names):
+        return None
+    return {"id": REBUILT_DESIGN, "name": NAME, "words": WORDS,
+            "sizes": [{"name": name, "role": size_role(name, names), "unit": size_unit(name)} for name in names]}
+
+
+def _ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"

@@ -480,6 +480,11 @@ class Attempt:
             return orchestrator.state_of(stages)  # planned again: the request's next step plans it, the model as it stands
         raise Ended(f"stage {stage['n']}'s plan waits with nothing the page carries ({plan['state']})")
 
+    def past_jobs(self, sentence: str) -> list[dict[str, Any]] | None:
+        """The past jobs the part's planner is shown beside a sentence (ADR-0222 amendment 5): none here, as on the site while its
+        switch is off. The measure of memory works the same problems with them shown (`practice_memory.remembering`, amendment 6)."""
+        return None
+
     def _fail(self, request: dict[str, Any], stage: dict[str, Any], note: str | None) -> str:
         stage.update(state="failed", note=note)
         request["reason"] = note
@@ -504,7 +509,8 @@ class Attempt:
         except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
             raise Ended(f"the part's setup could not be read for planning: {exc}") from exc
         sentence = orchestrator.sentence_of(stage["words"])
-        made = part_planner.make_part_plan(self.assistant, sentence, offer, self.checker, calls, list(stage["agents"]) if self.agents_plan else None)
+        made = part_planner.make_part_plan(self.assistant, sentence, offer, self.checker, calls, list(stage["agents"]) if self.agents_plan else None,
+                                           self.past_jobs(sentence))
         return {"kind": "part", "ask": sentence, "state": made.state, "steps": [dict(s) for s in made.steps], "question": made.question,
                 "unread": list(made.unread), "reason": made.reason}
 
@@ -518,7 +524,7 @@ class Attempt:
             offer = part_planner.read_offer(self.part["map"], self.setup)
         except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
             raise Ended(f"the part's setup could not be read for planning: {exc}") from exc
-        made = part_planner.make_part_plan(self.assistant, ask, offer, self.checker, calls)
+        made = part_planner.make_part_plan(self.assistant, ask, offer, self.checker, calls, None, self.past_jobs(ask))
         plan = {"kind": "part", "ask": ask, "state": made.state, "steps": [dict(s) for s in made.steps], "question": made.question,
                 "unread": list(made.unread), "reason": made.reason}
         self.record["plans"].append(plan)
@@ -658,9 +664,11 @@ def reference_of(problem: dict[str, Any], model: dict[str, Any], tools: Tools) -
 
 # ----------------------------------------------------------------------------------------------------------------- the run
 
-def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client: Any, tools: Tools, args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any]]:
+def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client: Any, tools: Tools, args: argparse.Namespace,
+             attempt: type[Attempt] = Attempt) -> tuple[dict[str, Any], dict[str, Any]]:
     """Every attempt worked to its end, round after round: each round works each attempt from its start, collects the request it stops
-    at, and asks them together. The attempts, by id; on a dry run, the requests still to pay for."""
+    at, and asks them together. The attempts, by id; on a dry run, the requests still to pay for. `attempt` is the kind of attempt
+    made: the page's own, or one that differs in what its planner is shown (the measure of memory)."""
     from anisotropy_api.assistant import ClaudeAssistant
 
     assistant = ClaudeAssistant(args.model, client=TimedModel(store))
@@ -671,7 +679,7 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
 
         def work(problem: dict[str, Any], wanted: dict[str, dict[str, Any]] = wanted) -> None:
             try:
-                done[problem["id"]] = Attempt(problem, assistant, tools, args.agents_plan, cap).run()
+                done[problem["id"]] = attempt(problem, assistant, tools, args.agents_plan, cap).run()
             except Capture as capture:
                 wanted[capture.key] = capture.params
 
@@ -714,6 +722,25 @@ def judged(problems: list[dict[str, Any]], tried: dict[str, Any], store: Store, 
         except json.JSONDecodeError:
             out[ident] = {"verdict": "weak", "criteria": [], "why": "the judge gave no grade in this run"}
     return out
+
+
+def grades_of(problems: list[dict[str, Any]], tried: dict[str, Any], models: dict[str, Any], references: dict[str, Any],
+              grades_judged: dict[str, Any]) -> dict[str, Any]:
+    """Each ended attempt's grade (`practice_bank.graded`) against its key's model and reference, by problem id; an attempt stopped at
+    the budget has none. Where the product's code broke, the step it broke in fails with the error."""
+    grades = {}
+    for p in problems:
+        if tried[p["id"]].get("ungraded"):
+            continue
+        attempt = {**tried[p["id"]], "key_model": models[p["id"]], "reference": references[p["id"]], "judged": grades_judged.get(p["id"])}
+        grade = bank.graded(attempt, p["key"])
+        if attempt.get("error"):
+            step = grade["steps"][attempt["error"]["step"]]
+            step.update(reached=True, passed=False)
+            step["faults"].append(("error", attempt["error"]["text"]))
+            grade["whole"] = False
+        grades[p["id"]] = grade
+    return grades
 
 
 def report(problems: list[dict[str, Any]], grades: dict[str, Any], tried: dict[str, Any], score: dict[str, Any], header: list[str],
@@ -820,18 +847,7 @@ def run() -> int:
         print(f"Stopped before sending: {exc}.", file=sys.stderr)
         return 3
     stopped = [p["id"] for p in working if tried[p["id"]].get("ungraded")]
-    grades = {}
-    for p in working:
-        if p["id"] in stopped:
-            continue
-        attempt = {**tried[p["id"]], "key_model": models[p["id"]], "reference": references[p["id"]], "judged": grades_judged.get(p["id"])}
-        grade = bank.graded(attempt, p["key"])
-        if attempt.get("error"):
-            step = grade["steps"][attempt["error"]["step"]]
-            step.update(reached=True, passed=False)
-            step["faults"].append(("error", attempt["error"]["text"]))
-            grade["whole"] = False
-        grades[p["id"]] = grade
+    grades = grades_of(working, tried, models, references, grades_judged)
     score = bank.score(grades, {p["id"]: p.get("tags") or [] for p in working})
     at = datetime.now(timezone.utc)
     header = [f"# Practice run, {at:%Y-%m-%d %H:%M} UTC", "",

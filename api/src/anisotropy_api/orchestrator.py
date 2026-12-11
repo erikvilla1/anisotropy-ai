@@ -79,7 +79,8 @@ NO_PART_YET = ("No part is drawn or brought in yet. The cad agent's stage comes 
 # A held part that is a design of the library (`sized`, ADR-0215): the CAD agent is on offer with the one step that changes a named
 # size of the design. Its stage is its alone, and the part is drawn again between it and the next. Never with no part held.
 RESIZE_TOOL = "change_size"
-PART_IS_A_DESIGN = ("The part held is a design of our library with named sizes. A change of the part's shape or size is the cad agent's "
+PART_IS_A_DESIGN = ("The part held has named sizes: it is a design of our library, or the engineer's own part rebuilt from its file. A "
+                    "change of the part's shape or size is the cad agent's "
                     "stage, alone: it changes named sizes, and the part is drawn again with its setup carried over. A stage after it "
                     "works on the part as drawn again. A study of one named size over several values, for the lightest that passes rules "
                     "the sentence states, is the optimization agent's stage, alone and last: it works on the part as it is set up, and "
@@ -109,12 +110,13 @@ def shape_offer(sized: bool = False) -> dict[str, Any]:
 
 
 def study_offer() -> dict[str, Any]:
-    """The Optimization agent as a held part that is a library design is offered it: the one step that studies a named size."""
+    """The Optimization agent as a held part with named sizes (a library design, or rebuilt from its file) is offered it: the one step
+    that studies a named size."""
     spec = specialists.agent(STUDY_AGENT)
     tool = tool_list.tool(STUDY_TOOL_ID)
     if STUDY_TOOL_ID not in spec.tools or "part" not in tool.fits:
         raise specialists.SpecialistFileError(f"{STUDY_TOOL_ID} is no tool of {STUDY_AGENT} on a part")
-    return {"name": STUDY_AGENT, "shown_as": spec.shown_as, "does": "Studies one named size of the part's library design over several values: "
+    return {"name": STUDY_AGENT, "shown_as": spec.shown_as, "does": "Studies one named size of the part over several values: "
             "the part is drawn and solved at each, and the lightest that passes is offered", "only_reads": False,
             "tools": [{"name": STUDY_TOOL, "does": tool.words}]}
 

@@ -33,6 +33,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
+from . import rebuilt_part
 from .records import CUSTOMER_SOURCE, DESIGN_SOURCES, SIZE_CAME_FROM, DesignRow, DesignSizeRow, fetch_owners_design, owners_designs, write_our_designs
 
 SCHEMA = "anisotropy.design.v1"
@@ -415,10 +416,12 @@ def kept_design(project_id: uuid.UUID, name: str, model: Any) -> dict[str, Any] 
         return None
     base, came = _started_from(model)
     roles = {size["name"]: size["role"] for size in base["sizes"]} if base is not None else {}
+    stated = model.get("design")
+    rebuilt = isinstance(stated, dict) and stated.get("id") == rebuilt_part.REBUILT_DESIGN  # its sizes said from their names (ADR-0226)
     drawn = model.get("drawn")
     recipe = drawn if isinstance(drawn, dict) and drawn.get("schema") == RECIPE_SCHEMA and isinstance(drawn.get("sizes"), dict) else None
     sizes = [] if recipe is None else [
-        {"name": size, "role": roles.get(size, size.rsplit("_", 1)[0].replace("_", " ")), "value": value,
+        {"name": size, "role": roles.get(size, rebuilt_part.size_role(size, recipe["sizes"]) if rebuilt else size.rsplit("_", 1)[0].replace("_", " ")), "value": value,
          "unit": next((unit for ending, unit in UNIT_OF.items() if isinstance(size, str) and size.endswith(ending)), None),
          "came_from": came.get(size, "agent")} for size, value in recipe["sizes"].items()]
     title = name.strip()[:120] if isinstance(name, str) and name.strip() else f"Your {kind}"

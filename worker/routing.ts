@@ -46,6 +46,7 @@ export const CONTAINER_VARIABLES = [
   "ANISOTROPY_FOUNDER_EMAILS", "ANISOTROPY_CONNECTOR_UPLOADS",
   "ANISOTROPY_REVIEWER_EMAILS", // the team's engineers who close a job as verified, beside the founders (ADR-0222)
   "ANISOTROPY_ORCHESTRATOR", "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD", // a sentence worked as stages of agents, and the most one request may cost (ADR-0191)
+  "ANISOTROPY_FAST_FEATURES", // the kinds of model call that ask for fast mode, at twice the price (ADR-0225)
   "ANISOTROPY_GIT_COMMIT",
   "ANISOTROPY_SOLVER_MEMORY_GIB", // the memory of a solver container: the setup check and the run both bound the second solver by it (ADR-0064 amendment 5)
 ] as const;
@@ -91,7 +92,7 @@ const NOT_FOR_SOLVERS: readonly ContainerVariable[] = [
   "ANISOTROPY_ACCESS_TEAM_DOMAIN", "ANISOTROPY_ACCESS_AUD", "ANISOTROPY_ALLOWED_ORIGINS",
   "ANISOTROPY_ASSISTANT_PROVIDER", "ANISOTROPY_ASSISTANT_MODEL", "ANTHROPIC_API_KEY", "ANISOTROPY_JOBS_PER_USER_PER_DAY",
   "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY", "ANISOTROPY_AGENT_REQUESTS_PER_DAY", "ANISOTROPY_FOUNDER_EMAILS", "ANISOTROPY_CONNECTOR_UPLOADS",
-  "ANISOTROPY_ORCHESTRATOR", "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD", "ANISOTROPY_REVIEWER_EMAILS",
+  "ANISOTROPY_ORCHESTRATOR", "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD", "ANISOTROPY_FAST_FEATURES", "ANISOTROPY_REVIEWER_EMAILS",
 ];
 
 /** A solver container: the database, the store and the commit, and the role `solver`. */

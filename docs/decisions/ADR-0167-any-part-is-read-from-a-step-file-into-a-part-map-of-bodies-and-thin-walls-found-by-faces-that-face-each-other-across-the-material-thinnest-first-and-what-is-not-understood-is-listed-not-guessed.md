@@ -1,6 +1,6 @@
 # ADR-0167: Any part is read from a STEP file into a part map of bodies and thin walls, found by faces that face each other across the material, thinnest first; what is not understood is listed, not guessed
 
-- Status: Proposed; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4
+- Status: Proposed; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4
 - Date: 2026-12-03
 - Decided by: Founder, 2026-12-03 ("we need to develop code for what we have been talking about", after asking on 2026-12-02 for "an agentic system where it understands what it is reading" for any customer part, "not hard coded to a wing, or a coupon"); 2026-12-03 (amendment 1: "Surfaces, names, joins next", on trying the reader on his wing: "our AI needs to understand what it is reading, needs to undesrtand eveything of the part"); 2026-12-03 (amendment 2: "continue with the slices, deploy parallel agents, make no mistakes", the build order naming roles and the part's kind as step 1c); 2026-12-03 (amendment 3: the same words, on slice 4c, the part's page; the workspace layout "Chat right", 2026-11-21) | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/main.py` (`read_part_map`), `api/tests/test_part_map_api.py`, [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md) (the flat panel reader, whose file checks this reuses), [ADR-0146](ADR-0146-a-coupon-or-a-plate-leaves-the-workspace-as-a-step-file-of-one-solid-per-part-at-its-real-thickness-and-the-layup-goes-with-it-as-a-part-table.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `fea/src/anisotropy_fea/part_map.py`, `fea/tests/part_library.py`, `fea/tests/test_part_map.py`, `fea/tools/studio_tool.py` (`part-map`)
@@ -117,3 +117,24 @@ names their shape (`part_map._unread_faces`). A file of curves alone is refused 
 
 **Evidence.** `test_a_file_whose_faces_no_product_names_is_refused_saying_so_not_as_empty`: a 100 x 50 x 2 box written with its
 SHAPE_DEFINITION_REPRESENTATION left out is refused as stating 6 faces with that reason; the same box with it reads.
+
+## Amendment 6, 2026-12-11 (a flat wall's outline traced as loops; holes and sizes measured on the curves; within the plan the founder asked to deploy, ADR-0226)
+
+**Context.** Rebuilding a part as named sizes (ADR-0226) needs each flat wall's outline in order, piece by piece, which the map did
+not state. And three measures sampled curves sparsely: a hole that is not round took its extents and centre from 16 points a curve
+(a slot's length moved by 0.02 mm with how its rim was split), and a flat wall's length and width from 9 points a curve (a 200 mm
+disc read 194.4 mm).
+
+**Options.** (1) Leave the map and trace outlines in the rebuild from the file: the rebuild then needs the file, and the page holds
+the map. (2) Trace in the reader and state `loops` in the map: chosen. For the measures: (a) more points everywhere, slow on a large
+part and still a sampling; (b) a hole's rim every 0.05 mm with its centre the middle of the rim's length, and a wall's two sizes by
+the farthest reach of its curves, sampled and sampled again round the best sample: chosen.
+
+**Decision.** Each flat wall gains `loops` (null for a bent wall): its outline at its mid-surface first, then a loop per hole, each a
+list of `line`, `arc` or `curve` pieces counterclockwise seen from side A; an outline piece names its edge, a hole loop its hole
+(`_loops`, `_piece`, `_circle_within`). A hole that is not round is measured by `_rim`; a flat wall's length and width by `_reach`.
+
+**Evidence.** `fea/tests/test_part_rebuild.py` (rebuilds drawn again within 0.01 mm of solid and surface files); `fea/tests/test_part_map.py`
+passes; the part agent's maps (`tests/fixtures/part-agent/`) were written again: their walls gain loops and the product wing's ribs
+read 422.7532 mm (9 points a curve gave 422.7490).
+
