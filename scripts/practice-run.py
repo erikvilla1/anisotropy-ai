@@ -678,6 +678,8 @@ def run() -> int:
     parser.add_argument("--references", action="store_true", help="solve the keys' models alone and print the numbers each answer is held to")
     parser.add_argument("--label", default="", help="a name for this run in the scores table, such as the commit")
     parser.add_argument("--log-report", action="store_true", help="print the whole report to the log too: for the public set only, never the held-back one")
+    parser.add_argument("--log-attempts", action="store_true", help="print each attempt's record (its stages, plans, questions and answers) "
+                        "to the log too, for whoever cannot download the artifact: for the public set only, never the held-back one")
     args = parser.parse_args()
 
     only = {i.strip() for i in args.only.split(",") if i.strip()} or None
@@ -758,6 +760,9 @@ def run() -> int:
     print("\n".join(f"{i}: not ended, stopped at the budget" for i in stopped))
     if args.log_report:  # the public set only: its words are public, and the report is otherwise in an artifact alone
         print("\n" + text)
+    if args.log_attempts:  # the same, each attempt's record without the part's map and the solve's result, which the artifact keeps
+        for i, t in tried.items():
+            print(f"\n## attempt {i}\n" + json.dumps({k: v for k, v in t.items() if k not in ("built", "job")}, ensure_ascii=False, default=str, indent=1))
     return 3 if stopped else 0
 
 

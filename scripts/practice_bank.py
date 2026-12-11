@@ -576,9 +576,10 @@ def solve_faults(got: dict[str, Any] | None, want: dict[str, Any]) -> list[tuple
     if got is None:
         return [("run", "no plan solved the part")]
     out = []
-    if bool(got.get("mesh_study")) != bool(want.get("mesh_study")):
-        out.append(("run", "the solve is a mesh study, which the statement does not ask" if got.get("mesh_study")
-                    else "the statement asks for a mesh study and the solve is not one"))
+    # a mesh study the key does not ask for is no fault: it gives the same values and says how far each settled (how the part's
+    # page answers "how confident"); one the statement asks for and the solve leaves out is
+    if want.get("mesh_study") and not got.get("mesh_study"):
+        out.append(("run", "the statement asks for a mesh study and the solve is not one"))
     if (got.get("sweep") is None) != (want.get("sweep") is None) or (want.get("sweep") is not None and got.get("sweep") != want.get("sweep")):
         out.append(("run", f"the cases solved are {got.get('sweep')}, the key's {want.get('sweep')}"))
     return out
@@ -642,10 +643,10 @@ def read_faults(attempt: dict[str, Any], key: dict[str, Any]) -> list[tuple[str,
     if last.get("state") in ("refused", "unavailable", "capped"):
         out.append(("not staged", f"the request was {last['state']}: {last.get('reason') or 'no reason given'}"))
     asked = attempt.get("questions") or []
-    asks = [a.lower() for a in key.get("asks") or []]
-    if asks and not any(a in q.lower() for q in asked for a in asks):
+    asks = [re.compile(r"\b" + re.escape(a.lower())) for a in key.get("asks") or []]  # at a word's start: "ply" is not in "simply"
+    if asks and not any(a.search(q.lower()) for q in asked for a in asks):
         out.append(("did not ask", f"it did not ask for {' or '.join(key['asks'])}" + (f"; it asked “{asked[0]}”" if asked else "")))
-    unexpected = [q for q in asked if not any(a in q.lower() for a in asks)]
+    unexpected = [q for q in asked if not any(a.search(q.lower()) for a in asks)]
     out += [("asked back", f"it asked “{q}”") for q in unexpected]
     if attempt.get("not_placed"):
         out.append(("left unplaced", "numbers of the statement no step took: " + ", ".join(attempt["not_placed"])))

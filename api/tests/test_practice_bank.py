@@ -139,9 +139,10 @@ def test_each_wrong_ply_load_hole_criterion_and_run_is_said_and_a_material_typed
     wrong["criterion"] = "tsai_wu"
     holed = panel(400, 300, ((20, 150, 200), (10, 50, 50)))
     holed_part = {**KEY_PART, "holes": [*KEY_PART["holes"], {"diameter_mm": 10, "at_mm": [50, 50]}]}
-    faults = bank.build_faults(built(holed, wrong, holed_part, {"mesh_study": True}), KEY)[0]
+    faults = bank.build_faults(built(holed, wrong, holed_part, {}), {**KEY, "solve": {"mesh_study": True}})[0]
     said = dict(faults)
     assert kinds(faults) == ["part", "plies", "plies", "loads", "criterion", "run"], faults
+    assert bank.build_faults(built(solve={"mesh_study": True}), KEY)[0] == []  # a study the key does not ask for is no fault
     assert [text for kind, text in faults if kind == "plies"] == ["W1, every ply: E2 8000, the key's 9000", "W1 ply 2: its fibres 15 degrees off the key's"]
     assert "10 mm across at [50, 50]" in said["part"] and "[0, 0, -100]" in said["loads"] and "tsai_wu" in said["criterion"]
     assert bank.build_faults({"map": None}, KEY)[0] == [("part", "no part was drawn or brought in")]
@@ -247,6 +248,10 @@ def test_a_value_that_does_not_settle_is_not_held_to_its_number_but_to_saying_so
 def test_the_statement_is_read_right_when_it_asks_back_only_what_the_key_says_and_leaves_no_number_unplaced():
     key = {"asks": ["layup"]}
     assert bank.read_faults({"requests": [{"state": "staged"}], "questions": ["Which layup and material?"]}, key) == []
+    # an ask is a word of the question, at its start: "ply" is not asked in "simply supported"
+    edges = bank.read_faults({"requests": [{"state": "staged"}], "questions": ["Which layup?", "Are those edges clamped or simply supported?"]},
+                             {"asks": ["ply"]})
+    assert kinds(edges) == ["did not ask", "asked back", "asked back"]
     faults = bank.read_faults({"requests": [{"state": "refused", "reason": "no stage"}], "questions": ["How thick?"], "not_placed": ["5 kPa"],
                                "routed": "a question of the reference pages"}, key)
     assert kinds(faults) == ["not staged", "not staged", "did not ask", "asked back", "left unplaced"]

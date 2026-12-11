@@ -31,6 +31,10 @@ on:
         description: "Plan each stage by its agents alone, as ANISOTROPY_AGENTS_PLAN=on does on the site"
         type: boolean
         default: false
+      log_attempts:
+        description: "Print each attempt's record (stages, plans, questions, answers) to the log, for whoever cannot download the artifact"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -84,6 +88,7 @@ jobs:
           BATCH: ${{ inputs.batch }}
           MODEL: ${{ inputs.model }}
           AGENTS_PLAN: ${{ inputs.agents_plan }}
+          LOG_ATTEMPTS: ${{ inputs.log_attempts }}
         run: |
           [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 1) }' \
             || { echo "::error::The budget is a number of dollars above 0 and at most 1"; exit 2; }
@@ -93,7 +98,8 @@ jobs:
             export ANISOTROPY_ASSISTANT_MODEL="$MODEL"
           fi
           uv run --project api python scripts/practice-run.py --bank tests/practice-problems --store practice --only "$ONLY" --budget "$BUDGET" \
-            --label "${GITHUB_SHA::12}" --log-report $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "true" ] && echo --agents-plan)
+            --label "${GITHUB_SHA::12}" --log-report $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "true" ] && echo --agents-plan) \
+            $([ "$LOG_ATTEMPTS" = "true" ] && echo --log-attempts)
       - name: What the run cost, kept in the cost table (ADR-0120 amendment 3)
         if: always()
         env:
