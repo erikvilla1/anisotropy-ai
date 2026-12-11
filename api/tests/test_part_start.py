@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
-from anisotropy_api import part_start, specialists, tool_list
+from anisotropy_api import part_start, rebuilt_part, specialists, tool_list
 from anisotropy_api.main import PART_NOT_DRAWN, PART_STARTS, app
 
 from conftest import needs_test_database
@@ -449,6 +449,44 @@ def test_sizes_are_set_grown_and_shrunk_as_the_sentence_writes_them_and_the_sum_
 ])
 def test_a_size_change_that_is_not_the_sentences_own_is_refused_with_the_reason(raw, says):
     checked = part_start.check_resize(raw, "Make the chord 500 mm with three holes.", RIB_PART, RIB_DESIGN["recipe"])
+    assert not checked.ok and any(says in reason for reason in checked.reasons), checked.reasons
+
+
+NACA_SIZES = {"chord_mm": 300.0, "camber_percent": 2.0, "camber_position_percent": 40.0, "thickness_percent": 12.0}
+NACA_RIB = {"schema": "anisotropy.drawn-part.v2", "sizes": NACA_SIZES,
+            "moves": [{"id": "rib", "move": "sheet", "outline": {"is": "airfoil", "chord_mm": {"size": "chord_mm"},
+                                                                  "naca": {k: {"size": k} for k in rebuilt_part.NACA_SHARES}}}]}
+NACA_PART = part_start.part_shown(rebuilt_part.rebuilt_design(list(NACA_SIZES)), NACA_SIZES)
+
+
+@pytest.mark.parametrize("sentence, changes, becomes", [
+    # a designation writes the three numbers its digits stand for; only those that differ are changed (ADR-0226 amendment 14)
+    ("Make it a NACA 4415.", [("camber_percent", "4", None, "to", "NACA 4415"), ("thickness_percent", "15", None, "to", "NACA 4415")],
+     {"camber_percent": 4, "thickness_percent": 15}),
+    ("Change the airfoil to naca-0012", [("camber_percent", "0", None, "to", "naca-0012"), ("camber_position_percent", "0", None, "to", "naca-0012")],
+     {"camber_percent": 0, "camber_position_percent": 0}),
+    ("Make the rib 15 % thick.", [("thickness_percent", "15", None, "to", "15 % thick")], {"thickness_percent": 15}),
+    ("Three percent thicker", [("thickness_percent", "3", None, "more", "Three percent thicker")], None),  # no digit written
+])
+def test_a_ribs_naca_airfoil_is_changed_by_its_digits_or_its_thickness_in_percent(sentence, changes, becomes):
+    assert {s["name"]: s["unit"] for s in NACA_PART["sizes"]} == {"chord_mm": "mm", **dict.fromkeys(rebuilt_part.NACA_SHARES, "percent")}
+    checked = part_start.check_resize(resize(*changes), sentence, NACA_PART, NACA_RIB)
+    if becomes is None:  # a share is copied as the sentence writes it, in digits: asked again, never turned from words
+        assert not checked.ok and "3 is not a number the sentence writes" in " ".join(checked.reasons)
+        return
+    assert checked.ok, checked.reasons
+    assert checked.steps[-1]["change"]["sizes"] == becomes
+    assert checked.steps[0]["line"].endswith("%; the part is drawn again and its setup carried over")
+
+
+@pytest.mark.parametrize("sentence, change, says", [
+    ("Make it a NACA 4415.", ("camber_position_percent", "40", None, "to", "NACA 4415"), "the size camber_position_percent is 40 already"),
+    ("Make it a NACA 4415.", ("camber_percent", "5", None, "to", "NACA 4415"), "5 is not a number the sentence writes"),
+    ("Make it a NACA 4415 or NACA 2415.", ("camber_percent", "4", None, "to", "NACA 4415 or NACA 2415"), "4 is not a number the sentence writes"),
+    ("Make it 95 % thicker", ("thickness_percent", "95", None, "more", "95 % thicker"), "would be 107 %, not a share from 0 to 100 %"),
+])
+def test_a_naca_change_the_digits_do_not_give_is_refused(sentence, change, says):
+    checked = part_start.check_resize(resize(change), sentence, NACA_PART, NACA_RIB)
     assert not checked.ok and any(says in reason for reason in checked.reasons), checked.reasons
 
 

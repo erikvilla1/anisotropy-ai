@@ -150,7 +150,7 @@ export function designWords(design: TreeDesign): string {
   return `It reads as the library's ${design.name}. ${sizes}.`;
 }
 
-const SIZE_UNITS: Record<string, string> = { mm: " mm", degrees: "°", count: "" };
+const SIZE_UNITS: Record<string, string> = { mm: " mm", degrees: "°", count: "", percent: " %" };
 /** A named size's value as the tree says it: at most four decimals, no trailing zeros, with its unit. */
 export const sizeWords = (value: number, unit: string): string => `${Number(value.toFixed(4))}${SIZE_UNITS[unit] ?? ` ${unit}`}`;
 
