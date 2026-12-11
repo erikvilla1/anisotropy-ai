@@ -3430,3 +3430,70 @@ class DesignFindResponse(Contract):
 
     run_id: str | None
     designs: list[LibraryFound]
+
+
+# ----------------------------------------------------------------------------- a part's result held against a target (ADR-0221)
+
+class PartVerificationRequest(Contract):
+    """A sentence that states what a part's result should read (ADR-0221): `ask`, the engineer's words with the target; `job_id`, a done
+    solve of theirs; and `part_map` and `setup` as that solve was given them, unchanged (their digest is held against the solve's)."""
+
+    ask: Annotated[str, Field(min_length=1, max_length=2000)]  # `verification.MAX_ASK`; the test holds the two equal
+    job_id: Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")]
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+
+    @model_validator(mode="after")
+    def words(self) -> Self:
+        if not self.ask.strip():
+            raise ValueError("ask holds no words")
+        return self
+
+
+class PartVerificationReceipt(Contract):
+    """What the run record keeps of a verification's request (ADR-0221): the sentence, the solve it reads, and the digest of the map and
+    setup, never the map or the setup. A round keeps its rule's digest and its number in place of the sentence."""
+
+    ask: str | None = None
+    job_id: str
+    setup_sha256: str
+    rule: str | None = None
+    round: int | None = None
+
+
+class PartVerificationOutput(Contract):
+    """What a sentence comes to (ADR-0221): `proposed`, with `rule` the pass rule (`anisotropy.pass-rule.v1`: each target as its
+    quotes state it, the lines the engineer confirms, what the sentence says of the article, what of its numbers no line holds, and a
+    digest); `question`, asked back; `refused`, with `problem`; or `unavailable` with no model. Nothing is compared and nothing is kept:
+    the rule comes back, unchanged, with the request for a round."""
+
+    run_id: str | None = None
+    state: Literal["proposed", "question", "refused", "unavailable"]
+    rule: dict[str, Any] | None = None
+    question: str | None = None
+    problem: str | None = None
+    writer: str = "template"
+    model: str | None = None
+    most_rounds: int
+
+
+class PartVerificationRoundRequest(Contract):
+    """One round of a confirmed pass rule (ADR-0221): `rule` as it was proposed, `job_id` a done solve of the requester's (the first, or
+    the solve made after the step the round before offered), `part_map` and `setup` as that solve was given them, and `earlier`, the
+    rounds before this one as they were answered, in order."""
+
+    rule: dict[str, Any]
+    job_id: Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")]
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+    earlier: Annotated[list[dict[str, Any]], Field(max_length=8)] = []
+
+
+class PartVerificationRoundOutput(Contract):
+    """A round as it was worked (ADR-0221): `round` (`anisotropy.verification-round.v1`: each line compared, every check in order
+    with its verdict, the one question or step offered, the state and the answer in sentences), and the agent's skills for the
+    situations it names."""
+
+    run_id: str | None = None
+    round: dict[str, Any]
+    skills: list[dict[str, str]]

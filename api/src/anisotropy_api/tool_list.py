@@ -50,7 +50,7 @@ DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft", "
 Door = Literal["planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner", "start", "mcp"]
 PLANNER_DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner", "start")
 # The groups that define tools, each in its own module `tool_groups/<group>.py`, in the order the list holds them.
-GROUPS = ("part", "coupon_plate", "wing", "repair", "materials", "joint", "report", "start", "design")
+GROUPS = ("part", "coupon_plate", "wing", "repair", "materials", "joint", "report", "start", "design", "verification")
 METHODS = ("GET", "POST", "PUT", "PATCH")
 # The ways a route's body is made from a tool's input (ADR-0177): an argument as given, a file at an argument's path, what the caller
 # holds under an id, a fixed value.
