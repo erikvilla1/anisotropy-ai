@@ -1,6 +1,6 @@
 # ADR-0225: Fast mode is a switch per feature, off by default, priced on its own list, and timed by a probe before the site asks for it
 
-- Status: Proposed
+- Status: Proposed; on the hosted site for the stage list and the planners' plans, with one request's cap at 0.60 USD, since amendment 1 (the founder's choice, 2026-12-11)
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("ok lets start making this fast i like your plan", on the plan to make the agents answer faster; then "Try it, then ask me" on the card "Try fast mode on the agents' planning calls?": build the switch off, time the practice problems both ways for under $1, and bring the numbers before anything goes live. The setting's shape, the price list, the fallback on a rate limit and the probe are the drafter's) | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/assistant.py` (`ClaudeAssistant._ask`, `fast`), `api/src/anisotropy_api/model_costs.py` (`FAST_PRICES`, `price`, `measure`), `api/src/anisotropy_api/settings.py` (`FAST_FEATURES_VARIABLE`, `fast_features`), `scripts/speed-probe.py`, `.github/workflows/speed-probe.yml`, `scripts/record-check-spend.py`, [ADR-0120](ADR-0120-each-call-to-the-language-model-is-kept-as-a-row-with-who-asked-what-for-the-tokens-billed-and-their-cost-read-through-three-views.md) (each call's cost), [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) (the orchestrator, its cost cap), [ADR-0220](ADR-0220-each-call-to-the-language-model-marks-its-instructions-for-the-providers-prompt-cache-and-the-answer-check-names-a-request-without-the-mark.md) (the prompt cache)
@@ -42,3 +42,16 @@
 
 - The probe shows fast mode takes more than 70 % of the standard time on our planning requests: then it is not worth twice the price, and the switch stays off.
 - With it on, the timing view (`model_call_times`, ADR-0120 amendment 4) shows the planning calls' median seconds no lower than the week before, or fast calls answered at standard speed more than one time in ten.
+
+## Amendment 1, 2026-12-11 (the hosted site asks for fast mode on the stage list and the planners' plans, and a request may cost 0.60 USD; confirmed by the founder)
+
+**Context.** The probe ran on 2026-12-11 (run 48769529223, $0.58): the part planner's plan on the made-up flat panel took a median 12.2 s at standard speed and 4.4 s in fast mode (36 % of the time; about 122 and 337 output tokens a second), and the stage list 3.1 s and 1.7 s (54 %); each costs twice as much. The timing views (ADR-0120 amendment 4) then showed that the practice attempt of 2026-12-11 spent 127 s of its 3.5 minutes in 12 calls to the model, 9 of them plans of 11 to 18 s each. In fast mode a request of a stage list and three plans costs about 0.41 to 0.55 USD, past the orchestrator's cap of 0.30 USD (ADR-0191), which stops a request at its cap.
+
+**Options.**
+- Keep fast mode off: rejected by the founder. Each plan stays at 11 to 18 s.
+- Turn it on and keep the cap at 0.30 USD: rejected. A request of three stages would be stopped by its cap before it ends.
+- Turn it on for `plan_stages` and `plan_steps` and set the hosted cap to 0.60 USD: chosen. The planning calls of the site cost about 3 USD a week at standard speed (the week of 2026-12-07), so about 6 USD in fast mode.
+
+**Decision.** The founder chose "Turn it on, raise cap to $0.60" on the card "Turn fast mode on for the agents' planning calls on the live site?" (2026-12-11, 1:44 PM PT). `wrangler.jsonc` sets `ANISOTROPY_FAST_FEATURES` to `plan_stages,plan_steps` and `ANISOTROPY_ORCHESTRATOR_COST_CAP_USD` to `0.60`, and the Worker hands `ANISOTROPY_FAST_FEATURES` to the API's container and never to a solver's (`worker/routing.ts`); the API's own default cap stays 0.30 USD. The hosted model must be one with a fast price (`claude-opus-5-5`): the API refuses to start otherwise, so a start refused after this deploy means the line comes out. Fast mode falls back to standard speed when it is busy, as decided above.
+
+**Evidence.** `npx tsx --test tests/worker-routing.test.ts`: 8 passed (2026-12-11), one new: the switch reaches the API's container and never a solver's, and the site sets it with the 0.60 cap. The probe's numbers above are from its job log. Whether the live planning calls get faster is read from `model_call_times` after the deploy: no evidence yet.

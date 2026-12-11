@@ -77,9 +77,14 @@
   // it, a sentence is read as before, without a plan. Change the numbers by pull request, not as a secret.
   "vars": { "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY": "100", "ANISOTROPY_AGENT_REQUESTS_PER_DAY": "30",
             // a sentence of several kinds of work is listed as stages of agents (ADR-0191 amendment 9: on, by the founder's word); "off"
-            // or no line puts every page back on one plan per sentence. One request's model calls cost at most 0.30 USD unless
-            // ANISOTROPY_ORCHESTRATOR_COST_CAP_USD says otherwise
+            // or no line puts every page back on one plan per sentence
             "ANISOTROPY_ORCHESTRATOR": "on",
+            // the stage list and the planners' plans ask for fast mode, about 2.5 times faster at twice the price, and one request's
+            // model calls may cost 0.60 USD where the API's own cap is 0.30, so a request of three stages in fast mode is not stopped
+            // by it (ADR-0225 amendment 1: the founder chose "Turn it on, raise cap to $0.60" on 2026-12-11). No line, or an empty
+            // one, puts every call back at standard speed
+            "ANISOTROPY_FAST_FEATURES": "plan_stages,plan_steps",
+            "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD": "0.60",
             // the memory of a solver container, standard-3's 8 GiB: CalculiX's check is not started on a model whose estimate, with our
             // engine's beside it and 0.5 GiB for the rest, is past this (ADR-0064 amendment 5, proposed; the founder sets the value)
             "ANISOTROPY_SOLVER_MEMORY_GIB": "8" }
