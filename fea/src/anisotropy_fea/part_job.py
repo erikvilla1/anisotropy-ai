@@ -133,6 +133,14 @@ def headline(answer: dict) -> str:
         said = ("no ply failed" if first is None else f"the first ply fails at {first:.4g} times the loads"
                 + ("" if ultimate is None else f" and the part carries at most {ultimate:.4g} times them"))
         return f"{headline({**answer, 'analysis': 'static'})}; {said}"
+    if answer.get("core_shear"):  # the plies' line, and the cores' shear (ADR-0169 amendment 14)
+        rows = answer["core_shear"]
+        rated_cores = [row for row in rows if row.get("strength_ratio") is not None]
+        row = (min(rated_cores, key=lambda r: r["strength_ratio"]) if rated_cores
+               else max(rows, key=lambda r: r["largest_shear_MPa"]))
+        said = (f"the core's lowest shear strength ratio is {row['strength_ratio']:.4g} on wall {row['wall']}" if rated_cores
+                else f"the core's largest shear is {row['largest_shear_MPa']:.4g} MPa on wall {row['wall']}, with no strength to rate it")
+        return f"{headline({**answer, 'core_shear': None})}; {said}"
     rated = [wall for wall in answer["walls"] if wall.get("lowest_strength_ratio") is not None]
     displaced = f"the largest displacement is {answer['displacement']['largest_mm']:.4g} mm on wall {answer['displacement']['wall']}"
     moving = next((check for check in answer.get("checks") or [] if check.get("name") == DISPLACEMENT_CHECK and not check.get("passed")), None)

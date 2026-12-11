@@ -73,12 +73,13 @@ export const criterionWords = (id: string | null | undefined): string => (id ? C
 const materialName = (id: string): string => WING_MATERIALS.find((m) => m.id === id)?.name ?? id;
 const angle = (a: number): string => `${a < 0 ? "−" : ""}${shown(Math.abs(a), 3)}`;
 
-/** A region's plies as a layup: the angles from side A, written once with "s" when the second half mirrors the first. */
-export function layupWords(plies: readonly { angle_degrees: number }[]): string {
-  const angles = plies.map((p) => p.angle_degrees);
-  const half = angles.length / 2;
-  const mirrored = angles.length >= 2 && angles.length % 2 === 0 && angles.slice(0, half).every((a, i) => a === angles[angles.length - 1 - i]);
-  return mirrored ? `[${angles.slice(0, half).map(angle).join("/")}]s` : `[${angles.map(angle).join("/")}]`;
+/** A region's plies as a layup: the angles from side A, written once with "s" when the second half mirrors the first; a sandwich core
+ * layer as "core" and its thickness (ADR-0169 amendment 14). */
+export function layupWords(plies: readonly { angle_degrees: number; core?: string; thickness_mm?: number }[]): string {
+  const words = plies.map((p) => (typeof p.core === "string" ? `core ${shown(p.thickness_mm ?? 0, 4)} mm` : angle(p.angle_degrees)));
+  const half = words.length / 2;
+  const mirrored = words.length >= 2 && words.length % 2 === 0 && words.slice(0, half).every((a, i) => a === words[words.length - 1 - i]);
+  return mirrored ? `[${words.slice(0, half).join("/")}]s` : `[${words.join("/")}]`;
 }
 
 /** The setup as the model tree lists it, read-only: each region's walls and layup, each support, each load and the criterion. */
@@ -115,7 +116,7 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
   const own = new Map((setup.materials ?? []).map((m) => [m.id, m.name] as const)); // the setup's own materials, by their names
   return {
     regions: setup.regions.map((r) => {
-      const materials = [...new Set(r.plies.map((p) => p.material))].map((id) => own.get(id) ?? materialName(id)).join(", ");
+      const materials = [...new Set(r.plies.map((p) => p.core ?? p.material))].map((id) => own.get(id) ?? materialName(id)).join(", ");
       const checked = (Array.isArray(check?.regions) ? check.regions as { id?: unknown; thickness_mm?: unknown }[] : []).find((c) => c.id === r.id);
       const thickness = typeof checked?.thickness_mm === "number" ? `, ${shown(checked.thickness_mm, 4)} mm` : ""; // the check's, never added up here
       return { id: r.id, walls: wallList(r.walls), layup: `${materials} ${layupWords(r.plies)}`, detail: `${r.plies.length} plies${thickness}` };
@@ -503,7 +504,22 @@ export function solvedLine(result: PartResult): string {
     + (curved ? `; the displacement may read ${curved.rise} large where ${wallList(curved.walls)} ${curved.walls.length === 1 ? "curves" : "curve"} tightly for ${curved.walls.length === 1 ? "its" : "their"} thickness` : "")
     + (coarse ? `; the mesh is too coarse beside a small feature, so the strength ratio of ${wallList(coarse.walls)} can read high` : "")
     + (unknown.length ? `; the stress at the holes of ${wallList(unknown)} is not known from this mesh` : "")
-    + (singular ? `; the lowest strength ratio of ${wallList(singular.walls)} is not known from this model, beside a point where the stress has no finite value` : "");
+    + (singular ? `; the lowest strength ratio of ${wallList(singular.walls)} is not known from this model, beside a point where the stress has no finite value` : "")
+    + coreWords(result);
+}
+
+/** The cores' shear in the line (ADR-0169 amendment 14): the lowest ratio to a core's shear strength, or the largest shear where no
+ * core states a strength. */
+function coreWords(result: PartResult): string {
+  const rows = result.core_shear ?? [];
+  if (!rows.length) return "";
+  const rated = rows.filter((r) => r.strength_ratio !== null);
+  if (rated.length) {
+    const low = rated.reduce((a, b) => ((b.strength_ratio as number) < (a.strength_ratio as number) ? b : a));
+    return `; core shear ratio ${ratioText(low.strength_ratio as number)} on ${low.wall}`;
+  }
+  const high = rows.reduce((a, b) => (b.largest_shear_MPa > a.largest_shear_MPa ? b : a));
+  return `; core shear ${shown(high.largest_shear_MPa, 3)} MPa on ${high.wall}, no strength stated`;
 }
 
 /** The walls whose stress at the holes is not known, past those the mesh check already names: a wall is named once in a line. */
