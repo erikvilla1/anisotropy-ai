@@ -111,7 +111,7 @@
   },
   {
    "id": "repair-gauge-grips-weave-in-chat",
-   "name": "A gauge, grips or a woven ply stated in the repair chat",
+   "name": "A gauge, grips or a woven ply stated in the repair chat with no model",
    "words": [
     "strain gauge",
     "gauge length",
@@ -119,8 +119,8 @@
     "woven patch",
     "fabric plies"
    ],
-   "says": "The repair's file states a gauge, gripped ends and a woven ply, but the repair chat cannot yet read them from a sentence.",
-   "instead": "Open a repair file that states them, or set them on the repair page."
+   "says": "The repair chat plans a gauge, gripped ends and a woven ply stated in a sentence where a model reads it; with no model, the page's own patterns cannot state them and say where to set them.",
+   "instead": "Set them on the repair page: the grips and the gauge under Load, a typed ply's weave in its material's step."
   },
   {
    "id": "joint-chat-reference",

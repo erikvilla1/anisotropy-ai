@@ -1,5 +1,5 @@
 {
- "about": "The repair planner's tools as its model was shown them on main before they moved into the tool list (ADR-0183 amendment 3), from planner_kinds.repair_view at 189683c: the list must keep showing exactly these. Amended on purpose (ADR-0183 amendment 7, ADR-0144 amendment 8): the plies' run joins the steps after the bond, and the answer step names it.",
+ "about": "The repair planner's tools as its model was shown them on main before they moved into the tool list (ADR-0183 amendment 3), from planner_kinds.repair_view at 189683c: the list must keep showing exactly these. Amended on purpose (ADR-0183 amendment 7, ADR-0144 amendment 8): the plies' run joins the steps after the bond, and the answer step names it. Amended on purpose again (ADR-0219): hold, gauge and weave, three typed descriptions, join the changes before the sweep.",
  "tools": [
   {
    "name": "describe",
@@ -52,6 +52,32 @@
    "does": "Cut the same plies in a given number of equal steps.",
    "takes": {
     "count": "the number of steps, as written"
+   }
+  },
+  {
+   "name": "hold",
+   "does": "Say how the panel is held under its load: gripped at its two ends, as in a test machine, free to bend between them (a strip only), or flat on its back face, as on its structure. With the grips, the length free between them is the panel's length; held flat again, its gauge goes with the grips.",
+   "takes": {
+    "choice": "ends (gripped at its two ends) or flat (on its back face)",
+    "value": "the length free between the grips as the sentence writes it, or null",
+    "unit": "the unit written beside it, or null"
+   }
+  },
+  {
+   "name": "gauge",
+   "does": "Read the strain over a gauge centred on the repair of a strip gripped at its ends, as its test reads it (an extensometer's or a strain gauge's length): with it the solve reads the strain over the gauge and the modulus a test reads.",
+   "takes": {
+    "value": "the gauge's length as the sentence writes it",
+    "unit": "the unit written beside it, or null",
+    "choice": "the face it reads: back (the laminate's own face) or front (the repair's side), or null when the sentence names none"
+   }
+  },
+  {
+   "name": "weave",
+   "does": "Say how the fibres of the laminate's, the patch's or the cover plies' material run: a unidirectional tape or a woven fabric. A library material's record says its own, and a weave against it is refused; a typed ply's weave changes which fracture energies it states.",
+   "takes": {
+    "table": "parent (the laminate), patch or cover",
+    "choice": "tape or woven"
    }
   },
   {

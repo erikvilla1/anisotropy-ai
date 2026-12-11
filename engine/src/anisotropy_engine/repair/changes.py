@@ -29,9 +29,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
+from ..library import library_material
 from ..units import UNIT_SYSTEMS, to_si
-from .description import GAUGE_FACES, PANEL_HOLDS, PATCH_SHAPES, REPAIR_KINDS, RepairError
-from .repair_file import EVERY_ENERGY, STRENGTHS, THROUGH
+from .description import GAUGE_FACES, PANEL_HOLDS, PATCH_SHAPES, REPAIR_KINDS, WEAVES, RepairError
+from .repair_file import ENERGIES, EVERY_ENERGY, STRENGTHS, THROUGH, WOVEN_ENERGIES
 
 # What a change may set: the table and key of the repair file, the kind of quantity (units.py) and its name in a sentence.
 QUANTITIES: dict[str, tuple[str, str, str, str]] = {
@@ -55,9 +56,12 @@ MATERIAL_STATED: dict[str, str] = {
     "nu23": "ratio",
 }
 PLACED_STATED: dict[str, str] = {"layup": "angle", "plies": "count"}
+# How a table's fibres run (ADR-0197), stated apart from its material: a typed ply's weave changes which fracture energies it states, and
+# a library material's record says its own, which the reader holds a stated one to (ADR-0219).
+WEAVE_STATED: dict[str, str] = {"weave": "choice"}
 STATED_PATHS: dict[str, str] = {
     "units": "choice", "kind": "choice",
-    **{f"{table}.{key}": kind for table in MATERIAL_TABLES for key, kind in (MATERIAL_STATED | PLACED_STATED).items()},
+    **{f"{table}.{key}": kind for table in MATERIAL_TABLES for key, kind in (MATERIAL_STATED | PLACED_STATED | WEAVE_STATED).items()},
     "damage.diameter": "length", "steps.count": "count", "steps.plies": "count", "steps.length": "length",
     "cover.overlap": "length", "patch.overlap": "length", "patch.shape": "choice", "panel.held": "choice",
     "panel.gauge": "length", "panel.gauge_face": "choice",
@@ -67,7 +71,8 @@ STATED_PATHS: dict[str, str] = {
 StatedPath = Literal[tuple(STATED_PATHS)]  # type: ignore[valid-type]
 REPEATED = ("steps.length", *(f"{table}.layup" for table in MATERIAL_TABLES))  # a list: a value stated once for each of its items
 CHOICES = {"units": tuple(UNIT_SYSTEMS), "kind": REPAIR_KINDS, "patch.shape": PATCH_SHAPES, "panel.held": PANEL_HOLDS, "panel.gauge_face": GAUGE_FACES,
-           **{f"{table}.isotropic": ("in its plane", "in every direction") for table in MATERIAL_TABLES}}
+           **{f"{table}.isotropic": ("in its plane", "in every direction") for table in MATERIAL_TABLES},
+           **{f"{table}.weave": WEAVES for table in MATERIAL_TABLES}}
 # The kind of every number a repair file may hold, so a change of units converts what it keeps (None: a ratio or a count).
 MATERIAL_KINDS = {**{key: "modulus" for key in ("E1", "E2", "G12", "E3", "G13", "G23")}, "ply_thickness": "length",
                   **{key: "stress" for key in STRENGTHS}, **{key: "N" for key in EVERY_ENERGY}}
@@ -372,6 +377,35 @@ def _stated_material(table: str, given: dict[str, Stated], kept: dict, data: dic
     return new
 
 
+WEAVE_WORDS = {"tape": "a unidirectional tape", "woven": "a woven fabric"}
+OWN_PLY = {"patch": "the laminate's", "cover": "the patch's"}  # whose ply a table with no material of its own is made of
+
+
+def _woven(where: str, table: dict, weave: str) -> dict:
+    """A material table with its weave stated (ADR-0197, as the page's `withWeave`): a typed ply writes "woven" and leaves the key out
+    for a tape, as the file reads it, and the fracture energies that belong to the other weave leave the table, so the engine asks for
+    the new weave's. A weave belongs to a material, so plies made of another table's ply, or a library material whose record says the
+    other weave, are refused in plain words: a woven one is another material, never this one relabelled (ADR-0219)."""
+    said = f"{TABLE_WORDS[where][0].upper()}{TABLE_WORDS[where][1:]}"
+    if "library" not in table and "E1" not in table:
+        raise RepairError(f"{said}'s plies are {OWN_PLY.get(where, 'its own')} ply, so their weave is that ply's: {WEAVE_WORDS[weave]} "
+                          f"for {TABLE_WORDS[where]} is a material of its own, a library one of that weave or one typed by its constants")
+    if "library" in table:
+        try:
+            record = library_material(table["library"], table.get("dataset"))
+        except ValueError as error:
+            raise RepairError(str(error)) from error
+        found = "woven" if record.woven else "tape"
+        if found != weave:
+            raise RepairError(f"{said} is the library's {record.name}, {WEAVE_WORDS[found]} by its record: {WEAVE_WORDS[weave]} is another "
+                              "material, a library one of that weave or one typed by its constants")
+    own = WOVEN_ENERGIES if weave == "woven" else ENERGIES
+    kept = {key: value for key, value in table.items() if key != "weave" and (key not in EVERY_ENERGY or key in own)}
+    if weave == "woven":
+        kept["weave"] = weave
+    return kept
+
+
 def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
     """The repair file a description gives (ADR-0136 amendment 2), as a new table: its units first (every value kept converted), its
     kind, each material table stated (a new material; the layup and overlap kept unless stated), the layups and plies, the steps, the
@@ -407,6 +441,8 @@ def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
                 raise RepairError(f"{TABLE_WORDS[table][0].upper()}{TABLE_WORDS[table][1:]}: only a ply isotropic in its plane is stated by a "
                                   "number of plies, its angle changing nothing; the angles of any other ply are stated, never guessed")
             changed[table]["layup"] = [0.0] * int(one[f"{table}.plies"].value)
+        if f"{table}.weave" in one:
+            changed[table] = _woven(table, changed.get(table) if isinstance(changed.get(table), dict) else {}, one[f"{table}.weave"].text)
     if any(path.startswith("steps.") for path in one):
         steps = changed.get("steps") if isinstance(changed.get("steps"), dict) else {}
         changed["steps"] = steps
@@ -435,6 +471,10 @@ def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
         changed.setdefault("patch", {})["shape"] = one["patch.shape"].text
     if "panel.held" in one:
         changed.setdefault("panel", {})["held"] = one["panel.held"].text
+        if one["panel.held"].text == "flat":  # a gauge reads a gripped strip only, so held flat again it goes, as on the page
+            for key, path in (("gauge", "panel.gauge"), ("gauge_face", "panel.gauge_face")):
+                if path not in one:
+                    changed["panel"].pop(key, None)
     if "panel.gauge_face" in one:
         changed.setdefault("panel", {})["gauge_face"] = one["panel.gauge_face"].text
     adhesive = {path.split(".", 1)[1]: entry for path, entry in one.items() if path.startswith("adhesive.")}
@@ -496,6 +536,8 @@ def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str
         parts = []
         if any(path.split(".", 1)[1] in MATERIAL_STATED for path in paths if path.startswith(f"{table}.")):
             parts.append(_material_words(stated_here, system, {path.split(".", 1)[1]: entry for path, entry in one.items() if path.startswith(f"{table}.")}))
+        if f"{table}.weave" in paths:
+            parts.append("a woven fabric, its fibres running both ways" if stated_here.get("weave") == "woven" else "a unidirectional tape, its fibres all along 1")
         layup = stated_here.get("layup")
         if f"{table}.plies" in paths and isinstance(layup, list):
             parts.append(f"{count_words(len(layup))} {'ply' if len(layup) == 1 else 'plies'} at 0°, an isotropic ply's angle changing nothing")
