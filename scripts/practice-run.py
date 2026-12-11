@@ -202,6 +202,7 @@ class Attempt:
         self.part: dict[str, Any] | None = None  # the map, the file and, for a drawn part, its description
         self.setup: dict[str, Any] | None = None  # the setup the page holds
         self.solve_asked: dict[str, Any] | None = None
+        self.asked_stages: list[dict[str, Any]] | None = None  # the stages of the request a stage's question ended (`main._stages_for`)
         self.at = "read"
         self.record: dict[str, Any] = {"id": problem["id"], "routed": None, "requests": [], "questions": [], "plans": [], "checks": [],
                                        "job": None, "answers": [], "not_placed": None, "ended": None, "error": None, "calls": 0, "cost_usd": 0.0}
@@ -330,7 +331,11 @@ class Attempt:
         from anisotropy_api import account
 
         sizes = account.part_lengths(self.part["map"]) if self.part is not None else None  # a held part's lengths are its own (main)
-        made = orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer, sizes_mm=sizes)
+        # an answer to a stage's question picks up that request's stages with no call (ADR-0191 amendment 17), else they are listed
+        resumed = orchestrator.resume(self.asked_stages, answer) if self.asked_stages and answer else None
+        self.asked_stages = None
+        made = (orchestrator.Staged("staged", stages=resumed) if resumed is not None else
+                orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer, sizes_mm=sizes))
         request = {"ask": ask, "state": made.state, "question": made.question, "reason": made.reason,
                    "stages": [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"]} for s in made.stages]}
         self.record["requests"].append(request)
@@ -353,6 +358,7 @@ class Attempt:
                 request["state"] = state
                 if state == "question":
                     self.record["questions"].append(stage["note"])
+                    self.asked_stages = stages
                     return stage["note"], True
                 if state in ("stopped", "refused", "unavailable", "capped"):
                     raise Ended(f"the request {state}: {request.get('reason') or 'no reason given'}")
@@ -376,7 +382,8 @@ class Attempt:
         if orchestrator.confirms(stage):  # a Verification stage holds the result to an outside value (ADR-0221 amendment 1)
             raise Ended("the orchestrator listed a Verification stage (a pass rule against a value from outside), which practice does not play yet")
         self.at = "read"
-        if stage["from_result"] and not stage.get("given_back"):  # a stage planned again carries the words it was planned with
+        # a stage planned again carries the words it was planned with, and so does one picked up again with the answer to its question
+        if stage["from_result"] and not stage.get("given_back") and not stage.get("answered"):
             chosen, reason = orchestrator.make_next(self.assistant, request["ask"], stages, stage["n"], calls)
             if chosen is None:
                 request["reason"] = reason
