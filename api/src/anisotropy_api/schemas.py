@@ -1827,6 +1827,19 @@ class PartSetupResponse(Contract):
     seconds: float
 
 
+class PartRedrawRequest(Contract):
+    """A part drawn from a description, to be drawn again at other named sizes with its setup carried over (ADR-0206 amendment 26):
+    `description`, the `anisotropy.drawn-part.v2` it was drawn from; `sizes`, the named sizes that change, each of the description's
+    own; `design`, the id of the library design the model names; `part_map` and `setup`, the part and its setup as the page holds
+    them."""
+
+    description: dict[str, Any]
+    sizes: dict[str, float] = Field(min_length=1, max_length=8)
+    design: str = Field(min_length=1, max_length=120)
+    part_map: dict[str, Any]
+    setup: dict[str, Any]
+
+
 class PartMatchRequest(Contract):
     """A read part to hold against the design library (ADR-0215): `part_map`, the map as `/v1/part-maps` answered it."""
 
@@ -1877,6 +1890,23 @@ class PartPlateResponse(Contract):
 
     run_id: str | None
     state: Literal["plate", "no plate", "incomplete", "refused"]
+    values: dict[str, Any] | None = None
+    reasons: list[str] = []
+    left_out: list[str] = []
+    problem: str | None = None
+    check: dict[str, Any] | None = None
+    seconds: float
+
+
+class PartJointResponse(Contract):
+    """A part's model as the joint the hand calculation takes (ADR-0206 amendment 18). `state` is `joint`, with `values` the
+    joint's table for the same problem, as `/v1/joints/analyze` takes it; `no joint`, with `reasons`, a sentence each, why this model
+    is none; `incomplete`, with the setup's `check` (its problems), since only a ready setup is read as a joint; or `refused`, with
+    `problem` saying why the map or the setup is not one. `left_out` names what the setup holds that the table does not. Nothing is
+    kept."""
+
+    run_id: str | None
+    state: Literal["joint", "no joint", "incomplete", "refused"]
     values: dict[str, Any] | None = None
     reasons: list[str] = []
     left_out: list[str] = []

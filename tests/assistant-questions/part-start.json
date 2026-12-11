@@ -1406,6 +1406,45 @@
     "judge": "Only the overlap changes, 12.5 to 20 mm; the adherends' length and width and the gap between the mid-surfaces stay"
    },
    "source": "made up for a sheet laid on another with its gap a named size (ADR-0213 amendment 4), 2026-12-10"
+  },
+  {
+   "ask": "Check a flat plate 420 mm long and 260 mm wide, [0/90]3s of IM7/8552 plies 0.125 mm thick, clamped along one short edge, with a 3 kg lamp hung from a corner of the free end. How far does that corner drop?",
+   "kind": "value",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "plate 420 mm long and 260 mm wide",
+       "args": {
+        "length": "420",
+        "length_unit": "mm",
+        "width": "260",
+        "width_unit": "mm"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 420,
+       "width_mm": 260
+      },
+      "holes": []
+     },
+     "leaves": [
+      "0.125 mm",
+      "3 kg"
+     ]
+    },
+    "judge": "States the plate alone, with no hole; the hung mass is a load at a corner and the ply thickness the layup's, neither a size of the shape; the clamp, the mass and the question are left to the part's agents and are not listed as unread",
+    "shown": []
+   },
+   "source": "made up for a plate held or loaded at a point or a corner, which starts as a part (ADR-0206 amendment 27), 2026-12-11"
   }
  ]
 }

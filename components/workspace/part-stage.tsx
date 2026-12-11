@@ -17,6 +17,7 @@ import { usePart } from "./part-context";
 import { PartModel3D } from "./part-model-3d";
 import { PartModelFiles } from "./part-model-files";
 import { PlateOffer, PlateResults, usePlateRun } from "./part-plate";
+import { JointOffer, JointWorked, useJointWork } from "./part-joint";
 
 const css = (rgb: readonly [number, number, number]) => `rgb(${rgb.join(",")})`;
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -136,6 +137,7 @@ function Legend({ map, result }: { map: PartMap; result: PartResult | null }) {
 export function PartStage() {
   const { map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, shownResult } = usePart();
   const slots = useCanvasSlots();
+  const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
   const [pointed, setPointed] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   const [picked, setPicked] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
@@ -249,8 +251,10 @@ export function PartStage() {
           </section>
         )}
         <PlateOffer plate={plate} onStarted={() => slots?.setDetails(true)} />
+        <JointOffer joint={joint} onWorked={() => slots?.setDetails(true)} />
       </Slot>
       {plate.job ? <Slot name="details"><PlateResults plate={plate} /></Slot> : null}
+      {joint.answer ? <Slot name="details"><JointWorked joint={joint} /></Slot> : null}
       {repaired ? <Slot name="details"><RepairDetails repair={repaired} map={map} /></Slot> : null}
       {designed ? <Slot name="details"><DesignDetails design={designed} map={map} /></Slot> : null}
       {words && result && !designed && !repaired ? (
