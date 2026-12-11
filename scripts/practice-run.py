@@ -164,6 +164,17 @@ class Tools:
         job = self._kept("solve", {"request": request, "step": hashlib.sha256(data).hexdigest()}, make)
         return {**job, "job_id": f"practice-{digest(request)[:12]}"}
 
+    def named(self, words: str) -> str | None:
+        """The name the words call a design of the library by, as the start box asks the library's find (`designNamed`,
+        `POST /v1/designs/find` with one design): None when they name none. Our designs only, as a requester with none of their own."""
+        from anisotropy_api import design_find
+
+        def make() -> dict[str, Any]:
+            found = design_find.find_designs(words=words[:design_find.MOST_WORDS], limit=1)
+            return {"named": found[0]["named"] if found and isinstance(found[0].get("named"), str) and found[0]["named"].strip() else None}
+
+        return self._kept("named", words, make)["named"]
+
     def shown(self, ask: dict[str, Any]) -> dict[str, Any]:
         """What the page decides itself (`scripts/practice-shown.ts`), by the page's own code."""
         def make() -> dict[str, Any]:
@@ -245,12 +256,17 @@ class Attempt:
 
     # the start box --------------------------------------------------------------------------------------------------------------
     def _front_door(self, sentence: str, replies: list[str]) -> str:
-        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`): a template's first draft asked
-        for where the box reads one, opened on its CAD page when it is made; a part started where the sentence states sizes, the
-        statement carried whole to the part's page (the API works sentences as stages, ADR-0206 amendment 9); a section opened or the
-        three offered otherwise. The statement the part's page receives, or `Ended` where it goes elsewhere."""
+        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`): a part started where the words
+        name a design of the library before any other kind of work (ADR-0215); a template's first draft asked for where the box reads
+        one, opened on its CAD page when it is made; a part started where the sentence states sizes, the statement carried whole to
+        the part's page (the API works sentences as stages, ADR-0206 amendment 9); a section opened or the three offered otherwise.
+        The statement the part's page receives, or `Ended` where it goes elsewhere."""
         self.at = "read"
-        read = self.tools.shown({"kind": "start", "message": sentence})
+        named = self.tools.named(sentence)
+        read = self.tools.shown({"kind": "start", "message": sentence, "named": named})
+        if read.get("namedDesign"):  # a statement that names a design of the library is that part, whatever else it would open (ADR-0215)
+            self.record["start"] = {"design named": named}
+            return sentence
         drafting = read["route"] == "draft"
         while drafting:
             plan = self._draft(sentence)
