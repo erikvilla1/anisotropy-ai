@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartResult, type PartSolve, type PartSetup, type PartStanding, type PartStandingCheck } from "../lib/studio-api";
+import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartRegion, type PartResult, type PartSolve, type PartSetup, type PartStanding, type PartStandingCheck } from "../lib/studio-api";
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
-  casesWords, coarseMesh, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, holdWords, HOLE_CHECK, holeStress, layupWords,
+  casesWords, coarseMesh, drawnWords, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, holdWords, HOLE_CHECK, holeStress, layupWords,
   MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver,
   setupRows, SINGULAR_PLACES, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
@@ -366,6 +366,9 @@ test("the setup is listed read-only: each region's walls and layup, each support
   const panel = planner("part-approve-answered");
   assert.deepEqual(setupRows(panel.setup, panel.check.check).loads, [{ id: "L1", is: "Edge force (2,000, 0, 0) N", on: "W1 E2" }]);
   assert.equal(layupWords([{ angle_degrees: 0 }, { angle_degrees: 90 }, { angle_degrees: 45 }]), "[0/90/45]");
+  // where a region's drawn surface lies in its stack, said only when not its middle (ADR-0169 amendment 15)
+  assert.deepEqual([undefined, "middle", "side_a", "side_b", { from_side_a_mm: 1.5 }].map((at) => drawnWords(at as PartRegion["drawn_at"])),
+    ["", "", ", drawn at side A's face", ", drawn at side B's face", ", drawn 1.5 mm in from side A"]);
   // a sandwich core layer by its thickness, and a stack mirrored about two core layers still written once (ADR-0169 amendment 14)
   assert.equal(layupWords([{ angle_degrees: 0 }, { angle_degrees: 0, core: "M1", thickness_mm: 10 }, { angle_degrees: 0 }]), "[0/core 10 mm/0]");
   assert.equal(layupWords([{ angle_degrees: 45 }, { angle_degrees: 0, core: "M1", thickness_mm: 5 }, { angle_degrees: 0, core: "M1", thickness_mm: 5 },

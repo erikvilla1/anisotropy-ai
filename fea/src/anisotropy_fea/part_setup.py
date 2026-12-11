@@ -289,6 +289,7 @@ class _Region:
     walls: list[str]
     plies: list[_Ply]
     zero_degrees: tuple[float, float, float]
+    drawn_at: str | float = "middle"  # where the drawn surface lies in the stack (ADR-0169 amendment 15): a word, or mm from side A
 
 
 @dataclass
@@ -566,6 +567,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
         _standing(region, own, walls, problem)
         if layup is not None:
             _agrees(region, own, walls, layup, problem)
+            _drawn_at(region, own, walls, layup, stated, problem)
         answered_regions.append({"id": region.id, "name": region.name, "walls": own, "plies": len(region.plies),
                                  **(layup.answer if layup is not None else _no_numbers(region))})
     for wall in walls.values():
@@ -759,6 +761,36 @@ def _standing(region: _Region, own: list[str], walls: dict[str, _Wall], problem)
             problem(wall_id, f"{_named(walls[wall_id])} is flat and {region.id}'s zero_degrees stands on it, within {STANDING_DEGREES:g} "
                              "degrees of its normal, so it gives the wall no 0 degree fibre direction: give the region a direction "
                              "along the wall, or put the wall in a region of its own")
+
+
+def _drawn_at(region: _Region, own: list[str], walls: dict[str, _Wall], layup: _Layup, stated: "_Setup", problem) -> None:
+    """A drawn surface off the stack's middle (ADR-0169 amendment 15): within the stack, on walls drawn as surfaces, not bonded to
+    another wall (a bond's gap is measured from the middles), and solved as a static, frequency or buckling analysis on shells."""
+    if region.drawn_at == "middle":
+        return
+    if stated.analysis == "progressive":
+        problem(region.id, f"{region.id} is drawn_at {_drawn_words(region.drawn_at)}, and a progressive failure analysis follows plies about "
+                           "their middle only for now: draw it at its middle, or solve it as a static analysis")
+    thickness = layup.answer["thickness_mm"]
+    if not isinstance(region.drawn_at, str) and not 0 <= region.drawn_at <= thickness:
+        problem(region.id, f"{region.id}'s drawn surface lies {region.drawn_at:g} mm from side A, and its stack is {thickness:g} mm thick: "
+                           "from_side_a_mm is from 0 (side A's face) to the stack's thickness (side B's face)")
+    solid = [wall_id for wall_id in own if walls[wall_id].drawn_as == "solid"]
+    if solid:
+        problem(region.id, f"{region.id} is drawn_at {_drawn_words(region.drawn_at)}, but {_and(solid)} {'is' if len(solid) == 1 else 'are'} drawn "
+                           "solid, whose plies lie where the drawing has them: drawn_at is for walls drawn as surfaces")
+    forced = [load.id for load in stated.loads if load.kind in ("edge force", "point force", "edge moment")]
+    if stated.elements == "solid" and forced:
+        problem(region.id, f"{region.id} is drawn_at {_drawn_words(region.drawn_at)}, and solid plies spread {_and(forced)} through the "
+                           "thickness, where shells put it on the drawn surface: solve the part as shells")
+    bonded = sorted({w for c in stated.connections for w in (c.base, c.on)} & set(own))
+    if bonded:
+        problem(region.id, f"{region.id} is drawn_at {_drawn_words(region.drawn_at)}, and {_and(bonded)} {'is' if len(bonded) == 1 else 'are'} "
+                           "bonded to another wall, whose gap is measured from the walls' middles: draw a bonded wall at its middle for now")
+
+
+def _drawn_words(drawn_at: str | float) -> str:
+    return drawn_at.replace("_", " ") if isinstance(drawn_at, str) else f"{drawn_at:g} mm from side A"
 
 
 def _agrees(region: _Region, own: list[str], walls: dict[str, _Wall], layup: _Layup, problem) -> None:
@@ -1674,7 +1706,7 @@ def read_fracture_energies(entry, n: int) -> tuple[str, tuple[float, float, floa
 
 def _read_region(entry, n: int) -> _Region:
     ident = _first_id(entry, f"The setup's region {n}", _REGION_ID, "R1")
-    region = _object(entry, ident, ("id", "walls", "plies", "zero_degrees"), ("name",))
+    region = _object(entry, ident, ("id", "walls", "plies", "zero_degrees"), ("name", "drawn_at"))
     walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(region["walls"], f"{ident}'s walls", MOST_LISTED), start=1)]
     plies = []
     for k, ply in enumerate(_list(region["plies"], f"{ident}'s plies", MOST_PLIES), start=1):
@@ -1691,7 +1723,31 @@ def _read_region(entry, n: int) -> _Region:
                           angle_degrees=_number(values["angle_degrees"], f"{what}'s angle_degrees"),
                           thickness_mm=_number(values["thickness_mm"], f"{what}'s thickness_mm")))
     return _Region(id=ident, name=_name(region.get("name"), f"{ident}'s name"), walls=walls, plies=plies,
-                   zero_degrees=_vector(region["zero_degrees"], f"{ident}'s zero_degrees"))
+                   zero_degrees=_vector(region["zero_degrees"], f"{ident}'s zero_degrees"),
+                   drawn_at=read_drawn_at(region.get("drawn_at", "middle"), ident))
+
+
+DRAWN_AT = ("middle", "side_a", "side_b")
+
+
+def read_drawn_at(value, ident: str) -> str | float:
+    """Where a region's drawn surface lies in its stack (ADR-0169 amendment 15): "middle" (the default), "side_a" or "side_b", its
+    face's, or {"from_side_a_mm": d}, d mm from side A's face toward side B. Whether d lies within the stack is the check's."""
+    if isinstance(value, str) and value in DRAWN_AT:
+        return value
+    if isinstance(value, dict):
+        stated = _object(value, f"{ident}'s drawn_at", ("from_side_a_mm",))
+        return _number(stated["from_side_a_mm"], f"{ident}'s drawn_at from_side_a_mm")
+    raise PartSetupRefused(f"{ident}'s drawn_at is \"middle\", \"side_a\", \"side_b\" or {{\"from_side_a_mm\": d}}: where the drawn surface "
+                           "lies in the region's stack")
+
+
+def drawn_offset_mm(drawn_at: str | float, thickness_mm: float) -> float:
+    """How far the stack's middle lies from the drawn surface along the normal out of side A, mm (ADR-0169 amendment 15): 0 for
+    "middle", minus half the thickness for "side_a" (the stack lies toward side B of it), plus half for "side_b", and d minus half
+    for d mm from side A."""
+    d = {"middle": thickness_mm / 2, "side_a": 0.0, "side_b": thickness_mm}[drawn_at] if isinstance(drawn_at, str) else float(drawn_at)
+    return d - thickness_mm / 2
 
 
 def _read_support(entry, n: int) -> _Support:

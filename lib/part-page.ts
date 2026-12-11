@@ -8,7 +8,7 @@ import { shown, WING_MATERIALS } from "./wing";
 import { marginRgb } from "./wing-model";
 import { customerText } from "./studio-copy";
 import { PART_STRESS_KEYS } from "./studio-api";
-import type { PartCheck, PartFirstPlyFailure, PartLoad, PartMap, PartNotKnown, PartProbeHeight, PartResult, PartResultProbe, PartResultWall, PartSetup, PartSolve, PartStanding, PartStressAt, PartStressKey, PartWall, Plan } from "./studio-api";
+import type { PartCheck, PartFirstPlyFailure, PartLoad, PartMap, PartNotKnown, PartRegion, PartProbeHeight, PartResult, PartResultProbe, PartResultWall, PartSetup, PartSolve, PartStanding, PartStressAt, PartStressKey, PartWall, Plan } from "./studio-api";
 import type { PlanAnswer } from "./plan-kinds";
 
 /** The quiet tones the walls are drawn in by role, in the order the roles first appear in the map: greys with a little colour, so the
@@ -112,6 +112,13 @@ function loadWords(load: PartLoad): string {
   return capital(load.is);
 }
 
+/** Where a region's drawn surface lies in its stack, when not its middle (ADR-0169 amendment 15). */
+export function drawnWords(at: PartRegion["drawn_at"]): string {
+  if (at === undefined || at === "middle") return "";
+  if (at === "side_a" || at === "side_b") return `, drawn at ${at === "side_a" ? "side A" : "side B"}'s face`;
+  return `, drawn ${shown(at.from_side_a_mm, 4)} mm in from side A`;
+}
+
 export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows {
   const own = new Map((setup.materials ?? []).map((m) => [m.id, m.name] as const)); // the setup's own materials, by their names
   return {
@@ -119,7 +126,7 @@ export function setupRows(setup: PartSetup, check: PartCheck | null): SetupRows 
       const materials = [...new Set(r.plies.map((p) => p.core ?? p.material))].map((id) => own.get(id) ?? materialName(id)).join(", ");
       const checked = (Array.isArray(check?.regions) ? check.regions as { id?: unknown; thickness_mm?: unknown }[] : []).find((c) => c.id === r.id);
       const thickness = typeof checked?.thickness_mm === "number" ? `, ${shown(checked.thickness_mm, 4)} mm` : ""; // the check's, never added up here
-      return { id: r.id, walls: wallList(r.walls), layup: `${materials} ${layupWords(r.plies)}`, detail: `${r.plies.length} plies${thickness}` };
+      return { id: r.id, walls: wallList(r.walls), layup: `${materials} ${layupWords(r.plies)}`, detail: `${r.plies.length} plies${thickness}${drawnWords(r.drawn_at)}` };
     }),
     supports: setup.supports.map((s) => ({ id: s.id, holds: holdWords(s), on: edgeList(s.on) })),
     loads: setup.loads.map((l) => ({ id: l.id, is: loadWords(l), on: l.on ? edgeList(l.on) : `${l.wall ?? "–"} at ${at(l.at_mm)}` })),

@@ -56,6 +56,7 @@ from .part_solve import (
     solve,
     surface_walls,
     too_many_elements,
+    offsets_of,
 )
 
 SCHEMA = "anisotropy.part-repair.v1"
@@ -366,7 +367,8 @@ def lowest_ratio_site(solved: Solved, wall: str) -> tuple[np.ndarray, float]:
     if rows.size == 0:
         raise PartRepairRefused("No ply of the wall is stressed in the solve, so it has no lowest strength ratio to put the repair at")
     k = int(rows[np.argmin(faces.ratio[rows])])
-    return faces.place[k] - faces.height[k] * solved.model.normals[faces.element[k]], float(faces.ratio[k])
+    lift = faces.height[k] + offsets_of(solved.model, solved.setup, faces.element[k:k + 1])[0]  # to the drawn surface (ADR-0169 am. 15)
+    return faces.place[k] - lift * solved.model.normals[faces.element[k]], float(faces.ratio[k])
 
 
 @dataclass(frozen=True)
