@@ -218,10 +218,16 @@ def _found(words: str | None, part_map: dict[str, Any] | None, *, engine: Engine
     """The requester's own closed jobs that are close, best first, each with its score and why: what both readers of memory share."""
     if engine is None:
         return []
+    # a job solved before a solver fault was fixed is set aside until it is solved and closed again (gate 4)
+    remembered = [row for row in owners_closed_cases(engine, actor=actor, user_email=user_email) if not case_records.pulled_back(row)]
+    return _ranked(words, part_map, remembered)
+
+
+def _ranked(words: str | None, part_map: dict[str, Any] | None, rows: list[Any]) -> list[tuple[Any, float, list[str]]]:
+    """Of closed jobs, those close to the words, the part map, or both, best first (the last closed first among equals), each with its
+    score and why. A job is read by its `record`, its `model`, the day it was closed and its id; nothing is read from a database."""
     found = []
-    for row in owners_closed_cases(engine, actor=actor, user_email=user_email):
-        if case_records.pulled_back(row):
-            continue  # a job solved before a solver fault was fixed is set aside until it is solved and closed again (gate 4)
+    for row in rows:
         past_map = (row.model or {}).get("part_map")
         on_map = by_map(part_map, past_map) if part_map is not None and isinstance(past_map, dict) else None
         if part_map is not None and on_map is None:
@@ -292,5 +298,17 @@ def jobs_at_start(words: str, part_map: dict[str, Any], *, engine: Engine | None
     are kept, where no job is that close, or for a map our reader did not make. Read only: nothing is kept of the asking."""
     if not isinstance(part_map, dict) or not isinstance(part_map.get("walls"), list):
         return []
-    found = _found((words or "")[:MOST_WORDS] or None, part_map, engine=engine, actor=actor, user_email=user_email)
+    return _at_start(_found((words or "")[:MOST_WORDS] or None, part_map, engine=engine, actor=actor, user_email=user_email))
+
+
+def _at_start(found: list[tuple[Any, float, list[str]]]) -> list[dict[str, Any]]:
     return [start_example(row) for row, score, _ in found if score >= START_LEAST][:AT_START]
+
+
+def closest_at_start(words: str, part_map: dict[str, Any], jobs: list[Any]) -> list[dict[str, Any]]:
+    """`jobs_at_start` over closed jobs handed in, by the same rule and in the same words: what the measure of memory shows a planner
+    (amendment 6, `scripts/practice_memory.py`), where the jobs are a practice set's own and no database is read. Each job is read
+    by its `record`, its `model`, the day it was closed (`closed_at`) and its id (`project_id`)."""
+    if not isinstance(part_map, dict) or not isinstance(part_map.get("walls"), list):
+        return []
+    return _at_start(_ranked((words or "")[:MOST_WORDS] or None, part_map, list(jobs)))
