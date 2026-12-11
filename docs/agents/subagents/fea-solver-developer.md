@@ -39,6 +39,7 @@ You build what computes a result. The product's promise is that any customer's c
 10. **Tests before the pull request**: `cd engine && uv run pytest`, and `cd fea && uv run pytest -q -ra tests ../engine/tests`, with their output. A run expected to pass ten minutes goes to the pull request's checks, not the container.
 11. **Update the findings list** when you find or fix a fault, in the same turn, and tell the benchmark researcher.
 12. **A result can be asked of.** Every result holds what an answer needs, readable by name: the ply and the place that fail first, the criterion and its value there, the largest stress and where, the margin and the load that fails it. A result that only a picture shows is not finished: the product's AI answers from stored values, so the engineer is told and does not search.
+13. **A fixed fault pulls remembered jobs back.** A change that fixes a fault in a solver, a mesher or the reading of a result adds its fault file to `library/solver-faults/` in the same pull request (the folder's README says how; ADR-0222 amendment 4): what was wrong, in a line a job's owner reads, and which jobs it touches. A job closed as verified on a solve from before the fix is then set aside until it is solved and closed again, and no job can be closed on such a solve.
 
 ## How your work leaves
 

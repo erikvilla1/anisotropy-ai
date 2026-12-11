@@ -1,9 +1,9 @@
 # ADR-0222: A job is remembered only once an engineer closes it as verified, and its case record says who closed it, on which solve and by which versions
 
-- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2
+- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3; a solver fault fixed since a job's solve pulls the job back since amendment 4
 - Date: 2026-12-11
 - Decided by: the founder ("ok i approve the plan", 2026-12-10, on the Memory and reflection build plan; "ahh ok yes my team", 2026-12-10, on who closes a job) | Drafted by: Claude (agent developer)
-- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
+- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); `api/src/anisotropy_api/solver_faults.py`, `library/solver-faults/`, `api/tests/test_solver_faults.py` (amendment 4); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
 - Area: api, data, assistant, website
 
 ## Context
@@ -161,3 +161,110 @@ with the project. A change the engineer makes on the page without a sentence lea
 setup and each thing's source, is kept. The record lists no pass criterion beyond the criterion the answer names per wall: the
 model states none yet, and the Verification agent's pass rule (the plan's step 3) is where one would come from. A part's report does not exist
 yet (reports are written for a wing, a coupon and a plate), so `report` is none for every part job today.
+
+## Amendment 3, 2026-12-11 (the find of similar past jobs: the engineer's own closed jobs, as a starting point and never as an answer; the plan's step 4, approved by the founder with the plan)
+
+**Context.** After amendment 2 a closed job keeps its record and no model reads it. The design library's find (ADR-0214) finds a closed
+job's *design*, a shape to draw, beside ours. The plan's step 4 asks for one read tool over the owner's closed jobs, held by a test of
+known pairs, with no vector index until an owner has about fifty closed jobs. Three of the plan's gates meet here: a memory is a
+starting point and never an answer (2), a memory says where it came from (3), and a customer's memory is theirs alone (6).
+
+**Options.**
+- Answer the case record from `find_designs`. Rejected: that tool answers shapes, ours and the customer's together, each size an
+  example; a past job is a setup and what limited it. One tool answering both would make a starting shape and a past answer one thing.
+- A vector index of the records (pgvector). Rejected for now, as the plan says: an owner has few closed jobs, so the find reads the
+  owner's newest 200 and compares them in code, which is exact and can be tested pair by pair. To revisit near fifty per owner.
+- Give the find the past result's values (the strength ratio, the displacement). Rejected: a model that holds a past value states it.
+  What limited the past part is told in words, and the values stay in the job's own record.
+- Show the tool to the part's planner at once. Not yet: the MCP door first, where a bank holds a client's model to it; the planner and
+  the exam questions against copying a past job are the next change.
+- One read tool of its own, on the MCP door, whose answer holds no value of a past result. Chosen.
+
+**Decision.** `memory.find_past_jobs` (a new group `memory` of the one tool list, ADR-0183; the FEA agent owns it; kind `reads`; door
+`mcp`) calls `POST /v1/past-jobs/find` (`past_jobs.find_past_jobs`) with the engineer's words, a part map our reader made, or both.
+
+- What is read: the requester's own jobs that are closed and keep their record (`records.owners_closed_cases`): the signed-in email's,
+  or with no sign-in the actor's. An open or a withdrawn job, a job closed before a record was kept, and anyone else's are never read.
+- By the part: the same kind as our reader names it (a job of another kind is never offered for a part map), the walls counted by
+  role, each wall's two sizes compared as numbers largest wall to largest, and the holes counted. By the words: the share of the
+  words' own terms that the job's name, its part's description and its engineer's sentences hold, and with the meaning model
+  (ADR-0178) their closeness in meaning. With both, the part decides and fitting words raise the score part of the way to 1.
+- What a job found gives: its id and name, a score from 0 to 1, why in plain words, the part as our reader said it, the first
+  sentences its engineer asked, `start` (the layups, supports, loads and analysis as closed), `governed` (the wall, ply, angle, mode
+  and criterion that limited it), each check's name and whether it passed, and `came_from` (who closed it and when, when it was
+  solved, the solver's and the agents' versions).
+- What it never gives: the strength ratio, the displacement, the reactions or the place any was read at (`past_jobs.RESULT_VALUES`).
+  The tool's words and the MCP server's `how_to_answer` say a past job is proposed as a starting point, named and marked as
+  proposed, never applied; that this part is solved itself; and that no past value is stated or estimated.
+- The run record of a find keeps the words, the part's kind and its count of walls, and the ids found: never a size.
+
+**Evidence.** `cd api && uv run pytest tests/test_past_jobs.py`: 11 passed. Twenty known pairs over ten made-up closed jobs
+(`api/tests/past_job_cases.py`: no real part, customer or result) put the right job first by the part, by the words and by both,
+with the meaning model and without it, and find none where none is close. Another sign-in, no sign-in and a local actor of the same
+name find nothing, by the function and by the route; a withdrawn job and one with no record are not found. No number of the made-up
+answer leaves in any find, and no key of `RESULT_VALUES` is in what a find says governed. `cd mcp-server && uv run pytest`: the tool
+sends the words and a held part's map and never the file, and answers the 13 questions of `tests/assistant-questions/past-jobs.json`
+as the bank says, from answers the real find wrote (`tests/fixtures/past-jobs/find.json`). Whether a real model, holding a past job,
+proposes it and states no past value: no evidence yet; the real-model check of that bank is owed before the merge. That the weights
+and the two thresholds suit real jobs: no evidence yet beyond the made-up pairs; the plan's step 6 measures memory on against off.
+
+**Consequences.** An engineer's own assistant on the MCP server can ask what they closed before; no page of the site shows the find
+yet, and no planner of ours is shown it. The find tells the owner's assistant who closed a job (`came_from.closed_by`, a team
+account's address), which the page shows only to a sign-in that may close (amendment 1): the plan's gate 3 asks that a memory says
+who closed it, and whether a customer's assistant should name that person is the founder's to confirm. A job found is as good as
+its closing: a job closed on a solver fault found later is still offered until the pull-back of the plan's step 5 is built.
+
+## Amendment 4, 2026-12-11 (a solver fault fixed since a job's solve pulls the job back out of memory until it is solved and closed again, or withdrawn; the plan's step 5, approved by the founder with the plan)
+
+**Context.** A job is closed as verified on one solve. When a fault in the solver, the mesher or the reading of a result is fixed
+later, every job closed on a solve from before the fix may hold a wrong setup choice or a wrong reading of what limited it, and the
+find of amendment 3 would go on offering it. The plan's gate 4 asks that a fault pulls memories back: flag the job, then solve it
+again or withdraw it, and return no flagged job. What tells a solve from before a fix has to be found first: every package's version
+is 0.1.0, and a commit's hash says nothing of what came before it without the repository at hand.
+
+**Options.**
+- Tell "before the fix" by time: a fault file carries the time its fix went live, compared with when the job was solved. Rejected:
+  the time is not known when the fix is written, a solve between the merge and the deploy slips through, and two clocks are compared.
+- Tell it by the commit: keep the ancestry of commits in the service. Rejected: the image holds no history, and a squash merge's
+  hash is not known when the fix is written either.
+- Store a flag on each row when a fault lands (a sweep at start-up or a migration per fault). Rejected: a stored flag can be missed
+  or fall out of step with the fault files; the same answer can be worked out each time from the row and the files.
+- Each solve records the faults its build has fixed, and a job is pulled back by each fault its solve does not list. Chosen: the
+  fault's file ships with its fix, so a build that holds the file has the fix; no clock, no version number, nothing to sweep.
+
+**Decision.**
+- A fault is a reviewed file, `library/solver-faults/<id>.json` (`anisotropy.solver-fault.v1`, held strictly by
+  `solver_faults.checked`), added by the change that fixes it: its id, the day it was found, `what` (one line the job's owner reads:
+  what was wrong in our solver, never where it was found), `touches` and the record of the fix. The fea solver developer's role
+  file says so (rule 13), and the folder's README says how.
+- `touches` narrows which jobs a fault pulls back by what a job's model states before any solve: the analysis, a load's kind, a
+  support's kind, the kind of part. A job is touched when it has one of the names under every key given; a key left out narrows
+  nothing. A job that keeps no model is touched by every fault.
+- A part's solve writes `faults_fixed`, the ids of the fault files its build holds, into its run record; a closing copies the list
+  into the case's `solver`. A solve older than these lists has none, so every fault that touches it applies.
+- A closed job is pulled back (`case_records.pulled_back`) by each fault its solve does not list and that touches it. It stays
+  closed. `GET .../case` answers the faults (`pulled_back`) and `remembered` false; the find of amendment 3 never returns it; the
+  part's page says "Closed as verified · pulled back" to its owner and, to a sign-in that may close, what was wrong and the two
+  ways out.
+- The ways out are the plan's: solve the model again and close it again (the new solve lists the fault, so the job is remembered
+  once more), or withdraw it. A job cannot be closed, the first time or again, on a solve that a fault touches and does not list:
+  the closing is refused with the fault's sentence.
+- Nothing is stored when a fault lands and nothing is swept: whether a job is pulled back is read each time from its row and the
+  fault files of the running build.
+
+**Evidence.** `cd api && uv run pytest tests/test_solver_faults.py tests/test_case_records.py tests/test_past_jobs.py`: 48 passed.
+With made-up faults in a folder of the test's own: a fault that does not touch a closed job changes nothing; one that does leaves it
+closed, answers it as pulled back, takes it out of the find for its owner and everyone else, and refuses a second closing on the
+same solve; solved again by a build that lists the fault and closed again, it is found again. A solve with no list is pulled back by
+every fault that touches it, an open model cannot be closed on such a solve, and a pulled-back job can be withdrawn. A fault file
+with a mistyped key or a name that is not its id is refused, and a test reads every file of the folder and holds its `what` to
+naming no place a fault was found. `npx tsx --test tests/part-case.test.ts`: the page's words; the part page's browser test shows
+them on a pulled-back job. No fault file exists yet, so nothing has been pulled back outside a test: no evidence
+yet that the four things a fault narrows by are the right ones for a real fault.
+
+**Consequences.** The first fault file that touches a kind of job sets aside every job of that kind closed before it, at once and
+without anyone deciding job by job: `touches` is the only control, and narrowing less is the cautious side. The team cannot see
+which customers' jobs a fault pulled back (it reads no customer's job, as before); each owner sees their own. A pulled-back job's
+design stays on its owner's shelf, since a fault in the solver does not make a shape wrong; its one stored result
+(`design_results`) is read by nothing today and must respect the pull-back when something reads it. A fault in the engine's
+laminate theory or in a coupon's or a wing's solve pulls nothing back yet, because only a part's model can be closed.

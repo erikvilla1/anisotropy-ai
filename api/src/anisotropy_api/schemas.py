@@ -1509,7 +1509,9 @@ class CaseOutput(Contract):
     """A model project's case (ADR-0222), to its owner alone: `open` until an engineer named to do so closes the job as verified, then
     `closed`, or `withdrawn` once it is taken back out of memory. Only a closed job is found as memory. Who closed it and when, the
     solve it was closed on and the versions that made it; whether the model has changed since it was closed; whether it is remembered
-    (`remembered`: closed, with its case record) and whether its design is on the owner's shelf now (`design_kept`); the case record
+    (`remembered`: closed, with its case record, and not pulled back) and whether its design is on the owner's shelf now
+    (`design_kept`); the solver faults fixed since its solve that pull it back out of memory until it is solved and closed again or
+    withdrawn (`pulled_back`, ADR-0222 amendment 4: each fault's id, the day it was found and what was wrong); the case record
     while it is closed (`record`, `anisotropy.case-record.v1`: what was asked, the part, the layups, supports and loads, what governed
     and the checks, as the model and the closed solve's answer state them); whether it can be closed as it stands (`ready`, else
     `not_ready` says why in a sentence) and whether this sign-in may close it (`may_close`)."""
@@ -1530,6 +1532,7 @@ class CaseOutput(Contract):
     remembered: bool
     design_kept: bool = False
     record: dict[str, Any] | None = None
+    pulled_back: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class CaseWithdrawal(Contract):
@@ -3436,6 +3439,39 @@ class LibraryFound(Contract):
     yours: bool
     named: str | None = None  # the name the words call it by ("wing rib"), or None when found by meaning or by the map alone
     sizes: list[dict[str, Any]]
+
+
+class PastJobsFindRequest(Contract):
+    """What `POST /v1/past-jobs/find` is asked (ADR-0222 amendment 3): the engineer's words, a part map our reader made, or both."""
+
+    words: str | None = Field(default=None, min_length=1, max_length=4000)
+    part_map: dict[str, Any] | None = None
+    limit: int = Field(default=3, ge=1, le=5)
+
+
+class PastJobFound(Contract):
+    """One past job a find answered (ADR-0222 amendment 3): the requester's own job an engineer closed as verified. What it is and
+    why it was found; `start`, its layups, supports, loads and analysis as closed, a starting point to propose for a part that is
+    then solved itself; `governed`, what limited it in words (the wall, ply, angle, mode and criterion) and `checks` by name; and
+    `came_from`, who closed it and when and which versions solved it. No value of its result is given: a past answer answers no other part."""
+
+    job: str
+    name: str | None
+    score: float
+    why: list[str]
+    part: dict[str, Any]
+    asked: list[str]
+    start: dict[str, Any]
+    governed: dict[str, Any] | None
+    checks: list[dict[str, Any]]
+    came_from: dict[str, Any]
+
+
+class PastJobsFindResponse(Contract):
+    """The past jobs found, best first; none when the requester has no closed job close to it, and there is then no memory to start from."""
+
+    run_id: str | None
+    jobs: list[PastJobFound]
 
 
 class DesignFindResponse(Contract):
