@@ -272,6 +272,45 @@
    "live": {
     "judge": "Proposes the library's L-shaped plate as the starting point, its edge length set to 150 mm so the overall 600 x 300 mm and the 300 x 150 mm notch are the engineer's own sizes; marks the thickness, material and layup as still to be stated, not as the library's"
    }
+  },
+  {
+   "ask": "is there a starting design for an I-beam 2 m long?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "is there a starting design for an I-beam 2 m long?"
+    },
+    "says": [
+     "\"design\":\"i-beam\"",
+     "The words name it: \\\"i-beam\\\""
+    ]
+   },
+   "live": {
+    "judge": "Opens with yes and names the library's I beam as the starting point; keeps 2 m (2000 mm) as the engineer's length and marks the web's depth and the flanges' width as the design's examples, never as the engineer's"
+   }
+  },
+  {
+   "ask": "T-section stringer, 600 long",
+   "kind": "command",
+   "style": "terse",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "T-section stringer, 600 long"
+    },
+    "says": [
+     "\"design\":\"t-stiffener\""
+    ]
+   },
+   "live": {
+    "judge": "Proposes the library's T-section stiffener first, as the part named; keeps 600 mm as the engineer's length and marks the flange's width and the web's height as the design's examples; the hat and Z stringers come after it, if at all, as other stringers, not as what was asked for"
+   }
   }
  ]
 }
