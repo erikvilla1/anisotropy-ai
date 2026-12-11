@@ -59,9 +59,10 @@ INCHES_GOOD = started(step("panel", "a plate 12 in by 3 in", length="12", length
 
 def test_the_planner_is_a_file_with_its_own_door_and_the_cad_agents_two_steps():
     spec = part_start.SPECIALIST
-    assert (spec.name, spec.door, spec.kinds, spec.agents, spec.tools) == ("part-start", "start", ("part",), ("cad",), ("panel", "hole"))
-    assert part_start.TOOLS == ("panel", "hole") and spec.owners() == {"panel": "cad", "hole": "cad"}
-    assert [t.id for t in tool_list.offered("start")] == ["start.panel", "start.hole"]
+    assert (spec.name, spec.door, spec.kinds, spec.agents, spec.tools) == ("part-start", "start", ("part",), ("cad",), ("panel", "hole", "use_design", "change_size"))
+    # the two steps every statement is shown; `use_design` is the third, shown only with designs found (ADR-0215)
+    assert part_start.TOOLS == ("panel", "hole") and spec.owners() == {"panel": "cad", "hole": "cad", "use_design": "cad", "change_size": "cad"}
+    assert [t.id for t in tool_list.offered("start")] == ["start.panel", "start.hole", "start.use_design", "start.change_size"]
     assert all(t.fits == ("part",) and t.kind == "changes" and t.route is None for t in tool_list.offered("start"))
     words = spec.instructions
     assert "template" not in words.lower() and "never choose a size or a place" in words
@@ -220,3 +221,241 @@ def test_with_no_way_to_draw_here_the_route_says_so_and_keeps_no_plan(planning, 
     asked = planning.client.post(PART_STARTS, json={"ask": PANEL})
     assert asked.status_code == 503 and asked.json()["detail"] == PART_NOT_DRAWN
     assert app.url_path_for("start_a_part") == PART_STARTS
+
+
+# ------------------------------------------------------------------------------------------- a part the library holds a design of (ADR-0215)
+
+from anisotropy_api import design_library  # noqa: E402
+
+RIB = ("Create a composite UAV wing rib with a 450 mm chord, three lightening holes of 1 in diameter and interfaces for two spars, "
+       "8 plies of IM7/8552, clamped at the front spar with 200 N on the rear spar.")
+RIB_DESIGN = design_library.design("flat-wing-rib")
+FOUND = [{"design": RIB_DESIGN["id"], "name": RIB_DESIGN["name"], "kind": RIB_DESIGN["kind"], "words": RIB_DESIGN["words"], "why": ["its words"],
+          "score": 0.9, "yours": False, "sizes": [{key: size[key] for key in ("name", "role", "value", "unit")} for size in RIB_DESIGN["sizes"]]}]
+SHOWN = part_start.shown_designs(FOUND)
+RECIPES = {RIB_DESIGN["id"]: RIB_DESIGN["recipe"]}
+
+
+def size(name, value, unit, quote):
+    return {"name": name, "value": value, "unit": unit, "quote": quote}
+
+
+def using(*sizes, design="flat-wing-rib", quote="wing rib", more=()):
+    return {"steps": [{"tool": "use_design", "args": {**args(), "design": design, "sizes": list(sizes)}, "quote": quote}, *more], "question": None, "unread": []}
+
+
+RIB_GOOD = using(size("chord_mm", "450", "mm", "450 mm chord"), size("hole_count", "three", None, "three lightening holes of 1 in diameter"),
+                 size("hole_d_mm", "1", "in", "three lightening holes of 1 in diameter"))
+
+
+def test_with_designs_found_the_model_is_shown_them_and_the_step_that_uses_one_and_without_them_what_it_was_shown_before():
+    plain = part_start.start_view(RIB)
+    assert list(plain["tools"]) == ["panel", "hole"] and set(plain) == {"statement", "tools", "after"}, "no design found: exactly as before designs"
+    assert part_start.start_view(RIB, None, []) == plain and part_start.start_schema(False) == part_start.start_schema()
+    view = part_start.start_view(RIB, None, SHOWN)
+    assert list(view["tools"]) == ["panel", "hole", "use_design"] and set(view) == {"statement", "tools", "after", "designs", "designs_rule"}
+    (shown,) = view["designs"]
+    assert (shown["design"], shown["name"], shown["is"]) == ("flat-wing-rib", RIB_DESIGN["name"], RIB_DESIGN["words"])
+    assert shown["sizes"][0] == {"name": "chord_mm", "is": RIB_DESIGN["sizes"][0]["role"], "value": 450, "unit": "mm"}
+    assert "recipe" not in json.dumps(view) and "moves" not in json.dumps(view), "the design's description is code's, never the model's"
+    schema = part_start.start_schema(True)["properties"]["steps"]["items"]["properties"]
+    assert schema["tool"]["enum"] == ["panel", "hole", "use_design"] and set(schema["args"]["required"]) == {*part_start.ARGS, "design", "sizes"}
+    assert len(part_start.shown_designs(FOUND * 5)) == 3
+
+
+def test_a_design_used_is_its_description_at_the_statements_sizes_with_where_each_size_came_from():
+    drawn = []
+    checked = part_start.check_start(RIB_GOOD, RIB, lambda description: drawn.append(description), SHOWN, RECIPES)
+    assert checked.ok, checked.reasons
+    design, carry = checked.steps
+    change = design["change"]
+    description = change["description"]
+    assert drawn == [description] and description["schema"] == "anisotropy.drawn-part.v2" and description["moves"] == RIB_DESIGN["recipe"]["moves"]
+    # the sizes the statement gave, an inch to millimetres by the table and a count from its word; the rest as the design has them
+    assert description["sizes"] == {**RIB_DESIGN["recipe"]["sizes"], "chord_mm": 450, "hole_count": 3, "hole_d_mm": 25.4}
+    assert RIB_DESIGN["recipe"]["sizes"]["hole_d_mm"] == 30, "the library's own description is not changed by a plan"
+    assert change["sha256"] == part_start.description_digest(description)
+    assert change["design"] == {"id": "flat-wing-rib", "sizes": description["sizes"]}
+    assert change["sources"]["chord_mm"] == {"source": "said", "quote": "450 mm chord"}
+    assert change["sources"]["hole_d_mm"] == {"source": "said", "quote": "three lightening holes of 1 in diameter"}
+    assert change["sources"]["spar_d_mm"] == {"source": "agent", "quote": None}
+    assert change["proposed"] == [name for name in description["sizes"] if name not in ("chord_mm", "hole_count", "hole_d_mm")]
+    assert design["tool"] == "use_design" and design["role"] == "Geometry" and design["quote"] == "wing rib"
+    assert design["line"].startswith(f"Start from the library's {RIB_DESIGN['name']}, with ") and "450 mm" in design["line"] and "25.4 mm" in design["line"]
+    assert design["line"].endswith(f"{len(change['proposed'])} of its sizes you did not give stay as the design has them, as proposals")
+    assert carry["tool"] == "carry" and carry["change"]["words"] == RIB
+    assert carry["change"]["placed"] == ["450 mm chord", "three lightening holes of 1 in diameter", "three lightening holes of 1 in diameter"]
+
+
+@pytest.mark.parametrize("raw, says", [
+    (using(design="tube-spar"), "the design 'tube-spar' is not one of the designs shown"),
+    (using(quote="aircraft rib"), "the use_design step's quote its quote is not words of the sentence"),
+    (using(size("span_mm", "450", "mm", "450 mm chord")), "'span_mm' is not a named size of the design"),
+    (using(size("chord_mm", "450", "mm", "450 mm chord"), size("chord_mm", "450", "mm", "450 mm chord")), "the size chord_mm is given twice"),
+    (using(size("chord_mm", "460", "mm", "450 mm chord")), "460 is not a number the sentence writes"),
+    (using(size("chord_mm", "450", "cm", "450 mm chord")), "the unit 'cm' of its chord_mm is not written in its quote"),
+    (using(size("chord_mm", "450", None, "450 mm chord")), "has no unit of length written beside it"),
+    (using(size("hole_count", "1", None, "three lightening holes of 1 in diameter")), "writes 1 only as a length"),
+    (using(size("hole_count", "8", None, "8 plies")), None),  # a number of the statement that is no size of the shape: code cannot know; the drawing or the engineer says
+    (using(size("hole_d_mm", "1", "in", "three lightening holes of 1 in diameter"), more=[PANEL_GOOD["steps"][0]]), "use_design stands alone"),
+])
+def test_a_design_step_that_is_not_the_statements_own_is_refused_with_the_reason(raw, says):
+    checked = part_start.check_start(raw, RIB, None, SHOWN, RECIPES)
+    if says is None:
+        assert checked.ok
+    else:
+        assert not checked.ok and any(says in reason for reason in checked.reasons), checked.reasons
+
+
+def test_a_number_a_sizes_quote_writes_is_never_left_out():
+    # the quote writes a diameter and the step takes only the count from it: the diameter would be dropped, so the step is refused
+    half = using(size("chord_mm", "450", "mm", "450 mm chord"), size("hole_count", "three", None, "three lightening holes of 1 in diameter"))
+    checked = part_start.check_start(half, RIB, None, SHOWN, RECIPES)
+    assert not checked.ok and "“three lightening holes of 1 in diameter” writes 1, which no size of the design takes" in checked.reasons[0]
+    # quoting only the words of the count leaves nothing out
+    narrow = using(size("chord_mm", "450", "mm", "450 mm chord"), size("hole_count", "three", None, "three lightening holes"))
+    assert part_start.check_start(narrow, RIB, None, SHOWN, RECIPES).ok
+
+
+def test_a_design_that_cannot_be_drawn_at_the_sizes_given_is_refused_in_the_drawers_words_and_panel_steps_still_work_beside_designs():
+    checked = part_start.check_start(RIB_GOOD, RIB, lambda description: "The cutouts front-spar and lightening.1 meet.", SHOWN, RECIPES)
+    assert checked.reasons == ["the part cannot be drawn at these sizes: The cutouts front-spar and lightening.1 meet"]
+    # designs shown and none used: the shape is stated by its own sizes, as ever
+    plain = part_start.check_start(PANEL_GOOD, PANEL, None, SHOWN, RECIPES)
+    assert plain.ok and plain.steps[0]["change"]["description"]["schema"] == "anisotropy.drawn-part.v1"
+    # a use_design step with no designs shown is no tool on offer
+    assert "a step is not a tool on offer" in part_start.check_start(RIB_GOOD, RIB).reasons[0]
+
+
+@needs_test_database
+def test_the_route_shows_the_model_what_the_library_finds_for_the_statement_and_keeps_a_design_step_with_what_the_page_names(planning, monkeypatch):
+    model = scripted(monkeypatch, RIB_GOOD)
+    seen = []
+    drawer(monkeypatch, seen=seen)
+    asked = planning.client.post(PART_STARTS, json={"ask": RIB})
+    assert asked.status_code == 200, asked.text
+    body = asked.json()
+    assert body["state"] == "proposed" and [s["tool"] for s in body["steps"]] == ["use_design", "carry"]
+    change = body["steps"][0]["change"]
+    assert seen == [change["description"]] and change["design"]["id"] == "flat-wing-rib" and change["design"]["sizes"]["hole_d_mm"] == 25.4
+    assert change["shown"] == {"name": RIB_DESIGN["name"], "sizes": [{"name": s["name"], "role": s["role"], "unit": s["unit"]} for s in RIB_DESIGN["sizes"]]}
+    (sent,) = model.asked
+    shown = json.loads(sent["messages"][0]["content"] if isinstance(sent["messages"][0]["content"], str) else sent["messages"][0]["content"][0]["text"])
+    assert [d["design"] for d in shown["designs"]][0] == "flat-wing-rib" and "use_design" in shown["tools"], "the library's own find, on the statement's words"
+    # a plain panel names no design of the library: the model is shown exactly what it was shown before designs
+    model = scripted(monkeypatch, PANEL_GOOD)
+    assert planning.client.post(PART_STARTS, json={"ask": PANEL}).json()["state"] == "proposed"
+    (sent,) = model.asked
+    shown = json.loads(sent["messages"][0]["content"] if isinstance(sent["messages"][0]["content"], str) else sent["messages"][0]["content"][0]["text"])
+    assert "designs" not in shown and list(shown["tools"]) == ["panel", "hole"]
+
+
+@needs_test_database
+def test_a_library_that_cannot_be_read_leaves_the_statement_stated_by_its_own_sizes(planning, monkeypatch):
+    def broken(**_):
+        raise ValueError("no")
+    monkeypatch.setattr("anisotropy_api.design_find.find_designs", broken)
+    model = scripted(monkeypatch, PANEL_GOOD)
+    drawer(monkeypatch)
+    assert planning.client.post(PART_STARTS, json={"ask": PANEL}).json()["state"] == "proposed"
+    assert "designs" not in str(model.asked[0]["messages"])
+
+
+def test_where_the_designs_own_lengths_do_not_fit_they_follow_the_largest_length_the_statement_gives_and_stay_proposals():
+    statement = "A wing rib with a 300 mm chord and three lightening holes."
+    raw = using(size("chord_mm", "300", "mm", "300 mm chord"), size("hole_count", "three", None, "three lightening holes"))
+    drawn = []
+
+    def draw(description):
+        drawn.append(description["sizes"])
+        return "The rear spar hole does not lie inside the rib." if description["sizes"]["rear_spar_at_mm"] > 250 else None
+
+    checked = part_start.check_start(raw, statement, draw, SHOWN, RECIPES)
+    assert checked.ok, checked.reasons
+    sizes = checked.steps[0]["change"]["description"]["sizes"]
+    own = RIB_DESIGN["recipe"]["sizes"]
+    assert len(drawn) == 2 and drawn[0]["rear_spar_at_mm"] == own["rear_spar_at_mm"], "the design's own values are tried first"
+    assert sizes == {"chord_mm": 300, "hole_count": 3, **{name: round(own[name] * 300 / 450, 2) for name in own if name not in ("chord_mm", "hole_count")}}
+    assert sizes["rear_spar_at_mm"] == 195 and sizes["hole_d_mm"] == 20
+    change = checked.steps[0]["change"]
+    assert change["design"]["sizes"] == sizes and change["sources"]["rear_spar_at_mm"] == {"source": "agent", "quote": None}
+    assert "follow the chord, leading edge to trailing edge, along x in proportion" in checked.steps[0]["line"]
+    # a statement that does not give the largest length, or a part that does not draw either way, is refused in the drawer's words
+    small = using(size("hole_d_mm", "90", "mm", "90 mm holes"))
+    refused = part_start.check_start(small, "A wing rib with 90 mm holes.", lambda d: "The holes meet.", SHOWN, RECIPES)
+    assert refused.reasons == ["the part cannot be drawn at these sizes: The holes meet"]
+    assert part_start.check_start(raw, statement, lambda d: "No.", SHOWN, RECIPES).reasons == ["the part cannot be drawn at these sizes: No"]
+
+
+def test_the_schema_with_designs_stays_inside_what_structured_outputs_take():
+    from anisotropy_api.part_planner import MOST_UNIONS
+
+    def unions(node):
+        if isinstance(node, dict):
+            return (isinstance(node.get("type"), list) or "anyOf" in node) + sum(unions(v) for v in node.values())
+        return sum(unions(v) for v in node) if isinstance(node, list) else 0
+    assert unions(part_start.start_schema(True)) <= MOST_UNIONS
+
+
+# ------------------------------------------------------------------------------------------- a named size of a drawn design changed (ADR-0215)
+RIB_PART = part_start.part_shown(RIB_DESIGN, RIB_DESIGN["recipe"]["sizes"])
+
+
+def resize(*changes):
+    return {"steps": [{"tool": "change_size", "args": {"name": name, "value": value, "unit": unit, "how": how}, "quote": quote}
+                      for name, value, unit, how, quote in changes], "question": None, "unread": []}
+
+
+def test_a_size_change_is_shown_the_part_as_its_design_and_one_step_and_never_the_steps_that_state_a_new_shape():
+    view = part_start.resize_view("Make the chord 500 mm.", RIB_PART)
+    assert set(view) == {"statement", "part", "tools", "part_rule"} and list(view["tools"]) == ["change_size"]
+    assert view["part"]["design"] == "flat-wing-rib" and view["part"]["sizes"][0] == {"name": "chord_mm", "is": RIB_DESIGN["sizes"][0]["role"], "value": 450, "unit": "mm"}
+    assert part_start.resize_schema()["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == ["change_size"]
+    assert "change_size" not in part_start.start_view(RIB, None, SHOWN)["tools"] and "change_size" not in part_start.start_view(RIB)["tools"]
+
+
+def test_sizes_are_set_grown_and_shrunk_as_the_sentence_writes_them_and_the_sum_is_done_by_code():
+    sentence = "Move the rear spar back 20 mm, make it four lightening holes instead of three and the holes 0.25 in smaller."
+    drawn = []
+    raw = resize(("rear_spar_at_mm", "20", "mm", "more", "Move the rear spar back 20 mm"), ("hole_count", "four", None, "to", "four lightening holes instead of three"),
+                 ("hole_d_mm", "0.25", "in", "less", "the holes 0.25 in smaller"))
+    checked = part_start.check_resize(raw, sentence, RIB_PART, RIB_DESIGN["recipe"], lambda d: drawn.append(d))
+    assert checked.ok, checked.reasons
+    sizes = {"rear_spar_at_mm": 312.5, "hole_count": 4, "hole_d_mm": 23.65}
+    assert [s["tool"] for s in checked.steps] == ["change_size"] * 3 and [s["role"] for s in checked.steps] == ["Geometry"] * 3
+    first = checked.steps[0]["change"]
+    assert (first["size"], first["was"], first["becomes"]) == ("rear_spar_at_mm", 292.5, 312.5)
+    assert all(s["change"]["sizes"] == sizes for s in checked.steps)
+    assert first["from"] == RIB_DESIGN["recipe"] and first["description"]["sizes"] == {**RIB_DESIGN["recipe"]["sizes"], **sizes} and drawn == [first["description"]]
+    assert first["design"] == {"id": "flat-wing-rib", "sizes": first["description"]["sizes"]} and first["sha256"] == part_start.description_digest(first["description"])
+    assert RIB_DESIGN["recipe"]["sizes"]["hole_count"] == 3, "the description the part was drawn from is not changed by a plan"
+    assert checked.steps[0]["line"].startswith("Change the rear spar hole's centre from the leading edge, on the chord line from 292.5 mm to 312.5 mm")
+    assert "from 3 to 4" in checked.steps[1]["line"] and checked.steps[1]["quote"] == "four lightening holes instead of three"
+
+
+@pytest.mark.parametrize("raw, says", [
+    (resize(("span_mm", "500", "mm", "to", "chord 500 mm")), "'span_mm' is not a named size of the Flat wing rib"),
+    (resize(("chord_mm", "500", "mm", "to", "chord 500 mm"), ("chord_mm", "500", "mm", "to", "chord 500 mm")), "the size chord_mm is changed twice"),
+    (resize(("chord_mm", "510", "mm", "to", "chord 500 mm")), "510 is not a number the sentence writes"),
+    (resize(("chord_mm", "500", "in", "to", "chord 500 mm")), "the unit 'in' of its chord_mm is not written in its quote"),
+    (resize(("chord_mm", "500", "mm", "to", "a longer chord")), "is not words of the sentence"),
+    (resize(("chord_mm", "500", "mm", "by", "chord 500 mm")), "how is one of to, more, less"),
+    (resize(("chord_mm", "500", "mm", "less", "chord 500 mm")), "the size chord_mm would be -50 mm, not a size"),
+    (resize(("hole_count", "500", None, "to", "chord 500 mm")), "writes 500 only as a length"),
+    (resize(("hole_count", "three", None, "to", "three holes")), "the size hole_count is 3 already"),
+    (resize(("hole_count", "three", None, "less", "three holes")), "the size hole_count would be 0, not a whole number of 1 or more"),
+    ({"steps": [], "question": None, "unread": []}, "the plan has no step and asks no question"),
+    ({"steps": [{"tool": "panel", "args": {}, "quote": "chord 500 mm"}], "question": None, "unread": []}, "a step is not change_size with its arguments"),
+])
+def test_a_size_change_that_is_not_the_sentences_own_is_refused_with_the_reason(raw, says):
+    checked = part_start.check_resize(raw, "Make the chord 500 mm with three holes.", RIB_PART, RIB_DESIGN["recipe"])
+    assert not checked.ok and any(says in reason for reason in checked.reasons), checked.reasons
+
+
+def test_a_part_that_cannot_be_drawn_at_the_new_size_is_refused_in_the_drawers_words_and_a_change_no_size_makes_is_not_offered():
+    raw = resize(("hole_d_mm", "90", "mm", "to", "holes 90 mm"))
+    checked = part_start.check_resize(raw, "Make the holes 90 mm.", RIB_PART, RIB_DESIGN["recipe"], lambda d: "The cutouts cut the sheet into 3 pieces.")
+    assert checked.reasons == ["the part cannot be drawn at these sizes: The cutouts cut the sheet into 3 pieces"]
+    other = {"steps": [], "question": None, "unread": [{"quote": "a flange around the edge", "reason": "not_offered"}]}
+    refused = part_start.check_resize(other, "Add a flange around the edge.", RIB_PART, RIB_DESIGN["recipe"])
+    assert refused.reasons == ["no step on offer does what the sentence asks"] and refused.unread == [{"quote": "a flange around the edge", "reason": "not_offered"}]

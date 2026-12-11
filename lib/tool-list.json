@@ -4702,6 +4702,48 @@
    "takes_for": {}
   },
   {
+   "id": "start.use_design",
+   "name": "use_design",
+   "group": "start",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "start"
+   ],
+   "words": "A design of the library drawn at the engineer's sizes, when one of the designs shown is the part the sentence describes: design, its id as shown; sizes, one entry for each of the design's named sizes that the sentence gives: name (the design's own name of the size), value as written, unit (the unit of length the sentence writes beside it; null for a count or an angle) and quote, the sentence's own words for that size. A size the sentence does not give is left out: it stays as the design has it and is shown to the engineer as a proposal. Used alone, in place of panel and hole.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "design",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "start.change_size",
+   "name": "change_size",
+   "group": "start",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "start"
+   ],
+   "words": "One named size of the part's design changed, when the part shown is a design of the library and the sentence asks for another size of it: name (the design's own name of the size), value as written, unit (the unit of length the sentence writes beside it; null for a count or an angle) and how: to, when the value is the new size (\"make the chord 500 mm\", \"four holes instead of three\"); more or less, when the value is how much the size grows or shrinks (\"10 mm wider\", \"move it 20 mm further back\"). The part is drawn again at the new size and its setup is carried over to it.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "size",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
    "id": "design.find_designs",
    "name": "find_designs",
    "group": "design",
