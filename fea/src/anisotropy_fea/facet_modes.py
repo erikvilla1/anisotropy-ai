@@ -65,11 +65,12 @@ class Modes:
     mass_kg: np.ndarray  # (3,), the shell's mass along each axis, r^T M r: the effective masses of all its modes add up to it
 
 
-def section_inertia(plies: Sequence[Ply], densities_kg_m3: Sequence[float]) -> Inertia:
-    """I0, I1 and I2 of a laminate (see the module), its plies listed from the bottom as the engine lists them and each one's density."""
+def section_inertia(plies: Sequence[Ply], densities_kg_m3: Sequence[float], offset: float = 0.0) -> Inertia:
+    """I0, I1 and I2 of a laminate (see the module), its plies listed from the bottom as the engine lists them and each one's density;
+    about a surface its middle lies `offset` from along z (m, ADR-0169 amendment 15)."""
     if len(plies) != len(densities_kg_m3):
         raise KernelError("each ply needs its density")
-    z = ply_interfaces(list(plies))
+    z = np.asarray(ply_interfaces(list(plies)), dtype=float) + offset
     rho = np.asarray(densities_kg_m3, dtype=float)
     if not np.all(np.isfinite(rho)) or (rho <= 0).any():
         raise KernelError("a ply's density must be a positive number")

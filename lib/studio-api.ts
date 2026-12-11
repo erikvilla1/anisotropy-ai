@@ -1691,7 +1691,9 @@ export type PartDrawing = {
 export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | null; shape: unknown } | { state: "refused"; problem: string };
 /** A ply; or a sandwich core layer (ADR-0169 amendment 14), `{ core, thickness_mm }` with no material or angle, its axes the region's. */
 export type PartPly = { material: string; angle_degrees: number; thickness_mm: number; core?: string };
-export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
+/** A region; `drawn_at` says where its drawn surface lies in its stack, its middle when left out (ADR-0169 amendment 15). */
+export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[];
+  drawn_at?: "middle" | "side_a" | "side_b" | { from_side_a_mm: number } };
 export type PartEdgeRef = { wall: string; edge: string };
 /** A support (ADR-0168): clamped, pinned, held in the freedoms it names, or a symmetry plane by its normal (ADR-0193). */
 export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string; freedoms?: string[]; normal?: string; moves_mm?: number[] };
