@@ -1,9 +1,9 @@
 # ADR-0222: A job is remembered only once an engineer closes it as verified, and its case record says who closed it, on which solve and by which versions
 
-- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3; a solver fault fixed since a job's solve pulls the job back since amendment 4; a part's planner may be shown the engineer's own closed jobs beside a sentence, behind a switch that is off and cannot be turned on before memory is measured to help, since amendment 5
+- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3; a solver fault fixed since a job's solve pulls the job back since amendment 4; a part's planner may be shown the engineer's own closed jobs beside a sentence, behind a switch that is off and cannot be turned on before memory is measured to help, since amendment 5; how memory is measured (the practice problems worked with no past job shown and with the other problems' keys remembered, a problem never shown its own key or a near twin's) since amendment 6
 - Date: 2026-12-11
 - Decided by: the founder ("ok i approve the plan", 2026-12-10, on the Memory and reflection build plan; "ahh ok yes my team", 2026-12-10, on who closes a job) | Drafted by: Claude (agent developer)
-- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); `api/src/anisotropy_api/solver_faults.py`, `library/solver-faults/`, `api/tests/test_solver_faults.py` (amendment 4); `api/src/anisotropy_api/memory_measure.py`, `api/src/anisotropy_api/part_planner.py` (`PAST_JOBS_RULE`), `api/tests/test_past_jobs_at_start.py`, `tests/assistant-questions/past-jobs-at-start.json` (amendment 5); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
+- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); `api/src/anisotropy_api/solver_faults.py`, `library/solver-faults/`, `api/tests/test_solver_faults.py` (amendment 4); `api/src/anisotropy_api/memory_measure.py`, `api/src/anisotropy_api/part_planner.py` (`PAST_JOBS_RULE`), `api/tests/test_past_jobs_at_start.py`, `tests/assistant-questions/past-jobs-at-start.json` (amendment 5); `scripts/practice_memory.py`, `scripts/memory-measure.py`, `api/tests/test_practice_memory.py` (amendment 6); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
 - Area: api, data, assistant, website
 
 ## Context
@@ -331,3 +331,60 @@ known: no measure exists, which is the plan's step 6.
 **What it does not do.** The page does not yet say which past jobs a plan was read beside: that line is owed before the switch is
 turned on on the hosted site, where a founder sees what a customer sees. Nothing is copied from a past job on request (see the
 second option). The MCP door's find of amendment 3 is not changed.
+
+## Amendment 6, 2026-12-11 (how memory at the start of a job is measured: the practice problems worked by our own agents with no past job shown and with the other problems' keys remembered; the plan's step 6 and its gate 7, approved by the founder with the plan; no measure has been made yet)
+
+**Context.** Amendment 5 made the rule (`memory_measure.stays_on`) and left the measure itself to this step: the plan's step 6
+seeds memory with our own closed jobs and measures with the practice loop, memory on against off. The practice runner
+([ADR-0212](ADR-0212-a-practice-problem-is-worked-whole-by-the-products-own-agents-in-one-process-and-graded-step-by-step-against-its-keys-own-model.md))
+works a whole problem as the part's page does and grades it on four steps. No job has been closed on the site yet (nobody is named
+in `ANISOTROPY_REVIEWER_EMAILS`), so there is no real memory to measure with. The practice set has 40 public problems and 10 held
+back in the private repository, each with a key set up by hand: the part and the model on it.
+
+**Options.**
+- Wait for real closed jobs. Rejected: the switch could not be measured for weeks, and a customer's jobs are theirs alone, so they
+  could never be the measure of a public file.
+- Remember the keys of the parts our private reference problems use. Rejected: it would put those setups where the product's AI
+  reads them before it is examined on them. Nothing of them is remembered here, and an exam of the AI runs with memory off.
+- Remember each practice problem's key and show a problem every key but its own. Rejected as it stands: the set holds near twins
+  (the same panel asked two ways), and a twin's key beside a problem is close to its answer, so memory would score a gain it has
+  not earned. The practice runner's thread raised this.
+- Remember the public problems' keys; show a remembered problem neither its own key nor a job of its family; measure the held-back
+  problems against the public keys, where no twin was made beside them. Chosen.
+
+**Decision.**
+- `scripts/practice_memory.py`: a problem's key is kept as a closed job is kept (`case_records.case_record` on the key's part as
+  our reader maps it and its setup; the customer's sentences as what was asked; nothing of a result, a key holds none). A problem
+  is shown jobs by the product's own rule and words: `past_jobs.closest_at_start` is `jobs_at_start` over jobs handed in, sharing
+  its ranking (`past_jobs._ranked`), its least closeness and its wording, with no database.
+- A family is the kind of part our reader reads and the kinds of load on it (`family_of`, read from the key, never from a name).
+  A remembered problem is shown no job of its own family and never itself; a problem from outside the remembered set is shown any.
+- The practice runner's attempt has one new method, `past_jobs(sentence)`, which answers none and is passed to the part's planner
+  at both places it plans; the measuring attempt (`practice_memory.remembering`) answers what the memory holds for its problem on
+  the part the attempt holds, and keeps the ids shown on the attempt (`past_jobs_shown`). With none shown the requests are the
+  practice run's own, byte for byte, so they replay from its kept answers.
+- `scripts/memory-measure.py` works a bank both ways from one answer store and writes the measure
+  (`anisotropy.memory-measure.v1`): for each problem that was shown a past job, each way's `passed` (right on all four steps),
+  `grade` (the share of the four steps passed) and `rounds` (the times the customer wrote: the statement and each answer to a
+  question back). A problem shown no job is left out, since both ways are then the same requests, and so is one whose attempt
+  stopped at the budget; both are named. `--name-as` names a bank's problems by a word and a number, so a held-back problem's id
+  never leaves the private repository; `--merge` puts the public and the held-back measures together, only at one commit.
+- The "Practice run" workflow takes `memory`, which runs the measure on the public set in place of a practice run, with the same
+  store, budget and batch input, and `memory_dry_run`, which only says what each problem would be shown and what the requests not
+  kept yet would cost. The private repository's held-back workflow takes the same inputs, with the public keys remembered.
+- `library/memory-measure.json` stays a reviewed file: the measure the runs print, put there by a pull request. Until then
+  `ANISOTROPY_PAST_JOBS_AT_START` is refused, as amendment 5 left it.
+
+**Evidence.** `cd api && uv run pytest tests/test_practice_memory.py`: 11 passed. On made-up problems: a key is kept with no
+result; a problem is shown neither itself nor its near twin and a problem from outside is shown the closest two; jobs handed in
+are shown exactly as the same jobs read from the records are; the practice runner's own attempt sends the planner the request it
+always sent, and the measuring attempt adds the past jobs and the rule and nothing else; only problems shown a job are measured,
+and measures of two commits are refused. A dry run of the script on the public set's keys (drawn here, nothing sent): 37 of the 40
+problems would be shown a past job with their family left out, and 3 none (the only box beam, tube and angle). Whether memory
+helps is still not known: no measure has been made, and the runs that make it cost real-model requests, which the practice
+runner's thread and the answer checker schedule within the founder's budget for checks.
+
+**What it does not do.** It does not measure a customer's memory: a real job's record also holds the engineer's own words for
+each thing set up, which a practice key does not, so the measure may understate what real memory shows. The family rule is coarse
+on purpose (most practice parts are flat panels, so a panel under pressure is shown panels under other loads): it trades a smaller
+gain for one that is not a twin's. Rounds count the customer's messages, not the model's calls.
