@@ -99,6 +99,13 @@ export type StartRoute =
   | { route: "open"; target: "laminate" | "cad" } // another section, opened at once with the message: a blank project holds no work
   | { route: "general"; named: WorkTarget | null }; // anything else, answered in words from the theory pages (`/v1/workspace/questions`)
 
+/** Whether a message holds no word to read: no three letters together and no digit, as a stray "o", "ok" or "??" is. Such a message is
+ * asked back about in fixed words and never sent to a model, which can only say the theory pages do not cover it. "S4" and "E1?" are
+ * questions; so is any word of three letters. */
+export function saysNoWord(text: string): boolean {
+  return !/\p{L}{3}|\d/u.test(text);
+}
+
 /** Who answers a message in the FEA assistant of a blank project: `components/workspace/fea-start.tsx` answers by the route this returns. */
 export function routeStart(text: string): StartRoute {
   const hidden = privateAsked(text);
@@ -107,6 +114,7 @@ export function routeStart(text: string): StartRoute {
   if (readRepair(text) === "start") return { route: "set-up", kind: "repair" };
   // then a bonded joint's: "a step-lap joint between a titanium strap and a carbon panel" is a joint, though a panel is a plate's word
   if (readJoint(text) === "start") return { route: "set-up", kind: "joint" };
+  if (saysNoWord(text)) return { route: "not-here", target: "fea" }; // nothing to read: asked what to analyse, in fixed words
   const intent = readIntent(text);
   if (intent?.start) {
     if (intent.target === "coupon" || intent.target === "wing") return { route: "set-up", kind: intent.target };
