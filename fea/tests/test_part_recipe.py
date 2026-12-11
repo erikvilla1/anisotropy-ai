@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 
 import pytest
 
@@ -127,7 +128,7 @@ ROUND = {"is": "round", "diameter_mm": 10}
     ({"schema": "anisotropy.drawn-part.v3", "moves": []}, "not stated as anisotropy.drawn-part.v2"),
     (part(rectangle()) | {"units": "mm"}, "states units"),
     (part(), "moves are not stated as a list"),
-    (part(cutout("hole", [10, 10], **ROUND)), "no sheet before it"),
+    (part(cutout("hole", [10, 10], **ROUND)), "no sheet or flange before it"),
     (part(rectangle(), rectangle()), "Two moves are called plate"),
     (part(rectangle(ident="Plate")), "lower-case letters, digits and hyphens"),
     (part(rectangle(ident="plate.1")), "lower-case letters, digits and hyphens"),
@@ -174,7 +175,10 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(rectangle(), flange(angle=180)), "more than 0 and less than 180 degrees"),
     (part(rectangle(), flange(angle=0)), "more than 0 and less than 180 degrees"),
     (part(rectangle(), flange(side="up")), "side a or side b"),
-    (part(rectangle(), flange(), cutout("h", [10, 10], "lip", **ROUND)), "is in lip, which is no sheet before it"),
+    (part(rectangle(), {**flange(), "bend_radius_mm": 0}), "The flange lip's bend radius is 0 mm; the smallest size drawn"),
+    (part(profile([[0, 0], [10, 0], [10, 10]]), cutout("h", [5, 5], "section", **ROUND)),
+     "is in section, which is no sheet or flange before it"),
+    (part(rectangle(), cutout("h", [10, 10], "lip", **ROUND), flange()), "is in lip, which is no sheet or flange before it"),
     (part(profile([[0, 0]])), "2 to 200 points [u, v]"),
     (part(profile([[0, 0], [10, 0], [20, 0]])), "lie on one straight line"),
     (part(profile([[0, 0], [10, 0], [5, 0]])), "turns back on itself at point 2"),
@@ -184,6 +188,19 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(tube({"is": "hexagon"})), "not round or a rectangle"),
     (part(tube({"is": "round", "diameter_mm": 0})), "the smallest size drawn"),
     (part(rectangle(), {"id": "lip", "move": "extrude"}), "not a sheet, a cutout, a flange, a profile or a tube"),
+    # rounded corners (ADR-0226 amendment 2): each side keeps a straight part, and the arcs make one outline
+    (part(sheet(**{"is": "rectangle", "length_mm": 200, "width_mm": 20, "corner_radius_mm": 10})),
+     "corners 1 and 2 are rounded more than side 1 between them is long (20 mm, of which their arcs take 20 mm)"),
+    (part(sheet(**{"is": "rectangle", "length_mm": 200, "width_mm": 20, "corner_radius_mm": 0})), "the smallest size drawn"),
+    (part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [10, 0], [0, 10]], "corner_radii_mm": [0, 1]})),
+     "not stated as a list of 3, one for each corner (0 where it is sharp)"),
+    (part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [10, 0], [20, 0], [0, 10]], "corner_radii_mm": [0, 1, 0, 0]})),
+     "corner 2 is rounded to 1 mm, and its sides turn too little there"),
+    (part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [20, 0], [20, 2], [2, 2], [2, 20], [0, 20]],
+                   "corner_radii_mm": [8, 0, 0, 0, 0, 0]})), "its rounded corners cross its other sides"),
+    (part(rectangle(), cutout("h", [60, 100], **{"is": "rectangle", "width_mm": 20, "height_mm": 8, "corner_radius_mm": 4})),
+     "corners 2 and 3 are rounded more than side 2 between them is long"),
+    (part(rectangle(), cutout("h", [60, 100], **{"is": "round", "diameter_mm": 8, "corner_radius_mm": 1})), "states corner_radius_mm"),
 ])
 def test_what_cannot_be_drawn_is_refused_in_a_sentence(description, says):
     with pytest.raises(RecipeRefused) as refused:
@@ -225,6 +242,29 @@ def test_the_rib_is_drawn_read_back_as_a_plate_and_each_hole_is_its_cutout(tmp_p
     assert wall["area_mm2"] + holes == pytest.approx(0.0821 * 450**2, rel=2e-3)
 
 
+def formula_area(digits: str, chord: float) -> float:
+    """A NACA four-digit section's area as its definition draws it, from 40 001 points a surface (the shoelace sum)."""
+    from anisotropy_engine.wing.airfoil import naca4
+
+    upper, lower = naca4(digits).outline_points([(1 - math.cos(math.pi * k / 40000)) / 2 for k in range(40001)])
+    points = [(x * chord, z * chord) for x, z in list(upper)[::-1] + list(lower)[1:]]
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))) / 2
+
+
+@needs_gmsh
+@pytest.mark.parametrize("digits, chord, ahead, past", [("4415", 1000.0, -0.443, 1000.208), ("2412", 300.0, 0.0, 300.025),
+                                                         ("0012", 450.0, 0.0, 450.0)])
+def test_a_naca_airfoil_is_drawn_as_its_definition_lays_it_off_square_to_its_camber_line(tmp_path, digits, chord, ahead, past):
+    # ADR-0226 amendment 8: each point laid off from the camber line square to it, so a cambered one reaches ahead of its nose and its
+    # upper surface past the end of its chord (the box by its points); one spline round the nose, cut there, keeps the nose's round
+    described = part(sheet("web", **{"is": "airfoil", "naca": digits, "chord_mm": chord}))
+    drawn = draw_recipe(read_recipe(described), tmp_path / "web.step")
+    (wall,) = drawn.part_map["walls"]
+    assert wall["area_mm2"] == pytest.approx(formula_area(digits, chord), abs=0.05)
+    assert sorted(drawn.edge_names["W1"].values()) == ["lower", "trailing", "upper"]
+    assert drawn.boxes["W1"][0][0] == pytest.approx(ahead, abs=1e-3) and drawn.boxes["W1"][1][0] == pytest.approx(past, abs=1e-3)
+
+
 @needs_gmsh
 def test_a_slot_is_a_hole_and_a_cutout_across_the_outline_is_a_notch_of_its_edges(tmp_path):
     described = part(rectangle(200, 120),
@@ -259,6 +299,54 @@ def test_a_polygon_a_circle_and_an_airfoil_of_points_are_drawn_with_polygon_and_
                                                                                     "lower": [[0, 0], [0.3, -0.05], [1, 0]]}}))
     drawn = draw_recipe(read_recipe(wedge), tmp_path / "fin.step")
     assert drawn.part_map["kind"]["is"] == "plate" and len(drawn.part_map["walls"][0]["edges"]) == 2  # a closed trailing edge
+
+
+@needs_gmsh
+def test_rounded_corners_are_drawn_tangent_to_their_sides_and_each_arc_is_a_named_edge(tmp_path):
+    # ADR-0226 amendment 2: an arc of r at a corner turning by a takes r^2 (tan(a/2) - a/2) from an outside corner, adds it at an inside one
+    square = 1 - math.pi / 4
+    plate = part(sheet(**{"is": "rectangle", "width_mm": 80, "length_mm": 200, "corner_radius_mm": {"size": "corner_radius_mm"}}),
+                 cutout("window", [40, 150], **{"is": "rectangle", "width_mm": 30, "height_mm": 20, "corner_radius_mm": 4}),
+                 sizes={"corner_radius_mm": 10})
+    drawn = draw_recipe(read_recipe(plate), tmp_path / "plate.step")
+    wall = drawn.part_map["walls"][0]
+    assert wall["area_mm2"] == pytest.approx(80 * 200 - 4 * 100 * square - (600 - 4 * 16 * square), abs=1e-5)
+    assert sorted(drawn.edge_names["W1"].values()) == ["corner.1", "corner.2", "corner.3", "corner.4", "side.1", "side.2", "side.3",
+                                                       "side.4"]
+    edges = {e["id"]: e for e in wall["edges"]}
+    named = {name: edges[e] for e, name in drawn.edge_names["W1"].items()}
+    assert named["side.1"]["length_mm"] == pytest.approx(60) and named["side.2"]["length_mm"] == pytest.approx(180)
+    assert named["corner.3"]["length_mm"] == pytest.approx(5 * math.pi) and named["corner.3"]["centre_mm"][0] > 75
+    assert drawn.boxes["W1"] == [[0.0, 0.0, 0.0], [80.0, 200.0, 0.0]]  # each side keeps a straight part: the box is the rectangle's
+    hole = wall["holes"][0]
+    assert hole["is"] == "other" and hole["size_mm"] == pytest.approx([30, 20], abs=1e-3) and drawn.features["window"]["is"] == "hole"
+    assert draw_recipe(with_sizes(read_recipe(plate), {"corner_radius_mm": 30}), tmp_path / "wider.step").part_map["walls"][0][
+        "area_mm2"] == pytest.approx(80 * 200 - 4 * 900 * square - (600 - 4 * 16 * square), abs=1e-5)
+    with pytest.raises(RecipeRefused, match="corners 1 and 2 are rounded more than side 1"):
+        with_sizes(read_recipe(plate), {"corner_radius_mm": 40})
+    # an L: three outside corners of 8 mm, the inside corner of 5 mm (it adds what an outside corner takes); a rounded notch
+    l_plate = part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [100, 0], [100, 40], [40, 40], [40, 120], [0, 120]],
+                            "corner_radii_mm": [0, 8, 8, 5, 8, 0]}),
+                   cutout("notch", [0, 80], **{"is": "rectangle", "width_mm": 20, "height_mm": 20, "corner_radius_mm": 3}))
+    drawn = draw_recipe(read_recipe(l_plate), tmp_path / "l.step")
+    wall = drawn.part_map["walls"][0]
+    assert wall["area_mm2"] == pytest.approx(100 * 40 + 40 * 80 - 3 * 64 * square + 25 * square - (200 - 2 * 9 * square), abs=1e-5)
+    names = set(drawn.edge_names["W1"].values())
+    assert {"corner.2", "corner.3", "corner.4", "corner.5", "notch:corner.2", "notch:corner.3"} <= names
+    assert "corner.1" not in names and "notch:corner.1" not in names  # sharp, and the notch's corners outside the plate are not drawn
+    inside = next(e for e in wall["edges"] if drawn.edge_names["W1"][e["id"]] == "corner.4")
+    assert inside["length_mm"] == pytest.approx(5 * math.pi / 2)
+
+
+@needs_gmsh
+def test_a_rounded_tip_draws_the_wall_box_short_of_where_its_sides_would_meet(tmp_path):
+    tip = part(sheet(**{"is": "polygon", "points_mm": [[0, 0], [100, 0], [0, 70]], "corner_radii_mm": [0, 10, 0]}))
+    drawn = draw_recipe(read_recipe(tip), tmp_path / "tip.step")
+    half = math.atan2(70, 100) / 2  # half the angle between the sides at the tip
+    reach = 100 - 10 / math.tan(half) + 10  # the arc's centre lies 10 / tan(half) back from the tip along the base, its rim 10 past it
+    assert drawn.boxes["W1"][1][0] == pytest.approx(reach, abs=1e-9) and drawn.boxes["W1"][0] == pytest.approx([0, 0, 0], abs=1e-12)
+    wall = drawn.part_map["walls"][0]
+    assert wall["area_mm2"] == pytest.approx(3500 - 100 * (1 / math.tan(half) - (math.pi / 2 - half)), abs=1e-5)
 
 
 @needs_gmsh
@@ -475,6 +563,200 @@ def test_a_channel_of_flanges_and_a_flange_on_a_flange(tmp_path):
 ])
 def test_walls_that_meet_where_no_move_joins_them_are_refused(tmp_path, described, says):
     with pytest.raises(RecipeRefused, match=says):
+        draw_recipe(read_recipe(described), tmp_path / "part.step")
+    assert not list(tmp_path.iterdir())
+
+
+# --- bent flanges (ADR-0226 amendment 5) ---------------------------------------------------------------------------------------------
+
+
+def bent(move, radius):
+    return {**move, "bend_radius_mm": radius}
+
+
+@needs_gmsh
+def test_a_bent_flange_is_its_bend_and_its_flat_its_sizes_reaching_the_edge_drawn_sharp(tmp_path):
+    # a 59 x 80 plate and a 39 mm leg square on it, bent 4 mm: each flat stops 4 mm short of the edge they would meet at drawn sharp
+    described = part(rectangle(80, 59), bent(flange(at=(0, 40, 0), height=39, ident="leg"), {"size": "bend_mm"}), sizes={"bend_mm": 4})
+    drawn = draw_recipe(read_recipe(described), tmp_path / "l.step")
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    plate, leg, bend = (walls[drawn.features[f]["wall"]] for f in ("plate", "leg", "leg.bend"))
+    assert plate["area_mm2"] == pytest.approx(55 * 80) and leg["area_mm2"] == pytest.approx(35 * 80)
+    assert bend["shape"] == {"is": "curved one way", "radius_mm": [4.0, 4.0]}
+    assert bend["area_mm2"] == pytest.approx(4 * math.pi / 2 * 80)
+    assert sorted((j["is"], j["angle_degrees"]) for j in drawn.part_map["wall_joins"]) == [("smooth", 0.0)] * 2
+    assert sorted(drawn.edge_names[bend["id"]].values()) == ["side.1", "side.2", "side.3", "side.4"]
+    assert drawn.boxes[bend["id"]] == [pytest.approx([0, 0, 0], abs=1e-9), pytest.approx([4, 80, 4], abs=1e-9)]
+    # the radius changed: the flats change with it, the part's sizes do not
+    larger = draw_recipe(with_sizes(read_recipe(described), {"bend_mm": 10}), tmp_path / "larger.step")
+    walls = {w["id"]: w for w in larger.part_map["walls"]}
+    assert walls[larger.features["plate"]["wall"]]["area_mm2"] == pytest.approx(49 * 80)
+    assert walls[larger.features["leg"]["wall"]]["area_mm2"] == pytest.approx(29 * 80)
+
+
+@needs_gmsh
+def test_a_lipped_channel_bent_at_each_edge_is_nine_walls_joined_smoothly(tmp_path):
+    lipped = part(rectangle(300, 60), bent(flange(at=(0, 150, 0), height=30, ident="left"), 3),
+                  bent(flange(at=(60, 150, 0), height=30, ident="right"), 3), bent(flange("left", (0, 150, 30), 10, ident="left-lip"), 2),
+                  bent(flange("right", (60, 150, 30), 10, side="b", ident="right-lip"), 2))
+    drawn = draw_recipe(read_recipe(lipped), tmp_path / "lipped.step")
+    assert len(drawn.part_map["walls"]) == 9
+    assert {j["is"] for j in drawn.part_map["wall_joins"]} == {"smooth"} and len(drawn.part_map["wall_joins"]) == 8
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    side = walls[drawn.features["right"]["wall"]]
+    assert side["area_mm2"] == pytest.approx((30 - 3 - 2) * 300)  # its flat taken back at its foot by its bend, at its top by its lip's
+    assert walls[drawn.features["right-lip"]["wall"]]["centre_mm"] == pytest.approx([60 - 2 - 4, 150, 30], abs=1e-6)  # turned in
+
+
+@needs_gmsh
+@pytest.mark.parametrize("described, says", [
+    (part(sheet("plate", **{"is": "rectangle", "length_mm": 200, "width_mm": 120, "corner_radius_mm": 5}), bent(flange(), 3)),
+     "stands on a side of plate whose corners are rounded"),
+    (part(rectangle(), cutout("n", [60, 200], **{"is": "rectangle", "width_mm": 20, "height_mm": 20}), bent(flange(at=(60, 190, 0)), 3)),
+     "no whole side of its outline or its quadrilateral"),
+    (part(rectangle(), cutout("h", [60, 190], **ROUND), bent(flange(), 6)), "The cutout h lies where the bend of lip is drawn"),
+    (part(rectangle(), bent(flange(), 3), flange(at=(120, 100, 0), ident="side")), "The flange side stands on a side of plate that the bend "
+                                                                                   "of lip shortens"),
+    (part(rectangle(10, 120), bent(flange(at=(60, 10, 0)), 20)), "more than the sides beside it are long"),
+    (part(rectangle(), bent(flange(height=3), 5)), "take back more than it is high or long"),
+])
+def test_a_bend_that_cannot_be_drawn_is_refused_saying_why(tmp_path, described, says):
+    with pytest.raises(RecipeRefused, match=says):
+        draw_recipe(read_recipe(described), tmp_path / "part.step")
+    assert not list(tmp_path.iterdir())
+
+
+# --- cutouts in a flange (ADR-0226 amendment 6) ------------------------------------------------------------------------------------
+
+SLOT = {"is": "slot", "length_mm": 20, "width_mm": 8, "angle_degrees": 30}
+
+
+@needs_gmsh
+def test_a_flanges_cutouts_are_placed_along_its_edge_and_up_it_and_cut_from_its_flat(tmp_path):
+    # the lip stands on the plate's far side (y = 200), x from 0 to 120: u runs along x from 0, v up the lip; a hole and a row of slots
+    described = part(rectangle(), flange(), cutout("h", [60, 25], "lip", **ROUND),
+                     cutout("s", [20, 20], "lip", repeat={"count": 2, "step_mm": [80, 0]}, **SLOT))
+    drawn = draw_recipe(read_recipe(described), tmp_path / "lip.step")
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    lip = walls[drawn.features["lip"]["wall"]]
+    assert lip["area_mm2"] == pytest.approx(120 * 50 - 25 * math.pi - 2 * (12 * 8 + 16 * math.pi))
+    assert {f: drawn.features[f]["centre_mm"] for f in ("h", "s.1", "s.2")} == {
+        "h": pytest.approx([60, 200, 25], abs=1e-6), "s.1": pytest.approx([20, 200, 20], abs=1e-6),
+        "s.2": pytest.approx([100, 200, 20], abs=1e-6)}
+    assert all(drawn.features[f]["wall"] == lip["id"] for f in ("h", "s.1", "s.2"))
+    # turned 60 degrees away from the plate's side A: v runs up the lip as it leans
+    leaning = draw_recipe(read_recipe(part(rectangle(), flange(angle=60, side="b"), cutout("h", [60, 20], "lip", **ROUND))),
+                          tmp_path / "leaning.step")
+    assert leaning.features["h"]["centre_mm"] == pytest.approx([60, 200 + 20 * math.cos(math.radians(60)),
+                                                                -20 * math.sin(math.radians(60))], abs=1e-6)
+    # on a flange standing on the side x = 120, u runs along +y from its end at y = 0
+    side = draw_recipe(read_recipe(part(rectangle(), flange(at=(120, 100, 0), ident="side"), cutout("h", [150, 30], "side", **ROUND))),
+                       tmp_path / "side.step")
+    assert side.features["h"]["centre_mm"] == pytest.approx([120, 150, 30], abs=1e-6)
+
+
+@needs_gmsh
+def test_a_bent_flanges_holes_are_placed_from_the_edge_drawn_sharp(tmp_path):
+    # the lip bent 4 mm: its flat starts 4 mm up, and a hole 25 mm up is still 25 mm above where the walls would meet drawn sharp
+    described = part(rectangle(), bent(flange(), 4), bent(flange("lip", (60, 200, 50), 15, ident="top"), 3),
+                     cutout("h", [60, 30], "lip", **{"is": "round", "diameter_mm": 6}),
+                     cutout("g", [60, 8], "top", **{"is": "round", "diameter_mm": 6}))
+    drawn = draw_recipe(read_recipe(described), tmp_path / "bent.step")
+    assert drawn.features["h"]["centre_mm"] == pytest.approx([60, 200, 30], abs=1e-6)
+    assert drawn.features["g"]["centre_mm"] == pytest.approx([60, 208, 50], abs=1e-6)
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    assert walls[drawn.features["lip"]["wall"]]["area_mm2"] == pytest.approx((50 - 4 - 3) * 120 - 9 * math.pi)
+
+
+@needs_gmsh
+@pytest.mark.parametrize("described, says", [
+    (part(rectangle(), bent(flange(), 4), cutout("h", [60, 7], "lip", **ROUND)), "The cutout h lies where the bend of lip is drawn"),
+    (part(rectangle(), bent(flange(), 4), bent(flange("lip", (60, 200, 50), 15, ident="top"), 3),
+          cutout("h", [60, 45], "lip", **{"is": "round", "diameter_mm": 6})), "The cutout h lies where the bend of top is drawn"),
+    (part(rectangle(), flange(), cutout("h", [60, 47], "lip", **ROUND)),
+     "The cutout h, centred at [60, 47] mm in the flange lip, reaches its edge; a cutout in a flange is a hole"),
+    (part(rectangle(), flange(), cutout("h", [60, 80], "lip", **ROUND)), "lies outside it, so it cuts nothing"),
+    (part(rectangle(), flange(), cutout("h", [60, 25], "lip", **ROUND), cutout("g", [66, 25], "lip", **ROUND)), "The cutouts h and g meet"),
+])
+def test_a_flanges_cutout_that_is_no_hole_in_its_flat_is_refused_saying_why(tmp_path, described, says):
+    with pytest.raises(RecipeRefused, match=re.escape(says)):
+        draw_recipe(read_recipe(described), tmp_path / "part.step")
+    assert not list(tmp_path.iterdir())
+
+
+# --- flanges along part of a side (ADR-0226 amendment 7) ---------------------------------------------------------------------------
+
+def tab(length, along, **changed):
+    return {**flange(**changed), "length_mm": length, "along_mm": along}
+
+
+@needs_gmsh
+def test_a_flange_along_part_of_a_side_stands_where_its_middle_is_placed_along_that_side(tmp_path):
+    # the far side (y = 200) runs along x from 0: a tab 40 long centred 45 along it stands from x = 25 to 65; its hole is placed from
+    # its own end, so 10 along it is x = 35
+    drawn = draw_recipe(read_recipe(part(rectangle(), tab(40, 45), cutout("h", [10, 25], "lip", **ROUND))), tmp_path / "tab.step")
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    lip, plate = walls[drawn.features["lip"]["wall"]], walls[drawn.features["plate"]["wall"]]
+    assert lip["area_mm2"] == pytest.approx(40 * 50 - 25 * math.pi) and plate["area_mm2"] == pytest.approx(200 * 120)
+    assert lip["centre_mm"][0] == pytest.approx((2000 * 45 - 25 * math.pi * 35) / (2000 - 25 * math.pi), abs=1e-6)
+    assert drawn.features["h"]["centre_mm"] == pytest.approx([35, 200, 25], abs=1e-6)
+    assert [(j["is"], j["angle_degrees"]) for j in drawn.part_map["wall_joins"]] == [("corner", 90.0)]
+    assert sorted(drawn.edge_names[plate["id"]].values()) == ["side.1", "side.2", "side.3/1", "side.3/2", "side.3/3", "side.4"]
+    # two tabs on one side, and one on the side x = 120, which runs along y from 0: 150 along it is y = 150
+    two = draw_recipe(read_recipe(part(rectangle(), tab(30, 20, ident="one"), tab(30, 100, ident="two"),
+                                       tab(50, 150, at=(120, 100, 0), ident="side"))), tmp_path / "tabs.step")
+    walls = {w["id"]: w for w in two.part_map["walls"]}
+    assert [walls[two.features[f]["wall"]]["centre_mm"] for f in ("one", "two", "side")] == [
+        pytest.approx([20, 200, 25], abs=1e-6), pytest.approx([100, 200, 25], abs=1e-6), pytest.approx([120, 150, 25], abs=1e-6)]
+    assert len(two.part_map["wall_joins"]) == 3
+
+
+@needs_gmsh
+def test_a_bent_flange_along_part_of_a_side_notches_its_sheet_under_its_bend(tmp_path):
+    # bent 3 mm: under the tab the plate's flat stops 3 mm short of the edge drawn sharp, a notch 40 long; beside it the plate runs to
+    # that edge. At an end of the side, the corner moves in instead.
+    drawn = draw_recipe(read_recipe(part(rectangle(), bent(tab(40, 60), 3))), tmp_path / "tab.step")
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    plate, lip, bend = (walls[drawn.features[f]["wall"]] for f in ("plate", "lip", "lip.bend"))
+    assert plate["area_mm2"] == pytest.approx(200 * 120 - 40 * 3) and lip["area_mm2"] == pytest.approx(47 * 40)
+    assert bend["area_mm2"] == pytest.approx(3 * math.pi / 2 * 40)
+    assert len(next(lp for lp in plate["loops"] if lp["is"] == "outline")["pieces"]) == 8
+    at_end = draw_recipe(read_recipe(part(rectangle(), bent(tab(40, 100), 3))), tmp_path / "end.step")
+    plate = next(w for w in at_end.part_map["walls"] if w["id"] == at_end.features["plate"]["wall"])
+    assert plate["area_mm2"] == pytest.approx(200 * 120 - 40 * 3)
+    assert len(next(lp for lp in plate["loops"] if lp["is"] == "outline")["pieces"]) == 6
+    # two tabs, bent, and a whole flange bent on the next side: each notched where it stands, the corners apart
+    both = draw_recipe(read_recipe(part(rectangle(), bent(tab(30, 20, ident="one"), 3), bent(tab(30, 100, ident="two"), 3),
+                                        bent(flange(at=(120, 100, 0), ident="side"), 2))), tmp_path / "both.step")
+    plate = next(w for w in both.part_map["walls"] if w["id"] == both.features["plate"]["wall"])
+    assert plate["area_mm2"] == pytest.approx(200 * 120 - 2 * 30 * 3 - 200 * 2)
+    assert len(both.part_map["walls"]) == 7 and {j["is"] for j in both.part_map["wall_joins"]} == {"smooth"}
+
+
+@pytest.mark.parametrize("described, says", [
+    (part(rectangle(), {**flange(), "length_mm": 40}), "states its length along its edge and where its middle is along it together"),
+    (part(rectangle(), tab(0, 60)), "The flange lip's length along its edge is 0 mm"),
+])
+def test_a_flange_along_part_of_a_side_stated_wrong_is_refused_saying_why(described, says):
+    with pytest.raises(RecipeRefused, match=says):
+        read_recipe(described)
+
+
+@needs_gmsh
+@pytest.mark.parametrize("described, says", [
+    (part(rectangle(), tab(40, 110)), "The flange lip runs from 90 mm to 130 mm along its edge of plate, which is 120 mm long"),
+    (part(rectangle(), tab(40, 20.0005)), "The flange lip stops 0.0005 mm short of an end of its edge of plate"),
+    (part(rectangle(), bent(tab(40, 30, ident="one"), 3), tab(40, 60, ident="two")),
+     "The flanges two and one stand on parts of one side of plate that meet"),
+    (part(rectangle(), tab(40, 30, ident="one"), tab(40, 60, ident="two")), "The walls one and two meet where no move joins them"),
+    (part(rectangle(), bent(tab(40, 100), 3), tab(50, 175, at=(120, 100, 0), ident="side")),
+     "The flange side stands on a side of plate that the bend of lip shortens"),
+    (part(rectangle(), flange(at=(120, 100, 0), ident="side"), bent(tab(50, 100, wall="side", at=(120, 100, 50), height=10, ident="top"), 2)),
+     "The flange top is bent along part of a side of the flange side; a bend along part of a side stands on a sheet today"),
+    (part(rectangle(), bent(tab(40, 60), 3), cutout("h", [60, 193], **ROUND)), "The cutout h lies where the bend of lip is drawn"),
+])
+def test_a_flange_along_part_of_a_side_that_cannot_be_drawn_is_refused_saying_why(tmp_path, described, says):
+    with pytest.raises(RecipeRefused, match=re.escape(says)):
         draw_recipe(read_recipe(described), tmp_path / "part.step")
     assert not list(tmp_path.iterdir())
 

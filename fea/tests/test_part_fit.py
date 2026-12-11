@@ -195,7 +195,7 @@ def test_the_tool_holds_a_read_part_against_designs_in_the_order_asked(tmp_path)
     # five holes in a line are where a rib's holes could be, so its sizes fit; redrawn it is another part, so it is not changeable
     assert rib["fits"] and not rib["changeable"] and rib["description"] is None and rib["why_not"]
     assert row["fits"] and row["changeable"] and row["sizes"] == {name: float(value) for name, value in asked.items()} and row["description"]["sizes"] == asked
-    assert set(row) == {"id", "fits", "sizes", "measured", "kept", "changeable", "description", "why_not", "drawn"} and rib["drawn"] and row["drawn"]
+    assert set(row) == {"id", "fits", "sizes", "measured", "kept", "changeable", "description", "why_not", "drawn", "motion"} and rib["drawn"] and row["drawn"]
     # of many designs every one is fitted, and only the first three that fit are drawn: a fourth that fits says so and no more
     many = held({"part_map": theirs, "designs": [{"id": f"row-{n}", "description": DESIGN} for n in range(5)]}, "many")
     assert [(m["fits"], m["drawn"], m["changeable"]) for m in many["matches"]] == [(True, True, True)] * 3 + [(True, False, False)] * 2

@@ -5,8 +5,9 @@
  * it; a reader for each other record follows. Nothing here computes a result (ADR-0001). Pure, so `tests/one-tree.test.ts` holds it.
  */
 import { setupRows, wallList } from "./part-page";
-import { REBUILT_WITHIN_MM } from "./rebuilt-part";
+import { REBUILT_WITHIN_MM, rebuiltAxes } from "./rebuilt-part";
 import type { PartCheck, PartMap, PartSetup, Plan, PlanStep } from "./studio-api";
+import { limitWords, type SizeLimits } from "./size-limits";
 
 /** Where a row's value came from: the engineer's own words, the file brought, an agent's proposal, or a written rule of ours. */
 export type RowSource = "said" | "file" | "agent" | "rule";
@@ -123,6 +124,8 @@ export type TreeDesign = {
   name: string; proposed: boolean; sizes: readonly { name: string; role: string; value: number; unit: string; measured: boolean }[];
   /** `file`: no design of the library, the part rebuilt from its own file as named sizes (ADR-0226); the library's otherwise */
   from?: "library" | "file"; notes?: readonly string[];
+  /** what the engineer lets change of the sizes (ADR-0224 amendment 1), on the model's own design; null or absent until they say */
+  limits?: SizeLimits | null;
 };
 
 /** The library design a part is, in a sentence or two (ADR-0215): proposed, with how many of its named sizes the file's shape gave;
@@ -132,9 +135,10 @@ export function designWords(design: TreeDesign): string {
     // the part rebuilt from the engineer's own file (ADR-0226): every size is read off it, and its drawing was checked against it
     const all = design.sizes.length;
     const notes = (design.notes ?? []).map((note) => ` ${note}`).join("");
+    // taken, the part moves onto that drawing, laid in the description's own axes, what was set up on the file going with it (amendment 1)
     return design.proposed
-      ? `No design of the library is this part, so the CAD agent rebuilt it from your file as ${all} named size${all === 1 ? "" : "s"} and drew it again: the drawing is your part to within ${REBUILT_WITHIN_MM} mm.${notes}`
-      : `This part is your file, rebuilt as ${all} named size${all === 1 ? "" : "s"}. Name a size and its new value to change it, best before you set the part up: the part is drawn again, and what is set up on your own file is not carried over to it yet.`;
+      ? `No design of the library is this part, so the CAD agent rebuilt it from your file as ${all} named size${all === 1 ? "" : "s"} and drew it again: the drawing is your part to within ${REBUILT_WITHIN_MM} mm.${notes} Use them and the part is that drawing from here on, in its own axes: ${rebuiltAxes(design.sizes.map((size) => size.name))}.`
+      : `This part is your file, rebuilt as ${all} named size${all === 1 ? "" : "s"}. Name a size and its new value to change it: the part is drawn again, and what you set up on it is carried over or said where it cannot be.`;
   }
   if (!design.proposed) {
     return `This part is the library's ${design.name}. Name a size and its new value to change it: the part is drawn again and what you set up on it is carried over.`;
@@ -165,7 +169,8 @@ export function designRows(design: TreeDesign | null | undefined, sources: Sourc
   const offered = sizeSources(design);
   return [
     { id: "design", numbered: false, label: "This part is", value: design.name, detail: null, source: "agent", quote: null, proposed },
-    ...design.sizes.map((size): TreeRow => ({ id: size.name, numbered: false, label: capital(size.role), value: sizeWords(size.value, size.unit), detail: null,
+    ...design.sizes.map((size): TreeRow => ({ id: size.name, numbered: false, label: capital(size.role), value: sizeWords(size.value, size.unit),
+      detail: proposed ? null : limitWords(design.limits?.[size.name], size.unit),
       // a rebuilt part's sizes are the agent's finding until the engineer takes them (ADR-0226); taken, they are the file's
       ...(proposed ? (design.from === "file" ? { source: "agent" as const, quote: null } : offered[size.name]) : sources[size.name] ?? { source: "agent" as const, quote: null }),
       // a size nobody gave and no file shows is the design's own value: it stays a proposal on the model (ADR-0215)

@@ -1,9 +1,9 @@
 {
  "about": "A part's repair as GET /v1/part-repairs/{id} answers it once done. Written by scripts/make-part-page-fixtures.py --repairs from a running API on the fea library's public product wing (fea/tests/part_library.py), set up and repaired as tests/fixtures/planner/part-approve-repair-wing.json approves it.",
- "job_id": "421967e1-435e-4ad9-9dad-170ce4691175",
+ "job_id": "5b197bdc-0746-49e7-991c-792d31057f31",
  "state": "done",
- "started_at": "2026-12-04T06:49:04.796441+00:00",
- "finished_at": "2026-12-04T06:51:34.255578+00:00",
+ "started_at": "2026-12-11T22:31:35.279273+00:00",
+ "finished_at": "2026-12-11T22:32:05.414416+00:00",
  "stage": null,
  "stages_done": [
   "check",
@@ -19,12 +19,12 @@
   "site",
   "repair"
  ],
- "message": "The adhesive stays elastic at the lower skin's load at the repair: 26.17 N/mm of tension there, and its elastic limit load is 228.8 N/mm.",
+ "message": "The adhesive stays elastic at the lower skin's load at the repair: 26.25 N/mm of tension there, and its elastic limit load is 228.9 N/mm.",
  "run_id": null,
  "result": {
   "schema": "anisotropy.part-repair.v1",
   "state": "checked",
-  "says": "The adhesive stays elastic at the lower skin's load at the repair: 26.17 N/mm of tension there, and its elastic limit load is 228.8 N/mm.",
+  "says": "The adhesive stays elastic at the lower skin's load at the repair: 26.25 N/mm of tension there, and its elastic limit load is 228.9 N/mm.",
   "elastic": true,
   "wall": {
    "id": "W2",
@@ -64,24 +64,24 @@
    }
   },
   "load": {
-   "running_N_per_mm": 26.1747,
+   "running_N_per_mm": 26.2478,
    "sense": "tension",
-   "direction_degrees": -0.310885,
+   "direction_degrees": -0.710532,
    "at_mm": [
-    163.980131,
-    218.427776,
-    -13.962716
+    160.522893,
+    223.239004,
+    -14.081659
    ],
-   "across_N_per_mm": 0.148262,
+   "across_N_per_mm": 0.140299,
    "N_N_per_mm": [
-    26.174,
-    0.149028,
-    -0.141216
+    26.2438,
+    0.144314,
+    -0.323729
    ],
    "M_N": [
-    -0.0830211,
-    -0.283056,
-    -0.128388
+    -0.0136672,
+    -0.189571,
+    -0.108987
    ],
    "points": 465,
    "reach_mm": 50.0
@@ -108,40 +108,40 @@
     45.0
    ],
    "stack_in_load_axes_degrees": [
-    45.310885,
-    -44.689115,
-    0.310885,
-    -89.689115,
-    -89.689115,
-    0.310885,
-    -44.689115,
-    45.310885
+    45.710532,
+    -44.289468,
+    0.710532,
+    -89.289468,
+    -89.289468,
+    0.710532,
+    -44.289468,
+    45.710532
    ],
    "patch_in_load_axes_degrees": [
-    -89.689115,
-    0.310885,
-    -44.689115,
-    45.310885
+    -89.289468,
+    0.710532,
+    -44.289468,
+    45.710532
    ],
    "cover_in_load_axes_degrees": []
   },
   "repair_file": {
    "units": "mm-MPa",
    "title": "Lower skin repair, cut from a part's wall",
-   "source": "Cut from wall W2 (Lower skin) of a part solved as it is set up: the wall's own layup in region R1, turned into the axes of its largest principal in-plane running load within 50 mm of the site, 26.17 N/mm at -0.3109 degrees from the wall's 0 degree direction (tension); the load stated is its size. The adhesive's values are the request's.",
+   "source": "Cut from wall W2 (Lower skin) of a part solved as it is set up: the wall's own layup in region R1, turned into the axes of its largest principal in-plane running load within 50 mm of the site, 26.25 N/mm at -0.7105 degrees from the wall's 0 degree direction (tension); the load stated is its size. The adhesive's values are the request's.",
    "kind": "flush",
    "parent": {
     "library": "im7-8552",
     "ply_thickness": 0.18288,
     "layup": [
-     45.310885,
-     -44.689115,
-     0.310885,
-     -89.689115,
-     -89.689115,
-     0.310885,
-     -44.689115,
-     45.310885
+     45.710532,
+     -44.289468,
+     0.710532,
+     -89.289468,
+     -89.289468,
+     0.710532,
+     -44.289468,
+     45.710532
     ]
    },
    "damage": {
@@ -162,13 +162,13 @@
     "width": 200.0
    },
    "applied": {
-    "load": 26.1747
+    "load": 26.2478
    }
   },
   "hand": {
-   "largest_shear_MPa": 3.43132,
+   "largest_shear_MPa": 3.4396,
    "at": "the inner end of the ledge of step 2",
-   "elastic_limit_load_N_per_mm": 228.845,
+   "elastic_limit_load_N_per_mm": 228.932,
    "report": {
     "units": {
      "length": "mm",
@@ -180,6 +180,10 @@
     },
     "kind": "flush",
     "patch_shape": "round",
+    "panel_held": "flat",
+    "gauge": null,
+    "pocket": null,
+    "delamination": null,
     "sizes": {
      "thickness": 1.46304,
      "patch_thickness": 0.73152,
@@ -197,90 +201,90 @@
      "repair_diameter": 100.0
     },
     "patch_layup": [
-     -89.689115,
-     0.310885,
-     -44.689115,
-     45.310885
+     -89.289468,
+     0.710532,
+     -44.289468,
+     45.710532
     ],
     "regions": [
      {
       "kind": "parent",
-      "name": "Laminate ply 1 (45.3109°)",
+      "name": "Laminate ply 1 (45.7105°)",
       "r0": 0.0,
       "r1": 100.0,
       "z0": 0.0,
       "z1": 0.18288,
-      "angle": 45.310885,
+      "angle": 45.710532,
       "step": null
      },
      {
       "kind": "parent",
-      "name": "Laminate ply 2 (-44.6891°)",
+      "name": "Laminate ply 2 (-44.2895°)",
       "r0": 0.0,
       "r1": 100.0,
       "z0": 0.18288,
       "z1": 0.36576,
-      "angle": -44.689115,
+      "angle": -44.289468,
       "step": null
      },
      {
       "kind": "parent",
-      "name": "Laminate ply 3 (0.310885°)",
+      "name": "Laminate ply 3 (0.710532°)",
       "r0": 0.0,
       "r1": 100.0,
       "z0": 0.36576,
       "z1": 0.54864,
-      "angle": 0.310885,
+      "angle": 0.710532,
       "step": null
      },
      {
       "kind": "parent",
-      "name": "Laminate ply 4 (-89.6891°)",
+      "name": "Laminate ply 4 (-89.2895°)",
       "r0": 0.0,
       "r1": 100.0,
       "z0": 0.54864,
       "z1": 0.73152,
-      "angle": -89.689115,
+      "angle": -89.289468,
       "step": null
      },
      {
       "kind": "parent",
-      "name": "Laminate ply 5 (-89.6891°)",
+      "name": "Laminate ply 5 (-89.2895°)",
       "r0": 12.5,
       "r1": 100.0,
       "z0": 0.73152,
       "z1": 0.9143999999999999,
-      "angle": -89.689115,
+      "angle": -89.289468,
       "step": 4
      },
      {
       "kind": "parent",
-      "name": "Laminate ply 6 (0.310885°)",
+      "name": "Laminate ply 6 (0.710532°)",
       "r0": 25.0,
       "r1": 100.0,
       "z0": 0.9143999999999999,
       "z1": 1.09728,
-      "angle": 0.310885,
+      "angle": 0.710532,
       "step": 3
      },
      {
       "kind": "parent",
-      "name": "Laminate ply 7 (-44.6891°)",
+      "name": "Laminate ply 7 (-44.2895°)",
       "r0": 37.50000000000001,
       "r1": 100.0,
       "z0": 1.09728,
       "z1": 1.2801599999999997,
-      "angle": -44.689115,
+      "angle": -44.289468,
       "step": 2
      },
      {
       "kind": "parent",
-      "name": "Laminate ply 8 (45.3109°)",
+      "name": "Laminate ply 8 (45.7105°)",
       "r0": 50.0,
       "r1": 100.0,
       "z0": 1.2801599999999997,
       "z1": 1.46304,
-      "angle": 45.310885,
+      "angle": 45.710532,
       "step": 1
      },
      {
@@ -365,42 +369,42 @@
      },
      {
       "kind": "patch",
-      "name": "Patch ply 1 (-89.6891°)",
+      "name": "Patch ply 1 (-89.2895°)",
       "r0": 0.0,
       "r1": 12.4,
       "z0": 0.8315199999999999,
       "z1": 1.0144,
-      "angle": -89.689115,
+      "angle": -89.289468,
       "step": 4
      },
      {
       "kind": "patch",
-      "name": "Patch ply 2 (0.310885°)",
+      "name": "Patch ply 2 (0.710532°)",
       "r0": 0.0,
       "r1": 24.900000000000002,
       "z0": 1.0144,
       "z1": 1.19728,
-      "angle": 0.310885,
+      "angle": 0.710532,
       "step": 3
      },
      {
       "kind": "patch",
-      "name": "Patch ply 3 (-44.6891°)",
+      "name": "Patch ply 3 (-44.2895°)",
       "r0": 0.0,
       "r1": 37.4,
       "z0": 1.19728,
       "z1": 1.38016,
-      "angle": -44.689115,
+      "angle": -44.289468,
       "step": 2
      },
      {
       "kind": "patch",
-      "name": "Patch ply 4 (45.3109°)",
+      "name": "Patch ply 4 (45.7105°)",
       "r0": 0.0,
       "r1": 49.9,
       "z0": 1.3801599999999998,
       "z1": 1.56304,
-      "angle": 45.310885,
+      "angle": 45.710532,
       "step": 1
      }
     ],
@@ -429,25 +433,25 @@
        "name": "Ledge of step 1",
        "length": 12.5,
        "patch_thickness": 0.18288,
-       "patch_modulus": 35180.60449585974,
+       "patch_modulus": 34155.27352132136,
        "laminate_thickness": 1.2801599999999997,
-       "laminate_modulus": 63149.443988045656
+       "laminate_modulus": 63295.91984155113
       },
       {
        "name": "Ledge of step 2",
        "length": 12.5,
        "patch_thickness": 0.36576,
-       "patch_modulus": 35996.63489071437,
+       "patch_modulus": 36020.16775512492,
        "laminate_thickness": 1.09728,
-       "laminate_modulus": 67538.90710512508
+       "laminate_modulus": 67531.06281698824
       },
       {
        "name": "Ledge of step 3",
        "length": 12.5,
        "patch_thickness": 0.54864,
-       "patch_modulus": 76832.37806170007,
+       "patch_modulus": 76833.98895958009,
        "laminate_thickness": 0.9143999999999999,
-       "laminate_modulus": 49345.91564541583
+       "laminate_modulus": 49344.94910668781
       },
       {
        "name": "Floor",
@@ -458,7 +462,7 @@
        "laminate_modulus": 59653.33905152242
       }
      ],
-     "load": 26.1747,
+     "load": 26.2478,
      "answer": {
       "units": {
        "force": "N/mm",
@@ -466,71 +470,71 @@
        "length": "mm"
       },
       "lambda_length": [
-       16.192124882043828,
-       11.821992787370514,
-       8.467318687264287,
+       16.414343492353908,
+       11.818816723180484,
+       8.467312849150206,
        8.462419095242408
       ],
       "shared_forces": [
-       1.9295687868001232,
-       3.9486520547500503,
-       12.642195378501551,
-       13.08735
+       1.8785637203783219,
+       3.9622683919938906,
+       12.677767964116573,
+       13.123900000000003
       ],
       "boundary_forces": [
        0.0,
-       2.7816467308067594,
-       7.576749121473186,
-       12.863643047914646,
-       13.087255479166984
+       2.7508554557630984,
+       7.600096114484992,
+       12.899701699374203,
+       13.123805271562023
       ],
       "shear_at_ends": [
        [
-        2.4995057061483896,
-        1.1037566625176984
+        2.466831384636845,
+        1.1454480604804607
        ],
        [
-        1.1037566625176984,
-        3.4313231940518816
+        1.1454480604804615,
+        3.439602401124134
        ],
        [
-        3.4313231940518842,
-        0.15144814512669463
+        3.4396024011241364,
+        0.1517807848786899
        ],
        [
-        0.15144814512669583,
-        1.4430984996196926e-16
+        0.15178078487868962,
+        -4.810328332065641e-16
        ]
       ],
       "peak_shear": {
-       "value": 3.4313231940518816,
+       "value": 3.439602401124134,
        "step": 2,
        "end": "end"
       },
       "adherend_stresses": [
        [
-        15.210229280439412,
-        20.446428571428573
+        15.041860541136803,
+        20.503530808648925
        ],
        [
-        20.715083993529053,
-        21.319128453260102
+        20.778915448613823,
+        21.413809186567608
        ],
        [
-        23.44641850378143,
-        20.338966402588383
+        23.51214220504193,
+        20.393376952662962
        ],
        [
-        17.890495788450057,
-        18.19643612216393
+        17.94045996221843,
+        18.247072261354166
        ]
       ],
-      "elastic_limit_load": 228.84495443658494
+      "elastic_limit_load": 228.93169272781358
      }
     }
    }
   },
-  "basis": "The part was solved once as it is set up, without the repair in it. The load at the repair is the largest principal in-plane running load of the lower skin (W2) within 50 mm of the site, from 465 points of the solve, at -0.3109 degrees from its 0 degree direction. The repair is cut from the wall's own layup, turned into that load's axes, and worked by hand along it at the load's size: the engine's stepped lap, shear lag, elastic. The load across it (0.1483 N/mm) and the wall's bending there are not in the repair's slice, and the wall is taken flat at the repair.",
+  "basis": "The part was solved once as it is set up, without the repair in it. The load at the repair is the largest principal in-plane running load of the lower skin (W2) within 50 mm of the site, from 465 points of the solve, at -0.7105 degrees from its 0 degree direction. The repair is cut from the wall's own layup, turned into that load's axes, and worked by hand along it at the load's size: the engine's stepped lap, shear lag, elastic. The load across it (0.1403 N/mm) and the wall's bending there are not in the repair's slice, and the wall is taken flat at the repair.",
   "not_the_strength": "Not the repair's strength: the adhesive yields before it fails.",
   "setup": {
    "schema": "anisotropy.part-setup.v1",
@@ -643,9 +647,9 @@
       }
      ],
      "zero_degrees": [
-      0.999996,
+      0.999998,
       0.0,
-      0.002854
+      0.001923
      ]
     }
    ],
@@ -691,10 +695,43 @@
    "state": "solved",
    "mesh": {
     "elements": 28464,
-    "nodes": 84053,
+    "nodes": 27801,
     "element_size_mm": 8.5,
-    "element": "S8R",
-    "element_size_from": "the part's 1.93556e+06 mm2 over about 2000 elements, and at least 4 across its narrowest wall (29.7068 mm), to two figures, gave 7.4 mm and about 35,347 elements; the size was made larger to stay within the 30,000 elements a solve here takes, to 8.5 mm, so the narrowest wall is 3.5 elements across"
+    "element": "MITC4",
+    "element_size_from": "the part's 1.93556e+06 mm2 over about 2000 elements, and at least 4 across its narrowest wall (29.7068 mm), to two figures, gave 7.4 mm and about 35,347 elements; the size was made larger to stay within the 30,000 elements a solve here takes, to 8.5 mm, so the narrowest wall is 3.5 elements across",
+    "quality": {
+     "elements": 28464,
+     "corner_angle_degrees": {
+      "least": 14.84,
+      "least_wall": "W6",
+      "most": 162.6,
+      "most_wall": "W5"
+     },
+     "aspect_ratio": {
+      "most": 4.812,
+      "wall": "W5",
+      "at_mm": [
+       405.8,
+       0.0,
+       2.594
+      ]
+     },
+     "limits": {
+      "aspect_ratio_most": 10.0,
+      "corner_angle_least_degrees": 10.0,
+      "corner_angle_most_degrees": 160.0
+     },
+     "poor": 15,
+     "poor_on": {
+      "W5": 3,
+      "W6": 3,
+      "W7": 3,
+      "W8": 3,
+      "W9": 3
+     },
+     "beside_lowest": [],
+     "says": "15 of the 28,464 elements are badly shaped (a corner under 10 or over 160 degrees, or sides past 10 to 1): 3 on W5, 3 on W6, 3 on W7, 3 on W8, 3 on W9; none lies beside a wall's lowest strength ratio; the worst have corners between 14.8 and 163 degrees, sides at most 4.81 to 1"
+    }
    },
    "displacement": {
     "largest_mm": 18.4959,
@@ -705,31 +742,215 @@
     ],
     "wall": "W1",
     "vector_mm": [
-     0.031749,
-     0.057022,
-     18.49574
+     0.032007,
+     0.057003,
+     18.495781
     ]
    },
    "walls": [
     {
      "id": "W1",
      "name": "Upper skin",
-     "lowest_strength_ratio": 21.0481,
+     "lowest_strength_ratio": 20.3516,
      "ply": 3,
      "angle_degrees": 0.0,
      "at_mm": [
-      171.628489,
-      1.742768,
-      32.004101
+      173.991672,
+      -1e-06,
+      31.934219
      ],
      "criterion": "max_stress",
      "mode": "longitudinal compression",
-     "region": "R1"
+     "region": "R1",
+     "at_held_edge": true,
+     "hot_spots": [
+      {
+       "lowest_strength_ratio": 20.3516,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "mode": "longitudinal compression",
+       "at_mm": [
+        173.991672,
+        -1e-06,
+        31.934219
+       ]
+      },
+      {
+       "lowest_strength_ratio": 22.4313,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "mode": "longitudinal compression",
+       "at_mm": [
+        204.406095,
+        1.740523,
+        30.573476
+       ]
+      },
+      {
+       "lowest_strength_ratio": 22.4771,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "mode": "longitudinal compression",
+       "at_mm": [
+        143.547283,
+        1.750021,
+        32.228955
+       ]
+      },
+      {
+       "lowest_strength_ratio": 22.7211,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "mode": "longitudinal compression",
+       "at_mm": [
+        114.210387,
+        1.760438,
+        31.224187
+       ]
+      },
+      {
+       "lowest_strength_ratio": 24.9144,
+       "ply": 6,
+       "angle_degrees": 0.0,
+       "mode": "longitudinal compression",
+       "at_mm": [
+        147.192635,
+        48.021131,
+        31.529396
+       ]
+      }
+     ],
+     "ratio_area": {
+      "wall_area_mm2": 864729.642,
+      "below": [
+       {
+        "ratio": 1.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 1.5,
+        "share": 0.0
+       },
+       {
+        "ratio": 2.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 3.0,
+        "share": 0.0
+       }
+      ],
+      "within_of_lowest": [
+       {
+        "times": 1.1,
+        "ratio": 22.3868,
+        "share": 0.0005
+       },
+       {
+        "times": 1.5,
+        "ratio": 30.5274,
+        "share": 0.0415
+       },
+       {
+        "times": 2.0,
+        "ratio": 40.7032,
+        "share": 0.1105
+       }
+      ],
+      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+     },
+     "largest_stress": {
+      "sigma1_tension": {
+       "MPa": 21.7966,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "face": "toward side B",
+       "at_mm": [
+        114.261414,
+        76.754126,
+        30.677326
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W3, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma1_compression": {
+       "MPa": -84.3363,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "face": "toward side A",
+       "at_mm": [
+        173.991672,
+        -1e-06,
+        31.934219
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W5, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_tension": {
+       "MPa": 0.939997,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "face": "toward side A",
+       "at_mm": [
+        424.753536,
+        1.761665,
+        2.01599
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W2, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_compression": {
+       "MPa": -4.17078,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "face": "toward side A",
+       "at_mm": [
+        165.785847,
+        0.0,
+        31.95071
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W5, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "tau12": {
+       "MPa": 3.11896,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "face": "toward side A",
+       "at_mm": [
+        174.002485,
+        -1e-06,
+        32.299819
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W5, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      }
+     },
+     "lowest_face": {
+      "ply": 3,
+      "angle_degrees": 0.0,
+      "face": "toward side A",
+      "height_mm": 0.36576,
+      "stress_MPa": [
+       -84.3363,
+       -1.50838,
+       0.112979
+      ],
+      "strength_ratio": 20.3516,
+      "mode": "longitudinal compression",
+      "value_known": false,
+      "why": "it lies at the joint where W1 meets W5, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+     }
     },
     {
      "id": "W2",
      "name": "Lower skin",
-     "lowest_strength_ratio": 16.9192,
+     "lowest_strength_ratio": 17.248,
      "ply": 4,
      "angle_degrees": 90.0,
      "at_mm": [
@@ -739,12 +960,202 @@
      ],
      "criterion": "max_stress",
      "mode": "transverse tension",
-     "region": "R1"
+     "region": "R1",
+     "not_known": {
+      "is": "held joint",
+      "walls": [
+       "W3",
+       "W5"
+      ]
+     },
+     "hot_spots": [
+      {
+       "lowest_strength_ratio": 17.248,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        110.801239,
+        1.759548,
+        -15.455181
+       ]
+      },
+      {
+       "lowest_strength_ratio": 18.0355,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        57.872814,
+        1.733887,
+        -14.385519
+       ]
+      },
+      {
+       "lowest_strength_ratio": 19.2057,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        110.783822,
+        31.54927,
+        -15.455261
+       ]
+      },
+      {
+       "lowest_strength_ratio": 19.3033,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        30.456809,
+        1.668952,
+        -11.41687
+       ]
+      },
+      {
+       "lowest_strength_ratio": 19.3513,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        86.590861,
+        9.980884,
+        -15.428368
+       ]
+      }
+     ],
+     "ratio_area": {
+      "wall_area_mm2": 852821.845,
+      "below": [
+       {
+        "ratio": 1.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 1.5,
+        "share": 0.0
+       },
+       {
+        "ratio": 2.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 3.0,
+        "share": 0.0
+       }
+      ],
+      "within_of_lowest": [
+       {
+        "times": 1.1,
+        "ratio": 18.9728,
+        "share": 0.0013
+       },
+       {
+        "times": 1.5,
+        "ratio": 25.872,
+        "share": 0.0487
+       },
+       {
+        "times": 2.0,
+        "ratio": 34.496,
+        "share": 0.1312
+       }
+      ],
+      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+     },
+     "largest_stress": {
+      "sigma1_tension": {
+       "MPa": 75.0067,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "face": "toward side A",
+       "at_mm": [
+        44.180212,
+        4.5e-05,
+        -13.428986
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W5, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma1_compression": {
+       "MPa": -18.9928,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "face": "toward side B",
+       "at_mm": [
+        114.256894,
+        114.90541,
+        -15.050906
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W3, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_tension": {
+       "MPa": 3.7136,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "face": "toward side A",
+       "at_mm": [
+        110.801239,
+        1.759548,
+        -15.455181
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W3, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_compression": {
+       "MPa": -0.469681,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "face": "toward side A",
+       "at_mm": [
+        4.690975,
+        35.950984,
+        -1.786376
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W2, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "tau12": {
+       "MPa": -2.79584,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "face": "toward side A",
+       "at_mm": [
+        44.142254,
+        9e-05,
+        -13.792772
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W5, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      }
+     },
+     "lowest_face": {
+      "ply": 4,
+      "angle_degrees": 90.0,
+      "face": "toward side A",
+      "height_mm": 0.18288,
+      "stress_MPa": [
+       -0.508875,
+       3.7136,
+       -0.638133
+      ],
+      "strength_ratio": 17.248,
+      "mode": "transverse tension",
+      "value_known": false,
+      "why": "it lies at the joint where W2 meets W3, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+     }
     },
     {
      "id": "W3",
      "name": "Front spar",
-     "lowest_strength_ratio": 19.3126,
+     "lowest_strength_ratio": 19.9211,
      "ply": 5,
      "angle_degrees": 90.0,
      "at_mm": [
@@ -754,12 +1165,202 @@
      ],
      "criterion": "max_stress",
      "mode": "transverse tension",
-     "region": "R1"
+     "region": "R1",
+     "not_known": {
+      "is": "held joint",
+      "walls": [
+       "W2",
+       "W5"
+      ]
+     },
+     "hot_spots": [
+      {
+       "lowest_strength_ratio": 19.9211,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        112.31712,
+        1.760623,
+        -13.635183
+       ]
+      },
+      {
+       "lowest_strength_ratio": 22.5178,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        112.68288,
+        35.090048,
+        -13.62168
+       ]
+      },
+      {
+       "lowest_strength_ratio": 22.9034,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        112.31712,
+        64.903879,
+        -13.63387
+       ]
+      },
+      {
+       "lowest_strength_ratio": 23.5675,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        112.31712,
+        98.238742,
+        -13.639629
+       ]
+      },
+      {
+       "lowest_strength_ratio": 24.4246,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        112.31712,
+        126.761026,
+        -13.625938
+       ]
+      }
+     ],
+     "ratio_area": {
+      "wall_area_mm2": 92039.701,
+      "below": [
+       {
+        "ratio": 1.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 1.5,
+        "share": 0.0
+       },
+       {
+        "ratio": 2.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 3.0,
+        "share": 0.0
+       }
+      ],
+      "within_of_lowest": [
+       {
+        "times": 1.1,
+        "ratio": 21.9132,
+        "share": 0.0014
+       },
+       {
+        "times": 1.5,
+        "ratio": 29.8817,
+        "share": 0.0355
+       },
+       {
+        "times": 2.0,
+        "ratio": 39.8422,
+        "share": 0.0856
+       }
+      ],
+      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+     },
+     "largest_stress": {
+      "sigma1_tension": {
+       "MPa": 61.6436,
+       "ply": 6,
+       "angle_degrees": 0.0,
+       "face": "toward side B",
+       "at_mm": [
+        112.13424,
+        6.570734,
+        -13.631602
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W3, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma1_compression": {
+       "MPa": -67.7635,
+       "ply": 6,
+       "angle_degrees": 0.0,
+       "face": "toward side B",
+       "at_mm": [
+        112.13424,
+        6.57059,
+        29.146521
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W3, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_tension": {
+       "MPa": 3.2153,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "face": "toward side B",
+       "at_mm": [
+        112.31712,
+        1.760623,
+        -13.635183
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W3, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_compression": {
+       "MPa": -3.53557,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "face": "toward side B",
+       "at_mm": [
+        112.31712,
+        1.760584,
+        29.142951
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W3, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "tau12": {
+       "MPa": 2.57924,
+       "ply": 8,
+       "angle_degrees": 45.0,
+       "face": "toward side B",
+       "at_mm": [
+        111.76848,
+        6.57059,
+        29.146521
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W3, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      }
+     },
+     "lowest_face": {
+      "ply": 5,
+      "angle_degrees": 90.0,
+      "face": "toward side B",
+      "height_mm": -0.18288,
+      "stress_MPa": [
+       -5.24463,
+       3.2153,
+       -0.917659
+      ],
+      "strength_ratio": 19.9211,
+      "mode": "transverse tension",
+      "value_known": false,
+      "why": "it lies at the joint where W2 meets W3, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+     }
     },
     {
      "id": "W4",
      "name": "Rear spar",
-     "lowest_strength_ratio": 28.1214,
+     "lowest_strength_ratio": 29.2263,
      "ply": 4,
      "angle_degrees": 90.0,
      "at_mm": [
@@ -769,57 +1370,641 @@
      ],
      "criterion": "max_stress",
      "mode": "transverse tension",
-     "region": "R1"
+     "region": "R1",
+     "not_known": {
+      "is": "held joint",
+      "walls": [
+       "W2",
+       "W5"
+      ]
+     },
+     "hot_spots": [
+      {
+       "lowest_strength_ratio": 29.2263,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        292.68288,
+        1.760832,
+        -5.810794
+       ]
+      },
+      {
+       "lowest_strength_ratio": 35.0612,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        292.68288,
+        31.570031,
+        -5.813979
+       ]
+      },
+      {
+       "lowest_strength_ratio": 35.9311,
+       "ply": 6,
+       "angle_degrees": 0.0,
+       "mode": "longitudinal compression",
+       "at_mm": [
+        292.13424,
+        6.571503,
+        20.756318
+       ]
+      },
+      {
+       "lowest_strength_ratio": 37.2182,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        292.68288,
+        64.90469,
+        -5.813494
+       ]
+      },
+      {
+       "lowest_strength_ratio": 38.3596,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        292.68288,
+        98.238897,
+        -5.813132
+       ]
+      }
+     ],
+     "ratio_area": {
+      "wall_area_mm2": 59413.614,
+      "below": [
+       {
+        "ratio": 1.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 1.5,
+        "share": 0.0
+       },
+       {
+        "ratio": 2.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 3.0,
+        "share": 0.0
+       }
+      ],
+      "within_of_lowest": [
+       {
+        "times": 1.1,
+        "ratio": 32.1489,
+        "share": 0.001
+       },
+       {
+        "times": 1.5,
+        "ratio": 43.8394,
+        "share": 0.0375
+       },
+       {
+        "times": 2.0,
+        "ratio": 58.4526,
+        "share": 0.0947
+       }
+      ],
+      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+     },
+     "largest_stress": {
+      "sigma1_tension": {
+       "MPa": 42.1292,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "face": "toward side A",
+       "at_mm": [
+        292.86576,
+        6.571514,
+        -5.811581
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W4, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma1_compression": {
+       "MPa": -47.7686,
+       "ply": 6,
+       "angle_degrees": 0.0,
+       "face": "toward side B",
+       "at_mm": [
+        292.13424,
+        6.571503,
+        20.756318
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W4, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_tension": {
+       "MPa": 2.1916,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "face": "toward side A",
+       "at_mm": [
+        292.68288,
+        1.760832,
+        -5.810794
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W4, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_compression": {
+       "MPa": -2.4782,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "face": "toward side B",
+       "at_mm": [
+        292.31712,
+        1.760829,
+        20.757116
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W4, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "tau12": {
+       "MPa": 1.81388,
+       "ply": 8,
+       "angle_degrees": 45.0,
+       "face": "toward side B",
+       "at_mm": [
+        291.76848,
+        6.571503,
+        20.756318
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W4, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      }
+     },
+     "lowest_face": {
+      "ply": 4,
+      "angle_degrees": 90.0,
+      "face": "toward side A",
+      "height_mm": 0.18288,
+      "stress_MPa": [
+       -4.19874,
+       2.1916,
+       -0.768372
+      ],
+      "strength_ratio": 29.2263,
+      "mode": "transverse tension",
+      "value_known": false,
+      "why": "it lies at the joint where W2 meets W4, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+     }
     },
     {
      "id": "W5",
      "name": "Rib 1",
-     "lowest_strength_ratio": 1310610.0,
-     "ply": 8,
-     "angle_degrees": 45.0,
-     "at_mm": [
-      26.140981,
-      -0.73152,
-      -5.863204
-     ],
+     "lowest_strength_ratio": null,
+     "ply": null,
+     "angle_degrees": null,
+     "at_mm": null,
      "criterion": "max_stress",
-     "mode": "transverse tension",
-     "region": "R2"
+     "mode": null,
+     "region": "R2",
+     "hot_spots": [],
+     "ratio_area": {
+      "wall_area_mm2": 13313.884,
+      "below": [
+       {
+        "ratio": 1.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 1.5,
+        "share": 0.0
+       },
+       {
+        "ratio": 2.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 3.0,
+        "share": 0.0
+       }
+      ],
+      "within_of_lowest": [],
+      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+     },
+     "largest_stress": {
+      "sigma1_tension": null,
+      "sigma1_compression": null,
+      "sigma2_tension": null,
+      "sigma2_compression": null,
+      "tau12": null
+     },
+     "lowest_face": null
     },
     {
      "id": "W6",
      "name": "Rib 2",
-     "lowest_strength_ratio": 123.335,
+     "lowest_strength_ratio": 123.358,
      "ply": 4,
      "angle_degrees": 90.0,
      "at_mm": [
-      179.791517,
+      176.329058,
       500.18288,
-      29.767668
+      29.877568
      ],
      "criterion": "max_stress",
      "mode": "transverse tension",
-     "region": "R2"
+     "region": "R2",
+     "hot_spots": [
+      {
+       "lowest_strength_ratio": 123.358,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        176.329058,
+        500.18288,
+        29.877568
+       ]
+      },
+      {
+       "lowest_strength_ratio": 126.427,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        209.068434,
+        500.18288,
+        28.346655
+       ]
+      },
+      {
+       "lowest_strength_ratio": 128.566,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        138.806923,
+        500.18288,
+        30.121338
+       ]
+      },
+      {
+       "lowest_strength_ratio": 138.684,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        110.752831,
+        499.81712,
+        29.024011
+       ]
+      },
+      {
+       "lowest_strength_ratio": 138.822,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        237.064376,
+        500.18288,
+        26.143794
+       ]
+      }
+     ],
+     "ratio_area": {
+      "wall_area_mm2": 13313.884,
+      "below": [
+       {
+        "ratio": 1.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 1.5,
+        "share": 0.0
+       },
+       {
+        "ratio": 2.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 3.0,
+        "share": 0.0
+       }
+      ],
+      "within_of_lowest": [
+       {
+        "times": 1.1,
+        "ratio": 135.694,
+        "share": 0.0666
+       },
+       {
+        "times": 1.5,
+        "ratio": 185.037,
+        "share": 0.1596
+       },
+       {
+        "times": 2.0,
+        "ratio": 246.716,
+        "share": 0.3513
+       }
+      ],
+      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+     },
+     "largest_stress": {
+      "sigma1_tension": {
+       "MPa": 10.0424,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "face": "toward side A",
+       "at_mm": [
+        184.520491,
+        500.36576,
+        29.595767
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W6, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma1_compression": {
+       "MPa": -7.9379,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "face": "toward side A",
+       "at_mm": [
+        146.976926,
+        500.36576,
+        -12.902262
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W6, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_tension": {
+       "MPa": 0.519241,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "face": "toward side A",
+       "at_mm": [
+        176.329058,
+        500.18288,
+        29.877568
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W6, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_compression": {
+       "MPa": -0.416109,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "face": "toward side A",
+       "at_mm": [
+        151.703184,
+        500.18288,
+        -12.76291
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W6, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "tau12": {
+       "MPa": -0.416457,
+       "ply": 8,
+       "angle_degrees": 45.0,
+       "face": "toward side B",
+       "at_mm": [
+        184.520491,
+        499.26848,
+        29.595767
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W6, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      }
+     },
+     "lowest_face": {
+      "ply": 4,
+      "angle_degrees": 90.0,
+      "face": "toward side A",
+      "height_mm": 0.18288,
+      "stress_MPa": [
+       -2.61742,
+       0.519241,
+       0.0130622
+      ],
+      "strength_ratio": 123.358,
+      "mode": "transverse tension",
+      "value_known": false,
+      "why": "it lies at the joint where W1 meets W6, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+     }
     },
     {
      "id": "W7",
      "name": "Rib 3",
-     "lowest_strength_ratio": 235.223,
+     "lowest_strength_ratio": 235.373,
      "ply": 4,
      "angle_degrees": 90.0,
      "at_mm": [
-      179.791518,
+      176.329058,
       1000.18288,
-      29.767669
+      29.877569
      ],
      "criterion": "max_stress",
      "mode": "transverse tension",
-     "region": "R2"
+     "region": "R2",
+     "hot_spots": [
+      {
+       "lowest_strength_ratio": 235.373,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        176.329058,
+        1000.18288,
+        29.877569
+       ]
+      },
+      {
+       "lowest_strength_ratio": 242.539,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        204.347567,
+        1000.18288,
+        28.634381
+       ]
+      },
+      {
+       "lowest_strength_ratio": 247.479,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        138.806923,
+        1000.18288,
+        30.121338
+       ]
+      },
+      {
+       "lowest_strength_ratio": 269.485,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        237.064573,
+        1000.18288,
+        26.14483
+       ]
+      },
+      {
+       "lowest_strength_ratio": 273.229,
+       "ply": 5,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        110.752831,
+        999.81712,
+        29.024011
+       ]
+      }
+     ],
+     "ratio_area": {
+      "wall_area_mm2": 13313.884,
+      "below": [
+       {
+        "ratio": 1.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 1.5,
+        "share": 0.0
+       },
+       {
+        "ratio": 2.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 3.0,
+        "share": 0.0
+       }
+      ],
+      "within_of_lowest": [
+       {
+        "times": 1.1,
+        "ratio": 258.91,
+        "share": 0.0568
+       },
+       {
+        "times": 1.5,
+        "ratio": 353.059,
+        "share": 0.1829
+       },
+       {
+        "times": 2.0,
+        "ratio": 470.746,
+        "share": 0.265
+       }
+      ],
+      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+     },
+     "largest_stress": {
+      "sigma1_tension": {
+       "MPa": 5.25731,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "face": "toward side A",
+       "at_mm": [
+        184.520492,
+        1000.36576,
+        29.59577
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W7, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma1_compression": {
+       "MPa": -3.35047,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "face": "toward side A",
+       "at_mm": [
+        130.604598,
+        1000.36576,
+        -13.320259
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W7, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_tension": {
+       "MPa": 0.272131,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "face": "toward side A",
+       "at_mm": [
+        176.329058,
+        1000.18288,
+        29.877569
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W7, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_compression": {
+       "MPa": -0.176337,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "face": "toward side A",
+       "at_mm": [
+        151.703184,
+        1000.18288,
+        -12.76291
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W7, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "tau12": {
+       "MPa": -0.23409,
+       "ply": 8,
+       "angle_degrees": 45.0,
+       "face": "toward side B",
+       "at_mm": [
+        171.598417,
+        999.26848,
+        30.00592
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W7, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      }
+     },
+     "lowest_face": {
+      "ply": 4,
+      "angle_degrees": 90.0,
+      "face": "toward side A",
+      "height_mm": 0.18288,
+      "stress_MPa": [
+       -1.32754,
+       0.272131,
+       0.0270932
+      ],
+      "strength_ratio": 235.373,
+      "mode": "transverse tension",
+      "value_known": false,
+      "why": "it lies at the joint where W1 meets W7, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+     }
     },
     {
      "id": "W8",
      "name": "Rib 4",
-     "lowest_strength_ratio": 692.191,
+     "lowest_strength_ratio": 692.627,
      "ply": 4,
      "angle_degrees": 90.0,
      "at_mm": [
@@ -829,31 +2014,416 @@
      ],
      "criterion": "max_stress",
      "mode": "transverse tension",
-     "region": "R2"
+     "region": "R2",
+     "hot_spots": [
+      {
+       "lowest_strength_ratio": 692.627,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        187.98121,
+        1500.18288,
+        29.455989
+       ]
+      },
+      {
+       "lowest_strength_ratio": 721.081,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        415.922446,
+        1500.73152,
+        3.171542
+       ]
+      },
+      {
+       "lowest_strength_ratio": 722.582,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        155.203901,
+        1500.73152,
+        30.236378
+       ]
+      },
+      {
+       "lowest_strength_ratio": 740.192,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        220.701893,
+        1500.18288,
+        27.529678
+       ]
+      },
+      {
+       "lowest_strength_ratio": 740.631,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        290.777865,
+        1500.73152,
+        20.940179
+       ]
+      }
+     ],
+     "ratio_area": {
+      "wall_area_mm2": 13313.884,
+      "below": [
+       {
+        "ratio": 1.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 1.5,
+        "share": 0.0
+       },
+       {
+        "ratio": 2.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 3.0,
+        "share": 0.0
+       }
+      ],
+      "within_of_lowest": [
+       {
+        "times": 1.1,
+        "ratio": 761.89,
+        "share": 0.0527
+       },
+       {
+        "times": 1.5,
+        "ratio": 1038.94,
+        "share": 0.2408
+       },
+       {
+        "times": 2.0,
+        "ratio": 1385.25,
+        "share": 0.5459
+       }
+      ],
+      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+     },
+     "largest_stress": {
+      "sigma1_tension": {
+       "MPa": 1.79506,
+       "ply": 3,
+       "angle_degrees": 0.0,
+       "face": "toward side A",
+       "at_mm": [
+        192.707097,
+        1500.36576,
+        29.24601
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W8, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma1_compression": {
+       "MPa": -1.5042,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "face": "toward side A",
+       "at_mm": [
+        143.517154,
+        1500.73152,
+        -12.999122
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W8, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_tension": {
+       "MPa": 0.0924773,
+       "ply": 4,
+       "angle_degrees": 90.0,
+       "face": "toward side A",
+       "at_mm": [
+        187.98121,
+        1500.18288,
+        29.455989
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W8, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_compression": {
+       "MPa": -0.0815965,
+       "ply": 8,
+       "angle_degrees": 45.0,
+       "face": "toward side B",
+       "at_mm": [
+        419.070596,
+        1499.26848,
+        2.576332
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W8, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "tau12": {
+       "MPa": -0.0878317,
+       "ply": 8,
+       "angle_degrees": 45.0,
+       "face": "toward side B",
+       "at_mm": [
+        171.598417,
+        1499.26848,
+        30.00592
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W1 meets W8, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      }
+     },
+     "lowest_face": {
+      "ply": 4,
+      "angle_degrees": 90.0,
+      "face": "toward side A",
+      "height_mm": 0.18288,
+      "stress_MPa": [
+       -0.465654,
+       0.0924773,
+       0.0310212
+      ],
+      "strength_ratio": 692.627,
+      "mode": "transverse tension",
+      "value_known": false,
+      "why": "it lies at the joint where W1 meets W8, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+     }
     },
     {
      "id": "W9",
      "name": "Rib 5",
-     "lowest_strength_ratio": 236.923,
+     "lowest_strength_ratio": 247.799,
      "ply": 1,
      "angle_degrees": 45.0,
      "at_mm": [
-      232.914717,
+      225.163842,
       2000.73152,
-      -10.013189
+      -10.204955
      ],
      "criterion": "max_stress",
      "mode": "transverse tension",
-     "region": "R2"
+     "region": "R2",
+     "hot_spots": [
+      {
+       "lowest_strength_ratio": 247.799,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        225.163842,
+        2000.73152,
+        -10.204955
+       ]
+      },
+      {
+       "lowest_strength_ratio": 315.146,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        192.612954,
+        2000.73152,
+        -11.364059
+       ]
+      },
+      {
+       "lowest_strength_ratio": 315.361,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        253.334003,
+        2000.73152,
+        -7.718825
+       ]
+      },
+      {
+       "lowest_strength_ratio": 356.697,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        379.779085,
+        2000.73152,
+        -0.85402
+       ]
+      },
+      {
+       "lowest_strength_ratio": 488.246,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "mode": "transverse tension",
+       "at_mm": [
+        351.143918,
+        2000.73152,
+        -2.047674
+       ]
+      }
+     ],
+     "ratio_area": {
+      "wall_area_mm2": 13313.884,
+      "below": [
+       {
+        "ratio": 1.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 1.5,
+        "share": 0.0
+       },
+       {
+        "ratio": 2.0,
+        "share": 0.0
+       },
+       {
+        "ratio": 3.0,
+        "share": 0.0
+       }
+      ],
+      "within_of_lowest": [
+       {
+        "times": 1.1,
+        "ratio": 272.579,
+        "share": 0.0164
+       },
+       {
+        "times": 1.5,
+        "ratio": 371.699,
+        "share": 0.0794
+       },
+       {
+        "times": 2.0,
+        "ratio": 495.598,
+        "share": 0.143
+       }
+      ],
+      "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+     },
+     "largest_stress": {
+      "sigma1_tension": {
+       "MPa": 2.92307,
+       "ply": 2,
+       "angle_degrees": -45.0,
+       "face": "toward side A",
+       "at_mm": [
+        225.163842,
+        2000.54864,
+        -10.204955
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W9, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma1_compression": {
+       "MPa": -3.00295,
+       "ply": 8,
+       "angle_degrees": 45.0,
+       "face": "toward side B",
+       "at_mm": [
+        200.785197,
+        1999.26848,
+        -11.051211
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W9, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_tension": {
+       "MPa": 0.258485,
+       "ply": 1,
+       "angle_degrees": 45.0,
+       "face": "toward side A",
+       "at_mm": [
+        225.163842,
+        2000.73152,
+        -10.204955
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W9, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "sigma2_compression": {
+       "MPa": -0.218691,
+       "ply": 8,
+       "angle_degrees": 45.0,
+       "face": "toward side B",
+       "at_mm": [
+        225.163842,
+        1999.26848,
+        -10.204955
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W9, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      },
+      "tau12": {
+       "MPa": -0.200577,
+       "ply": 8,
+       "angle_degrees": 45.0,
+       "face": "toward side B",
+       "at_mm": [
+        225.163842,
+        1999.26848,
+        -10.204955
+       ],
+       "at_hole_edge": null,
+       "value_known": false,
+       "why": "it lies at the joint where W2 meets W9, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+      }
+     },
+     "lowest_face": {
+      "ply": 1,
+      "angle_degrees": 45.0,
+      "face": "toward side A",
+      "height_mm": 0.73152,
+      "stress_MPa": [
+       2.72822,
+       0.258485,
+       0.152065
+      ],
+      "strength_ratio": 247.799,
+      "mode": "transverse tension",
+      "value_known": false,
+      "why": "it lies at the joint where W2 meets W9, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area"
+     }
     }
    ],
+   "first_ply_failure": {
+    "ratio": 17.248,
+    "wall": "W2",
+    "ply": 4,
+    "angle_degrees": 90.0,
+    "mode": "transverse tension",
+    "loads": [
+     {
+      "id": "L1",
+      "is": "pressure",
+      "pressure_kPa": 8.624
+     }
+    ],
+    "supports_moved": [],
+    "value_known": false,
+    "why": "the lowest strength ratio lies at the joint where W2 meets W3, where a ply's stress has no finite value in this model: the number grows as the mesh is refined there; read a probe a short distance off, or give the real radius or bearing area",
+    "says": "Every load times 17.248 first fails ply 4 (90 degrees) of wall W2 by maximum stress (transverse tension): the answer is linear, so its stresses scale with the loads together; this is where damage begins, not the part's failure. Its lowest ratio lies at a singular point, so this load is the mesh's, not the part's"
+   },
+   "strength_ratios_missing": null,
    "supports": [
     {
      "id": "S1",
      "holds": "clamped",
      "force_N": [
-      1.49943,
-      1.2711e-06,
+      1.49937,
+      -8.44537e-10,
       -422.746
      ],
      "moment_N_mm": [
@@ -873,36 +2443,49 @@
      "id": "L1",
      "force_N": [
       -1.49937,
-      -6.80881e-16,
+      8.15221e-18,
       422.746
      ]
     }
    ],
+   "probes": [],
    "checks": [
     {
      "name": "equilibrium",
      "passed": true,
-     "says": "the supports' reactions balance the applied loads to 2.1e-09 of the forces added up (CalculiX prints seven digits, so up to 1e-06 is roundoff)"
+     "says": "the supports' reactions balance the applied loads to 7.9e-13 of the forces added up"
     },
     {
      "name": "moment equilibrium",
      "passed": true,
-     "says": "the supports' moments balance the loads' moments about the part's middle to 2.6e-08 of the moments added up"
+     "says": "the supports' moments balance the loads' moments about the part's middle to 5.8e-12 of the moments added up"
     },
     {
-     "name": "printed reactions",
+     "name": "mesh at small features",
      "passed": true,
-     "says": "the forces the elements put on the supports agree with the reactions CalculiX prints to 3.6e-07 of each node's forces"
+     "features": [],
+     "walls": [],
+     "says": "at 8.5 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements"
+    },
+    {
+     "name": "curved walls",
+     "passed": true,
+     "rise": 1.1e-05,
+     "mark": 0.01,
+     "walls": [
+      "W2"
+     ],
+     "says": "the walls' curvature leaves this answer's displacement within 1 % of a firm joint of rotations inside them (under 0.01 % estimated)"
     }
    ],
    "solver": {
-    "name": "CalculiX",
-    "version": "2.21",
-    "seconds": 104.077
+    "name": "our shell",
+    "version": "0.1.0",
+    "seconds": 11.848
    },
-   "seconds": 135.363
+   "seconds": 17.498
   },
-  "seconds": 149.0
+  "seconds": 29.4
  },
  "problem": null
 }

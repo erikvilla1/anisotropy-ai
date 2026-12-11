@@ -479,7 +479,36 @@ def _whole(value: Decimal) -> bool:
     return value == value.to_integral_value()
 
 
-def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None) -> Checked:
+def size_said(size: dict[str, Any]) -> str:
+    """A named size as a sentence names it: its role as the design states it ("the diameter of each lightening hole"), and a count as
+    the number of what it counts ("the number of lightening holes", where the role is "how many lightening holes")."""
+    role = str(size["is"])
+    return f"the number of {role.removeprefix('how many ')}" if size["unit"] == "count" and role.startswith("how many ") else role
+
+
+def opening(text: str) -> str:
+    """Words that open a sentence: the first letter a capital."""
+    return text[:1].upper() + text[1:]
+
+
+def held_back(changed: dict[str, int | float], part: dict[str, Any], may_change: dict[str, Any] | None) -> str | None:
+    """The question asked back, in the server's words, when a size change goes where the engineer does not let it (ADR-0224 amendment
+    1): a size marked fixed, or a value outside the range it may take. None when every change keeps to what may change."""
+    about = {size["name"]: size for size in part["sizes"]}
+    units = {"mm": " mm", "degrees": "°", "count": ""}
+    for name, value in changed.items():
+        limit = (may_change or {}).get(name)
+        role, unit = opening(size_said(about[name])), units.get(about[name]["unit"], "")
+        if limit is False:
+            return f"{role} is fixed on this part, so it is not changed. May it change?"
+        if isinstance(limit, dict) and not limit["from"] <= value <= limit["to"]:
+            return (f"{role} may change from {float(limit['from']):g} to {float(limit['to']):g}{unit} on this part, and {value:g}{unit} "
+                    "is outside that. Change it all the same, or keep it within the range?")
+    return None
+
+
+def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None,
+                 may_change: dict[str, Any] | None = None) -> Checked:
     """The size changes held to the rule before they are kept: each names a size of the design, once; its value is a number the
     sentence writes, a length with the unit its quote writes; the new size is the value (`to`) or the part's size grown or shrunk by
     it, a sum done here and never by the model; a count stays a whole number of 1 or more and a length above zero; and the part can be
@@ -549,6 +578,10 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
     if not changed:
         out.reasons.append(no_step_reason(out.unread))
         return out
+    asked = held_back({name: value for name, (value, _) in changed.items()}, part, may_change)
+    if asked is not None:  # what the engineer lets change holds: asked back, never changed past it
+        out.question = asked
+        return out
     new_description = json.loads(json.dumps(description))
     for name, (value, _) in changed.items():
         new_description["sizes"][name] = value
@@ -569,11 +602,13 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
     return out
 
 
-def make_resize(assistant: Any, sentence: str, calls: list, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None) -> Planned:
+def make_resize(assistant: Any, sentence: str, calls: list, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None,
+                may_change: dict[str, Any] | None = None) -> Planned:
     """The size changes a sentence asks of a part that has named sizes (a library design, or rebuilt from its own file): one call to
-    the model and one more try with the reasons."""
+    the model and one more try with the reasons. `may_change`, what the engineer lets change (ADR-0224 amendment 1), is held by code
+    alone: the model is shown the part as before."""
     return plan_with(assistant, calls, view=lambda refused: resize_view(sentence, part, refused), schema=resize_schema(),
-                     check=lambda raw: check_resize(raw, sentence, part, description, draw), system=SPECIALIST.instructions)
+                     check=lambda raw: check_resize(raw, sentence, part, description, draw, may_change), system=SPECIALIST.instructions)
 
 
 def resize_digest(description: dict[str, Any]) -> str:

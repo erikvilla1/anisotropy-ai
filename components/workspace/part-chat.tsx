@@ -42,7 +42,7 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile, modelDesign, redraw, fitBondGap, libraryDesign, takeDesign, leaveDesign } = usePart();
+  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile, modelDesign, redraw, fitBondGap, libraryDesign, takeDesign, notCarried, leaveDesign } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -487,6 +487,13 @@ export function PartChat() {
                   // proposal until taken, then the part's own named sizes, which a sentence can change
                   <div data-testid="part-read-design" data-proposed={libraryDesign.proposed ? "true" : undefined}>
                     <p>{designWords(libraryDesign)}</p>
+                    {!libraryDesign.proposed && notCarried.length ? (
+                      // what was set up on the file and could not go onto its drawing when the sizes were taken (ADR-0226 amendment 1)
+                      <div data-testid="part-design-not-carried">
+                        <p className="chat-note">Not carried over to the drawing. State these again on it:</p>
+                        <ul>{notCarried.map((f) => <li key={`${f.id}:${f.says}`}>{f.id ? `${f.id}: ${f.says}` : f.says}</li>)}</ul>
+                      </div>
+                    ) : null}
                     {libraryDesign.proposed ? (
                       <div className="studio-buttons">
                         <button type="button" className="studio-text-button" onClick={takeDesign} data-testid="part-read-design-take">Use these named sizes</button>

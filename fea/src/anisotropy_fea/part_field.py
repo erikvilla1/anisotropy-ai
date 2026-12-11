@@ -13,7 +13,8 @@ The part-result answers each wall's lowest strength ratio, the largest displacem
 - `displacement`: each corner node's displacement (mm), and the answer's largest with its node.
 - `mode`: mode 1's shape at the corner nodes, its largest translation 1: a buckling solve's with its factor, or a natural mode's with
   its frequency.
-- `shows`: which of several solves the field is: the governing load case, or the first value of a sweep, as the answer is.
+- `shows`: which of several solves the field is: the governing load case, or the first value of a sweep, as the answer is; for a
+  study of a size, the sample's size and value (`{"swept": "size", "size", "value", "unit"}`, ADR-0224), as the study writes it.
 
 Each quantity is left out, with the reason in `left_out`, where the answer has none, or where the field's own largest is not the
 answer's: the page labels every view with the answer's number, so a field that disagrees with it is not drawn (lesson 9 of the
@@ -152,8 +153,9 @@ def shows(answer: dict) -> dict | None:
     return None
 
 
-def result_field(solved: Solved) -> dict:
-    """The field of a solve kept whole (see the module)."""
+def result_field(solved: Solved, shown: dict | None = None) -> dict:
+    """The field of a solve kept whole (see the module); `shown` says which of several solves it is where the answer cannot (a sample
+    of a study of a size, ADR-0224)."""
     mesh = solved.model.mesh
     corners = int(mesh.elements[:, :4].max()) + 1
     walls = [str(wall["id"]) for wall in solved.answer.get("walls") or []]
@@ -168,7 +170,7 @@ def result_field(solved: Solved) -> dict:
     return {
         "schema": SCHEMA,
         "analysis": solved.answer.get("analysis", "static"),
-        "shows": shows(solved.answer),
+        "shows": shown if shown is not None else shows(solved.answer),
         "mesh": {"nodes_mm": array(mesh.nodes[:corners] / MM, "float32"), "elements": array(mesh.elements[:, :4], "uint32"),
                  "wall_of": array(_wall_index(solved, walls), "uint16"), "walls": walls, "element": solved.answer["mesh"]["element"],
                  "element_size_mm": solved.answer["mesh"]["element_size_mm"]},
@@ -179,11 +181,11 @@ def result_field(solved: Solved) -> dict:
     }
 
 
-def write_field(solved: Solved, folder: Path) -> Path:
-    """The field into `folder` as `FILE`, written whole: to a neighbour first, then moved into place."""
-    field = result_field(solved)
+def write_field(solved: Solved, folder: Path, name: str = FILE, shows: dict | None = None) -> Path:
+    """The field into `folder` as `name` (`FILE` unless said), written whole: to a neighbour first, then moved into place."""
+    field = result_field(solved, shows)
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / FILE
+    path = folder / name
     draft = path.with_name(path.name + ".draft")
     draft.write_text(json.dumps(field, separators=(",", ":"), allow_nan=False, default=_plain), encoding="utf-8")
     draft.replace(path)

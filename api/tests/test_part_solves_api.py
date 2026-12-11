@@ -94,6 +94,10 @@ if then == "FILES":  # the model as the two files the real tool writes beside it
 if then == "FIELD":  # each element's and node's values, as the real tool writes them beside its part-result (ADR-0223)
     (out / "part-field.json").write_text(json.dumps({"schema": "anisotropy.part-field.v1", "analysis": "static", "left_out": []}))
     outputs["result_field"] = str((out / "part-field.json").resolve())
+if then == "STUDY":  # a study of a size: the field of each sample solved, as the real tool writes them (ADR-0224); sample 2 was not drawn
+    for n in (1, 3):
+        (out / f"part-field-sample-{n}.json").write_text(json.dumps({"schema": "anisotropy.part-field.v1", "shows": {"swept": "size", "value": n}}))
+        outputs[f"result_field_sample_{n}"] = str((out / f"part-field-sample-{n}.json").resolve())
 progress.write_text(json.dumps({"stage": None, "done": stages, "stages": stages, "outputs": {}}))
 result.write_text(json.dumps({"status": "done", "message": "Solved: the lowest strength ratio is 37.62 (max_stress) on wall W1, ply 1; the "
                               "largest displacement is 4.552 mm on wall W1", "coupon": None, "attempt": None,
@@ -225,8 +229,35 @@ def test_a_sweep_goes_to_the_job_as_sent_and_one_with_a_mesh_study_or_one_value_
     assert ended(client.post(SOLVES, json=sent(sweep=sweep)).json()["job_id"])["state"] == "done"
     assert given == [sweep]
     for wrong in ({"sweep": sweep, "mesh_study": True}, {"sweep": {**sweep, "values": [1.0]}},
-                  {"sweep": {"what": "total_thickness", "values": [1.0, 2.0]}}, {"sweep": {"what": "load", "load": "L1", "values": [1.0, 1.0]}}):
+                  {"sweep": {"what": "total_thickness", "values": [1.0, 2.0]}}, {"sweep": {"what": "load", "load": "L1", "values": [1.0, 1.0]}},
+                  {"sweep": {**sweep, "values": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]}}, {"sweep": {**sweep, "values": [-1.0, 2.0]}},
+                  {"sweep": {**sweep, "size": "hole_d_mm"}}):
         assert client.post(SOLVES, json=sent(**wrong)).status_code == 422, wrong
+    assert len(given) == 1
+
+
+def test_a_study_of_a_size_goes_to_the_job_with_its_description_and_rules_and_a_study_missing_either_is_refused(here, monkeypatch):
+    """ADR-0224: a study of a size travels in the job's request as a sweep does, its description and its rules as sent (the rules left
+    out stay out); up to ten values, any finite number (an angle may be 0 or below). One with no size or no description, an unknown
+    rule, a rule of 0 or eleven values is refused 422 before anything is checked or started."""
+    jobs, _ = here
+    given = []
+    start = CouponJobs.start_part_solve
+
+    def spy(self, *args, **kwargs):
+        given.append(kwargs.get("sweep"))
+        return start(self, *args, **kwargs)
+
+    monkeypatch.setattr(CouponJobs, "start_part_solve", spy)
+    description = {"schema": "anisotropy.drawn-part.v2", "sizes": {"hole_d_mm": 20.0}, "features": []}
+    study = {"what": "size", "size": "hole_d_mm", "description": description, "rules": {"least_web_mm": 11.0},
+             "values": [-5.0, 0.0, 10.0, 16.0, 22.0, 26.0, 30.0, 32.0, 34.0, 36.0]}
+    assert ended(client.post(SOLVES, json=sent(sweep=study)).json()["job_id"])["state"] == "done"
+    assert given == [study]
+    for wrong in ({key: value for key, value in study.items() if key != "size"}, {key: value for key, value in study.items() if key != "description"},
+                  {**study, "rules": {"least_mass_g": 1.0}}, {**study, "rules": {"least_web_mm": 0.0}}, {**study, "values": [*study["values"], 38.0]},
+                  {**study, "walls": ["W1"]}):
+        assert client.post(SOLVES, json=sent(sweep=wrong)).status_code == 422, wrong
     assert len(given) == 1
 
 
@@ -287,6 +318,19 @@ def test_a_done_solves_result_field_comes_back_as_the_tool_wrote_it_and_never_be
     (tmp_path / "release").touch()
     ended(running["job_id"])
     assert client.get(f"{SOLVES}/{uuid.uuid4()}/field").json()["detail"] == NO_SUCH_RESULTS
+
+
+def test_a_studys_sample_field_comes_back_by_its_number_and_a_sample_not_solved_is_gone(here):
+    """ADR-0224: `sample` reads the field of that sample of a study, counted from 1; a sample that was not solved kept none (404), and
+    a number outside 1 to 10 is refused 422."""
+    done = ended(client.post(SOLVES, json=sent(then="STUDY")).json()["job_id"])
+    assert done["state"] == "done"
+    first = client.get(f"{SOLVES}/{done['job_id']}/field", params={"sample": 3})
+    assert first.status_code == 200 and first.json()["shows"] == {"swept": "size", "value": 3}
+    gone = client.get(f"{SOLVES}/{done['job_id']}/field", params={"sample": 2})
+    assert gone.status_code == 404 and gone.json()["detail"] == PART_FIELD_GONE
+    for wrong in (0, 11):
+        assert client.get(f"{SOLVES}/{done['job_id']}/field", params={"sample": wrong}).status_code == 422
 
 
 def test_a_done_solves_model_comes_back_as_the_abaqus_and_ansys_files_the_tool_wrote_and_never_before_it_is_done(here):

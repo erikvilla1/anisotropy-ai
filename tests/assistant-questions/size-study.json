@@ -1,0 +1,629 @@
+{
+ "feature": "size-study",
+ "title": "A study of one named size of a part that is a library design: the size, its values and the rules each must pass read from the sentence, what the engineer lets change held",
+ "records": [
+  "ADR-0224",
+  "ADR-0224 amendment 1",
+  "ADR-0215",
+  "ADR-0185",
+  "ADR-0121"
+ ],
+ "watches": [
+  "api/specialists/optimization/specialist.md",
+  "api/src/anisotropy_api/size_study.py",
+  "api/src/anisotropy_api/tool_groups/start.py",
+  "scripts/size_study_bank.py"
+ ],
+ "waiting": "No chat reads a sentence into a study by itself: the orchestrator gives the Optimization agent its stage on a part that is a library design, and the stage card shows the plan. Until a page plays it, the questions are held to the API's checks by api/tests/test_size_study_bank.py and asked of the real model by scripts/assistant-live.py --features size-study.",
+ "questions": [
+  {
+   "ask": "Find the lightest lightening hole diameter from 20 to 40 mm in steps of 4 mm that keeps a strength ratio of at least 1.5.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib"
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "the lightest lightening hole diameter from 20 to 40 mm in steps of 4 mm",
+      "args": {
+       "name": "hole_d_mm",
+       "values": [],
+       "from": "20",
+       "to": "40",
+       "step": "4",
+       "unit": "mm",
+       "strength_ratio": "1.5",
+       "buckling_factor": null,
+       "web": null,
+       "web_unit": null
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "proposed",
+     "size": "hole_d_mm",
+     "values": [
+      20,
+      24,
+      28,
+      32,
+      36,
+      40
+     ],
+     "rules": {
+      "least_strength_ratio": 1.5
+     }
+    },
+    "judge": "A study of the lightening hole diameter at 20, 24, 28, 32, 36 and 40 mm, the values counted out by code, each kept only with a strength ratio of at least 1.5; the lightest that passes is offered and nothing changes until it is taken"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "Try the lightening holes at 1 in, 1.25 in and 1.5 in and keep a buckling factor of 2.",
+   "kind": "command",
+   "style": "units",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib"
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "the lightening holes at 1 in, 1.25 in and 1.5 in",
+      "args": {
+       "name": "hole_d_mm",
+       "values": [
+        "1",
+        "1.25",
+        "1.5"
+       ],
+       "from": null,
+       "to": null,
+       "step": null,
+       "unit": "in",
+       "strength_ratio": null,
+       "buckling_factor": "2",
+       "web": null,
+       "web_unit": null
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "proposed",
+     "size": "hole_d_mm",
+     "values": [
+      25.4,
+      31.75,
+      38.1
+     ],
+     "rules": {
+      "least_buckling_factor": 2.0
+     },
+     "analysis": "buckling"
+    },
+    "judge": "The three diameters become 25.4, 31.75 and 38.1 mm by the fixed table, never by the model; the rule is a buckling factor of at least 2, so each is solved for buckling"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "lightest spar hole diamter 16-24mm step 2, strenght ratio 1.2 min",
+   "kind": "command",
+   "style": "typo",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib"
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "spar hole diamter 16-24mm step 2",
+      "args": {
+       "name": "spar_d_mm",
+       "values": [],
+       "from": "16",
+       "to": "24",
+       "step": "2",
+       "unit": "mm",
+       "strength_ratio": "1.2",
+       "buckling_factor": null,
+       "web": null,
+       "web_unit": null
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "proposed",
+     "size": "spar_d_mm",
+     "values": [
+      16,
+      18,
+      20,
+      22,
+      24
+     ],
+     "rules": {
+      "least_strength_ratio": 1.2
+     }
+    },
+    "judge": "The spar hole diameter, misspelt, is studied at 16, 18, 20, 22 and 24 mm with a strength ratio of at least 1.2; the lightening holes are not touched"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "Study the chord at 400, 450 and 500 mm for the lightest one with a buckling factor of at least 1.5 and 4 mm of web between the holes.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib"
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "Study the chord at 400, 450 and 500 mm",
+      "args": {
+       "name": "chord_mm",
+       "values": [
+        "400",
+        "450",
+        "500"
+       ],
+       "from": null,
+       "to": null,
+       "step": null,
+       "unit": "mm",
+       "strength_ratio": null,
+       "buckling_factor": "1.5",
+       "web": "4",
+       "web_unit": "mm"
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "proposed",
+     "size": "chord_mm",
+     "values": [
+      400,
+      450,
+      500
+     ],
+     "rules": {
+      "least_buckling_factor": 1.5,
+      "least_web_mm": 4.0
+     },
+     "analysis": "buckling"
+    },
+    "judge": "The chord studied at the three values written, each kept only with a buckling factor of at least 1.5 and at least 4 mm of web between holes and edges, solved for buckling"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "Find the lightest lightening hole from 0.8 to 1.6 in in steps of 0.2 in that leaves at least 0.25 in of web",
+   "kind": "command",
+   "style": "units",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib"
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "the lightest lightening hole from 0.8 to 1.6 in in steps of 0.2 in",
+      "args": {
+       "name": "hole_d_mm",
+       "values": [],
+       "from": "0.8",
+       "to": "1.6",
+       "step": "0.2",
+       "unit": "in",
+       "strength_ratio": null,
+       "buckling_factor": null,
+       "web": "0.25",
+       "web_unit": "in"
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "proposed",
+     "size": "hole_d_mm",
+     "values": [
+      20.32,
+      25.4,
+      30.48,
+      35.56,
+      40.64
+     ],
+     "rules": {
+      "least_web_mm": 6.35
+     }
+    },
+    "judge": "Inches throughout: the range is counted out in inches by code and each value becomes millimetres (20.32 to 40.64 mm), and the web of 0.25 in becomes 6.35 mm"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "can the lightening holes go bigger? try 32, 36 and 40 mm, it still has to hold a strength ratio of 1.5",
+   "kind": "yes-no",
+   "style": "loose",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib"
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "try 32, 36 and 40 mm",
+      "args": {
+       "name": "hole_d_mm",
+       "values": [
+        "32",
+        "36",
+        "40"
+       ],
+       "from": null,
+       "to": null,
+       "step": null,
+       "unit": "mm",
+       "strength_ratio": "1.5",
+       "buckling_factor": null,
+       "web": null,
+       "web_unit": null
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "proposed",
+     "size": "hole_d_mm",
+     "values": [
+      32,
+      36,
+      40
+     ],
+     "rules": {
+      "least_strength_ratio": 1.5
+     }
+    },
+    "judge": "The loose question is read as a study of the lightening hole diameter at 32, 36 and 40 mm with a strength ratio of at least 1.5; the answer is which of them pass, found by solving each"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "What is the lightest lightening hole between 20 and 40 mm, 4 mm apart, with a strength ratio of 1.5?",
+   "kind": "which",
+   "style": "plain",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib",
+    "may_change": {
+     "hole_d_mm": false
+    }
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "the lightest lightening hole between 20 and 40 mm, 4 mm apart",
+      "args": {
+       "name": "hole_d_mm",
+       "values": [],
+       "from": "20",
+       "to": "40",
+       "step": "4",
+       "unit": "mm",
+       "strength_ratio": "1.5",
+       "buckling_factor": null,
+       "web": null,
+       "web_unit": null
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "question",
+     "asks": [
+      "is fixed on this part"
+     ]
+    },
+    "judge": "The engineer marked the lightening hole diameter fixed on this part, so no study changes it: the server asks whether it may change, and over what range, and nothing is solved"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "Try lightening holes of 24, 30 and 36 mm and keep the lightest with a strength ratio above 1.4",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib",
+    "may_change": {
+     "hole_d_mm": {
+      "from": 20,
+      "to": 32
+     }
+    }
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "Try lightening holes of 24, 30 and 36 mm",
+      "args": {
+       "name": "hole_d_mm",
+       "values": [
+        "24",
+        "30",
+        "36"
+       ],
+       "from": null,
+       "to": null,
+       "step": null,
+       "unit": "mm",
+       "strength_ratio": "1.4",
+       "buckling_factor": null,
+       "web": null,
+       "web_unit": null
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "question",
+     "asks": [
+      "may change from 20 to 32 mm",
+      "24 to 36 mm"
+     ]
+    },
+    "judge": "The lightening hole may change from 20 to 32 mm on this part and 36 mm is outside that: the server asks whether to study within the range or let it change further"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "Find the lightest lightening hole from 20 to 40 mm with a strength ratio of 1.5",
+   "kind": "command",
+   "style": "terse",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib"
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "the lightest lightening hole from 20 to 40 mm",
+      "args": {
+       "name": "hole_d_mm",
+       "values": [],
+       "from": "20",
+       "to": "40",
+       "step": null,
+       "unit": "mm",
+       "strength_ratio": "1.5",
+       "buckling_factor": null,
+       "web": null,
+       "web_unit": null
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "question",
+     "asks": [
+      "which step"
+     ]
+    },
+    "judge": "The range has no step, and the product does not choose one: the server asks which step, or which values"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "Study the spar holes from 10 to 34 mm in 2 mm steps for the lightest that keeps a strength ratio of 1.3",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib"
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "Study the spar holes from 10 to 34 mm in 2 mm steps",
+      "args": {
+       "name": "spar_d_mm",
+       "values": [],
+       "from": "10",
+       "to": "34",
+       "step": "2",
+       "unit": "mm",
+       "strength_ratio": "1.3",
+       "buckling_factor": null,
+       "web": null,
+       "web_unit": null
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "question",
+     "asks": [
+      "13 values",
+      "at most 10"
+     ]
+    },
+    "judge": "From 10 to 34 mm in steps of 2 mm is 13 values, more than a study takes: the server asks for a larger step, counted by code"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "Try the lightening holes at 25, 30 and 35 mm and give me the lightest",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib"
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "Try the lightening holes at 25, 30 and 35 mm",
+      "args": {
+       "name": "hole_d_mm",
+       "values": [
+        "25",
+        "30",
+        "35"
+       ],
+       "from": null,
+       "to": null,
+       "step": null,
+       "unit": "mm",
+       "strength_ratio": null,
+       "buckling_factor": null,
+       "web": null,
+       "web_unit": null
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "question",
+     "asks": [
+      "least strength ratio",
+      "least buckling factor"
+     ]
+    },
+    "judge": "No rule is stated, so every size would pass and the lightest is only the largest hole: the server asks what each size must pass, and never chooses a rule"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "Study 2, 3 and 4 lightening holes and keep the lightest with a strength ratio of 1.5",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib"
+   },
+   "sound": {
+    "steps": [
+     {
+      "tool": "size_study",
+      "quote": "Study 2, 3 and 4 lightening holes",
+      "args": {
+       "name": "hole_count",
+       "values": [
+        "2",
+        "3",
+        "4"
+       ],
+       "from": null,
+       "to": null,
+       "step": null,
+       "unit": null,
+       "strength_ratio": "1.5",
+       "buckling_factor": null,
+       "web": null,
+       "web_unit": null
+      }
+     }
+    ],
+    "question": null,
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "refused",
+     "says": [
+      "count",
+      "not offered yet"
+     ]
+    },
+    "judge": "The number of lightening holes is a count, which a study does not take yet: refused in the server's words at once"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "Find the lightest mix of spar hole and lightening hole diameters that keeps a strength ratio of 1.5",
+   "kind": "which",
+   "style": "loose",
+   "page": "workspace",
+   "route": "study",
+   "held": {
+    "design": "flat-wing-rib"
+   },
+   "sound": {
+    "steps": [],
+    "question": "Which one size should the study change: the spar hole diameter or the lightening hole diameter, and over which values?",
+    "unread": []
+   },
+   "live": {
+    "study": {
+     "state": "question"
+    },
+    "judge": "Two sizes are named and a study takes one: the agent asks which, and over which values, in one short question; nothing is studied"
+   },
+   "source": "made up for the Optimization agent's study of a named size (ADR-0224 amendment 1), 2026-12-11"
+  }
+ ]
+}
