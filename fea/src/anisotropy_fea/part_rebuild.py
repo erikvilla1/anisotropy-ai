@@ -1327,7 +1327,7 @@ def _standing(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str
         angle = math.degrees(math.atan2(abs(lift), float(way @ out)))
         if not SAME_DEGREES < angle < 180 - SAME_DEGREES:
             raise _NotRead(f"{what} lies in that wall's plane, so it is no flange")
-        if placed is not None and float(shift @ out) <= 0:
+        if placed is not None and placed.inset > SAME_MM and float(shift @ out) <= 0:
             raise _NotRead(f"{what} is set in from that side toward the middle of it, and a tab is set in from the side it stands on")
         p, q = p - shift, q - shift  # where the walls meet drawn sharp
         corners[ident] = [p, q, q + height * way, p + height * way]

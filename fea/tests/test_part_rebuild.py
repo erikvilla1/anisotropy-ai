@@ -687,6 +687,7 @@ def cad_tabs(*tabs, thickness=None):
     (cad_tabs(("tab", 40, 45, 1, (1.5, 5), None)), {"tab_inset_mm": 1.0, "relief_width_mm": 1.5, "relief_depth_mm": 5.0}),
     (cad_tabs(("tab", 40, 45, 1, None, 3)), {"tab_inset_mm": 1.0, "bend_radius_mm": 3.0}),
     (cad_tabs(("tab", 40, 45, None, (2, 6), 3)), {"relief_width_mm": 2.0, "relief_depth_mm": 6.0, "bend_radius_mm": 3.0}),
+    (cad_tabs(("tab", 40, 45, None, (3, 5), None)), {"relief_width_mm": 3.0, "relief_depth_mm": 5.0}),
     (cad_tabs(("tab", 40, None, 1, (1.5, 5), 3)), {"tab_inset_mm": 1.0, "relief_width_mm": 1.5, "relief_depth_mm": 5.0}),
     (cad_tabs(("tab", 40, None, 1, None, 3)), {"tab_inset_mm": 1.0, "flange_length_mm": 40.0}),
     (cad_tabs(("one", 30, 20, 1, (1, 5), 3), ("two", 30, 80, 2, (1, 6), 3)),
