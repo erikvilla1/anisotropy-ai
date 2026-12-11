@@ -12,7 +12,7 @@ import { asPlate, fieldByKey, FOLLOWED_KEY, FOLLOWED_WORDS, followedRow, follows
 import { plateValues, type PlateLists } from "@/lib/studio-plate";
 import { canBecomePlate, ownWords, plateFromCoupon } from "@/lib/plate-edits";
 import {
-  BENDING_TEST, builtLines, D3039, hintsOf, isOpenHole, isOwnMaterial, isThreePoint, libraryValueLines, LOAD_KEYS, MESH_KEYS, needsPlyThickness, OPEN_HOLE_TEST,
+  BENDING_TEST, builtLines, D3039, hintsOf, isOpenHole, isThreePoint, ownMaterialBegun, libraryValueLines, LOAD_KEYS, MESH_KEYS, needsPlyThickness, OPEN_HOLE_TEST,
   ownFromLibrary, OWN_MATERIAL_KEYS, shownForm, SUPPORT_KEYS, TENSION_HINTS, TENSION_LABELS,
   plateTreeValues, tensionMissing, tensionReady, TRANSVERSE_HINTS, TRANSVERSE_KEYS, valuesInUse, tensionValues, underD3039, type BuiltLine, type ValueLine,
 } from "@/lib/tension-screen";
@@ -45,7 +45,7 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
   const [layupError, setLayupError] = useState("");
   const [message, setMessage] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [ownPicked, setOwnPicked] = useState(() => !form.library && Boolean(form.own_name));
+  const [ownPicked, setOwnPicked] = useState(() => ownMaterialBegun(form));
   const busy = checking || isActive(job?.state);
   const hidden = hiddenItem(form, offersAll); // a project of a test the studio does not offer yet (ADR-0089); a founder's plate is (amendment 7)
   const isPlate = form.test === PLATE_TEST;
@@ -82,7 +82,8 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
     setForm(over.form); setPlate(over.lists); runner.clearChecked(); setErrors({});
     setMessage(""); setKept(ownWords(over.carried));
   }
-  const own = ownPicked || isOwnMaterial(form) && Boolean(form.own_name);
+  // an own material set with no name, as the agents apply one, is the engineer's own material too, not a material still to choose
+  const own = ownPicked || ownMaterialBegun(form);
   // a plate's tabs are optional; it needs something held and a load (ADR-0101 amendment 1)
   const missing = [...tensionMissing(form).filter((m) => !(isPlate && m === fieldByKey.tab_length?.label)), ...(isPlate ? plateMissing(plate) : [])];
   const checklist = checked?.checklist ?? null;
@@ -144,7 +145,7 @@ export function TensionScreen({ apiBaseUrl }: { apiBaseUrl: string }) {
   // before the first check, the load the package will apply, in the units it is stated in (audit fea-screens-J1-3)
   const pull = formDefinition.tension && unitsOf(form) === formDefinition.tension.units ? formDefinition.tension : null;
   const loadsInUse = pull && !inUse.value ? { ...inUse, value: String(pull.value) } : inUse;
-  const material = own ? (form.own_name || "My own material") : libraryOptions.find((m) => m.id === form.library)?.name ?? null;
+  const material = own ? (form.own_name || String(checklist?.built?.find((b) => b.row === "own_name")?.value ?? "") || "My own material") : libraryOptions.find((m) => m.id === form.library)?.name ?? null;
   const notation = layupNotation(form);
   const plies = PLY_KEYS.filter((key) => (form[key] ?? "").trim()).length * ((form.symmetric ?? "").trim() === "yes" ? 2 : 1);
   const state = (id: TabId) => tabState(id, checklist);

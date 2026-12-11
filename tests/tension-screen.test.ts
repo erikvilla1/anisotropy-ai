@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { blankForm, exampleForm, fieldByKey, libraryConstantsIn, libraryValuesIn, type StudioForm } from "../lib/studio-form";
 import { bannedIn } from "../lib/studio-copy";
 import {
-  BENDING_HINTS, builtLines, D3039, fixRowWords, sizeKeysOf, libraryValueLines, needsPlyThickness, ownFromLibrary, ownNameFromLibrary, OWN_MATERIAL_KEYS, TENSION_HINTS, tensionLabel,
+  BENDING_HINTS, builtLines, D3039, fixRowWords, sizeKeysOf, libraryValueLines, needsPlyThickness, ownFromLibrary, ownMaterialBegun, ownNameFromLibrary, OWN_MATERIAL_KEYS, TENSION_HINTS, tensionLabel,
   tensionMissing, tensionReady, tensionValues,
   shownForm, underD3039, valuesInUse,
 } from "../lib/tension-screen";
@@ -82,6 +82,9 @@ test("an own material sends its constants and no library id; a library material 
   const constants = { ...reference, library: "", own_E1: "80000", own_E2: "80000", own_G12: "5100", own_nu12: "0.06", ply_thickness: "0.2" };
   assert.deepEqual(tensionMissing(constants), []);
   assert.equal(tensionValues(constants).own_name, undefined);
+  // set with no name, as the agents apply one, it is the engineer's own material, not a material still to choose; a blank form is not
+  assert.ok(ownMaterialBegun(constants));
+  assert.ok(!ownMaterialBegun({ ...blankForm(), library: "" }) && !ownMaterialBegun(reference) && !ownMaterialBegun({ ...reference, own_E1: "80000" }));
 });
 
 test("a library material whose record gives no ply thickness asks for it, and sends it", () => {

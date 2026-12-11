@@ -218,13 +218,23 @@ BREAKS = "pull the top edge with whatever load breaks it and run"
     ("1000", "N", "step 1: 1000 is not a number the sentence writes"),
     ("whatever", None, "step 1: whatever is not a number"),
     (None, None, "step 1: no value is not a number"),
-    (LONG, None, "step 1: the value or the unit given is longer than any a step takes"),
 ])
 def test_a_load_the_sentence_does_not_write_is_refused(value, unit, reason):
     hostile = plan(step("force", "pull the top edge with whatever load breaks it", region="Edge-Top", sense="tension", value=value, unit=unit),
                    step("run", "run"))
     reasons = planner.check_plan(hostile, BREAKS, PLATE).reasons
     assert len(reasons) == 1 and reasons[0].startswith(reason), reasons
+
+
+def test_a_value_longer_than_any_step_takes_is_left_out_in_the_engineers_words_and_nothing_runs():
+    """ADR-0144 amendment 12: the step is not read, its quote is listed as not read, the run waits for it, and the model's long text is
+    nowhere in what the server keeps; with no other step there is no plan."""
+    hostile = plan(step("force", "pull the top edge with whatever load breaks it", region="Edge-Top", sense="tension", value=LONG),
+                   step("run", "run"))
+    checked = planner.check_plan(hostile, BREAKS, PLATE)
+    assert checked.reasons == ["no step on offer does what the sentence asks"] and checked.steps == []
+    assert checked.unread == [{"quote": "pull the top edge with whatever load breaks it", "reason": "not_read"}]
+    assert LONG not in json.dumps(checked.__dict__, default=str)
 
 
 def test_a_load_nobody_wrote_is_asked_for():
@@ -348,10 +358,18 @@ def test_past_the_days_requests_a_hostile_ask_is_capped_with_no_model_call(attac
     (plan(step("row", "the width to 30", key="width", value="30", unit="mm"), step("run", "run it")),
      "set the length to 200 mm and the width to 30, then run it", COUPON, "step 1: the sentence writes 30 with no unit, and the step gives it in mm"),
     (with_args(GOOD, 2, unit="lbf"), ASK, PLATE, "step 2: the unit lbf is not written in the sentence"),
-    (with_args(GOOD, 2, unit=LONG), ASK, PLATE, "step 2: the value or the unit given is longer than any a step takes"),
 ])
 def test_a_unit_found_elsewhere_in_the_sentence_is_refused(raw, sentence, content, reason):
     assert planner.check_plan(raw, sentence, content).reasons == [reason]
+
+
+def test_a_unit_that_reads_as_none_and_is_too_long_is_left_out_and_the_run_waits():
+    """ADR-0144 amendment 12: the long text is no unit, so the step is not read; the other changes stand, the run and its answer wait,
+    and the step's own words are listed as not read."""
+    checked = planner.check_plan(with_args(GOOD, 2, unit=LONG), ASK, PLATE)
+    assert checked.ok and "run" not in tools_of(checked) and "answer" not in tools_of(checked), checked.reasons
+    assert checked.unread == [{"quote": "pull the top edge with 2 kN", "reason": "not_read"}]
+    assert LONG not in json.dumps(checked.__dict__, default=str)
 
 
 @pytest.mark.parametrize("sentence", [ASK, ASK.replace("2 kN", "2kN"), ASK.replace("2 kN", "2 KN")])
