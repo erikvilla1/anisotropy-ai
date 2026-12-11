@@ -6,9 +6,11 @@ from __future__ import annotations
 import copy
 import math
 import re
+from pathlib import Path
 
 import pytest
 
+from anisotropy_fea import part_map
 from anisotropy_fea.drawn_part import DrawnPartRefused, draw_part, read_drawn_part
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_recipe import (
@@ -225,6 +227,12 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(branched([[0, 0], [100, 0]], [[50, 0], [150, 0.5]])), "lie along each other"),
     (part(branched([[0, 0], [100, 0]], [[0, 10], [100, 10]])), "its branch 1 does not meet the section before it"),
     (part(branched([[0, 0], [100, 0]], [[50, 0], [50, 30], [50, 10]])), "The profile section's branch 1 turns back on itself at point 2"),
+    # a polyline runs straight on only where a branch stands between its two pieces (amendment 17), one branch, leaving the line
+    (part(branched([[0, 0], [50, 0], [100, 0]], [[25, 0], [25, 30]])),
+     "The profile section's section: points 1 to 3 lie on one straight line; make them one segment, or stand a branch where its two"),
+    (part(branched([[0, 0], [50, 0], [100, 0]], [[50, 0], [150, 0.5]])), "its branch 1 and its section lie along each other where one runs"),
+    (part(branched([[0, 0], [50, 0], [100, 0]], [[50, 0], [50, 30]], [[50, 0], [50, -30]])),
+     "its branch 2 and its section meet where another branch already stands"),
     (part(tube({"is": "hexagon"})), "not round or a rectangle"),
     (part(tube({"is": "round", "diameter_mm": 0})), "the smallest size drawn"),
     (part(rectangle(), {"id": "lip", "move": "extrude"}), "not a sheet, a cutout, a flange, a profile or a tube"),
@@ -644,6 +652,29 @@ def test_a_section_with_branches_is_read_back_with_each_branch_standing_on_its_w
     lean = part(branched([[0, 0], [100, 0]], [[35, 0], [35 + 30 / math.tan(math.radians(60)), 30], [60, 30]]))
     joins = draw_recipe(read_recipe(lean), tmp_path / "lean.step").part_map["wall_joins"]
     assert sorted((j["is"], j["angle_degrees"]) for j in joins) == [("corner", 60.0), ("tee", 60.0)]
+
+
+@needs_gmsh
+def test_a_sections_wall_drawn_in_two_pieces_with_a_branch_standing_between_them_is_read_as_a_meshing_model_draws_it(tmp_path):
+    # ADR-0226 amendment 17: an I beam whose flanges each run straight on through the web's place, as a surface model drawn for
+    # meshing draws one: each flange two walls in one plane (a smooth join), the web at a corner with each piece, nothing a tee
+    half, height = {"size": "width_mm", "times": 0.5}, {"size": "height_mm"}
+    beam = part(branched([[0, 0], [half, 0], [{"size": "width_mm"}, 0]], [[half, 0], [half, height]],
+                         [[0, height], [half, height], [{"size": "width_mm"}, height]], length={"size": "length_mm"}),
+                sizes={"width_mm": 20, "height_mm": 40, "length_mm": 200})
+    drawn = draw_recipe(read_recipe(beam), tmp_path / "beam.step")
+    walls = [drawn.features[f"section.{k}"]["wall"] for k in range(1, 6)]  # lower pieces, web, upper pieces
+    assert sorted(w["area_mm2"] for w in drawn.part_map["walls"]) == pytest.approx([2000] * 4 + [8000])
+    joins = {(frozenset((j["wall"], j["with"])), j["is"], j["angle_degrees"]) for j in drawn.part_map["wall_joins"]}
+    assert joins == {(frozenset((walls[0], walls[1])), "smooth", 0.0), (frozenset((walls[3], walls[4])), "smooth", 0.0)} | {
+        (frozenset((walls[2], piece)), "corner", 90.0) for piece in (walls[0], walls[1], walls[3], walls[4])}
+    # the library's I beam, drawn for meshing by another program, is the same part
+    library = part_map.read_part_map(Path(__file__).resolve().parents[2] / "library" / "fe-examples" / "i-beam-loaded-at-its-tip.step")
+    assert same_part(drawn.part_map, library, 0.01, {"rotation": [[0, -1, 0], [1, 0, 0], [0, 0, 1]], "shift_mm": [10, 0, 0]})[0]
+    # a web leaning from where the pieces meet: each piece's corner at the angle it turns to it
+    lean = part(branched([[0, 0], [35, 0], [100, 0]], [[35, 0], [35 + 30 / math.tan(math.radians(60)), 30]]))
+    joins = draw_recipe(read_recipe(lean), tmp_path / "lean.step").part_map["wall_joins"]
+    assert sorted((j["is"], j["angle_degrees"]) for j in joins) == [("corner", 60.0), ("corner", 120.0), ("smooth", 0.0)]
 
 
 def holed_box(*cutouts, inset=30):

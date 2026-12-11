@@ -991,6 +991,14 @@ SECTIONS = [
     pytest.param(swept({"w_mm": 100, "h_mm": 30, "a_mm": 35, "lean_mm": 17.3205}, [[0, 0], [_s("w_mm"), 0]],
                        [[_s("a_mm"), 0], [_s("a_mm", plus=_s("lean_mm")), _s("h_mm")]]),
                  {"width_mm": 100, "height_mm": 30, "length_mm": 400, "step_x1_mm": 35, "step_x2_mm": 52.3205}, id="leaning blade"),
+    # amendment 17: a wall drawn in two pieces where a wall stands between them, as a surface model drawn for meshing draws it
+    pytest.param(swept({"b_mm": 80, "h_mm": 120, "long_mm": 600}, [[0, 0], [_s("b_mm", 0.5), 0], [_s("b_mm"), 0]],
+                       [[_s("b_mm", 0.5), 0], [_s("b_mm", 0.5), _s("h_mm")]], [[0, _s("h_mm")], [_s("b_mm", 0.5), _s("h_mm")], [_s("b_mm"), _s("h_mm")]]),
+                 {"width_mm": 80, "height_mm": 120, "length_mm": 600}, id="I beam, its flanges in two pieces at its web"),
+    pytest.param(swept({"w_mm": 100, "h_mm": 30, "a_mm": 35, "lean_mm": 17.3205}, [[0, 0], [_s("a_mm"), 0], [_s("w_mm"), 0]],
+                       [[_s("a_mm"), 0], [_s("a_mm", plus=_s("lean_mm")), _s("h_mm")]]),
+                 {"width_mm": 100, "height_mm": 30, "length_mm": 400, "step_x1_mm": 35, "step_x2_mm": 52.3205},
+                 id="leaning blade, its skin in two pieces at it"),
     pytest.param(swept({"w_mm": 200, "h_mm": 30, "d_mm": 20, "a_mm": 50, "b_mm": 150}, [[0, 0], [_s("w_mm"), 0]],
                        [[_s("a_mm"), 0], [_s("a_mm"), _s("h_mm")]], [[_s("b_mm"), 0], [_s("b_mm"), _s("d_mm", -1)]]),
                  {"width_mm": 200, "height_mm": 50, "length_mm": 400, "step_x1_mm": 50, "step_z1_mm": 20}, id="blades on both faces"),
@@ -1063,10 +1071,46 @@ def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
     found, _ = solid(tmp_path, "solid-tee", solid_tee)  # a solid's walls meet at corners, a tee among them: welded or machined
     assert rebuild(found).reasons == ("Its walls W1 and W2 meet at a sharp corner in a solid (a welded or machined part), and a solid of "
                                       "several walls is rebuilt when they are joined by bends today",)
-    # an I beam whose flanges are each drawn as two walls meeting at the web: one wall in pieces is not read as one yet
-    found = part_map.read_part_map(Path(__file__).resolve().parents[2] / "library" / "fe-examples" / "i-beam-loaded-at-its-tip.step")
-    assert rebuild(found).reasons == ("Its walls W2 and W4 run on from each other in one plane (one wall drawn in pieces), which is not "
-                                      "rebuilt yet",)
+    # amendment 17: a wall in two pieces is one wall of the section only where one wall stands between them
+    assert rebuild(surfaces(tmp_path, "pieces", skin_in_pieces)).reasons == (
+        "Its walls W1 and W2 run on from each other in one plane (one wall drawn in pieces) with no wall standing where they meet, which "
+        "is not rebuilt yet",)
+    assert rebuild(surfaces(tmp_path, "crossed", crossed_skin)).reasons == (
+        "More than one wall stands where its walls W1 and W2 run on from each other, which is not rebuilt yet",)
+
+
+def skin_in_pieces(occ):
+    # a skin drawn as two pieces side by side, and a blade standing on one of them away from where they meet
+    occ.addRectangle(0, 0, 0, 50, 400)
+    occ.addRectangle(50, 0, 0, 50, 400)
+    blade = occ.addRectangle(0, 0, 0, 400, 30)
+    occ.rotate([(2, blade)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.rotate([(2, blade)], 0, 0, 0, 0, 0, 1, math.pi / 2)
+    occ.translate([(2, blade)], 75, 0, 0)
+
+
+def crossed_skin(occ):
+    # a skin drawn as two pieces with a blade standing on each face where they meet
+    occ.addRectangle(0, 0, 0, 50, 400)
+    occ.addRectangle(50, 0, 0, 50, 400)
+    for z in (0, -30):
+        blade = occ.addRectangle(0, 0, 0, 400, 30)
+        occ.rotate([(2, blade)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+        occ.rotate([(2, blade)], 0, 0, 0, 0, 0, 1, math.pi / 2)
+        occ.translate([(2, blade)], 50, 0, z)
+
+
+def test_an_i_beam_drawn_for_meshing_with_its_flanges_in_two_pieces_at_its_web_is_rebuilt_as_one_section(tmp_path):
+    # amendment 17: the library's I beam, each flange two walls running on from each other where the web stands, is the I beam the
+    # description draws: each flange one polyline through the web's place, half the width across, the web a branch standing there
+    path = Path(__file__).resolve().parents[2] / "library" / "fe-examples" / "i-beam-loaded-at-its-tip.step"
+    answer = rebuild_part(part_map.read_part_map(path), tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == {"width_mm": 20, "height_mm": 40, "length_mm": 200}
+    half, height = _s("width_mm", 0.5), _s("height_mm")
+    (move,) = answer["description"]["moves"]
+    assert (move["section_mm"], move["branches_mm"]) == ([[0, 0], [half, 0], [_s("width_mm"), 0]],
+                                                         [[[half, 0], [half, height]], [[0, height], [half, height], [_s("width_mm"), height]]])
 
 
 def test_a_blades_lightening_hole_is_a_hole_in_its_wall_placed_along_the_part_and_across_it(tmp_path):

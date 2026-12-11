@@ -1543,10 +1543,16 @@ def _flanges(found: list[_Flange], base: dict[str, Any], outline: dict[str, Any]
 SECTION = "section"  # the id of the profile move a part of one section is rebuilt as
 
 
-def _tees_in(part_map: Any) -> bool:
-    """Whether a wall of the part stands on another inside it (a tee): a web on a skin, a blade on a panel."""
+def _stands_in(part_map: Any) -> bool:
+    """Whether a wall of the part stands on another inside it: a tee (a web on a skin, a blade on a panel), or two flat walls running
+    on from each other in one plane (amendment 17), as a surface model drawn for meshing draws a flange in two pieces where its web
+    stands."""
     joins = part_map.get("wall_joins") if isinstance(part_map, dict) else None
-    return isinstance(joins, list) and any(isinstance(j, dict) and j.get("is") == "tee" for j in joins)
+    if not isinstance(joins, list):
+        return False
+    flat = {str(w.get("id")) for w in part_map.get("walls") or [] if isinstance(w, dict) and (w.get("shape") or {}).get("is") == "flat"}
+    return any(isinstance(j, dict) and (j.get("is") == "tee" or j.get("is") == "smooth" and {str(j.get("wall")), str(j.get("with"))} <= flat)
+               for j in joins)
 
 
 def _rectangle(wall: dict[str, Any], what: str) -> np.ndarray:
@@ -1564,11 +1570,39 @@ def _rectangle(wall: dict[str, Any], what: str) -> np.ndarray:
     return corners
 
 
+def _splits(joins: list[tuple[str, str, str, str | None]], corners: dict[str, np.ndarray]) -> list[tuple[str, str, str]]:
+    """Each wall drawn in two pieces running on from each other in one plane (a smooth join of two flat walls), with the one wall
+    that stands where they meet, joined at a corner to each (amendment 17): as (the wall standing, one piece, the other). The pieces
+    run on in one polyline of the section and the wall standing is a branch whose end stands there, as an I beam drawn for meshing
+    has its flanges in two pieces each side of its web. Two pieces with no wall standing between them, or more than one, are not
+    rebuilt."""
+    corner = {frozenset((a, b)) for a, b, kind, _ in joins if kind == "corner"}
+    found: list[tuple[str, str, str]] = []
+    for a, b, kind, _ in joins:
+        if kind != "smooth":
+            continue
+        line = [p for p in corners[a] if min(float(np.linalg.norm(p - q)) for q in corners[b]) <= SAME_MM]
+        if len(line) != 2:
+            raise _NotRead(f"Its walls {a} and {b} run on from each other in one plane but do not meet along a side of each, which is not "
+                           "rebuilt yet")
+        on_it = [w for w, c in corners.items() if w not in (a, b)
+                 and sum(min(float(np.linalg.norm(p - q)) for q in c) <= SAME_MM for p in line) == 2]
+        standing = [w for w in on_it if {frozenset((w, a)), frozenset((w, b))} <= corner]
+        if not standing:
+            raise _NotRead(f"Its walls {a} and {b} {_JOIN_WORDS['smooth']} with no wall standing where they meet, which is not rebuilt yet")
+        if len(on_it) > 1:
+            raise _NotRead(f"More than one wall stands where its walls {a} and {b} run on from each other, which is not rebuilt yet")
+        found.append((standing[0], a, b))
+    return found
+
+
 def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     """A part whose walls stand on each other (a tee) rebuilt as one section swept straight along its length (amendment 15): every wall
     flat, a rectangle with no hole, square to the section, as long as the others and its ends in line with theirs (an I or T beam, a
     panel with blades, a wing box whose skins run past its spars). The section is the walls' segments in it: the segments joined at
-    corners are one polyline, and each polyline stands on another, or another on it, where a tee joins them. The first polyline is the
+    corners are one polyline, and each polyline stands on another, or another on it, where a tee joins them. Two walls running on
+    from each other in one plane with one wall standing where they meet are one polyline through that point, and the wall standing
+    a branch whose end stands there (amendment 17, `_splits`: an I beam drawn for meshing, its flanges in two pieces at its web). The first polyline is the
     one with the wall most walls stand on (the base), then the longest; the others follow as they meet those before them. Axes: y
     along the length, z the base wall's normal turned toward the walls standing on it, x across (y x z); the origin where x, y and z
     are least. Where walls tie as the base, or the section is alike both ways across or up, the choice whose places come first from
@@ -1598,9 +1632,11 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
         if a not in by_id or b not in by_id:
             raise _NotRead("The part map's joins name walls it does not hold")
         kind = join.get("is")
-        if kind not in ("corner", "tee"):
+        if kind not in ("corner", "tee", "smooth"):
             raise _NotRead(f"Its walls {a} and {b} {_JOIN_WORDS.get(kind, f'meet as a {kind}')}, which is not rebuilt yet")
         joins.append((a, b, str(kind), str(join.get("stem")) if kind == "tee" else None))
+    splits = _splits(joins, corners)
+    taken = {frozenset((stem, piece)) for stem, *pieces in splits for piece in pieces}
 
     # the length: a way every wall runs along, each as long as the others, their ends in line
     first = corners[next(iter(by_id))]
@@ -1627,6 +1663,9 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     for a, b, kind, stem in joins:
         if kind == "tee":
             stems[b if stem == a else a] += 1
+    for _, *pieces in splits:
+        for piece in pieces:
+            stems[piece] += 1
     width_of = {ident: float(np.ptp(c - np.outer(c @ y, y), axis=0).max()) for ident, c in corners.items()}
     def levels(way: np.ndarray) -> list[int]:  # the places across a way, from the least, as the sizes will name them
         found = [float(p @ way) for c in corners.values() for p in c]
@@ -1655,8 +1694,9 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
         normal = _vector(by_id[ident].get("normal"), "A wall's facing")
         up = _way(normal - float(normal @ y) * y)
         centre = _vector(by_id[ident].get("centre_mm"), "A wall's centre")
-        toward = sum(float((_vector(by_id[(b if a == ident else a)].get("centre_mm"), "A wall's centre") - centre) @ up)
-                     for a, b, kind, stem in joins if kind == "tee" and ident in (a, b) and stem != ident)
+        standing = [b if a == ident else a for a, b, kind, stem in joins if kind == "tee" and ident in (a, b) and stem != ident]
+        standing += [stem for stem, *pieces in splits if ident in pieces]
+        toward = sum(float((_vector(by_id[other].get("centre_mm"), "A wall's centre") - centre) @ up) for other in standing)
         for z in ([up if toward > 0 else -up] if abs(toward) > SAME_MM else least(up)):
             choices += [((levels(z), levels(x)), holes_at(x, z), n, ident, x, z) for x in least(_way(np.cross(y, z)))]
     *_, base, x, z = min(choices, key=lambda choice: choice[:3])
@@ -1675,10 +1715,10 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     low = every.min(axis=0)
     ends = {ident: [p - low for p in pair] for ident, pair in ends.items()}
 
-    # the polylines: walls joined at corners, end to end
+    # the polylines: walls joined at corners, end to end, and the pieces of a wall drawn in two where a wall stands between them
     near: dict[str, list[str]] = {ident: [] for ident in by_id}
     for a, b, kind, _ in joins:
-        if kind == "corner":
+        if kind == "smooth" or kind == "corner" and frozenset((a, b)) not in taken:
             shared = [(i, j) for i in range(2) for j in range(2) if float(np.linalg.norm(ends[a][i] - ends[b][j])) <= SAME_MM]
             if len(shared) != 1:
                 raise _NotRead(f"Its walls {a} and {b} meet at a corner that is not an end of each in the section")
@@ -1726,6 +1766,9 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
         if kind == "tee":
             linked[line_of[a]].add(line_of[b])
             linked[line_of[b]].add(line_of[a])
+    for stem, piece, _ in splits:
+        linked[line_of[stem]].add(line_of[piece])
+        linked[line_of[piece]].add(line_of[stem])
     order, edge = [line_of[base]], [line_of[base]]
     while edge:
         nxt = sorted({m for n in edge for m in linked[n] if m not in order}, key=lambda m: key(lines[m][0]))
@@ -1806,7 +1849,7 @@ def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
 
     set_in: dict[str, _Set] = {}
     try:
-        if _tees_in(part_map):
+        if _stands_in(part_map):
             description, frame = _section(part_map)
             try:
                 read_recipe(description)

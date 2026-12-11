@@ -76,7 +76,10 @@ recipe and the model record keeps as `drawn`:
     its section has more polylines, each swept the same way, its walls numbered on after the section's: each stands on a segment of
     one before it, or one before it stands on it, where an end of a segment lies inside another, at least `SMALLEST_MM` from its ends
     and leaving it at more than `TEE_DEGREES` (a tee: an I or T beam, a panel with blades, a wing box whose skins run past its spars).
-    Polylines meet nowhere else. The walls a tee joins are not cut where they meet, as a customer's surface model draws them.
+    A polyline runs straight on only at a point where an end of one other polyline stands, leaving the line at more than
+    `TEE_DEGREES` (amendment 17, a split: an I beam drawn for meshing, each flange two walls in one plane each side of the web), each
+    piece joined to it at a corner. Polylines meet nowhere else. The walls a tee joins are not cut where they meet, as a customer's
+    surface model draws them.
   - `tube` (amendment 1): a closed `section` swept the same way, centred on the axis: `round` {diameter_mm}, one curved wall, or
     `rectangle` {width_mm along u, height_mm along v}, four flat walls (`id.1` at -v/2 first, then round the section toward +u).
   Walls meet only where a move joins them (a flange's edge, a section's turn): walls that touch or cross anywhere else are refused.
@@ -787,24 +790,36 @@ def _flange(move: dict, ident: str, reader: _Reader, walls: set[str]) -> Flange:
                   found.get("relief_shape", "rectangle"))
 
 
-def _polyline(xy: np.ndarray, what: str) -> None:
-    """An open polyline of a profile's section: no segment of no length, none running straight on or back, none crossing another."""
+def _polyline(xy: np.ndarray, what: str) -> list[int]:
+    """An open polyline of a profile's section: no segment of no length, none running back, none crossing another. Answers the points
+    where it runs straight on (counted from 0), which only a branch standing there allows (`_straight_on`, amendment 17)."""
     n = len(xy) - 1
     for k in range(n):
         if float(np.linalg.norm(xy[k + 1] - xy[k])) < SMALLEST_MM:
             raise RecipeRefused(f"{what}: points {k + 1} and {k + 2} are one point")
     if n > 1 and float(np.linalg.norm(xy[0] - xy[-1])) < SMALLEST_MM:
         raise RecipeRefused(f"{what} closes on itself: a closed section is a tube")
+    straight = []
     for k in range(n - 1):
         turn = _turn_degrees(xy[k + 1] - xy[k], xy[k + 2] - xy[k + 1])
         if turn < 1e-6:
-            raise RecipeRefused(f"{what}: points {k + 1} to {k + 3} lie on one straight line; make them one segment")
+            straight.append(k + 1)
         if turn > 180 - 1e-6:
             raise RecipeRefused(f"{what} turns back on itself at point {k + 2}")
     for i in range(n):
         for j in range(i + 2, n):
             if _segments_cross(xy[i], xy[i + 1], xy[j], xy[j + 1]):
                 raise RecipeRefused(f"{what}: its segments {i + 1} and {j + 1} cross")
+    return straight
+
+
+def _straight_on(straight: list[int], held: set[int], what: str) -> None:
+    """A polyline runs straight on at a point only where a branch stands between its two pieces (amendment 17): elsewhere the two are
+    one segment."""
+    for k in straight:
+        if k not in held:
+            raise RecipeRefused(f"{what}: points {k} to {k + 2} lie on one straight line; make them one segment, or stand a branch "
+                                "where its two pieces meet")
 
 
 def _point_to_segment(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
@@ -822,19 +837,45 @@ def _segment_gap(p: np.ndarray, q: np.ndarray, r: np.ndarray, s: np.ndarray) -> 
     return min(_point_to_segment(p, r, s)[0], _point_to_segment(q, r, s)[0], _point_to_segment(r, p, q)[0], _point_to_segment(s, p, q)[0])
 
 
-def _tees(polylines: list[np.ndarray], what: str) -> list[tuple[int, int, float]]:
-    """Where a profile's polylines meet (ADR-0226 amendment 15): each as (the stem segment, the segment it stands on, the angle between
-    their walls' planes, 0 to 90 degrees, as the reader gives a tee's), segments counted through the polylines in order. Two polylines
-    meet only where an end of a segment of one lies inside a segment of the other, at least `SMALLEST_MM` from its ends, and leaves it
-    at more than `TEE_DEGREES`; and each branch meets the polylines before it. Anything else is refused."""
+def _tees(polylines: list[np.ndarray], what: str, straight: list[list[int]] | None = None
+          ) -> tuple[list[tuple[int, int, float]], list[tuple[int, int, int]]]:
+    """Where a profile's polylines meet (ADR-0226 amendments 15 and 17): the tees, each as (the stem segment, the segment it stands on,
+    the angle between their walls' planes, 0 to 90 degrees, as the reader gives a tee's), and the splits, each as (the stem segment,
+    the two segments it stands between), segments counted through the polylines in order. Two polylines meet only where an end of a
+    segment of one lies inside a segment of the other, at least `SMALLEST_MM` from its ends, and leaves it at more than
+    `TEE_DEGREES` (a tee); or where an end of one polyline lies on a point where another runs straight on, `straight` (by polyline,
+    the points counted from 0), leaving that line at more than `TEE_DEGREES` (a split: a wall drawn in two pieces with a web standing
+    where they meet, as a surface model drawn for meshing draws an I beam); and each branch meets the polylines before it. Anything
+    else is refused."""
+    straight = straight or [[] for _ in polylines]
     segments = [(n, k, line[k], line[k + 1]) for n, line in enumerate(polylines) for k in range(len(line) - 1)]
+    first = [sum(len(line) - 1 for line in polylines[:n]) for n in range(len(polylines))]  # each polyline's first segment
     names = ["its section"] + [f"its branch {n}" for n in range(1, len(polylines))]
     found: list[tuple[int, int, float]] = []
+    splits: list[tuple[int, int, int]] = []
     linked: set[tuple[int, int]] = set()
+    handled: set[frozenset[int]] = set()
+    for n, line in enumerate(polylines):  # the splits: an end of a polyline on a point where another runs straight on
+        for stem, end, away in ((first[n], line[0], line[1]), (first[n] + len(line) - 2, line[-1], line[-2])):
+            for m, other in enumerate(polylines):
+                for k in (k for k in straight[m] if m != n and float(np.linalg.norm(other[k] - end)) <= READ_MM):
+                    run, leaves = other[k + 1] - other[k - 1], away - end
+                    planes = math.degrees(math.acos(min(1.0, abs(float(run @ leaves)) / float(np.linalg.norm(run) * np.linalg.norm(leaves)))))
+                    where = f"{what}: {names[n]} and {names[m]}"
+                    if planes <= TEE_DEGREES:
+                        raise RecipeRefused(f"{where} lie along each other where one runs straight on; a branch leaves the line it stands "
+                                            f"on at more than {TEE_DEGREES:g} degrees")
+                    pair = (first[m] + k - 1, first[m] + k)
+                    if any(s[1:] == pair for s in splits):
+                        raise RecipeRefused(f"{where} meet where another branch already stands; one branch stands where a polyline runs "
+                                            "straight on")
+                    splits.append((stem, *pair))
+                    handled |= {frozenset((stem, pair[0])), frozenset((stem, pair[1]))}
+                    linked |= {(n, m), (m, n)}
     for i, (n, k, p, q) in enumerate(segments):
         for j in range(i + 1, len(segments)):
             m, h, r, s = segments[j]
-            if m == n or _segment_gap(p, q, r, s) >= SMALLEST_MM:
+            if m == n or frozenset((i, j)) in handled or _segment_gap(p, q, r, s) >= SMALLEST_MM:
                 continue
             where = f"{what}: segment {k + 1} of {names[n]} and segment {h + 1} of {names[m]}"
             ends = [(stem, base, end) for stem, base, (a, b), (c, d) in ((i, j, (p, q), (r, s)), (j, i, (r, s), (p, q)))
@@ -859,14 +900,14 @@ def _tees(polylines: list[np.ndarray], what: str) -> list[tuple[int, int, float]
         if not any((n, m) in linked for m in range(n)):
             raise RecipeRefused(f"{what}: its branch {n} does not meet the section before it; each branch stands on a segment before "
                                 "it, or one stands on it")
-    return found
+    return found, splits
 
 
 def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
     what = f"The profile {ident}"
     found = _keys(move, what, ("id", "move", "section_mm", "length_mm", "along"), ("branches_mm",))
     section = reader.points(found["section_mm"], f"{what}'s section", ident, "section_mm", fewest=2, axes="uv")
-    _polyline(np.asarray(section, dtype=float), f"{what}'s section")
+    straight = [_polyline(np.asarray(section, dtype=float), f"{what}'s section")]
     branches: list[tuple[tuple[float, float], ...]] = []
     if "branches_mm" in found:
         raw = found["branches_mm"]
@@ -874,9 +915,14 @@ def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
             raise RecipeRefused(f"{what}'s branches are not stated as a list of 1 to {MOST_BRANCHES} polylines")
         for n, line in enumerate(raw, start=1):
             branch = reader.points(line, f"{what}'s branch {n}", ident, f"branches_mm.{n - 1}", fewest=2, axes="uv")
-            _polyline(np.asarray(branch, dtype=float), f"{what}'s branch {n}")
+            straight.append(_polyline(np.asarray(branch, dtype=float), f"{what}'s branch {n}"))
             branches.append(branch)
-        _tees([np.asarray(line, dtype=float) for line in (section, *branches)], what)
+    lines = [np.asarray(line, dtype=float) for line in (section, *branches)]
+    _, splits = _tees(lines, what, straight) if branches else ([], [])
+    held = {split[2] for split in splits}  # the second piece's first segment: its number less the polyline's first is the straight point
+    for n, points in enumerate(straight):
+        start = sum(len(other) - 1 for other in lines[:n])
+        _straight_on(points, {k - start for k in held}, f"{what}'s section" if n == 0 else f"{what}'s branch {n}")
     return Swept(ident, "profile", _along(found["along"], what),
                  reader.size(found["length_mm"], f"{what}'s length", ident, "length_mm"), section, branches=tuple(branches))
 
@@ -1930,8 +1976,17 @@ def _swept_walls(gmsh, swept: Swept) -> tuple[list[_Wall], list[_Join]]:
             turn = _turn_degrees(points[(k + 1) % len(points)] - points[k], points[(k + 2) % len(points)] - points[(k + 1) % len(points)])
             joins.append(_Join((one.feature, two.feature), _joined(turn), turn))
     if swept.branches:
-        for stem, base, planes in _tees([np.asarray(line, dtype=float) for line in lines], f"The profile {swept.id}"):
+        arrays = [np.asarray(line, dtype=float) for line in lines]
+        tees, splits = _tees(arrays, f"The profile {swept.id}", [_polyline(line, f"The profile {swept.id}") for line in arrays])
+        for stem, base, planes in tees:
             joins.append(_Join((walls[base].feature, walls[stem].feature), "tee", planes, walls[stem].feature))
+        ends = [w.geometry[1][:2] for w in walls]  # each wall's segment of the section, where the sweep starts
+        for stem, one, two in splits:  # a wall drawn in two pieces, each joined to the wall standing where they meet (amendment 17)
+            meet = ends[one][1]
+            leaves = next(end for end in ends[stem] if float(np.linalg.norm(end - meet)) > READ_MM) - meet
+            for half, away in ((one, ends[one][0]), (two, ends[two][1])):
+                turn = _turn_degrees(meet - away, leaves)
+                joins.append(_Join((walls[half].feature, walls[stem].feature), _joined(turn), turn))
     return walls, joins
 
 

@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12; a tab's reliefs may be round-ended, drawn and rebuilt so, since amendment 13; a NACA airfoil's digits are rebuilt as three sizes in percent of its chord, so a sentence changes them, since amendment 14; walls standing on each other (tees) are drawn as a profile's section of several polylines and rebuilt as one section swept along the part, each place in it a size, since amendment 15; a section's walls may have holes, placed along the part and across each wall, since amendment 16
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12; a tab's reliefs may be round-ended, drawn and rebuilt so, since amendment 13; a NACA airfoil's digits are rebuilt as three sizes in percent of its chord, so a sentence changes them, since amendment 14; walls standing on each other (tees) are drawn as a profile's section of several polylines and rebuilt as one section swept along the part, each place in it a size, since amendment 15; a section's walls may have holes, placed along the part and across each wall, since amendment 16; a wall drawn in two pieces where a wall stands between them (an I beam drawn for meshing, its flanges split at the web) is drawn and rebuilt as one section, since amendment 17
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -730,3 +730,40 @@ deeper its spar holes stay half way up. `api/tests/test_rebuilt_part.py` and `te
 `tests/fixtures/rebuilt-size-words.json` (8 rows more). Three questions join `tests/assistant-questions/part-start.json` (65) on the
 rebuilt holed wing box: "Make the lightening holes in the spars 40 mm across.", "Space the spar holes 200 mm apart." and "Make the
 access slot 30 mm wider."; their real-model check is owed.
+
+## Amendment 17, 2026-12-11 (a wall drawn in two pieces where a wall stands between them; within the plan the founder asked to deploy)
+
+**Context.** A surface model drawn for meshing often draws a flange as two walls, one each side of the web, so that the three meet
+along one line and the mesh shares its nodes there. The library's I beam (`library/fe-examples/i-beam-loaded-at-its-tip.step`) is
+drawn so: the reader finds five walls, the two pieces of each flange joined smoothly (in one plane) and the web at a corner with each
+piece, and no tee. Amendment 15 rebuilt an I beam only when each flange is one wall with the web standing on it, and refused this one
+in words ("one wall drawn in pieces"); FINDINGS row 163. The description could not state it either: a polyline that runs straight on
+was refused, and a branch could stand only inside a segment.
+
+**Options.**
+1. Rebuild the split file as the I beam of whole flanges (amendment 15): the description draws three walls and tees, the file has
+   five walls and corners, so the proof (`same_part`, wall by wall) fails; and a support or load on one piece has no wall to go to.
+2. Join the pieces in the reader: the map would no longer be the file's walls, and every other reader of the map (the solver's walls,
+   the part's roles) would change with it.
+3. **Chosen:** let a polyline of a profile's section run straight on at a point where a branch's end stands: its two segments there
+   are two walls in one plane, each joined to the branch at a corner, as the file draws them; the rebuild reads two flat walls joined
+   smoothly, with one wall standing where they meet, as one polyline through that point and the third as a branch standing there.
+
+**Decision.** `part_recipe` answers where each polyline runs straight on (`_polyline`); `_tees` finds each end of a polyline that lies
+on such a point of another (a split), leaving that line at more than `TEE_DEGREES`, one branch to a point; `_straight_on` refuses a
+straight point with no branch there ("make them one segment, or stand a branch where its two pieces meet"). The pieces are cut with
+their own polyline, so they meet smoothly, and each is joined to the branch at a corner at the angle it turns to it. `part_rebuild`
+routes a part with a tee or a smooth join of two flat walls to `_section` (`_stands_in`); `_splits` finds the one wall at a corner
+with both pieces along the line they share, refusing two pieces with none ("with no wall standing where they meet") or more than one;
+the pieces run on in one polyline, the wall standing is linked as a branch, and each piece counts that wall as standing on it when
+the base is chosen. The sizes are those of the section as before: the library's I beam is `width_mm` 20, `height_mm` 40,
+`length_mm` 200, its web at half the width.
+
+**Evidence.** `fea/tests/test_part_recipe.py`: an I beam whose flanges each run straight on through the web's place reads back as
+five walls, two smooth joins and four corners at 90 degrees, as the library's file does; a web leaning from where the pieces meet
+gives corners of 60 and 120 degrees; a straight point with no branch, a branch along the line and two branches at one point are
+refused. `fea/tests/test_part_rebuild.py`: the library's I beam rebuilds as that section and proves; an I beam and a leaning blade
+drawn so, turned anywhere and either face up, rebuild and prove; two pieces with no wall between them, and pieces with a blade on
+each face where they meet, are refused in words. Three questions join `tests/assistant-questions/part-start.json` (68) on the rebuilt
+I beam: "Make the flanges 30 mm wide.", "beam 20mm deeper" and "can you stretch it out to 300 mm long"; their real-model check is
+owed.
