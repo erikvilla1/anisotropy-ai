@@ -39,6 +39,15 @@ jobs:
     # The full suite (ADR-0114 amendment 8): on main, and on a pull request into main. A pull request into a plan branch or another
     # pull request runs the quick checks only (lint, engine, api, mcp, website). Moved onto main, it runs everything at its next push.
     if: github.event_name != 'pull_request' || github.base_ref == 'main'
+    # In three parts on three runners (ADR-0114 amendment 9): on one runner the tests took 31 of the job's 33 minutes on 2026-12-10.
+    # pytest collects every test in each part and scripts/ci_test_shard.py keeps the files of that part, so a test file pytest finds is
+    # in exactly one part. The parts are balanced by scripts/ci-test-durations.json: the files that need gigabytes of memory are spread
+    # first (two of the three that need 7 to 10 GB, at once, end a worker on a 16 GB runner), then the rest by their seconds. The number
+    # of parts is the length of this list and nothing else: the step reads it from strategy.job-total.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -57,20 +66,30 @@ jobs:
         # step needs the fallback.
         run: ../scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
       - run: uv sync --locked --extra mesh   # Gmsh (the wheel needs libGLU, installed above)
-      - name: The finite element and engine tests, on every core of the runner (ADR-0114 amendment 7)
+      - name: Part ${{ matrix.shard }} of ${{ strategy.job-total }} of the finite element and engine tests, on every core of the runner (ADR-0114 amendments 7 and 9)
         # One worker per core, each taking whole test files: on one core they took 30 of the job's 31 minutes on 2026-12-08. Each worker's
         # NumPy keeps to one thread: four workers each starting a thread per core ran the engine's tests ten times slower in a trial.
         env:
           OMP_NUM_THREADS: "1"
           OPENBLAS_NUM_THREADS: "1"
           MKL_NUM_THREADS: "1"
-        run: uv run pytest -n auto --dist loadfile tests ../engine/tests
+          PYTHONPATH: ../scripts   # where pytest finds the plugin ci_test_shard
+        run: uv run pytest -p ci_test_shard --shard ${{ matrix.shard }}/${{ strategy.job-total }} --shard-times fea-test-times-${{ matrix.shard }}.json -n auto --dist loadfile tests ../engine/tests
+      - name: The seconds and the memory each test file took, kept a week (scripts/ci_test_shard.py joins a run's three files into the record that balances the parts)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fea-test-times-${{ matrix.shard }}
+          path: fea/fea-test-times-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+          retention-days: 7
       - name: The model file's route, the STEP readers' routes, the part setup's route and the wing's shape routes with the real tool behind them (ADR-0146, ADR-0147, ADR-0150, ADR-0167, ADR-0168)
         # The api job has no Gmsh, so its tests that draw a STEP file through the route, read one, or build a wing's shape, skip there. This job's
         # environment holds Gmsh, so they run here: the api project gets its own environment, and the files need no secret
         # (ADR-0114 amendment 4). The switch makes a test that finds no Gmsh fail in this step, where it is a skip everywhere else,
         # so the step cannot pass without running them. -rs prints any other skipped test's reason: the two tests of the STEP
-        # reader that need the database skip here and run in the api job.
+        # reader that need the database skip here and run in the api job. Once a run, in the last part (ADR-0114 amendment 9).
+        if: matrix.shard == strategy.job-total
         env:
           ANISOTROPY_TESTS_REQUIRE_GMSH: "on"
         run: uv run --locked --project ../api pytest ../api/tests/test_coupon_step_api.py ../api/tests/test_step_read_api.py ../api/tests/test_part_map_api.py ../api/tests/test_part_setup_api.py ../api/tests/test_part_reading_api.py ../api/tests/test_wing_shape_api.py -rs
@@ -378,11 +397,13 @@ jobs:
         with:
           path: ~/apt-debs
           key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-2  # -2: the set saved before 2026-12-01 no longer installs
-      - name: Install CalculiX and libGLU, as the fea job does (the manual's build runs the fea tests, which need the solver and Gmsh)
+      - name: Install CalculiX and libGLU, as the fea job does, so the documents below are built in the environment the tests ran in (Gmsh needs libGLU)
         run: scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
-      - name: Build the manual (on a pull request it names the fea job's run of the tests instead of running them again, ADR-0114 amendment 7)
+      - name: Build the manual (it names the fea jobs' run of the tests instead of running them again, on main too, ADR-0114 amendments 7 and 9)
+        # The fea jobs of this same run run the engine's and the finite element tests; on main the manual's own second run of them was
+        # 31 of this job's 37 minutes on 2026-12-10. The manual prints the run's number, so a reader can open the run and see them.
         env:
-          ANISOTROPY_MANUAL_TESTS_RUN_BY: ${{ github.event_name == 'pull_request' && 'fea job of this pull request' || '' }}
+          ANISOTROPY_MANUAL_TESTS_RUN_BY: fea jobs of Tests run ${{ github.run_id }} on GitHub
         run: uv run --project fea --extra mesh python docs/manual/build.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

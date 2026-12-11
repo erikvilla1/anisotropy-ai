@@ -2188,18 +2188,34 @@ def project_case(project_id: uuid.UUID, actor: Actor, request: Request) -> CaseO
     return _case_of(request, engine, row)
 
 
+def _solved_answer(request: Request, job_id: uuid.UUID) -> dict | None:
+    """The answer of a done part's solve, read from the job's file (the disk or the store) as the solver wrote it; None when it cannot
+    be read now. The caller has found the job to be the project owner's (`case_records.solved_job`)."""
+    try:
+        jobs = _coupon_jobs(request)
+        job = jobs.get(job_id)
+        answer = None if job is None else json.loads(jobs.output_file(job, PART_RESULT).read_text(encoding="utf-8"))
+    except (HTTPException, KeyError, OSError, ValueError, PermissionError) as exc:
+        print(f"closing a job on part_solve {job_id}: its answer could not be read: {exc}", flush=True)
+        return None
+    return answer if isinstance(answer, dict) else None
+
+
 @app.post(PROJECT_CASE + "/close", response_model=CaseOutput)
 def close_project_case(project_id: uuid.UUID, actor: Actor, request: Request) -> CaseOutput:
     """A model's job closed as verified (ADR-0222), by its owner when their sign-in is one of the team's reviewing engineers' or a founder's: from now on
     it may be found as memory, its design on its owner's shelf (ADR-0214 amendment 2). The record keeps who closed it, when, the solve
-    it was closed on, the model's digest and the versions of the solver and of the agents that made it. 403 for any other sign-in and
-    for none; 422 with the reason when the job cannot be closed as it stands: no finished solve, a setup or a part changed since it,
-    a solve that is not the owner's or has no receipt. Closing a closed job records it as it stands now. Not a tool: no agent closes a job."""
+    it was closed on, the model's digest and the versions of the solver and of the agents that made it, and with them the model as it
+    stands and the case record read from it and from that solve's answer (amendment 2). 403 for any other sign-in and for none; 422
+    with the reason when the job cannot be closed as it stands: no finished solve, a setup or a part changed since it, a solve that
+    is not the owner's or has no receipt, or an answer that cannot be read now. Closing a closed job records it as it stands now.
+    Not a tool: no agent closes a job."""
     engine, row = _requesters_project(request, actor, project_id)
     if not _closes_cases(request):
         raise HTTPException(status_code=403, detail=NOT_A_CLOSER)
     try:
-        case_records.close(engine, row, closed_by=request.state.user_email, now=dt.datetime.now(dt.timezone.utc))
+        answer = _solved_answer(request, case_records.solved_job(engine, row))
+        case_records.close(engine, row, closed_by=request.state.user_email, result=answer, now=dt.datetime.now(dt.timezone.utc))
     except case_records.NotReady as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (DesignTaken, LookupError) as exc:
