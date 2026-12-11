@@ -80,6 +80,48 @@ def grouped(schema):
     return defs_all(s)
 
 
+def first(schema, k):
+    """The per-tool choice cut to its first k tools: does the number of choices decide the grammar's size?"""
+    s = copy.deepcopy(schema)
+    s["properties"]["steps"]["items"]["anyOf"] = s["properties"]["steps"]["items"]["anyOf"][:k]
+    return s
+
+
+def by_tool_arrays(schema):
+    """No union: one list per tool, in the tools' order, each step its own arguments, its place in the plan (n) and its quote."""
+    s = copy.deepcopy(schema)
+    lists = {}
+    for choice in s["properties"]["steps"]["items"]["anyOf"]:
+        tool = choice["properties"]["tool"]["enum"][0]
+        args = choice["properties"]["args"]
+        props = {"n": {"type": "integer"}, **args["properties"], "quote": {"type": "string"}}
+        lists[tool] = {"type": "array", "items": {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}}
+    s["properties"] = {**lists, **{k: v for k, v in s["properties"].items() if k != "steps"}}
+    s["required"] = list(s["properties"])
+    return s
+
+
+RARE = ("layup", "zero_degrees", "criterion", "side", "distribution", "at", "target", "most_plies", "angles")
+
+
+def nested(schema):
+    """One arguments object as before, its rarely used arguments in one group that is null on most steps."""
+    s = copy.deepcopy(schema)
+    shapes = {}
+    for choice in s["properties"]["steps"]["items"]["anyOf"]:
+        shapes.update(choice["properties"]["args"]["properties"])
+    common = {n: ({"anyOf": [v, {"type": "null"}]} if n not in ("quantities",) else v) for n, v in shapes.items() if n not in RARE}
+    more = {"type": "object", "properties": {n: shapes[n] for n in RARE if n in shapes}, "required": [n for n in RARE if n in shapes],
+            "additionalProperties": False}
+    args = {"type": "object", "properties": {**common, "more": {"anyOf": [more, {"type": "null"}]}},
+            "required": [*common, "more"], "additionalProperties": False}
+    tools = [c["properties"]["tool"]["enum"][0] for c in s["properties"]["steps"]["items"]["anyOf"]]
+    s["properties"]["steps"]["items"] = {"type": "object", "properties": {"tool": {"type": "string", "enum": tools}, "args": args,
+                                                                          "quote": {"type": "string"}},
+                                         "required": ["tool", "args", "quote"], "additionalProperties": False}
+    return s
+
+
 def main() -> int:
     import anthropic
 
@@ -87,8 +129,9 @@ def main() -> int:
     base = wanted["plan_steps"]
     schema = base["output_config"]["format"]["schema"]
     print("branches", len(schema["properties"]["steps"]["items"]["anyOf"]), "schema chars", len(json.dumps(schema)))
-    variants = {"defs_all": defs_all(schema), "grouped": grouped(schema), "plain_ids": defs_all(plain_ids(schema)),
-                "plain_ids_and_quantities": defs_all(plain_ids(schema, True)), "no_enums": no_enums(defs_all(schema))}
+    variants = {"first_2": first(schema, 2), "first_4": first(schema, 4), "first_8": first(schema, 8), "first_12": first(schema, 12),
+                "by_tool_arrays": by_tool_arrays(schema), "nested": nested(schema)}
+    compile_only = "--real" not in sys.argv  # a tiny request: only whether the API compiles the schema, for about a cent
     client = anthropic.Anthropic(max_retries=0)
     spent, spend = Decimal(0), []
     out = ROOT / "speed-probe"
@@ -99,6 +142,10 @@ def main() -> int:
             break
         params = copy.deepcopy(base)
         params["output_config"]["format"]["schema"] = variant
+        if compile_only:
+            params.pop("system", None)
+            params["messages"] = [{"role": "user", "content": "Plan nothing: no step, no question, nothing unread."}]
+            params["max_tokens"] = 300
         started = time.monotonic()
         try:
             answer = client.beta.messages.create(**params)
