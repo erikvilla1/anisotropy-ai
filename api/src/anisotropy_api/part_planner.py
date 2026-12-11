@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import json
 import math
 import re
 from collections.abc import Callable
@@ -65,10 +66,11 @@ from anisotropy_engine.library import find_dataset, library_material, list_datas
 from anisotropy_engine.units import INCH, LBF, PSI
 
 from . import derived, part_services, specialists, tool_list
+from .theory import SUPPORTS_LOADS
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
-from .proposals import _plain, _squash, _written, numbers_written, unit_named
+from .proposals import _plain, _squash, _written, line_load_unit, numbers_written, unit_named
 from .setup_tools import LAYUP_WRITTEN, NUMBER_IN_TEXT, UNIT_AFTER, layup_parts, read_listed
 from .setup_tools import measures as _measures
 from .tool_groups import part as part_group
@@ -96,7 +98,8 @@ MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, 
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
 CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
 HOLDS = ("clamped", "pinned", "simply supported")
-CRITERIA = ("max_stress", "tsai_hill")  # the criteria the setup's check works for a ply's strengths; the others need what a setup lacks
+CRITERIA = ("max_stress", "tsai_hill", "tsai_wu")  # the criteria the setup's check works for a ply's strengths; maximum strain needs
+# each ply's strain limits, which a setup has no place for. Tsai-Wu takes its interaction term f12* as the sentence writes it.
 CRITERION_WORDS = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill", "max_strain": "maximum strain", "tsai_wu": "Tsai-Wu",
                    "hashin": "Hashin"}  # a setup may hold a criterion the planner does not set (the page's `criterionWords`)
 DIRECTIONS = ("+x", "-x", "+y", "-y", "+z", "-z")
@@ -222,19 +225,56 @@ REPAIR_BASIS = ("Worked by hand, elastic, at the wall's largest in-plane load at
 
 # Each unit a value may be written in, to the setup's own (N, kPa, mm), by a fixed table with the engine's own factors (ADR-0002).
 FORCE_UNITS = {"N": Decimal(1), "kN": Decimal(1000), "lbf": Decimal(repr(LBF))}
-PRESSURE_UNITS = {"kPa": Decimal(1), "Pa": Decimal("0.001"), "MPa": Decimal(1000), "psi": Decimal(repr(PSI)) / 1000}
+PRESSURE_UNITS = {"kPa": Decimal(1), "Pa": Decimal("0.001"), "MPa": Decimal(1000), "psi": Decimal(repr(PSI)) / 1000, "bar": Decimal(100),
+                  "mbar": Decimal("0.1")}  # a bar is 100 kPa exactly
 THICKNESS_UNITS = {"mm": Decimal(1), "in": Decimal(repr(INCH)) * 1000}
 LENGTH_UNITS = {"mm": Decimal(1), "cm": Decimal(10), "m": Decimal(1000), "in": Decimal(repr(INCH)) * 1000}  # a repair's (mm)
 STRESS_UNITS = {"MPa": Decimal(1), "GPa": Decimal(1000), "kPa": Decimal("0.001"), "psi": Decimal(repr(PSI)) / 10**6,
                 "ksi": Decimal(repr(PSI)) / 1000, "Msi": Decimal(repr(PSI))}  # an adhesive's modulus and strength (MPa)
 
 # The words that name a support's kind, a criterion, a direction along z, a pull and a push. Nothing is set that the sentence does not say.
-HOLD_NAMED = {
-    "clamped": re.compile(r"\b(?:clamp\w*|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*)"),
-    "pinned": re.compile(r"\b(?:pin|pins|pinned|pinning|hinge[ds]?|hinging)\b"),
-    "simply supported": re.compile(r"\bsimpl[ey][\s-]*support\w*"),
+HOLD_STEMS = {
+    "clamped": r"\b(?:clamp\w*|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*)",
+    "pinned": r"\b(?:pin|pins|pinned|pinning|hinge[ds]?|hinging)\b",
+    "simply supported": r"\bsimpl[ey][\s-]*support\w*",
 }
-CRITERION_NAMED = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b"), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b")}
+
+
+def _library_hold_words() -> dict[str, list[str]]:
+    """The words the supports library (ADR-0216, `library/supports-loads/`) gives each support kind a step may set: an entry whose example
+    states one support held clamped, pinned or simply supported lends its words ("resting on", "latched", "gripped") to that kind, so the
+    planner's guard and the library speak one vocabulary. An entry naming a situation more than a support ("panel on beams") is the
+    library's to explain, and lends none."""
+    words: dict[str, list[str]] = {holds: [] for holds in HOLD_STEMS}
+    for path in sorted(SUPPORTS_LOADS.glob("*.json")):
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        states = entry.get("states") if isinstance(entry, dict) else None
+        holds = states.get("holds") if isinstance(states, dict) else None
+        if entry.get("is") == "support" and holds in words:
+            words[holds] += [str(w).lower() for w in entry.get("words") or [] if len(str(w)) > 2]
+    return words
+
+
+def _hold_named() -> dict[str, re.Pattern]:
+    library = _library_hold_words()
+    out = {}
+    for holds, stem in HOLD_STEMS.items():
+        phrases = [r"[\s-]+".join(re.escape(part) for part in word.split()) for word in library[holds]]
+        out[holds] = re.compile("|".join([stem, *(rf"(?<![\w-]){p}(?![\w-])" for p in phrases)]))
+    return out
+
+
+HOLD_NAMED = _hold_named()  # the words that name each support kind a hold step may set: our stems and the supports library's
+CRITERION_NAMED = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b"), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b"),
+                   "tsai_wu": re.compile(r"\btsai[\s_-]*wu\b")}
+# Tsai-Wu's interaction term as the sentence writes it after its label (ADR-0198 amendment 3): f12*, F12 star, the interaction term or
+# coefficient; a number strictly between -1 and 1
+F12_LABEL = re.compile(r"\bf\s*_?\s*12\s*(?:\*|star\b)?|\binteraction[\s-]+(?:term|coefficient|factor|parameter)\b")
+F12_VALUE = re.compile(r"\s*(?:\(\s*[^)]{0,30}\)\s*)?(?:=|:|is|of|as|equal\s+to|equals|taken\s+as|take[sn]?\s+as|set\s+to)?\s*"
+                       r"([-+]?(?:\d+(?:\.\d*)?|\.\d+))(?![\d.])")
 SINE_NAMED = re.compile(r"\bsin(?:e[sd]?|usoid\w*)?\b|\bsin\s*\(")  # a sine, a sinusoidal pressure, sin(pi x / a)
 UP = re.compile(r"\b(?:up|upward|upwards|lift\w*)\b")
 DOWN = re.compile(r"\b(?:down|downward|downwards)\b")
@@ -1014,6 +1054,74 @@ def read_layup(text: str) -> list[float] | None:
     return stack if len(stack) <= MOST_PLIES else None
 
 
+_ANGLE = r"([-+]?\d+(?:\.\d+)?)\s*(?:°|deg(?:rees?)?)?"
+# "10 plies ... all at 0", "ten plies of a fabric at 0/90", "8 layers, each at 45 degrees": one angle (or a fabric's warp and fill) for a
+# counted stack, its count first and its angle after "at" within the same words
+COUNTED_LAYUP = re.compile(rf"^(\d+|{'|'.join(w for w in COUNT_WORDS if ' ' not in w and len(w) > 2)})\s+(?:plies|ply|layers)\b"
+                           rf".*?\b(?:all|each|every\s+one)?\s*(?:at|of)\s+{_ANGLE}(?:\s*/\s*{_ANGLE})?(?:\s+(?:fabric|weave|cloth))?\s*$")
+WOVEN = re.compile(r"\b(?:woven|weave|fabric|cloth|plain[\s-]*weave|pw|satin|\d+\s*hs|twill)\b")
+
+
+def counted_layup(text: str, woven: bool) -> tuple[list[float] | None, str]:
+    """A stack the sentence writes as a count of plies at one angle ("10 plies of the fabric, all at 0/90", "eight plies each at 45"):
+    every ply at that angle; a woven ply's angle pair ("0/90", "45/-45") is its warp and fill, so the ply lies at the first (its warp).
+    For a tape a pair says no stack, so it is refused with why. None and why when the text is not such a stack."""
+    match = COUNTED_LAYUP.match(_plain(text).strip().rstrip("."))
+    if match is None:
+        return None, ""
+    count = int(match.group(1)) if match.group(1).isdigit() else COUNT_WORDS[match.group(1)]
+    first, second = Decimal(match.group(2)), (Decimal(match.group(3)) if match.group(3) else None)
+    if not 0 < count <= MOST_PLIES:
+        return None, f"a layup has 1 to {MOST_PLIES} plies"
+    if second is not None:
+        if not woven:
+            return None, (f"{_written(first)}/{_written(second)} for every ply is a woven ply's warp and fill, and the material is a tape: "
+                          "write the stack in brackets, such as [0/90]5s")
+        if abs(abs(second - first) - 90) > Decimal("1e-9"):
+            return None, f"a woven ply's warp and fill lie 90 degrees apart, and {_written(first)}/{_written(second)} do not"
+    return [float(first)] * count, ""
+
+
+@lru_cache(maxsize=512)
+def woven_material(material_id: str) -> bool:
+    """Whether the library's material is a woven ply (its architecture says woven or a weave), whose one ply holds warp and fill."""
+    try:
+        architecture = str(find_dataset(material_id, None).get("architecture") or "")
+    except (ValueError, KeyError):
+        return False
+    return WOVEN.search(architecture.lower()) is not None
+
+
+WEAVE_TOKENS = {"pw", "hs", "5hs", "8hs", "4hs", "twill", "satin", "weave", "plain", "fabric", "woven", "cloth"}
+
+
+def _named_loosely(name: str, sentence: str) -> bool:
+    """Whether the sentence names a woven material by its fibre and resin, the weave aside: each word of its name but its weave's is a
+    word of the sentence, or a resin's letter-suffixed grade of one ("8552S" for the sentence's "8552")."""
+    said = set(re.findall(r"[a-z0-9]+", _plain(sentence)))
+    words = [w for w in re.findall(r"[a-z0-9]+", _plain(name)) if w not in WEAVE_TOKENS]
+    return bool(words) and all(w in said or (len(w) > 2 and w[-1].isalpha() and w[-2].isdigit() and w[:-1] in said) for w in words)
+
+
+def _ply_material_reason(material: str, offer: Offer, sentence: str) -> str | None:
+    """Why a library material cannot be the one the sentence names (`material_reason`), where a sentence that calls its ply woven (a
+    plain weave, a fabric, PW) names the library's one woven ply of the fibre and resin it writes ("AS4/8552 plain weave" names AS4 PW /
+    8552S), and not the tape of them."""
+    names = {m: d["name"] for m, d in offer.materials.items()}
+    reason = material_reason(material, names, sentence)
+    said = WOVEN.search(_plain(sentence))
+    if said is None or material not in names:
+        return reason
+    woven = [m for m in names if woven_material(m) and _named_loosely(names[m], sentence)]
+    if len(woven) != 1:
+        return reason
+    if material == woven[0]:
+        return None
+    if not woven_material(material):
+        return f"the sentence calls its ply {said.group(0)}: it names {names[woven[0]]}, the woven ply, not the tape {names[material]}"
+    return reason
+
+
 def _number_words(value: Decimal) -> str:
     """A number the server converted, as a line shows it: plain digits when short, else six significant figures."""
     text = _written(value)
@@ -1219,6 +1327,22 @@ def _zero(ident: Any, walls: list[str], sentence: str, offer: Offer) -> tuple[li
     return [{"walls": walls, "zero_degrees": offer.directions[ident]["vector"]}], f"0 degrees {offer.directions[ident]['short']}", []
 
 
+def stated_f12(sentence: str) -> tuple[list[Decimal], list[str]]:
+    """Tsai-Wu's interaction term f12* as the sentence writes it right after its label (`F12_LABEL`: "f12* = -0.5", "the interaction
+    term as -0.5"), once each; why it cannot be one (written twice with two values, or not strictly between -1 and 1)."""
+    text = _plain(sentence)
+    values: list[Decimal] = []
+    for label in F12_LABEL.finditer(text):
+        value = F12_VALUE.match(text, label.end())
+        if value is not None and Decimal(value.group(1)) not in values:
+            values.append(Decimal(value.group(1)))
+    if len(values) > 1:
+        return [], [f"the sentence gives Tsai-Wu's interaction term more than once: {_listed([_written(v) for v in values])}"]
+    if values and not Decimal(-1) < values[0] < Decimal(1):
+        return [], [f"Tsai-Wu's interaction term f12* is strictly between -1 and 1, and the sentence gives {_written(values[0])}"]
+    return values, []
+
+
 def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated: dict[str, Any] | None = None) -> Typed:
     """A step's change in the setup's own form, every value the sentence's; or why it cannot be one. `stated` is the ply material a
     material step before it in the plan states, for a layup of it."""
@@ -1230,9 +1354,18 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
         criterion = args.get("criterion")
         if criterion not in CRITERIA:
             out.reasons.append(f"{shown(criterion, 'the criterion given') if criterion else 'no criterion'} is not a criterion on offer; "
-                               f"they are {' and '.join(CRITERIA)}")
+                               f"they are {_listed(list(CRITERIA))}")
         elif not CRITERION_NAMED[criterion].search(text):
             out.reasons.append(f"the sentence does not name {CRITERION_WORDS[criterion]}; a criterion is set only when the sentence names it")
+        elif criterion == "tsai_wu":
+            values, reasons = stated_f12(sentence)
+            out.reasons += reasons
+            if not out.reasons and not values:
+                out.ask = ("Tsai-Wu needs its interaction term f12*, measured or assumed, a number between -1 and 1 (-0.5 is a common "
+                           "assumption): what is it, or should the strength ratios be by maximum stress or Tsai-Hill instead?")
+            elif not out.reasons:
+                out.change = {"action": "criterion", "criterion": criterion, "f12_star": float(values[0])}
+                out.line = f"Strength ratios by Tsai-Wu, its interaction term f12* = {_written(values[0])} as the sentence gives it"
         else:
             out.change, out.line = {"action": "criterion", "criterion": criterion}, f"Strength ratios by {CRITERION_WORDS[criterion]}"
         return out
@@ -1279,7 +1412,11 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
             verb = {"clamped": "Clamp", "pinned": "Pin", "simply supported": "Simply support"}[holds]
             out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{verb} {where}"
         return out
-    number, newtons, words, reasons = _measure(args.get("value"), args.get("unit"), sentence, FORCE_UNITS, "force")
+    per_width = line_load_unit(str(args.get("unit") or ""))
+    if per_width is not None:  # a load per unit of the edges' length, "150 N per mm of width": the total is it times their length
+        number, newtons, words, reasons = _per_width(args.get("value"), per_width, edges, sentence, offer)
+    else:
+        number, newtons, words, reasons = _measure(args.get("value"), args.get("unit"), sentence, FORCE_UNITS, "force")
     direction = args.get("direction")
     if direction not in DIRECTIONS:
         reasons.append("a force names the direction it acts along: +x, -x, +y, -y, +z or -z")
@@ -1297,6 +1434,32 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
     spread = "along it" if len(edges) == 1 else "along them"
     out.line = f"A force of {words} {_sense_words(effective, out.groups, sentence, offer)} on {where}, spread evenly {spread}"
     return out
+
+
+def _per_width(value: Any, unit: tuple[str, str], edges: list[Edge], sentence: str, offer: Offer
+               ) -> tuple[Decimal | None, Decimal | None, str, list[str]]:
+    """An edge force the sentence writes per unit of width ("150 N per mm of width", "200 lbf/in"): the number the sentence writes with
+    that load per length beside it, times the length of the edges it is on (each edge once, a seam two walls share counted once), as
+    the total a force step spreads evenly along them; its words say both."""
+    force_unit, length_unit = unit
+    number, reason = _number(value, sentence, "force")
+    if reason:
+        return None, None, "", [reason]
+    if force_unit not in FORCE_UNITS or length_unit not in LENGTH_UNITS:
+        return None, None, "", [f"a load per width is taken in a force ({', '.join(FORCE_UNITS)}) per a length ({', '.join(LENGTH_UNITS)})"]
+    if f"{force_unit}/{length_unit}" not in units_beside(sentence, number):
+        return None, None, "", [f"the sentence does not write {_written(abs(number))} {force_unit} per {length_unit}"]
+    seen: set[tuple[str, str]] = set()
+    length = Decimal(0)
+    for edge in edges:
+        key = offer.canonical.get(edge.key, edge.key)
+        if key not in seen:
+            seen.add(key)
+            length += Decimal(repr(edge.length_mm))
+    newtons = number * FORCE_UNITS[force_unit] / LENGTH_UNITS[length_unit] * length
+    words = (f"{_written(abs(number))} {force_unit} per {length_unit} of width over the edges' {_number_words(length)} mm "
+             f"({_number_words(abs(newtons))} N in all)")
+    return number, newtons, words, []
 
 
 def coordinate(value: Any, sentence: str) -> tuple[Decimal | None, str, list[str]]:
@@ -1485,7 +1648,7 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
                                "constants again in a material step")
         reason = None
     else:
-        reason = material_reason(str(material), {m: d["name"] for m, d in offer.materials.items()}, sentence) if material else \
+        reason = _ply_material_reason(str(material), offer, sentence) if material else \
             "a layup names its material, by id from those listed, or stated for the material the sentence states by its constants"
     if reason:
         out.reasons.append(reason)
@@ -1497,9 +1660,12 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
         out.reasons.append("its layup is not written in the sentence")
     else:
         angles = read_layup(written)
-        if angles is None:
-            out.reasons.append(f"{shown(written, 'its layup')} is not a layup the reader reads: plies between brackets, such as [45/-45/0/90]s, "
-                               f"at most {MOST_PLIES}")
+        counted, why = (None, "") if angles is not None else counted_layup(written, isinstance(material, str) and woven_material(material))
+        if angles is None and counted is not None:
+            angles = counted
+        elif angles is None:
+            out.reasons.append(why or f"{shown(written, 'its layup')} is not a layup the reader reads: plies between brackets, such as "
+                               f"[45/-45/0/90]s, or a count of plies at one angle, such as 10 plies at 0, at most {MOST_PLIES}")
     thickness, words = None, ""
     total = _total_thickness(args.get("quantities"), sentence, out)
     if total is not None and args.get("value") is not None:
@@ -3015,6 +3181,9 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
             made_ids.append(ident)
         elif action == "criterion":
             new["criterion"] = change["criterion"]
+            new.pop("f12_star", None)  # Tsai-Wu's interaction term goes with it (ADR-0198 amendment 3)
+            if change.get("f12_star") is not None:
+                new["f12_star"] = change["f12_star"]
         elif action == "unload":
             on, walls = _keys(change.get("on") or []), set(change.get("walls") or [])
             loads[:] = _take(loads, partial(_off_loads, on, walls), emptied, changed)
