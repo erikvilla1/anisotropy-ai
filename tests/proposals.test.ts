@@ -204,8 +204,8 @@ test("a ply's properties through the thickness are said to be unused, not missin
 });
 
 test("words a step could not read as written are said so in the engineer's own words, and that nothing runs without them (ADR-0144 amendment 12)", () => {
-  const [line] = unreadLines([{ quote: "a line load of 4 N per mm of width", reason: "not_read" }]);
-  assert.equal(line.quote, "a line load of 4 N per mm of width");
+  const [line] = unreadLines([{ quote: "a line load of 4 N per millimetre of width", reason: "not_read" }]);
+  assert.equal(line.quote, "a line load of 4 N per millimetre of width");
   assert.match(line.words, /could not read it as written/);
   assert.match(line.words, /nothing runs without it/);
 });

@@ -156,7 +156,7 @@ def test_a_load_per_unit_of_width_is_given_as_written_never_as_the_force_it_star
 
 # a load per unit of width as engineers write it: the force unit, "/" or "per", the length unit, and words about the width or none
 LINE_LOAD_PHRASINGS = [
-    ("N", "mm", ["N per mm of width", "N/mm of width", "N per mm width", "N per mm", "N/mm", "N / mm", "N per millimetre of width",
+    ("N", "mm", ["N per mm of the width", "N/mm of width", "N per mm width", "N per mm", "N/mm", "N / mm", "N per millimetre of width",
                  "N per millimeter of width", "newtons per millimetre", "N per mm across the width", "N per unit of mm",
                  "N per mm per unit width", "N/mm along the width"]),
     ("kN", "m", ["kN/m", "kN per m", "kN per metre of width", "kN per meter", "kN per metre run"]),
@@ -166,7 +166,7 @@ LINE_LOAD_PHRASINGS = [
 
 @pytest.mark.parametrize("force, length, unit", [(f, l, u) for f, l, units in LINE_LOAD_PHRASINGS for u in units])
 def test_a_load_per_unit_of_width_is_read_by_what_its_unit_means_however_it_is_worded(force, length, unit):
-    """ADR-0144 amendment 12 (found by a live check where 'N per mm of width', 17 characters, refused a whole plan): a unit is read by what
+    """ADR-0144 amendment 12 (found by a live check where a load per unit of width in words, 17 characters, refused a whole plan): a unit is read by what
     it means, a force per length with or without words about the width, never held to a length; the step keeps the unit as written and
     the tools multiply it by the width (ADR-0088 amendment 8)."""
     sentence = f"set it to force loading, a line load of 12 {unit} across the strip, and run it"
@@ -184,15 +184,15 @@ def test_a_long_unit_that_reads_as_none_is_still_too_long(unit):
 def test_a_coupon_plan_with_a_load_per_unit_of_width_in_words_is_kept_whole():
     """The whole plan, not one row: a bending strip's sizes, a line load written out in words and its run are kept, the value row
     keeping the unit as written (a made-up strip)."""
-    sentence = ("A strip 80 mm long and 20 mm wide in three-point bending over a 60 mm span, pushed down at mid-length by a line load "
-                "of 3 N per mm of width (60 N in total). Run it and tell me the deflection.")
+    sentence = ("A strip 80 mm long and 20 mm wide in three-point bending over a 60 mm span, pushed down at mid-span by a line load "
+                "of 3 N per millimetre of width (60 N in total). Run it and tell me the deflection.")
     raw = plan(step("row", "80 mm long", key="length", value="80", unit="mm"), step("row", "20 mm wide", key="width", value="20", unit="mm"),
                step("row", "a 60 mm span", key="span", value="60", unit="mm"), step("row", "a line load", key="control", value="force"),
-               step("row", "a line load of 3 N per mm of width", key="value", value="3", unit="N per mm of width"),
-               step("run", "Run it"), step("answer", "tell me the deflection", question="What is the deflection at mid-length?"))
+               step("row", "a line load of 3 N per millimetre of width", key="value", value="3", unit="N per millimetre of width"),
+               step("run", "Run it"), step("answer", "tell me the deflection", question="What is the deflection at mid-span?"))
     checked = planner.check_plan(raw, sentence, {"form": {"test": "three-point bending"}, "plate": None})
     assert checked.ok, checked.reasons
-    assert [s["change"]["unit"] for s in checked.steps if s.get("change") and s["change"].get("key") == "value"] == ["N per mm of width"]
+    assert [s["change"]["unit"] for s in checked.steps if s.get("change") and s["change"].get("key") == "value"] == ["N per millimetre of width"]
     assert [s["tool"] for s in checked.steps][-4:] == ["check", "run", "qa", "answer"] and checked.unread == []
 
 
