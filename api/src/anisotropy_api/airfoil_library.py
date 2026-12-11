@@ -8,20 +8,33 @@ way it resolves to points before a sheet's outline is written, so the part descr
 
 Every entry is proved before it is served (`proof`): x increases on both surfaces from one nose point, the surfaces never cross, the
 largest thickness and camber are the ones the name gives within 0.1 % of the chord, the open trailing edge is the one stated, and the
-surfaces are smooth past 5 % of the chord (each point on the cubic through its four neighbours), so a mistyped ordinate fails a test rather than draws a wrong part. Public reference data,
-so there is no table for it: the files are the shelf. A customer's own airfoil stays with their model and never comes here.
+surfaces are smooth past 5 % of the chord (each point on the cubic through its four neighbours), so a mistyped ordinate fails a test rather than draws a wrong part.
+A file of this public repository is Public domain alone, so the files are the public shelf and there is no table for them. A customer's
+own airfoil stays with their model and never comes here.
+
+The private store (ADR-0218 amendment 1, migration 0032): an airfoil whose coordinates a publisher lets anyone download but which we may
+not host again ("Open publisher data": the UIUC Airfoil Coordinates Database's NACA and Eppler sections) is kept in the private
+repository, loaded into the `airfoils` table by `load` (scripts/load-airfoils.py, run by that repository's own workflow) and read back by
+`stored`, every entry proved again as it is read. The agents find a stored entry as they find a shelf file, by its name (`by_name`) or by
+the one search (`keep_level` hands the store to `theory`); nothing serves the store whole.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import math
 import re
+import time
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 from anisotropy_engine.wing import naca4
+from sqlalchemy import Engine
+from sqlalchemy.exc import SQLAlchemyError
+
+from . import records, theory
 
 SCHEMA = "anisotropy.airfoil.v1"
 REPO = Path(__file__).resolve().parents[3]
@@ -40,6 +53,8 @@ PLACE_TOLERANCE = 0.01  # where the largest thickness or camber sits, as a fract
 KINK = 0.002  # past 5 % of the chord, no point lies further than this from the cubic through its two neighbours on each side
 SMOOTH_FROM = 0.05
 MOST_POINTS = 400
+PUBLIC_RIGHTS = "Public domain"  # the one class a file of this public repository may have: a copy of it is ours to publish
+STORE_REFRESH_S = 600  # how often a process asks whether the private store changed (one cheap digest), at most
 
 
 class AirfoilRefused(ValueError):
@@ -220,23 +235,112 @@ def shelf() -> tuple[dict[str, Any], ...]:
             raise AirfoilRefused(f"library/airfoils/{path.name}: {exc}") from exc
         if path.stem != entry["id"]:
             raise AirfoilRefused(f"library/airfoils/{path.name} holds the airfoil {entry['id']}; a file is named for its entry")
+        if entry["rights"] != PUBLIC_RIGHTS:
+            raise AirfoilRefused(f"library/airfoils/{path.name} is {entry['rights']}: this public repository holds Public domain airfoils "
+                                 "alone, and any other is kept in the private store (ADR-0218 amendment 1)")
         found.append(entry)
     return tuple(found)
+
+
+def _names(entry: dict[str, Any]) -> set[str]:
+    """Every name an entry answers to, squeezed as `by_name` compares them."""
+    return {_plain(name).replace(" ", "") for name in (entry["id"], entry["name"], *entry["words"])}
+
+
+def checked(found: list[Any], *, beside: tuple[dict[str, Any], ...] = ()) -> list[dict[str, Any]]:
+    """Entries for the private store, each read and proved, none with the id of an entry `beside` it (the public shelf) and no two
+    answering to one name; refused whole with every reason, so a load is all or nothing."""
+    faults: list[str] = []
+    entries: list[dict[str, Any]] = []
+    for item in found:
+        label = item.get("id") if isinstance(item, dict) else None
+        try:
+            entry = read_airfoil(item)
+            proof(entry)
+            entries.append(entry)
+        except AirfoilRefused as exc:
+            faults.append(f"{label!r}: {exc}")
+    ids = [entry["id"] for entry in entries]
+    for airfoil_id in sorted({i for i in ids if ids.count(i) > 1} | (set(ids) & {entry["id"] for entry in beside})):
+        faults.append(f"{airfoil_id!r}: the id of another airfoil, here or on the public shelf")
+    taken: dict[str, str] = {}
+    for entry in (*beside, *entries):
+        for name in sorted(_names(entry)):
+            if name in taken and taken[name] != entry["id"]:
+                faults.append(f"{entry['id']!r}: answers to {name!r}, as {taken[name]} does")
+            taken.setdefault(name, entry["id"])
+    if faults:
+        raise AirfoilRefused(f"{len(faults)} airfoil(s) refused: " + "; ".join(faults))
+    return entries
+
+
+def load(engine: Engine, found: list[Any], now: dt.datetime) -> dict[str, int]:
+    """The private store made the entries found (the private repository's files), all proved or none written: a load that found nothing
+    is refused, as it can only be a wrong folder. Answers how many were added, changed, the same and removed."""
+    if not found:
+        raise AirfoilRefused("no airfoils were found to load: the store is left as it is")
+    counts = records.write_airfoils(engine, checked(found, beside=shelf()), now)
+    _store.update(at=-math.inf)  # this process reads the store again at its next search
+    return counts
+
+
+_store: dict[str, Any] = {"at": -math.inf, "digest": None, "entries": ()}
+
+
+def stored(engine: Engine | None) -> tuple[dict[str, Any], ...]:
+    """The private store's entries, each proved as it is read (one that no longer proves is left out and said in the log), read again
+    when the store's digest changed, asked at most every `STORE_REFRESH_S`; none without a database. A database that cannot be read
+    keeps what was read before."""
+    if engine is None:
+        return ()
+    now = time.monotonic()
+    if now - _store["at"] < STORE_REFRESH_S:
+        return _store["entries"]
+    _store["at"] = now
+    try:
+        digest = records.airfoils_digest(engine)
+        if digest == _store["digest"]:
+            return _store["entries"]
+        rows = records.stored_airfoils(engine)
+    except SQLAlchemyError as exc:
+        print(f"the airfoil store could not be read, so the shelf answers without it: {str(exc).splitlines()[0]}", flush=True)
+        return _store["entries"]
+    ours = {entry["id"] for entry in shelf()}
+    entries = []
+    for row in rows:
+        try:
+            entry = read_airfoil(row)
+            proof(entry)
+        except AirfoilRefused as exc:
+            print(f"the airfoil store's {row.get('id')!r} is not served: {exc}", flush=True)
+            continue
+        if entry["id"] not in ours:
+            entries.append(entry)
+    _store.update(digest=digest, entries=tuple(entries))
+    return _store["entries"]
+
+
+def held(engine: Engine | None = None) -> tuple[dict[str, Any], ...]:
+    """Every airfoil the agents may draw: the public shelf's, then the private store's."""
+    return shelf() + stored(engine)
+
+
+def keep_level(engine: Engine | None) -> None:
+    """The one search holds the private store as it is now (at most `STORE_REFRESH_S` old)."""
+    theory.hold_stored_airfoils(stored(engine))
 
 
 def _plain(text: str) -> str:
     return re.sub(r"[\s_-]+", " ", text.strip().lower())
 
 
-def by_name(name: str) -> dict[str, Any] | None:
-    """The entry an airfoil's name says ("NACA 2412", "naca-2412", "naca2412", "2412"), or None when the shelf does not hold it: then the
-    agent says so and asks for the coordinates, never draws a guess."""
+def by_name(name: str, engine: Engine | None = None) -> dict[str, Any] | None:
+    """The entry an airfoil's name says ("NACA 2412", "naca-2412", "naca2412", "2412"), on the public shelf or, with a database, in the
+    private store; None when neither holds it: then the agent says so and asks for the coordinates, never draws a guess."""
     if not isinstance(name, str):
         return None
-    asked = _plain(name)
-    squeezed = asked.replace(" ", "")
-    for entry in shelf():
-        names = {_plain(entry["id"]), _plain(entry["name"]), *(_plain(word) for word in entry["words"])}
-        if asked in names or squeezed in {n.replace(" ", "") for n in names}:
+    squeezed = _plain(name).replace(" ", "")
+    for entry in held(engine):
+        if squeezed in _names(entry):
             return entry
     return None

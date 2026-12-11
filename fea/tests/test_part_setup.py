@@ -290,7 +290,7 @@ DELETE = object()
 @pytest.mark.parametrize(("path", "value", "where", "words"), [
     ("regions.0.plies.0.material", "im7-8553", "R1", "R1 ply 1: im7-8553 is not a material of the library; its ply materials are "),
     ("regions.0.plies.2", ply(-45, dataset="no-such-dataset"), "R1", "R1 ply 3: im7-8552 has no dataset no-such-dataset in the library"),
-    ("regions.0.plies.0.material", "divinycell-h45", "R1", "R1 ply 1: divinycell-h45 is a sandwich core, and a core in a region's layup is not offered yet"),
+    ("regions.0.plies.0.material", "divinycell-h45", "R1", 'R1 ply 1: divinycell-h45 is a sandwich core: state it as a core layer, {"core": "divinycell-h45", "thickness_mm": ...}'),
     ("regions.0.plies.0.material", "7781-e765", "R1", "R1 ply 1: the library cannot make a ply of 7781-e765: "),
     ("regions.0.plies.1.angle_degrees", 135, "R1", "R1 ply 2: an angle is from -90 to 90 degrees, and 135 is the fibre direction of -45 degrees"),
     ("regions.0.plies.3.thickness_mm", 0, "R1", "R1 ply 4: a ply is more than 0 and at most 2 mm thick, not 0 mm"),
