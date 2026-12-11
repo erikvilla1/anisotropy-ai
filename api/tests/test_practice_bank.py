@@ -139,9 +139,10 @@ def test_each_wrong_ply_load_hole_criterion_and_run_is_said_and_a_material_typed
     wrong["criterion"] = "tsai_wu"
     holed = panel(400, 300, ((20, 150, 200), (10, 50, 50)))
     holed_part = {**KEY_PART, "holes": [*KEY_PART["holes"], {"diameter_mm": 10, "at_mm": [50, 50]}]}
-    faults = bank.build_faults(built(holed, wrong, holed_part, {"mesh_study": True}), KEY)[0]
+    faults = bank.build_faults(built(holed, wrong, holed_part, {}), {**KEY, "solve": {"mesh_study": True}})[0]
     said = dict(faults)
     assert kinds(faults) == ["part", "plies", "plies", "loads", "criterion", "run"], faults
+    assert bank.build_faults(built(solve={"mesh_study": True}), KEY)[0] == []  # a study the key does not ask for is no fault
     assert [text for kind, text in faults if kind == "plies"] == ["W1, every ply: E2 8000, the key's 9000", "W1 ply 2: its fibres 15 degrees off the key's"]
     assert "10 mm across at [50, 50]" in said["part"] and "[0, 0, -100]" in said["loads"] and "tsai_wu" in said["criterion"]
     assert bank.build_faults({"map": None}, KEY)[0] == [("part", "no part was drawn or brought in")]
@@ -169,6 +170,10 @@ def test_a_buckling_models_loads_are_compared_in_proportion():
     assert bank.build_faults(built(model=unit), {**KEY, "setup": key})[0] == []
     pulled = {**unit, "loads": [{**key["loads"][0], "force_N": [0, 1, 0]}]}
     assert kinds(bank.build_faults(built(model=pulled), {**KEY, "setup": key})[0]) == ["loads"]
+    # the count of modes found is held only where the key states one: the lowest factor is the same however many
+    assert bank.build_faults(built(model={**unit, "modes": 1}), {**KEY, "setup": key})[0] == []
+    assert kinds(bank.build_faults(built(model={**unit, "modes": 1}), {**KEY, "setup": {**key, "modes": 3}})[0]) == ["analysis"]
+    assert kinds(bank.build_faults(built(model={**unit, "analysis": "static"}), {**KEY, "setup": key})[0]) == ["analysis"]
 
 
 # ----------------------------------------------------------------------------------------------------------------- the reference
@@ -203,6 +208,52 @@ def test_a_buckling_load_on_an_edge_is_also_its_running_load_and_every_answer_ma
     imperial = [shown("It buckles at Nx = 45.68 lbf/in."), shown("P1 moves 0.07874 in."), shown("The largest fibre stress is 44.96 ksi.")]
     assert bank.report_faults(imperial, ref, key, 8) == []
     assert kinds(bank.report_faults([shown("It buckles at 3.0 times the load."), shown("P1 moves 2.0 mm."), shown("310 MPa.")], ref, key, 8)) == ["wrong number"]
+
+
+def test_a_natural_frequency_and_an_ultimate_load_are_held_to_the_keys_own_analysis():
+    modes = {"analysis": "frequencies", "modes": [{"mode": 1, "hz": 41.5}, {"mode": 2, "hz": 97.0}], "walls": [{"id": "W1", "lowest_strength_ratio": None}],
+             "checks": [{"name": "mass", "passed": True}, {"name": "mesh at small features", "passed": True}]}
+    ref = bank.reference(modes, {"answers": ["frequency"]}, {**KEY_SETUP, "analysis": "frequencies", "loads": []})
+    assert ref["numbers"]["frequency"] == [41.5] and "strength_ratio" not in ref["numbers"]
+    assert bank.report_faults([shown("Its lowest natural frequency is 41.50 Hz.")], ref, {"answers": ["frequency"]}, 8) == []
+    assert kinds(bank.report_faults([shown("Its second mode is 97.0 Hz.")], ref, {"answers": ["frequency"]}, 8)) == ["wrong number"]
+    # a frequencies solve has no load to balance: its mass check stands for the balance, and is needed
+    assert bank.solve_step_faults({"state": "done", "result": modes}) == []
+    unmassed = {**modes, "checks": [{"name": "mesh at small features", "passed": True}]}
+    assert kinds(bank.solve_step_faults({"state": "done", "result": unmassed})) == ["check failed"]
+    loads = [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": "E3"}], "force_N": [0, 600, 0]}]
+    pulled = {**RESULT, "analysis": "progressive", "progressive": {"first_failure_factor": 1.2, "ultimate_factor": 2.5, "ultimate_settled": True}}
+    ref = bank.reference(pulled, {"answers": ["ultimate_load"]}, {**KEY_SETUP, "loads": loads}, KEY_MAP)
+    assert ref["numbers"]["ultimate_load"] == [1500.0, pytest.approx(5.0)] and "ultimate_load" not in ref["unsettled"]
+    # its first failure is its own, by Hashin's modes: the factor times each load, the first event's ply, named with Hashin
+    hashin = {**pulled, "first_ply_failure": None,
+              "progressive": {**pulled["progressive"], "events": [{"factor": 1.2, "ply": 7, "angle_degrees": 90.0, "mode": "matrix tension"}]}}
+    ref = bank.reference(hashin, {"answers": ["failure_load", "first_ply_failure"]}, {**KEY_SETUP, "loads": loads}, KEY_MAP)
+    assert ref["numbers"]["failure_load"] == [720.0, pytest.approx(2.4)] and ref["numbers"]["first_ply_failure"] == [1.2]
+    assert (ref["ply"], ref["angle"], ref["criterion"]) == (7, 90.0, "hashin") and ref["numbers"]["strength_ratio"] == [1.8]
+    told = [shown("Ply 7 (90°) cracks first by Hashin's matrix tension at 1.2 times the load, a pull of 720 N.")]
+    assert bank.report_faults(told, ref, {"answers": ["failure_load", "first_ply_failure"]}, 8) == []
+    unsettled = {**pulled, "progressive": {**pulled["progressive"], "ultimate_settled": False}}
+    assert "ultimate_load" in bank.reference(unsettled, {"answers": ["ultimate_load"]}, {**KEY_SETUP, "loads": loads}, KEY_MAP)["unsettled"]
+    # a key asks the analysis that finds its answer
+    problem = {"id": "made-up", "ask": "What is its lowest natural frequency?", "key": {"answers": ["frequency"], "setup": KEY_SETUP}}
+    assert any("frequencies analysis" in f for f in bank.problem_faults(problem))
+
+
+def test_a_sweeps_answers_are_held_case_by_case():
+    cases = {"what": "total_thickness", "unit": "mm", "values": [2, 4], "cases": [
+        {"value": 2, "numbers": {"lowest_strength_ratio": 1.8, "largest_displacement_mm": 2.5,
+                                 "points": [{"name": "how far P1 moves", "unit": "mm", "value": 2.0}]}},
+        {"value": 4, "numbers": {"lowest_strength_ratio": 6.4, "largest_displacement_mm": 0.31,
+                                 "points": [{"name": "how far P1 moves", "unit": "mm", "value": 0.25}]}}]}
+    key = {"answers": ["displacement", "margin"], "factor": 1.5}
+    ref = bank.reference({**RESULT, "cases": cases}, key, KEY_SETUP)
+    assert [c["numbers"]["displacement"][0] for c in ref["cases"]] == [2.0, 0.25], "how far the first point moves, in each case"
+    both = [shown("At 2 mm: P1 moves 2.000 mm, margin 0.20."), shown("At 4 mm: P1 moves 0.2500 mm, margin 3.27.")]
+    assert bank.report_faults(both, ref, key, 8) == []
+    one = [shown("At 2 mm: P1 moves 2.000 mm, margin 0.20.")]
+    assert [text for _, text in bank.report_faults(one, ref, key, 8)] == [
+        "no answer gives the displacement of the case 4, 0.25 (within 1%)", "no answer gives the margin of the case 4, 3.267 (within 1%)"]
 
 
 def test_a_value_only_the_solves_own_check_doubts_is_right_given_or_doubted_and_one_the_key_doubts_only_doubted():
@@ -247,6 +298,10 @@ def test_a_value_that_does_not_settle_is_not_held_to_its_number_but_to_saying_so
 def test_the_statement_is_read_right_when_it_asks_back_only_what_the_key_says_and_leaves_no_number_unplaced():
     key = {"asks": ["layup"]}
     assert bank.read_faults({"requests": [{"state": "staged"}], "questions": ["Which layup and material?"]}, key) == []
+    # an ask is a word of the question, at its start: "ply" is not asked in "simply supported"
+    edges = bank.read_faults({"requests": [{"state": "staged"}], "questions": ["Which layup?", "Are those edges clamped or simply supported?"]},
+                             {"asks": ["ply"]})
+    assert kinds(edges) == ["did not ask", "asked back", "asked back"]
     faults = bank.read_faults({"requests": [{"state": "refused", "reason": "no stage"}], "questions": ["How thick?"], "not_placed": ["5 kPa"],
                                "routed": "a question of the reference pages"}, key)
     assert kinds(faults) == ["not staged", "not staged", "did not ask", "asked back", "left unplaced"]

@@ -107,7 +107,7 @@ from . import account, draft, joint_planner, orchestrator, part_planner, part_st
 from . import report as report_agent
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import design_find, design_library
+from . import airfoil_library, design_find, design_library
 from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, LibraryDesign, LibraryDesignListed, LibraryFound
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -255,6 +255,10 @@ async def lifespan(app: FastAPI):
             print(f"our designs were being written by another process: {str(exc).splitlines()[0]}", flush=True)
     else:
         design_library.ours()  # read once, so a file that does not read stops the start, not a request
+    # the airfoil shelf's files, read and proved once so a file that does not prove stops the start, then the private store beside them
+    # (ADR-0218 amendment 1): a store that cannot be read is said in the log, and the shelf answers without it
+    airfoil_library.shelf()
+    airfoil_library.keep_level(app.state.records)
     orphans = []
     if app.state.records is not None and role is None:
         orphans = stop_orphans(app.state.records, "the API stopped while this job ran, so it did not finish; start it again")
@@ -4475,8 +4479,11 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
             stage.update(state="done", facts=orchestrator.plan_facts(plan.state, plan.steps))
         elif plan.state == "stopped":
             stage["facts"] = orchestrator.plan_facts(plan.state, plan.steps)
-            return _fail(stage, next((s.get("note") for s in plan.steps if s.get("state") == "failed" and s.get("note")), STAGE_STOPPED))
-        return {"state": orchestrator.state_of(stages)}
+            note = next((s.get("note") for s in plan.steps if s.get("state") == "failed" and s.get("note")), STAGE_STOPPED)
+            if not orchestrator.plan_again(stage, plan.steps, note):  # given back to its planner once, with the step and why (am. 16)
+                return _fail(stage, note)
+        if stage["state"] != "planned":
+            return {"state": orchestrator.state_of(stages)}
     if stage["only_reads"]:
         tool_id = orchestrator.READS[kept.kind][stage["agents"][0]]
         if tool_id in orchestrator.CALLS_MODEL:  # a read that asks the model counts in the request's calls and cost, like a plan
@@ -4497,8 +4504,9 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
     made, cost = trace_calls(engine, kept.id)
     capped = orchestrator.capped_reason(made, cost, kept.cost_cap_usd)
     if capped:
+        stage.pop("given_back", None)
         return {"state": "capped", "reason": capped}
-    if stage["from_result"]:
+    if stage["from_result"] and not stage.get("given_back"):  # a stage planned again carries the words it was planned with
         chosen, reason = orchestrator.make_next(_assistant(request, actor), kept.ask, stages, stage["n"], calls)
         if chosen is None:
             return {"state": "unavailable", "reason": reason}
@@ -4516,8 +4524,18 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
         capped = orchestrator.capped_reason(made + len(calls), spent, kept.cost_cap_usd)
         if capped:
             return {"state": "capped", "reason": capped}
-    plan = plan_stage(orchestrator.sentence_of(stage["words"]))
-    stage["plan"] = str(plan.id)
+    while True:
+        with planner.given_back(stage.pop("given_back", None)):
+            plan = plan_stage(orchestrator.sentence_of(stage["words"]))
+        stage["plan"] = str(plan.id)
+        # a plan refused after its planner's two answers goes back once more, with why, before the request stops (amendment 16)
+        if plan.state != "refused" or not orchestrator.plan_again(stage, [], plan.reason):
+            break
+        spent = cost + sum((call.cost_usd for call in calls if call.cost_usd is not None), Decimal(0))
+        capped = orchestrator.capped_reason(made + len(calls), spent, kept.cost_cap_usd)
+        if capped:
+            stage.pop("given_back", None)
+            return {"state": "capped", "reason": capped}
     if plan.state == "proposed":
         stage["state"] = "waiting"
         return {"state": "waiting"}
@@ -4722,8 +4740,10 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
         if left is not None and left <= 0:
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
+            part_map = getattr(request.state, "part_map", None)  # a length that is a size of the part held is the part's own
             made = orchestrator.make_stages(_assistant(request, actor), ask, kind, calls, part_held,
-                                            answer=_stage_answer(request, engine, actor, kind, ask), sized=sized)
+                                            answer=_stage_answer(request, engine, actor, kind, ask), sized=sized,
+                                            sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None)
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
@@ -6552,6 +6572,8 @@ def find_theory_sections(asked: TheorySectionsRequest, actor: Actor, request: Re
     back."""
     # a wing's question: its theory and the reference pages (ADR-0127); a repair's: its theory and the page "Bonded repairs" (ADR-0136);
     # a part's: its theory, its page and both (ADR-0127 amendment 1); any project's: the one shelf (ADR-0211)
+    if asked.about == "all":  # the private airfoil store, as it is now (ADR-0218 amendment 1)
+        airfoil_library.keep_level(getattr(request.app.state, "records", None))
     among = {"wing": wing_sections, "repair": repair_sections, "part": part_sections, "all": shelf_sections}.get(asked.about, lambda: None)()
     found = [section for section, _ in find_theory(asked.question, among=among, limit=asked.limit)]
     run_id = _record(request, actor, asked, response={"sections": [section.id for section in found]})
