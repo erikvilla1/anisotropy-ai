@@ -13,8 +13,8 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
   name, a note, an email, a source or another project (R-11): a wall's or a body's name the sentence itself writes is matched here
   (`names_in`: all of the name's words, whole, case and marks aside, as `planner.choice_named` reads a choice), and the view says which
   walls those words name.
-- `part_schema`: the model's answer: the service the sentence asks for or none, the steps (a tool, its arguments, its quote), a question
-  asked back, and the words not read.
+- `part_schema`: the model's answer: the service the sentence asks for or none, the steps (a tool, the arguments that tool takes and no
+  other, its quote), a question asked back, and the words not read; `whole_plan` reads each step back with every argument.
 - `check_part_plan`: the checks before a plan is kept. Only the tools, walls, edge groups, directions and materials on offer; every
   number one the sentence writes with its unit beside it, converted by a fixed table (`FORCE_UNITS`, `PRESSURE_UNITS`,
   `THICKNESS_UNITS`); a layup the sentence writes, read by a fixed reader (`read_layup`); a support's kind, a direction, a criterion and
@@ -69,8 +69,8 @@ from . import derived, part_services, specialists, tool_list
 from .theory import SUPPORTS_LOADS
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       plan_with, run_leaves_out, shown, shown_numbers, units_beside)
-from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
-from .proposals import _plain, _squash, _written, line_load_unit, numbers_written, unit_named
+from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _step, repair_digest
+from .proposals import UNREAD_REASONS, _plain, _squash, _written, line_load_unit, numbers_written, unit_named
 from .setup_tools import LAYUP_WRITTEN, NUMBER_IN_TEXT, UNIT_AFTER, layup_parts, read_listed
 from .setup_tools import measures as _measures
 from .tool_groups import part as part_group
@@ -91,7 +91,7 @@ RUNS = ("solve", "design", "repair", "study", "cases", "buckling")
 REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
         "target", "most_plies", "angles", "quantities", "at", "distribution")
-# never null in the schema (`part_schema`): empty where a step takes none
+# read empty where a step takes none (`whole_args`), never null
 EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": ""}
 DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls (`part_setup.DISTRIBUTIONS`)
 MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type, summed over a schema (anyOf or a list of types)
@@ -1024,33 +1024,84 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
 
 
 def part_schema(offer: Offer) -> dict[str, Any]:
-    """The model's answer (structured outputs): the service, then steps of the part's tools with every argument (null where a tool takes
-    none, or empty for `EMPTY_ARGS`), a question asked back and the words not read. The API compiles the schema into a grammar and takes
-    at most `MOST_UNIONS` parameters whose type is a union (here, every nullable one) and at most 24 optional ones, summed over the
-    schema; past either it refuses every request, so the design's arguments are never null: an empty string or list stands for none."""
+    """The model's answer (structured outputs): the service, then steps of the part's tools, a question asked back and the words not
+    read. Each step is one of the tools on offer with the arguments that tool takes and no other (`step_args`), each always written and
+    never null: an empty string or an empty list where the step gives none (ADR-0171 amendment 14). A plan wrote every argument of every
+    step, most of them null, and those were about half of what the model wrote and so half of the wait (ADR-0225); `whole_args` reads a
+    step back with every argument before the checks. The API compiles the schema into a grammar and takes at most `MOST_UNIONS`
+    parameters whose type is a union and at most 24 optional ones, summed over the schema: here the steps' one choice of tool, the
+    question and the service are the only unions, and nothing is optional. The walls and the edge groups, which many tools take and a
+    part may have many of, are written once (`$defs`)."""
     text = {"type": "string"}
-    schema = _schema(tools_on_offer(offer), {
-        "walls": _nullable({"type": "array", "items": {"type": "string", "enum": [*offer.walls, "all"]}}),
-        "edges": _nullable({"type": "array", "items": {"type": "string", "enum": list(offer.groups)}}) if offer.groups else {"type": "null"},
-        "holds": _nullable({"type": "string", "enum": list(HOLDS)}),
-        "material": _nullable({"type": "string", "enum": [*offer.materials, STATED]}),
-        "layup": _nullable(text), "value": _nullable(text), "unit": _nullable(text),
-        "direction": _nullable({"type": "string", "enum": list(DIRECTIONS)}),
-        "side": _nullable({"type": "string", "enum": list(SIDES)}),
-        "zero_degrees": _nullable({"type": "string", "enum": list(offer.directions)}),
-        "criterion": _nullable({"type": "string", "enum": list(CRITERIA)}),
-        "question": _nullable(text), "target": text, "most_plies": text,  # never null: the API takes at most 16 arguments of two types
+
+    def choice(options: list[str] | tuple[str, ...]) -> dict[str, Any]:
+        return {"type": "string", "enum": ["", *options]}
+
+    defs: dict[str, Any] = {"walls": {"type": "array", "items": {"type": "string", "enum": [*offer.walls, "all"]}}}
+    if offer.groups:
+        defs["edges"] = {"type": "array", "items": {"type": "string", "enum": list(offer.groups)}}
+    shapes: dict[str, Any] = {
+        "walls": {"$ref": "#/$defs/walls"},
+        "edges": {"$ref": "#/$defs/edges"} if offer.groups else None,  # a part with no edge group on offer: no tool may name one
+        "holds": choice(HOLDS),
+        "material": choice([*offer.materials, STATED]),
+        "layup": text, "value": text, "unit": text,
+        "direction": choice(DIRECTIONS),
+        "side": choice(SIDES),
+        "zero_degrees": choice(list(offer.directions)),
+        "criterion": choice(CRITERIA),
+        "question": text, "target": text, "most_plies": text,
         "angles": {"type": "array", "items": {"type": "string", "enum": list(DESIGN_ANGLES)}},
-        # a repair's values, by what each is: one plain array of objects whose keys are each required (no union and no optional
-        # parameter: the structured outputs' limits on both are near, ADR-0176), and [] for every other tool
+        # a repair's and a material's values, by what each is: one plain array of objects whose keys are each required (ADR-0176)
         "quantities": {"type": "array", "items": {"type": "object", "properties": {"what": {"type": "string", "enum": list(QUANTITIES)},
                                                                                  "text": text},
                                                   "required": ["what", "text"], "additionalProperties": False}},
         "at": {"type": "array", "items": text},
-        "distribution": {"type": "string", "enum": ["", *DISTRIBUTIONS]}})
-    schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
-    schema["required"] = [*schema["required"], "service"]
-    return schema
+        "distribution": choice(DISTRIBUTIONS),
+    }
+    steps = []
+    for tool in tools_on_offer(offer):
+        names = [name for name in step_args(tool) if shapes[name] is not None]
+        args = {"type": "object", "properties": {name: shapes[name] for name in names}, "required": names, "additionalProperties": False}
+        steps.append({"type": "object", "properties": {"tool": {"type": "string", "enum": [tool]}, "args": args, "quote": text},
+                      "required": ["tool", "args", "quote"], "additionalProperties": False})
+    unread = {"type": "object", "properties": {"quote": text, "reason": {"type": "string", "enum": list(UNREAD_REASONS)}},
+              "required": ["quote", "reason"], "additionalProperties": False}
+    return {"type": "object", "$defs": defs,
+            "properties": {"steps": {"type": "array", "items": {"anyOf": steps}}, "question": _nullable(text),
+                           "unread": {"type": "array", "items": unread},
+                           "service": _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})},
+            "required": ["steps", "question", "unread", "service"], "additionalProperties": False}
+
+
+def step_args(tool: str) -> tuple[str, ...]:
+    """The arguments a step of the tool writes: those the tool list says it takes, in `ARGS`'s order."""
+    takes = TOOL_WORDS[tool][1]
+    return tuple(name for name in ARGS if name in takes)
+
+
+def whole_args(args: Any) -> Any:
+    """A step's arguments as the checks read them: every one of `ARGS`, null where the step writes none or writes it empty (an empty
+    string, an empty list), and `EMPTY_ARGS`'s empty value for those the checks read empty. Arguments that are not a mapping are left
+    as they are, for the checks to refuse."""
+    if not isinstance(args, dict):
+        return args
+    whole = {}
+    for name in ARGS:
+        value = args.get(name)
+        if name in EMPTY_ARGS:
+            whole[name] = EMPTY_ARGS[name] if value is None else value
+        else:
+            whole[name] = None if value == [] or (isinstance(value, str) and not value.strip()) else value
+    return whole
+
+
+def whole_plan(raw: Any) -> Any:
+    """The model's answer with each step's arguments whole (`whole_args`), a copy; the answer itself is kept as written, to be given
+    back to the model when it is refused."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("steps"), list):
+        return raw
+    return {**raw, "steps": [{**step, "args": whole_args(step.get("args"))} if isinstance(step, dict) else step for step in raw["steps"]]}
 
 
 # ===================================================================================================== the fixed readers
@@ -3373,7 +3424,9 @@ def _second_run(first: str | None, then: str) -> str:
 
 def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: Checker) -> Checked:
     """A part's plan judged against the sentence, the map and the setup it was worked out on (see the module). A question asked back
-    stands alone, with no step; otherwise every check must pass, or the plan is not kept and each reason says which step failed and why."""
+    stands alone, with no step; otherwise every check must pass, or the plan is not kept and each reason says which step failed and why.
+    Each step is read with every argument (`whole_plan`), as the schema once had the model write it."""
+    raw = whole_plan(raw)
     service = raw.get("service")
     if service is not None and service not in part_services.BY_ID:
         out = Checked()

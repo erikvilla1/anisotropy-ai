@@ -5,9 +5,12 @@ each is one call that writes a few hundred to a few thousand tokens, and a reque
 model to write up to 2.5 times faster, at twice the price. This takes the two requests exactly as the API builds them for one sentence
 (the orchestrator's list on a part not yet drawn, and the part planner's plan on a flat panel), sends each `--runs` times at each speed,
 alternating which goes first, and prints each one's seconds, output tokens, output tokens per second and cost, and how much faster fast
-mode was. Nothing is kept, planned or solved; the answers are not read. It stops before the run would pass `--budget`.
+mode was. Nothing is kept, planned or solved. It stops before the run would pass `--budget`. Of the plan it reads only what it wrote
+and whether the planner's own checks would keep it: its steps, the arguments written per step and the first reason a plan was refused,
+so a change to the plan's form is timed beside whether it still plans (ADR-0171 amendment 14).
 
     uv run --project api python scripts/speed-probe.py [--sentence "..."] [--part skin-panel-surface] [--runs 3] [--budget 0.9]
+    uv run --project api python scripts/speed-probe.py --speeds standard   # standard speed only, at about a third of the cost
     uv run --project api python scripts/speed-probe.py --dry-run     # build the two requests and say what they would cost; send nothing
 
 It needs ANTHROPIC_API_KEY. The GitHub workflow "Speed probe" runs it by hand. It writes `speed-probe/report.md`, `speed-probe/times.json`
@@ -38,6 +41,7 @@ SENTENCE = ("A flat panel 200 mm by 80 mm, [0/45/-45/90]s of a tape 0.125 mm per
             "Xt 1900, Xc 1200, Yt 50, Yc 200, S 80 MPa. Clamp the short edge at x = 0 and push the other short edge up with 20 N spread "
             "evenly along it. What's the tip deflection and the lowest Tsai-Hill strength ratio, and in which ply?")
 FAST_FACTOR = 2.0  # fast mode's prices are twice the standard ones for this model (model_costs.FAST_PRICES)
+SPEEDS = {"both": (False, True), "standard": (False,), "fast": (True,)}  # `--speeds`: whether each call is fast
 
 
 class Captured(Exception):
@@ -62,6 +66,12 @@ class Catcher:
 
 def requests_of(sentence: str, part: str) -> dict[str, dict[str, Any]]:
     """The orchestrator's and the part planner's first requests for the sentence, as the API sends them."""
+    return requested(sentence, part)[0]
+
+
+def requested(sentence: str, part: str) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """The two requests, and the planner's own check of a plan answered to its request (`part_planner.check_part_plan` on the same
+    sentence, part and empty setup)."""
     from anisotropy_api import orchestrator, part_planner
     from anisotropy_api.assistant import ClaudeAssistant
     from part_setup_check import checker
@@ -74,14 +84,37 @@ def requests_of(sentence: str, part: str) -> dict[str, dict[str, Any]]:
         wanted["plan_stages"] = caught.params
     part_map = json.loads((ROOT / "tests" / "fixtures" / "part-agent" / f"{part}.json").read_text(encoding="utf-8"))
     setup = {"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []}
+    offer = part_planner.read_offer(part_map, setup)
     try:
-        part_planner.make_part_plan(assistant, sentence, part_planner.read_offer(part_map, setup), checker, [])
+        part_planner.make_part_plan(assistant, sentence, offer, checker, [])
     except Captured as caught:
         wanted["plan_steps"] = caught.params
     missing = {"plan_stages", "plan_steps"} - set(wanted)
     if missing:
         raise RuntimeError(f"the API asked no model for {', '.join(sorted(missing))} on this sentence; give a sentence it plans")
-    return wanted
+    return wanted, {"plan_steps": lambda raw: part_planner.check_part_plan(raw, sentence, offer, checker)}
+
+
+def written(answer: Any, check: Any = None) -> dict[str, Any]:
+    """What a plan wrote: its steps, the arguments it wrote per step, and whether the planner's checks keep it (with the first reason
+    when they do not); nothing for an answer that is not a plan."""
+    text = "".join(getattr(block, "text", "") for block in getattr(answer, "content", []) if getattr(block, "type", "") == "text")
+    try:
+        raw = json.loads(text)
+    except ValueError:
+        return {"plan": "not JSON"}
+    steps = raw.get("steps") if isinstance(raw, dict) else None
+    if not isinstance(steps, list):
+        return {}
+    read: dict[str, Any] = {"steps": len(steps), "tools": [s.get("tool") for s in steps if isinstance(s, dict)],
+                            "args_per_step": round(sum(len(s.get("args") or {}) for s in steps if isinstance(s, dict)) / len(steps), 1)
+                            if steps else 0}
+    if check is not None:
+        checked = check(raw)
+        read["kept"] = "asks back" if checked.question else "yes" if checked.ok else "no"
+        if checked.reasons:
+            read["first_reason"] = checked.reasons[0][:300]
+    return read
 
 
 def cost_of(params: dict[str, Any], usage: Any) -> Decimal | None:
@@ -100,14 +133,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runs", type=int, default=3, help="how many times each request is sent at each speed")
     parser.add_argument("--budget", type=float, default=0.9, help="the most this run may spend, in dollars")
     parser.add_argument("--out", type=Path, default=ROOT / "speed-probe", help="where the report and the spend are written")
+    parser.add_argument("--speeds", choices=list(SPEEDS), default="both", help="both speeds side by side (default), or one")
     parser.add_argument("--dry-run", action="store_true", help="build the requests and say what they would cost; send nothing")
     args = parser.parse_args(argv)
     if not 1 <= args.runs <= 5 or not 0 < args.budget <= 1:
         print("refused:\n  --runs is 1 to 5 and --budget above 0 and at most 1 dollar", file=sys.stderr)
         return 2
-    wanted = requests_of(args.sentence.strip(), args.part)
+    wanted, checks = requested(args.sentence.strip(), args.part)
+    speeds = SPEEDS[args.speeds]
     estimates = {name: Spend.estimate(params, batch=False) for name, params in wanted.items()}
-    whole = sum(estimates.values()) * args.runs * (1 + FAST_FACTOR)
+    whole = sum(estimates.values()) * args.runs * sum(FAST_FACTOR if fast else 1 for fast in speeds)
     for name, params in wanted.items():
         print(f"{name}: {len(json.dumps(params, ensure_ascii=False))} characters sent, up to {params['max_tokens']} tokens back, "
               f"about ${estimates[name]:.3f} a call at standard speed")
@@ -122,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     spent, times, spend = Decimal(0), [], []
     for run in range(args.runs):
         for name, params in wanted.items():
-            for fast in ((False, True) if run % 2 == 0 else (True, False)):
+            for fast in (speeds if run % 2 == 0 else speeds[::-1]):
                 guess = estimates[name] * (FAST_FACTOR if fast else 1.0)
                 if float(spent) + guess > args.budget:
                     print(f"Stopped before run {run + 1} of {name} ({'fast' if fast else 'standard'}): about ${guess:.2f} more would pass the budget.")
@@ -140,7 +175,9 @@ def main(argv: list[str] | None = None) -> int:
                 out = int(getattr(usage, "output_tokens", 0) or 0)
                 times.append({"request": name, "speed": str(getattr(usage, "speed", None) or "standard"), "asked": "fast" if fast else "standard",
                               "run": run + 1, "seconds": round(seconds, 2), "output_tokens": out, "per_second": round(out / seconds, 1) if seconds else None,
-                              "cache_read": int(getattr(usage, "cache_read_input_tokens", 0) or 0), "cost_usd": float(cost)})
+                              "cache_read": int(getattr(usage, "cache_read_input_tokens", 0) or 0), "cost_usd": float(cost),
+                              **written(answer, checks.get(name))})
+                print(json.dumps(times[-1]))  # each call as it ends, in the run's log
                 spend.append({"feature": "check_reader", "model": params["model"], "usage": usage.model_dump(mode="json"), "batch": False,
                               "at": datetime.now(timezone.utc).isoformat()})
     report = summary(times, spent)
@@ -169,9 +206,13 @@ def summary(times: list[dict[str, Any]], spent: Decimal) -> str:
                          f"{statistics.median(t['output_tokens'] for t in done):.0f} | {statistics.median(t['per_second'] or 0 for t in done):.0f} |")
         if len(medians) == 2:
             gains.append(f"{name}: fast took {medians['fast'] / medians['standard']:.0%} of the standard time")
+    plans = [f"{t['request']} {t['asked']} run {t['run']}: {t['steps']} steps ({', '.join(map(str, t.get('tools', [])))}), "
+             f"{t['args_per_step']} arguments a step, kept: {t.get('kept', 'not checked')}" + (f" ({t['first_reason']})" if t.get("first_reason") else "")
+             for t in times if "steps" in t]
     errors = [f"{t['request']} {t['speed']} run {t['run']}: {t['error']}" for t in times if "error" in t]
     downgraded = [t for t in times if t.get("asked") == "fast" and t.get("speed") != "fast" and "seconds" in t]
     return "\n".join(["Speed probe: the same requests at standard speed and in fast mode (ADR-0225)", "", *lines, "", *gains,
+                      *(["", "What each plan wrote:", *plans, ""] if plans else []),
                       *([f"{len(downgraded)} fast call(s) were answered at standard speed."] if downgraded else []),
                       *(["Not answered:", *errors] if errors else []), f"Spent ${spent:.4f} at the list prices."])
 

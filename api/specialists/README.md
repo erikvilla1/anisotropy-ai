@@ -65,7 +65,8 @@ runs `scripts/assistant-live.py --features orchestrator` before it merges.
 
 ## Shared rules: `rules/`
 
-`plan-steps`, `voice`, `decides`: words several planners end with; `voice` and `decides` are also every other writer's.
+`plan-steps`, `voice`, `decides`: words several planners end with; `voice` and `decides` are also every other writer's. `plan-steps-by-tool`
+is `plan-steps` for a planner whose steps write only the arguments their tool takes (the part planner, ADR-0171 amendment 14).
 
 ## Versions and the plan's record
 

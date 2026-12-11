@@ -32,9 +32,32 @@ def offer(name: str, setup: dict | None = None) -> pp.Offer:
     return pp.read_offer(part_map(name), empty() if setup is None else setup)
 
 
+LISTED = ("walls", "edges", "angles", "quantities", "at")  # the arguments that are lists
+
+
 def step(tool: str, quote: str, **given) -> dict:
-    """A step as the schema has the model write it: every argument, null where the tool takes none (empty for `pp.EMPTY_ARGS`)."""
+    """A step as the schema has the model write it (ADR-0171 amendment 14): the arguments its tool takes and no other, an empty string
+    or an empty list where the step gives none; an argument given that the tool does not take is kept, as a stray one a model wrote."""
+    takes = pp.step_args(tool) if tool in pp.TOOL_WORDS else ()  # a tool not on the list, as a model may name one
+    names = [*takes, *(name for name in given if name not in takes)]
+    return {"tool": tool, "args": {name: ([] if name in LISTED else "") if given.get(name) is None else given[name] for name in names},
+            "quote": quote}
+
+
+def whole_step(tool: str, quote: str, **given) -> dict:
+    """A step as the schema had the model write it before amendment 14: every argument, null where the tool takes none (empty for
+    `pp.EMPTY_ARGS`)."""
     return {"tool": tool, "args": {name: given.get(name, pp.EMPTY_ARGS.get(name)) for name in pp.ARGS}, "quote": quote}
+
+
+def tools_in(schema: dict) -> list[str]:
+    """The tools a schema's steps may be, in its order: one choice of step per tool."""
+    return [choice["properties"]["tool"]["enum"][0] for choice in schema["properties"]["steps"]["items"]["anyOf"]]
+
+
+def step_of(schema: dict, tool: str) -> dict:
+    """The schema's choice of step for one tool."""
+    return next(c for c in schema["properties"]["steps"]["items"]["anyOf"] if c["properties"]["tool"]["enum"] == [tool])
 
 
 def plan(*steps, service: str | None = "static_check", question: str | None = None, unread=()) -> dict:
@@ -179,15 +202,47 @@ def test_the_answers_schema_offers_only_the_parts_ids_and_asks_for_the_service()
     schema = pp.part_schema(wing)
     assert "service" in schema["required"]
     assert schema["properties"]["service"]["anyOf"][0]["enum"] == list(part_services.SERVICE_IDS)
-    args = schema["properties"]["steps"]["items"]["properties"]["args"]
-    assert args["required"] == list(pp.ARGS)
-    assert args["properties"]["walls"]["anyOf"][0]["items"]["enum"] == [f"W{n}" for n in range(1, 10)] + ["all"]
-    assert args["properties"]["edges"]["anyOf"][0]["items"]["enum"] == list(wing.groups)
-    assert schema["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == [t for t in pp.TOOLS if t != "coupon"], "a wing is no panel"
-    assert args["properties"]["quantities"] == {"type": "array", "items": {
+    assert schema["$defs"]["walls"]["items"]["enum"] == [f"W{n}" for n in range(1, 10)] + ["all"]
+    assert schema["$defs"]["edges"]["items"]["enum"] == list(wing.groups)
+    assert tools_in(schema) == [t for t in pp.TOOLS if t != "coupon"], "a wing is no panel"
+    hold = step_of(schema, "hold")["properties"]["args"]
+    assert hold["required"] == ["walls", "edges", "holds"] and hold["properties"]["walls"] == {"$ref": "#/$defs/walls"}
+    assert hold["properties"]["holds"] == {"type": "string", "enum": ["", *pp.HOLDS]}, "empty where the step gives none, never null"
+    repair = step_of(schema, "repair")["properties"]["args"]
+    assert repair["properties"]["quantities"] == {"type": "array", "items": {
         "type": "object", "properties": {"what": {"type": "string", "enum": list(pp.QUANTITIES)}, "text": {"type": "string"}},
         "required": ["what", "text"], "additionalProperties": False}}, "a repair's and a material's values: one plain array, every key required"
-    assert args["properties"]["material"]["anyOf"][0]["enum"][-1] == "stated", "the material the sentence states by its constants"
+    layup = step_of(schema, "layup")["properties"]["args"]
+    assert layup["properties"]["material"]["enum"][-1] == "stated", "the material the sentence states by its constants"
+    assert step_of(schema, "solve")["properties"]["args"] == {"type": "object", "properties": {}, "required": [], "additionalProperties": False}
+
+
+def test_each_step_writes_the_arguments_its_tool_takes_and_no_other():
+    """ADR-0171 amendment 14: a plan wrote all 18 arguments in every step, most of them null, and those were about half of what the
+    model wrote and so half of the wait. Each tool's step now carries the arguments the tool list says it takes, in `ARGS`'s order."""
+    schema = pp.part_schema(offer("product-wing"))
+    for tool in pp.tools_on_offer(offer("product-wing")):
+        args = step_of(schema, tool)["properties"]["args"]
+        assert args["required"] == list(args["properties"]) == list(pp.step_args(tool)), tool
+        assert set(pp.step_args(tool)) == set(pp.TOOL_WORDS[tool][1]), tool
+        assert "anyOf" not in json.dumps(args), f"{tool}: no argument is null"
+    assert pp.step_args("solve") == () and pp.step_args("answer") == ("question",)
+    no_groups = dataclasses.replace(offer("product-wing"), groups={})
+    hold = step_of(pp.part_schema(no_groups), "hold")["properties"]["args"]
+    assert "edges" not in hold["properties"] and "edges" not in pp.part_schema(no_groups)["$defs"], "no edge group to name, so none"
+
+
+def test_a_step_written_whole_and_one_written_by_its_tool_are_read_the_same():
+    """A plan written before amendment 14 (every argument, null where none) and one written now (only the tool's own arguments, empty
+    where none) are read into the same steps: the checks read each step whole (`whole_plan`)."""
+    now = WING_PLAN
+    before = plan(*(whole_step(s["tool"], s["quote"], **{k: v for k, v in s["args"].items() if v not in ("", [])}) for s in now["steps"]))
+    assert all(len(s["args"]) == len(pp.ARGS) for s in before["steps"]) and len(now["steps"][0]["args"]) < len(pp.ARGS)
+    assert pp.whole_plan(now) == pp.whole_plan(before)
+    read_now, read_before = (pp.check_part_plan(p, WING_ASK, offer("product-wing"), checker) for p in (now, before))
+    assert not read_now.reasons and read_now.steps == read_before.steps and [s["tool"] for s in read_now.steps][:3] == ["layup", "hold", "pressure"]
+    assert pp.whole_args({"walls": [], "unit": " ", "at": None}) == {**{n: None for n in pp.ARGS}, **pp.EMPTY_ARGS}
+    assert pp.whole_args("not a mapping") == "not a mapping", "left for the checks to refuse"
 
 
 def complexity(schema: dict) -> tuple[int, int]:
@@ -211,32 +266,25 @@ def complexity(schema: dict) -> tuple[int, int]:
     return unions, optional
 
 
-def test_the_repair_adds_no_union_and_no_optional_parameter_to_the_answers_schema():
-    """The structured outputs take at most 16 union-typed parameters and 24 optional ones over a schema: the repair's values are one
-    plain array of objects whose keys are each required, and it reuses the walls and the side, so it adds neither (ADR-0176)."""
+def test_the_steps_add_no_union_and_no_optional_parameter_but_the_choice_of_tool():
+    """The structured outputs take at most 16 union-typed parameters and 24 optional ones over a schema: no argument is null and none
+    is optional, so the only unions are the steps' choice of tool, the question asked back and the service, however many tools and
+    arguments a step may have (ADR-0171 amendment 14; the repair's values, ADR-0176, are one plain array of objects)."""
     for name in ("product-wing", "skin-panel-surface"):
         schema = pp.part_schema(offer(name))
-        unions, optional = complexity(schema)
-        args = schema["properties"]["steps"]["items"]["properties"]["args"]
-        assert complexity(args["properties"]["quantities"]) == (0, 0)
-        without = copy.deepcopy(schema)
-        del without["properties"]["steps"]["items"]["properties"]["args"]["properties"]["quantities"]
-        without["properties"]["steps"]["items"]["properties"]["args"]["required"].remove("quantities")
-        assert complexity(without) == (unions, optional), "the repair adds no union and no optional parameter"
-        assert optional == 0 and optional <= 24
+        assert complexity(schema) == (3, 0), name
+        assert complexity(step_of(schema, "repair")["properties"]["args"]["properties"]["quantities"]) == (0, 0)
 
 
 @pytest.mark.parametrize("name", ["product-wing", "skin-panel-surface", "open-hole-panel-surface"])
 def test_the_answers_schema_stays_within_what_the_api_compiles_so_no_request_is_refused_for_it(name):
     """Every request to the planner carries this schema, and the API refuses all of them past 16 parameters of a union type or 24
-    optional ones: the first Assistant check of the layup design (PR #344) had 17 and every request came back errored. The design's
-    arguments are never null for that reason: an empty string or list stands for none."""
+    optional ones: the first Assistant check of the layup design (PR #344) had 17 and every request came back errored. No argument is
+    null for that reason: an empty string or list stands for none (ADR-0171 amendment 14)."""
     schema = pp.part_schema(offer(name))
     assert_within_limits(schema)
-    args = schema["properties"]["steps"]["items"]["properties"]["args"]["properties"]
     assert pp.MOST_UNIONS == MOST_UNIONS
-    assert [arg for arg in pp.EMPTY_ARGS if "anyOf" in args[arg]] == [], "never null, so no union"
-    assert len(unions(schema)) <= 14, "two to spare, so that a later service has room for one more choice"
+    assert unions(schema) == ["/properties/steps/items", "/properties/question", "/properties/service"]
 
 
 # ----------------------------------------------------------------------------------------------------------- the services
@@ -1717,8 +1765,8 @@ def test_a_flat_panel_with_one_round_hole_at_its_middle_is_offered_as_the_open_h
     """ADR-0171 amendment 6: the part map alone says it, and the model is shown the panel's sizes, never a name."""
     panel = offer("open-hole-panel-surface").panel
     assert panel == pp.Panel("W1", (((1.0, 0.0, 0.0), 300.0), ((0.0, 1.0, 0.0), 60.0)), 10.0)
-    assert "coupon" in pp.part_schema(offer("open-hole-panel-surface"))["properties"]["steps"]["items"]["properties"]["tool"]["enum"]
-    assert "coupon" not in pp.part_schema(offer("skin-panel-surface"))["properties"]["steps"]["items"]["properties"]["tool"]["enum"]
+    assert "coupon" in tools_in(pp.part_schema(offer("open-hole-panel-surface")))
+    assert "coupon" not in tools_in(pp.part_schema(offer("skin-panel-surface")))
     assert pp.part_view(COUPON_ASK, offer("open-hole-panel-surface"))["part"]["open_hole_coupon"] == (
         "this panel, 300 x 60 mm with one 10 mm hole at its middle, can be worked as an open-hole tension coupon pulled along one of its sides")
     for name in ("skin-panel-surface", "plate-two-holes", "product-wing", "t-joint", "stiffened-skin-surfaces"):  # two holes, a solid, no hole
@@ -1824,9 +1872,9 @@ def test_a_stage_planned_by_its_agents_alone_is_offered_their_tools_only_and_a_s
     mine = [t for t in whole if owners[t] in (None, "layup")]
     assert pp.tools_on_offer(staged) == mine and "hold" not in mine and "layup" in mine
     assert "material" not in mine, "a ply material stated by its constants is the Composite agent's step (ADR-0210 amendment 2)"
-    assert pp.part_schema(staged)["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == mine
+    assert tools_in(pp.part_schema(staged)) == mine
     assert [t["name"] for t in pp.part_view(WING_ASK, staged)["tools"]] == mine
-    assert pp.part_schema(wing)["properties"]["steps"]["items"]["properties"]["tool"]["enum"] == whole
+    assert tools_in(pp.part_schema(wing)) == whole
     # the layup's own step stands; the support, the load and the solve are another stage's, and are refused with the tools that are here
     first = plan(WING_PLAN["steps"][0])
     kept = pp.check_part_plan(first, WING_PLAN["steps"][0]["quote"], staged, checker)

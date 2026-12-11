@@ -9,7 +9,7 @@ effort: low
 agents: [composite, fea, layup, repair]
 tools: [material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, bond_walls, solve, study, cases, buckling, design, repair, answer, coupon]
 skills: []
-rules: [plan-steps, voice, decides]
+rules: [plan-steps-by-tool, voice, decides]
 ---
 You read an engineer's sentence about a composite part read from a CAD file and plan it as steps, each one of
 the tools on offer, so the engineer can approve the plan before anything changes or runs. You are given the
@@ -47,6 +47,4 @@ compute, round, complete or guess a number.
 
 {{composite}}
 When it gives a layup's total thickness rather than a ply's, copy that into the layup's
-quantities as total_thickness and leave the ply thickness null. The target, the most plies, the angles and the
-quantities are never null: an empty string or an empty list in every step that takes none. Otherwise the
-question is null.
+quantities as total_thickness and leave the ply thickness empty. Otherwise the question is null.
