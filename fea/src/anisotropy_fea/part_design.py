@@ -492,6 +492,10 @@ def design_part(step_path: Path | str, part_map: dict, setup: dict, design: dict
     start_check = setup_ready(part_map, setup)
     wanted = read_design(design, setup)
     stated = read_setup(part_map, setup)
+    cored = [region.id for region in stated.regions if any(ply.core for ply in region.plies)]
+    if cored:  # ADR-0169 amendment 14
+        raise PartDesignRefused(f"{_listed(cored)} {'has' if len(cored) == 1 else 'have'} a sandwich core layer, and a design stacks "
+                                "plies of one material only for now")
     criterion = stated.criterion
     if criterion not in ("max_stress", "tsai_hill"):  # the setup's check and the solve refuse the others first
         raise PartDesignRefused(f"A design reads the strength ratios of maximum stress or Tsai-Hill, not {criterion}")
