@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from anisotropy_api import setup_tools as tools
 from anisotropy_api.coupon_jobs import FEA, STUDIO
 from anisotropy_api.live import STEP_ENVIRONMENT, STEP_OWN_LIMIT_OVER_S, LiveSolver
-from anisotropy_api.main import PART_MAPS, PART_PLATES, PART_SETUPS, SETUP_BUSY, SETUP_NOT_CHECKED, app
+from anisotropy_api.main import NO_BOND, PART_JOINTS, PART_MAPS, PART_PLATES, PART_SETUPS, SETUP_BUSY, SETUP_NOT_CHECKED, app
 from anisotropy_api.schemas import PART_SETUP_LIMIT_BYTES
 
 from test_coupon_step_api import needs_gmsh
@@ -48,6 +48,10 @@ if word == "READY":
     say({"state": "ready", "check": {**check, "state": "ready"}, "plate": {"is": False, "reasons": ["The part has 2 walls, and a plate is one flat wall"], "left_out": []}})
 elif word == "PLATE":
     say({"state": "ready", "check": {**check, "state": "ready"}, "plate": {"is": True, "values": {"test": "plate", "length": 200.0}, "left_out": ["its probes"]}})
+elif word == "JOINT":
+    lap = {"is": bool(request["setup"].get("supports")), "left_out": ["the adhesive's Poisson's ratio"]}
+    lap.update({"values": {"units": "mm-MPa", "steps": [{"length": 30.0}]}} if lap["is"] else {"reasons": ["No support holds W1's far end along the load"]})
+    say({"state": "ready", "check": {**check, "state": "ready"}, "plate": {"is": False, "reasons": [], "left_out": []}, "joint": lap})
 elif word == "HALF":
     say({"state": "ready", "check": {**check, "state": "ready"}})
 elif word == "INCOMPLETE":
@@ -183,6 +187,29 @@ def test_one_check_at_a_time_for_a_signed_in_person(tool, monkeypatch):
 
 
 # --- the real tools behind the routes ----------------------------------------------------------------------------------------------
+
+def test_a_parts_model_is_answered_as_the_joint_it_is_or_with_why_it_is_none(tool, tmp_path):
+    """`POST /v1/part-joints` (ADR-0206 amendment 18) asks the same checker and answers the joint's table beside its check; a setup
+    that bonds no walls is told so, and one that bonds walls and comes back with no joint was not read to the end."""
+    def asked(word: str, **setup) -> dict:
+        answer = client.post(PART_JOINTS, json={"part_map": MAP, "setup": {"schema": word, **setup}})
+        assert answer.status_code == 200, answer.text
+        return {key: value for key, value in answer.json().items() if key not in ("seconds", "run_id")}
+
+    nothing = {"values": None, "reasons": [], "left_out": [], "problem": None, "check": None}
+    bond = [{"id": "J1", "is": "bonded", "walls": ["W1", "W2"]}]
+    left = ["the adhesive's Poisson's ratio"]
+    assert asked("JOINT", connections=bond, supports=[{"id": "S1"}]) == nothing | {
+        "state": "joint", "values": {"units": "mm-MPa", "steps": [{"length": 30.0}]}, "left_out": left}
+    assert asked("JOINT", connections=bond) == nothing | {"state": "no joint", "reasons": ["No support holds W1's far end along the load"],
+                                                          "left_out": left}
+    assert asked("READY") == nothing | {"state": "no joint", "reasons": [NO_BOND]}
+    assert asked("HALF", connections=bond) == nothing | {
+        "state": "refused", "problem": "This setup could not be read as a joint: the check stopped before it finished."}
+    assert asked("INCOMPLETE")["state"] == "incomplete"
+    assert asked("REFUSED") == nothing | {"state": "refused", "problem": "The setup's regions are not a list."}
+    assert nothing_left(tmp_path)
+
 
 @pytest.fixture(scope="module")
 def real_tool(tmp_path_factory):

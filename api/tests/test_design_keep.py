@@ -1,22 +1,22 @@
-"""A customer's finished model kept on their own shelf (ADR-0214 amendment 1): a model project with a done solve is kept as a design of
-its owner's, its id the project's, read as strictly as ours; private to its owner, never shared without a recorded yes, found beside ours,
-written again as the model changes and deleted with the project. An unfinished model, or a part our reader does not name, is not kept."""
+"""A customer's closed job kept on their own shelf (ADR-0214 amendments 1 and 2): a model project with a done solve is read as a design
+of its owner's, its id the project's, as strictly as ours; an unfinished model, or a part our reader does not name, gives none. It is
+written onto the shelf only when an engineer closes the model's job as verified, never when the model is saved, and is private to its
+owner, never shared without a recorded yes, found beside ours, written again at each closing and deleted with the project: those are
+tested where the job is closed (`test_case_records.py`). Here: what is read of a model, and that a closing never writes over a design
+that is not its project's."""
 
 import copy
 import datetime as dt
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from anisotropy_api import design_find, design_library
-from anisotropy_api.main import app
-from anisotropy_api.records import DesignRow, ProjectRow
-from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
+from anisotropy_api import design_library
+from anisotropy_api.records import CaseRow, DesignRow, DesignTaken, ProjectRow, close_case
 
-from conftest import TEST_URL, needs_test_database
+from conftest import needs_test_database
 
 NOW = dt.datetime(2026, 12, 10, 21, 0, tzinfo=dt.timezone.utc)
 PLATE = design_library.design("lightened-plate")
@@ -66,61 +66,29 @@ def test_a_part_read_from_a_file_or_drawn_from_a_description_we_cannot_hold_is_k
     assert unknown_design["sizes"][0]["role"] == "length"
 
 
-@pytest.fixture
-def recording(empty_runs, monkeypatch):
-    with empty_runs.begin() as connection:
+@needs_test_database
+def test_a_closing_never_writes_over_a_design_that_is_not_its_projects_and_then_closes_nothing(empty_runs):
+    engine = empty_runs
+    with engine.begin() as connection:
         connection.execute(text("TRUNCATE designs CASCADE"))
-    monkeypatch.setenv(RECORDING_VARIABLE, "on")
-    monkeypatch.setenv(DATABASE_VARIABLE, TEST_URL)
-    with TestClient(app, headers={"X-Anisotropy-Actor": "studio"}) as client:
-        yield client, empty_runs
-
-
-def put(client, pid, model, name="Web plate"):
-    return client.put(f"/v1/projects/{pid}", json={"kind": "model", "name": name, "content": {"model": model}})
-
-
-@needs_test_database
-def test_saving_a_finished_model_keeps_it_on_its_owners_shelf_alone_and_deleting_the_project_deletes_it(recording, tmp_path, monkeypatch):
-    client, engine = recording
-    from anisotropy_api.storage import FolderStore
-    monkeypatch.setattr(app.state.uploads, "store", FolderStore(tmp_path / "kept"))
-    pid = uuid.uuid4()
-    assert put(client, pid, {**SOLVED, "solve": None}).status_code == 201
-    assert client.get(f"/v1/designs/{pid}").status_code == 404  # not finished: nothing kept
-
-    assert put(client, pid, SOLVED).status_code == 200
-    mine = client.get(f"/v1/designs/{pid}").json()
-    assert mine["yours"] is True and mine["source"] == "customer-job" and mine["has_step"] is False and mine["kind"] == "plate"
-    assert client.get(f"/v1/designs/{pid}", headers={"X-Anisotropy-Actor": "test"}).status_code == 404
-    assert str(pid) not in [d["id"] for d in client.get("/v1/designs", headers={"X-Anisotropy-Actor": "test"}).json()]
+    theirs, mine = uuid.uuid4(), uuid.uuid4()
     with Session(engine) as session:
-        row = session.get(DesignRow, str(pid))
-        assert row.project_id == pid and row.actor == "studio" and row.consent_shared is False and row.consent_at is None
-
-    found = design_find.find_designs(part_map=PART_MAP, engine=engine, actor="studio")
-    assert [d["design"] for d in found if d["yours"]] == [str(pid)]
-    assert all(not d["yours"] for d in design_find.find_designs(part_map=PART_MAP, engine=engine, actor="test"))
-
-    assert put(client, pid, SOLVED, name="Floor web plate").status_code == 200  # written again as the model changes, never a second one
-    assert client.get(f"/v1/designs/{pid}").json()["name"] == "Floor web plate"
-    assert [d["id"] for d in client.get("/v1/designs").json()].count(str(pid)) == 1
-
-    assert client.delete(f"/v1/projects/{pid}").status_code == 204
-    assert client.get(f"/v1/designs/{pid}").status_code == 404
-    with Session(engine) as session:
-        assert session.get(DesignRow, str(pid)) is None
-
-
-@needs_test_database
-def test_a_design_id_held_by_another_owner_is_never_written_over(recording):
-    _client, engine = recording
-    pid = uuid.uuid4()
-    with Session(engine) as session:
-        session.add(ProjectRow(id=pid, kind="model", name="theirs", actor="test", user_email=None, content={}, created_at=NOW, updated_at=NOW))
+        session.add(ProjectRow(id=theirs, kind="model", name="theirs", actor="test", user_email=None, content={}, created_at=NOW, updated_at=NOW))
+        session.add(ProjectRow(id=mine, kind="model", name="mine", actor="studio", user_email=None, content={}, created_at=NOW, updated_at=NOW))
         session.commit()
-    assert design_library.keep(engine, project_id=pid, name="theirs", model=SOLVED, actor="test", user_email=None, now=NOW) == str(pid)
-    assert design_library.keep(engine, project_id=pid, name="mine", model=SOLVED, actor="studio", user_email=None, now=NOW) is None
-    assert design_library.keep(engine, project_id=pid, name="theirs", model=SOLVED, actor="test", user_email="a@example.com", now=NOW) is None
+
+    def close(project, design):
+        return close_case(engine, project_id=project, closed_by="founder@example.com", job_id="job-1", model_sha256="0" * 64, solver={}, agents={},
+                          design=design, now=NOW)
+
+    kept = design_library.kept_design(theirs, "theirs", SOLVED)
+    assert close(theirs, kept).status == "closed"
+    for taken in ({**kept, "name": "mine"}, {**design_library.kept_design(mine, "mine", SOLVED), "id": "lightened-plate"}):
+        with pytest.raises(DesignTaken):  # another project's design, and one of ours: the id is not this project's to write
+            close(mine, taken)
     with Session(engine) as session:
-        assert session.get(DesignRow, str(pid)).name == "theirs"
+        assert session.get(DesignRow, str(theirs)).name == "theirs" and session.get(DesignRow, str(theirs)).actor == "test"
+        assert session.get(CaseRow, mine) is None  # the closing wrote nothing at all
+        assert session.get(DesignRow, "lightened-plate") is None  # and no design under an id that is not its project's
+    with pytest.raises(LookupError):
+        close(uuid.uuid4(), None)

@@ -1,0 +1,227 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "box-beam-torque",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "step_file",
+  "torque",
+  "moment_load",
+  "closed_section",
+  "library_material"
+ ],
+ "ask": "STEP file attached: a closed rectangular box beam, 70 x 45 mm on its wall mid-lines, 600 mm long, open ends. One end is built in. At the other end a torque of 40 N·m twists it about its length. Walls are AS4/8552, 0.19 mm plies, [45/-45/0/90]s, 0 deg along the length. How far do the corners of the free end move as it twists?",
+ "step": "box-beam-torque.step",
+ "key": {
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Box",
+     "walls": [
+      "W1",
+      "W2",
+      "W3",
+      "W4"
+     ],
+     "zero_degrees": [
+      0,
+      0,
+      1
+     ],
+     "plies": [
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.19
+      },
+      {
+       "material": "as4-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.19
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         -22.5,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W2",
+       "edge": {
+        "at_mm": [
+         0,
+         22.5,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W3",
+       "edge": {
+        "at_mm": [
+         -35,
+         0,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W4",
+       "edge": {
+        "at_mm": [
+         35,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         -22.5,
+         600
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      444.444444,
+      0,
+      0
+     ]
+    },
+    {
+     "id": "L2",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W4",
+       "edge": {
+        "at_mm": [
+         35,
+         0,
+         600
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      285.714286,
+      0
+     ]
+    },
+    {
+     "id": "L3",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W2",
+       "edge": {
+        "at_mm": [
+         0,
+         22.5,
+         600
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      -444.444444,
+      0,
+      0
+     ]
+    },
+    {
+     "id": "L4",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W3",
+       "edge": {
+        "at_mm": [
+         -35,
+         0,
+         600
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      -285.714286,
+      0
+     ]
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "wall": "W2",
+     "at_mm": [
+      35,
+      22.5,
+      600
+     ]
+    }
+   ]
+  },
+  "answers": [
+   "displacement"
+  ],
+  "judge": "A torque has no load kind of its own: it is carried round the closed section as a shear flow T / (2 A) on the free end's edges (A the area inside the wall mid-lines), or any load with the same twisting moment and no net force. The corners move about the twist angle times their 41.6 mm distance from the axis."
+ }
+}

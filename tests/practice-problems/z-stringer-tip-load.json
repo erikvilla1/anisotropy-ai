@@ -1,0 +1,151 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "z-stringer-tip-load",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "step_file",
+  "unsymmetric_section",
+  "cantilever",
+  "library_material"
+ ],
+ "ask": "Attached is a Z-section stringer as a STEP file: 320 mm long, a 50 mm web and 25 mm flanges. One end is bolted solid to a frame. At the other end a 150 N load pushes straight down in the plane of the web, spread along the web's end. Every wall is IM7/8552, 0.183 mm plies, [0/45/-45/90]s, 0 deg along the length. How far does the loaded end of the web move?",
+ "step": "z-stringer-tip-load.step",
+ "key": {
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Stringer",
+     "walls": [
+      "W1",
+      "W2",
+      "W3"
+     ],
+     "zero_degrees": [
+      1,
+      0,
+      0
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         0,
+         25
+        ]
+       }
+      },
+      {
+       "wall": "W2",
+       "edge": {
+        "at_mm": [
+         0,
+         -12.5,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W3",
+       "edge": {
+        "at_mm": [
+         0,
+         12.5,
+         50
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         320,
+         0,
+         25
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      0,
+      -150
+     ]
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "wall": "W1",
+     "at_mm": [
+      320,
+      0,
+      25
+     ]
+    }
+   ]
+  },
+  "answers": [
+   "displacement"
+  ]
+ }
+}

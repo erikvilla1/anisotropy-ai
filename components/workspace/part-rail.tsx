@@ -9,7 +9,7 @@ import { PartFilePicker, PartForget } from "./part-stage";
 
 /** The names the part's tests knew the tree's lists and rows by before it was the one tree. */
 const NAMES: TreeNames = { geometry: { list: "part-tree-walls", row: "data-wall" }, materials: { list: "part-tree-materials", row: "data-material" },
-  layups: { list: "part-tree-regions", row: "data-region" }, supports: { list: "part-tree-supports", row: "data-support" },
+  layups: { list: "part-tree-regions", row: "data-region" }, connections: { list: "part-tree-connections", row: "data-connection" }, supports: { list: "part-tree-supports", row: "data-support" },
   loads: { list: "part-tree-loads", row: "data-load" }, reads: { list: "part-tree-probes", row: "data-probe" },
   analysis: { list: "part-tree-analysis", row: "data-analysis" }, design: { list: "part-tree-design", row: "data-size" } };
 

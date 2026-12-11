@@ -145,3 +145,19 @@ test("the library design a part is, said in the chat: how many sizes the file ga
   assert.match(designWords({ ...plate, sizes: [size("a_mm", false)] }), /None of its named sizes could be read off your file/);
   assert.match(designWords({ ...plate, proposed: false }), /^This part is the library's Lightened plate\. Name a size and its new value to change it/);
 });
+
+test("walls bonded to each other are rows of their own group, between the layups and the supports, with the adhesive in its own values", () => {
+  const approval = planner("part-approve");
+  const setup = { ...(approval.setup as PartSetup), connections: [
+    { id: "J1", is: "bonded", walls: ["W3", "W5"], adhesive: { name: "a film adhesive", thickness_mm: 0.2, shear_modulus_mpa: 800, poisson_ratio: 0.35 } },
+    { id: "J2", is: "bonded", walls: ["W4", "W6"], name: "Rear doubler" }, { id: 3 }] };
+  const tree = partTree({ ...bare, setup, check: null, sources: { J1: { source: "said", quote: "bond the rib to the front spar with 0.2 mm of film adhesive" } } });
+  const ids = tree.groups.map((g) => g.id);
+  assert.deepEqual(ids.slice(ids.indexOf("layups"), ids.indexOf("supports") + 1), ["layups", "connections", "supports"]);
+  const bonds = group(tree, "connections")!;
+  assert.equal(bonds.title, "Connections");
+  assert.deepEqual(bonds.rows.map((r) => [r.id, r.label, r.value, r.detail, r.source]), [
+    ["J1", "Bonded", "W5 on W3", "Through a film adhesive, 0.2 mm thick, shear modulus 800 MPa", "said"],
+    ["J2", "Rear doubler", "W6 on W4", "No adhesive stated: the walls move as one", "agent"]]);
+  assert.equal(group(partTree(bare), "connections"), undefined, "no bond, no group");
+});

@@ -1,0 +1,277 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "deck-panel-quarter-model",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "symmetry",
+  "pressure",
+  "library_material",
+  "tsai_hill"
+ ],
+ "ask": "Deck panel, 800 by 500 mm, simply supported on all four edges, with 2 kPa over the whole top face. IM7/8552 tape, 0.183 mm plies, [45/-45/0/90]4s, 0 deg along the 800 mm side. It's symmetric both ways, so model a quarter if that helps. Centre deflection, and the lowest strength ratio by Tsai-Hill?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 800,
+    "width_mm": 500
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Deck panel",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         250,
+         0,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         250,
+         800,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         400,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         500,
+         400,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "simply supported"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 2,
+     "pushes_on": "side_a"
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "wall": "W1",
+     "at_mm": [
+      250,
+      400,
+      0
+     ]
+    }
+   ],
+   "criterion": "tsai_hill"
+  },
+  "answers": [
+   "displacement",
+   "strength_ratio",
+   "first_ply_failure"
+  ]
+ }
+}
