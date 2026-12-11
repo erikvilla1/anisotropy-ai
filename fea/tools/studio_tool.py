@@ -729,9 +729,9 @@ def part_match(request_path: Path, out: Path) -> str:
     `part-map` answered it, "designs": [{"id", "description": `anisotropy.drawn-part.v2`}, ...]}, at most `MOST_DESIGNS` of them, the
     closest first. Every design's named sizes are fitted to the map by algebra (`part_fit.fit_sizes`), which draws nothing. The first
     `MOST_DRAWN` that fit are then drawn at those sizes and each drawing's map compared with the part's (`part_fit.match_design`);
-    where fewer fit, the first designs built with other moves than a sheet and its cutouts (a profile, a tube, a flange), which the
-    algebra does not judge, are fitted by drawing them (`part_fit.fit_drawn`), and after them the first flat designs that did not fit
-    are held again with a drawing of their own, which finds a cutout that is a notch.
+    where fewer fit, the first designs built with other moves than one sheet and its cutouts (a profile, a tube, a flange, a sheet laid
+    on another), which the algebra does not judge, are fitted by drawing them (`part_fit.fit_drawn`), and after them the first flat
+    designs that did not fit are held again with a drawing of their own, which finds a cutout that is a notch.
     Returns `matched` with `matches`, one per design in the order asked: its `id`, `fits`, the `sizes` with which were `measured` and
     which `kept`, `changeable` (the redrawn part is the same part) with the `description` at those sizes, `why_not`, and `drawn`,
     whether a drawing was made for it (a design that fits and was not drawn is not known to be changeable or not); `refused` (the
@@ -759,9 +759,13 @@ def part_match(request_path: Path, out: Path) -> str:
     keys = ("fits", "sizes", "measured", "kept", "changeable", "description", "why_not")
     try:
         fits = [fit_sizes(design["description"], request["part_map"]) for design in designs]
-        # a design built with other moves than a sheet and its cutouts is not judged by the algebra: it is fitted by drawing it
-        other = [isinstance(design["description"], dict) and isinstance(design["description"].get("moves"), list)
-                 and bool({m.get("move") if isinstance(m, dict) else None for m in design["description"]["moves"]} - {"sheet", "cutout"}) for design in designs]
+        # a design built with other moves than one sheet and its cutouts (a sheet laid on another, ADR-0213 amendment 4) is not judged
+        # by the algebra: it is fitted by drawing it
+        def drawn_fit(description: object) -> bool:
+            moves = [m.get("move") if isinstance(m, dict) else None for m in description.get("moves") or []] if isinstance(description, dict) else []
+            return isinstance(description, dict) and isinstance(description.get("moves"), list) and (
+                bool(set(moves) - {"sheet", "cutout"}) or moves.count("sheet") != 1)
+        other = [drawn_fit(design["description"]) for design in designs]
         order = [n for n, fit in enumerate(fits) if fit.sizes is not None][:MOST_DRAWN]
         order += [n for n in range(len(designs)) if other[n]][:MOST_DRAWN - len(order)]
         order += [n for n, fit in enumerate(fits) if fit.sizes is None and not other[n]][:MOST_DRAWN - len(order)]
