@@ -253,6 +253,13 @@ ANSWERS: dict[str, dict | None] = {
              step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
              step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
              step("solve", "solve")),
+    # buckling asked in words (ADR-0171 amendment 11): a buckling step in place of the solve, and the answer read from it
+    "Lay up IM7/8552 [0/90]2s, clamp the end at x = 0, push the end at x = 200 with 2 kN and find the load it buckles at":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "push the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="-x"),
+             step("buckling", "find the load it buckles at"),
+             step("answer", "find the load it buckles at", question="At what load does it buckle?")),
 }
 
 
