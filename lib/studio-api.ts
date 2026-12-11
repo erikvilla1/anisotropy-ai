@@ -2269,6 +2269,13 @@ export async function partModelFile(apiBase: string, job: string, program: Model
   return { name: `${stem || "part"}${MODEL_FILE_ENDINGS[program]}`, text };
 }
 
+/** A done part solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh the
+ * answer came from, as its job wrote them beside the part-result; `readField` (`lib/part-field.ts`) reads it for the 3D view. */
+export async function partSolveField(apiBase: string, job: string, signal?: AbortSignal): Promise<unknown> {
+  return call(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}/field`, { method: "GET", headers, signal }, "the values by element",
+    "This solve kept no values by element. Solve the part again to see them.");
+}
+
 /** A part's model as the plate the plate engine takes (`POST /v1/part-plates`, ADR-0206 amendment 13): the plate's values for the same
  * problem, or the reasons it is no plate, the setup's problems when it is not ready, or why it could not be read. */
 export type PartPlate = { state: "plate" | "no plate" | "incomplete" | "refused"; values: StudioValues | null; reasons: string[]; left_out: string[]; problems: string[] };

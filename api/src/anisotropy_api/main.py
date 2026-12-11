@@ -1644,6 +1644,8 @@ PART_SOLVE_NOT_STARTED = "The solve could not be started right now. Try again in
 PART_MODEL_KEYS = {"abaqus": "abaqus_model", "ansys": "ansys_model"}  # the part job's model files among its outputs (ADR-0180)
 PART_MODEL_NAMES = {"abaqus": "part-abaqus.inp", "ansys": "part-ansys.cdb"}  # as `anisotropy_fea.part_files` names them
 PART_MODEL_GONE = "This solve kept no model file. Solve the part again to get one."
+PART_FIELD_KEY = "result_field"  # the part job's result field among its outputs (anisotropy_fea.part_field.OUTPUT_KEY, ADR-0223)
+PART_FIELD_GONE = "This solve kept no values by element. Solve the part again to see them."
 PART_SOLVE_TOO_LARGE = (f"A part's solve takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup of at most "
                         f"{PART_SETUP_LIMIT_BYTES} bytes")
 NO_SUCH_RESULTS = "These results are no longer available. Run the analysis again from your project."  # as for any job not the requester's
@@ -1922,6 +1924,26 @@ def part_solve_model(job_id: uuid.UUID, request: Request, program: ModelProgram)
         print(f"part solve {job_id}: no {program} model file: {exc}", flush=True)
         raise HTTPException(status_code=404, detail=PART_MODEL_GONE) from exc
     return Response(content, media_type="text/plain", headers={"Content-Disposition": f'attachment; filename="{PART_MODEL_NAMES[program]}"'})
+
+
+@app.get(PART_SOLVES + "/{job_id}/field", response_model=None,
+         responses={200: {"content": {"application/json": {}}, "description": "The result field"}})
+def part_solve_field(job_id: uuid.UUID, request: Request) -> Response:
+    """A done solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh
+    its answer came from, as the job wrote it beside its part-result (`anisotropy_fea.part_field`, `anisotropy.part-field.v1`), for the
+    page to colour the part element by element. Read from the job's folder or the store; nothing is solved and no model is asked. 409
+    while the solve has not ended done, 404 when it kept no field (a solve of before ADR-0223, or one whose field could not be written);
+    the cause goes to the log."""
+    jobs = _coupon_jobs(request)
+    job = _part_solve_job(request, jobs, job_id)
+    if job.state != "done":
+        raise HTTPException(status_code=409, detail="The values by element are written once the solve is done.")
+    try:
+        content = jobs.output_file(job, PART_FIELD_KEY).read_bytes()
+    except (KeyError, OSError, PermissionError) as exc:
+        print(f"part solve {job_id}: no result field: {exc}", flush=True)
+        raise HTTPException(status_code=404, detail=PART_FIELD_GONE) from exc
+    return Response(content, media_type="application/json", headers={"Cache-Control": "private, max-age=3600"})
 
 
 # ----------------------------------------------------------------------------- a part's layup design, as a job (ADR-0174)
