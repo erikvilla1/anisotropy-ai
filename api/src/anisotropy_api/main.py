@@ -279,7 +279,7 @@ async def lifespan(app: FastAPI):
     # a plan's run is settled from its job's own outcome as the job ends, whoever is looking, and at each start (ADR-0144 amendment 2)
     app.state.coupon_jobs.on_end = lambda job_id=None, state=None: settle_runs(app, job_id, state)
     settle_runs(app)
-    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model)  # the template unless a provider is named (ADR-0052)
+    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model, settings.assistant.fast)  # the template unless a provider is named (ADR-0052)
     if settings.assistant.model is not None and settings.assistant.model not in CHECKED_MODELS:  # said, not refused (ADR-0121 amendment 8)
         print(f"the assistant's model {settings.assistant.model} is not one the Assistant check has been run with (CHECKED_MODELS)", flush=True)
     # our kernel's answer to every edit (ADR-0086): warm workers, started on the first live request
