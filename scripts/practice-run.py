@@ -37,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -54,6 +55,9 @@ EMPTY_SETUP = {"schema": "anisotropy.part-setup.v1", "regions": [], "supports": 
 SOLVE_TIMEOUT_S = 1800.0
 MOST_ROUNDS = 40  # replay rounds: each asks at most one request of each attempt, and a request may make twelve calls
 RUN: dict[str, Any] = {}
+# where the attempt working in this thread adds up its time (`Attempt._timed`): each attempt runs in one thread of the pool
+LOCAL = threading.local()
+TIMED_TOOLS = ("draw", "map", "solve")  # the tools whose seconds count: the page's own reading runs in the browser in no time
 
 
 class Ended(Exception):
@@ -83,13 +87,21 @@ class Tools:
         path = self.folder / kind / f"{digest(asked)}.json"
         with self.lock:
             lock = self.locks.setdefault(str(path), threading.Lock())
+        timing = path.with_name(f"{path.stem}.seconds")  # how long it took to make, beside it, for the report's time (ADR-0212 am. 2)
         with lock:  # two attempts asking the same at once make it once
             if path.exists():
-                return json.loads(path.read_text(encoding="utf-8"))
-            made = make()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(made, ensure_ascii=False), encoding="utf-8")
-            return made
+                made = json.loads(path.read_text(encoding="utf-8"))
+            else:
+                started = time.monotonic()
+                made = make()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(made, ensure_ascii=False), encoding="utf-8")
+                timing.write_text(f"{time.monotonic() - started:.3f}", encoding="utf-8")
+            seconds = float(timing.read_text(encoding="utf-8")) if timing.exists() else None
+        sink = getattr(LOCAL, "sink", None)
+        if sink is not None and kind in TIMED_TOOLS:
+            sink(kind, seconds, None)
+        return made
 
     def draw(self, description: dict[str, Any]) -> dict[str, Any]:
         """A description drawn as `/v1/part-drawings` draws it: `drawn` with the file and its map, or why not."""
@@ -189,6 +201,19 @@ class Tools:
         return self._kept("shown", ask, make)
 
 
+class TimedModel(StoredModel):
+    """The store's answers, as `StoredModel` gives them, each told to the attempt working in this thread with the seconds it took when
+    it was sent alone (None for a batch's) and its output tokens."""
+
+    def create(self, **params: Any) -> Any:
+        answer = super().create(**params)
+        sink = getattr(LOCAL, "sink", None)
+        if sink is not None:
+            key = key_of(params)
+            sink("model", self.store.time_of(key), int(((self.store.get(key) or {}).get("usage") or {}).get("output_tokens") or 0))
+        return answer
+
+
 # ----------------------------------------------------------------------------------------------------------------- one attempt
 
 class Attempt:
@@ -204,10 +229,27 @@ class Attempt:
         self.solve_asked: dict[str, Any] | None = None
         self.at = "read"
         self.record: dict[str, Any] = {"id": problem["id"], "routed": None, "requests": [], "questions": [], "plans": [], "checks": [],
-                                       "job": None, "answers": [], "not_placed": None, "ended": None, "error": None, "calls": 0, "cost_usd": 0.0}
+                                       "job": None, "answers": [], "not_placed": None, "ended": None, "error": None, "calls": 0, "cost_usd": 0.0,
+                                       "time": bank.empty_time()}
+
+    def _timed(self, kind: str, seconds: float | None, tokens: int | None) -> None:
+        """A model call or a tool's work, added to the step the attempt stands at: timed, or counted as having no time."""
+        step = self.record["time"][self.at]
+        if kind == "model":
+            step["calls"] += 1
+            if seconds is None:
+                step["untimed_calls"] += 1
+                step["untimed_tokens"] += tokens or 0
+            else:
+                step["model_s"] = round(step["model_s"] + seconds, 3)
+        elif seconds is None:
+            step["untimed_tools"] += 1
+        else:
+            step["tools_s"] = round(step["tools_s"] + seconds, 3)
 
     # the whole conversation -------------------------------------------------------------------------------------------------------
     def run(self) -> dict[str, Any]:
+        LOCAL.sink = self._timed
         try:
             self._converse()
         except Ended as ended:
@@ -219,6 +261,8 @@ class Attempt:
         except Exception as exc:  # the product's code broke on this problem: a fault of the step it broke in, as the site would answer 500
             self.record["error"] = {"step": self.at, "text": f"{exc.__class__.__name__}: {str(exc)[:300]}"}
             self.record["ended"] = f"the {self.at} broke"
+        finally:
+            LOCAL.sink = None
         self.record["built"] = {"map": None if self.part is None else self.part["map"], "setup": self.setup,
                                 "part": None if self.part is None else self.part.get("description"), "solve": self.solve_asked}
         return self.record
@@ -612,7 +656,7 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
     at, and asks them together. The attempts, by id; on a dry run, the requests still to pay for."""
     from anisotropy_api.assistant import ClaudeAssistant
 
-    assistant = ClaudeAssistant(args.model, client=StoredModel(store))
+    assistant = ClaudeAssistant(args.model, client=TimedModel(store))
     cap = Decimal(str(args.cost_cap))
     done: dict[str, Any] = {}
     for n in range(MOST_ROUNDS):
@@ -665,7 +709,8 @@ def judged(problems: list[dict[str, Any]], tried: dict[str, Any], store: Store, 
     return out
 
 
-def report(problems: list[dict[str, Any]], grades: dict[str, Any], tried: dict[str, Any], score: dict[str, Any], header: list[str]) -> str:
+def report(problems: list[dict[str, Any]], grades: dict[str, Any], tried: dict[str, Any], score: dict[str, Any], header: list[str],
+           fit: tuple[float, float] | None = None) -> str:
     marks = {True: "✓", False: "✗"}
     lines = [*header, "", *bank.score_table(score), "", "| Problem | Read | Build | Solve | Report | First fault |", "| --- | --- | --- | --- | --- | --- |"]
     for p in problems:
@@ -676,6 +721,12 @@ def report(problems: list[dict[str, Any]], grades: dict[str, Any], tried: dict[s
         cells = [marks[g["steps"][s]["passed"]] if g["steps"][s]["reached"] else "–" for s in bank.STEPS]
         first = next((f"{s}: {kind}, {text}" for s in bank.STEPS for kind, text in g["steps"][s]["faults"]), "")
         lines.append(f"| {p['id']} | {' | '.join(cells)} | {first.replace('|', '/')[:160]} |")
+    lines += ["", "## Time (reported, not graded)", "",
+              "Each step's seconds: the API's time for each model call made at that step, timed when it was sent alone (≈: answered in a "
+              "batch, estimated from its output tokens" + (f" as {fit[0]:.1f} s + {fit[1] * 1000:.1f} s per thousand tokens" if fit else "") + "; ?: "
+              "no time and none to estimate from), and the time a drawing, a STEP file's reading and a solve took to make (solves run three "
+              "attempts at a time on the runner). The page's own work is not counted.", "",
+              *bank.time_table({p["id"]: tried[p["id"]] for p in problems if p["id"] in tried}, fit), "", bank.time_summary(tried, fit)]
     lines += ["", "## Each attempt", ""]
     for p in problems:
         t, g = tried.get(p["id"]) or {}, grades.get(p["id"])
@@ -782,19 +833,21 @@ def run() -> int:
               f"Spent ${spend.dollars:.2f} of ${args.budget:.2f}: {len(store.sent)} requests sent, {len(store.used - store.sent)} answered from the store."
               + (f" Stopped at the budget: {len(stopped)} attempts did not end and are not scored ({', '.join(stopped)}); a rerun takes"
                  " the answers kept and asks only what is left." if stopped else "")]
-    text = report(working, grades, tried, score, header)
+    fit = bank.time_fit(store.timed_calls())
+    text = report(working, grades, tried, score, header, fit)
     (args.store / "report.md").write_text(text + "\n", encoding="utf-8")
     (args.store / "attempts.json").write_text(json.dumps({"tried": tried, "grades": grades}, ensure_ascii=False, default=str), encoding="utf-8")
     scores = args.store / "scores.json"
     kept = json.loads(scores.read_text(encoding="utf-8")) if scores.exists() else []
     kept.append({"at": at.isoformat(), "label": args.label, "bank": args.bank.name, "model": args.model, "agents_plan": args.agents_plan,
                  "spent_usd": round(spend.dollars, 4), "score": score, "by_problem": {i: g["whole"] for i, g in grades.items()},
-                 "not_ended": stopped})
+                 "not_ended": stopped, "time": bank.time_summary(tried, fit)})
     scores.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
     # the log names problems by id alone, and shows the score: the held-back problems' words stay in the private store
     print("\n".join(bank.score_table(score)))
     print("\n".join(f"{i}: {'right' if g['whole'] else 'wrong at ' + next(s for s in bank.STEPS if not g['steps'][s]['passed'])}" for i, g in grades.items()))
     print("\n".join(f"{i}: not ended, stopped at the budget" for i in stopped))
+    print(bank.time_summary(tried, fit))  # no problem named, so the held-back run's log may show it
     if args.log_report:  # the public set only: its words are public, and the report is otherwise in an artifact alone
         print("\n" + text)
     if args.log_attempts:  # the same, each attempt's record without the part's map and the solve's result, which the artifact keeps

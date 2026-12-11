@@ -947,3 +947,84 @@ def score_table(score_: dict[str, Any]) -> list[str]:
         lines += ["", "| Problems tagged | Whole problem right |", "| --- | --- |"]
         lines += [f"| {tag.replace('_', ' ')} | {t['whole']} of {t['of']} |" for tag, t in score_["tags"].items()]
     return lines
+
+
+# ----------------------------------------------------------------------------------------------------------------- time
+# How long an attempt took, step by step: reported beside the score, never graded (ADR-0212 amendment 2). The runner adds up, for each
+# step, the seconds the API took for every model call the attempt made at that step, timed when it was sent alone, and the seconds a
+# drawing, a STEP file's reading and a solve took when they were made. A call answered in a batch has no time of its own: it is
+# estimated from its output tokens by `time_fit` over the calls that were timed, and marked so.
+MOST_TIMED = 8  # timed calls needed before a batch's calls are estimated from them
+
+
+def empty_time() -> dict[str, dict[str, Any]]:
+    """An attempt's time, by step: the model's timed seconds and calls, the calls with no time and their output tokens, and the tools'
+    seconds and the tools with no time."""
+    return {step: {"model_s": 0.0, "calls": 0, "untimed_calls": 0, "untimed_tokens": 0, "tools_s": 0.0, "untimed_tools": 0} for step in STEPS}
+
+
+def time_fit(points: list[tuple[int, float]]) -> tuple[float, float] | None:
+    """Seconds of a call from its output tokens, `a + b * tokens`, fitted by least squares over the timed calls (tokens, seconds); None
+    with fewer than `MOST_TIMED` or with every call the same length."""
+    if len(points) < MOST_TIMED:
+        return None
+    n = len(points)
+    mean_x, mean_y = sum(x for x, _ in points) / n, sum(y for _, y in points) / n
+    spread = sum((x - mean_x) ** 2 for x, _ in points)
+    if spread == 0:
+        return None
+    b = sum((x - mean_x) * (y - mean_y) for x, y in points) / spread
+    a = mean_y - b * mean_x
+    return (max(a, 0.0), max(b, 0.0))
+
+
+def step_seconds(step: dict[str, Any], fit: tuple[float, float] | None) -> tuple[float, bool, bool]:
+    """A step's seconds, whether any of it is estimated (a batch's calls, from their tokens), and whether some of it is missing (a call
+    with nothing to estimate it from, or a tool made before its time was kept): the seconds then count what is known."""
+    estimate = step["untimed_calls"] and fit is not None
+    extra = fit[0] * step["untimed_calls"] + fit[1] * step["untimed_tokens"] if estimate and fit else 0.0
+    return step["model_s"] + step["tools_s"] + extra, bool(estimate), bool(step["untimed_tools"] or (step["untimed_calls"] and fit is None))
+
+
+def _seconds_words(seconds: float, estimated: bool, partial: bool) -> str:
+    return f"{'≈' if estimated else ''}{seconds:.1f} s{' + ?' if partial else ''}"
+
+
+def whole_seconds(time: dict[str, Any], fit: tuple[float, float] | None) -> tuple[float, bool, bool]:
+    """An attempt's seconds over its four steps, estimated and missing as `step_seconds` says of any of them."""
+    parts = [step_seconds(time[step], fit) for step in STEPS]
+    return sum(p[0] for p in parts), any(p[1] for p in parts), any(p[2] for p in parts)
+
+
+def time_table(tried: dict[str, dict[str, Any]], fit: tuple[float, float] | None) -> list[str]:
+    """The report's table of time: for each attempt, each step's seconds and model calls, and the whole."""
+    lines = ["| Problem | Read | Build | Solve | Report | Whole | Model calls |", "| --- | --- | --- | --- | --- | --- | --- |"]
+    for ident, attempt in tried.items():
+        time = attempt.get("time")
+        if not time:
+            continue
+        cells = []
+        for step in STEPS:
+            calls = time[step]["calls"]
+            cells.append(_seconds_words(*step_seconds(time[step], fit)) + (f", {calls} call{'s' if calls != 1 else ''}" if calls else ""))
+        lines.append(f"| {ident} | {' | '.join(cells)} | {_seconds_words(*whole_seconds(time, fit))} | {sum(time[s]['calls'] for s in STEPS)} |")
+    return lines
+
+
+def time_summary(tried: dict[str, dict[str, Any]], fit: tuple[float, float] | None) -> str:
+    """One line of time with no problem named, for a log that must not name the problems' words: the median and longest attempt, each
+    step's median, and how many attempts had some of their time missing."""
+    def median(values: list[float]) -> float:
+        values = sorted(values)
+        return values[len(values) // 2] if len(values) % 2 else (values[len(values) // 2 - 1] + values[len(values) // 2]) / 2
+
+    timed = [a["time"] for a in tried.values() if a.get("time")]
+    if not timed:
+        return "Time: no attempt was timed."
+    wholes = [whole_seconds(t, fit) for t in timed]
+    steps = ", ".join(f"{step} {median([step_seconds(t[step], fit)[0] for t in timed]):.1f} s" for step in STEPS)
+    calls = median([float(sum(t[step]["calls"] for step in STEPS)) for t in timed])
+    return (f"Time per attempt: median {median([w[0] for w in wholes]):.1f} s, longest {max(w[0] for w in wholes):.1f} s, of {len(timed)} "
+            f"attempts; step medians {steps}; median {calls:.0f} model calls an attempt"
+            + (f"; {sum(1 for w in wholes if w[1])} with calls answered in a batch, estimated from their tokens" if any(w[1] for w in wholes) else "")
+            + (f"; {sum(1 for w in wholes if w[2])} with some time missing (counted as known)" if any(w[2] for w in wholes) else "") + ".")
