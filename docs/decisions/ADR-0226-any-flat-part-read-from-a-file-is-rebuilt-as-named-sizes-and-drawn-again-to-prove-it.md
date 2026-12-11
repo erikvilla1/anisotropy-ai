@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12; a tab's reliefs may be round-ended, drawn and rebuilt so, since amendment 13
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -569,3 +569,45 @@ beside the other stays a proved polygon. `fea/tests/test_part_recipe.py`: the dr
 refusals. The fea part tests: 325 passed. API (rebuilt part, part start and its bank, part match, plans, designs, orchestrator,
 report, verification, draft, joint and planner kinds): 470 passed. One question joins
 `tests/assistant-questions/part-start.json` (56): "Make the bend reliefs 8 mm deep."; its real-model check is owed.
+
+## Amendment 13, 2026-12-11 (round-ended bend reliefs; a half circle's edge read at the mid-surface where it lies; within the plan the founder asked to deploy)
+
+**Context.** Amendment 12 drew and read a bend relief as a square notch. CAD programs also cut it with a round end: Onshape offers
+"Obround" reliefs and Fusion a "Round" relief shape (Onshape help, Sheet Metal Bend Relief; Autodesk Fusion help, sheet metal rules
+reference; read through a search on 2026-12-11; which shape each program uses by default is UNVERIFIED). Such a file read as amendment
+12 left the sheet a polygon with arcs, which is refused ("arcs that are not rounded corners between straight sides"), so the part
+lost its sizes. Building the reading showed two faults of the readers under it. (1) `part_recipe._loop_edges`, which gives a solid's
+mid-surface its edges, found an arc's middle along the way from the arc's centre to the middle of its chord; a half circle's chord
+runs through its centre, and the map rounds its points, so that way was rounding noise and the edge's centre could fall on any side
+of the arc's centre (0.23 mm across the thickness on a turned file), and the proof failed. (2) `part_recipe._edge_runs` (amendment 9)
+skipped a piece of an outline that names no edge (a solid's mid-surface along a bend), so the edges either side of it were taken as
+one run; and the bend's sharpening (`part_rebuild._carry_out`) refused a relief whose round starts where the bend ends, the arc
+then running into the bend's edge with no straight side between.
+
+**Options.**
+1. Leave round reliefs to the polygon: refused, as above.
+2. Read a round end as a square notch as deep as the round's bottom: the drawing is then another part, and the proof would refuse
+   it.
+3. **Chosen:** a tab's reliefs take `relief_shape`: "rectangle" (the default, amendment 12) or "obround", a notch whose end is a
+   half circle as wide as it, `relief_depth_mm` to the bottom of the round. The round starts where the bend ends or past it, and,
+   on a tab with no bend, its straight sides reach past where the walls meet; anything else is refused saying why.
+
+**Decision.** `part_recipe` cuts an obround relief as a slot across the side, centred on it, whose inner half is the relief
+(features `<flange>.relief.1` and `.2`). `part_rebuild._set_end` reads a relief's end that is one half circle, or up to four arcs
+of one centre and radius, as wide as the notch, as obround, and its depth to the bottom of the round; `_fill` adds the half disc to
+the sheet's area. Where the round starts at the bend's end, `_carry_out` meets the arc with a straight piece as long as the bend
+takes back. The readers: an arc's middle is its start turned half its turn about the wall's normal, whatever the turn; and a piece
+that names no edge ends a run. Sizes are unchanged (`relief_width_mm`, `relief_depth_mm`), and the API and the page say the depth
+is to the reliefs' deepest point.
+
+**Evidence.** `fea/tests/test_part_rebuild.py::test_a_solid_tab_with_round_ended_reliefs_is_rebuilt_with_its_reliefs_obround`: a
+2 mm CAD tab, set in 1 mm, bend 4 mm, reliefs 2 mm wide with round ends cut by cylinders, their bottom 6 mm from where the walls
+meet, and 5 mm, where the round starts at the bend's end: both rebuilt with `relief_shape` obround and the sizes above, and proved.
+Before the reader fix the 6 mm part's proof failed at the half circle's edge; before the run fix the 5 mm part's did. Round trips
+of four obround tabs, either face up, including one whose round starts where the bend ends: proved. `fea/tests/test_part_recipe.py`:
+the drawn outline (four arcs of radius 1, areas with the half discs, a tab run to its side's end relieved at one end) and four
+refusals. The fea part tests (map, recipe, rebuild, fit, onto, replace, joint, airfoil file, designs, solve): 500 passed. API
+(rebuilt part, part start and its bank, part match, plans, designs, orchestrator, report, verification, draft, joint and planner
+kinds): 471 passed.
+One question joins `tests/assistant-questions/part-start.json` (57): "Make the round reliefs 3 mm wide"; its real-model check is
+owed.

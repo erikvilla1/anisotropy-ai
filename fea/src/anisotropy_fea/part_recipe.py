@@ -60,7 +60,8 @@ recipe and the model record keeps as `drawn`:
     the bend's set back); and it may have bend reliefs, `relief_width_mm` and `relief_depth_mm` together: beside each end of it
     short of the edge's end a notch that wide along the edge and that deep into the sheet from the line where the walls meet,
     deeper than its bend takes back; with `relief_shape` "obround" (amendment 13) the notch's end is round, a half circle as wide as
-    it, its depth to the bottom of that round and its straight sides reaching past the bend ("rectangle", the default, is square).
+    it, its depth to the bottom of that round and the round starting where the bend ends or past it ("rectangle", the default, is
+    square).
   - `profile` (amendment 1): an open polyline `section_mm` [[u, v], ...] swept straight from 0 to `length_mm` `along` x, y or z, one
     flat wall per segment (`id.1`, `id.2`, ...) joined where the section turns: an L, a C, a Z, a hat. Along x the section's [u, v]
     lies in (y, z), along y in (x, z), along z in (x, y) (`FRAMES`).
@@ -1676,10 +1677,13 @@ def _cut_back(sheet: Sheet, trims: dict[int, list[_Trim]], stood: dict[str, _Sto
                 if (not trim.flush(0) and trim.span[0] - width < SMALLEST_MM) or (not trim.flush(1) and trim.span[1] + width > side - SMALLEST_MM):
                     raise RecipeRefused(f"The bend reliefs of {trim.flange}, {_mm(width)} wide beside its ends, run past the ends of its side "
                                         f"of {sheet.id}; a relief stops at least {_mm(SMALLEST_MM)} short of a corner")
-                if trim.round_relief and depth - width / 2 < trim.setback + SMALLEST_MM:
-                    raise RecipeRefused(f"The bend reliefs of {trim.flange} are {_mm(depth)} deep and {_mm(width)} wide, so their round "
-                                        f"ends start {_mm(depth - width / 2)} in, and its bend takes the sheet {_mm(trim.setback)} back; a "
-                                        f"round-ended relief's straight sides reach at least {_mm(SMALLEST_MM)} past its bend")
+                if trim.round_relief and depth - width / 2 < max(trim.setback - READ_MM, SMALLEST_MM):
+                    starts = f"so their round ends start {_mm(depth - width / 2)} in"
+                    raise RecipeRefused(
+                        f"The bend reliefs of {trim.flange} are {_mm(depth)} deep and {_mm(width)} wide, {starts}, and its bend takes the "
+                        f"sheet {_mm(trim.setback)} back; a round-ended relief's round starts where its bend ends or past it" if trim.setback
+                        else f"The bend reliefs of {trim.flange} are {_mm(depth)} deep and {_mm(width)} wide, {starts} from where its walls "
+                        f"meet; a round-ended relief's straight sides reach at least {_mm(SMALLEST_MM)} past that line")
                 notch = line + depth * inward
                 if trim.round_relief:  # a slot across the side, centred on it: its inner half is the relief
                     turned = math.degrees(math.atan2(float(inward[1]), float(inward[0])))
@@ -2363,19 +2367,21 @@ def _runs_matched(wall_a: dict, left_a: list[dict], wall_b: dict, left_b: list[d
 
 def _edge_runs(wall: dict, left: list[dict]) -> list[list[dict]] | None:
     """The edges `left` of a wall in runs of edges that follow one another round its outline (the outer loop of `loops`), one run
-    of them all when the whole outline is left; None when the wall states no outline, or one that does not name each edge once."""
+    of them all when the whole outline is left; None when the wall states no outline, or one that does not name each edge once. A
+    piece that names no edge (a solid's mid-surface along a bend, `as_mid_surface`) ends a run, as an edge not left does."""
     outline = next((loop for loop in wall.get("loops") or [] if loop.get("is") == "outline"), None)
     if outline is None:
         return None
-    order: list[str] = []
+    order: list[str | None] = []
     for piece in outline.get("pieces") or []:
         edge = piece.get("edge")
-        if edge is not None and (not order or order[-1] != edge):
+        if not order or order[-1] != edge:
             order.append(edge)
     if len(order) > 1 and order[0] == order[-1]:
         order.pop()
     by_id = {edge["id"]: edge for edge in left}
-    if len(set(order)) != len(order) or not set(by_id) <= set(order):
+    named = [edge for edge in order if edge is not None]
+    if len(set(named)) != len(named) or not set(by_id) <= set(named):
         return None
     start = next((n for n, edge in enumerate(order) if edge not in by_id), None)
     if start is None:

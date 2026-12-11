@@ -669,9 +669,11 @@ def test_a_solid_tab_bent_with_reliefs_is_rebuilt_set_in_from_its_sheets_edge_wi
     assert plate["area_mm2"] == pytest.approx(61 * 160 - 100 * 5 - 2 * 1 * 10)
 
 
-def test_a_solid_tab_with_round_ended_reliefs_is_rebuilt_with_its_reliefs_obround(tmp_path):
-    # the same CAD tab, its reliefs 2 mm wide and round-ended as Onshape and Fusion cut them by default: a half circle of radius 1 at
-    # the bottom, 6 mm from where the walls meet drawn sharp (ADR-0226 amendment 13)
+@pytest.mark.parametrize("bottom", [6.0, 5.0])
+def test_a_solid_tab_with_round_ended_reliefs_is_rebuilt_with_its_reliefs_obround(tmp_path, bottom):
+    # the same CAD tab, its reliefs 2 mm wide and round-ended (Onshape's obround, Fusion's round): a half circle of radius 1 at the
+    # bottom, `bottom` mm from where the walls meet drawn sharp (ADR-0226 amendment 13); at 5 mm the round starts where the bend
+    # ends, 4 mm in, and the reliefs' straight sides stop there
     prof = bent_profile([(60, 0), (0, 0), (0, 40)], [4.0], 2.0, 80.0)
 
     def build(occ):
@@ -679,8 +681,8 @@ def test_a_solid_tab_with_round_ended_reliefs_is_rebuilt_with_its_reliefs_obroun
         occ.synchronize()
         tab = occ.getEntities(3)
         plate = occ.addBox(-1, -40, -1, 61, 160, 2)
-        cuts = [(3, occ.addBox(-2, y, -2, 7, 2, 4)) for y in (-2, 80)] + [(3, occ.addBox(-2, 0, -2, 6, 80, 4))]
-        cuts += [(3, occ.addCylinder(5, y, -2, 0, 0, 4, 1)) for y in (-1, 81)]
+        cuts = [(3, occ.addBox(-2, y, -2, bottom + 1, 2, 4)) for y in (-2, 80)] + [(3, occ.addBox(-2, 0, -2, 6, 80, 4))]
+        cuts += [(3, occ.addCylinder(bottom - 1, y, -2, 0, 0, 4, 1)) for y in (-1, 81)]
         cut, _ = occ.cut([(3, plate)], cuts)
         occ.fuse(tab, cut)
 
@@ -689,7 +691,7 @@ def test_a_solid_tab_with_round_ended_reliefs_is_rebuilt_with_its_reliefs_obroun
     assert rebuilt.reasons == ()
     assert rebuilt.description["sizes"] == {"width_mm": 61.0, "length_mm": 160.0, "flange_height_mm": 40.0, "flange_angle_degrees": 90.0,
                                             "flange_length_mm": 80.0, "bend_radius_mm": 4.0, "tab_inset_mm": 1.0, "relief_width_mm": 2.0,
-                                            "relief_depth_mm": 6.0}
+                                            "relief_depth_mm": bottom}
     assert rebuilt.description["moves"][1]["relief_shape"] == "obround"
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
@@ -737,6 +739,7 @@ def test_tabs_set_in_and_relieved_are_rebuilt_by_their_inset_and_reliefs_whichev
     cad_tabs(("tab", 40, 45, 1, (2, 6), 3), shape="obround"),
     cad_tabs(("tab", 40, 45, None, (3, 5), None), shape="obround"),
     cad_tabs(("tab", 40, None, 1, (2, 6), 3), shape="obround"),
+    cad_tabs(("tab", 40, 45, 1, (2, 4), 3), shape="obround"),  # the round starts where the bend ends
 ])
 def test_tabs_with_round_ended_reliefs_are_rebuilt_obround_whichever_face_up_the_file_lies(tmp_path, flip, recipe):
     found = drawn_file(tmp_path, "round", recipe, flip=flip)

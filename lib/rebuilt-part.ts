@@ -94,7 +94,7 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
   const relief = RELIEF.exec(name);
   if (relief) {
     const said = (reliefs: string) => relief[2] === "width" ? `the width of ${reliefs} beside a tab's ends, along the side it stands on`
-      : `the depth of ${reliefs} beside a tab's ends, into the sheet from where the walls meet drawn sharp`;
+      : `the depth of ${reliefs} beside a tab's ends, into the sheet from where the walls meet drawn sharp to their deepest point`;
     if (!relief[1]) return said("the bend reliefs");
     const nth = ordinal(relief[1].charCodeAt(0) - "a".charCodeAt(0) + 1);
     return `${said(`bend reliefs ${relief[1].toUpperCase()}`)}: the ${nth} relief met building the flanges out from the base wall`;

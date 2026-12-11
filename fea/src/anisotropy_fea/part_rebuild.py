@@ -341,24 +341,38 @@ def _seam(wall: dict[str, Any], axis: np.ndarray, near: np.ndarray) -> tuple[int
 
 def _carry_out(wall: dict[str, Any], k: int, by: np.ndarray, what: str) -> None:
     """A wall's outline carried out across its piece k by `by` (square to it), the straight pieces beside it lengthened to meet it (or
-    gone, where they were the sides of a notch under a bend along part of a side, as deep as the strip), and its area and centre with
-    the strip added."""
+    gone, where they were the sides of a notch under a bend along part of a side, as deep as the strip), an arc beside it leaving it
+    square (a round-ended bend relief whose round starts where the bend ends, ADR-0226 amendment 13) met by a straight piece of the
+    strip's width, and its area and centre with the strip added."""
     pieces = _outline_pieces(wall)
     n = len(pieces)
     reach = float(np.linalg.norm(by))
     if reach <= SAME_MM:
         return
     out = by / reach
-    for side in (pieces[(k - 1) % n], pieces[(k + 1) % n]):
+    square = math.cos(math.radians(TANGENT_DEGREES))
+    normal = _way(_vector(wall.get("normal"), "A wall's facing"))
+    met: list[bool] = []  # each side met by a new straight piece, not lengthened
+    for side, toward in ((pieces[(k - 1) % n], 1.0), (pieces[(k + 1) % n], -1.0)):
         a, b = _vector(side.get("from_mm"), "A piece's start"), _vector(side.get("to_mm"), "A piece's end")
-        if n < 3 or side.get("is") != "line" or abs(float((b - a) @ out)) < math.cos(math.radians(TANGENT_DEGREES)) * float(np.linalg.norm(b - a)):
+        if n >= 3 and side.get("is") == "line" and abs(float((b - a) @ out)) >= square * float(np.linalg.norm(b - a)):
+            met.append(False)
+        elif n >= 3 and side.get("is") == "arc" and float(_arc_way(side, normal, b if toward > 0 else a) @ out) * toward >= square:
+            met.append(True)  # it runs into the seam along `out` (the piece before) or away from it (the piece after)
+        else:
             raise _NotRead(f"{what} ends where the edges beside it are not straight and square to it, which is not rebuilt yet")
     seam = pieces[k]
     a, b = _vector(seam["from_mm"], "A piece's start"), _vector(seam["to_mm"], "A piece's end")
     length = float(np.linalg.norm(b - a))
     seam["from_mm"], seam["to_mm"] = [float(v) for v in a + by], [float(v) for v in b + by]
-    pieces[(k - 1) % n]["to_mm"] = seam["from_mm"]
-    pieces[(k + 1) % n]["from_mm"] = seam["to_mm"]
+    if met[1]:
+        pieces.insert(k + 1, {"is": "line", "from_mm": seam["to_mm"], "to_mm": [float(v) for v in b]})
+    else:
+        pieces[(k + 1) % len(pieces)]["from_mm"] = seam["to_mm"]
+    if met[0]:
+        pieces.insert(k, {"is": "line", "from_mm": [float(v) for v in a], "to_mm": seam["from_mm"]})
+    else:
+        pieces[(k - 1) % len(pieces)]["to_mm"] = seam["from_mm"]
     pieces[:] = [pc for pc in pieces if pc.get("is") != "line" or float(np.linalg.norm(_vector(pc["to_mm"], "A piece's end")
                                                                                        - _vector(pc["from_mm"], "A piece's start"))) > SAME_MM]
     area = float(wall.get("area_mm2") or 0.0)
@@ -530,6 +544,13 @@ def _levels(values: list[float]) -> list[float]:
 
 def _way(v: np.ndarray) -> np.ndarray:
     return v / float(np.linalg.norm(v))
+
+
+def _arc_way(piece: dict[str, Any], normal: np.ndarray, at: np.ndarray) -> np.ndarray:
+    """The way an arc of a wall's outline runs at a point of it: square to its radius there, turning counterclockwise seen from side A
+    (the wall's normal) where its turn is positive."""
+    radial = at - _vector(piece.get("centre_mm"), "An arc's centre")
+    return _way(np.cross(normal, radial)) * (1.0 if float(piece.get("turn_degrees") or 0.0) > 0 else -1.0)
 
 
 def _runs_on(one: np.ndarray, two: np.ndarray) -> bool:

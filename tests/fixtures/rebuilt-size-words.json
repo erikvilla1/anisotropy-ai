@@ -414,7 +414,7 @@
    "beside": [
     "relief_width_mm"
    ],
-   "role": "the depth of the bend reliefs beside a tab's ends, into the sheet from where the walls meet drawn sharp",
+   "role": "the depth of the bend reliefs beside a tab's ends, into the sheet from where the walls meet drawn sharp to their deepest point",
    "unit": "mm"
   },
   {
@@ -422,7 +422,7 @@
    "beside": [
     "relief_b_depth_mm"
    ],
-   "role": "the depth of bend reliefs A beside a tab's ends, into the sheet from where the walls meet drawn sharp: the 1st relief met building the flanges out from the base wall",
+   "role": "the depth of bend reliefs A beside a tab's ends, into the sheet from where the walls meet drawn sharp to their deepest point: the 1st relief met building the flanges out from the base wall",
    "unit": "mm"
   },
   {

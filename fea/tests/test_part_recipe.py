@@ -852,6 +852,10 @@ def test_a_tabs_round_ended_reliefs_are_notched_to_a_half_circle_as_wide_as_them
     at_end = draw_recipe(read_recipe(part(rectangle(), obround(cad_tab(40, 100, 1, (2, 6), 3)))), tmp_path / "end.step")
     assert outline_of(at_end)[0]["area_mm2"] == pytest.approx(200 * 120 - 40 * 4 - (2 * 6 + math.pi / 2))
     assert "lip.relief.1" not in at_end.features and "lip.relief.2" in at_end.features
+    # a round starting where the bend ends (4 deep from where the walls meet, the bend 3 back): the slot's straight side meets the
+    # strip the bend takes at its corner
+    touching = draw_recipe(read_recipe(part(rectangle(), obround(cad_tab(40, 60, 1, (2, 4), 3)))), tmp_path / "touching.step")
+    assert outline_of(touching)[0]["area_mm2"] == pytest.approx(200 * 120 - 40 * 4 - 2 * (2 * 4 + math.pi / 2))
 
 
 @pytest.mark.parametrize("described, says", [
@@ -879,7 +883,11 @@ def test_a_tab_set_in_or_relieved_stated_wrong_is_refused_saying_why(described, 
      "The flange top is set in from its edge and stands on the flange side; a tab with bend reliefs or set in from its edge stands on a "
      "sheet"),
     (part(rectangle(), obround(cad_tab(40, 60, 1, (4, 4), 3))),
-     "The bend reliefs of lip are 4 mm deep and 4 mm wide, so their round ends start 2 mm in, and its bend takes the sheet 3 mm back"),
+     "The bend reliefs of lip are 4 mm deep and 4 mm wide, so their round ends start 2 mm in, and its bend takes the sheet 3 mm back; a "
+     "round-ended relief's round starts where its bend ends or past it"),
+    (part(rectangle(), obround(cad_tab(40, 60, 1, (2, 1)))),
+     "The bend reliefs of lip are 1 mm deep and 2 mm wide, so their round ends start 0 mm in from where its walls meet; a round-ended "
+     "relief's straight sides reach at least 0.001 mm past that line"),
     (part(rectangle(10, 120), cad_tab(40, 100, 6, None, 5, at=(60, 10, 0))),
      "The bend of lip takes 11 mm back from its side of plate, more than the sides beside it are long"),
 ])

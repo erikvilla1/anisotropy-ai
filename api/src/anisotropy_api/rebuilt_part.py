@@ -25,7 +25,7 @@ The grammar (ADR-0226):
   sheet's edge as a CAD program stands it, by `tab_inset_mm`, how far in from that edge the walls meet drawn sharp, and its bend
   reliefs beside its ends by `relief_width_mm` (along the side) and `relief_depth_mm` (into the sheet from that line), a letter each
   where tabs differ (`tab_inset_a_mm`, `relief_a_width_mm`, `relief_a_depth_mm`, in the order the flanges are built) (ADR-0226
-  amendment 12);
+  amendment 12), a round-ended relief's depth to the bottom of its round (amendment 13);
 - the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
   number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
   and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
@@ -49,7 +49,8 @@ WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as name
          "cutout's corners sharp or rounded, those in a row by their count and spacing) and any flanges standing on its straight sides "
          "(each a rectangle along a side, the whole of it or part of it as a tab by its length and where its middle is along the side, by "
          "its height and its angle from the wall it stands on, flanges of one height, angle and length sharing those sizes: a bracket, a "
-         "channel, a Z or a hat section), a tab set in from its sheet's edge and relieved beside its ends as a CAD program draws it, "
+         "channel, a Z or a hat section), a tab set in from its sheet's edge and relieved beside its ends as a CAD program draws it "
+         "(square or round-ended reliefs), "
          "each joined sharp or by a bend, a bend's radius taken at "
          "the middle of the wall's thickness and its walls' sizes reaching where they would meet drawn sharp, a flange's holes placed "
          "along it from the end of the edge it stands on and up it from that edge. Drawn again at these sizes it is the file's part "
@@ -136,7 +137,7 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
     if relief:
         letter, what = relief.groups()
         said = ("the width of {} beside a tab's ends, along the side it stands on" if what == "width" else
-                "the depth of {} beside a tab's ends, into the sheet from where the walls meet drawn sharp")
+                "the depth of {} beside a tab's ends, into the sheet from where the walls meet drawn sharp to their deepest point")
         if not letter:
             return said.format("the bend reliefs")
         return (said.format(f"bend reliefs {letter.upper()}") + f": the {_ordinal(ord(letter) - ord('a') + 1)} relief met building the "

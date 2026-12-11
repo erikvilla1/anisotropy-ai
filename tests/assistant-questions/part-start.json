@@ -5105,6 +5105,123 @@
     "judge": "The tab's bend reliefs share one depth, relief_depth_mm, measured into the sheet from where the walls meet drawn sharp: it goes from 6 to 8 mm; the tab's length, height, inset and bend and the reliefs' width keep their sizes"
    },
    "source": "made up for a sheet-metal tab rebuilt from its own STEP file, set in from its sheet's edge with bend reliefs beside its ends (ADR-0226 amendment 12), 2026-12-11"
+  },
+  {
+   "ask": "Make the round reliefs 3 mm wide",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 120.0,
+     "length_mm": 200.0,
+     "flange_height_mm": 50.0,
+     "flange_angle_degrees": 90.0,
+     "flange_length_mm": 40.0,
+     "bend_radius_mm": 3.0,
+     "tab_inset_mm": 1.0,
+     "relief_width_mm": 2.0,
+     "relief_depth_mm": 6.0,
+     "flange_along_mm": 45.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 120.0,
+      "length_mm": 200.0,
+      "flange_height_mm": 50.0,
+      "flange_angle_degrees": 90.0,
+      "flange_length_mm": 40.0,
+      "bend_radius_mm": 3.0,
+      "tab_inset_mm": 1.0,
+      "relief_width_mm": 2.0,
+      "relief_depth_mm": 6.0,
+      "flange_along_mm": 45.0
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "width_mm"
+        },
+        "length_mm": {
+         "size": "length_mm"
+        }
+       }
+      },
+      {
+       "id": "flange-1",
+       "move": "flange",
+       "on": {
+        "wall": "plate",
+        "edge_at_mm": [
+         {
+          "size": "width_mm",
+          "times": 0.5
+         },
+         {
+          "size": "length_mm"
+         },
+         0.0
+        ]
+       },
+       "height_mm": {
+        "size": "flange_height_mm"
+       },
+       "angle_degrees": {
+        "size": "flange_angle_degrees"
+       },
+       "side": "a",
+       "bend_radius_mm": {
+        "size": "bend_radius_mm"
+       },
+       "length_mm": {
+        "size": "flange_length_mm"
+       },
+       "along_mm": {
+        "size": "flange_along_mm"
+       },
+       "relief_width_mm": {
+        "size": "relief_width_mm"
+       },
+       "relief_depth_mm": {
+        "size": "relief_depth_mm"
+       },
+       "inset_mm": {
+        "size": "tab_inset_mm"
+       },
+       "relief_shape": "obround"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "relief_width_mm": 3
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the round reliefs 3 mm wide",
+       "args": {
+        "name": "relief_width_mm",
+        "value": "3",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The tab's round-ended bend reliefs share one width, relief_width_mm, along the side the tab stands on: it goes from 2 to 3 mm; their depth, the tab's length, place, height, inset and bend keep their sizes"
+   },
+   "source": "made up for a sheet-metal tab rebuilt from its own STEP file with round-ended (obround) bend reliefs (ADR-0226 amendment 13), 2026-12-11"
   }
  ]
 }
