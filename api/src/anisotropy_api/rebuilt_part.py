@@ -10,8 +10,9 @@ model holds them, and checked against these names.
 The grammar (ADR-0226):
 
 - the outline: `width_mm` (across the part, x), `length_mm` (along it, y), `diameter_mm` (a round part), `chord_mm` (a NACA four-digit
-  airfoil, its digits stated in the description; x then runs along the chord from the nose, y toward the upper surface) (ADR-0226
-  amendment 3); a polygon's corners step at
+  airfoil; x then runs along the chord from the nose, y toward the upper surface) (ADR-0226 amendment 3), and the three numbers its
+  digits stand for, each in percent of the chord: `camber_percent`, `camber_position_percent` (where the camber is largest, from the
+  nose) and `thickness_percent` (amendment 14); a polygon's corners step at
   `step_x<k>_mm` and `step_y<k>_mm`, the k-th place from the corner; its rounded corners' radius `corner_radius_mm` (outside corners)
   and `inside_corner_radius_mm` (inside corners), with a letter for each radius where corners of one kind have several
   (`corner_a_radius_mm`, in the order met going round the outline from its corner nearest the origin) (ADR-0226 amendment 2);
@@ -45,7 +46,8 @@ from typing import Any
 REBUILT_DESIGN = "rebuilt-from-your-file"  # the id a model's `design` holds for a part rebuilt from its own file: no library design's
 NAME = "Your part, rebuilt from its file"
 WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as named sizes: its outline (a rectangle, a polygon of straight "
-         "edges, a circle or a NACA four-digit airfoil, its corners sharp or rounded), its holes (round holes, slots and cutouts, a "
+         "edges, a circle or a NACA four-digit airfoil by its camber, where that is largest and its thickness, each in percent of its "
+         "chord, its corners sharp or rounded), its holes (round holes, slots and cutouts, a "
          "cutout's corners sharp or rounded, those in a row by their count and spacing) and any flanges standing on its straight sides "
          "(each a rectangle along a side, the whole of it or part of it as a tab by its length and where its middle is along the side, by "
          "its height and its angle from the wall it stands on, flanges of one height, angle and length sharing those sizes: a bracket, a "
@@ -58,9 +60,14 @@ WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as name
          "sides would meet; a round part's centre; an airfoil's nose); y runs along the part, x across it (an airfoil: x along its chord, "
          "y toward its upper surface).")
 SAME_MM = 0.01  # how near the drawing at these sizes lay to the customer's file (`part_rebuild.SAME_PART_MM`)
-UNITS = {"_mm": "mm", "_degrees": "degrees", "_count": "count"}
+UNITS = {"_mm": "mm", "_degrees": "degrees", "_count": "count", "_percent": "percent"}
 _OUTLINE = {"width_mm": "the part's width, across it (x)", "length_mm": "the part's length, along it (y)", "diameter_mm": "the part's diameter",
-            "chord_mm": "the chord of the part's airfoil outline, from its nose to its trailing edge (x)"}
+            "chord_mm": "the chord of the part's airfoil outline, from its nose to its trailing edge (x)",
+            # a NACA four-digit airfoil's digits as the three numbers they stand for (ADR-0226 amendment 14)
+            "camber_percent": "the largest camber of the part's NACA four-digit airfoil, in percent of its chord (its first digit)",
+            "camber_position_percent": "where along the chord the airfoil's camber is largest, in percent of the chord from its nose "
+                                       "(its second digit, in tenths)",
+            "thickness_percent": "the airfoil's largest thickness, in percent of its chord (its last two digits)"}
 _AXES = ("across the part (x)", "along the part (y)")
 _CHORDWISE = ("along the chord (x)", "across the chord (y)")  # a part whose outline is an airfoil
 _CHORD_PLACES = ("along the chord from the nose (x)", "from the chord line toward the upper surface (y)")  # where on it
@@ -75,6 +82,33 @@ _FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|
                       r"along_mm|up_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|row_pitch_mm|row_pitch_x_mm|"
                       r"row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm)")
 _PLURAL = {"hole": "holes", "slot": "slots", "cutout": "cutouts"}
+
+
+NACA_SHARES = ("camber_percent", "camber_position_percent", "thickness_percent")
+
+
+def naca_digits(drawn: Any) -> str | None:
+    """The four digits of the NACA airfoil a description's first move outlines: stated as digits, or as the three numbers they stand
+    for (ADR-0226 amendment 14), numbers or named sizes of the description, read back into digits; None for any other outline."""
+    moves = drawn.get("moves") if isinstance(drawn, dict) else None
+    outline = moves[0].get("outline") if isinstance(moves, list) and moves and isinstance(moves[0], dict) else None
+    naca = outline.get("naca") if isinstance(outline, dict) and outline.get("is") == "airfoil" else None
+    if isinstance(naca, str):
+        return naca if re.fullmatch(r"\d{4}", naca) else None
+    if not isinstance(naca, dict):
+        return None
+    sizes = drawn.get("sizes") if isinstance(drawn.get("sizes"), dict) else {}
+    shares = []
+    for key in NACA_SHARES:
+        raw = naca.get(key)
+        value = sizes.get(raw.get("size")) if isinstance(raw, dict) and set(raw) == {"size"} else raw
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value):
+            return None
+        shares.append(int(value))
+    camber, position, thickness = shares
+    if not (0 <= camber <= 9 and position % 10 == 0 and 0 <= position <= 90 and 1 <= thickness <= 99) or (camber == 0) != (position == 0):
+        return None
+    return f"{camber}{position // 10}{thickness:02d}"
 
 
 def size_unit(name: str) -> str:

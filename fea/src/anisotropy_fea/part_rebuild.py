@@ -813,7 +813,12 @@ def _airfoil(pieces: list[_Piece], frame: _Frame, sizes: _Sizes) -> dict[str, An
     frame.turn(along)
     if sign < 0:
         frame.flip()
-    return {"is": "airfoil", "naca": digits, "chord_mm": sizes.size("chord_mm", chord)}
+    # its digits as the three numbers they stand for, each a size (ADR-0226 amendment 14): a sentence changes its camber or thickness
+    from .part_recipe import NACA_SHARES
+
+    shares = (int(digits[0]), 10 * int(digits[1]), int(digits[2:]))
+    return {"is": "airfoil", "chord_mm": sizes.size("chord_mm", chord),
+            "naca": {key: sizes.size(key, share) for key, share in zip(NACA_SHARES, shares)}}
 
 
 @dataclass
@@ -1527,7 +1532,7 @@ def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
     description is offered only once it is drawn again and found to be the same part (`prove`, `rebuild_part`). Where tabs read as
     set in from their sheet's edge or relieved (`_set_in`) leave the part unread, it is read again with the sheet's outline as its
     own corners (`tabs_set_in` False), as it was read before amendment 12."""
-    from .part_recipe import MOST_SIZES, RecipeRefused, read_recipe
+    from .part_recipe import MOST_SIZES, NACA_SHARES, RecipeRefused, naca_digits, read_recipe
 
     set_in: dict[str, _Set] = {}
     try:
@@ -1573,7 +1578,8 @@ def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
         return Rebuilt(None, reasons=(f"The part map could not be read as one ({type(exc).__name__})",))
     notes: tuple[str, ...] = ()
     if outline["is"] == "airfoil":
-        notes += (f"Its outline is the NACA {outline['naca']} airfoil, {description['sizes']['chord_mm']:g} mm chord, as the four-digit "
+        digits = naca_digits(*(description["sizes"][key] for key in NACA_SHARES), "Its outline")
+        notes += (f"Its outline is the NACA {digits} airfoil, {description['sizes']['chord_mm']:g} mm chord, as the four-digit "
                   "formula draws it.",)
     read = next((w for w in part_map["walls"] if isinstance(w, dict) and w.get("id") == wall.get("id")), wall)
     thickness = read.get("thickness_mm") if read.get("drawn_as") == "solid" else None
@@ -1629,7 +1635,7 @@ def rebuild_part(part_map: Any, step_path: Path | str) -> dict[str, Any]:
 
 # --- each size's unit -------------------------------------------------------------------------------------------------------------
 
-_UNITS = {"_mm": "mm", "_degrees": "degrees", "_count": "count"}
+_UNITS = {"_mm": "mm", "_degrees": "degrees", "_count": "count", "_percent": "percent"}
 
 
 def size_unit(name: str) -> str:

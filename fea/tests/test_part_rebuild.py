@@ -281,6 +281,15 @@ def drawn_file(tmp_path, name, recipe, turned=TURNED, flip=False, thickness=None
     return part_map.read_part_map(path)
 
 
+def naca_sizes(digits):
+    """The three numbers a NACA four-digit airfoil's digits stand for, as a rebuild names them (ADR-0226 amendment 14)."""
+    return {"camber_percent": float(digits[0]), "camber_position_percent": 10.0 * int(digits[1]), "thickness_percent": float(digits[2:])}
+
+
+NACA_OUTLINE = {"is": "airfoil", "chord_mm": {"size": "chord_mm"},
+                "naca": {key: {"size": key} for key in ("camber_percent", "camber_position_percent", "thickness_percent")}}
+
+
 def airfoil_sheet(digits, chord, holes=()):
     moves = [{"id": "web", "move": "sheet", "outline": {"is": "airfoil", "naca": digits, "chord_mm": {"size": "chord_mm"}}}]
     moves += [{"id": f"hole-{k}", "move": "cutout", "in": "web", "shape": {"is": "round", "diameter_mm": d}, "at_mm": [x, y]}
@@ -294,12 +303,26 @@ def test_the_library_rib_is_rebuilt_as_its_naca_airfoil_and_chord_with_its_rows_
     found = part_recipe.draw_recipe(part_recipe.read_recipe(rib), tmp_path / "rib.step").part_map
     rebuilt = rebuild(found)
     assert rebuilt.reasons == ()
-    assert rebuilt.description["moves"][0]["outline"] == {"is": "airfoil", "naca": "0012", "chord_mm": {"size": "chord_mm"}}
-    assert rebuilt.description["sizes"] == {"chord_mm": 450.0, "hole_a_diameter_mm": 30.0, "hole_a_x_mm": 160.0, "hole_a_count": 3,
+    assert rebuilt.description["moves"][0]["outline"] == NACA_OUTLINE
+    assert rebuilt.description["sizes"] == {"chord_mm": 450.0, **naca_sizes("0012"), "hole_a_diameter_mm": 30.0, "hole_a_x_mm": 160.0, "hole_a_count": 3,
                                             "hole_a_pitch_mm": 42.5, "hole_b_diameter_mm": 20.0, "hole_b_x_mm": 112.5, "hole_b_count": 2,
                                             "hole_b_pitch_mm": 180.0}
     assert rebuilt.notes == ("Its outline is the NACA 0012 airfoil, 450 mm chord, as the four-digit formula draws it.",)
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_a_rebuilt_ribs_airfoil_changes_by_its_camber_and_thickness_sizes(tmp_path):
+    # ADR-0226 amendment 14: the rib's digits are three named sizes in percent of its chord, so the sizes changed draw the airfoil of
+    # the digits they make, its holes where they were
+    found = drawn_file(tmp_path, "naca2412", airfoil_sheet("2412", 300.0, [(12.0, 90.0, 0.0)]))
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == () and {k: rebuilt.description["sizes"][k] for k in naca_sizes("2412")} == naca_sizes("2412")
+    assert {s["name"]: s["unit"] for s in rebuilt.sizes if s["name"].endswith("_percent")} == dict.fromkeys(naca_sizes("2412"), "percent")
+    changed = part_recipe.with_sizes(part_recipe.read_recipe(rebuilt.description), {"thickness_percent": 15, "camber_percent": 4})
+    assert changed.sheets[0].outline.naca == "4415"
+    drawn = part_recipe.draw_recipe(changed, tmp_path / "4415.step")
+    (web,) = drawn.part_map["walls"]
+    assert len(web["holes"]) == 1 and web["holes"][0]["diameter_mm"] == pytest.approx(12.0)
 
 
 @pytest.mark.parametrize("digits, chord, flip, thickness", [
@@ -315,8 +338,10 @@ def test_an_airfoil_part_is_rebuilt_from_its_nose_wherever_and_whichever_face_up
         found = drawn_file(tmp_path, f"naca{digits}", airfoil_sheet(digits, chord), flip=flip, thickness=thickness, drilled=[hole])
     rebuilt = rebuild(found)
     assert rebuilt.reasons == ()
-    assert rebuilt.description["moves"][0]["outline"]["naca"] == digits
-    assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, "hole_diameter_mm": 12.0, "hole_x_mm": 0.3 * chord}, abs=1e-3)
+    assert rebuilt.description["moves"][0]["outline"] == NACA_OUTLINE
+    assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, **naca_sizes(digits), "hole_diameter_mm": 12.0,
+                                                          "hole_x_mm": 0.3 * chord}, abs=1e-3)
+    assert rebuilt.notes[0].startswith(f"Its outline is the NACA {digits} airfoil")
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
@@ -386,9 +411,9 @@ def test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_prov
     found = textbook_file(tmp_path, digits, chord, points, nose, thickness, flip, hole=(12.0, 0.3 * chord, camber))
     rebuilt = rebuild(found)
     assert rebuilt.reasons == ()
-    assert rebuilt.description["moves"][0]["outline"] == {"is": "airfoil", "naca": digits, "chord_mm": {"size": "chord_mm"}}
-    assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, "hole_diameter_mm": 12.0, "hole_x_mm": 0.3 * chord,
-                                                          "hole_y_mm": camber}, abs=1e-3)
+    assert rebuilt.description["moves"][0]["outline"] == NACA_OUTLINE
+    assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, **naca_sizes(digits), "hole_diameter_mm": 12.0,
+                                                          "hole_x_mm": 0.3 * chord, "hole_y_mm": camber}, abs=1e-3)
     # the chord as drawn, from the point at the nose or made round where the file cannot tell (amendment 10), and the hole from it
     assert (rebuilt.description["sizes"]["chord_mm"], rebuilt.description["sizes"]["hole_x_mm"]) == (chord, round(0.3 * chord, 4))
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
@@ -941,7 +966,10 @@ def test_each_design_of_the_library_drawn_as_a_customer_would_send_it_is_rebuilt
     moves = [move["move"] for move in recipe["moves"]]
     if moves.count("sheet") + moves.count("profile") == 1 and set(moves) <= {"sheet", "cutout", "flange", "profile"}:
         assert answer["rebuilt"], answer["why_not"]
-        assert len(answer["sizes"]) <= len(recipe["sizes"]) + 3
+        # at most three sizes more than the design names, and three more where the airfoil it names by its digits is named by the
+        # numbers they stand for (ADR-0226 amendment 14)
+        airfoil = any((move.get("outline") or {}).get("is") == "airfoil" for move in recipe["moves"])
+        assert len(answer["sizes"]) <= len(recipe["sizes"]) + 3 + (3 if airfoil else 0)
     else:
         assert not answer["rebuilt"] and answer["description"] is None
         assert answer["why_not"] and ("today" in answer["why_not"][0] or "yet" in answer["why_not"][0])

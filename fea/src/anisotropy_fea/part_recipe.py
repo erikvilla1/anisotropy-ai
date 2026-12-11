@@ -11,8 +11,9 @@ recipe and the model record keeps as `drawn`:
                {"id": "front-spar", "move": "cutout", "in": "web", "shape": {"is": "round", "diameter_mm": {"size": "spar_d_mm"}},
                 "at_mm": [{"size": "front_spar_at_mm"}, 0]}]}
 
-- `sizes`: the part's named sizes. A name ends in `_mm` (a length or a place, in millimetres), `_count` (a whole number) or `_degrees`
-  (an angle), and every named size is used by a move. Any number of a move may be a number or a reference to them,
+- `sizes`: the part's named sizes. A name ends in `_mm` (a length or a place, in millimetres), `_count` (a whole number), `_degrees`
+  (an angle) or `_percent` (a share of a length the part names, 0 to 100: an airfoil's camber and thickness, ADR-0226 amendment 14),
+  and every named size is used by a move. Any number of a move may be a number or a reference to them,
   {"size": name, "times": k, "plus": p}, where `plus` is a number or another reference: its value is the size times k plus p. A
   reference is read only where its kind of size is (a count where a count is read). So one named size changed (`with_sizes`) changes
   every move that uses it, and `uses` lists where each is used, as sum of times x size plus a number.
@@ -20,7 +21,10 @@ recipe and the model record keeps as `drawn`:
   - `sheet`: one flat wall in the x-y plane at z = 0, its side A facing +z, drawn at its mid-surface (a surface: the layup gives its
     thickness, as `drawn_part`'s panel). Its `outline` is a `rectangle` {length_mm, width_mm}, x across the width from 0 and y along
     the length from 0, as v1's panel; a `circle` {diameter_mm} centred on the origin; a `polygon` {points_mm: [[x, y], ...]}, a simple one of 3 to `MOST_POINTS` corners; or an
-    `airfoil` {chord_mm, naca: "dddd" | points: {upper: [[x, z], ...], lower: [...]}}, the chord along x from 0 and the airfoil's
+    `airfoil` {chord_mm, naca: "dddd" | {camber_percent, camber_position_percent, thickness_percent} | points: {upper: [[x, z], ...],
+    lower: [...]}}, a NACA four-digit airfoil by its digits or by the three numbers they stand for (amendment 14: its largest camber, a
+    whole percent of the chord from 0 to 9; where it is largest, a whole tenth of the chord from the nose, 10 to 90 %, or 0 with no
+    camber; its thickness, a whole percent from 1 to 99), the chord along x from 0 and the airfoil's
     thickness along +y, its points fractions of the chord from the leading edge, drawn as a spline through them for each surface
     (a NACA four-digit airfoil through `AIRFOIL_POINTS` points from its formula, closer at the nose, each laid off from the camber
     line square to it as the definition draws it, so a cambered one reaches a little ahead of its nose and past the end of its chord;
@@ -114,7 +118,7 @@ AIRFOIL_POINTS = 61  # points of a NACA airfoil's surface, at the chord stations
 NAME_LONGEST = 64
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 IDENT = re.compile(r"[a-z][a-z0-9-]*")
-KINDS = {"_mm": "length", "_count": "count", "_degrees": "angle"}
+KINDS = {"_mm": "length", "_count": "count", "_degrees": "angle", "_percent": "percent"}
 AREA_SHARE = 1e-9  # a built area agrees with the description's arithmetic to this share of its wall's outline
 READ_MM = 1e-5  # a place or a size read back from the file agrees with the one built to this: the map keeps 1e-6 mm
 THROUGH_MM = 1e-6  # an airfoil's spline passes through each point it states within this
@@ -344,6 +348,12 @@ class _Reader:
             raise RecipeRefused(f"{what} is {angle:g} degrees; an angle is stated within {MOST_DEGREES:g} degrees")
         return angle
 
+    def percent(self, raw: Any, what: str, move: str, path: str) -> float:
+        share = self.value(raw, what, move, path, "percent")
+        if not 0 <= share <= 100:
+            raise RecipeRefused(f"{what} is {share:g} %; a share is stated from 0 to 100 %")
+        return share
+
     def count(self, raw: Any, what: str, move: str, path: str) -> int:
         count = self.value(raw, what, move, path, "count")
         if abs(count - round(count)) > 1e-9 or round(count) < 1:
@@ -376,7 +386,7 @@ def _sizes(found: Any) -> dict[str, float]:
             raise RecipeRefused(f"The size name {shown} is not lower-case letters, digits and underscores")
         kind = _kind_of(name)
         if kind is None:
-            raise RecipeRefused(f"The size {name} does not end in _mm, _count or _degrees, so its kind is not known")
+            raise RecipeRefused(f"The size {name} does not end in _mm, _count, _degrees or _percent, so its kind is not known")
         value = _number(raw, f"The size {name}")
         if kind == "length" and abs(value) > LARGEST_MM:
             raise RecipeRefused(f"The size {name} is {_mm(value)}; nothing is drawn past {_mm(LARGEST_MM)}")
@@ -384,6 +394,8 @@ def _sizes(found: Any) -> dict[str, float]:
             raise RecipeRefused(f"The size {name} is {value:g}; a count is a whole number from 1 to {MOST_COPIES}")
         if kind == "angle" and abs(value) > MOST_DEGREES:
             raise RecipeRefused(f"The size {name} is {value:g} degrees; an angle is stated within {MOST_DEGREES:g} degrees")
+        if kind == "percent" and not 0 <= value <= 100:
+            raise RecipeRefused(f"The size {name} is {value:g} %; a share is stated from 0 to 100 %")
         sizes[name] = float(value)
     return sizes
 
@@ -576,6 +588,32 @@ def _radii(found: dict, key: str, count: int, what: str, reader: _Reader, move: 
                  reader.size(r, f"{what}'s corner {n} radius", move, f"{path}.{key}.{n - 1}") for n, r in enumerate(listed, start=1))
 
 
+NACA_SHARES = ("camber_percent", "camber_position_percent", "thickness_percent")  # a NACA four-digit airfoil's numbers (amendment 14)
+
+
+def naca_digits(camber: float, position: float, thickness: float, what: str) -> str:
+    """The four digits of the NACA four-digit airfoil of this largest camber and thickness, in percent of its chord, its camber largest
+    `position` percent of the chord from its nose; refused, saying why, where no four digits name it."""
+    def whole(share: float) -> int | None:
+        return round(share) if abs(share - round(share)) <= 1e-9 else None
+
+    m, p, t = whole(camber), whole(position / 10), whole(thickness)
+    if m is None or not 0 <= m <= 9:
+        raise RecipeRefused(f"{what} has a camber of {camber:g} % of its chord; a NACA four-digit airfoil's is a whole percent from 0 "
+                            "to 9")
+    if p is None or not 0 <= p <= 9:
+        raise RecipeRefused(f"{what} has its camber largest {position:g} % of its chord from its nose; a NACA four-digit airfoil's is "
+                            "largest at a whole tenth of its chord, from 10 to 90 %")
+    if t is None or not 1 <= t <= 99:
+        raise RecipeRefused(f"{what} is {thickness:g} % of its chord thick; a NACA four-digit airfoil is a whole percent from 1 to 99 "
+                            "thick")
+    if (m == 0) != (p == 0):
+        raise RecipeRefused(f"{what} has no camber, so its camber is largest nowhere: its place is 0 %, not {position:g} %" if m == 0 else
+                            f"{what} has a camber of {m} % of its chord, so it is largest somewhere from 10 to 90 % of its chord from its "
+                            "nose, not 0 %")
+    return f"{m}{p}{t:02d}"
+
+
 def _airfoil(found: dict, what: str, reader: _Reader, move: str) -> Outline:
     from anisotropy_engine.wing.airfoil import Airfoil
 
@@ -584,6 +622,10 @@ def _airfoil(found: dict, what: str, reader: _Reader, move: str) -> Outline:
         raise RecipeRefused(f"{what} states its NACA digits or its points, one of the two")
     if "naca" in found:
         digits = found["naca"]
+        if isinstance(digits, dict):  # the three numbers the digits stand for, each a number or a named size (amendment 14)
+            shares = _keys(digits, f"{what}'s NACA airfoil", NACA_SHARES)
+            digits = naca_digits(*(reader.percent(shares[key], f"{what}'s {words}", move, f"outline.naca.{key}")
+                                   for key, words in zip(NACA_SHARES, ("camber", "camber's place", "thickness"))), what)
         if not isinstance(digits, str) or not re.fullmatch(r"\d{4}", digits):
             raise RecipeRefused(f"{what}'s NACA airfoil is not four digits")
         try:

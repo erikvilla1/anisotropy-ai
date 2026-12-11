@@ -5222,6 +5222,207 @@
     "judge": "The tab's round-ended bend reliefs share one width, relief_width_mm, along the side the tab stands on: it goes from 2 to 3 mm; their depth, the tab's length, place, height, inset and bend keep their sizes"
    },
    "source": "made up for a sheet-metal tab rebuilt from its own STEP file with round-ended (obround) bend reliefs (ADR-0226 amendment 13), 2026-12-11"
+  },
+  {
+   "ask": "Make it a NACA 2412.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "chord_mm": 600.0,
+     "camber_percent": 4.0,
+     "camber_position_percent": 40.0,
+     "thickness_percent": 15.0,
+     "hole_diameter_mm": 20.0,
+     "hole_x_mm": 180.0,
+     "hole_y_mm": 22.5
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "chord_mm": 600.0,
+      "camber_percent": 4.0,
+      "camber_position_percent": 40.0,
+      "thickness_percent": 15.0,
+      "hole_diameter_mm": 20.0,
+      "hole_x_mm": 180.0,
+      "hole_y_mm": 22.5
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "airfoil",
+        "chord_mm": {
+         "size": "chord_mm"
+        },
+        "naca": {
+         "camber_percent": {
+          "size": "camber_percent"
+         },
+         "camber_position_percent": {
+          "size": "camber_position_percent"
+         },
+         "thickness_percent": {
+          "size": "thickness_percent"
+         }
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_x_mm"
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "camber_percent": 2,
+      "thickness_percent": 12
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "NACA 2412",
+       "args": {
+        "name": "camber_percent",
+        "value": "2",
+        "unit": null,
+        "how": "to"
+       }
+      },
+      {
+       "tool": "change_size",
+       "quote": "NACA 2412",
+       "args": {
+        "name": "thickness_percent",
+        "value": "12",
+        "unit": null,
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The rib's NACA 4415 airfoil becomes a NACA 2412: its camber goes from 4 to 2 % of the chord and its thickness from 15 to 12 %; where its camber is largest stays 40 % of the chord, and the chord and the hole keep their sizes"
+   },
+   "source": "made up for a customer's cambered rib rebuilt as its chord and the three numbers its NACA digits stand for, in percent of the chord (ADR-0226 amendment 14), 2026-12-11"
+  },
+  {
+   "ask": "Bump t/c to 18%",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "chord_mm": 600.0,
+     "camber_percent": 4.0,
+     "camber_position_percent": 40.0,
+     "thickness_percent": 15.0,
+     "hole_diameter_mm": 20.0,
+     "hole_x_mm": 180.0,
+     "hole_y_mm": 22.5
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "chord_mm": 600.0,
+      "camber_percent": 4.0,
+      "camber_position_percent": 40.0,
+      "thickness_percent": 15.0,
+      "hole_diameter_mm": 20.0,
+      "hole_x_mm": 180.0,
+      "hole_y_mm": 22.5
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "airfoil",
+        "chord_mm": {
+         "size": "chord_mm"
+        },
+        "naca": {
+         "camber_percent": {
+          "size": "camber_percent"
+         },
+         "camber_position_percent": {
+          "size": "camber_position_percent"
+         },
+         "thickness_percent": {
+          "size": "thickness_percent"
+         }
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_x_mm"
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "thickness_percent": 18
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Bump t/c to 18%",
+       "args": {
+        "name": "thickness_percent",
+        "value": "18",
+        "unit": null,
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "t/c is the airfoil's thickness over its chord: the rib's thickness goes from 15 to 18 % of its chord (a NACA 4418); its camber, where that is largest, the chord and the hole keep their sizes"
+   },
+   "source": "made up for a customer's cambered rib rebuilt as its chord and the three numbers its NACA digits stand for, in percent of the chord (ADR-0226 amendment 14), 2026-12-11"
   }
  ]
 }

@@ -264,6 +264,21 @@
    "unit": "mm"
   },
   {
+   "name": "camber_percent",
+   "role": "the largest camber of the part's NACA four-digit airfoil, in percent of its chord (its first digit)",
+   "unit": "percent"
+  },
+  {
+   "name": "camber_position_percent",
+   "role": "where along the chord the airfoil's camber is largest, in percent of the chord from its nose (its second digit, in tenths)",
+   "unit": "percent"
+  },
+  {
+   "name": "thickness_percent",
+   "role": "the airfoil's largest thickness, in percent of its chord (its last two digits)",
+   "unit": "percent"
+  },
+  {
    "name": "hole_a_x_mm",
    "beside": [
     "chord_mm",

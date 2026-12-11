@@ -37,6 +37,11 @@ def sheet(ident="plate", **outline):
     return {"id": ident, "move": "sheet", "outline": outline}
 
 
+def shares(camber, position, thickness):
+    """A NACA four-digit airfoil stated by the numbers its digits stand for (ADR-0226 amendment 14)."""
+    return {"camber_percent": camber, "camber_position_percent": position, "thickness_percent": thickness}
+
+
 def rectangle(length=200, width=120, ident="plate"):
     return sheet(ident, **{"is": "rectangle", "length_mm": length, "width_mm": width})
 
@@ -141,7 +146,7 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(rectangle(length={"size": "l_mm", "times": "2"}), sizes={"l_mm": 5}), "times is not a number"),
     (part(rectangle(length={"size": "l_mm", "scale": 2}), sizes={"l_mm": 5}), "states scale"),
     (part(rectangle(length={"size": "n_count"}), sizes={"n_count": 5}), "a length, and n_count is not"),
-    (part(rectangle(), sizes={"length": 5}), "does not end in _mm, _count or _degrees"),
+    (part(rectangle(), sizes={"length": 5}), "does not end in _mm, _count, _degrees or _percent"),
     (part(rectangle(), sizes={"Length_mm": 5}), "lower-case letters, digits and underscores"),
     (part(rectangle(), sizes={"spare_mm": 5}), "names spare_mm, which no move uses"),
     (part(rectangle(), cutout("h", [10, 10], repeat={"count": {"size": "n_count"}, "step_mm": [20, 0]}, **ROUND),
@@ -163,6 +168,24 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(sheet(**{"is": "airfoil", "chord_mm": 300})), "its NACA digits or its points"),
     (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": "12"})), "not four digits"),
     (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": "0000"})), "not a four-digit airfoil with a thickness"),
+    # its digits as the three numbers they stand for (ADR-0226 amendment 14), each held to what four digits can name
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": {"camber_percent": 2, "thickness_percent": 12}})),
+     "does not state camber_position_percent"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2.5, 40, 12)})),
+     "has a camber of 2.5 % of its chord; a NACA four-digit airfoil's is a whole percent from 0 to 9"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(12, 40, 12)})), "has a camber of 12 % of its chord"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2, 45, 12)})),
+     "has its camber largest 45 % of its chord from its nose; a NACA four-digit airfoil's is largest at a whole tenth"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2, 40, 0)})),
+     "is 0 % of its chord thick; a NACA four-digit airfoil is a whole percent from 1 to 99 thick"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(0, 40, 12)})),
+     "has no camber, so its camber is largest nowhere: its place is 0 %, not 40 %"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2, 0, 12)})),
+     "has a camber of 2 % of its chord, so it is largest somewhere from 10 to 90 % of its chord from its nose, not 0 %"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2, 40, {"size": "t_mm"})}), sizes={"t_mm": 12}),
+     "a percent, and t_mm is not"),
+    (part(sheet(**{"is": "airfoil", "chord_mm": 300, "naca": shares(2, 40, {"size": "t_percent"})}), sizes={"t_percent": 120}),
+     "The size t_percent is 120 %; a share is stated from 0 to 100 %"),
     (part(sheet(**{"is": "airfoil", "chord_mm": 300, "points": {"upper": [[0, 0], [1, 0.01]], "lower": [[0, 0.01], [1, 0]]}})),
      "start from one nose point"),
     (part(sheet(**{"is": "airfoil", "chord_mm": 300, "points": {"upper": [[0, 0], [0.5, -0.05], [1, 0]], "lower": [[0, 0], [1, 0]]}})),
@@ -263,6 +286,28 @@ def test_a_naca_airfoil_is_drawn_as_its_definition_lays_it_off_square_to_its_cam
     assert wall["area_mm2"] == pytest.approx(formula_area(digits, chord), abs=0.05)
     assert sorted(drawn.edge_names["W1"].values()) == ["lower", "trailing", "upper"]
     assert drawn.boxes["W1"][0][0] == pytest.approx(ahead, abs=1e-3) and drawn.boxes["W1"][1][0] == pytest.approx(past, abs=1e-3)
+
+
+@needs_gmsh
+def test_a_naca_airfoil_stated_by_its_camber_and_thickness_is_the_one_its_digits_name_and_changes_with_them(tmp_path):
+    # ADR-0226 amendment 14: the three numbers the digits stand for, named sizes in percent of the chord, draw the airfoil the digits
+    # draw; one changed draws the airfoil of the digits it makes
+    named = {"chord_mm": 300, "camber_percent": 2, "camber_position_percent": 40, "thickness_percent": 12}
+    described = part(sheet("web", **{"is": "airfoil", "chord_mm": {"size": "chord_mm"},
+                                     "naca": shares(*({"size": key} for key in ("camber_percent", "camber_position_percent",
+                                                                                "thickness_percent")))}), sizes=named)
+    recipe = read_recipe(described)
+    assert recipe.sheets[0].outline.naca == "2412"
+    assert [use["field"] for use in recipe.used] == ["outline.chord_mm", "outline.naca.camber_percent",
+                                                     "outline.naca.camber_position_percent", "outline.naca.thickness_percent"]
+    (wall,) = draw_recipe(recipe, tmp_path / "2412.step").part_map["walls"]
+    assert wall["area_mm2"] == pytest.approx(formula_area("2412", 300), abs=0.05)
+    thicker = with_sizes(recipe, {"thickness_percent": 15, "camber_percent": 4})
+    assert thicker.sheets[0].outline.naca == "4415"
+    (wall,) = draw_recipe(thicker, tmp_path / "4415.step").part_map["walls"]
+    assert wall["area_mm2"] == pytest.approx(formula_area("4415", 300), abs=0.05)
+    with pytest.raises(RecipeRefused, match=re.escape("has its camber largest 35 % of its chord from its nose")):
+        with_sizes(recipe, {"camber_position_percent": 35})
 
 
 @needs_gmsh

@@ -10,10 +10,14 @@ export const REBUILT_NAME = "Your part, rebuilt from its file";
 /** How near the drawing at the rebuilt sizes lay to the engineer's file, in millimetres. */
 export const REBUILT_WITHIN_MM = 0.01;
 
-const UNITS: [string, string][] = [["_mm", "mm"], ["_degrees", "degrees"], ["_count", "count"]];
+const UNITS: [string, string][] = [["_mm", "mm"], ["_degrees", "degrees"], ["_count", "count"], ["_percent", "percent"]];
 const OUTLINE: Record<string, string> = {
   width_mm: "the part's width, across it (x)", length_mm: "the part's length, along it (y)", diameter_mm: "the part's diameter",
   chord_mm: "the chord of the part's airfoil outline, from its nose to its trailing edge (x)",
+  // a NACA four-digit airfoil's digits as the three numbers they stand for (ADR-0226 amendment 14)
+  camber_percent: "the largest camber of the part's NACA four-digit airfoil, in percent of its chord (its first digit)",
+  camber_position_percent: "where along the chord the airfoil's camber is largest, in percent of the chord from its nose (its second digit, in tenths)",
+  thickness_percent: "the airfoil's largest thickness, in percent of its chord (its last two digits)",
 };
 const AXES: [string, string] = ["across the part (x)", "along the part (y)"];
 /** A part whose outline is a NACA airfoil (ADR-0226 amendment 3): x runs along its chord from the nose, y toward its upper surface. */

@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12; a tab's reliefs may be round-ended, drawn and rebuilt so, since amendment 13
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12; a tab's reliefs may be round-ended, drawn and rebuilt so, since amendment 13; a NACA airfoil's digits are rebuilt as three sizes in percent of its chord, so a sentence changes them, since amendment 14
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -611,3 +611,38 @@ refusals. The fea part tests (map, recipe, rebuild, fit, onto, replace, joint, a
 kinds): 471 passed.
 One question joins `tests/assistant-questions/part-start.json` (57): "Make the round reliefs 3 mm wide"; its real-model check is
 owed.
+
+## Amendment 14, 2026-12-11 (a NACA airfoil's digits as three sizes in percent of its chord; within the plan the founder asked to deploy)
+
+**Context.** Amendment 3 rebuilt a rib whose outline is a NACA four-digit airfoil as its digits and its chord, the digits a word of
+the description (`"naca": "2412"`). A size change (`change_size`, ADR-0215) changes named sizes only, so "make it a NACA 4415" or
+"make the rib 15 % thick" was not offered: the airfoil, the first thing an engineer changes on a rib, could not be changed by a
+sentence or by the sizes the page shows.
+
+**Options.**
+1. Leave the digits a word: the sentence is not offered.
+2. One size holding the designation as a number (4415): a number whose digits mean three things, which "15 % thick" cannot change
+   without the model working out digits the sentence does not write.
+3. **Chosen:** the three numbers the digits stand for, each a named size in percent of the chord: `camber_percent` (the first digit),
+   `camber_position_percent` (the second, in tenths: 40 for 4) and `thickness_percent` (the last two). A new kind of size, `_percent`
+   (0 to 100), unit "percent".
+
+**Decision.** A description's airfoil states `naca` as its digits, as before, or as {camber_percent, camber_position_percent,
+thickness_percent}, each a number or a named size; `part_recipe.naca_digits` turns them into the digits and refuses, saying why,
+what four digits cannot name (a camber that is not a whole percent from 0 to 9, a place that is not a whole tenth from 10 to 90 %, a
+thickness that is not a whole percent from 1 to 99, a camber with no place or a place with no camber). The rebuild names them as
+sizes. The size check (`part_start.check_resize`) takes a share written in the sentence, and a designation the quote writes ("NACA
+4415", "naca-0012") as writing its three numbers, so "Make it a NACA 4415" changes the camber and the thickness, and where the camber
+is largest only where it differs; the part's rule says so. The API (`rebuilt_part`) and the page say each size in words, the tree shows
+"%", and the airfoil shelf's words are found from either form (`rebuilt_part.naca_digits`). A description kept with its digits as a
+word is read as before.
+
+**Evidence.** `fea/tests/test_part_recipe.py`: the three numbers draw the airfoil the digits draw (area as the formula's), changed
+they draw NACA 4415, and ten refusals; `fea/tests/test_part_rebuild.py`: every rebuilt rib names the three (the library rib, the
+cambered ribs turned and flipped, the textbook ribs), its note still says "NACA 2412", and a rebuilt 2412 rib changed to 4415 keeps its
+hole. `api/tests/test_part_start.py`: "Make it a NACA 4415.", "naca-0012", "15 % thick" and "Three percent thicker" (refused: no
+digits written), a step that changes nothing, a designation that does not give the value, two designations, and a share past 100 %.
+The fea part tests (map, recipe, rebuild, fit, onto, replace, joint, airfoil file, designs, design, solve): 555 passed. API
+(the set of amendment 13 with the tool list, part tools and airfoil shelf): 539 passed.
+Two questions join `tests/assistant-questions/part-start.json` (59): "Make it a NACA 2412." and "Bump t/c to 18%" on a rebuilt NACA
+4415 rib; their real-model check is owed.
