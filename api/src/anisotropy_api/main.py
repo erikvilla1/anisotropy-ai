@@ -107,7 +107,8 @@ from . import account, draft, joint_planner, orchestrator, part_planner, part_st
 from . import report as report_agent
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import airfoil_library, case_records, design_find, design_library
+from . import airfoil_library, case_records, design_find, design_library, past_jobs
+from .schemas import PastJobFound, PastJobsFindRequest, PastJobsFindResponse
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
 from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, LibraryDesign, LibraryDesignListed, LibraryFound
@@ -140,6 +141,7 @@ IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP fil
 PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a part map, answered and not kept (ADR-0167); no chat reaches it yet
 PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
 DESIGNS = "/v1/designs"  # the design library (ADR-0214): ours to every signed-in person, a customer's to its owner alone
+PAST_JOBS = "/v1/past-jobs"  # the requester's own closed jobs, found by likeness (ADR-0222 amendment 3)
 PART_DRAWINGS = "/v1/part-drawings"  # a part stated in sizes drawn as a STEP file and read into its part map, answered and not kept (ADR-0206; building moves, ADR-0213)
 PART_MATCHES = "/v1/part-matches"  # a read part held against the design library: the design it is and its named sizes, answered and not kept (ADR-0215)
 PART_PLATES = "/v1/part-plates"  # a part's model as the plate the plate engine takes, or why it is none, answered and not kept (ADR-0206 amendment 13)
@@ -6794,6 +6796,32 @@ def find_library_designs(asked: DesignFindRequest, actor: Actor, request: Reques
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return DesignFindResponse(run_id=None if run_id is None else str(run_id), designs=[LibraryFound(**item) for item in found])
+
+
+@app.post(PAST_JOBS + "/find", response_model=PastJobsFindResponse)
+def find_similar_past_jobs(asked: PastJobsFindRequest, actor: Actor, request: Request, response: Response) -> PastJobsFindResponse:
+    """The requester's own closed jobs most like the engineer's words, a part map our reader made, or both (ADR-0222 amendment 3),
+    best first, each with why, its setup as a starting point, what governed it in words and where the memory came from. Only a job
+    an engineer closed as verified is read, and only its owner's (the signed-in email behind Access, the actor locally). No value of a
+    past result is answered. None found is an answer: there is then no memory to start from. No model is called and nothing is
+    computed (`past_jobs`). Recorded with its actor (ADR-0026) as the words and the map's kind and wall count, never its sizes, and
+    the jobs found."""
+    if asked.words is None and asked.part_map is None:
+        raise HTTPException(status_code=422, detail="Give the engineer's words, a part map our reader made, or both")
+    try:
+        found = past_jobs.find_past_jobs(asked.words, asked.part_map, engine=_designs_engine(request), actor=actor,
+                                         user_email=getattr(request.state, "user_email", None), limit=asked.limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    kind = asked.part_map.get("kind") if asked.part_map is not None else None
+    recorded = DesignFindRecorded(words=asked.words, part_kind=kind.get("is") if isinstance(kind, dict) else None,
+                                  part_walls=None if asked.part_map is None else len(asked.part_map["walls"]), limit=asked.limit)
+    run_id = _record(request, actor, recorded, response={"jobs": [item["job"] for item in found]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return PastJobsFindResponse(run_id=None if run_id is None else str(run_id), jobs=[PastJobFound(**item) for item in found])
 
 
 @app.get(DESIGNS + "/{design_id}", response_model=LibraryDesign)

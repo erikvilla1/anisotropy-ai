@@ -766,6 +766,23 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
                                        "its sizes is an example until the engineer states or confirms it: never present one as theirs. "
                                        + ("" if found else "No design is close: say so, and build the part from its own description."))})
 
+    @server.tool(description=tool_list.words("memory.find_past_jobs"), annotations=ASKS, structured_output=False)
+    def find_past_jobs(words: Annotated[str, Field(min_length=1, max_length=4000, description=tool_list.argument("memory.find_past_jobs", "words"))],
+                       part_id: Annotated[str | None, Field(min_length=1, max_length=40, description=tool_list.argument("memory.find_past_jobs", "part_id"))] = None) -> str:
+        # the find of the engineer's own closed jobs (ADR-0222 amendment 3): a part read in this session is compared by its map; the API
+        # answers the signed-in owner's jobs alone and no value of a past result; nothing is set, solved or closed
+        asked: dict[str, Any] = {"words": words}
+        if part_id is not None:
+            asked["part_map"] = parts.of(part_id)["map"]
+        found = ask(api.post, "/v1/past-jobs/find", asked).get("jobs", [])
+        return said({"jobs": found,
+                     "how_to_answer": ("Name each past job you rest on, and say it was closed as verified and when (came_from). Offer its layups, "
+                                       "supports and loads as a starting point, marked as proposed and never as applied: this part has its own "
+                                       "sizes and loads and is solved itself. A past job's answer is never this part's: no strength ratio, "
+                                       "displacement or margin of a past job is here, and one is never stated or estimated from a past job; say "
+                                       "what limited the past part in words (governed), and that its values are on that job's own page. "
+                                       + ("" if found else "No past job of yours is close: say so, and set the part up from its own description."))})
+
     @server.tool(description=tool_list.words("materials.solve_laminate"), annotations=READS, structured_output=False)
     def solve_laminate(material: Annotated[dict[str, Any], Field(description=tool_list.argument("materials.solve_laminate", "material"))],
                        layup: Annotated[list[float], Field(min_length=1, max_length=400, description=tool_list.argument("materials.solve_laminate", "layup"))],
