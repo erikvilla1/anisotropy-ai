@@ -7,7 +7,7 @@ import { readPlanApproval, type JobStatus } from "../lib/studio-api";
 import type { QaReading } from "../lib/plan-qa";
 
 // A plan with more than one answer step (ADR-0144 amendment 2; the planner keeps "one run, the changes before it and the answers after
-// it"): every answer step is carried, in the plan's order, each asked once and each with its own words.
+// it"): every answer step is carried, each asked once and each with its own words, all at once (amendment 15).
 const { planCount, stepsToReport, stepViews } = planSteps;
 const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
 const studio = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio/${name}.json`, "utf8")) as JobStatus;
@@ -47,32 +47,38 @@ test("each answer step is given by its own number, and reported with its own wor
   assert.deepEqual(planCount(both), { done: 7, of: 7, ended: true });
 });
 
-test("the answers are asked one at a time, in the plan's order, each once", () => {
-  const due = (p: Partial<PlanProgress>) => planSteps.answerDue(stepViews(plan, at({ answers: {}, ...p })));
-  assert.equal(due({ qa: null }), null); // not before the QA has read the result
-  assert.equal(due({ job: studio("job-running"), qa: null }), null);
-  assert.equal(due({}), 6);
-  assert.equal(due({ answers: { 6: { state: "running", line: null } } }), null); // one under way: the next waits
-  assert.equal(due({ answers: { 6: { state: "done", line: HOLDS } } }), 7);
-  assert.equal(due({ answers: { 6: { state: "done", line: HOLDS }, 7: { state: "running", line: null } } }), null);
-  assert.equal(due({ answers: { 6: { state: "done", line: HOLDS }, 7: { state: "done", line: DEFLECTS } } }), null); // none left
+test("the answers are asked all at once, each once, once the QA let the result through (ADR-0144 amendment 15)", () => {
+  const due = (p: Partial<PlanProgress>) => planSteps.answersDue(stepViews(plan, at({ answers: {}, ...p })));
+  assert.deepEqual(due({ qa: null }), []); // not before the QA has read the result
+  assert.deepEqual(due({ job: studio("job-running"), qa: null }), []);
+  assert.deepEqual(due({}), [6, 7]); // both at once: each is its own question of the same result
+  assert.deepEqual(due({ answers: { 6: { state: "running", line: null } } }), [7]); // one under way: the other does not wait on it
+  assert.deepEqual(due({ answers: { 6: { state: "done", line: HOLDS } } }), [7]);
+  assert.deepEqual(due({ answers: { 6: { state: "running", line: null }, 7: { state: "running", line: null } } }), []); // each asked once
+  assert.deepEqual(due({ answers: { 6: { state: "done", line: HOLDS }, 7: { state: "done", line: DEFLECTS } } }), []); // none left
+  const both = stepViews(plan, at({ answers: { 6: { state: "running", line: null }, 7: { state: "running", line: null } } }));
+  assert.deepEqual(stepsToReport(both, { 5: "done" }), [{ n: 6, state: "running", note: null }, { n: 7, state: "running", note: null }]);
 });
 
-test("no answer is asked after one that was not given, or on a result the QA stopped", () => {
-  const failed = stepViews(plan, at({ answers: { 6: { state: "failed", line: "No answer to read in this result" } } }));
-  assert.deepEqual(answers(failed), [[6, "failed", "No answer to read in this result"], [7, "skipped", null]]);
-  assert.equal(planSteps.answerDue(failed), null);
-  assert.deepEqual(stepsToReport(failed, { 5: "done", 6: "running" }).map((r) => [r.n, r.state]), [[6, "failed"], [7, "skipped"]]);
-  assert.equal(planCount(failed).ended, true);
+test("an answer that was not given stops no other; none is asked on a result the QA stopped", () => {
+  const NONE = "No answer to read in this result";
+  const failed = stepViews(plan, at({ answers: { 6: { state: "failed", line: NONE } } }));
+  assert.deepEqual(answers(failed), [[6, "failed", NONE], [7, "planned", null]]);
+  assert.deepEqual(planSteps.answersDue(failed), [7]); // asked still (a page that asked them in turn would reach it now)
+  assert.deepEqual(stepsToReport(failed, { 5: "done", 6: "running" }).map((r) => [r.n, r.state]), [[6, "failed"]]);
+  assert.equal(planCount(failed).ended, false);
+  const after = stepViews(plan, at({ answers: { 6: { state: "failed", line: NONE }, 7: { state: "done", line: DEFLECTS } } }));
+  assert.deepEqual(answers(after), [[6, "failed", NONE], [7, "done", DEFLECTS]]); // the second keeps its words
+  assert.deepEqual(planCount(after), { done: 6, of: 7, ended: true });
   const stopped = stepViews(plan, at({ qa: STOP, answers: {} }));
   assert.deepEqual(answers(stopped), [[6, "skipped", null], [7, "skipped", null]]);
-  assert.equal(planSteps.answerDue(stopped), null);
+  assert.deepEqual(planSteps.answersDue(stopped), []);
 });
 
 test("a plan with one answer is asked as before", () => {
-  const due = (p: Partial<PlanProgress>) => planSteps.answerDue(stepViews(approval.plan, at({ answers: {}, ...p })));
-  assert.equal(due({ qa: null }), null);
-  assert.equal(due({}), 6);
-  assert.equal(due({ answers: { 6: { state: "running", line: null } } }), null);
-  assert.equal(due({ answers: { 6: { state: "done", line: HOLDS } } }), null);
+  const due = (p: Partial<PlanProgress>) => planSteps.answersDue(stepViews(approval.plan, at({ answers: {}, ...p })));
+  assert.deepEqual(due({ qa: null }), []);
+  assert.deepEqual(due({}), [6]);
+  assert.deepEqual(due({ answers: { 6: { state: "running", line: null } } }), []);
+  assert.deepEqual(due({ answers: { 6: { state: "done", line: HOLDS } } }), []);
 });

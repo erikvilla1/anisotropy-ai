@@ -1214,9 +1214,19 @@ def check_note(checklist: dict[str, Any]) -> str:
     return ("; ".join(lines) or "the setup check did not pass")[:MAX_NOTE]
 
 
+def answers_alone_failed(steps: list[dict[str, Any]]) -> bool:
+    """Whether a step failed and every step that failed is an answer: an answer not given fails alone (ADR-0144 amendment 15)."""
+    failed = [step for step in steps if step["state"] == "failed"]
+    return bool(failed) and all(step["tool"] == "answer" for step in failed)
+
+
 def plan_state(steps: list[dict[str, Any]]) -> str:
-    """A running plan's state from its steps: stopped once one failed, done once each is done or skipped, running until then."""
+    """A running plan's state from its steps: stopped once one failed, done once each is done or skipped, running until then. When
+    only answers failed, the plan runs on until every other answer has ended, since each reads the same result on its own (ADR-0144
+    amendment 15)."""
     if any(step["state"] == "failed" for step in steps):
+        if answers_alone_failed(steps) and any(step["tool"] == "answer" and step["state"] in ("planned", "running") for step in steps):
+            return "running"
         return "stopped"
     if all(step["state"] in ("done", "skipped") for step in steps):
         return "done"
@@ -1225,9 +1235,10 @@ def plan_state(steps: list[dict[str, Any]]) -> str:
 
 def report_step(steps: list[dict[str, Any]], n: int, state: str, note: str | None, reported: tuple[str, ...] = REPORTED) -> str:
     """A step the page carries reported (`reported`, a coupon's and a plate's `run`, `qa` and `answer` unless another kind's are given),
-    in place; the plan's state after it. A failed step stops the plan, and what had not started is skipped. The same end reported
-    twice changes nothing, its note neither; a step that has ended in another state, one of the server's, and a step that would start
-    on a plan a failed step has stopped are refused."""
+    in place; the plan's state after it. A failed step stops the plan, and what had not started is skipped; an answer that fails stops
+    no other answer, which is asked and reported as before (ADR-0144 amendment 15). The same end reported twice changes nothing, its
+    note neither; a step that has ended in another state, one of the server's, and a step that would start on a plan a failed step has
+    stopped are refused."""
     step = next((s for s in steps if s["n"] == n), None)
     if step is None:
         raise LookupError(f"the plan has no step {n}")
@@ -1238,12 +1249,20 @@ def report_step(steps: list[dict[str, Any]], n: int, state: str, note: str | Non
             raise StepRefused(f"step {n} has ended: it is {step['state']}")
         return plan_state(steps)  # the same end reported again: nothing changes, its note neither
     failed = next((s["n"] for s in steps if s["state"] == "failed"), None)
-    if failed is not None and step["state"] == "planned" and state != "skipped":
+    answering = step["tool"] == "answer" and answers_alone_failed(steps)  # another answer was not given: this one is still asked
+    if failed is not None and step["state"] == "planned" and state != "skipped" and not answering:
         raise StepRefused(f"the plan stopped at step {failed}, so step {n} does not start")
     if state == "failed":
-        stop_at(steps, n, note)
+        alone = step["tool"] == "answer"  # an answer not given fails alone: the other answers go on (am. 15), any other step stops
+        if alone:
+            step["state"], step["note"] = "failed", None if note is None else note[:MAX_NOTE]
+            for later in steps:
+                if later["n"] > n and later["tool"] != "answer" and later["state"] in ("planned", "running"):
+                    later["state"] = "skipped"
+        else:
+            stop_at(steps, n, note)
         for earlier in steps:  # reported out of order: what had not started never will
-            if earlier["n"] < n and earlier["state"] == "planned":
+            if earlier["n"] < n and earlier["state"] == "planned" and not (alone and earlier["tool"] == "answer"):
                 earlier["state"] = "skipped"
     else:
         step["state"], step["note"] = state, None if note is None else note[:MAX_NOTE]
