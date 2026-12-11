@@ -8,6 +8,8 @@ It is design A of the agents' plan, staged: the orchestrator chooses who works n
   orchestrator never writes a word a stage carries, so every guard of the planner reads the engineer's words or the product's own.
 - A stage of an agent that only reads runs one of its read tools on the project as it stands, at once, with no tap, and keeps what it
   found as the stage's facts (`READS`).
+- A stage of the Verification agent (`CONFIRMS`, ADR-0221 amendment 1) only reads too, and waits for the engineer all the same: it
+  proposes a pass rule from its words, the engineer confirms it, and each round after is code's (`verification.py`).
 - After a stage, the next one goes on as listed. Only a stage whose work waits on a result (`from_result`) asks the model again, for
   quotes from the facts; it may be skipped or the request stopped, with the fact that shows why quoted.
 
@@ -42,11 +44,17 @@ PLANNER_OF = {"coupon": "coupon-plate", "plate": "coupon-plate", "wing": "wing",
 # The read tools a stage of a read-only agent may run, by kind of project and then by agent: ids of the one tool list (ADR-0183),
 # each of the kind `reads`. A tool is here once the API can run it on the kept project with no input from a model (`main.STAGE_READERS`).
 READS: dict[str, dict[str, str]] = {"wing": {"optimization": "materials.suggest_wing_change", "report": "report.write_report"},
-                                     "coupon": {"report": "report.write_report"}, "plate": {"report": "report.write_report"}}
+                                     "coupon": {"report": "report.write_report"}, "plate": {"report": "report.write_report"},
+                                     "part": {"verification": "verification.propose_rule"}}
 # The read-only agents whose stage is the request's last (ADR-0192): a report tells what the stages before it did, so none comes after.
 LAST: frozenset[str] = frozenset({"report"})
 # The read tools that call the model, so a stage that runs one counts in the request's calls and cost, and is capped before it runs.
-CALLS_MODEL: frozenset[str] = frozenset({"report.write_report"})
+CALLS_MODEL: frozenset[str] = frozenset({"report.write_report", "verification.propose_rule"})
+# The read-only agents whose stage waits for the engineer all the same (ADR-0221 amendment 1): the Verification agent proposes a pass
+# rule from the stage's words, and nothing is compared until the engineer confirms it. Such a stage changes nothing in the model; what
+# waits is the engineer's yes to the rule, then to each step a round offers.
+CONFIRMS: frozenset[str] = frozenset({"verification"})
+NO_TARGET = "it holds the result against a value the sentence states, and it carries no words of the sentence"
 ACTIONS = ("go", "skip", "stop")
 CAPPED_CALLS = "this request reached the most steps of thinking one request may take"
 CAPPED_COST = "this request reached its cost limit"
@@ -269,6 +277,9 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
             found.reasons.append("stage 1 waits on a result, and no stage is before it")
         if from_result and reads:
             found.reasons.append(f"stage {n} only reads the project as it stands: it waits on no result")
+        confirms = reads and agents[0] in CONFIRMS
+        if confirms and not words:
+            found.reasons.append(f"stage {n} is {agents[0]}'s: {NO_TARGET}")
         last = [a for a in agents if a in LAST]
         if last and n != len(listed):
             found.reasons.append(f"stage {n} is {last[0]}'s, which comes last: it tells what the stages before it did")
@@ -281,7 +292,7 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
         found.stages.append({
             "n": n, "id": str(uuid.uuid4()), "agents": agents, "shown": [offered[a]["shown_as"] for a in agents],
             "does": str(entry.get("does") or "").strip(), "words": [str(q).strip() for q in words if isinstance(q, str)],
-            "from_result": from_result, "only_reads": reads, "approval": "none" if reads else "engineer", "state": "planned",
+            "from_result": from_result, "only_reads": reads, "approval": "none" if reads and not confirms else "engineer", "state": "planned",
             "plan": None, "run": None, "facts": None, "note": None})
     if not found.ok:
         found.stages = []
@@ -343,6 +354,7 @@ class Staged:
     reason: str | None = None
     writer: str = "template"
     model: str | None = None
+    version: str | None = None  # the orchestrator's version that listed the stages, when they are picked up from an earlier request
 
 
 def _twice(assistant: Any, calls: list, view: Callable[[dict[str, Any] | None], dict[str, Any]], schema: dict[str, Any], system: str,
@@ -387,6 +399,35 @@ def carry_answer(stages: list[dict[str, Any]], answer: str | None) -> list[dict[
         if not stage["only_reads"]:
             stage["words"] = [*stage["words"], answer]
             break
+    return stages
+
+
+# what a stage holds as the orchestrator listed it, before any work: a stage picked up again starts from these (`resume`)
+LISTED = ("n", "agents", "shown", "does", "words", "from_result", "only_reads", "approval")
+
+
+def resume(earlier: list[dict[str, Any]], answer: str | None) -> list[dict[str, Any]] | None:
+    """The stages of a request that ended with a stage's question, picked up again with the engineer's answer (amendment 17), so the
+    sentence is not listed again and no stage is worked twice: each stage that ended before the one that asked is kept as it ended (its
+    plan, run and facts with it: its change stands on the model); the stage that asked starts again as it was listed, with the words
+    it was to be planned with and the answer after them (`answered`), and is planned at once, never chosen again from what the stages
+    before it found; the stages after it as listed. None when there is no answer, or the stage the request stands at is not a working
+    stage whose plan asked: the sentence is then listed afresh (amendment 14)."""
+    asked = current(earlier) if answer else None
+    if asked is None or asked["state"] != "planned" or not asked.get("plan") or asked["only_reads"] or confirms(asked):
+        return None
+    stages: list[dict[str, Any]] = []
+    for stage in earlier:
+        if stage["n"] < asked["n"]:
+            stages.append(dict(stage))
+            continue
+        fresh = {key: stage[key] for key in LISTED}
+        fresh.update(id=str(uuid.uuid4()), state="planned", plan=None, run=None, facts=None, note=None)
+        if stage["n"] == asked["n"]:
+            if not any(quotes(answer, word) for word in fresh["words"]):
+                fresh["words"] = [*fresh["words"], answer]
+            fresh["answered"] = answer
+        stages.append(fresh)
     return stages
 
 
@@ -528,6 +569,48 @@ def capped_reason(calls_made: int, spent: Decimal, cap: Decimal) -> str | None:
     if spent >= cap:
         return CAPPED_COST
     return None
+
+
+def confirms(stage: dict[str, Any]) -> bool:
+    """Whether a stage is one that only reads and waits for the engineer all the same (`CONFIRMS`)."""
+    return bool(stage.get("only_reads")) and stage["agents"][0] in CONFIRMS
+
+
+VERIFICATION_ENDED = ("matched", "cannot match", "round limit", "cannot compare")  # `verification.ENDED`; the test holds the two equal
+RULE_NOT_THERE = "This stage has no pass rule to confirm yet: answer its question first."
+STEP_RUNNING = "The step this stage offered is approved and running: its round is worked once it ends."
+STAGE_COMPARED = ("This rule was confirmed and compared, so it is not changed now: ask again, in a new sentence, to hold the result "
+                  "against another.")
+
+
+def verification_facts(held: dict[str, Any]) -> dict[str, Any]:
+    """What a verification stage found, as a later stage may be shown it and quote from it: the rule's lines, and of the last round
+    its number, its state and its answer in sentences. Never the rule's quotes or a round's checks whole, which the stage keeps."""
+    rule = held.get("rule") or {}
+    rounds = held.get("rounds") or []
+    last = rounds[-1] if rounds else {}
+    return {"tool": "verification", "state": last.get("state") or ("rule proposed" if rule else "question"), "round": last.get("n"),
+            "lines": [*(rule.get("lines") or []), *(rule.get("article_lines") or [])], "answer": list(last.get("answer") or []),
+            "question": held.get("question")}
+
+
+def round_asked(held: dict[str, Any], plan_state: str | None) -> tuple[str | None, str | None]:
+    """What the engineer's word to go on means for a verification stage that waits, and why not when it cannot: `confirm` (the
+    rule's first round: the yes to the rule), `go on` (the round before asked a question, and the answer is to check further), or
+    `decline` (the round before offered a step whose plan is not approved: go on without it). A stage with no rule yet, a step that is
+    approved and running, and a verification that ended take no round."""
+    rounds = held.get("rounds") or []
+    if not held.get("rule"):
+        return None, RULE_NOT_THERE
+    if not rounds:
+        return "confirm", None
+    if rounds[-1].get("state") in VERIFICATION_ENDED:
+        return None, STAGE_COMPARED
+    if plan_state is None:
+        return "go on", None
+    if plan_state == "proposed":
+        return "decline", None
+    return None, STEP_RUNNING
 
 
 def current(stages: list[dict[str, Any]]) -> dict[str, Any] | None:

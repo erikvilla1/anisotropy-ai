@@ -1,0 +1,99 @@
+{
+ "schema": "anisotropy.fe-example.v1",
+ "id": "tube-bend-natural-frequencies",
+ "name": "Steel tube bend: its natural frequencies",
+ "is": "frequencies",
+ "means": "A thin steel tube 60 mm across with a 1 mm wall, 80 mm straight, a 90° bend of 90 mm radius, then 80 mm straight, clamped at one end and free at the other; its lowest natural frequencies.",
+ "teaches": [
+  "A bent tube read from a STEP file is three curved walls: the two straight legs and the bend.",
+  "A wall's zero-degree fibre direction must lie more than 10° off every element's normal, and every direction across a tube is some element's normal: on this bend, which turns from +x round to +y, [1, 1, 0] leans along the legs and serves, where [0, 0, 1] lies across them and is refused.",
+  "A natural frequency analysis needs each material's density and states how many modes to find."
+ ],
+ "check": "The lowest mode bends the bend in its own plane, the next bends it out of it, and the third and fourth ovalise the tube's section. A bend is far more flexible than a straight tube of its length, since its section ovalises (the flexibility factor 1.65 r² / (t R), about 16 here), so a straight-tube estimate overstates the lowest frequency: check the mode shapes, and that the frequencies settle as the elements get smaller.",
+ "words": [
+  "pipe bend",
+  "tube bend",
+  "tube elbow",
+  "elbow",
+  "bent tube",
+  "natural frequency",
+  "modal analysis",
+  "ovalisation",
+  "ovalization"
+ ],
+ "part": {
+  "step": "tube-bend-natural-frequencies.step"
+ },
+ "setup": {
+  "schema": "anisotropy.part-setup.v1",
+  "materials": [
+   {
+    "id": "M1",
+    "name": "Steel",
+    "E1_MPa": 210000,
+    "E2_MPa": 210000,
+    "G12_MPa": 80769,
+    "nu12": 0.3,
+    "density_kg_m3": 7850,
+    "source": "the example's own model"
+   }
+  ],
+  "regions": [
+   {
+    "id": "R1",
+    "name": "Elbow",
+    "walls": [
+     "W1",
+     "W2",
+     "W3"
+    ],
+    "zero_degrees": [
+     1,
+     1,
+     0
+    ],
+    "plies": [
+     {
+      "material": "M1",
+      "angle_degrees": 0,
+      "thickness_mm": 1
+     }
+    ]
+   }
+  ],
+  "supports": [
+   {
+    "id": "S1",
+    "on": [
+     {
+      "wall": "W2",
+      "edge": "E1"
+     }
+    ],
+    "holds": "clamped"
+   }
+  ],
+  "loads": [],
+  "analysis": "frequencies",
+  "modes": 4
+ },
+ "cites": "NonLinear/Rohrknie: geo.fbd, shell-modal.fbd and shell-modal.inp model a steel tube elbow (outer radius 30, wall 1, bend radius 90, legs 80; E 210000 MPa, ν 0.3, density 7850 kg/m³) clamped at one end; its README's table gives the in-plane bending and ovalisation modes: solid full model 337.2 and 894.7 Hz, shell full model 339.9 and 898.3 Hz",
+ "theirs": {
+  "solver": "the example's own solid model (C3D20R, one element through the wall), as its README states",
+  "values": {
+   "mode_1_hz": 337.2,
+   "mode_3_hz": 894.7
+  }
+ },
+ "ours": {
+  "values": {
+   "mode_1_hz": 347.437,
+   "mode_3_hz": 878.088
+  },
+  "solved_by": "the part job, our shell, at the rule's element size (5.2 mm); 347.7 and 870.8 Hz at 3.12 mm"
+ },
+ "within": 0.04,
+ "differs": "The example's elbow is not quite a tube: its own table gives the model's surface area as 55965 mm² against 56807 for the true elbow, its section sags inward by up to 1.5 mm between the points its bend is drawn through, and its shell's reference surface is the outside. On a true tube of mid-surface radius 29.5 mm the example's own shell element gives 348.2 and 869.2 Hz at 3.12 mm, where ours gives 347.7 and 870.8 Hz.",
+ "source": "calculix-examples",
+ "licence": "MIT, Copyright (c) 2017 Martin Kraska: CalculiX examples, NonLinear/Rohrknie, at commit 316273e"
+}

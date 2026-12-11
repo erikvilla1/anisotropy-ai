@@ -550,7 +550,7 @@ def verification() -> str:
             + heading(2, "The case runner") + "\n\n" + r"Every case, in the table above and in each problem's own document, is read, solved and judged by "
             + r"these functions, the ones the test suite runs on every change." + "\n\n" + runner + "\n\n"
             + heading(1, "The newest recorded evaluation") + "\n\n"
-            + r"The engine's tests ran while this manual was built, and the manual is not built when they fail (\TestSummary). What follows is "
+            + tests_sentence() + " What follows is "
             + r"the newest evaluation recorded with a change to the engine, as it was written then: a run it lists as failed is named in it, "
             + r"with its cause." + "\n\n"
             + heading(2, title) + "\n\n" + rf"{{\small\color{{muted}}Recorded report: {code(report_path.relative_to(ROOT).as_posix())}}}"
@@ -623,12 +623,19 @@ def build_date() -> str:
     return datetime.now(timezone.utc).date().isoformat() + " UTC"
 
 
+def tests_run_elsewhere() -> str:
+    """The CI job that ran the tests for this build, or nothing when the build runs them itself. The Tests workflow sets
+    ANISOTROPY_MANUAL_TESTS_RUN_BY to the fea jobs of the same run, which run the engine's and the finite element tests, on a pull
+    request (ADR-0114 amendment 7) and on main (amendment 9): the manual's own second run of them was 26 of the manual job's 33 minutes
+    on 2026-12-08 and 31 of 37 on 2026-12-10."""
+    return os.environ.get("ANISOTROPY_MANUAL_TESTS_RUN_BY", "").strip()
+
+
 def test_summary(tests_dir: str, what: str) -> str:
-    """Run a package's tests; the manual is not built when they fail. On a pull request CI sets ANISOTROPY_MANUAL_TESTS_RUN_BY to the job
-    that already runs the same tests (the fea job runs the engine's and the finite element tests), and the manual says so instead of running
-    them a second time: on 2026-12-08 that second run was 26 of the manual job's 33 minutes (ADR-0114 amendment 7). On main and on a laptop
-    the tests run here, on every core when pytest-xdist is installed."""
-    ran_by = os.environ.get("ANISOTROPY_MANUAL_TESTS_RUN_BY", "").strip()
+    """Run a package's tests; the manual is not built when they fail. In CI another job of the same run has run them
+    (`tests_run_elsewhere`), and the manual names it instead of running them a second time. On a laptop the tests run here, on every
+    core when pytest-xdist is installed."""
+    ran_by = tests_run_elsewhere()
     if ran_by:
         return f"not run in this build: the {ran_by} ran them"
     cores = ["-n", "auto", "--dist", "loadfile"] if importlib.util.find_spec("xdist") else []
@@ -639,6 +646,16 @@ def test_summary(tests_dir: str, what: str) -> str:
     if tests.returncode != 0:
         raise SystemExit(f"{what} tests fail, so the manual is not built:\n" + tests.stdout[-2000:])
     return re.sub(r" in [\d.]+s.*", "", summary)
+
+
+def tests_sentence() -> str:
+    """What the manual says of the engine's tests above the newest evaluation: that they ran in this build, or which CI job ran them.
+    A build that did not run them must not say it did (ADR-0114 amendment 9)."""
+    ran_by = tests_run_elsewhere()
+    if ran_by:
+        return (rf"This build did not run the engine's tests: the {escape(ran_by)} ran them, and that run shows whether they passed. "
+                r"A build on a computer runs them itself and is not built when they fail.")
+    return r"The engine's tests ran while this manual was built, and the manual is not built when they fail (\TestSummary)."
 
 
 def metadata() -> str:

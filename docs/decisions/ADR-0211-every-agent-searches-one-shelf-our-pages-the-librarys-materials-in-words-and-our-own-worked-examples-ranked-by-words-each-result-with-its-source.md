@@ -49,3 +49,40 @@
 - A real-model answer takes a number from a search result (a material's, an example's or a page's) instead of the tool that owns it.
 - The floor test fails as pages, materials or examples are added, or a kind's questions land in the shelf's first three 15 points or more below its own search.
 - The recorded questions sent with `about="all"` find nothing a reviewer would expect, often enough to show that words alone miss what meaning would find: the case for a vector store, with the case records.
+
+## Amendment 1, 2026-12-11 (published finite element examples on the shelf; proposed, within the founder's approval of the design library plan)
+
+**Context.** The design library plan's D4 (the founder, 2026-12-10: "everything should be on and i approve the plan") takes shell
+examples of the CalculiX examples collection (Martin Kraska, MIT, commit 316273e) into our library, their setup in our form and their
+stated result beside ours. The one of them that is a part's shape our moves draw, the L-shaped plate, is a design (ADR-0214 amendment
+3). Three more are checks of how a setup is stated and solved, not shapes a customer starts from: a strip sagging under its own weight,
+an I-beam loaded at its tip, and a tube bend's natural frequencies, the last two read from STEP files, since an I section and a bend
+cannot be drawn by our moves yet.
+
+**Options.**
+1. Rows of the design library: rejected with the store thread. A design is a shape to start a part from, found by its kind and sizes;
+   an I-beam and a bend cannot be drawn by a recipe, and a strip under gravity is no shape of its own.
+2. Our own worked examples (`engine/validation/`, subject "examples"): rejected. Those are ours, solved by the engine; these are another
+   author's, solved by the part job on a part, and carry a licence and a credit.
+3. **Their own shelf, `library/fe-examples/`, subject "fe-examples" (chosen).**
+
+**Decision.**
+- One reviewed file an example (`anisotropy.fe-example.v1`): what it is, what it shows of stating a setup (`teaches`), how to check an
+  answer, the words it is called by, its part (a recipe, or a STEP file of its own beside it), its setup in our form on that part, where
+  it is cited from, the result its source states (`theirs`, with what solved it) and ours, how near ours must be (`within`), why when
+  that is more than a per cent (`differs`), its source and its licence.
+- `theory.fe_example_sections()`: one section each, on the one shelf only (no kind's own search holds them): what it is, what it shows,
+  its supports, loads and analysis as a setup states them, how to check an answer, its words and its source in general words. Never a
+  result, never the solver, the author or the licence, which stay in the file; the MCP server names its kind "finite element example",
+  and the search's answer rule says its setup names its own part's walls and edges.
+- `fea/tests/test_fe_examples.py` draws or reads each part, checks the setup with the part solve's check and solves it with the part job
+  at the rule's element size: within 0.5 % of our stated values and within `within` of the source's.
+- Not taken: the collection's sandwich test (lines held and loaded inside a wall, plasticity and contact, none of which a part's setup
+  states) and two examples too close to benchmarks of ours.
+
+**Evidence.** Ours against the source: the strip's sag 0.4 % and stress 0.1 % from the beam theory its source gives; the I-beam's
+deflection at the middle of its tip's web 0.04 % from the example's own model solved as written (and 0.2 % below beam theory with shear;
+read away from the forces, since under a point force a shell's displacement grows as the elements get smaller); the bend's in-plane
+bending and ovalisation modes 3.0 % and 1.9 % from the source's solid model, because the source's elbow is not a true tube (its own
+table gives its surface area 1.5 % short) and its shell's reference surface is the outside: on the true tube the same shell element of
+the source's program gives within 0.2 % of ours. Three new scored questions find their example first; the shelf's floor holds.

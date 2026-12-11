@@ -93,7 +93,11 @@ export const REPORT_ROUTES = ["report"] as const;
 /** The start of a part from words (ADR-0206 amendment 1): a whole problem with no file read for the shape of its part. A route of its
  * own bank until the start box sends a statement there; `api/tests/test_part_start_bank.py` and the real-model run read it meanwhile. */
 export const PART_START_ROUTES = ["start"] as const;
-export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number] | (typeof PART_START_ROUTES)[number];
+/** The Verification agent's one call (ADR-0221): a sentence that states what a part's result should read, read into a pass rule. Its
+ * bank waits like the Report agent's; `api/tests/test_verification_bank.py` and the real-model run read it meanwhile. */
+export const VERIFICATION_ROUTES = ["target"] as const;
+export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number] | (typeof PART_START_ROUTES)[number]
+  | (typeof VERIFICATION_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
 export type Style = (typeof STYLES)[number];

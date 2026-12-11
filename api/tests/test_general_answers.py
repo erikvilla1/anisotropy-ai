@@ -15,7 +15,7 @@ from anisotropy_api.schemas import MAX_MESSAGE
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 from anisotropy_api.theory import Section, find
 
-from conftest import TEST_URL, needs_test_database
+from conftest import TEST_URL, needs_test_database, instructions
 from test_result_answers import StubClient
 
 SHELL = Section("fea:8-shell", "fea", "Finite element theory", "8. The flat shell", "A shell element carries bending.\n\n<!-- code: shell_stiffness -->\n\nIt has four nodes.")
@@ -107,7 +107,7 @@ def test_the_claude_writer_asks_in_the_schema_with_its_own_instructions_and_retu
     assert reading.raw == raw() and reading.writer == "anthropic" and reading.model == "claude-opus-5-5"
     [call] = stub.calls
     assert call["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": schema}}
-    assert call["system"] == GENERAL_SYSTEM and "before any model is set up" in call["system"] and "never mention a language model" in call["system"]
+    assert instructions(call) == GENERAL_SYSTEM and "before any model is set up" in instructions(call) and "never mention a language model" in instructions(call)
     assert json.loads(call["messages"][0]["content"]) == view
     assert reading.call is None or reading.call.feature == "answer_question"  # billed as the one feature of questions from the theory pages
 
