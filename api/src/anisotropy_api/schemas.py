@@ -1508,9 +1508,11 @@ class ProjectOutput(Contract):
 class CaseOutput(Contract):
     """A model project's case (ADR-0222), to its owner alone: `open` until an engineer named to do so closes the job as verified, then
     `closed`, or `withdrawn` once it is taken back out of memory. Only a closed job is found as memory. Who closed it and when, the
-    solve it was closed on and the versions that made it; whether the model has changed since it was closed; whether its design is
-    on the owner's shelf now (`remembered`); whether it can be closed as it stands (`ready`, else `not_ready` says why in a sentence)
-    and whether this sign-in may close it (`may_close`)."""
+    solve it was closed on and the versions that made it; whether the model has changed since it was closed; whether it is remembered
+    (`remembered`: closed, with its case record) and whether its design is on the owner's shelf now (`design_kept`); the case record
+    while it is closed (`record`, `anisotropy.case-record.v1`: what was asked, the part, the layups, supports and loads, what governed
+    and the checks, as the model and the closed solve's answer state them); whether it can be closed as it stands (`ready`, else
+    `not_ready` says why in a sentence) and whether this sign-in may close it (`may_close`)."""
 
     status: Literal["open", "closed", "withdrawn"]
     may_close: bool
@@ -1526,6 +1528,8 @@ class CaseOutput(Contract):
     agents: dict[str, Any] | None
     changed_since: bool | None
     remembered: bool
+    design_kept: bool = False
+    record: dict[str, Any] | None = None
 
 
 class CaseWithdrawal(Contract):
@@ -2251,13 +2255,14 @@ class PlanStep(Contract):
     repair: dict[str, Any] | None = None
     mesh_study: bool | None = None  # a part's solve the page asks on three meshes (ADR-0189 amendment 2): true on that step alone
     sweep: dict[str, Any] | None = None  # a part's solve the page asks once per value listed (ADR-0171 amendment 7): on that step alone
+    analysis: Literal["buckling"] | None = None  # a part's solve the page asks as buckling (ADR-0171 amendment 11): on that step alone
 
     @model_serializer(mode="wrap")
     def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
         """Every step but a part's design or repair, or its solve as a mesh study, is written as before, with no `design`, `repair` or
         `mesh_study` key (or `sweep`, ADR-0171 amendment 7), so no other kind's contract changes."""
         out = handler(self)
-        for key in ("design", "repair", "mesh_study", "sweep"):
+        for key in ("design", "repair", "mesh_study", "sweep", "analysis"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out
