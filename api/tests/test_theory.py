@@ -9,7 +9,7 @@ from pathlib import Path
 
 import tomllib
 
-from anisotropy_api.theory import (MAX_SECTION_CHARS, SHELF_SUBJECTS, SOURCES, example_sections, find, material_section, material_sections, of_subject, part_sections,
+from anisotropy_api.theory import (MAX_SECTION_CHARS, SHELF_SUBJECTS, SOURCES, example_sections, fe_example_sections, find, material_section, material_sections, of_subject, part_sections,
                                    repair_entry_sections, repair_joint_sections, repair_sections, sections, shelf_sections, split, support_load_sections, wing_sections,
                                    words_of)
 
@@ -476,3 +476,29 @@ def test_the_shelf_holds_every_repair_and_joint_entry_and_what_cannot_be_stated_
         assert section.title.startswith("Not yet: ") and re.search(r"\bcannot\b|\bnot\b", section.text)
     for among in (None, wing_sections(), part_sections()):  # nor a coupon's, a wing's or a part's own search
         assert not any(s.subject == "repairs-joints" for s, _ in find("scarf doubler cap ply disbond double strap", among=among, limit=10))
+
+
+FE_EXAMPLES = Path(__file__).resolve().parents[2] / "library" / "fe-examples"
+
+
+def test_the_shelf_holds_each_published_fe_example_in_words_with_its_setup_and_never_a_result():
+    # ADR-0211 amendment 1: one section per example, what it is, what it shows, its supports, loads and analysis and how to check an
+    # answer; the result its source states and ours stay in the file (held by fea/tests/test_fe_examples.py), as does the credit
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(FE_EXAMPLES.glob("*.json"))]
+    held = fe_example_sections()
+    assert [s.id for s in held] == [f"fe-examples:{e['id']}" for e in entries] and len(held) >= 3
+    assert set(held) <= set(shelf_sections()) and "fe-examples" in SHELF_SUBJECTS
+    for section, entry in zip(held, entries):
+        assert section.document == "Finite element examples" and section.subject == "fe-examples" and section.title == entry["name"]
+        for said in (entry["means"], entry["check"], *entry["teaches"]):
+            assert said in section.text, (entry["id"], said)
+        assert '"supports": ' in section.text and '"materials"' not in section.text and len(section.text) <= MAX_SECTION_CHARS
+        assert section.text.endswith("never a project's.") and not NEVER_SHOWN.search(f"{section.title}\n{section.text}"), entry["id"]
+        assert not re.search(r"\b(?:engine|fea|api|docs|library)/|ADR-\d|Kraska|MIT\b", section.text), entry["id"]
+        shown = section.text.replace(entry["cites"], "")
+        for value in (*entry["theirs"]["values"].values(), *entry["ours"]["values"].values()):
+            assert f"{value:g}" not in shown and str(value) not in shown, (entry["id"], value)  # no result reaches a reader
+        assert entry["cites"] not in section.text and entry["theirs"]["solver"] not in section.text
+    for among in (None, wing_sections(), repair_sections(), part_sections()):  # a kind's own search does not hold them
+        assert not any(s.subject == "fe-examples" for s, _ in find("tube bend natural frequency own weight I-beam", among=among, limit=10))
+

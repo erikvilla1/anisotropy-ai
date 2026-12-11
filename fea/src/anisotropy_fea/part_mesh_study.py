@@ -4,7 +4,9 @@ before, and what its answer does as the mesh shrinks.
 An analyst who is asked whether a result can be trusted solves the model again on a finer mesh, and again, and looks at whether the
 numbers stop moving. This is that study on a part. The first mesh is the solve's own (`part_solve.solve`, at the request's size or the
 solve's rule); each next one has its element size divided by `RATIO` and the elements round each hole (`part_solve.ring_edge`)
-multiplied by it, so the whole mesh, rings and all, shrinks by one factor. Any refinement the setup states (ADR-0188) is kept, as an
+multiplied by it, and the rows a narrow wall is laid in across its narrowest span on our shell (`part_solve.ACROSS_OURS`) multiplied by
+it too (ADR-0189 amendment 3: a smaller size alone leaves the rows as they were, so a point read inside a row beside a held edge read
+the same on every mesh and was said settled far from its value), so the whole mesh, rings and rows and all, shrinks by one factor. Any refinement the setup states (ADR-0188) is kept, as an
 analyst keeps a local seed while the global seed shrinks.
 
 Two numbers of the answer are followed: the lowest strength ratio of the part and its wall, and the largest displacement. Each series
@@ -40,6 +42,7 @@ from .part_solve import (
     _and,
     expected_elements,
     most_elements_for,
+    narrow_elements,
     solve,
 )
 
@@ -83,16 +86,19 @@ def study(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     plies_of = {wall: len(region.plies) for region in first.setup.regions for wall in region.walls}
     most = most_elements_for(most_elements or STUDY_MOST, [plies_of.get(wall["id"], 1) for wall in part_map["walls"]],
                              [float(wall["area_mm2"]) for wall in part_map["walls"]])
+    rows0 = int(getattr(first.model, "across", 0) or 0)  # the rows the first laid across its narrow walls: each mesh lays more by RATIO
     meshes = [mesh_entry(first, size, round_a_hole, float(first.answer.get("seconds") or 0.0))]
     last, limit, refused = first, False, None
     for k in range(1, MESHES):
         finer, rings = size / RATIO**k, int(round(round_a_hole * RATIO**k))
-        if expected_elements(part_map, finer, rings) * GROWN_SPARE > most:
+        rows = int(round(rows0 * RATIO**k))
+        if (expected_elements(part_map, finer, rings) + (narrow_elements(part_map, finer, rows) if rows0 else 0.0)) * GROWN_SPARE > most:
             limit = True
             break
         started = time.perf_counter()
         try:
-            last = run(step_path, part_map, setup, finer, workdir, ccx, most_elements, None, round_a_hole=rings)
+            last = run(step_path, part_map, setup, finer, workdir, ccx, most_elements, None, round_a_hole=rings,
+                       **({"across": rows} if rows0 else {}))
         except PartTooLarge:
             limit = True
             break

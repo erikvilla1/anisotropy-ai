@@ -83,6 +83,8 @@ def test_the_job_checks_a_buckling_solves_static_answer_and_its_factors_with_the
     import sys
 
     from anisotropy_fea.calculix import find_ccx
+    from anisotropy_fea.part_field import FILE as FIELD_FILE
+    from anisotropy_fea.part_field import OUTPUT_KEY as FIELD_KEY
     from anisotropy_fea.part_job import OUTPUT_KEY, REPORT
 
     if find_ccx() is None:
@@ -99,7 +101,8 @@ def test_the_job_checks_a_buckling_solves_static_answer_and_its_factors_with_the
     assert done.returncode == 0, done.stdout + done.stderr
     outcome = json.loads((tmp_path / "outcome.json").read_text(encoding="utf-8"))
     written = json.loads((tmp_path / "model" / REPORT).read_text(encoding="utf-8"))
-    assert outcome["outputs"] == {OUTPUT_KEY: str((tmp_path / "model" / REPORT).resolve())}  # no input files state a buckle step yet
+    assert outcome["outputs"] == {OUTPUT_KEY: str((tmp_path / "model" / REPORT).resolve()),  # no input files state a buckle step yet
+                                  FIELD_KEY: str((tmp_path / "model" / FIELD_FILE).resolve())}  # with mode 1 in the result field (ADR-0223)
     lowest = written["buckling"]["lowest_factor"]
     assert outcome["message"].startswith("Solved: the lowest strength ratio is ")
     assert outcome["message"].endswith(f"; the lowest buckling factor is {lowest:.4g}")

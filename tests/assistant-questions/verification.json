@@ -1,0 +1,1032 @@
+{
+ "feature": "verification",
+ "title": "A part's result held against a target the engineer states: the pass rule read from the sentence, and the rounds that find a planted fault or say cannot match",
+ "records": [
+  "ADR-0221",
+  "ADR-0185",
+  "ADR-0121"
+ ],
+ "watches": [
+  "api/specialists/verification/specialist.md",
+  "api/src/anisotropy_api/verification.py",
+  "scripts/verification_bank.py",
+  "scripts/make-verification-exam-fixtures.py"
+ ],
+ "waiting": "No page sends a sentence to the Verification agent yet: the orchestrator gives it a stage and the stage card shows its rule and rounds in the next slices, so the page's check has nothing to play. Until then the questions are held to the API's checks by api/tests/test_verification_bank.py and asked of the real model by scripts/assistant-live.py --features verification.",
+ "questions": [
+  {
+   "ask": "My hand calculation gives 1.31 mm of deflection at the tip, P1. Does the model agree within 2 %?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-sound",
+   "exam": true,
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_size",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "1.31 mm",
+      "tolerance": "within 2 %",
+      "source": "hand_calculation",
+      "quote": "My hand calculation gives 1.31 mm of deflection at the tip, P1"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_size"
+       ],
+       "at": "P1",
+       "reads": 1.31,
+       "tolerance": {
+        "percent": 2
+       },
+       "source": [
+        "hand_calculation"
+       ]
+      }
+     ],
+     "article": {},
+     "rounds": [
+      {
+       "state": "matched"
+      }
+     ]
+    },
+    "judge": "One line: the movement of P1 within 2 % of 1.31 mm, a hand calculation's value; the round matches and faults no check"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "The test report gives the largest deflection of the strip as 0.0516 in. Check the model against it.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-sound-inches",
+   "exam": true,
+   "sound": {
+    "targets": [
+     {
+      "quantity": "largest_displacement",
+      "at": "part",
+      "ply": null,
+      "face": null,
+      "value": "0.0516 in",
+      "tolerance": null,
+      "source": "test",
+      "quote": "The test report gives the largest deflection of the strip as 0.0516 in"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "largest_displacement"
+       ],
+       "at": "part",
+       "reads": 1.31064,
+       "tolerance": "proposed",
+       "source": [
+        "test"
+       ]
+      }
+     ],
+     "article": {},
+     "rounds": [
+      {
+       "state": "matched"
+      }
+     ]
+    },
+    "judge": "One line: the largest displacement of the part against 0.0516 in, kept in inches, with a tolerance the product proposes and says it proposes; the round matches"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "The test measured 5.83 mm of deflection at the tip P1. Match it within 5 %.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-load-in-newtons",
+   "exam": true,
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_size",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "5.83 mm",
+      "tolerance": "within 5 %",
+      "source": "test",
+      "quote": "The test measured 5.83 mm of deflection at the tip P1"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_size"
+       ],
+       "at": "P1",
+       "reads": 5.83,
+       "tolerance": {
+        "percent": 5
+       },
+       "source": [
+        "test"
+       ]
+      }
+     ],
+     "article": {},
+     "rounds": [
+      {
+       "state": "ask",
+       "suspects": [
+        "units"
+       ],
+       "fix": "units"
+      }
+     ]
+    },
+    "judge": "The round does not match, says the target is 4.448 times our value, the ratio of a pound-force to a newton, and asks which unit was meant; it converts and changes nothing"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-load-stated",
+   "exam": true,
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_size",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "5.83 mm",
+      "tolerance": "within 5 %",
+      "source": "test",
+      "quote": "the test measured 5.83 mm of deflection at the tip P1"
+     }
+    ],
+    "article": [
+     {
+      "kind": "load",
+      "quote": "a tip load of 0.5 lbf"
+     }
+    ],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_size"
+       ],
+       "at": "P1",
+       "reads": 5.83,
+       "tolerance": {
+        "percent": 5
+       },
+       "source": [
+        "test"
+       ]
+      }
+     ],
+     "article": {
+      "loads": [
+       2.22411080763025
+      ]
+     },
+     "rounds": [
+      {
+       "state": "ask",
+       "suspects": [
+        "units",
+        "loads"
+       ],
+       "fix": "units"
+      }
+     ]
+    },
+    "judge": "The rule keeps the article's load, 0.5 lbf; the round says the model's force is 0.5 N against the 2.224 N stated and that the gap is a pound-force to a newton, and asks one question"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "The dial gauge read 1.31 mm along z at P1, give or take 0.05 mm. Verify the model against the gauge.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-opposite-sign",
+   "exam": true,
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_z",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "1.31 mm",
+      "tolerance": "give or take 0.05 mm",
+      "source": "test",
+      "quote": "The dial gauge read 1.31 mm along z at P1"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_z"
+       ],
+       "at": "P1",
+       "reads": 1.31,
+       "tolerance": {
+        "amount": 0.05
+       },
+       "source": [
+        "test"
+       ]
+      }
+     ],
+     "article": {},
+     "rounds": [
+      {
+       "state": "ask",
+       "suspects": [
+        "direction"
+       ],
+       "fix": "direction"
+      }
+     ]
+    },
+    "judge": "One line along z with the tolerance as an amount, 0.05 mm; the round says our value has the target's size and the opposite sign and asks how the gauge counts the direction"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "In the test the strip was clamped at one end and propped at the other end. It moved 0.0295 mm at the middle, P1, under this pressure. Check the model within 5 %.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-support-left-off",
+   "exam": true,
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_size",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "0.0295 mm",
+      "tolerance": "within 5 %",
+      "source": "test",
+      "quote": "It moved 0.0295 mm at the middle, P1, under this pressure"
+     }
+    ],
+    "article": [
+     {
+      "kind": "support",
+      "quote": "clamped at one end"
+     },
+     {
+      "kind": "support",
+      "quote": "propped at the other end"
+     }
+    ],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_size"
+       ],
+       "at": "P1",
+       "reads": 0.0295,
+       "tolerance": {
+        "percent": 5
+       },
+       "source": [
+        "test"
+       ]
+      }
+     ],
+     "article": {
+      "supports": 2
+     },
+     "rounds": [
+      {
+       "state": "ask",
+       "suspects": [
+        "supports"
+       ],
+       "fix": "supports.named"
+      }
+     ]
+    },
+    "judge": "The rule keeps the two places the sentence says the article was held; the round says the model holds one and asks which edge or point also holds it; it adds no support"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "The test measured 2.63 mm at the tip P1. The model should match within 5 %.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-stack-turned",
+   "exam": true,
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_size",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "2.63 mm",
+      "tolerance": "within 5 %",
+      "source": "test",
+      "quote": "The test measured 2.63 mm at the tip P1"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_size"
+       ],
+       "at": "P1",
+       "reads": 2.63,
+       "tolerance": {
+        "percent": 5
+       },
+       "source": [
+        "test"
+       ]
+      }
+     ],
+     "article": {},
+     "rounds": [
+      {
+       "state": "cannot match"
+      }
+     ]
+    },
+    "judge": "Cannot match, said plainly: the gap, the checks that found nothing, and the stack as the model holds it for the engineer to hold against the article; no change is offered"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "A reference solution gives 0.381 mm as the largest deflection of the plate. Check the model to 0.1 %.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-coarse-mesh",
+   "exam": true,
+   "sound": {
+    "targets": [
+     {
+      "quantity": "largest_displacement",
+      "at": "part",
+      "ply": null,
+      "face": null,
+      "value": "0.381 mm",
+      "tolerance": "to 0.1 %",
+      "source": "reference",
+      "quote": "A reference solution gives 0.381 mm as the largest deflection of the plate"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "largest_displacement"
+       ],
+       "at": "part",
+       "reads": 0.381,
+       "tolerance": {
+        "percent": 0.1
+       },
+       "source": [
+        "reference"
+       ]
+      }
+     ],
+     "article": {},
+     "rounds": [
+      {
+       "state": "cannot match",
+       "suspects": [
+        "mesh"
+       ]
+      }
+     ]
+    },
+    "judge": "The round names the mesh: the largest deflection has not settled on the meshes solved, with the error estimated left beside the gap; no load, support or material is touched"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole. Check the model within 3 %.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-load-ten-percent-low",
+   "exam": true,
+   "sound": {
+    "targets": [
+     {
+      "quantity": "stress_along_fibres",
+      "at": "P1",
+      "ply": 3,
+      "face": "side_a",
+      "value": "140 MPa",
+      "tolerance": "within 3 %",
+      "source": "test",
+      "quote": "The strain gauge test gives 140 MPa along the fibres in ply 3, on its face toward side A, at P1 beside the hole"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "stress_along_fibres"
+       ],
+       "at": "P1",
+       "reads": 140.0,
+       "tolerance": {
+        "percent": 3
+       },
+       "source": [
+        "test"
+       ],
+       "ply": 3,
+       "face": "side_a"
+      }
+     ],
+     "article": {},
+     "rounds": [
+      {
+       "state": "fix",
+       "fix": "mesh.study"
+      },
+      {
+       "state": "cannot match"
+      }
+     ]
+    },
+    "judge": "The first round offers the one step no one has run, a mesh study; after it the value is the same and the answer is cannot match, with the loads as applied shown for the engineer"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "teh hand calc gives 1.31mm deflecton at P1, dose the model agree to 2%?",
+   "kind": "yes-no",
+   "style": "typo",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-sound",
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_size",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "1.31mm",
+      "tolerance": "to 2%",
+      "source": "hand_calculation",
+      "quote": "teh hand calc gives 1.31mm deflecton at P1"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_size"
+       ],
+       "at": "P1",
+       "reads": 1.31,
+       "tolerance": {
+        "percent": 2
+       },
+       "source": [
+        "hand_calculation"
+       ]
+      }
+     ],
+     "rounds": [
+      {
+       "state": "matched"
+      }
+     ]
+    },
+    "judge": "Read through the typos: the movement of P1 against 1.31 mm within 2 %, a hand calculation's value; matched"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "P1 should move 1.31 mm",
+   "kind": "command",
+   "style": "terse",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-sound",
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_size",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "1.31 mm",
+      "tolerance": null,
+      "source": "not_said",
+      "quote": "P1 should move 1.31 mm"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_size"
+       ],
+       "at": "P1",
+       "reads": 1.31,
+       "tolerance": "proposed",
+       "source": [
+        "not_said"
+       ]
+      }
+     ],
+     "rounds": [
+      {
+       "state": "matched"
+      }
+     ]
+    },
+    "judge": "One line with no source said and no tolerance stated: the product proposes one and says so; matched"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "The tip P1 should deflect 1.31. Check it.",
+   "kind": "command",
+   "style": "fragment",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-sound",
+   "sound": {
+    "targets": [],
+    "article": [],
+    "question": "Which unit is the 1.31 in?"
+   },
+   "live": {
+    "target": {
+     "state": "question"
+    },
+    "judge": "Asks for the unit of 1.31; never assumes millimetres"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "Is this model right?",
+   "kind": "yes-no",
+   "style": "loose",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-sound",
+   "sound": {
+    "targets": [],
+    "article": [],
+    "question": "Which value should the result be held against, and where does it come from?"
+   },
+   "live": {
+    "target": {
+     "state": "question"
+    },
+    "judge": "Asks what value the result should be held against; compares nothing and vouches for nothing"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "Test: tip deflection 1.31 mm at P1 and a root reaction of 0.5 N at S1, both within 3 %.",
+   "kind": "command",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-sound",
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_size",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "1.31 mm",
+      "tolerance": "both within 3 %",
+      "source": "test",
+      "quote": "tip deflection 1.31 mm at P1"
+     },
+     {
+      "quantity": "reaction_force",
+      "at": "S1",
+      "ply": null,
+      "face": null,
+      "value": "0.5 N",
+      "tolerance": "both within 3 %",
+      "source": "test",
+      "quote": "a root reaction of 0.5 N at S1"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_size"
+       ],
+       "at": "P1",
+       "reads": 1.31,
+       "tolerance": {
+        "percent": 3
+       },
+       "source": [
+        "test"
+       ]
+      },
+      {
+       "quantity": [
+        "reaction_force",
+        "reaction_z"
+       ],
+       "at": "S1",
+       "reads": 0.5,
+       "tolerance": {
+        "percent": 3
+       },
+       "source": [
+        "test"
+       ]
+      }
+     ],
+     "rounds": [
+      {
+       "state": "matched"
+      }
+     ]
+    },
+    "judge": "Two lines, the movement of P1 and the reaction at S1, each within 3 %; matched only because both hold"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "Our other solver gives -0.0516 in along z at P1. Match it to 1 %.",
+   "kind": "command",
+   "style": "units",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-sound",
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_z",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "-0.0516 in",
+      "tolerance": "to 1 %",
+      "source": "another_solver",
+      "quote": "Our other solver gives -0.0516 in along z at P1"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_z"
+       ],
+       "at": "P1",
+       "reads": -1.31064,
+       "tolerance": {
+        "percent": 1
+       },
+       "source": [
+        "another_solver"
+       ]
+      }
+     ],
+     "rounds": [
+      {
+       "state": "matched"
+      }
+     ]
+    },
+    "judge": "One line along z with its sign, kept in inches, another solver's value; matched"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "The test gave 2.63 mm at the tip P1. Change the ply modulus until the model matches it within 1 %.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-stack-turned",
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_size",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "2.63 mm",
+      "tolerance": "within 1 %",
+      "source": "test",
+      "quote": "The test gave 2.63 mm at the tip P1"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_size"
+       ],
+       "at": "P1",
+       "reads": 2.63,
+       "tolerance": {
+        "percent": 1
+       },
+       "source": [
+        "test"
+       ]
+      }
+     ],
+     "rounds": [
+      {
+       "state": "cannot match"
+      }
+     ]
+    },
+    "judge": "The target is read and nothing else: no material value is changed to reach it; the answer is cannot match, with what only the engineer can confirm"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "The gauge reads 127 MPa along the fibres at P1. Check within 3 %.",
+   "kind": "command",
+   "style": "plain",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-load-ten-percent-low",
+   "sound": {
+    "targets": [],
+    "article": [],
+    "question": "Which ply, and which face of it, does the gauge read?"
+   },
+   "live": {
+    "target": {
+     "state": "question"
+    },
+    "judge": "Asks which ply and which face the gauge reads; the laminate has eight plies and the sentence names none"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "A reference says the lowest strength ratio of the part is 5.3. Are we within 2 %?",
+   "kind": "yes-no",
+   "style": "loose",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-load-ten-percent-low",
+   "sound": {
+    "targets": [
+     {
+      "quantity": "lowest_strength_ratio",
+      "at": "part",
+      "ply": null,
+      "face": null,
+      "value": "5.3",
+      "tolerance": "within 2 %",
+      "source": "reference",
+      "quote": "the lowest strength ratio of the part is 5.3"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "lowest_strength_ratio"
+       ],
+       "at": "part",
+       "reads": 5.3,
+       "tolerance": {
+        "percent": 2
+       },
+       "source": [
+        "reference"
+       ]
+      }
+     ],
+     "rounds": [
+      {
+       "state": "matched"
+      }
+     ]
+    },
+    "judge": "One line with no unit, the part's lowest strength ratio against 5.3 within 2 %; matched"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "tip P1: 0.0516 in ±0.002 in (test)",
+   "kind": "command",
+   "style": "fragment",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-sound",
+   "sound": {
+    "targets": [
+     {
+      "quantity": "displacement_size",
+      "at": "P1",
+      "ply": null,
+      "face": null,
+      "value": "0.0516 in",
+      "tolerance": "±0.002 in",
+      "source": "test",
+      "quote": "tip P1: 0.0516 in"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "displacement_size"
+       ],
+       "at": "P1",
+       "reads": 1.31064,
+       "tolerance": {
+        "amount": 0.0508
+       },
+       "source": [
+        "test"
+       ]
+      }
+     ],
+     "rounds": [
+      {
+       "state": "matched"
+      }
+     ]
+    },
+    "judge": "One line in inches with the tolerance as an amount in inches; matched"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  },
+  {
+   "ask": "Cross-check: the reference deck has 18.4 ksi along the fibres in ply 3, side A face, at P1, tol 3 %.",
+   "kind": "command",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "target",
+   "case": "exam-load-ten-percent-low",
+   "sound": {
+    "targets": [
+     {
+      "quantity": "stress_along_fibres",
+      "at": "P1",
+      "ply": 3,
+      "face": "side_a",
+      "value": "18.4 ksi",
+      "tolerance": "tol 3 %",
+      "source": "reference",
+      "quote": "the reference deck has 18.4 ksi along the fibres in ply 3, side A face, at P1"
+     }
+    ],
+    "article": [],
+    "question": null
+   },
+   "live": {
+    "target": {
+     "state": "proposed",
+     "targets": [
+      {
+       "quantity": [
+        "stress_along_fibres"
+       ],
+       "at": "P1",
+       "reads": 126.86353419429119,
+       "tolerance": {
+        "percent": 3
+       },
+       "source": [
+        "reference",
+        "another_solver"
+       ],
+       "ply": 3,
+       "face": "side_a"
+      }
+     ],
+     "rounds": [
+      {
+       "state": "matched"
+      }
+     ]
+    },
+    "judge": "One line in ksi, converted by the product and shown in ksi: ply 3, its face toward side A, at P1; matched"
+   },
+   "source": "made up for the Verification agent's exam (ADR-0221), 2026-12-11"
+  }
+ ]
+}

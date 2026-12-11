@@ -66,7 +66,7 @@ def test_the_c_channel_is_the_products_example_file_and_its_sizes_came_from_it()
     assert channel["has_step"] and (REPO / our_file("c-channel")["step"]).is_file()
     assert [(s["name"], s["value"], s["came_from"]) for s in channel["sizes"]] == [("length_mm", 400, "file"), ("web_mm", 60, "file"),
                                                                                    ("flange_mm", 30, "file")]
-    assert channel["reads_as"] == {"kind": "bent strip", "walls": [[400, 60], [400, 30], [400, 30]], "holes": 0}
+    assert channel["reads_as"] == {"kind": "bent strip", "walls": [[400, 60], [400, 30], [400, 30]], "holes": 0, "fills": [1.0, 1.0, 1.0]}
 
 
 def test_no_design_holds_a_benchmark_a_practice_problem_or_a_course():

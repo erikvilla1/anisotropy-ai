@@ -362,6 +362,10 @@ test("the setup is listed read-only: each region's walls and layup, each support
   assert.deepEqual(setupRows(lift, null).loads, [{ id: "L1", is: "Pressure 0.5 kPa, times its factor along (0, 1, 0), acting along (0, 0, 1) per projected area", on: "W2" }]);
   assert.deepEqual(setupRows({ ...approval.setup, supports: [{ id: "S1", on: [{ wall: "W1", edge: "E4" }], holds: "simply supported" }] } as PartSetup, null).supports,
     [{ id: "S1", holds: "Simply supported", on: "W1 E4" }], "a simple support is said as itself");
+  // a support on a named piece of a hole, on a hole and on a place the page cannot read: said, never "undefined"
+  const pinned = { ...approval.setup, pieces: [{ id: "C1", wall: "W1", hole: "H1" }],
+    supports: [{ id: "S1", on: [{ piece: "C1" }, { piece: "C9" }, { wall: "W2", hole: "H2" }, {}], holds: "pinned" }] } as unknown as PartSetup;
+  assert.equal(setupRows(pinned, null).supports[0].on, "C1 (W1 H1), C9, W2 H2, –");
   assert.equal(rows.criterion, "Maximum stress (none stated)");
   const panel = planner("part-approve-answered");
   assert.deepEqual(setupRows(panel.setup, panel.check.check).loads, [{ id: "L1", is: "Edge force (2,000, 0, 0) N", on: "W1 E2" }]);
