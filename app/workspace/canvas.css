@@ -502,6 +502,13 @@
 .part-tree-rows > div { flex-wrap: wrap; row-gap: 0; }
 .part-tree-rows dd { margin-left: auto; white-space: normal; }
 @media (max-height: 820px) and (min-width: 900px) { .cv-shell .cv-title > .part-title { font-size: 16px; } }
+/* a job's sign-off (ADR-0222): its state in a word or two under the model's name, and the reason asked for when a closed job is withdrawn */
+.part-case-badge { display: flex; align-items: baseline; gap: 7px; margin: 2px 0 0 1px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.part-case-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); transform: translateY(-1px); }
+.part-case-badge[data-state=closed] .part-case-dot { background: #4ade80; }
+.part-case-badge[data-state=changed] .part-case-dot { background: var(--cv-load); }
+.part-case-ask { display: grid; gap: 6px; margin-top: 4px; }
+.part-case-why { width: 100%; min-width: 0; padding: 5px 8px; border: 1px solid #34363b; border-radius: 7px; background: #121316; color: var(--text); font-size: 12.5px; }
 @media (max-width: 899px) {
   .part-answer-rows div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }

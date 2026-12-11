@@ -230,6 +230,29 @@ ANSWERS: dict[str, dict | None] = {
                                 quantities=[{"what": "adhesive_thickness", "text": "0.008 in thick"},
                                             {"what": "shear_modulus", "text": "shear modulus 116 ksi"},
                                             {"what": "poisson_ratio", "text": "Poisson's ratio 0.35"}]), *BOND_PULL),
+    # the practice loop's general gaps (2026-12-11): a support in the supports library's words, a pressure in bar, a load per width,
+    # Tsai-Wu with its interaction term, a counted stack of a woven ply
+    "Lay up IM7/8552 [0/90]2s on the panel, its two long edges rest on frames, press side A with 0.3 bar and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the panel", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "its two long edges rest on frames", edges=["end-y-low", "end-y-high"], holds="simply supported"),
+             step("pressure", "press side A with 0.3 bar", walls=["W1"], value="0.3", unit="bar", side="side_a"),
+             step("solve", "solve")),
+    "Lay up IM7/8552 [0/90]2s, clamp the end at x = 0, pull the end at x = 200 with 30 N per mm of width, judge the plies by Tsai-Wu with "
+    "the interaction term taken as -0.5, and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 200 with 30 N per mm of width", edges=["end-x-high"], value="30", unit="N/mm",
+                  direction="+x"),
+             step("criterion", "judge the plies by Tsai-Wu with the interaction term taken as -0.5", criterion="tsai_wu"),
+             step("solve", "solve")),
+    "judge the plies by Tsai-Wu": plan(step("criterion", "judge the plies by Tsai-Wu", criterion="tsai_wu"), service=None),
+    "Lay up the panel with 8 plies of the T650/5320-1 plain weave, all at 0/90, clamp the end at x = 0, pull the end at x = 200 with 2 kN "
+    "and solve":
+        plan(step("layup", "Lay up the panel with 8 plies of the T650/5320-1 plain weave, all at 0/90", walls=["W1"],
+                  material="t650-5320-1-pw", layup="8 plies of the T650/5320-1 plain weave, all at 0/90"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("solve", "solve")),
 }
 
 

@@ -83,7 +83,7 @@ from .schemas import (
     SetupSearchJob,
     SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartMatchResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartRedrawRequest, PartMatchResponse, PartJointResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -109,7 +109,9 @@ from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import airfoil_library, design_find, design_library
+from . import airfoil_library, case_records, design_find, design_library
+from .records import DesignTaken
+from .schemas import CaseOutput, CaseWithdrawal
 from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, LibraryDesign, LibraryDesignListed, LibraryFound
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -1244,6 +1246,33 @@ def _resize_a_part(actor: str, request: Request, response: Response, change: dic
                                setup=head["setup"], not_found=not_found, design=change.get("design"))
 
 
+PART_REDRAWINGS = "/v1/part-redrawings"  # a part drawn from a description drawn again at other named sizes, its setup carried (ADR-0206 amendment 26)
+
+
+async def _read_part_redrawing(request: Request) -> PartRedrawRequest:
+    return await _read_with_a_map(request, PartRedrawRequest, "A part to draw again")
+
+
+@app.post(PART_REDRAWINGS, response_model=PartDrawingResponse)
+def draw_a_part_again(actor: Actor, request: Request, response: Response,
+                      problem: Annotated[PartRedrawRequest, Depends(_read_part_redrawing)]) -> PartDrawingResponse:
+    """A part drawn again at other named sizes on the page's own word (ADR-0206 amendment 26), as a `change_size` step's drawing is
+    (ADR-0215, `_resize_a_part`): the description the part was drawn from, the sizes that change, the map and the setup the page
+    holds. No model is called and no plan is made: the page asks when a rule in code says the drawing follows the setup (the gap
+    between sheets bonded face to face, which is half their layups and the adhesive). Answered as that drawing is, with the setup
+    carried over, everything of it that could not be carried, and the design with every size as drawn. A size the description does
+    not hold is a 422; the tool's own refusals (a size that draws no part) are answered `refused` in its words."""
+    own = problem.description.get("sizes")
+    if not isinstance(own, dict) or any(name not in own for name in problem.sizes):
+        raise HTTPException(status_code=422, detail="Each size to change is a named size of the description the part was drawn from")
+    if any(not math.isfinite(value) for value in problem.sizes.values()):
+        raise HTTPException(status_code=422, detail="Each size to change is a finite number")
+    sizes = {**own, **problem.sizes}
+    change = {"from": problem.description, "sizes": dict(problem.sizes), "design": {"id": problem.design, "sizes": sizes},
+              "description": {**problem.description, "sizes": sizes}}
+    return _resize_a_part(actor, request, response, change, problem.setup, problem.part_map)
+
+
 @app.post(PART_DRAWINGS, response_model=PartDrawingResponse)
 def draw_a_part(actor: Actor, request: Request, response: Response,
                 problem: Annotated[PartDrawingRequest, Depends(_read_part_drawing)]) -> PartDrawingResponse:
@@ -1378,15 +1407,11 @@ def check_part_setup(actor: Actor, request: Request, response: Response,
     return PartSetupResponse(run_id=None if run_id is None else str(run_id), state=found.state, check=check, seconds=seconds)
 
 
-@app.post(PART_PLATES, response_model=PartPlateResponse)
-def part_as_plate(actor: Actor, request: Request, response: Response,
-                  problem: Annotated[PartSetupRequest, Depends(_read_part_setup)]) -> PartPlateResponse:
-    """A part's model as the plate the plate engine takes (ADR-0206 amendment 13), from `part_map` and `setup` as `/v1/part-setups`
-    takes them. The fea package checks the setup in a process of its own, exactly as that route does (`LiveSolver.check_part_setup`),
-    and reads a ready one as a plate (`part_as_plate.plate_of`): one flat rectangular wall along x and y with its layup, supports and
-    loads in the plate's own words. Answered `plate` with the values a plate's run takes (`POST /v1/coupon-jobs`), `no plate` with the
-    reasons, `incomplete` with the check, or `refused` with the sentence. Nothing is solved, kept or changed; the run record holds the
-    request's size and SHA-256 and the state. 413, 422, 429 and 503 as for `/v1/part-setups`."""
+def _part_read_as(word: str, actor: Actor, request: Request, response: Response, problem: PartSetupRequest,
+                  without: str | None = None) -> dict[str, Any]:
+    """A part's model read as what another engine takes, `plate` or `joint` (ADR-0206 amendments 13 and 18): the setup checked in a
+    process of the fea package's own, and what the check answers under that word, as the answer's fields. `without`: the reason said
+    when a ready setup's check holds nothing under the word."""
     try:
         data = json.dumps({"part_map": problem.part_map, "setup": problem.setup}, ensure_ascii=False, allow_nan=False,
                           separators=(",", ":")).encode("utf-8")
@@ -1400,33 +1425,65 @@ def part_as_plate(actor: Actor, request: Request, response: Response,
     except LiveBusy as exc:
         raise HTTPException(status_code=429, detail=SETUP_BUSY) from exc
     except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
-        print(f"a part was not read as a plate: {exc}", flush=True)
+        print(f"a part was not read as a {word}: {exc}", flush=True)
         raise HTTPException(status_code=503, detail=SETUP_NOT_CHECKED) from exc
     seconds = round(found.seconds, 3)
-    check, plate = found.head.get("check"), found.head.get("plate")
+    check, read = found.head.get("check"), found.head.get(word)
     answer: dict[str, Any]
     if found.state == "incomplete" and isinstance(check, dict):
         answer = {"state": "incomplete", "check": check}
-    elif found.state == "ready" and isinstance(plate, dict) and plate.get("is") is True and isinstance(plate.get("values"), dict):
-        answer = {"state": "plate", "values": plate["values"]}
-    elif found.state == "ready" and isinstance(plate, dict) and plate.get("is") is False:
-        answer = {"state": "no plate", "reasons": [str(reason) for reason in plate.get("reasons") or []]}
+    elif found.state == "ready" and isinstance(read, dict) and read.get("is") is True and isinstance(read.get("values"), dict):
+        answer = {"state": word, "values": read["values"]}
+    elif found.state == "ready" and isinstance(read, dict) and read.get("is") is False:
+        answer = {"state": f"no {word}", "reasons": [str(reason) for reason in read.get("reasons") or []]}
+    elif found.state == "ready" and read is None and without is not None:
+        answer = {"state": f"no {word}", "reasons": [without]}
     else:
         if found.head.get("stopped") == "time":
             words = f"Checking this setup took longer than {live.timeout_s:g} seconds, so it was stopped."
         elif found.head.get("stopped") == "ended" or found.state == "ready":
-            words = "This setup could not be read as a plate: the check stopped before it finished."
+            words = f"This setup could not be read as a {word}: the check stopped before it finished."
         else:
             words = str(found.head.get("problem") or "The setup was not checked").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
         run_id = _record(request, actor, receipt, error=words)
         if run_id is not None:
             response.headers[RUN_ID_HEADER] = str(run_id)
-        return PartPlateResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
-    left_out = [str(words) for words in (plate or {}).get("left_out") or []] if isinstance(plate, dict) else []
+        return {"run_id": None if run_id is None else str(run_id), "state": "refused", "problem": words, "seconds": seconds}
+    left_out = [str(words) for words in (read or {}).get("left_out") or []] if isinstance(read, dict) else []
     run_id = _record(request, actor, receipt, response={"state": answer["state"], "reasons": len(answer.get("reasons") or []), "seconds": seconds})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
-    return PartPlateResponse(run_id=None if run_id is None else str(run_id), left_out=left_out, seconds=seconds, **answer)
+    return {"run_id": None if run_id is None else str(run_id), "left_out": left_out, "seconds": seconds, **answer}
+
+
+@app.post(PART_PLATES, response_model=PartPlateResponse)
+def part_as_plate(actor: Actor, request: Request, response: Response,
+                  problem: Annotated[PartSetupRequest, Depends(_read_part_setup)]) -> PartPlateResponse:
+    """A part's model as the plate the plate engine takes (ADR-0206 amendment 13), from `part_map` and `setup` as `/v1/part-setups`
+    takes them. The fea package checks the setup in a process of its own, exactly as that route does (`LiveSolver.check_part_setup`),
+    and reads a ready one as a plate (`part_as_plate.plate_of`): one flat rectangular wall along x and y with its layup, supports and
+    loads in the plate's own words. Answered `plate` with the values a plate's run takes (`POST /v1/coupon-jobs`), `no plate` with the
+    reasons, `incomplete` with the check, or `refused` with the sentence. Nothing is solved, kept or changed; the run record holds the
+    request's size and SHA-256 and the state. 413, 422, 429 and 503 as for `/v1/part-setups`."""
+    return PartPlateResponse(**_part_read_as("plate", actor, request, response, problem))
+
+
+PART_JOINTS = "/v1/part-joints"  # a part's model as the joint the hand calculation takes, or why it is none, answered and not kept (ADR-0206 amendment 18)
+NO_BOND = "The setup bonds no walls to each other, and a joint worked by hand is two walls bonded through an adhesive."
+
+
+@app.post(PART_JOINTS, response_model=PartJointResponse)
+def part_as_joint(actor: Actor, request: Request, response: Response,
+                  problem: Annotated[PartSetupRequest, Depends(_read_part_setup)]) -> PartJointResponse:
+    """A part's model as the bonded joint the hand calculation takes (ADR-0206 amendment 18), from `part_map` and `setup` as
+    `/v1/part-setups` takes them. The fea package checks the setup in a process of its own, exactly as that route does, and reads a
+    ready one that bonds walls as a joint (`part_as_joint.joint_of`): two walls bonded through an adhesive along a lap and pulled
+    along it. Answered `joint` with the table `/v1/joints/analyze` takes, `no joint` with the reasons, `incomplete` with the check, or
+    `refused` with the sentence. Nothing is solved, kept or changed; the run record holds the request's size and SHA-256 and the
+    state. 413, 422, 429 and 503 as for `/v1/part-setups`."""
+    bonds = isinstance(problem.setup.get("connections"), list) and bool(problem.setup["connections"])
+    # a setup that bonds nothing is told so; one that does and comes back with no joint beside its check was not read to the end
+    return PartJointResponse(**_part_read_as("joint", actor, request, response, problem, without=None if bonds else NO_BOND))
 
 
 async def _read_part_match(request: Request) -> PartMatchRequest:
@@ -2095,20 +2152,76 @@ def put_project(project_id: uuid.UUID, project: ProjectInput, actor: Actor, requ
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    if row.kind == "model":
-        _keep_finished_model(engine, row)
     response.status_code = 201 if created else 200
     return ProjectOutput.of(row)
 
 
-def _keep_finished_model(engine, row) -> None:
-    """A finished model (one with a done solve) kept on its owner's own shelf of designs (ADR-0214 amendment 1), so a part they describe
-    or bring next is found beside ours; private to them and deleted with the project. The project is saved whatever comes of this."""
+# ----------------------------------------------------------------------------- a job closed as verified, and withdrawn (ADR-0222)
+
+PROJECT_CASE = PROJECTS + "/{project_id}/case"
+NOT_A_CLOSER = "A job is closed as verified by a reviewing engineer named to do so. Your sign-in is not one of them."
+NOT_CLOSED = "This job is not closed, so there is nothing to withdraw."
+
+
+def _closes_cases(request: Request) -> bool:
+    """Whether this request may close a job as verified (ADR-0222): the signed-in email Cloudflare Access verified is one of the
+    team's reviewing engineers' (`ANISOTROPY_REVIEWER_EMAILS`) or a founder's. Nothing the request itself says can turn it on, so with
+    no sign-in in front of the API (a local run, a service token) nobody closes a job here; and it is no tool, so no agent does."""
+    settings = getattr(request.app.state, "settings", None)
+    email = getattr(request.state, "user_email", None)
+    return settings is not None and email is not None and email.strip().lower() in (settings.reviewer_emails | settings.founder_emails)
+
+
+def _case_of(request: Request, engine, row) -> CaseOutput:
     try:
-        design_library.keep(engine, project_id=row.id, name=row.name, model=row.content.get("model"), actor=row.actor,
-                            user_email=row.user_email, now=dt.datetime.now(dt.timezone.utc))
+        return CaseOutput(**case_records.view(engine, row, may_close=_closes_cases(request)))
     except SQLAlchemyError as exc:
-        print(f"project {row.id}'s finished model was not kept on its owner's shelf: {str(exc).splitlines()[0]}", flush=True)
+        raise _database_error(exc) from exc
+
+
+@app.get(PROJECT_CASE, response_model=CaseOutput)
+def project_case(project_id: uuid.UUID, actor: Actor, request: Request) -> CaseOutput:
+    """A project's case, to its owner alone (ADR-0222): open, closed as verified or withdrawn; who closed it, when, on which solve and
+    by which versions; whether it can be closed as it stands and whether this sign-in may close it. Only a closed job is ever found
+    as memory. 404 when the project is not the requester's."""
+    engine, row = _requesters_project(request, actor, project_id)
+    return _case_of(request, engine, row)
+
+
+@app.post(PROJECT_CASE + "/close", response_model=CaseOutput)
+def close_project_case(project_id: uuid.UUID, actor: Actor, request: Request) -> CaseOutput:
+    """A model's job closed as verified (ADR-0222), by its owner when their sign-in is one of the team's reviewing engineers' or a founder's: from now on
+    it may be found as memory, its design on its owner's shelf (ADR-0214 amendment 2). The record keeps who closed it, when, the solve
+    it was closed on, the model's digest and the versions of the solver and of the agents that made it. 403 for any other sign-in and
+    for none; 422 with the reason when the job cannot be closed as it stands: no finished solve, a setup or a part changed since it,
+    a solve that is not the owner's or has no receipt. Closing a closed job records it as it stands now. Not a tool: no agent closes a job."""
+    engine, row = _requesters_project(request, actor, project_id)
+    if not _closes_cases(request):
+        raise HTTPException(status_code=403, detail=NOT_A_CLOSER)
+    try:
+        case_records.close(engine, row, closed_by=request.state.user_email, now=dt.datetime.now(dt.timezone.utc))
+    except case_records.NotReady as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (DesignTaken, LookupError) as exc:
+        raise HTTPException(status_code=409, detail="This job could not be closed: its project changed while it was being closed. Try again.") from exc
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return _case_of(request, engine, row)
+
+
+@app.post(PROJECT_CASE + "/withdraw", response_model=CaseOutput)
+def withdraw_project_case(project_id: uuid.UUID, withdrawal: CaseWithdrawal, actor: Actor, request: Request) -> CaseOutput:
+    """A closed job withdrawn from memory by its owner, saying why (ADR-0222): it is no longer found, its design leaves the owner's
+    shelf, and its record keeps who withdrew it, when and why. The project itself is untouched. 409 when the job is not closed."""
+    engine, row = _requesters_project(request, actor, project_id)
+    try:
+        found = case_records.withdraw(engine, row, by=getattr(request.state, "user_email", None) or actor, why=withdrawal.why,
+                                      now=dt.datetime.now(dt.timezone.utc))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if found is None:
+        raise HTTPException(status_code=409, detail=NOT_CLOSED)
+    return _case_of(request, engine, row)
 
 
 @app.get(PROJECTS + "/{project_id}", response_model=ProjectOutput)

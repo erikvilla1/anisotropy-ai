@@ -1,0 +1,181 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "two-hole-plate-half-model",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "symmetry",
+  "half_model",
+  "holes",
+  "pressure",
+  "library_material"
+ ],
+ "ask": "Plate 300 x 160 mm with two 20 mm holes on its long centre line, each 80 mm from the middle. Clamped along both 160 mm ends, 7 kPa on one face. It's symmetric about the centre line, so model half of it if you like. IM7/8552, 0.183 mm plies, [45/-45/0/90]2s, 0 deg along the 300 mm length. Lowest strength ratio by max stress, and where?",
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 300,
+    "width_mm": 160
+   },
+   "holes": [
+    {
+     "diameter_mm": 20,
+     "at_mm": [
+      80,
+      70
+     ]
+    },
+    {
+     "diameter_mm": 20,
+     "at_mm": [
+      80,
+      230
+     ]
+    }
+   ]
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Plate",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 90,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 0,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": -45,
+       "thickness_mm": 0.183
+      },
+      {
+       "material": "im7-8552",
+       "angle_degrees": 45,
+       "thickness_mm": 0.183
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         80,
+         0,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         80,
+         300,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 7,
+     "pushes_on": "side_a"
+    }
+   ],
+   "criterion": "max_stress"
+  },
+  "answers": [
+   "strength_ratio",
+   "first_ply_failure"
+  ]
+ }
+}

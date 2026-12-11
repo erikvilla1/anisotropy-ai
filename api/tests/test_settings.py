@@ -256,6 +256,18 @@ def test_no_founder_sees_every_upload_and_the_connectors_route_keeps_access_unle
         assert load_settings(environ).founder_emails == frozenset() and load_settings(environ).connector_uploads is False
 
 
+def test_the_reviewing_engineers_are_named_by_email_behind_access_and_by_nothing_else():
+    from anisotropy_api.settings import REVIEWER_EMAILS_VARIABLE
+    for environ in (ON, OFF, BEHIND_ACCESS):
+        assert load_settings(environ).reviewer_emails == frozenset()
+    settings = load_settings({**BEHIND_ACCESS, REVIEWER_EMAILS_VARIABLE: " Engineer@Example.com , second@example.com "})
+    assert settings.reviewer_emails == frozenset({"engineer@example.com", "second@example.com"}) and settings.founder_emails == frozenset()
+    with pytest.raises(RuntimeError, match="must list emails"):
+        load_settings({**BEHIND_ACCESS, REVIEWER_EMAILS_VARIABLE: "an engineer"})
+    with pytest.raises(RuntimeError, match="who closes a job as verified by signed-in email, which only Cloudflare Access gives"):
+        load_settings({**ON, REVIEWER_EMAILS_VARIABLE: "engineer@example.com"})
+
+
 def test_the_founders_are_named_by_email_behind_access():
     settings = load_settings({**BEHIND_ACCESS, FOUNDER_EMAILS_VARIABLE: " One@Example.com , two@example.com "})
     assert settings.founder_emails == frozenset({"one@example.com", "two@example.com"})

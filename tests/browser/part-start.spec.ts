@@ -183,6 +183,26 @@ test("where the deployment says so, a plate stated with its sizes in the start b
   expect(drafts).toEqual([]);
 });
 
+test("with the plates switch off, a plate with a mass hung from a corner still goes whole to the part's page, where that place can be stated (ADR-0206 amendment 27)", async ({ page }) => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
+  await api(page, () => PROPOSED);
+  const requested: Record<string, unknown>[] = [], drafts: string[] = [];
+  await page.route(/\/v1\/(workspace\/assistant|workspace\/drafts|part-requests.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true, plates_on_model: false });
+    if (path === "/v1/workspace/drafts") { drafts.push(path); return route.fulfill({ status: 500, body: "no draft is asked" }); }
+    if (path === "/v1/part-requests") { requested.push(request.postDataJSON()); return json(contract.staged); }
+    return json(contract.shape);
+  });
+  const plate = "Check a flat plate 420 mm by 260 mm, [0/90]3s IM7/8552, clamped along the left edge with a 3 kg lamp hung from the far top corner";
+  await startWith(page, plate);
+  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  await expect.poll(() => requested).toEqual([{ ask: plate }]);
+  expect(drafts).toEqual([]);
+});
+
 test("a shape stage stated as a library design names the design on the drawn model: sizes said are the engineer's, the rest stay dashed proposals (ADR-0215)", async ({ page }) => {
   const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
   await api(page, () => PROPOSED);
