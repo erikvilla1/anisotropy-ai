@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { approvedOnward, currentStage, endedWords, laterWork, factLines, modelToName, movesOn, notPlacedWords, readAgentRequest, requestEnded, stageHeading, stageMark, stageNote, statesShape } from "../lib/agent-requests";
+import { approvedOnward, currentStage, endedWords, laterWork, factLines, modelToName, movesOn, notPlacedWords, readAgentRequest, requestEnded, stageHeading, stageMark, stageNote, statesShape, verificationAsks, verificationRound } from "../lib/agent-requests";
 import { asksWingPlan, asksWingStages, routeWingAsk } from "../lib/wing-chat";
 import { proposalLabel, proposalOutline, stretchWords, wingProposals } from "../lib/wing-proposal";
 
@@ -159,4 +159,63 @@ test("a number the sentence writes and no step uses is said under the stages; no
   const older = readAgentRequest({ ...CONTRACT.staged, not_placed: null });
   assert.equal(older.notPlaced, null);
   assert.equal(notPlacedWords(older), null);
+});
+
+// A Verification agent's stage (ADR-0221 amendment 1) as the page reads it, from the API's own answers at each of its moments
+// (tests/fixtures/orchestrator/part-verification*.json, written by api/tests/test_verification_stage.py on made-up parts).
+const VERIFIED = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-verification.json", "utf8"));
+const QUESTIONED = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-verification-question.json", "utf8"));
+
+test("a verification stage waits for the engineer at its rule, then at the step a round offers; the page never approves that step by itself", () => {
+  const proposed = readAgentRequest(VERIFIED.proposed);
+  const stage = proposed.stages[0];
+  assert.deepEqual([stage.shown, stage.onlyReads, stage.approval, stage.state, stage.plan], [["Verification"], true, "engineer", "waiting", null]);
+  assert.deepEqual(stage.verifying?.lines, VERIFIED.proposed.stages[0].verification.rule.lines);
+  assert.ok(/reads within 3 % of 140 MPa/.test(stage.verifying!.lines[0]));
+  assert.deepEqual([verificationAsks(stage), verificationRound(stage)], ["confirm", null]);
+  assert.deepEqual(stageHeading(proposed), { heading: "One stage", aside: "Nothing is compared until you confirm" });
+  assert.equal(stageMark(proposed, stage), "waiting");
+  assert.deepEqual(factLines(stage), { found: null, more: [] });
+
+  const fix = readAgentRequest(VERIFIED.fix);
+  const offered = fix.stages[0];
+  assert.equal(verificationAsks(offered), "step");
+  assert.equal(offered.plan?.state, "proposed");
+  assert.deepEqual(stageHeading(fix), { heading: "One stage", aside: "Nothing changes until you approve" });
+  const round = verificationRound(offered)!;
+  assert.deepEqual([round.round, round.verdict], ["Round 1 of 3", "Not matched yet: the line does not hold."]);
+  assert.equal(round.step, "Solve the part on three meshes, each finer, to see whether this value has settled.");
+  assert.deepEqual([round.compared.length, round.question, round.more.some((line) => line.includes(round.step!))], [1, null, false]);
+  assert.ok(/: ours 127 MPa, the target 140 MPa, -9.3 %: outside 3 %\.$/.test(round.compared[0]));
+  // one approval a request covers working stages only: a verification's step waits for its own tap, even in a request approved before
+  assert.deepEqual(approvedOnward(fix, true, { 1: { stage: "proposed", problem: null } }), []);
+  // approved and running: the stage waits on the step, and offers nothing
+  const running = readAgentRequest({ ...VERIFIED.fix, stages: [{ ...VERIFIED.fix.stages[0], plan: VERIFIED.approved.plan }] });
+  assert.equal(verificationAsks(running.stages[0]), null);
+
+  const ended = readAgentRequest(VERIFIED.ended);
+  const last = ended.stages[0];
+  assert.deepEqual([ended.state, last.state, verificationAsks(last)], ["done", "done", null]);
+  assert.equal(verificationRound(last)?.round, "Round 2 of 3");
+  assert.ok(verificationRound(last)?.verdict?.startsWith("Cannot match:"));
+  assert.deepEqual(stageHeading(ended), { heading: "Done", aside: "" });
+});
+
+test("a round's question is checked further from the stage, to the round limit; a question before any rule is answered in the message box", () => {
+  const asked = readAgentRequest(QUESTIONED.asked);
+  assert.equal(verificationAsks(asked.stages[0]), "further");
+  assert.equal(verificationRound(asked.stages[0])!.question, "Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?");
+  assert.ok(!verificationRound(asked.stages[0])!.more.some((line) => line.startsWith("One question:")), "the question is said once");
+  assert.deepEqual(stageHeading(asked), { heading: "One stage", aside: "Waiting for you" });
+  const ended = readAgentRequest(QUESTIONED.ended);
+  assert.deepEqual([verificationAsks(ended.stages[0]), verificationRound(ended.stages[0])?.round], [null, "Round 3 of 3"]);
+  assert.equal(verificationRound(ended.stages[0])?.verdict, "Not matched after 3 rounds, the most one verification takes.");
+
+  const before = QUESTIONED.proposed.stages[0];
+  const asking = readAgentRequest({ ...QUESTIONED.proposed, stages: [{ ...before, note: "Which point is the tip?", verification: { ...before.verification, rule: null, question: "Which point is the tip?" } }] });
+  assert.deepEqual([verificationAsks(asking.stages[0]), asking.stages[0].verifying?.lines], ["answer", []]);
+  assert.equal(stageNote(asking, asking.stages[0]), "Which point is the tip?");
+  // any other stage holds no verification
+  assert.equal(at("staged").stages[0].verifying, null);
+  assert.equal(verificationAsks(at("staged").stages[0]), null);
 });

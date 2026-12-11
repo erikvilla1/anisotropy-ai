@@ -24,10 +24,10 @@ WORDS = ROOT / "tests" / "fixtures" / "specialists" / "words.json"
 BANKS = ROOT / "tests" / "assistant-questions"
 WRITE = "ANISOTROPY_WRITE_SPECIALIST_FIXTURES"
 AGENTS = ("coupon-plate", "first-draft", "joint", "part", "part-start", "repair", "wing")  # the planners
-WORK_AGENTS = ("cad", "composite", "fea", "layup", "optimization", "repair", "report")
+WORK_AGENTS = ("cad", "composite", "fea", "layup", "optimization", "repair", "report", "verification")
 # The plan: they start read-only, part of no planner yet; the Report agent reads only, and is asked in a call of its own (ADR-0192).
 # Composite left them when it took a part's material and criterion steps (ADR-0210 amendment 2).
-READ_ONLY = ("optimization", "report")
+READ_ONLY = ("optimization", "report", "verification")  # the Verification agent reads only too (ADR-0221)
 
 
 def now() -> dict:
@@ -195,7 +195,7 @@ OWNERS = {
                     "move_rib": "cad", "add_steps": "repair", "remove_steps": "repair", "set_steps": "repair", "regroup": "repair",
                     "regroup_steps": "repair"},
     "part": {"material": "composite", "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "pressure": "fea",
-             "criterion": "composite", "free": "fea", "unload": "fea", "probe": "fea", "bond_walls": "fea", "solve": "fea", "study": "fea", "cases": "fea", "design": "layup",
+             "criterion": "composite", "free": "fea", "unload": "fea", "probe": "fea", "bond_walls": "fea", "solve": "fea", "study": "fea", "cases": "fea", "buckling": "fea", "design": "layup",
              "repair": "repair",
              "answer": "fea", "coupon": "fea"},
     "repair": {name: "repair" for name in ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "hold", "gauge", "weave",
@@ -206,7 +206,7 @@ OWNERS = {
 }
 # Where each agent's words are: the planners whose instructions hold sentences that are that agent's work alone.
 WORDS_ON = {"cad": ["first-draft", "part-start"], "composite": ["part"], "fea": ["part"], "layup": ["coupon-plate", "part", "wing"], "optimization": [],
-            "repair": ["part", "repair"], "report": ["write"]}
+            "repair": ["part", "repair"], "report": ["write"], "verification": ["target"]}
 
 
 def test_the_planners_are_made_of_agents_by_work_and_each_tool_has_at_most_one_owner():

@@ -19,6 +19,14 @@ repair's file on POST /v1/repairs/analyze (-analyze.json). Each repair is one so
 
     python scripts/make-part-page-fixtures.py <folder with product-wing.step> --repairs
 
+With `--field` it writes the library's angle (two walls meeting at a corner, `angle-surfaces`) clamped along the base's far edge and
+pushed along the upright's top, solved with the values by element its job keeps (ADR-0223): the map, the setup, the solve as the page
+polls it and the field GET /v1/part-solves/{id}/field answers, one file (angle-field.json), so the page's colours and its answer card
+come from the same solve. The smallest of the library's parts drawn as surfaces, with no hole; its field is still most of a megabyte
+(the skin panel's would be two).
+
+    python scripts/make-part-page-fixtures.py <folder with angle-surfaces.step> --field
+
 With `--references` it writes what the part's chat is answered from for a question of rules or theory (ADR-0127 amendment 1): POST
 /v1/workspace/theory-sections with `about` "part", as the page asks it, for the bank's questions of the pages and one the pages do not
 cover (part-references.json). It needs no STEP file; `--api` names another address of the API.
@@ -75,10 +83,37 @@ def main(folder: Path) -> None:
               result.get("mesh"), polls[-1].get("problem"))
 
 
-def polled(started_with: dict) -> list[dict]:
+def field(folder: Path) -> None:
+    """The angle solved as the page polls it, and the field its job wrote, read as the page reads it."""
+    name = "angle-surfaces"
+    step = base64.b64encode((folder / f"{name}.step").read_bytes()).decode()
+    _, _, read = asked("POST", "/v1/part-maps", {"file_base64": step})
+    read["run_id"] = None
+    base, upright = read["map"]["walls"]
+    far = max(base["edges"], key=lambda e: e["centre_mm"][0])  # the base's edge away from the corner
+    top = max(upright["edges"], key=lambda e: e["centre_mm"][2])  # the upright's top
+    setup = {"schema": "anisotropy.part-setup.v1",
+             "regions": [{"id": "R1", "name": "Angle", "walls": [base["id"], upright["id"]], "zero_degrees": [0, 1, 0],
+                          "plies": [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.18288} for a in (45, -45, 0, 90, 90, 0, -45, 45)]}],
+             "supports": [{"id": "S1", "on": [{"wall": base["id"], "edge": far["id"]}], "holds": "clamped"}],
+             "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": upright["id"], "edge": top["id"]}], "force_N": [2, 0, 0]}]}
+    polls = polled({"file_base64": step, "part_map": read["map"], "setup": setup}, "/v1/part-solves")
+    assert polls[-1]["state"] == "done", polls[-1]
+    status, _, values = asked("GET", f"/v1/part-solves/{polls[-1]['job_id']}/field")
+    assert status == 200, values
+    about = ("Answers of the API for the part page's browser test of the values by element (ADR-0223), from the fea test library's public "
+             f"part {name}; written by scripts/make-part-page-fixtures.py --field from a running API")
+    with open(OUT / "angle-field.json", "w", encoding="utf-8", newline="\n") as f:
+        json.dump({"about": about, "read": read, "setup": setup, "polls": polls, "field": values}, f, ensure_ascii=False, separators=(",", ":"))
+        f.write("\n")
+    result = polls[-1]["result"]
+    print(result["mesh"]["elements"], result["walls"][0]["lowest_strength_ratio"], result["displacement"]["largest_mm"], values["left_out"])
+
+
+def polled(started_with: dict, route: str = "/v1/part-repairs") -> list[dict]:
     """A job started and polled until it ends: each state and stage once, and the end; the run ids taken out. Polled often, since the
     check, the site and the hand working each take a second or two."""
-    status, headers, started = asked("POST", "/v1/part-repairs", started_with)
+    status, headers, started = asked("POST", route, started_with)
     assert status == 202, started
     polls, seen = [started], {(started["state"], started.get("stage"))}
     while polls[-1]["state"] in ("queued", "running"):
@@ -151,6 +186,8 @@ if __name__ == "__main__":
         API = sys.argv[sys.argv.index("--api") + 1]
     if "--references" in sys.argv[1:]:
         references()
+    elif "--field" in sys.argv[2:]:
+        field(Path(sys.argv[1]))
     elif "--repairs" in sys.argv[2:]:
         repairs(Path(sys.argv[1]))
     else:

@@ -9,7 +9,9 @@ import type { PartMap, PartResult } from "../../lib/studio-api";
 // (tests/fixtures/part-page/, written by scripts/make-part-page-fixtures.py from a running API on the fea library's public parts), and
 // the plans and approvals of the API's contract (tests/fixtures/planner/part-*.json, written by api/tests/test_part_plans_api.py).
 
-type Recorded = { read: { map: unknown; drawing: { walls: { id: string }[] } }; setup: unknown; polls: Record<string, unknown>[] };
+type Recorded = { read: { map: unknown; drawing: { walls: { id: string }[] } }; setup: unknown; polls: Record<string, unknown>[];
+  /** the values by element the solve's job kept (ADR-0223), where it kept them */
+  field?: unknown };
 const recorded = (name: string): Recorded => JSON.parse(readFileSync(`tests/fixtures/part-page/${name}.json`, "utf8"));
 const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
 // the sections the API finds for a question of rules or theory (ADR-0127 amendment 1), by question: written by
@@ -59,6 +61,9 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
       return json(polls[0], 202, { Location: `/v1/part-solves/${job}` });
     }
     if (path === `/v1/part-solves/${job}`) { polled = Math.min(polled + 1, polls.length - 1); return json(polls[polled]); }
+    if (path === `/v1/part-solves/${job}/field`) {  // the values by element the job kept (ADR-0223), or none
+      return part.field ? json(part.field) : json({ detail: "This solve kept no values by element. Solve the part again to see them." }, 404);
+    }
     if (path === `/v1/part-solves/${job}/model`) {  // the model solved, as the job wrote it for Abaqus or Ansys (ADR-0180)
       const program = new URL(request.url()).searchParams.get("program");
       asked.models.push(program);
@@ -1185,6 +1190,87 @@ test("bonded walls that are no joint worked by hand are said in the server's sen
   expect(joint.worked).toEqual([]);
 });
 
+// the library's angle solved once, and the values by element its job kept beside the answer (ADR-0223): written together by
+// scripts/make-part-page-fixtures.py --field from a running API, so the colours and the card come from the same solve
+const ANGLE = recorded("angle-field");
+
+/** A kept model whose last solve ended done (ADR-0206 amendment 6), opened from its address: its file read again, its solve read
+ * again, and the solve's values by element when `field` is kept. */
+async function keptSolve(page: Page, part: Recorded) {
+  const done = part.polls.at(-1)!;
+  const asked = await api(page, part, [], {}, [done, done]); // read once and done, as a kept solve is
+  const kept = await keeping(page);
+  const id = "0b6f6c0e-6a43-4d3e-9a52-8d2f5b1c7e10";
+  const file = { file_base64: FILE.toString("base64"), name: "angle.step" };
+  kept.files.set(id, file);
+  kept.projects.set(id, { id, kind: "model", name: "angle.step", form_version: null, units: null, designation: null, last_check_run_id: null,
+    created_at: "2026-12-11T04:00:00Z", updated_at: "2026-12-11T04:00:00Z", jobs: [],
+    content: { model: { schema: "anisotropy.model.v1", part_map: part.read.map, setup: part.setup, sources: {}, solve: { job: String(done.job_id), setup: part.setup },
+      file: { name: file.name, bytes: FILE.length, sha256: "0".repeat(64) } } } });
+  await page.goto(`/workspace/part?project=${id}`);
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  return asked;
+}
+
+test("a solve's values by element colour the part in twelve bands, its legend topped by the card's own number; Display shows each the field holds and a probe reads an element (ADR-0223)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await keptSolve(page, ANGLE);
+  const model = page.getByTestId("part-model");
+  const result = ANGLE.polls.at(-1)!.result as PartResult;
+  await expect(model).toHaveAttribute("data-field", "used");
+  await expect(model).toHaveAttribute("data-elements", String(result.mesh.elements));
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "field");
+  await expect(page.getByTestId("part-legend")).toContainText(`${result.mesh.elements.toLocaleString("en-US")} elements`);
+  await expect(page.getByTestId("part-field-left-out")).toHaveCount(0);
+
+  // strength used: the top of the bands is 100 over the lowest ratio the card prints, where the card says it fails first
+  const ratio = (await page.getByTestId("part-answer-lowest").locator("dd").textContent())!.split(" ")[0];
+  const lowest = Math.min(...result.walls.map((w) => w.lowest_strength_ratio ?? Infinity));
+  await expect(page.getByTestId("part-field-top")).toHaveText(Number((100 / lowest).toPrecision(4)).toString());
+  await expect(page.getByTestId("part-field-top-note")).toHaveText(`Top: 100 / ${ratio}, the lowest strength ratio`);
+  await expect(page.getByTestId("part-field-legend").locator(".part-field-legend-v span")).toHaveCount(13);
+  await expect(page.getByTestId("part-spot")).toContainText(`ratio ${ratio}`);
+
+  // a probe: the element under the pointer, its wall and its values, pointed at where the part fails first (its mark's place on the view)
+  const frame = (await model.boundingBox())!;
+  const mark = await page.locator(".part-spot").first().evaluate((el) => (el as HTMLElement).style.transform.match(/-?[\d.]+/g)!.map(Number));
+  await page.mouse.move(frame.x + mark[0] - 3, frame.y + mark[1] + 3);
+  await page.mouse.move(frame.x + mark[0] - 2, frame.y + mark[1] + 2);
+  await expect(page.getByTestId("part-field-probe")).toContainText(/^Element \d+ · W\d/);
+  await expect(page.getByTestId("part-field-probe")).toContainText("Strength used");
+
+  // displacement: the top is the card's largest, marked where the card says
+  await page.getByTestId("part-field-display").click();
+  await expect(page.getByRole("menuitemradio")).toHaveText(["Strength used", "Displacement", "Mesh"]);
+  await page.getByRole("menuitemradio", { name: "Displacement" }).click();
+  await expect(model).toHaveAttribute("data-field", "displacement");
+  const largest = (await page.getByTestId("part-answer-displacement").locator("dd").textContent())!.split(" mm")[0];
+  await expect(page.getByTestId("part-field-top")).toHaveText(largest);
+  await expect(page.getByTestId("part-field-mark")).toHaveText(`Largest displacement ${largest} mm`);
+  await expect(page.getByTestId("part-spot")).toHaveCount(0); // where it fails first belongs to the strength
+
+  // the plain mesh: no bands, no legend; and the edges can be put away
+  await page.getByTestId("part-field-display").click();
+  await page.getByRole("menuitemradio", { name: "Mesh" }).click();
+  await expect(model).toHaveAttribute("data-field", "plain");
+  await expect(page.getByTestId("part-field-legend")).toHaveCount(0);
+  await expect(page.getByTestId("part-field-edges")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("part-field-edges").click();
+  await expect(page.getByTestId("part-field-edges")).toHaveAttribute("aria-pressed", "false");
+  expect(errors).toEqual([]);
+});
+
+test("a solve that kept no values by element is drawn as before, each wall in its strength used, and nothing is said of it", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await keptSolve(page, { ...ANGLE, field: undefined });
+  await expect(page.getByTestId("part-legend")).toHaveAttribute("data-shows", "used");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-field", "");
+  await expect(page.getByTestId("part-field-tools")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 const SHOTS = process.env.PART_SHOTS;
 const SIZES = [{ width: 1440, height: 900 }, { width: 1568, height: 717 }, { width: 390, height: 844 }];
 
@@ -1372,6 +1458,146 @@ test("a part's sentence is worked as a stage on the map and the setup the page h
   await expect(card.locator("li[data-step='5']")).toContainText("Solved: lowest strength ratio 16.9 on W2");
   await expect(page.getByTestId("card-verdict")).toHaveText("Holds. Lowest strength ratio 16.9, on W2 (Lower skin): no ply fails under the loads stated.");
   await expect(page.locator("body")).not.toContainText("CalculiX");
+  expect(errors).toEqual([]);
+});
+
+// ------------------------------------------------------------------------------------------- a result held against a stated value (ADR-0221)
+
+/** The requests of a Verification agent's stage as the API answers them (tests/fixtures/orchestrator/part-verification*.json, written
+ * by api/tests/test_verification_stage.py on made-up parts): the sentence listed, then each call in turn answered by `next`. */
+async function verifying(page: Page, staged: unknown, next: (path: string, body: Record<string, unknown>) => unknown) {
+  const sent: { path: string; body: Record<string, unknown> }[] = [];
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/part-requests") return json(staged);
+    const body = request.postDataJSON() as Record<string, unknown>;
+    sent.push({ path: path.replace(/^\/v1\/part-requests\/[^/]+/, ""), body });
+    return json(next(path.replace(/^\/v1\/part-requests\/[^/]+/, ""), body));
+  });
+  return sent;
+}
+
+test("a value stated from a test is held against the result: the pass rule is confirmed first, a round's step is approved like any plan, and cannot match is said plainly (ADR-0221 amendment 1)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-verification.json", "utf8"));
+  const empty = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
+  const study = contract.fix.stages[0].plan;
+  const approval = { ...contract.approved, setup: empty };
+  const asked = await api(page, WING, [], approval);
+  const solved = () => asked.steps.some((s) => s.n === 2 && s.body.state === "done");
+  const running = { ...contract.fix, stages: [{ ...contract.fix.stages[0], plan: contract.approved.plan }] };
+  const sent = await verifying(page, contract.staged, (path) => (path === "/stages/1/round" ? contract.fix
+    : !asked.approvals.length ? contract.proposed : solved() ? contract.ended : running));
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, contract.staged.ask);
+
+  // the rule is stated in lines and waits: nothing is compared, and no plan is asked for
+  const card = page.getByTestId("stage-card");
+  await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+  await expect(card.getByTestId("stage-agent")).toHaveText(["Verification"]);
+  await expect(card.getByTestId("stage-aside")).toHaveText("Nothing is compared until you confirm");
+  await expect(card.getByTestId("verification-rule").locator("li")).toHaveText(contract.proposed.stages[0].verification.rule.lines);
+  await expect(card.getByTestId("verification-round")).toHaveCount(0);
+  await expect(card.getByTestId("plan-card")).toHaveCount(0);
+  expect(sent).toEqual([{ path: "/advance", body: { part_map: WING.read.map, setup: empty } }]);
+  await card.scrollIntoViewIfNeeded();
+  await card.screenshot({ path: `${process.env.PLANNER_SHOTS ?? ".local/website/screenshots"}/stage-card-verification-rule.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+
+  // confirmed: the first round is worked by the server, and the one step it offers is a plan that waits for its own approval
+  await card.getByTestId("verification-confirm").click();
+  await expect(card.getByTestId("verification-round")).toHaveText("Round 1 of 3");
+  await expect(card.getByTestId("verification-verdict")).toHaveText("Not matched yet: the line does not hold.");
+  expect(sent.at(-1)).toEqual({ path: "/stages/1/round", body: { part_map: WING.read.map, setup: empty } });
+  const plan = card.getByTestId("plan-card");
+  await expect(plan).toHaveAttribute("data-in-stage", "true");
+  await expect(plan.getByTestId("plan-approve")).toBeVisible();
+  await expect(card.getByTestId("verification-step")).toHaveText("One step, on your approval: Solve the part on three meshes, each finer, to see whether this value has settled.");
+  await expect(card.getByTestId("verification-without")).toBeVisible();
+  await expect(card.getByTestId("stage-aside")).toHaveText("Nothing changes until you approve");
+  await page.waitForTimeout(1500);
+  expect(asked.approvals).toEqual([]); // never approved by the page itself
+  await card.scrollIntoViewIfNeeded();
+  await card.screenshot({ path: `${process.env.PLANNER_SHOTS ?? ".local/website/screenshots"}/stage-card-verification-step.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+
+  // approved: the page carries the study as a solve and reports it; the round after reads it and ends the stage with its answer
+  await plan.getByTestId("plan-approve").click();
+  await expect.poll(() => asked.solves.length).toBe(1);
+  expect(asked.approvals).toEqual([{ part_map: WING.read.map, setup: empty, base: study.base }]);
+  expect(asked.solves[0].mesh_study).toBe(true);
+  await expect(card).toHaveAttribute("data-state", "done", { timeout: 40_000 });
+  await expect(card.getByTestId("verification-round")).toHaveText("Round 2 of 3");
+  await expect(card.getByTestId("verification-verdict")).toContainText("Cannot match: the line does not hold");
+  await expect(card.getByTestId("verification-confirm")).toHaveCount(0);
+  await expect(card.getByTestId("verification-without")).toHaveCount(0);
+  await expect(card.getByTestId("stage-read-only")).toHaveText("Read only: nothing was changed.");
+  await expect(card.locator("li[data-stage='1']")).toHaveAttribute("data-mark", "done");
+  await card.scrollIntoViewIfNeeded();
+  await card.screenshot({ path: `${process.env.PLANNER_SHOTS ?? ".local/website/screenshots"}/stage-card-verification-ended.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+  expect(errors).toEqual([]);
+});
+
+test("a pass rule is changed in the message box before it is confirmed; a round's question is checked further to the round limit, and a step is left out on a tap (ADR-0221 amendment 1)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-verification-question.json", "utf8"));
+  const stepped = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-verification.json", "utf8"));
+  const empty = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
+  const asked = await api(page, WING, [], {});
+  const changed = { ...contract.proposed, stages: [{ ...contract.proposed.stages[0], changes: ["the load was 0.5 lbf"] }] };
+  let rounds = 0;
+  const sent = await verifying(page, contract.staged, (path) => (path === "/stages/1/change" ? changed
+    : path === "/stages/1/round" ? [contract.asked, contract.further, contract.ended][rounds++] : contract.proposed));
+  await drop(page, "example-wing.step");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-drawn", "true");
+  await say(page, contract.staged.ask);
+  const card = page.getByTestId("stage-card");
+  await expect(card.getByTestId("verification-confirm")).toBeVisible({ timeout: 15_000 });
+
+  // Change: the next message is the engineer's word to the stage, sent with the map and the setup; the rule is stated again
+  await card.getByTestId("verification-change").click();
+  await expect(card.getByTestId("stage-changing")).toContainText("nothing is compared until you confirm");
+  await say(page, "the load was 0.5 lbf");
+  await expect(card.getByTestId("stage-changed")).toHaveText("Said by you: “the load was 0.5 lbf”");
+  expect(sent.at(-1)).toEqual({ path: "/stages/1/change", body: { part_map: WING.read.map, setup: empty, change: "the load was 0.5 lbf" } });
+  expect(asked.plans).toEqual([]);
+
+  // confirmed: round 1 asks one question, in the server's words; checking further works the next round, to the limit
+  await card.getByTestId("verification-confirm").click();
+  await expect(card.getByTestId("verification-round")).toHaveText("Round 1 of 3");
+  await expect(card.getByTestId("verification-further")).toBeVisible();
+  await expect(card.getByTestId("verification-question")).toHaveText("Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?");
+  await expect(card.getByTestId("verification-more")).not.toContainText("One question");
+  await expect(card.getByTestId("stage-aside")).toHaveText("Waiting for you");
+  await card.scrollIntoViewIfNeeded();
+  await card.screenshot({ path: `${process.env.PLANNER_SHOTS ?? ".local/website/screenshots"}/stage-card-verification-question.png`, style: ".chat-studio-composer { visibility: hidden !important; }" });
+  await card.getByTestId("verification-further").click();
+  await expect(card.getByTestId("verification-round")).toHaveText("Round 2 of 3");
+  await card.getByTestId("verification-further").click();
+  await expect(card).toHaveAttribute("data-state", "done");
+  await expect(card.getByTestId("verification-round")).toHaveText("Round 3 of 3");
+  await expect(card.getByTestId("verification-verdict")).toHaveText("Not matched after 3 rounds, the most one verification takes.");
+  await expect(card.getByTestId("verification-further")).toHaveCount(0);
+  expect(sent.filter((s) => s.path === "/stages/1/round").length).toBe(3);
+
+  // a second sentence: the step a round offers is left out on a tap, its plan put away, and the stage ends without it
+  let left = 0;
+  await page.unroute(/\/v1\/(workspace\/assistant|part-requests.*)$/);
+  const again = await verifying(page, stepped.staged, (path) => (path === "/stages/1/round" ? [stepped.fix, stepped.ended][left++] : stepped.proposed));
+  await say(page, stepped.staged.ask);
+  const second = page.getByTestId("stage-card").last();
+  await second.getByTestId("verification-confirm").click();
+  await expect(second.getByTestId("plan-approve")).toBeVisible();
+  await second.getByTestId("verification-without").click();
+  await expect(second).toHaveAttribute("data-state", "done");
+  await expect(second.getByTestId("plan-card")).toHaveCount(0);
+  await expect(second.getByTestId("verification-verdict")).toContainText("Cannot match");
+  expect(again.filter((s) => s.path === "/stages/1/round").length).toBe(2);
+  expect(asked.approvals).toEqual([]);
   expect(errors).toEqual([]);
 });
 

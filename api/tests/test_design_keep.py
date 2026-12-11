@@ -45,7 +45,7 @@ def test_a_finished_model_is_kept_as_its_owners_design_with_its_recipe_and_where
     assert kept["id"] == str(pid) and kept["source"] == "customer-job" and kept["name"] == "Web plate for the cabin floor"
     assert kept["kind"] == "plate" and kept["called"] == PLATE["called"]
     assert kept["words"].startswith("Web plate for the cabin floor: your plate") and "lightened flat plate" in kept["words"]
-    assert kept["recipe"] == RECIPE and kept["reads_as"] == {"kind": "plate", "walls": [[150.0, 300.0]], "holes": 3}
+    assert kept["recipe"] == RECIPE and kept["reads_as"] == {"kind": "plate", "walls": [[150.0, 300.0]], "holes": 3, "fills": [None]}
     sizes = {size["name"]: size for size in kept["sizes"]}
     assert sizes["length_mm"] == {"name": "length_mm", "role": "the plate's length, along y", "value": 300, "unit": "mm", "came_from": "said"}
     assert sizes["hole_count"]["came_from"] == "agent" and sizes["hole_count"]["value"] == 3  # the model does not say: never claimed as said

@@ -15,6 +15,7 @@ import pytest
 
 from anisotropy_api import part_planner as pp
 from anisotropy_api.main import app
+from conftest import instructions
 
 from part_check import empty, page_setup, part_map
 from test_part_plan_questions import ANSWERS, QUESTIONS
@@ -84,7 +85,7 @@ def test_a_dry_run_counts_a_part_plans_request_and_sends_nothing(tmp_path):
     readings, still = live.ask_readers([question], live.Store(tmp_path), live.Spend(1.0), None, batch=True, dry=True)
     assert readings == {"part-agent#1": []}
     [request] = still.values()
-    assert request["system"] == pp.SPECIALIST.instructions
+    assert instructions(request) == pp.SPECIALIST.instructions
     assert json.loads(request["messages"][0]["content"])["sentence"] == WING_ASK
     assert "anisotropy_fea" not in sys.modules, "the setup's check runs from its file, with no fea package"
 
@@ -104,9 +105,9 @@ def test_by_stages_the_sentence_is_listed_and_its_stage_planned_by_its_agents_al
     assert [s["tool"] for s in answer["steps"]] == ["layup", "hold", "pressure", "check", "solve"]
     assert [s["n"] for s in answer["steps"]] == [1, 2, 3, 4, 5] and answer["done"] == [s["line"] for s in answer["steps"] if s.get("change") is not None]
     one, two = scripted_model.asked
-    assert one["system"] == specialists.orchestrator().instructions("stages")
+    assert instructions(one) == specialists.orchestrator().instructions("stages")
     alone = specialists.staged("part", ["layup", "fea"])
-    assert two["system"] == alone.instructions != pp.SPECIALIST.instructions
+    assert instructions(two) == alone.instructions != pp.SPECIALIST.instructions
     assert "repair" not in two["output_config"]["format"]["schema"]["properties"]["steps"]["items"]["properties"]["tool"]["enum"]
     # a list the orchestrator's check refuses ends there, with no stage planned
     split = {"stages": [{**stages["stages"][0], "agents": ["layup"], "words": stages["stages"][0]["words"][:1]},
@@ -115,4 +116,4 @@ def test_by_stages_the_sentence_is_listed_and_its_stage_planned_by_its_agents_al
     assert live.part_plans(app.state.assistant, sent, by_stages=True)["state"] == "refused" and len(refused.asked) == 2
     # the sentence asked whole is planned with the planner whole, as before
     whole = model(plan)
-    assert live.part_plans(app.state.assistant, sent)["state"] == "proposed" and whole.asked[0]["system"] == pp.SPECIALIST.instructions
+    assert live.part_plans(app.state.assistant, sent)["state"] == "proposed" and instructions(whole.asked[0]) == pp.SPECIALIST.instructions

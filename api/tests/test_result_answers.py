@@ -17,7 +17,7 @@ from anisotropy_api.schemas import MAX_MESSAGE
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 from anisotropy_api.theory import Section, find
 
-from conftest import TEST_URL, needs_test_database
+from conftest import TEST_URL, needs_test_database, instructions
 
 FACTS = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "studio" / "explanation.json").read_text(encoding="utf-8"))["facts"]
 SEEN = model_view_of_facts(FACTS)
@@ -110,8 +110,8 @@ def test_the_claude_writer_asks_in_the_schema_and_returns_its_answer_unjudged():
     assert reading.raw == raw() and reading.writer == "anthropic" and reading.model == "claude-opus-5-5" and reading.reason is None
     [call] = stub.calls
     assert call["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": schema}}
-    assert call["system"] == ANSWER_SYSTEM and "give no reason of your own" in call["system"] and "never mention a language model" in call["system"]
-    assert "at most three short, plain sentences of at most 25 words" in call["system"] and "The first sentence is the answer on its own in at most nine words" in call["system"]
+    assert instructions(call) == ANSWER_SYSTEM and "give no reason of your own" in instructions(call) and "never mention a language model" in instructions(call)
+    assert "at most three short, plain sentences of at most 25 words" in instructions(call) and "The first sentence is the answer on its own in at most nine words" in instructions(call)
     assert json.loads(call["messages"][0]["content"]) == view
 
 

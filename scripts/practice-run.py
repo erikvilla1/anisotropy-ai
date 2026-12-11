@@ -373,6 +373,8 @@ class Attempt:
         if capped:
             request["reason"] = capped
             return "capped"
+        if orchestrator.confirms(stage):  # a Verification stage holds the result to an outside value (ADR-0221 amendment 1)
+            raise Ended("the orchestrator listed a Verification stage (a pass rule against a value from outside), which practice does not play yet")
         self.at = "read"
         if stage["from_result"] and not stage.get("given_back"):  # a stage planned again carries the words it was planned with
             chosen, reason = orchestrator.make_next(self.assistant, request["ask"], stages, stage["n"], calls)

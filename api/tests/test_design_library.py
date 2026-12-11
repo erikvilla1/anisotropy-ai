@@ -41,10 +41,14 @@ def our_file(design_id: str) -> dict:
 def test_our_designs_read_and_each_file_is_named_for_its_design():
     found = design_library.ours()
     assert [d["id"] for d in found] == ["angle-bracket", "box-spar", "c-channel", "double-lap-joint", "doubler-on-skin",
-                                        "flat-wing-rib", "hat-stringer", "lightened-plate", "single-lap-joint", "tube-spar",
-                                        "z-stiffener"]
+                                        "flat-wing-rib", "hat-stringer", "l-shaped-plate", "lightened-plate", "single-lap-joint",
+                                        "tube-spar", "z-stiffener"]
     for design in found:
-        assert design["source"] == "ours" and design["licence"] == "ours" and design["model"] is None  # no usual setup until it can be cited
+        if design["source"] == "ours":
+            assert design["licence"] == "ours" and design["model"] is None  # no usual setup until it can be cited
+        else:  # a published example's: its licence and credit, and its own setup, cited, with its result and ours (D4)
+            assert design["source"] == design_library.EXAMPLE_SOURCE and design["licence"].startswith("MIT, Copyright (c) 2017 Martin Kraska")
+            assert set(design["model"]) == set(design_library.EXAMPLE_MODEL_KEYS)
         assert design["recipe"]["schema"] == "anisotropy.drawn-part.v2" and design["reads_as"]["kind"] == design["kind"]
         assert {s["came_from"] for s in design["sizes"]} <= {"rule", "file"}
 
@@ -62,7 +66,7 @@ def test_the_c_channel_is_the_products_example_file_and_its_sizes_came_from_it()
     assert channel["has_step"] and (REPO / our_file("c-channel")["step"]).is_file()
     assert [(s["name"], s["value"], s["came_from"]) for s in channel["sizes"]] == [("length_mm", 400, "file"), ("web_mm", 60, "file"),
                                                                                    ("flange_mm", 30, "file")]
-    assert channel["reads_as"] == {"kind": "bent strip", "walls": [[400, 60], [400, 30], [400, 30]], "holes": 0}
+    assert channel["reads_as"] == {"kind": "bent strip", "walls": [[400, 60], [400, 30], [400, 30]], "holes": 0, "fills": [1.0, 1.0, 1.0]}
 
 
 def test_no_design_holds_a_benchmark_a_practice_problem_or_a_course():
@@ -104,6 +108,42 @@ def test_a_design_is_read_strictly(change, says):
     change(design)
     with pytest.raises(DesignRefused, match=re.escape(says)):
         read_design(design)
+
+
+@pytest.mark.parametrize("change, says", [
+    (lambda m: m.update(extra=1), "the example's model has keys a design does not hold: extra"),
+    (lambda m: m.pop("cites"), "the example's model lacks cites"),
+    (lambda m: m["setup"].update(schema="anisotropy.part-setup.v2"), "the example's setup is not a part setup"),
+    (lambda m: m["theirs"].update(values={}), "the example's own values are not named numbers"),
+    (lambda m: m["theirs"]["values"].update(lowest_buckling_factor="1.8"), "lowest_buckling_factor is not a finite number"),
+    (lambda m: m["ours"]["values"].update({"Lowest factor": 1.8}), "that is not lower-case words joined by underscores"),
+    (lambda m: m["ours"]["values"].update(lowest_frequency_hz=63.3), "our values name lowest_frequency_hz, which the example's own"),
+    (lambda m: m["ours"].pop("solved_by"), "our result lacks solved_by"),
+])
+def test_an_examples_model_is_read_strictly(change, says):
+    plate = copy.deepcopy(our_file("l-shaped-plate"))
+    change(plate["model"])
+    with pytest.raises(DesignRefused, match=re.escape(says)):
+        read_design(plate)
+    plate = copy.deepcopy(our_file("l-shaped-plate"))
+    plate["model"] = None  # an example's design without its setup is not one
+    with pytest.raises(DesignRefused, match="the example's model is not an object"):
+        read_design(plate)
+
+
+def test_an_examples_result_stays_in_its_file_and_reaches_no_page_or_planner():
+    """The model-tree thread's ask (D4): the example's result and ours prove its setup in the file; a page and a planner are answered
+    the setup and what it cites, and a find or the start's planner shows no model at all."""
+    from anisotropy_api import design_find, part_start
+    plate = design_library.design("l-shaped-plate")
+    assert set(plate["model"]) == {"setup", "cites"} and plate["model"]["setup"] == our_file("l-shaped-plate")["model"]["setup"]
+    assert all(design["id"] != "l-shaped-plate" or set(design["model"]) == {"setup", "cites"} for design in design_library.designs())
+    found = design_find.find_designs(words="an L-shaped plate 400 x 200 mm with one corner cut out")
+    assert found and found[0]["design"] == "l-shaped-plate"
+    shown = part_start.shown_designs(found)
+    for said in (found, shown):
+        words = json.dumps(said)
+        assert '"model"' not in words and "1.807" not in words and "1.808" not in words and "theirs" not in words
 
 
 def test_a_count_is_a_whole_number_and_a_size_of_one_design_is_named_once():
@@ -182,8 +222,9 @@ def library(empty_runs):
 
 @needs_test_database
 def test_ours_are_written_as_the_files_state_them_and_written_again_alike(library):
-    assert design_library.write_ours(library, NOW) == (11, 0)
-    assert design_library.write_ours(library, NOW + dt.timedelta(hours=1)) == (11, 0)
+    count = len(design_library.ours())
+    assert design_library.write_ours(library, NOW) == (count, 0)
+    assert design_library.write_ours(library, NOW + dt.timedelta(hours=1)) == (count, 0)
     with Session(library) as session:
         rows = {row.id: row for row in session.scalars(select(DesignRow))}
         sizes = session.scalars(select(DesignSizeRow).where(DesignSizeRow.design_id == "flat-wing-rib").order_by(DesignSizeRow.position)).all()
@@ -192,6 +233,8 @@ def test_ours_are_written_as_the_files_state_them_and_written_again_alike(librar
     assert rib.kind == "plate" and rib.source == "ours" and rib.actor is None and rib.project_id is None and not rib.consent_shared
     assert rib.created_at == NOW and rib.updated_at == NOW + dt.timedelta(hours=1)
     assert rib.recipe == design_library.design("flat-wing-rib")["recipe"]
+    example = rows["l-shaped-plate"]  # an example's row keeps its file's model whole: the setup, the citation and both results
+    assert example.source == "calculix-examples" and example.model == our_file("l-shaped-plate")["model"]
     assert [(s.name, s.value, s.unit, s.came_from) for s in sizes][:2] == [("chord_mm", 450, "mm", "rule"), ("front_spar_at_mm", 112.5, "mm", "rule")]
     assert [s.name for s in sizes] == [s["name"] for s in design_library.design("flat-wing-rib")["sizes"]]
 
@@ -206,7 +249,7 @@ def test_one_the_files_no_longer_hold_is_removed_and_a_customers_is_never_touche
         session.add(mine)
         session.add(DesignResultRow(design_id="box-spar", analysis="static", summary={}, solver="ours", made_at=NOW))
         session.commit()
-    assert write_our_designs(library, [d for d in ours if d["id"] != "box-spar"], NOW) == (10, 1)
+    assert write_our_designs(library, [d for d in ours if d["id"] != "box-spar"], NOW) == (len(ours) - 1, 1)
     with Session(library) as session:
         assert session.get(DesignRow, "box-spar") is None and session.scalars(select(DesignResultRow)).all() == []
         assert session.get(DesignRow, mine.id) is not None
@@ -240,7 +283,9 @@ def test_a_customers_design_is_its_owners_alone_and_goes_with_its_project(librar
         assert client.get(f"/v1/designs/{mine.id}").json()["yours"] is True
         assert client.get(f"/v1/designs/{mine.id}", headers={"X-Anisotropy-Actor": "test"}).status_code == 404
         assert mine.id not in [d["id"] for d in client.get("/v1/designs", headers={"X-Anisotropy-Actor": "test"}).json()]
-        assert len(client.get("/v1/designs").json()) == 12
+        assert len(client.get("/v1/designs").json()) == len(design_library.ours()) + 1
+        example = client.get("/v1/designs/l-shaped-plate").json()  # the row holds the example's result; the view never answers it
+        assert example["source"] == "calculix-examples" and set(example["model"]) == {"setup", "cites"}
 
     delete_project(library, pid)
     with Session(library) as session:

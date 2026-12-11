@@ -654,6 +654,58 @@
    ]
   },
   {
+   "words": "do you have an L-shaped plate in the library?",
+   "part": null,
+   "designs": [
+    {
+     "design": "l-shaped-plate",
+     "name": "L-shaped plate",
+     "kind": "plate",
+     "words": "An L-shaped flat plate: a plate four edge lengths wide and two tall with one corner cut out square, two edge lengths wide and one tall, so the plate is a band one edge length deep along its whole width with a square block standing on one half. Used as a web or cover plate that turns a corner round an opening, or as a stiffened panel's bay beside a cut-out. The re-entrant corner is where its stress peaks.",
+     "why": [
+      "The words name it: \"l-shaped plate\"."
+     ],
+     "score": 0.734,
+     "yours": false,
+     "named": "l-shaped plate",
+     "sizes": [
+      {
+       "name": "edge_mm",
+       "role": "the edge length: the plate is four of it wide and two tall, its cut-out corner two wide and one tall",
+       "value": 100.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "Flat L-shaped panel cut from sheet, 600 x 300 mm overall, with the 300 x 150 mm corner notched out square.",
+   "part": null,
+   "designs": [
+    {
+     "design": "l-shaped-plate",
+     "name": "L-shaped plate",
+     "kind": "plate",
+     "words": "An L-shaped flat plate: a plate four edge lengths wide and two tall with one corner cut out square, two edge lengths wide and one tall, so the plate is a band one edge length deep along its whole width with a square block standing on one half. Used as a web or cover plate that turns a corner round an opening, or as a stiffened panel's bay beside a cut-out. The re-entrant corner is where its stress peaks.",
+     "why": [
+      "The words name it: \"l-shaped panel\"."
+     ],
+     "score": 0.797,
+     "yours": false,
+     "named": "l-shaped panel",
+     "sizes": [
+      {
+       "name": "edge_mm",
+       "role": "the edge length: the plate is four of it wide and two tall, its cut-out corner two wide and one tall",
+       "value": 100.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "words": "what is this part, is it like anything in the library?",
    "part": "skin-panel-surface",
    "designs": [
@@ -705,70 +757,6 @@
        "name": "first_hole_at_mm",
        "role": "the first hole's centre from the near short edge, along the length",
        "value": 55.0,
-       "unit": "mm"
-      }
-     ]
-    },
-    {
-     "design": "flat-wing-rib",
-     "name": "Flat wing rib",
-     "kind": "plate",
-     "words": "A flat rib of a wing: one web cut to the wing's airfoil, with round holes for two tube spars and a row of lightening holes between them. Also called a wing rib, an airfoil rib, a former or a wing bulkhead; used in small aircraft and drone (UAV) wings to hold the skin's shape and carry it to the spars.",
-     "why": [
-      "Our reader reads the part as a plate, as this design.",
-      "1 wall, as this design: the part's 200 x 80 mm, this design's 450 x 53.2 mm; its named sizes change them.",
-      "The part has 2 holes, this design 5."
-     ],
-     "score": 0.289,
-     "yours": false,
-     "named": null,
-     "sizes": [
-      {
-       "name": "chord_mm",
-       "role": "the chord, leading edge to trailing edge, along x",
-       "value": 450.0,
-       "unit": "mm"
-      },
-      {
-       "name": "front_spar_at_mm",
-       "role": "the front spar hole's centre from the leading edge, on the chord line",
-       "value": 112.5,
-       "unit": "mm"
-      },
-      {
-       "name": "rear_spar_at_mm",
-       "role": "the rear spar hole's centre from the leading edge, on the chord line",
-       "value": 292.5,
-       "unit": "mm"
-      },
-      {
-       "name": "spar_d_mm",
-       "role": "the diameter of each spar hole",
-       "value": 20.0,
-       "unit": "mm"
-      },
-      {
-       "name": "hole_d_mm",
-       "role": "the diameter of each lightening hole",
-       "value": 30.0,
-       "unit": "mm"
-      },
-      {
-       "name": "hole_count",
-       "role": "how many lightening holes",
-       "value": 3,
-       "unit": "count"
-      },
-      {
-       "name": "hole_pitch_mm",
-       "role": "the spacing between lightening holes, centre to centre, along the chord",
-       "value": 42.5,
-       "unit": "mm"
-      },
-      {
-       "name": "first_hole_at_mm",
-       "role": "the first lightening hole's centre from the leading edge, on the chord line",
-       "value": 160.0,
        "unit": "mm"
       }
      ]

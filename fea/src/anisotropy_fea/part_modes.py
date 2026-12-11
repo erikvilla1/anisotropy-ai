@@ -148,7 +148,7 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     empty = np.zeros(0)
     points = Points(element=empty.astype(int), ply=empty.astype(int), place=np.zeros((0, 3)), height=empty, stress_12=np.zeros((0, 3)),
                     ratio=empty, point=empty.astype(int))
-    return Solved(model, stated, Applied(np.zeros(mesh.nodes.shape), {}), first, points, answer)
+    return Solved(model, stated, Applied(np.zeros(mesh.nodes.shape), {}), first, points, answer, mode_shape=modes.shapes[0][:, :3])
 
 
 def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
@@ -172,7 +172,7 @@ def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Calla
     answer["checks"].append(buckling_check(lowest, modes[0]["moves_most"] if modes else None, reversed_lowest))
     answer["solver"]["seconds"] = round(answer["solver"]["seconds"] + time.perf_counter() - solving, 3)
     answer["seconds"] = round(time.perf_counter() - began, 3)
-    return solved
+    return replace(solved, mode_shape=found.shapes[0][:, :3]) if modes else solved  # mode 1's shape for the result field (ADR-0223)
 
 
 def buckling_check(lowest: float | None, moves: dict | None, reversed_lowest: float | None) -> dict:

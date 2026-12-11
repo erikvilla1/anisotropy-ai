@@ -32,6 +32,7 @@ project it plans for, its tools in the order the model is shown them, the agents
 | `composite/` | a part's ply material stated by its constants and its failure criterion (ADR-0210 amendment 2); reads the material library, a material's values, the one search of every page, material and worked example (ADR-0211), laminate theory (response, solve, moments for a curvature); five skills that load on a laminate's own checks (ADR-0210) | part |
 | `optimization/` | reads only: what to try next after a coupon, wing or repair result, a bounded search for better repairs and wings, a repair sweep's table; six skills on a search's answer (ADR-0209) | none yet |
 | `report/` | reads only: a project's report written from its runs, and a report as it was written | its own call, `write` |
+| `verification/` | reads only: the pass rule for a target an engineer states for a part's result, and one round of a confirmed rule; six skills on what a round finds (ADR-0221) | its own call, `target` |
 
 - `specialist.md`: front matter `name`, `shown_as`, `does`, `model`, `effort`, `tools` (ids), `skills`; then its words for each
   planner under a line `## <planner>`.
@@ -44,6 +45,14 @@ project it plans for, its tools in the order the model is shown them, the agents
   record from the project's runs, places every value, equation and the verdict, and refuses words that write anything else
   (`report.py`). Its `bank.json` names its questions: `tests/assistant-questions/report.json`, graded by `scripts/report_bank.py`; a
   change to its words runs `scripts/assistant-live.py --features report` before it merges.
+- Verification (ADR-0221) is read-only and part of no planner: its one call, `target`, reads an engineer's sentence into targets as
+  quotes of the sentence. Code takes every number from the quotes, writes the pass rule the engineer confirms, compares, checks a
+  gap's causes in a fixed order and offers one question or step a round (`verification.py`); the skills load on what a round finds.
+  Its questions: `tests/assistant-questions/verification.json`, each asked on a made-up part with a planted fault
+  (`tests/fixtures/verification/`) and graded by `scripts/verification_bank.py`; a change to its words runs
+  `scripts/assistant-live.py --features verification` before it merges.
+  In a part's request the orchestrator gives it a stage of its own (ADR-0221 amendment 1): the stage's words are the sentence's
+  quotes for the value, the place and the tolerance, the rule waits for the engineer's yes, and each round is kept in the stage.
 
 ## The orchestrator: `orchestrator/`
 
