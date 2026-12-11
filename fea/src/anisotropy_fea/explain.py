@@ -244,7 +244,7 @@ def fact_sheet(summary: dict[str, Any], coupon: dict[str, Any], units: str, labe
                     facts.update({f"flex_shear_{k}_below": k, f"flex_shear_{k}_above": int(face["above"]), f"flex_shear_{k}_z": printed(float(face["z"])),
                                   f"flex_shear_{k}_left": printed(float(face["values"][0])), f"flex_shear_{k}_right": printed(float(face["values"][1]))})
                     where = interface_words(k, int(face["above"]), top_ply, float(face["z"]))
-                    if where:  # an interface named as an engineer names it, so "the top ply and the one beneath it" finds its plies
+                    if where:  # an interface named as an engineer names it ("under the top ply"), so a question in those words finds its plies
                         facts[f"flex_shear_{k}_where"] = where
     method = summary.get("test_method")
     if method:  # the quantities of the test standard, as the standard computes them from a test (ADR-0072)

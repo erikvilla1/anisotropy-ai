@@ -407,7 +407,7 @@ def shown(word: Any, instead: str) -> str:
 
 
 def reads_as_unit(text: str) -> bool:
-    """Whether a unit as written reads as one by what it means, whatever its length: a load per unit of width ("N per mm of width",
+    """Whether a unit as written reads as one by what it means, whatever its length: a load per unit of width ("N per millimetre of width",
     "kN/m", "lbf per inch of width") or a unit the table names ("newtons", "millimetres") (ADR-0144 amendment 12)."""
     return bool(text.strip()) and len(text) <= MAX_QUOTE and (line_load_unit(text) is not None or unit_named(text.strip()) is not None)
 

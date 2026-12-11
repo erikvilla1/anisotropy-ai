@@ -223,7 +223,7 @@ def test_the_explanation_says_the_centre_line_readings(tmp_path):
         assert token in printed or token.lstrip("-+") in printed, token  # every number the reading says is quoted from the facts
 
 
-def test_an_interface_is_named_from_the_bottom_face_up():
+def test_an_interface_is_named_counting_from_the_bottom_face():
     assert interface_words(1, 2, 2, 0.0) == "under the top ply (2) and over the bottom ply (1) and at the mid-plane"
     assert interface_words(3, 4, 4, 0.1829) == "under the top ply (4)"
     assert interface_words(1, 2, 4, -0.1829) == "over the bottom ply (1)"
