@@ -12,9 +12,9 @@ rectangles or polygons, their corners sharp or rounded alike (ADR-0226 amendment
 edge to edge as a tree (a bracket, a channel, a Z or a hat section): the wall at the middle is the sheet, every other wall a flange,
 a rectangle along a whole straight side of the wall it stands on (amendment 4); and the same walls joined by round bends, drawn as a
 solid of one thickness (read at its mid-surfaces) or as surfaces, rebuilt as the part drawn sharp with each bend's radius a size
-(amendment 5). A solid whose walls meet at sharp corners (welded or machined), walls that close round (a tube, a box), a flange with
-holes or along part of a side, an outline of curves that is no four-digit airfoil or an arc that is not a rounded corner is said not to
-be read yet, never guessed.
+(amendment 5); a flange's holes placed in its own axes (amendment 6). A solid whose walls meet at sharp corners (welded or machined),
+walls that close round (a tube, a box), a flange along part of a side, an outline of curves that is no four-digit airfoil or an arc
+that is not a rounded corner is said not to be read yet, never guessed.
 
 How a description is written (`rebuild`):
 
@@ -46,7 +46,11 @@ How a description is written (`rebuild`):
   steps along a line: the first one's place, its step, its `count`), a grid (rows of one count and step, the rows equal steps apart: one
   cutout per row, each row's place the first row's plus a whole number of `row_pitch_mm`) or one by one. A place where a hole is
   centred on the part (half its width or length) follows that size; a place another hole family already sizes is that size again;
-  a step another row already sizes is that size again.
+  a step another row already sizes is that size again. A hole in a flange (amendment 6) is placed in the flange's own axes, as the
+  description draws it: `along_mm` along the edge it stands on, from the end that edge runs from toward +z, else +y, else +x, and
+  `up_mm` up it from that edge (from where the walls would meet drawn sharp), each half the edge's length or the flange's height where
+  it is centred; a family of holes is one shape whatever wall each is in, and its places on each wall are its rows there. An arc cut
+  in two or more pieces, as the description's own slot is drawn, is read as one.
 - Names say what each size is, so that the API can say it in words from the name alone (`rebuilt_part.size_role`, ADR-0226): a kind
   of hole (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind, a number when a family is placed
   in more than one row or one by one, then what it is.
@@ -351,6 +355,22 @@ def _frame(wall: dict[str, Any]) -> _Frame:
 
 
 @dataclass
+class _Plane:
+    """A flange's own axes in the description's (ADR-0226 amendment 6), where its holes are placed as `part_recipe` places them: u
+    along the edge it stands on, running toward +z, else +y, else +x, from the end it runs from; v up the flange from that edge."""
+
+    frame: _Frame
+    origin: np.ndarray
+    u: np.ndarray
+    v: np.ndarray
+    sense: float = 1.0  # 1 where u x v is the wall's side A as the map reads it, so its arcs turn as they are read; else -1
+
+    def flat(self, point: Any) -> np.ndarray:
+        d = self.frame.place(point) - self.origin
+        return np.asarray([float(d @ self.u), float(d @ self.v)])
+
+
+@dataclass
 class _Piece:
     is_: str
     start: np.ndarray
@@ -372,8 +392,9 @@ class _Piece:
         return self.points
 
 
-def _pieces(loop: Any, frame: _Frame, what: str) -> list[_Piece]:
+def _pieces(loop: Any, frame: _Frame | _Plane, what: str) -> list[_Piece]:
     pieces = loop.get("pieces") if isinstance(loop, dict) else None
+    sense = frame.sense if isinstance(frame, _Plane) else 1.0
     if not isinstance(pieces, list) or not pieces:
         raise _NotRead(f"{what} is traced as no pieces")
     out = []
@@ -384,7 +405,7 @@ def _pieces(loop: Any, frame: _Frame, what: str) -> list[_Piece]:
         elif kind == "arc":
             # an arc is turned counterclockwise seen from side A; the frame's z is side A, so its turn is the frame's too
             out.append(_Piece("arc", frame.flat(piece["from_mm"]), frame.flat(piece["to_mm"]), centre=frame.flat(piece["centre_mm"]),
-                              radius=float(piece["radius_mm"]), turn=float(piece["turn_degrees"])))
+                              radius=float(piece["radius_mm"]), turn=sense * float(piece["turn_degrees"])))
         elif kind == "curve":
             points = np.asarray([frame.flat(p) for p in piece["points_mm"]])
             out.append(_Piece("curve", points[0], points[-1], points=points))
@@ -404,7 +425,7 @@ class _Sizes:
     """The named sizes as they are made, and the places already sized, by axis, so that one place is one size."""
 
     values: dict[str, float] = field(default_factory=dict)
-    places: dict[str, list[tuple[float, str]]] = field(default_factory=lambda: {"x": [], "y": [], "pitch": []})
+    places: dict[str, list[tuple[float, str]]] = field(default_factory=lambda: {"x": [], "y": [], "along": [], "up": [], "pitch": []})
 
     def size(self, name: str, value: float) -> dict[str, Any]:
         if name in self.values:
@@ -413,8 +434,9 @@ class _Sizes:
         return {"size": name}
 
     def place(self, axis: str, value: float, name: str, centred: dict[str, Any] | None = None) -> Any:
-        """A hole's place along `axis` ("x", "y") or a row's step ("pitch"): 0 at the origin, half the part's width or length when it
-        is there (`centred`), the place already sized, or a new size called `name`. A size is a length, so a place before the origin
+        """A hole's place along `axis` ("x", "y"; in a flange "along", "up") or a row's step ("pitch"): 0 at the origin, half the
+        part's width or length (a flange's edge or height) when it is there (`centred`), the place already sized, or a new size called
+        `name`. A size is a length, so a place before the origin
         (a round part's, whose origin is its centre) is its size taken back: times -1."""
         if abs(value) <= SAME_MM and axis != "pitch":
             return 0
@@ -658,7 +680,7 @@ class _Hole:
     rounded: tuple[bool, ...] = ()  # a polygon's corners that are rounded, in the order of its offsets
 
 
-def _hole(loop: Any, frame: _Frame) -> _Hole:
+def _hole(loop: Any, frame: _Frame | _Plane) -> _Hole:
     ident = str(loop.get("hole") or "a hole")
     pieces = _pieces(loop, frame, f"The hole {ident}")
     kinds = [piece.is_ for piece in pieces]
@@ -666,6 +688,8 @@ def _hole(loop: Any, frame: _Frame) -> _Hole:
             and all(abs(p.radius - pieces[0].radius) <= SAME_MM and float(np.linalg.norm(p.centre - pieces[0].centre)) <= SAME_MM
                     for p in pieces)):  # a circle, whether the file draws it as one arc or several
         return _Hole(ident, "round", (_n(2 * pieces[0].radius),), pieces[0].centre)
+    pieces = _merged(pieces)
+    kinds = [piece.is_ for piece in pieces]
     if sorted(kinds) == ["arc", "arc", "line", "line"] and kinds[0] != kinds[1]:
         arcs = [p for p in pieces if p.is_ == "arc"]
         lines = [p for p in pieces if p.is_ == "line"]
@@ -695,6 +719,31 @@ def _hole(loop: Any, frame: _Frame) -> _Hole:
         return _Hole(ident, "rectangle", (_n(high[0] - low[0]), _n(high[1] - low[1])), centre, radius)
     return _Hole(ident, "polygon", tuple(_n(v) for c in corners - centre for v in c), centre, radius,
                  tuple(r > 0 for r in radii) if rounded else ())
+
+
+def _merged(pieces: list[_Piece]) -> list[_Piece]:
+    """A loop's pieces with an arc cut in two or more read as one arc, and a side cut in two as one side, as a CAD program (or the
+    description's own slot, drawn a quarter of a circle at a time) may cut them; wherever the loop starts."""
+    def same(a: _Piece, b: _Piece) -> bool:
+        if a.is_ == "arc" and b.is_ == "arc":
+            return (abs(a.radius - b.radius) <= SAME_MM and float(np.linalg.norm(a.centre - b.centre)) <= SAME_MM
+                    and a.turn * b.turn > 0)
+        return a.is_ == "line" and b.is_ == "line" and _runs_on(_way(a.end - a.start), _way(b.end - b.start))
+
+    if len(pieces) < 2:
+        return list(pieces)
+    first = next((k for k in range(len(pieces)) if not same(pieces[k - 1], pieces[k])), None)
+    if first is None:  # one piece cut all round: a whole circle, read as it is
+        return list(pieces)
+    out: list[_Piece] = []
+    for piece in pieces[first:] + pieces[:first]:
+        if out and same(out[-1], piece):
+            last = out[-1]
+            out[-1] = (_Piece("arc", last.start, piece.end, centre=last.centre, radius=last.radius, turn=last.turn + piece.turn)
+                       if piece.is_ == "arc" else _Piece("line", last.start, piece.end))
+        else:
+            out.append(piece)
+    return out
 
 
 def _same_shape(a: _Hole, b: _Hole) -> bool:
@@ -779,43 +828,69 @@ def _letters(n: int) -> list[str]:
     return [""] if n == 1 else [chr(ord("a") + k) for k in range(n)]
 
 
-def _cutouts(holes: list[_Hole], sizes: _Sizes, centred: dict[str, dict[str, Any] | None]) -> list[dict[str, Any]]:
-    families: list[list[_Hole]] = []
-    for hole in holes:
-        family = next((f for f in families if _same_shape(f[0], hole)), None)
-        if family is None:
-            families.append([hole])
-        else:
-            family.append(hole)
-    families.sort(key=lambda f: (KIND_ORDER.index(f[0].kind), -max(f[0].dims[:2] if f[0].kind != "polygon" else (0.0,)),
-                                 float(f[0].centre[0]), float(f[0].centre[1])))
-    by_word: dict[str, list[list[_Hole]]] = {}
+@dataclass
+class _Family:
+    """Holes of one shape, on any of the part's flat walls: its name's stem, its shape once sized, and where it is placed, each
+    group on one wall (the wall's place in the order they are drawn: 0 the base, then the flanges)."""
+
+    holes: list[tuple[int, _Hole]]
+    stem: str = ""
+    shape: dict[str, Any] | None = None
+    groups: list[tuple[int, _Placed]] = field(default_factory=list)
+
+
+def _families(walled: list[list[_Hole]]) -> list[_Family]:
+    """The part's holes in families of one shape, whatever wall each is on, each family named and placed wall by wall."""
+    families: list[_Family] = []
+    for w, holes in enumerate(walled):
+        for hole in holes:
+            family = next((f for f in families if _same_shape(f.holes[0][1], hole)), None)
+            if family is None:
+                families.append(_Family([(w, hole)]))
+            else:
+                family.holes.append((w, hole))
+    families.sort(key=lambda f: (KIND_ORDER.index(f.holes[0][1].kind),
+                                 -max(f.holes[0][1].dims[:2] if f.holes[0][1].kind != "polygon" else (0.0,)), f.holes[0][0],
+                                 float(f.holes[0][1].centre[0]), float(f.holes[0][1].centre[1])))
+    by_word: dict[str, list[_Family]] = {}
     for family in families:
-        by_word.setdefault(KIND_WORD[family[0].kind], []).append(family)
-    moves: list[dict[str, Any]] = []
+        by_word.setdefault(KIND_WORD[family.holes[0][1].kind], []).append(family)
     for word, kin in by_word.items():
         for letter, family in zip(_letters(len(kin)), kin, strict=True):
-            stem = word + (f"_{letter}" if letter else "")
-            shape = _shape(family[0], stem, sizes)
-            placed = _placements(np.asarray([h.centre for h in family]))
-            for k, place in enumerate(placed, start=1):
-                prefix = stem + (f"_{k}" if len(placed) > 1 else "")
-                ident = prefix.replace("_", "-")
-                x = sizes.place("x", float(place.first[0]), f"{prefix}_x_mm", centred["x"])
-                y = sizes.place("y", float(place.first[1]), f"{prefix}_y_mm", centred["y"])
-                repeat = None
-                if place.count > 1:
-                    count = sizes.size(f"{prefix}_count", place.count)
-                    repeat = {"count": count, "step_mm": _step(place.step, prefix, sizes)}
-                if place.rows == 1:
-                    moves.append({"id": ident, "move": "cutout", "in": PLATE, "shape": copy.deepcopy(shape), "at_mm": [x, y],
-                                  **({"repeat": repeat} if repeat else {})})
-                    continue
-                between = _step(place.row_step, f"{prefix}_row", sizes)
-                for r in range(place.rows):
-                    at = [_plus(x, between[0], r), _plus(y, between[1], r)]
-                    moves.append({"id": f"{ident}-row-{r + 1}", "move": "cutout", "in": PLATE, "shape": copy.deepcopy(shape), "at_mm": at,
-                                  **({"repeat": copy.deepcopy(repeat)} if repeat else {})})
+            family.stem = word + (f"_{letter}" if letter else "")
+            for w in sorted({w for w, _ in family.holes}):
+                family.groups += [(w, place) for place in _placements(np.asarray([h.centre for v, h in family.holes if v == w]))]
+    return [family for kin in by_word.values() for family in kin]
+
+
+def _cutouts(families: list[_Family], wall: int, into: str, sizes: _Sizes, centred: dict[str, dict[str, Any] | None],
+             axes: tuple[str, str] = ("x", "y")) -> list[dict[str, Any]]:
+    """The cutout moves of the holes on one wall (`wall`, its move `into`), each place along that wall's axes (`axes`: x and y on the
+    base, along and up on a flange) a size; a family's shape is sized where it is first placed."""
+    moves: list[dict[str, Any]] = []
+    for family in families:
+        for k, (w, place) in enumerate(family.groups, start=1):
+            if w != wall:
+                continue
+            if family.shape is None:
+                family.shape = _shape(family.holes[0][1], family.stem, sizes)
+            prefix = family.stem + (f"_{k}" if len(family.groups) > 1 else "")
+            ident = prefix.replace("_", "-")
+            x = sizes.place(axes[0], float(place.first[0]), f"{prefix}_{axes[0]}_mm", centred[axes[0]])
+            y = sizes.place(axes[1], float(place.first[1]), f"{prefix}_{axes[1]}_mm", centred[axes[1]])
+            repeat = None
+            if place.count > 1:
+                count = sizes.size(f"{prefix}_count", place.count)
+                repeat = {"count": count, "step_mm": _step(place.step, prefix, sizes, axes)}
+            if place.rows == 1:
+                moves.append({"id": ident, "move": "cutout", "in": into, "shape": copy.deepcopy(family.shape), "at_mm": [x, y],
+                              **({"repeat": repeat} if repeat else {})})
+                continue
+            between = _step(place.row_step, f"{prefix}_row", sizes, axes)
+            for r in range(place.rows):
+                at = [_plus(x, between[0], r), _plus(y, between[1], r)]
+                moves.append({"id": f"{ident}-row-{r + 1}", "move": "cutout", "in": into, "shape": copy.deepcopy(family.shape), "at_mm": at,
+                              **({"repeat": copy.deepcopy(repeat)} if repeat else {})})
     return moves
 
 
@@ -826,14 +901,14 @@ def _plus(base: Any, step: Any, times: int) -> Any:
     return {"size": step["size"], "times": times * step.get("times", 1), "plus": copy.deepcopy(base)}
 
 
-def _step(step: np.ndarray, prefix: str, sizes: _Sizes) -> list[Any]:
-    """A row's step: along x or along y, one size (`<prefix>_pitch_mm`); slanting, a size each way."""
+def _step(step: np.ndarray, prefix: str, sizes: _Sizes, axes: tuple[str, str] = ("x", "y")) -> list[Any]:
+    """A row's step: along one of the wall's axes, one size (`<prefix>_pitch_mm`); slanting, a size each way."""
     dx, dy = float(step[0]), float(step[1])
     if abs(dy) <= SAME_MM:
         return [sizes.place("pitch", dx, f"{prefix}_pitch_mm"), 0]
     if abs(dx) <= SAME_MM:
         return [0, sizes.place("pitch", dy, f"{prefix}_pitch_mm")]
-    return [sizes.place("pitch", dx, f"{prefix}_pitch_x_mm"), sizes.place("pitch", dy, f"{prefix}_pitch_y_mm")]  # either may run back
+    return [sizes.place("pitch", dx, f"{prefix}_pitch_{axes[0]}_mm"), sizes.place("pitch", dy, f"{prefix}_pitch_{axes[1]}_mm")]  # either may run back
 
 
 def _shape(hole: _Hole, stem: str, sizes: _Sizes) -> dict[str, Any]:
@@ -915,6 +990,8 @@ class _Flange:
     turn: str  # "a" or "b"
     way: np.ndarray  # from its edge across it, in the description's axes
     normal: np.ndarray  # its side A, as the description's reader names it
+    plane: _Plane  # its own axes, where its holes are placed (amendment 6)
+    holes: list[_Hole]
 
 
 def _corner_lins(outline: dict[str, Any]) -> list[list[_Lin]] | None:
@@ -948,24 +1025,22 @@ def _stands(own: list[np.ndarray], lines: list[tuple[np.ndarray, np.ndarray]], s
     return None
 
 
-def _flanges(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str, Any], outline: dict[str, Any], frame: _Frame,
-             sizes: _Sizes, bends: Bends) -> list[dict[str, Any]]:
+def _standing(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str, Any], outline: dict[str, Any], frame: _Frame,
+              sizes: _Sizes) -> list[_Flange]:
     """The walls standing on the base, and on each other, as flanges (ADR-0226 amendment 4): each a rectangle along the whole of a
-    straight side of the wall it stands on, its height from that side and its angle from that wall's plane each a size. Flanges of one
-    height and angle are one family and share those sizes. Anything else is said, never guessed."""
-    corners_lin = {str(base["id"]): _corner_lins(outline)}
-    if corners_lin[str(base["id"])] is None:
+    straight side of the wall it stands on, by its height from that side and its angle from that wall's plane, with its holes in its
+    own axes (amendment 6). Anything else is said, never guessed."""
+    corners_lin = _corner_lins(outline)
+    if corners_lin is None:
         raise _NotRead(f"Walls stand on its {outline['is']} outline, and a flange is drawn on a straight side of a rectangle or a "
                        "polygon today")
-    corners = {str(base["id"]): [np.asarray([c.value(sizes.values) for c in corner]) for corner in corners_lin[str(base["id"])]]}
+    corners = {str(base["id"]): [np.asarray([c.value(sizes.values) for c in corner]) for corner in corners_lin]}
     normals = {str(base["id"]): np.asarray([0.0, 0.0, 1.0])}
     found: list[_Flange] = []
     for wall, parent in order:
         ident, under = str(wall["id"]), str(parent["id"])
         what = f"The wall {ident}, standing on {under},"
         loops = [lp for lp in wall["loops"] if isinstance(lp, dict)]
-        if any(lp.get("is") == "hole" for lp in loops):
-            raise _NotRead(f"{what} has holes, and a flange's holes are not drawn yet")
         outer = [lp for lp in loops if lp.get("is") == "outline"]
         pieces = outer[0].get("pieces") if len(outer) == 1 else None
         if not isinstance(pieces, list) or len(pieces) != 4 or any(not isinstance(pc, dict) or pc.get("is") != "line" for pc in pieces):
@@ -1000,7 +1075,19 @@ def _flanges(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str,
             raise _NotRead(f"{what} lies in that wall's plane, so it is no flange")
         corners[ident] = [p, q, q + height * way, p + height * way]
         normals[ident] = _side_a(np.cross(along, way))
-        found.append(_Flange(wall, under, j, height, angle, "a" if lift > 0 else "b", way, normals[ident]))
+        u = _side_a(along)  # its holes' axes, as the description draws them: along its edge from the end it runs from, up from it
+        read = frame.way(_vector(wall.get("normal"), f"The facing of {ident}"))
+        plane = _Plane(frame, p if float(u @ along) > 0 else q, u, way, 1.0 if float(np.cross(u, way) @ read) > 0 else -1.0)
+        holes = [_hole(lp, plane) for lp in loops if lp.get("is") == "hole"]
+        found.append(_Flange(wall, under, j, height, angle, "a" if lift > 0 else "b", way, normals[ident], plane, holes))
+    return found
+
+
+def _flanges(found: list[_Flange], base: dict[str, Any], outline: dict[str, Any], sizes: _Sizes, bends: Bends
+             ) -> tuple[list[dict[str, Any]], list[dict[str, dict[str, Any] | None]]]:
+    """The flanges' moves: flanges of one height and angle are one family and share those sizes; each bend's radius a size. And for
+    each flange the sizes a hole's place in it may be half of: its edge's length (`along`) where one size is it, its height (`up`)."""
+    corners_lin = {str(base["id"]): _corner_lins(outline)}
     families: list[list[_Flange]] = []
     for flange in found:
         family = next((f for f in families if abs(f[0].height - flange.height) <= SAME_MM and abs(f[0].angle - flange.angle) <= SAME_DEGREES),
@@ -1023,7 +1110,7 @@ def _flanges(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str,
             radii.append(radius)
     bend_names = [(r, sizes.size(f"bend_{letter}_radius_mm" if letter else "bend_radius_mm", r)) for letter, r in
                   zip(_letters(len(radii)), radii, strict=True)]
-    moves, ids = [], {str(base["id"]): PLATE}
+    moves, ids, centred = [], {str(base["id"]): PLATE}, []
     for n, flange in enumerate(found, start=1):
         ident = str(flange.wall["id"])
         ids[ident] = f"flange-{n}"
@@ -1039,7 +1126,15 @@ def _flanges(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str,
         if radius > 0:
             move["bend_radius_mm"] = copy.deepcopy(next(ref for r, ref in bend_names if abs(r - radius) <= SAME_MM))
         moves.append(move)
-    return moves
+        edge = [d + c.times(-1) for c, d in zip(p, q)]  # its edge, start to end, as sums of sizes
+        axis = int(np.argmax(np.abs(flange.plane.u)))
+        length = edge[axis].times(1.0 if edge[axis].value(sizes.values) >= 0 else -1.0)
+        named_length = [(name, k) for name, k in length.terms.items() if abs(k) > 1e-6]
+        whole = (abs(abs(flange.plane.u[axis]) - 1.0) <= 1e-9 and len(named_length) == 1 and abs(named_length[0][1] - 1.0) <= 1e-9
+                 and abs(length.const) <= 1e-9)
+        centred.append({"along": {"size": named_length[0][0], "value": sizes.values[named_length[0][0]]} if whole else None,
+                        "up": {"size": height, "value": sizes.values[height]}})
+    return moves, centred
 
 
 def rebuild(part_map: Any) -> Rebuilt:
@@ -1063,9 +1158,14 @@ def rebuild(part_map: Any) -> Rebuilt:
             # through the centre runs along x and the description does not depend on how the file was turned
             frame.turn(max(off, key=lambda hole: round(float(np.linalg.norm(hole.centre)) / SAME_MM)).centre)
             holes = [_hole(loop, frame) for loop in loops if isinstance(loop, dict) and loop.get("is") == "hole"]
-        moves = [{"id": PLATE, "move": "sheet", "outline": outline}, *_cutouts(holes, sizes, centred)]
-        if standing:
-            moves += _flanges(standing, wall, outline, frame, sizes, bends)
+        found = _standing(standing, wall, outline, frame, sizes) if standing else []
+        families = _families([holes] + [f.holes for f in found])
+        moves = [{"id": PLATE, "move": "sheet", "outline": outline}, *_cutouts(families, 0, PLATE, sizes, centred)]
+        if found:
+            flanges, around = _flanges(found, wall, outline, sizes, bends)
+            moves += flanges
+            for n, (move, sized) in enumerate(zip(flanges, around, strict=True), start=1):
+                moves += _cutouts(families, n, move["id"], sizes, sized, ("along", "up"))
         if len(sizes.values) > MOST_SIZES:
             raise _NotRead(f"The part would need {len(sizes.values)} named sizes, and a part is drawn from at most {MOST_SIZES}")
         description = {"schema": SCHEMA, "sizes": {name: (int(v) if name.endswith("_count") else v) for name, v in sizes.values.items()},

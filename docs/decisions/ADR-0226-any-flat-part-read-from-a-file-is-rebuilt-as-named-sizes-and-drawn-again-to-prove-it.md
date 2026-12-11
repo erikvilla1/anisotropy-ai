@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -326,3 +326,46 @@ channel drawn as bent surfaces rebuilds as the description it was drawn from. A 
 (rebuilt part, part-start bank, specialists, part start, planner kinds, part match, design library, part planner) gave 523 passed and
 1 failed: a planner test that fails only after `tests/test_specialists.py` in the same process, on the branch below too. `npm test`
 gave 0 failed. Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).
+
+## Amendment 6, 2026-12-11 (a flange's holes are placed along it and up it)
+
+**Context.** An angle bracket almost always has holes in both legs, and a channel often has them in its sides. Amendment 4 refused
+any flange with holes ("a flange's holes are not drawn yet"), so the most common bracket got no sizes. The description could not
+draw a cutout in a flange either: a cutout went only `in` a sheet, placed at the part's x and y.
+
+**Options.**
+1. Place a flange's holes at the part's x, y and z. Rejected: on a flange leaning at an angle, a place is the angle's sine and cosine
+   times a size, which no named size states, so its numbers could not all be sizes.
+2. **Chosen:** each flange has its own axes, as a sheet has x and y. u runs along the edge the flange stands on, from the end that edge
+   runs from toward +z, else +y, else +x (the rule that names a wall's side A). v runs up the flange from that edge, measured from
+   where the walls would meet drawn sharp. A hole centred on a flange is then half its edge's length or half its height, which are
+   sizes.
+
+**Decision.**
+- The description (`part_recipe`): a `cutout` may be `in` a flange before it, its `at_mm` and its shape in the flange's u and v. A
+  cutout in a flange is a hole, wholly inside its flat and clear of its edges and its bends. One that crosses an edge, lies outside,
+  lies on a bend (its own or that of a flange standing on it) or meets another cutout is refused with words. The tool is laid onto
+  the flange by turns and a move only, which the kernel makes exactly (a general linear map redraws a circle as a spline).
+- The rebuild (`part_rebuild._standing`, `_families`, `_cutouts`): each flange's holes are read in its own axes and placed by
+  `<family>_along_mm` and `<family>_up_mm`. A family of holes is one shape whatever wall each is in, so a bracket's 8 mm holes share
+  one `hole_diameter_mm`. A family's groups on each wall are its rows there, numbered across the part. Rows, grids, shared steps and
+  centred places work as on the base: up is half the flange's height, and along is half its edge where one size is that edge's length.
+- Found and fixed: the description's own slot is drawn a quarter of a circle at a time, and the rebuild read only a slot whose ends are
+  one arc each, so a slot drawn by the description was not rebuilt. Arcs of one centre and radius in a row, and sides that run on, are
+  now read as one (`_merged`).
+- The words: `along_mm`, `up_mm`, `pitch_along_mm`, `pitch_up_mm`, `row_pitch_along_mm` and `row_pitch_up_mm` are said in the API and
+  on the page from the one fixture. Where a part has flanges, a cutout's width and height are said for the base wall and for a flange
+  alike. The planner's `WORDS` say how a flange's holes are placed. Three questions join the part-start bank (count 49).
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_recipe.py tests/test_part_rebuild.py`: the new tests pass. They cover:
+- a hole and a row of slots in a sharp flange, in a flange leaning 60 degrees away, and in a flange on a side along y, each read
+  back where its u and v place it;
+- holes in a bent flange and in the lip bent on it, placed from the edges drawn sharp;
+- five refusals, each with its words;
+- an L bracket with holes in both legs and a slot, rebuilt and drawn again within 0.01 mm: as surfaces with either face up, and bent
+  3 mm;
+- a solid L of 2 mm sheet bent 4 mm, drilled through both legs, rebuilt at its mid-surface and proved.
+
+All part tests (map, fit, recipe, replace, rebuild, onto, design, drawn part): 389 passed. `cd api && uv run pytest` (rebuilt part,
+part-start bank, part start, planner kinds, part match, design library, part planner, specialists): 532 passed. `npm test`: 0 failed.
+Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).

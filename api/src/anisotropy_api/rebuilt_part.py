@@ -24,7 +24,10 @@ The grammar (ADR-0226):
   number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
   and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
   `y_mm` (where the first one's centre is); `count`,
-  `pitch_mm` (or `pitch_x_mm` and `pitch_y_mm`, a slanting row) and `row_pitch_mm` (or `row_pitch_x_mm`, `row_pitch_y_mm`).
+  `pitch_mm` (or `pitch_x_mm` and `pitch_y_mm`, a slanting row) and `row_pitch_mm` (or `row_pitch_x_mm`, `row_pitch_y_mm`); holes in a
+  flange (ADR-0226 amendment 6) are placed in the flange's own axes: `along_mm` (along it, from the end of the edge it stands on) and
+  `up_mm` (up it, from that edge), `pitch_along_mm`, `pitch_up_mm`, `row_pitch_along_mm`, `row_pitch_up_mm`; a family of holes is
+  one family whatever wall each is in.
 """
 
 from __future__ import annotations
@@ -40,7 +43,8 @@ WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as name
          "cutout's corners sharp or rounded, those in a row by their count and spacing) and any flanges standing on its straight sides "
          "(each a rectangle along a whole side, by its height and its angle from the wall it stands on, flanges of one height and angle "
          "sharing those sizes: a bracket, a channel, a Z or a hat section), each joined sharp or by a bend, a bend's radius taken at "
-         "the middle of the wall's thickness and its walls' sizes reaching where they would meet drawn sharp. Drawn again at these sizes it is the file's part "
+         "the middle of the wall's thickness and its walls' sizes reaching where they would meet drawn sharp, a flange's holes placed "
+         "along it from the end of the edge it stands on and up it from that edge. Drawn again at these sizes it is the file's part "
          "to within 0.01 mm. Places are measured from the corner of the part's outline where x and y are least (where a rounded corner's "
          "sides would meet; a round part's centre; an airfoil's nose); y runs along the part, x across it (an airfoil: x along its chord, "
          "y toward its upper surface).")
@@ -57,7 +61,8 @@ _FLANGE = re.compile(r"(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees)")
 _BEND = re.compile(r"bend(?:_([a-z]))?_radius_mm")
 _BASE = {"width_mm": "the base wall's width, across it (x)", "length_mm": "the base wall's length, along it (y)"}  # a part with flanges
 _FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|"
-                      r"count|pitch_mm|pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)")
+                      r"along_mm|up_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|row_pitch_mm|row_pitch_x_mm|"
+                      r"row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm)")
 _PLURAL = {"hole": "holes", "slot": "slots", "cutout": "cutouts"}
 
 
@@ -121,21 +126,29 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
     one = (f"each {word} {label}" if several else f"{word} {label}" if label else f"the {word}").strip()
     first = (f"the first {word} {label}" if several else f"{word} {label}" if label else f"the {word}").strip()
     many = f"{_PLURAL[word]} {label}".strip()
+    flanged = any(_FLANGE.fullmatch(other) for other in names)  # a cutout may be in a flange, whose own axes its sides then follow
     return {
         "diameter_mm": f"the diameter of {one}",
         "length_mm": f"the length of {one}, tip to tip" if word == "slot" else f"the length of {one}",
-        "width_mm": f"the width of {one}" + ("" if word == "slot" else f", {x}"),
-        "height_mm": f"the height of {one}, {y}",
+        "width_mm": f"the width of {one}" + ("" if word == "slot" else
+                                             ": across the base wall (x), or along the edge in a flange" if flanged else f", {x}"),
+        "height_mm": f"the height of {one}" + (": along the base wall (y), or up from the edge in a flange" if flanged else f", {y}"),
         "corner_radius_mm": f"the radius of the rounded corners of {one}",
         "x_mm": f"where {first}'s centre is, {at_x}",
         "y_mm": f"where {first}'s centre is, {at_y}",
+        "along_mm": f"where {first}'s centre is along its flange, from the end of the edge the flange stands on",
+        "up_mm": f"where {first}'s centre is up its flange, from the edge the flange stands on",
         "count": f"how many {many} in a row",
         "pitch_mm": f"the spacing of the {many}, centre to centre",
         "pitch_x_mm": f"the spacing of the {many}, centre to centre, {x}",
         "pitch_y_mm": f"the spacing of the {many}, centre to centre, {y}",
+        "pitch_along_mm": f"the spacing of the {many}, centre to centre, along their flange's edge",
+        "pitch_up_mm": f"the spacing of the {many}, centre to centre, up their flange",
         "row_pitch_mm": f"the spacing between the rows of {many}",
         "row_pitch_x_mm": f"the spacing between the rows of {many}, {x}",
         "row_pitch_y_mm": f"the spacing between the rows of {many}, {y}",
+        "row_pitch_along_mm": f"the spacing between the rows of {many}, along their flange's edge",
+        "row_pitch_up_mm": f"the spacing between the rows of {many}, up their flange",
     }[what]
 
 

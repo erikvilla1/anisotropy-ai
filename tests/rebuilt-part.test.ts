@@ -69,6 +69,14 @@ test("a bent part's bend radius is said at the middle of its wall's thickness (A
   assert.equal(sizeUnit("bend_a_radius_mm"), "mm");
 });
 
+test("a flange's holes are said along it and up it (ADR-0226 amendment 6)", () => {
+  const names = ["width_mm", "length_mm", "flange_height_mm", "flange_angle_degrees", "hole_diameter_mm", "hole_2_along_mm", "hole_2_count"];
+  assert.equal(sizeRole("hole_2_along_mm", names), "where the first hole 2's centre is along its flange, from the end of the edge the flange stands on");
+  assert.equal(sizeRole("cutout_height_mm", names), "the height of the cutout: along the base wall (y), or up from the edge in a flange");
+  assert.equal(sizeRole("cutout_height_mm", ["cutout_height_mm"]), "the height of the cutout, along the part (y)");
+  assert.equal(sizeUnit("hole_2_along_mm"), "mm");
+});
+
 test("a part rebuilt as its NACA airfoil is said in its chord's axes, from the nose (ADR-0226 amendment 3)", () => {
   const names = ["chord_mm", "hole_a_diameter_mm", "hole_a_x_mm", "hole_a_count", "hole_a_pitch_mm"];
   const sizes = names.map((name, k) => ({ name, role: sizeRole(name, names), value: [450, 30, 160, 3, 42.5][k], unit: sizeUnit(name), measured: true }));
