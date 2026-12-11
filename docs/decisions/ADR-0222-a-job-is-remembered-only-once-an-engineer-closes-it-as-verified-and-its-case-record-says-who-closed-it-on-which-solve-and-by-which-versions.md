@@ -370,7 +370,8 @@ back in the private repository, each with a key set up by hand: the part and the
   stopped at the budget; both are named. `--name-as` names a bank's problems by a word and a number, so a held-back problem's id
   never leaves the private repository; `--merge` puts the public and the held-back measures together, only at one commit.
 - The "Practice run" workflow takes `memory`, which runs the measure on the public set in place of a practice run, with the same
-  store, budget and batch input. The private repository's held-back workflow takes the same input, with the public keys remembered.
+  store, budget and batch input, and `memory_dry_run`, which only says what each problem would be shown and what the requests not
+  kept yet would cost. The private repository's held-back workflow takes the same inputs, with the public keys remembered.
 - `library/memory-measure.json` stays a reviewed file: the measure the runs print, put there by a pull request. Until then
   `ANISOTROPY_PAST_JOBS_AT_START` is refused, as amendment 5 left it.
 

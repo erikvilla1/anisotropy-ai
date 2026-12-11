@@ -39,6 +39,10 @@ on:
         description: "Measure memory instead (ADR-0222 amendment 6): work the problems with no past job shown, then with the other problems' keys remembered"
         type: boolean
         default: false
+      memory_dry_run:
+        description: "With memory: only say what each problem would be shown and what the requests not kept yet would cost; nothing is sent"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -94,6 +98,7 @@ jobs:
           AGENTS_PLAN: ${{ inputs.agents_plan }}
           LOG_ATTEMPTS: ${{ inputs.log_attempts }}
           MEMORY: ${{ inputs.memory }}
+          MEMORY_DRY_RUN: ${{ inputs.memory_dry_run }}
         run: |
           [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 1) }' \
             || { echo "::error::The budget is a number of dollars above 0 and at most 1"; exit 2; }
@@ -104,7 +109,8 @@ jobs:
           fi
           if [ "$MEMORY" = "true" ]; then # the same problems, store and budget, worked both ways (scripts/memory-measure.py)
             uv run --project api python scripts/memory-measure.py --bank tests/practice-problems --memory tests/practice-problems --store practice \
-              --only "$ONLY" --budget "$BUDGET" $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "true" ] && echo --agents-plan)
+              --only "$ONLY" --budget "$BUDGET" $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "true" ] && echo --agents-plan) \
+              $([ "$MEMORY_DRY_RUN" = "true" ] && echo --dry-run)
             exit $?
           fi
           uv run --project api python scripts/practice-run.py --bank tests/practice-problems --store practice --only "$ONLY" --budget "$BUDGET" \
