@@ -190,6 +190,16 @@ export function PartStage() {
   const sampled = study && solve ? (pick?.job === solve.job_id ? pick.n : study.shown + 1) : null;
   const pickedSample = study && sampled !== null ? study.samples[sampled - 1] : null;
   const onPick = (n: number) => { if (solve) setPick({ job: solve.job_id, n }); };
+  // a study's overview, its table and its chart, opens under the model as the study's answer first shows (ADR-0227), as the rib mock has
+  // it; once per solve, so the engineer's own closing stands. A narrow screen keeps the model in sight: there the details cover it
+  const wide = useWide();
+  const overviewed = useRef<string | null>(null);
+  const setDetails = slots?.setDetails;
+  useEffect(() => {
+    if (!study || !solve || !setDetails || overviewed.current === solve.job_id) return;
+    overviewed.current = solve.job_id;
+    if (window.matchMedia("(min-width: 900px)").matches) setDetails(true);
+  }, [study, solve, setDetails]);
   // each element's values, from the solve's own field, while the solve's result is the one shown (ADR-0223); a study's picked size's own
   const field = useResultField(apiBaseUrl, solve?.state === "done" && result !== null && result === solve.result && !repaired && !designed
     && (!pickedSample || pickedSample.field !== null) ? solve.job_id : null, study ? sampled : null);
@@ -203,6 +213,10 @@ export function PartStage() {
     return out;
   }, [map, result]);
   if (!map) return <DropZone />;
+  // a study's picked size and its numbers: on a wide screen the parameters panel over the model's top right corner, as the rib mock has
+  // it (ADR-0227), beside the overview under the model; on a narrow one the answer in the results sheet
+  const studyCard = study && sampled !== null
+    ? <SizeStudyCard study={study} picked={sampled} onPick={onPick} details={slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null} /> : null;
   const words = result ? resultWords(result, map) : null;
   const standing = result ? standingWords(result) : null;
   const shownWall = picked ?? pointed;
@@ -247,9 +261,7 @@ export function PartStage() {
       <Slot name="answer">
         {repaired ? <RepairCard repair={repaired} map={map} />
           : designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />
-          : study && sampled !== null ? (
-            <SizeStudyCard study={study} picked={sampled} onPick={onPick} details={slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null} />
-          ) : words ? (
+          : study && sampled !== null ? (wide ? null : studyCard) : words ? (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer">
             <dl className="part-answer-rows">
               {words.buckling ? (
@@ -400,6 +412,11 @@ export function PartStage() {
           {solve?.state === "done" && result === solve.result ? <PartModelFiles /> : null}
         </Slot>
       ) : null}
+      {studyCard && wide && !designed && !repaired ? (
+        <Slot name="over">
+          <aside className="part-params" aria-label="Parameters" data-testid="part-params"><p className="part-params-head">Parameters</p>{studyCard}</aside>
+        </Slot>
+      ) : null}
       {wall && said ? (
         <Slot name="over">
           <div className="studio-panel studio-readout cv-readout part-wall-readout" data-testid="part-wall" data-wall={wall.id} style={place}>
@@ -417,6 +434,19 @@ export function PartStage() {
       ) : null}
     </div>
   );
+}
+
+/** Whether the window is wide enough for the docked panels (ADR-0227): 900 px and more, as the shell's own rules have it. */
+function useWide(): boolean {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 900px)");
+    const read = () => setWide(query.matches);
+    read();
+    query.addEventListener("change", read);
+    return () => query.removeEventListener("change", read);
+  }, []);
+  return wide;
 }
 
 /** A design done, in the results card's answer column (ADR-0172 amendment 2): the walls' mass before and after, and each designed
