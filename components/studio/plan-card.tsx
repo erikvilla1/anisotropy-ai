@@ -5,7 +5,7 @@ import { Check, Circle, CircleAlert, LoaderCircle, Minus, X } from "lucide-react
 import { answerResult, readPlace, readResultRequest, reportPlanStep, type Plan, type StepState } from "@/lib/studio-api";
 import { asksPlace, placeShown, placeStepAnswer } from "@/lib/place-answer";
 import { resultOffer } from "@/lib/result-question";
-import { answerDue, planCase, planCount, planDrawing, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
+import { answersDue, planCase, planCount, planDrawing, planPastJobs, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
 import { factsOf, readAt, whyLines } from "@/lib/result-why";
 import { answerStat, statHeading } from "@/lib/studio-answer";
@@ -93,39 +93,42 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
   }, [flow.qa, job, results, onFlow]);
 
   // the answers: each answer step's own question, answered in words from the result's fact sheet (the package's own verdict where none
-  // is written), one at a time in the plan's order, each asked once
+  // is written), all asked at once and each once (ADR-0144 amendment 15): each reads the same result on its own
   const asked = useRef(new Set<number>());
-  const due = stage === "approved" ? answerDue(views) : null;
-  const answerStep = due === null ? undefined : plan.steps.find((s) => s.n === due);
+  const due = (stage === "approved" ? answersDue(views) : []).join(","); // a string, so the effect runs when the steps due change
   useEffect(() => {
-    if (!answerStep || !results || asked.current.has(answerStep.n)) return;
-    const n = answerStep.n;
-    asked.current.add(n);
-    const given = (answer: PlanAnswerShown) => onFlow((f) => ({ ...f, answers: { ...f.answers, [n]: answer } }));
-    given({ state: "running", heading: null, more: [], note: null });
-    const facts = factsOf(run.explanation);
-    const stat = answerStat(results, printed);
-    const fallback = () => (stat ? { state: "done" as const, heading: statHeading(stat), more: [], note: stat.facts }
-      : { state: "failed" as const, heading: "No answer to read in this result", more: [], note: null });
-    const question = answerStep.question ?? plan.ask;
-    const inWords = () => (facts && apiBaseUrl ? answerResult(apiBaseUrl, question, facts) : Promise.reject(new Error("no fact sheet")))
-      .then((answer) => {
-        const lines = whyLines(answer, false, readAt(facts));
-        given(lines.prose.length ? { state: "done", heading: lines.heading, more: lines.more, note: lines.note } : fallback());
-      })
-      .catch(() => given(fallback()));
-    // a question of a value at a place ("the stress concentration factor at the hole") is read as a place and answered by the API's reader
-    // from the run's stored result (ADR-0181 amendment 1); anything else, or a place not read, is answered in words as before
-    const runId = flow.job;
-    if (!apiBaseUrl || !runId || !asksPlace(question)) { void inWords(); return; }
-    readResultRequest(apiBaseUrl, resultOffer(results, question, null))
-      .then(async (reading) => {
-        const r = reading.request;
-        if (r?.kind !== "place" || !r.place || !r.quantity) return inWords();
-        given(placeStepAnswer(placeShown(await readPlace(apiBaseUrl, runId, r.place, r.quantity))));
-      })
-      .catch(() => inWords());
-  }, [answerStep, results, run.explanation, apiBaseUrl, plan.ask, flow.job, onFlow]);
+    if (!results || !due) return;
+    const now = due.split(",").map(Number);
+    for (const answerStep of plan.steps) {
+      if (answerStep.tool !== "answer" || !now.includes(answerStep.n) || asked.current.has(answerStep.n)) continue;
+      const n = answerStep.n;
+      asked.current.add(n);
+      const given = (answer: PlanAnswerShown) => onFlow((f) => ({ ...f, answers: { ...f.answers, [n]: answer } }));
+      given({ state: "running", heading: null, more: [], note: null });
+      const facts = factsOf(run.explanation);
+      const stat = answerStat(results, printed);
+      const fallback = () => (stat ? { state: "done" as const, heading: statHeading(stat), more: [], note: stat.facts }
+        : { state: "failed" as const, heading: "No answer to read in this result", more: [], note: null });
+      const question = answerStep.question ?? plan.ask;
+      const inWords = () => (facts && apiBaseUrl ? answerResult(apiBaseUrl, question, facts) : Promise.reject(new Error("no fact sheet")))
+        .then((answer) => {
+          const lines = whyLines(answer, false, readAt(facts));
+          given(lines.prose.length ? { state: "done", heading: lines.heading, more: lines.more, note: lines.note } : fallback());
+        })
+        .catch(() => given(fallback()));
+      // a question of a value at a place ("the stress concentration factor at the hole") is read as a place and answered by the API's
+      // reader from the run's stored result (ADR-0181 amendment 1); anything else, or a place not read, is answered in words as before
+      const runId = flow.job;
+      if (!apiBaseUrl || !runId || !asksPlace(question)) { void inWords(); continue; }
+      readResultRequest(apiBaseUrl, resultOffer(results, question, null))
+        .then(async (reading) => {
+          const r = reading.request;
+          if (r?.kind !== "place" || !r.place || !r.quantity) return inWords();
+          given(placeStepAnswer(placeShown(await readPlace(apiBaseUrl, runId, r.place, r.quantity))));
+        })
+        .catch(() => inWords());
+    }
+  }, [due, plan.steps, results, run.explanation, apiBaseUrl, plan.ask, flow.job, onFlow]);
 
   // a plan of one case of several: once every step has ended with its run solved, the next case is planned, once (ADR-0144 amendment 5)
   const ranAll = stage === "approved" && planCount(views).ended && views.some((v) => v.tool === "run" && v.state === "done");
@@ -210,6 +213,13 @@ export function PlanAnswerBlock({ answer, n, children }: { answer: PlanAnswerSho
   );
 }
 
+/** The past jobs a plan was read beside, said on its card (ADR-0222 amendment 7): the engineer sees which of their closed jobs the
+ * assistant was shown with the message. Nothing for a plan shown none. */
+function PastJobsNote({ plan }: { plan: Plan }) {
+  const said = planPastJobs(plan);
+  return said ? <p className="chat-note" data-testid="plan-past-jobs">{said}</p> : null;
+}
+
 /** The card a plan is shown on (ADR-0144), the same on every page that plans: a question back, under the steps read when the server asked
  * it on what they leave (ADR-0172 amendment 1); a refused or capped plan with its reason
  * and the ways on; or the steps under their roles, one plain line each, ticking off as they run, with Approve and Edit before the
@@ -258,6 +268,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
         ) : null}
         <p className="proposal-question" data-testid="plan-question">{customerText(plan.question) ?? "Which region do you mean?"}</p>
         <p className="chat-note">Answer here, and the plan is made again with your answer.</p>
+        <PastJobsNote plan={plan} />
       </div>
     );
   }
@@ -271,6 +282,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
           ? <ul className="plan-reasons" data-testid="plan-reason">{said.map((line) => <li key={line}>{line}</li>)}</ul>
           : <p data-testid="plan-reason">{said[0] ?? fallback}</p>}
         <UnreadList lines={unreadLines(plan.unread)} />
+        <PastJobsNote plan={plan} />
         {stage === "edited" ? null : (
           <div className="chat-chips">
             {onUsual ? <button type="button" data-testid="plan-usual" onClick={onUsual}>Read it the usual way</button> : null}
@@ -302,6 +314,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
         ))}
       </ol>
       {drawn ? <p className="chat-note" data-testid="plan-drawn">The regions it holds and loads are drawn dashed on the model.</p> : null}
+      <PastJobsNote plan={plan} />
       {/* what the sentence asked that no step does, shown before the approval as a refused plan shows it (ADR-0144, step 4) */}
       {stage === "proposed" || stage === "approving" ? <UnreadList lines={unreadLines(plan.unread)} /> : null}
       {blocked.length ? <ul className="chat-understood" data-testid="plan-blocked">{blocked.map((line) => <li key={line}>{line}</li>)}</ul> : null}

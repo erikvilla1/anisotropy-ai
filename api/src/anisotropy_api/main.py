@@ -104,16 +104,17 @@ from .schemas import (
 from .records import delete_project, fetch_projectless_request, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
-from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
+from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
 from . import report as report_agent
 from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import airfoil_library, case_records, design_find, design_library, past_jobs, rebuilt_part
+from . import airfoil_library, case_records, design_find, design_library, past_jobs, rebuilt_part, solver_faults
 from .schemas import PastJobFound, PastJobsFindRequest, PastJobsFindResponse
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
+from .schemas import PART_STUDY_SAMPLES
 from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, LibraryDesign, LibraryDesignListed, LibraryFound
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -203,10 +204,11 @@ def job_recorder(app: FastAPI):
 
 def _part_solve_record(job: Job, outcome: dict) -> dict:
     """What a done part's solve's run record answers (ADR-0170): its state, the counts of walls and regions its setup's check found and of
-    the elements its mesh held, and the seconds its tool took, as the tool counted them."""
+    the elements its mesh held, and the seconds its tool took, as the tool counted them; and the solver faults the build that solved
+    it had fixed (ADR-0222 amendment 4), by which a job closed on it is told from one solved before a later fix."""
     summary = outcome.get("summary") if isinstance(outcome.get("summary"), dict) else {}
     return {"state": "done", "walls": job.inputs.get("walls"), "regions": job.inputs.get("regions"), "elements": summary.get("elements"),
-            "seconds": outcome.get("seconds"), "job_id": str(job.id)}
+            "seconds": outcome.get("seconds"), "job_id": str(job.id), "faults_fixed": solver_faults.fixed_here()}
 
 
 def _part_design_record(job: Job, outcome: dict) -> dict:
@@ -279,7 +281,7 @@ async def lifespan(app: FastAPI):
     # a plan's run is settled from its job's own outcome as the job ends, whoever is looking, and at each start (ADR-0144 amendment 2)
     app.state.coupon_jobs.on_end = lambda job_id=None, state=None: settle_runs(app, job_id, state)
     settle_runs(app)
-    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model)  # the template unless a provider is named (ADR-0052)
+    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model, settings.assistant.fast)  # the template unless a provider is named (ADR-0052)
     if settings.assistant.model is not None and settings.assistant.model not in CHECKED_MODELS:  # said, not refused (ADR-0121 amendment 8)
         print(f"the assistant's model {settings.assistant.model} is not one the Assistant check has been run with (CHECKED_MODELS)", flush=True)
     # our kernel's answer to every edit (ADR-0086): warm workers, started on the first live request
@@ -1708,6 +1710,7 @@ PART_MODEL_KEYS = {"abaqus": "abaqus_model", "ansys": "ansys_model"}  # the part
 PART_MODEL_NAMES = {"abaqus": "part-abaqus.inp", "ansys": "part-ansys.cdb"}  # as `anisotropy_fea.part_files` names them
 PART_MODEL_GONE = "This solve kept no model file. Solve the part again to get one."
 PART_FIELD_KEY = "result_field"  # the part job's result field among its outputs (anisotropy_fea.part_field.OUTPUT_KEY, ADR-0223)
+PART_SAMPLE_FIELD_KEY = "result_field_sample_{n}"  # a study's sample's field (anisotropy_fea.part_size_study.FIELD_KEY, ADR-0224)
 PART_FIELD_GONE = "This solve kept no values by element. Solve the part again to see them."
 PART_SOLVE_TOO_LARGE = (f"A part's solve takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup of at most "
                         f"{PART_SETUP_LIMIT_BYTES} bytes")
@@ -1991,20 +1994,22 @@ def part_solve_model(job_id: uuid.UUID, request: Request, program: ModelProgram)
 
 @app.get(PART_SOLVES + "/{job_id}/field", response_model=None,
          responses={200: {"content": {"application/json": {}}, "description": "The result field"}})
-def part_solve_field(job_id: uuid.UUID, request: Request) -> Response:
+def part_solve_field(job_id: uuid.UUID, request: Request,
+                     sample: Annotated[int | None, Query(ge=1, le=PART_STUDY_SAMPLES)] = None) -> Response:
     """A done solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh
     its answer came from, as the job wrote it beside its part-result (`anisotropy_fea.part_field`, `anisotropy.part-field.v1`), for the
-    page to colour the part element by element. Read from the job's folder or the store; nothing is solved and no model is asked. 409
-    while the solve has not ended done, 404 when it kept no field (a solve of before ADR-0223, or one whose field could not be written);
-    the cause goes to the log."""
+    page to colour the part element by element. `sample`, for a study of a size, is the field of that sample, counted from 1 in the
+    study's order (ADR-0224). Read from the job's folder or the store; nothing is solved and no model is asked. 409 while the solve has
+    not ended done, 404 when it kept no field (a solve of before ADR-0223, one whose field could not be written, or a sample that was
+    not solved); the cause goes to the log."""
     jobs = _coupon_jobs(request)
     job = _part_solve_job(request, jobs, job_id)
     if job.state != "done":
         raise HTTPException(status_code=409, detail="The values by element are written once the solve is done.")
     try:
-        content = jobs.output_file(job, PART_FIELD_KEY).read_bytes()
+        content = jobs.output_file(job, PART_FIELD_KEY if sample is None else PART_SAMPLE_FIELD_KEY.format(n=sample)).read_bytes()
     except (KeyError, OSError, PermissionError) as exc:
-        print(f"part solve {job_id}: no result field: {exc}", flush=True)
+        print(f"part solve {job_id}: no result field{'' if sample is None else f' of sample {sample}'}: {exc}", flush=True)
         raise HTTPException(status_code=404, detail=PART_FIELD_GONE) from exc
     return Response(content, media_type="application/json", headers={"Cache-Control": "private, max-age=3600"})
 
@@ -2913,10 +2918,13 @@ def _settle_run(request: Request, engine, plan):
 
 
 def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str, project_id: uuid.UUID | None, base: str,
-                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist) -> PlanOutput:
+                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist,
+                   past_jobs: list[dict[str, Any]] | None = None) -> PlanOutput:
     """One planned request of any kind, kept as a row: `capped` with no call past the day's planned requests (every kind counted together),
     else the plan `make` makes with the request's writer. When a model was asked (a call is in `calls`), the row names the planner
-    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4). The answer says how many are left today."""
+    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4), and the asker's closed jobs `make` showed
+    it beside the sentence (`past_jobs`, ADR-0222 amendment 7), by project, name and day closed, for the plan's card to name. The answer
+    says how many are left today."""
     email = _email(request)
     left = _plans_left(request, engine, email)
     if left is not None and left <= 0:
@@ -2926,13 +2934,14 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
         made = make(_assistant(request, actor))
     now = dt.datetime.now(dt.timezone.utc)
     words = specialist.record() if calls else {}  # a model was asked: the words it was given, by planner, agents and versions
+    beside = [{"job": job["job"], "name": job.get("name"), "closed": job.get("closed")} for job in past_jobs or []] if calls else []
     trace = _trace(request)
     if trace is not None:  # a stage's plan names the request it is part of and its stage (ADR-0191)
         words = {**words, "trace_id": trace.trace_id, "parent_id": trace.parent_id}
     try:
         kept = add_plan(engine, kind=kind, project_id=project_id, user_email=email, actor=actor, ask=ask, state=made.state, steps=made.steps,
                         base=base, question=made.question, unread=made.unread, reason=made.reason, writer=made.writer, model=made.model,
-                        cases=list(made.cases), case_words=made.case, created_at=now, updated_at=now, **words)
+                        cases=list(made.cases), case_words=made.case, past_jobs=beside, created_at=now, updated_at=now, **words)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     counted = planner.counted(made.state, made.writer)
@@ -4568,7 +4577,8 @@ def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
     try:
         for stage in kept.stages:
             plan = fetch_any_plan(engine, uuid.UUID(stage["plan"])) if stage.get("plan") else None
-            stages.append(StageOutput(**{**stage, "plan": None if plan is None else _plan_output(request, engine, plan),
+            shown = {key: value for key, value in stage.items() if key != "answered"}  # how a stage was picked up is the server's (amendment 17)
+            stages.append(StageOutput(**{**shown, "plan": None if plan is None else _plan_output(request, engine, plan),
                                          "step_agents": {} if plan is None else _step_agents(kept.kind, plan)}))
         made, _ = trace_calls(engine, kept.id)
     except SQLAlchemyError as exc:
@@ -4612,14 +4622,14 @@ def work_a_request(project_id: uuid.UUID, problem: AgentRequestIn, actor: Actor,
         if left is not None and left <= 0:
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
-            made = orchestrator.make_stages(_assistant(request, actor), problem.ask, kind, calls,
-                                            answer=_stage_answer(request, engine, actor, kind, problem.ask))
+            made = _stages_for(request, engine, actor, kind, problem.ask, row.id,
+                               lambda answer: orchestrator.make_stages(_assistant(request, actor), problem.ask, kind, calls, answer=answer))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
             kept = add_request(engine, id=request_id, project_id=row.id, kind=kind, user_email=_email(request), actor=actor, ask=problem.ask,
                                state=made.state, stages=made.stages, question=made.question, reason=made.reason, writer=made.writer,
-                               model=made.model, orchestrator_version=specialists.orchestrator().version if calls else None,
+                               model=made.model, orchestrator_version=made.version or (specialists.orchestrator().version if calls else None),
                                cost_cap_usd=getattr(settings, "orchestrator_cost_cap_usd", orchestrator.COST_CAP_DEFAULT),
                                created_at=now, updated_at=now)
         except SQLAlchemyError as exc:
@@ -4705,7 +4715,9 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
         elif plan.state == "stopped":
             stage["facts"] = orchestrator.plan_facts(plan.state, plan.steps)
             note = next((s.get("note") for s in plan.steps if s.get("state") == "failed" and s.get("note")), STAGE_STOPPED)
-            if not orchestrator.plan_again(stage, plan.steps, note):  # given back to its planner once, with the step and why (am. 16)
+            if orchestrator.answers_alone_failed(plan.steps):  # the run ended: an answer not read is shown, never planned again (am. 18)
+                stage["state"] = "done"
+            elif not orchestrator.plan_again(stage, plan.steps, note):  # given back to its planner once, with the step and why (am. 16)
                 return _fail(stage, note)
         if stage["state"] != "planned":
             return {"state": orchestrator.state_of(stages)}
@@ -4731,7 +4743,8 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
     if capped:
         stage.pop("given_back", None)
         return {"state": "capped", "reason": capped}
-    if stage["from_result"] and not stage.get("given_back"):  # a stage planned again carries the words it was planned with
+    # a stage planned again carries the words it was planned with, and so does one picked up again with the answer to its question
+    if stage["from_result"] and not stage.get("given_back") and not stage.get("answered"):
         chosen, reason = orchestrator.make_next(_assistant(request, actor), kept.ask, stages, stage["n"], calls)
         if chosen is None:
             return {"state": "unavailable", "reason": reason}
@@ -5114,15 +5127,30 @@ def _plan_repair_stage(request: Request, actor: str, engine, repair: dict[str, A
 ANSWER_WITHIN = dt.timedelta(hours=2)  # how long after a stage's question a sentence that continues its own is read as the answer
 
 
-def _stage_answer(request: Request, engine, actor: str, kind: str, ask: str) -> str | None:
-    """The part of this sentence that answers a stage's question back (ADR-0191 amendment 14): the asker's latest request of this kind
-    ended with a stage's plan asking, and this sentence is that one with words after it, as each page sends an answer. None otherwise,
-    and when the earlier requests cannot be read: the stages are then listed as for any sentence."""
+def _stage_answer(request: Request, engine, actor: str, kind: str, ask: str) -> tuple[str | None, Any]:
+    """The part of this sentence that answers a stage's question back (ADR-0191 amendment 14), and the request that asked it: the
+    asker's latest request of this kind ended with a stage's plan asking, and this sentence is that one with words after it, as each
+    page sends an answer. (None, None) otherwise, and when the earlier requests cannot be read: the stages are then listed as for any
+    sentence."""
     try:
         earlier = stage_question(engine, kind, _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN)
     except SQLAlchemyError:
-        return None
-    return None if earlier is None else orchestrator.answer_of(earlier, ask)
+        return None, None
+    answer = None if earlier is None else orchestrator.answer_of(earlier.ask, ask)
+    return (answer, earlier) if answer else (None, None)
+
+
+def _stages_for(request: Request, engine, actor: str, kind: str, ask: str, project_id: uuid.UUID | None,
+                make: Callable[[str | None], orchestrator.Staged]) -> orchestrator.Staged:
+    """A sentence's stages: when it answers the question a stage of the asker's latest request asked, on the same project (or none),
+    that request's stages picked up again with the answer, with no call to the model (amendment 17); otherwise the stages the model
+    lists (`make`, given the answer when there is one, amendment 14)."""
+    answer, earlier = _stage_answer(request, engine, actor, kind, ask)
+    if earlier is not None and earlier.project_id == project_id:
+        stages = orchestrator.resume(earlier.stages, answer)
+        if stages is not None:
+            return orchestrator.Staged("staged", stages=stages, writer=earlier.writer, model=earlier.model, version=earlier.orchestrator_version)
+    return make(answer)
 
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
@@ -5142,15 +5170,15 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
             part_map = getattr(request.state, "part_map", None)  # a length that is a size of the part held is the part's own
-            made = orchestrator.make_stages(_assistant(request, actor), ask, kind, calls, part_held,
-                                            answer=_stage_answer(request, engine, actor, kind, ask), sized=sized,
-                                            sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None)
+            made = _stages_for(request, engine, actor, kind, ask, project_id, lambda answer: orchestrator.make_stages(
+                _assistant(request, actor), ask, kind, calls, part_held, answer=answer, sized=sized,
+                sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
             kept = add_request(engine, id=request_id, project_id=project_id, kind=kind, user_email=_email(request), actor=actor, ask=ask,
                                state=made.state, stages=made.stages, question=made.question, reason=made.reason, writer=made.writer,
-                               model=made.model, orchestrator_version=specialists.orchestrator().version if calls else None,
+                               model=made.model, orchestrator_version=made.version or (specialists.orchestrator().version if calls else None),
                                cost_cap_usd=getattr(settings, "orchestrator_cost_cap_usd", orchestrator.COST_CAP_DEFAULT),
                                created_at=now, updated_at=now)
         except SQLAlchemyError as exc:
@@ -6492,6 +6520,20 @@ def _requesters_part_plan(request: Request, actor: str, plan_id: uuid.UUID):
     return engine, plan
 
 
+
+def _past_jobs_at_start(request: Request, actor: str, sentence: str, part_map: dict[str, Any]) -> list[dict[str, Any]]:
+    """The requester's own closed jobs a part's planner is shown beside a sentence (ADR-0222 amendment 5, `past_jobs.jobs_at_start`):
+    none unless the deployment's switch is on, which it can be only once memory was measured to help (`settings.past_jobs_at_start`).
+    Memory is a help and never a need: where the rows cannot be read, the sentence is planned with none."""
+    if not getattr(getattr(request.app.state, "settings", None), "past_jobs_at_start", False):
+        return []
+    try:
+        return past_jobs.jobs_at_start(sentence, part_map, engine=_designs_engine(request), actor=actor, user_email=_email(request))
+    except SQLAlchemyError as exc:
+        print(f"past jobs not read for a part's plan: {type(exc).__name__}", flush=True)
+        return []
+
+
 @app.post(PART_PLANS, response_model=PlanOutput)
 def plan_a_part(actor: Actor, request: Request, response: Response,
                 problem: Annotated[PartPlanRequest, Depends(_read_part_plan)]) -> PlanOutput:
@@ -6510,6 +6552,7 @@ def plan_a_part(actor: Actor, request: Request, response: Response,
     data = _map_and_setup(problem.part_map, problem.setup)
     receipt = PartPlanReceipt(ask=problem.ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
     calls: list[ModelCall] = []
+    shown: list[dict[str, Any]] = []  # the engineer's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 5)
 
     def compute() -> PlanOutput:
         checker = _part_checker(request)
@@ -6518,12 +6561,17 @@ def plan_a_part(actor: Actor, request: Request, response: Response,
             offer = part_planner.read_offer(problem.part_map, problem.setup)
         except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
             raise HTTPException(status_code=422, detail=f"{str(exc).rstrip('.')}.") from exc
+        shown.extend(_past_jobs_at_start(request, actor, problem.ask, problem.part_map))
         return _plan_and_keep(request, actor, engine, problem.ask, kind="part", project_id=None,
                               base=part_planner.part_digest(problem.part_map, problem.setup),
-                              make=lambda assistant: part_planner.make_part_plan(assistant, problem.ask, offer, checker, calls), calls=calls,
-                              specialist=part_planner.SPECIALIST)
+                              make=lambda assistant: part_planner.make_part_plan(assistant, problem.ask, offer, checker, calls, None, shown),
+                              calls=calls, specialist=part_planner.SPECIALIST, past_jobs=shown)
 
-    return _deliver(request, response, actor, receipt, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_PLANS)
+    def recorded(body: PlanOutput) -> dict[str, Any]:  # the plan as answered, and which past jobs its planner was shown, by id
+        kept = body.model_dump(mode="json", exclude={"run_id"})
+        return {**kept, "past_jobs_shown": [job.job for job in body.past_jobs]} if body.past_jobs else kept
+
+    return _deliver(request, response, actor, receipt, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_PLANS, recorded=recorded)
 
 
 @app.get(PART_PLANS + "/{plan_id}", response_model=PlanOutput)
@@ -6672,9 +6720,10 @@ def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, A
     (ADR-0206 amendment 11), by those agents alone: their words and their tools, and the plan's row names them as the ones placed."""
     def plan(sentence: str, calls: list[ModelCall]) -> PlanOutput:
         checker, offer = _read_part(request, part_map, setup)
+        shown = _past_jobs_at_start(request, actor, sentence, part_map)  # the engineer's own closed jobs (ADR-0222 amendment 5)
         return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
-                              make=lambda assistant: part_planner.make_part_plan(assistant, sentence, offer, checker, calls, agents), calls=calls,
-                              specialist=part_planner.stage_specialist(agents))
+                              make=lambda assistant: part_planner.make_part_plan(assistant, sentence, offer, checker, calls, agents, shown),
+                              calls=calls, specialist=part_planner.stage_specialist(agents), past_jobs=shown)
 
     return plan
 
@@ -6726,10 +6775,12 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         statement = " ".join([kept.ask, *stage.get("changes", []), *([change.strip()] if change and change.strip() else [])])
         part, description = _sized_part(request, actor, problem.design)
         draw = _part_drawer(request)
+        limits = problem.design.may_change if problem.design else None
 
         def sizes(_sentence: str, calls: list[ModelCall]) -> PlanOutput:
             return _plan_and_keep(request, actor, engine, statement, kind="draft", project_id=None, base=part_start.resize_digest(description),
-                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw),
+                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw,
+                                                                                limits),
                                   calls=calls, specialist=part_start.SPECIALIST)
 
         return sizes
@@ -6749,6 +6800,23 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         return shape
     if problem.part_map is None or problem.setup is None:
         raise HTTPException(status_code=422, detail=PART_NOT_SENT)
+    if stage is not None and orchestrator.is_study_stage(stage):
+        # a study of a named size (ADR-0224 amendment 1): planned in the Optimization agent's own call on the design as the part has it,
+        # the setup the page holds and what the engineer lets change; kept as a part's plan whose solve carries the study
+        part, description = _sized_part(request, actor, problem.design)
+        part_map, setup, limits = problem.part_map, problem.setup, problem.design.may_change if problem.design else None
+
+        def study(sentence: str, calls: list[ModelCall]) -> PlanOutput:
+            checker, _ = _read_part(request, part_map, setup)
+            try:
+                check = checker(part_planner.nameless(part_map), setup)
+            except part_planner.CheckRefused as exc:
+                raise HTTPException(status_code=422, detail=f"The setup cannot be checked: {exc}") from exc
+            return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
+                                  make=lambda assistant: size_study.make_study(assistant, sentence, calls, part, description, setup, check, limits),
+                                  calls=calls, specialist=size_study.WORDS)  # type: ignore[arg-type]
+
+        return study
     alone = stage is not None and bool(getattr(getattr(request.app.state, "settings", None), "agents_plan", False))
     return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup, list(stage["agents"]) if alone else None)
 

@@ -117,6 +117,20 @@ test("a wing's steps tick off: the server's at approval, the check as it is foll
   assert.deepEqual(kindReports("wing", stopped, {}), [{ n: 3, state: "failed", note: "The solver stopped." }, { n: 4, state: "skipped", note: null }]);
 });
 
+test("a kind's answer that was not given stops no other answer, which keeps its own words (ADR-0144 amendment 15)", () => {
+  const answer = repairApproval.plan.steps[4];
+  const plan = { ...repairApproval.plan, steps: [...repairApproval.plan.steps, { ...answer, n: 6, question: "Where does it let go?", line: "Answer: where does it let go?" }] };
+  const at = (answers: KindProgress["answers"]) => kindViews(plan, { approved: true, check: null, answers });
+  assert.ok(readyToAnswer(at({}), 5) && readyToAnswer(at({}), 6), "both answers are asked at once");
+  const NONE = "No answer to read in this result";
+  const one = at({ 5: { state: "failed", heading: NONE, more: [], note: null }, 6: { state: "running", heading: null, more: [], note: null } });
+  assert.deepEqual(states(one).slice(4), ["answer failed", "answer running"]);
+  assert.deepEqual(kindReports("repair", one, {}), [{ n: 5, state: "failed", note: NONE }, { n: 6, state: "running", note: null }]);
+  const both = at({ 5: { state: "failed", heading: NONE, more: [], note: null }, 6: { state: "done", heading: "At the step's tip", more: [], note: null } });
+  assert.deepEqual(states(both).slice(4), ["answer failed", "answer done"]);
+  assert.deepEqual(planCount(both), { done: 5, of: 6, ended: true });
+});
+
 test("a repair's steps are the server's once approved; the page gives and reports each answer only", () => {
   const approved = kindViews(repairApproval.plan, { approved: true, check: null, answers: {} });
   assert.deepEqual(states(approved), ["sweep done", "use_pick done", "solve done", "bond done", "answer planned"]);

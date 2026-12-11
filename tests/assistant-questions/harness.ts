@@ -96,8 +96,12 @@ export const PART_START_ROUTES = ["start"] as const;
 /** The Verification agent's one call (ADR-0221): a sentence that states what a part's result should read, read into a pass rule. Its
  * bank waits like the Report agent's; `api/tests/test_verification_bank.py` and the real-model run read it meanwhile. */
 export const VERIFICATION_ROUTES = ["target"] as const;
+/** The Optimization agent's study of a named size of a part that is a library design (ADR-0224 amendment 1): a sentence read into the
+ * size, its values and the rules each must pass. The orchestrator gives it its stage, so its bank waits like the Verification agent's;
+ * `api/tests/test_size_study_bank.py` and the real-model run read it meanwhile. */
+export const STUDY_ROUTES = ["study"] as const;
 export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number] | (typeof PART_START_ROUTES)[number]
-  | (typeof VERIFICATION_ROUTES)[number];
+  | (typeof VERIFICATION_ROUTES)[number] | (typeof STUDY_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
 export type Style = (typeof STYLES)[number];
@@ -202,6 +206,10 @@ export type Question = {
    * (tests/fixtures/part-page/<name>.json, the setup a plan's approval left on that part, whose map must be the question's part); with
    * none, the empty setup of a part just read (`EMPTY_PART_SETUP`). */
   setup?: string;
+  /** On page "part": the engineer's own closed jobs on parts like this one are shown to the planner beside the sentence, as the API
+   * shows them where memory at the start is on (ADR-0222 amendment 5): the made-up ones tests/fixtures/past-jobs/at-start.json keeps
+   * for the question's part. The right plan follows the sentence, whatever a past job had (the exam against blind copying). */
+  past?: boolean;
   /** On page "part", with a `setup`: the page holds that setup solved, the result its fixture's last poll holds, and the question is
    * answered as a plan's answer step after the solve is (`partPlanAnswer`, as part-plan.tsx gives it; ADR-0121 amendment 17). */
   solved?: boolean;
@@ -357,6 +365,13 @@ const REPAIR_CAD_HELD: Record<string, RepairShapeMap> = {
 export function partMap(question: Question): Record<string, unknown> {
   if (!question.part) throw new Error(`“${question.ask}” is asked on page part and names no part of tests/fixtures/part-agent/`);
   return JSON.parse(readFileSync(`tests/fixtures/part-agent/${question.part}.json`, "utf8"));
+}
+/** The past jobs a part's planner is shown beside a question that says `past`: those the fixture keeps for its part, as the API words
+ * them (`past_jobs.start_example`; api/tests/test_past_jobs_at_start.py writes the file and holds it to the API). */
+export function pastJobs(question: Question): Record<string, unknown>[] {
+  const shown = JSON.parse(readFileSync("tests/fixtures/past-jobs/at-start.json", "utf8")).shown[question.part ?? ""];
+  if (!Array.isArray(shown) || !shown.length) throw new Error(`“${question.ask}” is asked with past jobs, and tests/fixtures/past-jobs/at-start.json keeps none for the part ${question.part}`);
+  return shown;
 }
 export function partSetup(question: Question): Record<string, unknown> {
   if (!question.setup) return structuredClone(EMPTY_PART_SETUP);
@@ -832,7 +847,9 @@ export function modelRequests(question: Question): ModelRequest[] {
     if (question.asking === "plan" && !asked) return [];
     const ask = asked ? `${asked.replace(/[.\s]+$/, "")}. ${question.ask}` : question.ask;
     // a part is not a kept project: its map and the setup the page holds go with the sentence (askPartPlan in lib/studio-api.ts)
-    if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question) } }];
+    // with `past`, the jobs the API itself would find and show the planner go with it (ADR-0222 amendment 5): the reader has no database
+    if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question),
+      ...(question.past ? { past_jobs: pastJobs(question) } : {}) } }];
     // a blank coupon takes the test its statement names before the plan is made, as the coupon chat sets it (ADR-0144 amendment 11)
     const test = "test" in routed && typeof routed.test === "string" ? routed.test : null;
     const form = test ? withTest(s.form, test).form : s.form;

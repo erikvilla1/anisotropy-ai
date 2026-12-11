@@ -49,10 +49,10 @@ function stateOf(step: PlanStep, plan: Plan, p: PlanProgress, before: Map<string
     if (!p.qa) return { state: ran === "done" ? "running" : "planned", note: null };
     return { state: p.qa.verdict === "stop" ? "failed" : "done", note: p.qa.headline };
   }
-  // an answer: given only on a result the QA let through, each answer step its own, in order; none after one that was not given
-  const earlier = before.get("answer");
-  if (stopped || before.get("qa") === "failed" || before.get("qa") === "skipped" || earlier === "failed" || earlier === "skipped") return { state: "skipped", note: null };
-  const mine = p.answers ? p.answers[step.n] ?? null : earlier === undefined ? p.answer : null;
+  // an answer: given only on a result the QA let through, each answer step its own; one that was not given stops no other, since each
+  // reads the same result on its own (ADR-0144 amendment 15)
+  if (stopped || before.get("qa") === "failed" || before.get("qa") === "skipped") return { state: "skipped", note: null };
+  const mine = p.answers ? p.answers[step.n] ?? null : before.get("answer") === undefined ? p.answer : null;
   if (!mine) return { state: "planned", note: null };
   return { state: mine.state, note: mine.line };
 }
@@ -67,14 +67,13 @@ export function stepViews(plan: Plan, progress: PlanProgress): StepView[] {
   });
 }
 
-/** The answer step to ask now, by its number: the first one that is not done, when it has not started, the QA let the result through
- * and every answer before it is done. Null while one is under way, after one that was not given, and when none is left. So a plan's
- * answers are asked one at a time, in the plan's order, each once. */
-export function answerDue(views: StepView[]): number | null {
+/** The answer steps to ask now, by their numbers in the plan's order: every one that has not started, once the QA let the result
+ * through; none before. So a plan's answers are asked all at once, each once, whether or not another was given (ADR-0144 amendment
+ * 15): each is its own question of the same result, and asked one after the other they waited on each other for nothing. */
+export function answersDue(views: StepView[]): number[] {
   const qa = views.find((v) => v.tool === "qa");
-  if (qa && qa.state !== "done") return null;
-  const next = views.filter((v) => v.tool === "answer").find((v) => v.state !== "done");
-  return next && next.state === "planned" ? next.n : null;
+  if (qa && qa.state !== "done") return [];
+  return views.filter((v) => v.tool === "answer" && v.state === "planned").map((v) => v.n);
 }
 
 /** Whether every step has ended, and how many are done: the card's count ("4 of 6 done"). */
@@ -117,6 +116,24 @@ export function planDrawing(plan: Pick<Plan, "steps">): PlanDrawing | null {
     }
   }
   return out.supports.length || out.loads.length ? out : null;
+}
+
+/** The day a past job was closed, as a card writes it, from the service's `YYYY-MM-DD`; empty when it does not read. The day is the
+ * service's own, so the reader's time zone does not move it. */
+function closedDay(day: string | null): string {
+  const read = day ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) : null;
+  const at = read ? new Date(Date.UTC(Number(read[1]), Number(read[2]) - 1, Number(read[3]))) : null;
+  return !at || Number.isNaN(at.getTime()) ? "" : at.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/** The past jobs a plan was read beside (ADR-0222 amendment 7), as its card says them: each by its name and the day it was closed, and
+ * what they were for. Null for a plan whose planner was shown none, which is every plan while memory at the start is off. */
+export function planPastJobs(plan: Pick<Plan, "past_jobs">): string | null {
+  const jobs = plan.past_jobs ?? [];
+  if (!jobs.length) return null;
+  const named = jobs.map((job) => `${job.name?.trim() || "a job with no name"}${closedDay(job.closed) ? ` (closed ${closedDay(job.closed)})` : ""}`);
+  const list = named.length === 1 ? named[0] : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+  return `Read beside your past ${jobs.length === 1 ? "job" : "jobs"} ${list}. No value is taken from them.`;
 }
 
 /** Which case of a sentence's several a plan sets up (ADR-0144 amendment 5), as its card says it: its place among them, its words, the

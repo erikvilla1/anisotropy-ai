@@ -99,7 +99,8 @@ export const newKindFlow = (plan: Plan): KindFlow => ({ plan, stage: "proposed",
   reported: {} });
 
 /** Every step with its state as the plan goes, in its order: the server's for the steps it carried; a wing's check as the job stands;
- * each answer as the page gives it, skipped once a step before it failed or was skipped. */
+ * each answer as the page gives it, skipped once a step before it that is not an answer failed or was skipped. Each answer reads the
+ * same result on its own, so one not given stops no other (ADR-0144 amendment 15). */
 export function kindViews(plan: Plan, p: KindProgress): StepView[] {
   let stopped = false;
   return plan.steps.map((step) => {
@@ -152,7 +153,7 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
     } else if (p.approved && step.tool === "analyze" && step.state === "done" && p.analyze && !note) {
       note = answerWords(p.analyze).verdict;
     }
-    if (state === "failed" || state === "skipped") stopped = true;
+    if ((state === "failed" || state === "skipped") && step.tool !== "answer") stopped = true; // an answer not given stops no other (ADR-0144 am. 15)
     return { n: step.n, role: step.role, tool: step.tool, line: step.line, state, note };
   });
 }
