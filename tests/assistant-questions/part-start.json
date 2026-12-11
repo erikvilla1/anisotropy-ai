@@ -4755,6 +4755,243 @@
     "judge": "The tab's height from the side it stands on is flange_height_mm = 30 mm: it goes 10 mm more, to 40 mm; its length along the side (flange_length_mm, 40 mm) stays"
    },
    "source": "made up for a part rebuilt from its own STEP file with a tab along part of a side (ADR-0226 amendment 7), 2026-12-11"
+  },
+  {
+   "ask": "Make the chord 650 mm.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "chord_mm": 600.0,
+     "hole_diameter_mm": 20.0,
+     "hole_x_mm": 180.0,
+     "hole_y_mm": 22.5
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "chord_mm": 600.0,
+      "hole_diameter_mm": 20.0,
+      "hole_x_mm": 180.0,
+      "hole_y_mm": 22.5
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "airfoil",
+        "naca": "4415",
+        "chord_mm": {
+         "size": "chord_mm"
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_x_mm"
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "chord_mm": 650
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the chord 650 mm",
+       "args": {
+        "name": "chord_mm",
+        "value": "650",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The rib's chord goes from 600 to 650 mm: its NACA 4415 outline is drawn at the new chord, cambered as before, and the hole stays where it is, measured from the nose and the chord line"
+   },
+   "source": "made up for a customer's cambered rib drawn the textbook way, rebuilt as its NACA digits and chord (ADR-0226 amendment 8), 2026-12-11"
+  },
+  {
+   "ask": "move the hole 15mm toward the trailing edge",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "chord_mm": 600.0,
+     "hole_diameter_mm": 20.0,
+     "hole_x_mm": 180.0,
+     "hole_y_mm": 22.5
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "chord_mm": 600.0,
+      "hole_diameter_mm": 20.0,
+      "hole_x_mm": 180.0,
+      "hole_y_mm": 22.5
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "airfoil",
+        "naca": "4415",
+        "chord_mm": {
+         "size": "chord_mm"
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_x_mm"
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "hole_x_mm": 195.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "move the hole 15mm toward the trailing edge",
+       "args": {
+        "name": "hole_x_mm",
+        "value": "15",
+        "unit": "mm",
+        "how": "more"
+       }
+      }
+     ]
+    },
+    "judge": "The hole is hole_x_mm = 180 mm from the nose along the chord: that size goes 15 mm more, toward the trailing edge; its height above the chord line (hole_y_mm) and its diameter stay"
+   },
+   "source": "made up for a customer's cambered rib drawn the textbook way, rebuilt as its NACA digits and chord (ADR-0226 amendment 8), 2026-12-11"
+  },
+  {
+   "ask": "Raise the hole 5 mm.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "chord_mm": 600.0,
+     "hole_diameter_mm": 20.0,
+     "hole_x_mm": 180.0,
+     "hole_y_mm": 22.5
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "chord_mm": 600.0,
+      "hole_diameter_mm": 20.0,
+      "hole_x_mm": 180.0,
+      "hole_y_mm": 22.5
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "airfoil",
+        "naca": "4415",
+        "chord_mm": {
+         "size": "chord_mm"
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_x_mm"
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "hole_y_mm": 27.5
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Raise the hole 5 mm",
+       "args": {
+        "name": "hole_y_mm",
+        "value": "5",
+        "unit": "mm",
+        "how": "more"
+       }
+      }
+     ]
+    },
+    "judge": "The hole's height above the chord line, toward the upper surface, is hole_y_mm = 22.5 mm (on the camber line): it goes 5 mm more; how far it is from the nose (hole_x_mm) stays"
+   },
+   "source": "made up for a customer's cambered rib drawn the textbook way, rebuilt as its NACA digits and chord (ADR-0226 amendment 8), 2026-12-11"
   }
  ]
 }

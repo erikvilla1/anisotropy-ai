@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -415,3 +415,39 @@ seam, and on a sheet beside a tab that is the sheet's own edge beyond the tab; a
 All part tests (map, fit, recipe, replace, rebuild, onto, design, drawn part): 409 passed. `cd api && uv run pytest` (rebuilt part,
 part-start bank, part start, planner kinds, part match, design library, part planner, specialists): 540 passed. `npm test`: 0 failed.
 Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).
+
+## Amendment 8, 2026-12-11 (a NACA airfoil is drawn as its definition draws it, and a customer's cambered rib is rebuilt from it)
+
+**Context.** Amendment 3 recorded a limit: the product drew a four-digit NACA airfoil as each surface's height at chord stations 0 to
+1 (`Airfoil._naca_surface`), while the definition lays each point off from the camber line square to it, so a cambered section
+reaches ahead of its nose and its upper surface past the end of its chord (y_t sin(theta): 0.047 % of the chord at the nose of a NACA
+4415, 0.021 % at its trailing edge). A customer's rib drawn the textbook way was named right, but our drawing of it was short, and the
+rebuild placed the chord from the point farthest from the trailing edge, which on such a rib is not the nose: a NACA 4415 rib of
+1000 mm chord rebuilt with its hole 0.01 mm high and was not offered.
+
+**Options.**
+1. Keep the heights and widen the proof's tolerance near the nose. Rejected: the proof would pass parts that differ.
+2. **Chosen:** draw the definition's points, and fit the formula's own outline to the file.
+
+**Decision.**
+- The engine: `Airfoil.outline_points(stations)` gives each surface's points laid off square to the camber line (an airfoil of points
+  gives its heights), and `camber_height(x)` the camber line. `surface_heights` is unchanged, and so are the wing's calculation and its
+  file, which read and draw heights at chord stations 0 to 1 (the same curve inside them).
+- The description (`part_recipe`): a NACA outline is drawn through `AIRFOIL_POINTS` (61) such points a surface as one spline round the
+  nose, cut at the nose so each surface stays a curve of its own (two splines each held square to the camber line at the nose, tried
+  first, ran up to 0.66 mm off a 1000 mm NACA 4415 there). The open trailing edge is the line between the surfaces' ends, square to the camber line; edges are
+  named upper or lower by the camber line, and a wall's box is its points'. A NACA 4415 of 1000 mm reads 103 008.72 mm2 against the
+  definition's 103 008.70 mm2.
+- The rebuild (`part_rebuild._airfoil`): the formula's airfoil, drawn as its definition draws it (`_naca_line`, 1001 stations a
+  surface), has the middle of its trailing edge on its chord at its end. That middle is laid on the file's; the chord's length and way
+  are found by least squares on the distance of every traced point from the formula's outline, for the digits near those the points'
+  thickness and camber suggest (`_naca_digits`), either way up. Where the file's curves meet within the formula's share of the chord of
+  the nose found, the chord runs from that point (a file drawn through the definition's points has one there), so the chord is read
+  exactly. The nearest airfoil within `AIRFOIL_SHARE` names the outline, as before.
+- The reader's two faults this found are ADR-0167 amendment 7: a face bounded by a long spline is integrated along its curves, and a
+  curved outline's box is its own wherever the file lies.
+- Not yet: a rib whose outline is one spline round the nose, uncut, is named right but not offered: the proof compares its 2 edges with
+  our drawing's 3. The wing's file still draws heights. Three questions join the part-start bank (count 55).
+
+**Evidence.** `engine/tests/test_wing.py::test_a_naca_outline_is_laid_off_square_to_its_camber_line_as_its_definition_draws_it`; `fea/tests/test_part_recipe.py::test_a_naca_airfoil_is_drawn_as_its_definition_lays_it_off_square_to_its_camber_line` (NACA 4415 of 1000 mm from x = -0.443 to 1000.208 mm, 2412 of 300 mm to 300.025 mm, 0012 of 450 mm to 450 mm, each area within 0.05 mm2 of the definition's); `fea/tests/test_part_rebuild.py::test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_proved` (a 4415 of 1000 mm through 81 points a surface as two splines, a 2412 of 300 mm through 35 as one spline cut at the nose, turned over, and a 6409 of 500 mm through 101, a 2 mm solid, turned over; each with a hole on its camber line, rebuilt as its digits and chord and proved). Files drawn by hand the same ways, turned in the plane and over, as sheets and solids (4415, 2412 and 6409 at 300 to 1000 mm, 35 to 81 points) were all rebuilt and proved; one uncut spline round the nose was named and not offered, as stated. Local runs: fea part set 522 of 523 passed (the one, ADR-0167 amendment 7's rib fill, fixed and passing); the API set (rebuilt part, part start and its bank, planner kinds, part match, design library, part planner, specialists, part tools, part designs) 569 passed, and the design find and library again with the rib's corrected fill 68 passed, 2 skipped; the page's tests 1107 passed, 0 failed.
+
