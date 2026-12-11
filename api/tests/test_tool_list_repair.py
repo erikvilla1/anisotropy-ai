@@ -29,9 +29,9 @@ def test_the_repair_planner_shows_its_model_the_steps_it_showed_before_the_move_
 
 
 def test_the_planners_changes_and_runs_are_read_from_the_list_as_they_were():
-    assert kinds.REPAIR_TOOLS == ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick",
-                                  "solve", "bond", "plies", "answer")
-    assert kinds.REPAIR_CHANGES == ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps")
+    assert kinds.REPAIR_TOOLS == ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "hold", "gauge",
+                                  "weave", "sweep", "use_pick", "solve", "bond", "plies", "answer")
+    assert kinds.REPAIR_CHANGES == ("describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "hold", "gauge", "weave")
     assert kinds.REPAIR_RUNS == ("sweep", "solve", "bond", "plies")
     assert [t.id for t in tool_list.offered("repair_planner")] == [f"repair.{name}" for name in kinds.REPAIR_TOOLS]
 
