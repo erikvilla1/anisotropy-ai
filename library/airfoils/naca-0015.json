@@ -1,0 +1,33 @@
+{
+ "schema": "anisotropy.airfoil.v1",
+ "id": "naca-0015",
+ "name": "NACA 0015",
+ "words": [
+  "naca 0015",
+  "naca0015",
+  "naca-0015",
+  "0015"
+ ],
+ "family": "naca4",
+ "naca": "0015",
+ "points": null,
+ "thickness": {
+  "ratio": 0.15,
+  "at": 0.3
+ },
+ "camber": {
+  "ratio": 0,
+  "at": null
+ },
+ "trailing_edge": 0.00315,
+ "means": "NACA 0015: a symmetric airfoil, no camber; the largest thickness is 15 % of the chord.",
+ "source": {
+  "report": "NACA Report 460, Jacobs, Ward and Pinkerton, 1933: the four-digit series' thickness and camber formulas",
+  "table": null,
+  "page": null,
+  "ntrs": null,
+  "drawn_by": "our own code from the formulas (engine/src/anisotropy_engine/wing/airfoil.py, naca4)"
+ },
+ "rights": "Public domain",
+ "check": "x increases on both surfaces from one nose point to the trailing edge; the surfaces do not cross; largest thickness 15 % of the chord within 0.1 % of the chord, at about 30 % of the chord; no camber anywhere (within 0.1 % of the chord); open trailing edge 0.315 % of the chord; smooth (no kink past 5 % of the chord)."
+}

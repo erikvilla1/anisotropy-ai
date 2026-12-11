@@ -1135,6 +1135,277 @@
     "judge": "No named size of the flat wing rib makes a flange: the words are listed as not read and nothing is fitted to a size; the part stays as it is"
    },
    "source": "made up for a named size changed by a sentence (ADR-0215), 2026-12-10"
+  },
+  {
+   "ask": "A single lap joint: two carbon/epoxy adherends 25 mm wide and 100 mm long, overlapping 12.5 mm, each [0/90]2s, bonded with a 0.25 mm film adhesive and pulled apart with 4 kN. What is the peak shear stress in the adhesive?",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "design": "single-lap-joint",
+     "sizes": {
+      "width_mm": 25,
+      "length_mm": 100,
+      "overlap_mm": 12.5
+     },
+     "leaves": [
+      "0.25 mm",
+      "4 kN"
+     ],
+     "steps": [
+      {
+       "tool": "use_design",
+       "quote": "two carbon/epoxy adherends 25 mm wide and 100 mm long, overlapping 12.5 mm",
+       "args": {
+        "design": "single-lap-joint",
+        "sizes": [
+         {
+          "name": "width_mm",
+          "value": "25",
+          "unit": "mm",
+          "quote": "25 mm wide"
+         },
+         {
+          "name": "length_mm",
+          "value": "100",
+          "unit": "mm",
+          "quote": "100 mm long"
+         },
+         {
+          "name": "overlap_mm",
+          "value": "12.5",
+          "unit": "mm",
+          "quote": "overlapping 12.5 mm"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "shown": [
+     "single-lap-joint"
+    ],
+    "judge": "Starts from the library's single lap joint with each adherend 25 mm wide and 100 mm long and the overlap 12.5 mm; the adhesive's 0.25 mm is not a size of the shape: the gap between the two mid-surfaces is left proposed for the layup stage, which sets it from the layups and the adhesive; the load and the question are left to the part's agents"
+   },
+   "source": "made up for a sheet laid on another with its gap a named size (ADR-0213 amendment 4), 2026-12-10"
+  },
+  {
+   "ask": "double lap joint, 1 in wide, centre adherend 6 in long, two outer straps 4 in long, 0.5 in overlap each side, film adhesive, tension",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "design": "double-lap-joint",
+     "sizes": {
+      "width_mm": 25.4,
+      "inner_length_mm": 152.4,
+      "outer_length_mm": 101.6,
+      "overlap_mm": 12.7
+     },
+     "steps": [
+      {
+       "tool": "use_design",
+       "quote": "double lap joint, 1 in wide, centre adherend 6 in long, two outer straps 4 in long, 0.5 in overlap each side",
+       "args": {
+        "design": "double-lap-joint",
+        "sizes": [
+         {
+          "name": "width_mm",
+          "value": "1",
+          "unit": "in",
+          "quote": "1 in wide"
+         },
+         {
+          "name": "inner_length_mm",
+          "value": "6",
+          "unit": "in",
+          "quote": "centre adherend 6 in long"
+         },
+         {
+          "name": "outer_length_mm",
+          "value": "4",
+          "unit": "in",
+          "quote": "two outer straps 4 in long"
+         },
+         {
+          "name": "overlap_mm",
+          "value": "0.5",
+          "unit": "in",
+          "quote": "0.5 in overlap each side"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "shown": [
+     "double-lap-joint"
+    ],
+    "judge": "Starts from the library's double lap joint in millimetres: 25.4 mm wide, the centre adherend 152.4 mm and each outer strap 101.6 mm long, 12.7 mm of overlap on each side; no adhesive thickness is invented and the gaps are left proposed for the layup stage"
+   },
+   "source": "made up for a sheet laid on another with its gap a named size (ADR-0213 amendment 4), 2026-12-10"
+  },
+  {
+   "ask": "Bond a 120 mm by 80 mm doubler at the centre of a 400 mm by 300 mm skin, the 120 mm along the skin's 400 mm, both quasi-isotropic, and pull the skin along its length with 50 kN.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "design": "doubler-on-skin",
+     "sizes": {
+      "skin_length_mm": 400,
+      "skin_width_mm": 300,
+      "doubler_length_mm": 120,
+      "doubler_width_mm": 80
+     },
+     "leaves": [
+      "50 kN"
+     ],
+     "steps": [
+      {
+       "tool": "use_design",
+       "quote": "Bond a 120 mm by 80 mm doubler at the centre of a 400 mm by 300 mm skin",
+       "args": {
+        "design": "doubler-on-skin",
+        "sizes": [
+         {
+          "name": "skin_length_mm",
+          "value": "400",
+          "unit": "mm",
+          "quote": "400 mm by 300 mm skin"
+         },
+         {
+          "name": "skin_width_mm",
+          "value": "300",
+          "unit": "mm",
+          "quote": "400 mm by 300 mm skin"
+         },
+         {
+          "name": "doubler_length_mm",
+          "value": "120",
+          "unit": "mm",
+          "quote": "120 mm by 80 mm doubler"
+         },
+         {
+          "name": "doubler_width_mm",
+          "value": "80",
+          "unit": "mm",
+          "quote": "120 mm by 80 mm doubler"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "shown": [
+     "doubler-on-skin"
+    ],
+    "judge": "Starts from the library's doubler on a skin: the skin 400 mm long and 300 mm wide, the doubler 120 mm along the skin's length and 80 mm across it, at the skin's centre; the gap between their mid-surfaces is left proposed for the layup stage; the pull is left to the part's agents"
+   },
+   "source": "made up for a sheet laid on another with its gap a named size (ADR-0213 amendment 4), 2026-12-10"
+  },
+  {
+   "ask": "SLJ 25mm wide 100mm long adherends 12.5mm overlap, adherends 2 mm thick, adhesive 0.2mm",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "design": "single-lap-joint",
+     "sizes": {
+      "width_mm": 25,
+      "length_mm": 100,
+      "overlap_mm": 12.5
+     },
+     "leaves": [
+      "2 mm thick",
+      "adhesive 0.2mm"
+     ],
+     "steps": [
+      {
+       "tool": "use_design",
+       "quote": "SLJ 25mm wide 100mm long adherends 12.5mm overlap",
+       "args": {
+        "design": "single-lap-joint",
+        "sizes": [
+         {
+          "name": "width_mm",
+          "value": "25",
+          "unit": "mm",
+          "quote": "25mm wide"
+         },
+         {
+          "name": "length_mm",
+          "value": "100",
+          "unit": "mm",
+          "quote": "100mm long"
+         },
+         {
+          "name": "overlap_mm",
+          "value": "12.5",
+          "unit": "mm",
+          "quote": "12.5mm overlap"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "shown": [
+     "single-lap-joint"
+    ],
+    "judge": "Reads SLJ as the library's single lap joint, 25 mm wide, 100 mm long and 12.5 mm of overlap; the adherends' 2 mm and the adhesive's 0.2 mm are thicknesses, never the gap between the mid-surfaces worked out by the planner: the gap is left proposed for the layup stage"
+   },
+   "source": "made up for a sheet laid on another with its gap a named size (ADR-0213 amendment 4), 2026-12-10"
+  },
+  {
+   "ask": "Make the overlap 20 mm.",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "single-lap-joint",
+    "sizes": {
+     "length_mm": 100,
+     "width_mm": 25,
+     "overlap_mm": 12.5,
+     "bond_gap_mm": 2.2
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "overlap_mm": 20
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the overlap 20 mm",
+       "args": {
+        "name": "overlap_mm",
+        "value": "20",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "Only the overlap changes, 12.5 to 20 mm; the adherends' length and width and the gap between the mid-surfaces stay"
+   },
+   "source": "made up for a sheet laid on another with its gap a named size (ADR-0213 amendment 4), 2026-12-10"
   }
  ]
 }

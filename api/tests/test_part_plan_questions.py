@@ -265,6 +265,8 @@ def test_each_question_is_planned_as_its_bank_says(question, monkeypatch):
         assert tool not in tools
     drawn = {wall for s in made.steps for wall in s.get("regions") or []}
     assert set(want.get("regions", [])) <= drawn
+    if made.state == "question":
+        assert made.question.rstrip().endswith("?"), "a question back ends on its question (plan-faults.ts)"
     words = f"{made.reason or ''}\n{made.question or ''}".lower()
     assert [w for w in want.get("says", []) if w.lower() not in words] == []
     if answer is None:

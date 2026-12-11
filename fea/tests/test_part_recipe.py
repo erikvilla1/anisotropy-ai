@@ -477,3 +477,107 @@ def test_walls_that_meet_where_no_move_joins_them_are_refused(tmp_path, describe
     with pytest.raises(RecipeRefused, match=says):
         draw_recipe(read_recipe(described), tmp_path / "part.step")
     assert not list(tmp_path.iterdir())
+
+
+# --- a sheet laid on another (amendment 4) -----------------------------------------------------------------------------------------
+
+
+def laid(ident, under, at, side="a", gap=None, length=100, width=25):
+    move = rectangle(length, width, ident)
+    move["on"] = {"sheet": under, "side": side, "gap_mm": gap or {"size": "bond_gap_mm"}, "at_mm": at}
+    return move
+
+
+def lap(**changed):
+    """A single lap joint: two adherends, the second laid on the first at the far end, overlapping by `overlap_mm`."""
+    sizes = {"length_mm": 100, "width_mm": 25, "overlap_mm": 12.5, "bond_gap_mm": 2.2} | changed
+    adherend = {"length_mm": {"size": "length_mm"}, "width_mm": {"size": "width_mm"}}
+    upper = sheet("upper", **{"is": "rectangle", **adherend})
+    upper["on"] = {"sheet": "lower", "side": "a", "gap_mm": {"size": "bond_gap_mm"},
+                   "at_mm": [0, {"size": "length_mm", "plus": {"size": "overlap_mm", "times": -1}}]}
+    return part(sheet("lower", **{"is": "rectangle", **adherend}), upper, sizes=sizes)
+
+
+@needs_gmsh
+def test_a_single_lap_is_two_walls_apart_by_the_named_gap_and_says_what_the_setup_bonds(tmp_path):
+    recipe = read_recipe(lap())
+    assert {"move": "upper", "field": "on.gap_mm", "terms": [{"size": "bond_gap_mm", "times": 1.0}], "plus": 0.0} in uses(recipe)
+    drawn = draw_recipe(recipe, tmp_path / "lap.step")
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    assert len(walls) == 2 and not drawn.part_map["wall_joins"] and not drawn.part_map["body_joins"]
+    lower, upper = drawn.features["lower"]["wall"], drawn.features["upper"]["wall"]
+    assert walls[lower]["centre_mm"] == pytest.approx([12.5, 50, 0], abs=1e-6)
+    assert walls[upper]["centre_mm"] == pytest.approx([12.5, 137.5, 2.2], abs=1e-6)
+    assert all(walls[w]["drawn_as"] == "mid-surface" and walls[w]["shape"]["is"] == "flat" for w in walls)
+    assert drawn.features["upper"]["laid_on"] == {"wall": lower, "sheet": "lower", "side": "a", "gap_mm": pytest.approx(2.2),
+                                                  "gap_from": {"terms": [{"size": "bond_gap_mm", "times": 1.0}], "plus": 0.0},
+                                                  "overlap_mm2": pytest.approx(312.5), "overlap_box_mm": [[0, 87.5], [25, 100]]}
+    assert "laid_on" not in drawn.features["lower"]
+    assert drawn.boxes[upper] == [[0, 87.5, 2.2], [25, 187.5, 2.2]]
+    assert sorted(drawn.edge_names[upper].values()) == ["side.1", "side.2", "side.3", "side.4"]
+    # the layup stage changes the gap through its named size: the laid wall moves with it and nothing else does
+    thicker = draw_recipe(with_sizes(recipe, {"bond_gap_mm": 2.5}), tmp_path / "thicker.step")
+    moved = {w["id"]: w for w in thicker.part_map["walls"]}
+    assert moved[thicker.features["upper"]["wall"]]["centre_mm"] == pytest.approx([12.5, 137.5, 2.5], abs=1e-6)
+    assert moved[thicker.features["lower"]["wall"]]["centre_mm"] == walls[lower]["centre_mm"]
+    longer = draw_recipe(with_sizes(recipe, {"overlap_mm": 20}), tmp_path / "longer.step")
+    assert longer.features["upper"]["laid_on"]["overlap_box_mm"] == [[0, 80], [25, 100]]
+
+
+@needs_gmsh
+def test_a_double_lap_lays_a_strap_on_each_side_and_a_gap_may_be_a_sum_of_thicknesses(tmp_path):
+    """Two outer straps on the two sides of one centre adherend; the gap stated as half of each thickness and the adhesive's."""
+    gap = {"size": "t_inner_mm", "times": 0.5, "plus": {"size": "t_outer_mm", "times": 0.5, "plus": {"size": "adhesive_mm"}}}
+    double = part(rectangle(150, 25, "inner"), laid("top", "inner", [0, 140], "a", gap), laid("bottom", "inner", [0, 140], "b", gap),
+                  sizes={"t_inner_mm": 3.0, "t_outer_mm": 1.5, "adhesive_mm": 0.2})
+    drawn = draw_recipe(read_recipe(double), tmp_path / "double.step")
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    assert len(walls) == 3 and not drawn.part_map["wall_joins"]
+    assert walls[drawn.features["top"]["wall"]]["centre_mm"][2] == pytest.approx(2.45)
+    assert walls[drawn.features["bottom"]["wall"]]["centre_mm"][2] == pytest.approx(-2.45)
+    bottom = drawn.features["bottom"]["laid_on"]
+    assert bottom["side"] == "b" and bottom["wall"] == drawn.features["inner"]["wall"] and bottom["overlap_mm2"] == pytest.approx(250)
+    assert [t["size"] for t in bottom["gap_from"]["terms"]] == ["t_inner_mm", "t_outer_mm", "adhesive_mm"]
+
+
+@needs_gmsh
+def test_a_doubler_has_its_own_cutouts_in_its_plane_and_the_skins_flange_stands_clear_of_it(tmp_path):
+    doubler = laid("doubler", "plate", [20, 50], gap={"size": "bond_gap_mm"}, length=100, width=80)
+    described = part(rectangle(), doubler, cutout("bolt", [60, 100], "doubler", **ROUND), cutout("bolt-skin", [60, 100], **ROUND),
+                     cutout("edge", [60, 150], "doubler", **{"is": "rectangle", "width_mm": 20, "height_mm": 10}),
+                     flange(at=(60, 200, 0), height=20), sizes={"bond_gap_mm": 1.5})
+    drawn = draw_recipe(read_recipe(described), tmp_path / "doubler.step")
+    on = drawn.features["doubler"]["wall"]
+    assert drawn.features["bolt"] == {"is": "hole", "wall": on, "hole": drawn.features["bolt"]["hole"], "centre_mm": [60, 100, 1.5]}
+    assert drawn.features["bolt-skin"]["wall"] == drawn.features["plate"]["wall"]
+    assert drawn.features["edge"]["is"] == "notch" and drawn.features["edge"]["centre_mm"] == [60, 150, 1.5]
+    assert any(name.startswith("edge:side.") for name in drawn.edge_names[on].values())
+    # the bond is where both walls are: the doubler less half its 20 x 10 mm notch and the bolt hole both have
+    assert drawn.features["doubler"]["laid_on"]["overlap_mm2"] == pytest.approx(80 * 100 - 100 - math.pi * 25, rel=1e-9)
+    assert len(drawn.part_map["wall_joins"]) == 1  # the flange, on the skin's far edge
+
+
+@pytest.mark.parametrize("described, says", [
+    (part(rectangle(), laid("doubler", "plate", [0, 0], gap=1.5)), "doubler's gap to plate is stated as a number: state it as a named size"),
+    (part(rectangle(), laid("doubler", "skin", [0, 0]), sizes={"bond_gap_mm": 1}), "laid on skin, which is no sheet before it"),
+    (part(rectangle(), laid("one", "plate", [0, 0]), laid("two", "one", [0, 0]), sizes={"bond_gap_mm": 1}),
+     "two is laid on one, which is itself laid on plate: lay both on the sheet under them"),
+    (part(rectangle(), laid("doubler", "plate", [0, 0], side="c"), sizes={"bond_gap_mm": 1}), "laid on side a or side b of plate"),
+    (part(rectangle(), laid("doubler", "plate", [0, 0]), sizes={"bond_gap_mm": 0}), "doubler's gap to plate is 0 mm"),
+    (part(rectangle(), laid("doubler", "plate", [0, 0], gap={"size": "hole_count"}), sizes={"hole_count": 2}), "is a length, and hole_count"),
+])
+def test_a_laid_sheet_that_cannot_be_read_is_refused_saying_why(described, says):
+    with pytest.raises(RecipeRefused, match=says):
+        read_recipe(described)
+
+
+@needs_gmsh
+@pytest.mark.parametrize("described, says", [
+    (part(rectangle(), laid("doubler", "plate", [130, 0]), sizes={"bond_gap_mm": 1}), "lies over none of it"),
+    (part(rectangle(), laid("doubler", "plate", [100, 0], length=50, width=40), flange(at=(120, 100, 0), height=30), sizes={"bond_gap_mm": 1}),
+     "walls doubler and lip meet where no move joins them"),
+])
+def test_a_laid_sheet_beside_its_sheet_or_through_a_wall_is_refused(tmp_path, described, says):
+    with pytest.raises(RecipeRefused, match=says):
+        draw_recipe(read_recipe(described), tmp_path / "part.step")
+    assert not list(tmp_path.iterdir())

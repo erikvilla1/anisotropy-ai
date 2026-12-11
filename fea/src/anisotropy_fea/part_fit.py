@@ -793,8 +793,10 @@ def match_design(description: Any, part_map: Any, step_path: Any, *, tolerance_m
     except RecipeRefused as refused:
         return {**none, "why_not": [str(refused)]}
     stated = recipe.stated()
-    if {move.get("move") for move in stated["moves"]} - {"sheet", "cutout"}:
-        # a design built with other moves than a sheet and its cutouts is fitted by drawing it (`fit_drawn`)
+    moves = [move.get("move") for move in stated["moves"]]
+    if set(moves) - {"sheet", "cutout"} or moves.count("sheet") != 1:
+        # a design built with other moves than one sheet and its cutouts (a profile, a tube, a flange; a sheet laid on another,
+        # ADR-0213 amendment 4) is fitted by drawing it (`fit_drawn`)
         ways = fit_drawn(stated, part_map, step_path)
         if ways[0].sizes is None:
             return {**none, "why_not": list(ways[0].reasons)}
