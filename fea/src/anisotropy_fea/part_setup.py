@@ -21,7 +21,12 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   does (ADR-0193 amendment 2; a translation it does not hold must stay 0);
 - `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, a
   `pressure` on walls, pushing from the side `pushes_on` names toward the other, uniform or, with `"distribution": "sine"`, its value at
-  the middle of its walls falling as a double half-sine to nothing on their sides, on flat walls that lie in one plane, or an
+  the middle of its walls falling as a double half-sine to nothing on their sides, on flat walls that lie in one plane; a pressure's
+  size may vary along one or two directions instead (ADR-0169 amendment 12), `"varies": [{"along": [x, y, z], "points": [[s_mm,
+  factor], ...]}]`, s a place's distance along the direction from the part's origin, its factor straight between the points and held
+  past the ends, the pressure_kPa times each direction's factor there (a spanwise shape times a chord line), and with `"acts":
+  {"along": [x, y, z], "per": "projected area"}` in place of `pushes_on` a pressure acts along that fixed direction, per the walls'
+  area seen along it (a lift per plan area), not along their normal; or an
   `acceleration` of walls' own mass, `acceleration_m_s2` [x, y, z], gravity [0, 0, -9.81] where z is up (ADR-0193 amendment 1: each
   wall's mass per area times it, so every ply's density must be known);
 - `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1)
@@ -38,6 +43,11 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   layer (ADR-0204 amendment 1): their planes lie half their thicknesses and the layer's apart, and the solve answers the layer's
   largest shear and peel stress, and its margins where its strengths are stated, as an Abaqus cohesive layer or an Ansys bonded
   contact with its stiffness stated does;
+- `patterns` and `cases`, optional, together (ADR-0169 amendment 13): each pattern a named group of the setup's loads, {"id": "LP1",
+  "name"?, "loads": ["L1", ...]}, and each case {"id": "LC1", "name"?, "sum": [{"pattern": "LP1", "factor": 1.5}, ...]}, its
+  patterns' loads times their factors, summed (a factor may be 0 or below it, and a case may sum some patterns only), as an Abaqus
+  load combination or an Ansys load case combination; every load is in some pattern, and each case is solved as its own setup
+  (`part_cases.load_case_setups`), a static analysis only for now;
 - `analysis`, optional: "static" (the answer to the loads, without it); "frequencies", the part's natural frequencies and mode
   shapes with its supports held and no load on it, the lowest `modes` of them (1 to 20, 6 without it), from every wall's mass
   (ADR-0202); or "buckling", the answer to the loads and the lowest `modes` (1 to 20, 4 without it) factors that the loads times
@@ -152,6 +162,9 @@ def held_freedoms(support: dict) -> tuple[int, ...]:
 EDGE_FORCE, POINT_FORCE, PRESSURE, ACCELERATION = "edge force", "point force", "pressure", "acceleration"
 EDGE_MOMENT = "edge moment"
 DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls
+MOST_VARIES = 2  # directions a pressure's size varies along, each by its own line, their factors multiplied (ADR-0169 am. 12)
+VARY_POINTS = (2, 51)  # the fewest and the most points of one direction's line
+PROJECTED = "projected area"  # what a pressure that acts along a direction is per (`acts`)
 SAME_PLANE = 1e-6  # a sine pressure's walls lie in one plane: their normals within this sine of each other (`part_solve.SAME_PLANE`)
 SAME_PLANE_MM = 1e-3  # and their middles within this of the first wall's plane
 LOAD_KINDS = (EDGE_FORCE, POINT_FORCE, PRESSURE, ACCELERATION, EDGE_MOMENT)
@@ -180,6 +193,10 @@ MOST_PROBES = 200
 MOST_HEIGHTS = 20  # heights a probe may read the plies' stresses at (ADR-0198 amendment 4)
 MOST_PATHS = 20  # paths a setup may state (ADR-0198 amendment 1)
 MOST_CONNECTIONS = 50  # walls bonded on (ADR-0204)
+MOST_PATTERNS = 20  # named groups of loads a setup's load cases sum (ADR-0169 amendment 13)
+MOST_LOAD_CASES = 40  # load cases: a wing's flight envelope states 34; on our shell they are summed from one solve per load
+EACH_CASE_MOST = 8  # where each case is its own solve (CalculiX, solid plies), within one job's ceiling as a sweep's cases are
+LARGEST_FACTOR = 1000.0  # a load case's factor on a pattern: past it a factor is a typing error
 ADHESIVE_LIMITS = {"thickness_mm": (0.01, 5.0), "shear_modulus_mpa": (1.0, 20000.0), "poisson_ratio": (0.0, 0.49),
                    "shear_strength_mpa": (0.1, 1000.0), "peel_strength_mpa": (0.1, 1000.0)}  # an adhesive layer's (ADR-0204 am. 1)
 BONDED_GAP_SHARE = 0.05  # bonded walls' planes lie half their thicknesses apart within this share of it, as drawn (ADR-0204)
@@ -218,6 +235,8 @@ _PATH_ID = re.compile(r"A[1-9][0-9]{0,5}")
 _CONNECTION_ID = re.compile(r"J[1-9][0-9]{0,5}")
 _PIECE_ID = re.compile(r"C[1-9][0-9]{0,5}")
 _HOLE_ID = re.compile(r"H[1-9][0-9]{0,5}")
+_PATTERN_ID = re.compile(r"LP[1-9][0-9]{0,5}")  # a load pattern's (ADR-0169 amendment 13): P is a probe's and C a piece's
+_CASE_ID = re.compile(r"LC[1-9][0-9]{0,5}")  # a load case's
 _REFINE_ID = re.compile(r"F[1-9][0-9]{0,5}")
 MATERIAL_ID = re.compile(r"M[1-9][0-9]{0,5}")
 _WALL_ID = re.compile(r"W[1-9][0-9]{0,5}")
@@ -292,6 +311,9 @@ class _Load:
     acceleration_m_s2: tuple[float, float, float] | None = None  # an acceleration's, of its walls' own mass
     moment_N_mm: tuple[float, float, float] | None = None  # an edge moment's total, about the part's axes (ADR-0193 am. 3)
     distribution: str = "uniform"  # a pressure's
+    # a pressure's size along directions (ADR-0169 amendment 12): each (along, [(s_mm, factor), ...]), the factors multiplied
+    varies: list[tuple[tuple[float, float, float], list[tuple[float, float]]]] = field(default_factory=list)
+    acts: tuple[float, float, float] | None = None  # a pressure's fixed direction, per projected area, in place of its walls' normal
 
 
 @dataclass
@@ -404,6 +426,22 @@ class _Setup:
     connections: list[_Connection] = field(default_factory=list)  # walls bonded face to face (ADR-0204)
     fracture: dict[str, tuple[float, float, float, float]] = field(default_factory=dict)  # each material's, J/m^2 (ADR-0205 am. 1)
     law: str = "ply discount"  # how a progressive analysis's failed plies lose their stiffness (ADR-0205 am. 1)
+    patterns: list[_Pattern] = field(default_factory=list)  # named groups of loads (ADR-0169 amendment 13)
+    cases: list[_Case] = field(default_factory=list)  # load cases, each its patterns' loads times their factors, summed
+
+
+@dataclass
+class _Pattern:
+    id: str
+    name: str | None
+    loads: list[str]
+
+
+@dataclass
+class _Case:
+    id: str
+    name: str | None
+    sum: list[tuple[str, float]]  # (pattern, factor)
 
 
 @dataclass
@@ -528,6 +566,10 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
     else:
         _loads(stated.loads, walls, pieces, thickness_of, problem, mass_of, stated.supports)
     _connections(stated, walls, thickness_of, problem)
+    _load_cases(stated, problem)
+    if stated.cases:  # what reads the loads all together (the model's totals before a solve) says so (ADR-0169 amendment 13)
+        notes.append({"where": "cases", "says": f"The setup's {len(stated.cases)} load case{'s are' if len(stated.cases) > 1 else ' is'} "
+                                                 "each solved as its own setup: a total of all its loads together is no case's"})
     if stated.analysis == "buckling" and stated.elements == "solid":
         problem("elements", "Buckling is found with the walls as shells only for now: solve the part as shells")
     if stated.analysis == "progressive":
@@ -823,7 +865,7 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece
             assert pressure is not None
             if pressure <= 0:
                 problem(load.id, f"{load.id}'s pressure is {pressure:g} kPa: a pressure is above zero, and pushes from the side "
-                                 "pushes_on names")
+                                 "pushes_on names, or along the direction acts names; a negative factor in varies turns it")
             elif pressure > LARGEST_PRESSURE_KPA:
                 problem(load.id, f"{load.id}'s pressure is past {LARGEST_PRESSURE_KPA:g} kPa, the most a part is loaded with here")
             if not load.walls:
@@ -837,6 +879,39 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece
                 seen.add(wall_id)
             if load.distribution == "sine":
                 _one_plane(load, walls, problem)
+            _varies(load, problem)
+
+
+def _varies(load: _Load, problem) -> None:
+    """A pressure's size along its directions and the direction it acts along (ADR-0169 amendment 12): each direction stated, its line
+    two points or more with each place past the one before, its factors not all zero and the largest pressure they make in range; a
+    direction it acts along stated; a line and a sine not both."""
+    if load.acts is not None and math.hypot(*load.acts) == 0:
+        problem(load.id, f"{load.id} acts along [0, 0, 0]: state the direction it acts along, [0, 0, 1] for up where z is up")
+    if not load.varies:
+        return
+    if load.distribution == "sine":
+        problem(load.id, f"{load.id} is a sine and varies along a line both: state one way its size varies")
+        return
+    largest = 1.0
+    for k, (along, points) in enumerate(load.varies, start=1):
+        what = f"{load.id}'s varies {k}"
+        if math.hypot(*along) == 0:
+            problem(load.id, f"{what} is along [0, 0, 0]: state the direction its places are measured along, [1, 0, 0] for x")
+        if not VARY_POINTS[0] <= len(points) <= VARY_POINTS[1]:
+            problem(load.id, f"{what} has {len(points)} points, and a line has from {VARY_POINTS[0]} to {VARY_POINTS[1]}")
+            continue
+        places = [s for s, _ in points]
+        if any(b <= a for a, b in zip(places, places[1:])):
+            problem(load.id, f"{what}'s places do not each lie past the one before: list its points with s_mm rising, two a hair apart "
+                             "for a step")
+        factors = [f for _, f in points]
+        if not any(factors):
+            problem(load.id, f"{what}'s factors are all zero, which puts no load on: state the pressure's size at its points")
+        largest *= max(abs(f) for f in factors)
+    if load.pressure_kPa is not None and 0 < load.pressure_kPa and load.pressure_kPa * largest > LARGEST_PRESSURE_KPA:
+        problem(load.id, f"{load.id}'s pressure times its largest factor is past {LARGEST_PRESSURE_KPA:g} kPa, the most a part is "
+                         "loaded with here")
 
 
 def _one_plane(load: _Load, walls: dict[str, _Wall], problem) -> None:
@@ -1365,7 +1440,7 @@ def _read_setup(setup) -> _Setup:
     """The setup, refused unless it is one (see the module)."""
     top = _object(setup, "The setup", ("schema", "regions", "supports", "loads"), ("criterion", "probes", "materials", "pieces", "refine", "paths",
                                                                                  "elements", "analysis", "modes", "f12_star", "connections",
-                                                                                 "fracture_energies", "law"))
+                                                                                 "fracture_energies", "law", "patterns", "cases"))
     if top["schema"] != SCHEMA:
         raise PartSetupRefused(f"This is not a part setup this check reads: its schema is not {SCHEMA}")
     regions = [_read_region(entry, n) for n, entry in enumerate(_list(top["regions"], "The setup's regions", MOST_REGIONS), start=1)]
@@ -1379,8 +1454,11 @@ def _read_setup(setup) -> _Setup:
     paths = [read_path(entry, n) for n, entry in enumerate(_list(top.get("paths", []), "The setup's paths", MOST_PATHS), start=1)]
     connections = [read_connection(entry, n) for n, entry in
                    enumerate(_list(top.get("connections", []), "The setup's connections", MOST_CONNECTIONS), start=1)]
+    patterns = [read_pattern(entry, n) for n, entry in enumerate(_list(top.get("patterns", []), "The setup's patterns", MOST_PATTERNS), start=1)]
+    cases = [read_case(entry, n) for n, entry in enumerate(_list(top.get("cases", []), "The setup's cases", MOST_LOAD_CASES), start=1)]
     for kind, items in (("regions", regions), ("supports", supports), ("loads", loads), ("probes", probes), ("materials", materials),
-                        ("pieces", pieces), ("refine", refine), ("paths", paths), ("connections", connections)):
+                        ("pieces", pieces), ("refine", refine), ("paths", paths), ("connections", connections), ("patterns", patterns),
+                        ("cases", cases)):
         ids = [item.id for item in items]
         twice = sorted({ident for ident in ids if ids.count(ident) > 1})
         if twice:
@@ -1424,7 +1502,73 @@ def _read_setup(setup) -> _Setup:
     law = read_law(top.get("law"), analysis, bool(fracture))
     return _Setup(regions=regions, supports=supports, loads=loads, criterion=criterion, probes=probes, materials=materials, pieces=pieces, refine=refine,
                   paths=paths, elements=elements, analysis=analysis, modes=modes, f12_star=f12_star, connections=connections,
-                  fracture=fracture, law=law)
+                  fracture=fracture, law=law, patterns=patterns, cases=cases)
+
+
+def read_pattern(entry, n: int) -> _Pattern:
+    """A load pattern (ADR-0169 amendment 13): {"id": "LP1", "name"?, "loads": ["L1", ...]}, a named group of the setup's loads."""
+    ident = _first_id(entry, f"The setup's pattern {n}", _PATTERN_ID, "LP1")
+    pattern = _object(entry, ident, ("id", "loads"), ("name",))
+    loads = [_id(load, _LOAD_ID, f"{ident}'s load {k}", "L1") for k, load in enumerate(_list(pattern["loads"], f"{ident}'s loads", MOST_LOADS), start=1)]
+    return _Pattern(id=ident, name=_name(pattern.get("name"), f"{ident}'s name"), loads=loads)
+
+
+def read_case(entry, n: int) -> _Case:
+    """A load case (ADR-0169 amendment 13): {"id": "LC1", "name"?, "sum": [{"pattern": "LP1", "factor": 1.5}, ...]}, its patterns'
+    loads times their factors, summed."""
+    ident = _first_id(entry, f"The setup's case {n}", _CASE_ID, "LC1")
+    case = _object(entry, ident, ("id", "sum"), ("name",))
+    summed = []
+    for k, item in enumerate(_list(case["sum"], f"{ident}'s sum", MOST_PATTERNS), start=1):
+        item = _object(item, f"{ident}'s sum {k}", ("pattern", "factor"))
+        summed.append((_id(item["pattern"], _PATTERN_ID, f"{ident}'s sum {k}'s pattern", "LP1"),
+                       _number(item["factor"], f"{ident}'s sum {k}'s factor")))
+    return _Case(id=ident, name=_name(case.get("name"), f"{ident}'s name"), sum=summed)
+
+
+def _load_cases(stated: _Setup, problem) -> None:
+    """The setup's load patterns and cases (ADR-0169 amendment 13): each pattern holds loads of the setup, once each; each case sums
+    patterns the setup states, once each, by factors not all zero and none past `LARGEST_FACTOR`; with cases every load is in a pattern,
+    so that some case puts it on; patterns only with cases; and a static analysis only, for now."""
+    if not stated.patterns and not stated.cases:
+        return
+    if not stated.cases:
+        problem("patterns", "The setup's patterns are summed by load cases, and it states none: state its cases, or leave the patterns out")
+        return
+    if stated.analysis != "static":
+        problem("cases", f"Load cases are solved for a static analysis only for now, and this setup's analysis is {stated.analysis}: "
+                         "leave the cases out, or solve it as static")
+    loads = {load.id for load in stated.loads}
+    grouped: set[str] = set()
+    for pattern in stated.patterns:
+        if not pattern.loads:
+            problem(pattern.id, f"{pattern.id} holds no load: list the loads it groups")
+        for load in pattern.loads:
+            if load not in loads:
+                problem(pattern.id, f"{pattern.id} holds {load}, which is not one of the setup's loads")
+        twice = sorted({load for load in pattern.loads if pattern.loads.count(load) > 1})
+        if twice:
+            problem(pattern.id, f"{pattern.id} lists {twice[0]} twice: once is enough, and its factor in a case sets its size")
+        grouped |= set(pattern.loads)
+    for load in stated.loads:
+        if load.id not in grouped:
+            problem(load.id, f"{load.id} is in no pattern, so no load case puts it on: put it in a pattern, or leave it out")
+    patterns = {pattern.id for pattern in stated.patterns}
+    for case in stated.cases:
+        named = [pattern for pattern, _ in case.sum]
+        if not case.sum:
+            problem(case.id, f"{case.id} sums no pattern: list each pattern it puts on, with its factor")
+            continue
+        for pattern in named:
+            if pattern not in patterns:
+                problem(case.id, f"{case.id} sums {pattern}, which is not one of the setup's patterns")
+        twice = sorted({pattern for pattern in named if named.count(pattern) > 1})
+        if twice:
+            problem(case.id, f"{case.id} sums {twice[0]} twice: give it one factor")
+        if not any(factor for _, factor in case.sum) and not any(s.moves_mm for s in stated.supports):
+            problem(case.id, f"{case.id}'s factors are all zero, so it puts no load on")
+        if any(abs(factor) > LARGEST_FACTOR for _, factor in case.sum):
+            problem(case.id, f"{case.id} has a factor past {LARGEST_FACTOR:g}, the most a case multiplies a pattern by here")
 
 
 LAWS = ("ply discount", "crack band")  # a progressive analysis's: failed plies dropped at once, or softened by their fracture energies
@@ -1528,14 +1672,37 @@ def _read_load(entry, n: int) -> _Load:
         walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(load["on"], f"{ident}'s on", MOST_LISTED), start=1)]
         return _Load(id=ident, kind=ACCELERATION, edges=[], walls=walls, force_N=None, pressure_kPa=None, pushes_on=None,
                      acceleration_m_s2=_vector(load["acceleration_m_s2"], f"{ident}'s acceleration_m_s2"))
-    load = _object(entry, ident, ("id", "is", "on", "pressure_kPa", "pushes_on"), ("distribution",))
-    if load["pushes_on"] not in SIDES:
+    load = _object(entry, ident, ("id", "is", "on", "pressure_kPa"), ("pushes_on", "distribution", "varies", "acts"))
+    acts = None
+    if "acts" in load:  # along a fixed direction, per area projected across it (ADR-0169 amendment 12)
+        stated = _object(load["acts"], f"{ident}'s acts", ("along", "per"))
+        if stated["per"] != PROJECTED:
+            raise PartSetupRefused(f"{ident}'s acts is per {_quoted(PROJECTED)}: the pressure times the wall's area seen along its direction")
+        acts = _vector(stated["along"], f"{ident}'s acts along")
+        if "pushes_on" in load:
+            raise PartSetupRefused(f"{ident} acts along the direction it states, so it takes no pushes_on: leave pushes_on out, or leave "
+                                   "acts out to push on a side along the walls' normal")
+    elif load.get("pushes_on") not in SIDES:
         raise PartSetupRefused(f"{ident} pushes_on side_a or side_b")
     if load.get("distribution", "uniform") not in DISTRIBUTIONS:
         raise PartSetupRefused(f"{ident}'s distribution is uniform or sine")
+    varies = []
+    if "varies" in load:
+        stated = _list(load["varies"], f"{ident}'s varies", MOST_VARIES)
+        if not stated:
+            raise PartSetupRefused(f"{ident}'s varies lists no direction: leave it out for a uniform pressure")
+        for k, item in enumerate(stated, start=1):
+            what = f"{ident}'s varies {k}"
+            item = _object(item, what, ("along", "points"))
+            points = []
+            for j, point in enumerate(_list(item["points"], f"{what}'s points", VARY_POINTS[1]), start=1):
+                if not isinstance(point, list) or len(point) != 2:
+                    raise PartSetupRefused(f"{what}'s point {j} is not two numbers, [s_mm, factor]")
+                points.append((_number(point[0], f"{what}'s point {j}"), _number(point[1], f"{what}'s point {j}")))
+            varies.append((_vector(item["along"], f"{what}'s along"), points))
     walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(load["on"], f"{ident}'s on", MOST_LISTED), start=1)]
     return _Load(id=ident, kind=PRESSURE, edges=[], walls=walls, force_N=None, pressure_kPa=_number(load["pressure_kPa"], f"{ident}'s pressure_kPa"),
-                 pushes_on=load["pushes_on"], distribution=load.get("distribution", "uniform"))
+                 pushes_on=load.get("pushes_on"), distribution=load.get("distribution", "uniform"), varies=varies, acts=acts)
 
 
 def read_material(entry, n: int) -> _Material:

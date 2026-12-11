@@ -4,7 +4,7 @@ shown_as: CAD
 does: Makes and changes the shape: picks the template a sentence describes and plans its sizes, features and ribs as shape changes
 model: site
 effort: low
-tools: [materials.set, materials.scale, materials.add, materials.feature, materials.add_rib, materials.remove_rib, materials.move_rib, start.panel, start.hole, design.find_designs]
+tools: [materials.set, materials.scale, materials.add, materials.feature, materials.add_rib, materials.remove_rib, materials.move_rib, start.panel, start.hole, start.use_design, start.change_size, design.find_designs]
 skills: [edge-distance, hole-spacing, hole-width, unit-slip]
 ---
 

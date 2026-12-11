@@ -3,12 +3,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isStepName, NOT_A_STEP_NAME } from "@/lib/step-file";
 import {
-  deleteModel, EMPTY_PART_SETUP, getProject, keepModelFile, readKeptModel, readModelFile, readPartDesignState, readPartFile, saveModel, readPartRepairState, readPartSolveJob, startPartDesign, startPartRepair, startPartSolve, StudioError,
-  type KeptSolve, type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartMap, type PartResult, type PartSetup, type PartSolve, type PartSweep, type Plan,
+  deleteModel, EMPTY_PART_SETUP, getProject, keepModelFile, matchPart, readDesignNames, readKeptModel, readModelFile, readPartDesignState, readPartFile, saveModel, readPartRepairState, readPartSolveJob, startPartDesign, startPartRepair, startPartSolve, StudioError,
+  type KeptSolve, type ModelDesign, type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartDrawnAgain, type PartMap, type PartMatch, type PartResult, type PartSetup, type PartSolve, type PartSweep, type Plan,
 } from "@/lib/studio-api";
 import { planTouches } from "@/lib/part-page";
 import { designedCheck } from "@/lib/part-design";
-import { sourcesAfter, sourcesDesigned, type Sources } from "@/lib/one-tree";
+import { sizeSources, sourcesAfter, sourcesDesigned, type Sources, type TreeDesign } from "@/lib/one-tree";
+import { DRAWN_FILE_NAME, type StatedDesign } from "@/lib/part-start";
 import type { PartRepairAsk, PartRepairJob } from "@/lib/part-repair";
 
 /** How often a solve under way is read again. */
@@ -34,6 +35,13 @@ export type PartState = {
   sources: Sources;
   /** the plans proposed in the chat and not approved yet: the tree lists what they would change, dashed */
   proposals: readonly Plan[];
+  /** the library design the part is (ADR-0215), as the tree lists it: proposed once the file is read and a design of the library,
+   * drawn at sizes fitted to the part, is this part; the model's own once the engineer takes it. Null for none */
+  libraryDesign: TreeDesign | null;
+  /** the proposed design taken: the model names it with its sizes and keeps the description that draws the part */
+  takeDesign(): void;
+  /** the proposed design not taken: the proposal is put away and the model names none */
+  leaveDesign(): void;
   /** told by the chat which plans wait for an approval */
   propose(plans: readonly Plan[]): void;
   /** the model's project on the server (ADR-0206 amendment 6): its id once it is kept with its file, null while it is not (no project
@@ -58,7 +66,14 @@ export type PartState = {
   repair: PartRepairJob | null;
   /** the result the walls are coloured by: the solve's once done, or the verifying solve of a design applied */
   shownResult: PartResult | null;
-  open(file: File): Promise<void>;
+  /** `stated`: the library design the file was drawn as from the engineer's words (ADR-0215), named on the model as it is read */
+  open(file: File, stated?: StatedDesign | null): Promise<void>;
+  /** the library design the model names with its sizes and the description that draws the part, as a request is sent it (ADR-0215);
+   * null when the model names none */
+  modelDesign: { id: string; sizes: Record<string, number>; description: Record<string, unknown> } | null;
+  /** the part drawn again at other named sizes (ADR-0215): the new file takes the old one's place on the same model, with the setup
+   * carried over and the design's sizes as drawn; `said` is where each changed size came from */
+  redraw(file: File, again: PartDrawnAgain, said?: Sources): Promise<void>;
   /** a plan approved: the setup its changes leave becomes the part's, with its check, and what it touched is lit */
   adopt(plan: Plan, setup: PartSetup, check: PartCheck | null): void;
   /** the solve started on the file, the map and the setup given (the one a plan just left), then read again until it ends; the job
@@ -111,6 +126,8 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [sources, setSources] = useState<Sources>({});
   const [proposals, setProposals] = useState<readonly Plan[]>([]);
   const [keptAs, setKeptAs] = useState<string | null>(null);
+  const [match, setMatch] = useState<PartMatch | null>(null); // the library's proposal, not the model's yet
+  const [named, setNamed] = useState<PartMatch | null>(null); // the design the model names
   const [solve, setSolve] = useState<PartSolve | null>(null);
   const [solvedSetup, setSolvedSetup] = useState<string | null>(null);
   const [design, setDesign] = useState<PartDesignJob | null>(null);
@@ -126,14 +143,15 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
 
   /** A file read into the page. `kept` is the model it is opened from again: its setup and sources are taken as they were kept, and
    * nothing new is made on the server. A file brought fresh is kept as a new model once it is read, when the API keeps projects. */
-  const openWith = useCallback(async (next: File, kept: { id: string; setup: PartSetup; sources: Sources; solve: KeptSolve | null } | null) => {
+  const openWith = useCallback(async (next: File, kept: { id: string; setup: PartSetup; sources: Sources; solve: KeptSolve | null;
+    design: ModelDesign | null; drawn: Record<string, unknown> | null } | null, stated: StatedDesign | null = null) => {
     const n = ++opened.current;
     setProblem(null);
     if (!isStepName(next.name)) { setProblem(NOT_A_STEP_NAME); return; }
     if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(next); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null); setSolve(null); setSolvedSetup(null);
-    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null);
+    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setMatch(null); setNamed(null);
     setReading(true);
     try {
       const found = await readPartFile(apiBaseUrl, next);
@@ -142,6 +160,19 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       setRead({ map: found.map, drawing: found.drawing, shape: found.shape });
       if (kept) {
         setSetup(kept.setup); setSources(kept.sources); setKeptAs(kept.id);
+        // the design the model names, with what each of its sizes is read again from the library; one no longer there is shown by its
+        // sizes' own names
+        const library = kept.design;
+        if (library && kept.drawn) {
+          const drawn = kept.drawn;
+          const shown = (names: Awaited<ReturnType<typeof readDesignNames>>) => {
+            if (n !== opened.current) return;
+            const about = new Map((names?.sizes ?? []).map((s) => [s.name, s]));
+            setNamed({ design: library.id, name: names?.name ?? library.id, kind: "", drawn, sizes: Object.entries(library.sizes).map(([name, value]) => ({
+              name, value, role: about.get(name)?.role ?? name, unit: about.get(name)?.unit ?? (name.endsWith("_count") ? "count" : name.endsWith("_degrees") ? "degrees" : "mm"), measured: false })) });
+          };
+          void readDesignNames(apiBaseUrl, library.id).then(shown, () => shown(null));
+        }
         // the last solve that ended done is read again and shown on the setup it was solved on; one no longer kept is left out
         const last = kept.solve;
         if (last) {
@@ -151,9 +182,17 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
         }
         return;
       }
+      // held against the design library (ADR-0215): a design that is this part is proposed, never taken for the engineer. A part
+      // drawn from the engineer's own words is not held: its description is already the model's
+      // a part drawn as a design of the library is the design at the sizes drawn: the model names it, with where each size came from
+      if (stated) { setNamed(stated.design); setSources(stated.sources); }
+      if (next.name !== DRAWN_FILE_NAME) {
+        void matchPart(apiBaseUrl, found.map).then((proposal) => { if (n === opened.current && proposal) setMatch(proposal); }).catch(() => undefined);
+      }
       // kept as a model of its own, with its file: a save that does not go through leaves the page as it was before models were kept
       const id = crypto.randomUUID();
-      void saveModel(apiBaseUrl, id, next.name, { partMap: found.map, setup: EMPTY_PART_SETUP, sources: {} })
+      const library: ModelDesign | null = stated ? { id: stated.design.design, sizes: Object.fromEntries(stated.design.sizes.map((s) => [s.name, s.value])) } : null;
+      void saveModel(apiBaseUrl, id, next.name, { partMap: found.map, setup: EMPTY_PART_SETUP, sources: stated?.sources ?? {}, design: library, drawn: stated?.design.drawn ?? null })
         .then(() => keepModelFile(apiBaseUrl, id, next).then(
           () => { if (n === opened.current) { setKeptAs(id); showProject(id); } },
           () => deleteModel(apiBaseUrl, id))) // a model whose file was not kept could not be opened again: it is not left behind
@@ -164,7 +203,36 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       if (n === opened.current) setReading(false);
     }
   }, [apiBaseUrl]);
-  const open = useCallback((next: File) => openWith(next, null), [openWith]);
+  const open = useCallback((next: File, stated: StatedDesign | null = null) => openWith(next, null, stated), [openWith]);
+
+  const keptNow = useRef<string | null>(null);
+  keptNow.current = keptAs;
+  const redraw = useCallback(async (next: File, again: PartDrawnAgain, said: Sources = {}) => {
+    const n = ++opened.current;
+    if (!apiBaseUrl) return;
+    if (polling.current !== null) window.clearTimeout(polling.current);
+    // the model stays: its id, its sources and the design it names. What was worked out on the old shape is put away
+    setProblem(null); setFile(next); setRead(null); setCheck(null); setTouched(null); setProposals([]); setSolve(null); setSolvedSetup(null);
+    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setMatch(null);
+    setReading(true);
+    try {
+      const found = await readPartFile(apiBaseUrl, next);
+      if (n !== opened.current) return;
+      if (found.state === "refused") { setProblem(found.problem); return; }
+      setRead({ map: found.map, drawing: found.drawing, shape: found.shape });
+      setSetup(again.setup);
+      setNamed((before) => (before && before.design === again.design.id
+        ? { ...before, drawn: again.description, sizes: before.sizes.map((s) => ({ ...s, value: again.design.sizes[s.name] ?? s.value })) } : before));
+      setSources((before) => ({ ...before, ...said }));
+      const id = keptNow.current;
+      if (id) void keepModelFile(apiBaseUrl, id, next).catch(() => undefined); // the kept model's file is the part as drawn now
+    } catch (error) {
+      if (n === opened.current) setProblem(error instanceof StudioError ? error.message : "The part drawn again could not be read. Try again.");
+    } finally {
+      if (n === opened.current) setReading(false);
+    }
+  }, [apiBaseUrl]);
+  const modelDesign = useMemo(() => (named ? { id: named.design, sizes: Object.fromEntries(named.sizes.map((s) => [s.name, s.value])), description: named.drawn } : null), [named]);
 
   // a page opened on a kept model (`?project=<id>`): its file is read back and read as a dropped one is, then its setup and sources
   // are taken as kept
@@ -178,7 +246,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
         const model = readKeptModel(await getProject(apiBaseUrl, id));
         if (!model || !model.file) throw new StudioError("This project keeps no part to open.");
         const file = await readModelFile(apiBaseUrl, id);
-        if (current) await openWith(file, { id, setup: model.setup, sources: model.sources, solve: model.solve });
+        if (current) await openWith(file, { id, setup: model.setup, sources: model.sources, solve: model.solve, design: model.design, drawn: model.drawn });
       } catch (error) {
         if (!current) return;
         setReading(false);
@@ -194,12 +262,25 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   useEffect(() => {
     if (!keptAs || !read || !file) return;
     const solved: KeptSolve | null = solve?.state === "done" && solvedSetup ? { job: solve.job_id, setup: JSON.parse(solvedSetup) as PartSetup } : null;
-    const now = JSON.stringify([setup, sources, solved]);
+    const library: ModelDesign | null = named ? { id: named.design, sizes: Object.fromEntries(named.sizes.map((s) => [s.name, s.value])) } : null;
+    const now = JSON.stringify([setup, sources, solved, library]);
     if (savedOnce.current === null || savedOnce.current.startsWith(`${keptAs}:`) === false) { savedOnce.current = `${keptAs}:${now}`; return; } // as it was kept or opened
     if (savedOnce.current === `${keptAs}:${now}`) return;
     savedOnce.current = `${keptAs}:${now}`;
-    void saveModel(apiBaseUrl, keptAs, file.name, { partMap: read.map, setup, sources, solve: solved }).catch(() => undefined);
-  }, [apiBaseUrl, keptAs, read, file, setup, sources, solve, solvedSetup]);
+    void saveModel(apiBaseUrl, keptAs, file.name, { partMap: read.map, setup, sources, solve: solved, design: library, drawn: named?.drawn ?? null }).catch(() => undefined);
+  }, [apiBaseUrl, keptAs, read, file, setup, sources, solve, solvedSetup, named]);
+
+  const takeDesign = useCallback(() => {
+    if (!match) return;
+    setNamed(match);
+    setSources((before) => ({ ...before, ...sizeSources(match) })); // where each size came from is kept with the model's other sources
+    setMatch(null);
+  }, [match]);
+  const leaveDesign = useCallback(() => setMatch(null), []);
+  const libraryDesign = useMemo<TreeDesign | null>(() => {
+    const shown = match ?? named;
+    return shown ? { name: shown.name, proposed: match !== null, sizes: shown.sizes } : null;
+  }, [match, named]);
 
   const forget = useCallback(async (): Promise<string | null> => {
     if (!keptAs) return null;
@@ -212,6 +293,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(null); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null);
     setSolve(null); setSolvedSetup(null); setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setProblem(null);
+    setMatch(null); setNamed(null);
     showProject(null);
     return null;
   }, [apiBaseUrl, keptAs]);
@@ -301,9 +383,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     : design?.state === "done" && design.result && applied === design.job_id ? design.result.part_result : null;
 
   const value = useMemo<PartState>(() => ({
-    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, kept_as: keptAs, forget, touched, solve, solvedSetup,
+    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, kept_as: keptAs, forget, touched, solve, solvedSetup,
     design, designedOn, applied, kept, repair, shownResult, open, adopt, startSolve, startDesign, startRepair, applyDesign, keepDesign,
-  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
+  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
     startSolve, startDesign, startRepair, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

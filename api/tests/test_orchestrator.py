@@ -925,7 +925,7 @@ def test_before_a_part_is_held_the_cad_agent_is_offered_first_and_its_stage_is_f
     held, before = orchestrator.stages_view(PANEL, "part"), orchestrator.stages_view(PANEL, "part", part_held=False)
     assert [a["name"] for a in before["agents"]] == ["cad", *[a["name"] for a in held["agents"]]]
     cad = before["agents"][0]
-    assert [t["name"] for t in cad["tools"]] == ["panel", "hole"] and cad["only_reads"] is False and "template" not in cad["does"]
+    assert [t["name"] for t in cad["tools"]] == ["panel", "hole", "use_design"] and cad["only_reads"] is False and "template" not in cad["does"]
     assert before["no_part_yet"] == orchestrator.NO_PART_YET and "no_part_yet" not in held
     assert {k: v for k, v in before.items() if k not in ("agents", "no_part_yet")} == {k: v for k, v in held.items() if k != "agents"}
     assert "cad" in orchestrator.stages_schema("part", False)["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"]
@@ -1112,3 +1112,130 @@ def test_a_joints_routes_do_not_exist_with_the_switch_off(joints_api):  # noqa: 
                      client.post(f"{at}/{uuid.uuid4()}/advance", json={"joint": held()})):
         assert answered.status_code == 404 and answered.json() == {"detail": "Not Found"}
 
+
+
+@needs_test_database
+def test_a_shape_stage_stated_as_a_library_design_is_planned_from_the_librarys_find_and_drawn_from_its_description(parts_api, monkeypatch, tmp_path):  # noqa: F811
+    # ADR-0215: the CAD stage's plan is the design at the statement's sizes; its one step is the CAD agent's and holds what is drawn
+    from anisotropy_api.schemas import PartDrawingResponse
+    from part_check import part_map
+    from test_part_start import RIB, RIB_GOOD
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    monkeypatch.setattr("anisotropy_api.main._part_drawer", lambda request: (lambda description: None))
+    drawn: list[dict] = []
+
+    def draw(actor, request, response, problem):
+        drawn.append(problem.description)
+        return PartDrawingResponse(run_id=None, state="drawn", description=problem.description, file_base64="SVNP", bytes=3, sha256="0" * 64,
+                                   map=part_map("product-wing"), drawing=None, seconds=0.1)
+
+    monkeypatch.setattr("anisotropy_api.main.draw_a_part", draw)
+    shape = stage(["cad"], "Start from the library's wing rib", ["wing rib with a 450 mm chord"])
+    rest = stage(["layup", "fea"], "Lay it up, hold the front spar, load the rear spar", ["8 plies of IM7/8552"])
+    model = scripted(monkeypatch, listed(shape, rest), RIB_GOOD)
+    client, at = parts_api.client, "/v1/part-requests"
+    rid = client.post(at, json={"ask": RIB}).json()["id"]
+    moved = client.post(f"{at}/{rid}/advance", json={})
+    assert moved.status_code == 200, moved.text
+    one = moved.json()["stages"][0]
+    assert [s["tool"] for s in one["plan"]["steps"]] == ["use_design"] and set(one["step_agents"].values()) == {"CAD"}
+    shown = json.loads(model.asked[1]["messages"][0]["content"])
+    assert shown["designs"][0]["design"] == "flat-wing-rib" and "use_design" in shown["tools"]
+    change = one["plan"]["steps"][0]["change"]
+    assert change["design"]["id"] == "flat-wing-rib" and change["description"]["schema"] == "anisotropy.drawn-part.v2"
+    answer = client.post(f"{at}/{rid}/stages/1/draw")
+    assert answer.status_code == 200 and answer.json()["state"] == "drawn", answer.text
+    assert drawn == [change["description"]]
+
+
+def test_a_held_part_that_is_a_library_design_is_offered_the_cad_agent_with_the_one_step_that_changes_a_size():
+    # ADR-0215: `sized` goes with a part held; without it every view, schema and check is as it was
+    from test_part_start import PANEL
+    sentence = "Make the chord 500 mm and solve it again."
+    held, sized = orchestrator.stages_view(PANEL, "part"), orchestrator.stages_view(PANEL, "part", sized=True)
+    assert [a["name"] for a in sized["agents"]] == ["cad", *[a["name"] for a in held["agents"]]]
+    assert [t["name"] for t in sized["agents"][0]["tools"]] == ["change_size"] and sized["part_is_a_design"] == orchestrator.PART_IS_A_DESIGN
+    assert {k: v for k, v in sized.items() if k not in ("agents", "part_is_a_design")} == {k: v for k, v in held.items() if k != "agents"}
+    assert "change_size" not in json.dumps(orchestrator.stages_view(PANEL, "part", part_held=False)), "a part not yet drawn has no size to change"
+    assert "cad" in orchestrator.stages_schema("part", sized=True)["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"]
+    for call in (lambda: orchestrator.offer("part", part_held=False, sized=True), lambda: orchestrator.offer("wing", sized=True),
+                 lambda: orchestrator.check_stages({}, sentence, "part", False, True)):
+        with pytest.raises(ValueError, match="sized goes with part_held"):
+            call()
+    cad = stage(["cad"], "Change the chord", ["Make the chord 500 mm"])
+    solve = stage(["fea"], "Solve the part again", ["solve it again"])
+    good = orchestrator.check_stages(listed(cad, solve), sentence, "part", True, True)
+    assert good.ok and [s["agents"] for s in good.stages] == [["cad"], ["fea"]], good.reasons
+    assert good.stages[0]["approval"] == "engineer"
+    both = orchestrator.check_stages(listed(stage(["cad", "fea"], "Change the chord and solve", ["Make the chord 500 mm"])), sentence, "part", True, True)
+    assert both.reasons == ["stage 1 puts cad with other agents: a change of the part's sizes is a stage of its own, and the part is drawn again before the next"]
+    assert not orchestrator.check_stages(listed(cad, solve), sentence, "part").ok, "with no design named the cad agent is not on offer"
+
+
+@needs_test_database
+def test_a_sentence_on_a_part_that_is_a_library_design_changes_its_named_sizes_and_the_part_is_drawn_again_with_its_setup(parts_api, monkeypatch):  # noqa: F811
+    # ADR-0215: the design comes with the part; the CAD agent's stage is planned on it, and its drawing carries the setup over
+    from anisotropy_api import design_library
+    from types import SimpleNamespace
+
+    from anisotropy_api.schemas import PartDrawingResponse
+    from part_check import empty, part_map
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    monkeypatch.setattr("anisotropy_api.main._part_drawer", lambda request: (lambda description: None))
+    rib = design_library.design("flat-wing-rib")
+    held = {"part_map": part_map("product-wing"), "setup": empty()}
+    design = {"id": rib["id"], "sizes": rib["recipe"]["sizes"], "description": rib["recipe"]}
+    sentence = "Make the chord 500 mm and solve it again."
+    cad = stage(["cad"], "Change the chord", ["Make the chord 500 mm"])
+    solve = stage(["fea"], "Solve the part again", ["solve it again"])
+    resize = {"steps": [{"tool": "change_size", "args": {"name": "chord_mm", "value": "500", "unit": "mm", "how": "to"}, "quote": "Make the chord 500 mm"}],
+              "question": None, "unread": []}
+    model = scripted(monkeypatch, listed(cad, solve), resize)
+    client, at = parts_api.client, "/v1/part-requests"
+
+    assert client.post(at, json={"ask": sentence, "design": design}).status_code == 422, "a design is of a part held"
+    asked = client.post(at, json={"ask": sentence, **held, "design": design})
+    assert asked.status_code == 200, asked.text
+    rid = asked.json()["id"]
+    assert [s["agents"] for s in asked.json()["stages"]] == [["cad"], ["fea"]]
+    shown = json.loads(model.asked[0]["messages"][0]["content"])
+    assert [t["name"] for t in shown["agents"][0]["tools"]] == ["change_size"] and "part_is_a_design" in shown
+
+    # the stage is planned on the design as the part has it; without the design the part has no named size to change
+    assert client.post(f"{at}/{rid}/advance", json=held).status_code == 422
+    moved = client.post(f"{at}/{rid}/advance", json={**held, "design": design})
+    assert moved.status_code == 200, moved.text
+    one = moved.json()["stages"][0]
+    assert [s["tool"] for s in one["plan"]["steps"]] == ["change_size"] and one["plan"]["state"] == "proposed"
+    seen = json.loads(model.asked[1]["messages"][0]["content"])
+    assert seen["part"]["design"] == "flat-wing-rib" and seen["part"]["sizes"][0]["value"] == 450 and list(seen["tools"]) == ["change_size"]
+    change = one["plan"]["steps"][0]["change"]
+    assert (change["was"], change["becomes"], change["sizes"]) == (450, 500, {"chord_mm": 500}) and change["from"] == rib["recipe"]
+
+    # drawn again on the engineer's word, with the setup the page holds: the tool is sent the description the part was drawn from
+    sent: list[dict] = []
+
+    def resized(content):
+        sent.append(json.loads(content))
+        return SimpleNamespace(state="drawn", seconds=0.2, head={"description": change["description"], "file_base64": "SVNP", "bytes": 3, "sha256": "0" * 64,
+                                                                   "map": part_map("product-wing"), "drawing": None, "features": {}, "setup": empty(),
+                                                                   "not_found": [{"in": "supports", "id": "S1", "was": "hole H1", "says": "The hole is no longer there."}]})
+    monkeypatch.setattr(app.state.live, "resize_part", resized)
+    assert client.post(f"{at}/{rid}/stages/1/draw", json={}).status_code == 422, "the setup is carried: it is sent"
+    answer = client.post(f"{at}/{rid}/stages/1/draw", json=held)
+    assert answer.status_code == 200 and answer.json()["state"] == "drawn", answer.text
+    body = answer.json()
+    assert sent == [{"description": rib["recipe"], "sizes": {"chord_mm": 500}, "setup": empty()}]
+    assert body["design"] == {"id": "flat-wing-rib", "sizes": change["description"]["sizes"]} and body["setup"] == empty()
+    assert body["not_found"] == [{"in": "supports", "id": "S1", "was": "hole H1", "says": "The hole is no longer there."}]
+    assert client.post(f"{at}/{rid}/stages/1/draw", json=held).status_code == 409, "a part is drawn again once"
+
+    # something set up on a file that is not the design's own drawing is not carried: said, and nothing is drawn
+    from anisotropy_api import main
+    other = json.loads(json.dumps(part_map("product-wing")))
+    other["walls"][0]["centre_mm"][0] += 5
+    monkeypatch.setattr(main, "draw_a_part", lambda actor, request, response, problem: PartDrawingResponse(run_id=None, state="drawn", map=other, seconds=0.1))
+    busy = {**empty(), "supports": [{"id": "S1"}]}
+    refused = main._resize_a_part("browser", SimpleNamespace(app=app, state=SimpleNamespace()), None, change, busy, part_map("product-wing"))
+    assert refused.state == "refused" and refused.problem == main.SETUP_NOT_CARRIED and len(sent) == 1
+    assert main._same_names(part_map("product-wing"), part_map("product-wing")) and not main._same_names(part_map("product-wing"), other)

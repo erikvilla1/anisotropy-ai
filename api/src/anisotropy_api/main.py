@@ -83,7 +83,7 @@ from .schemas import (
     SetupSearchJob,
     SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
-    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
+    CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartMatchResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
     WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
@@ -102,7 +102,7 @@ from .schemas import (
 )
 from .records import delete_project, fetch_projectless_request, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
-from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, RepairAdvanceIn, RepairStageChangeIn
+from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, RepairAdvanceIn, RepairStageChangeIn
 from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
 from . import report_document
@@ -138,7 +138,8 @@ IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP fil
 PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a part map, answered and not kept (ADR-0167); no chat reaches it yet
 PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
 DESIGNS = "/v1/designs"  # the design library (ADR-0214): ours to every signed-in person, a customer's to its owner alone
-PART_DRAWINGS = "/v1/part-drawings"  # a part stated in sizes drawn as a STEP file and read into its part map, answered and not kept (ADR-0206; building moves, ADR-0213); no chat reaches it yet
+PART_DRAWINGS = "/v1/part-drawings"  # a part stated in sizes drawn as a STEP file and read into its part map, answered and not kept (ADR-0206; building moves, ADR-0213)
+PART_MATCHES = "/v1/part-matches"  # a read part held against the design library: the design it is and its named sizes, answered and not kept (ADR-0215)
 PART_PLATES = "/v1/part-plates"  # a part's model as the plate the plate engine takes, or why it is none, answered and not kept (ADR-0206 amendment 13)
 PART_READINGS = "/v1/part-readings"  # a part's whole model read at once, the FEA agent's first look, answered and not kept (ADR-0186)
 PART_SOLVES = "/v1/part-solves"  # a part's solve, a job like a wing's check; its file kept only while it runs (ADR-0170)
@@ -1156,6 +1157,91 @@ def _drawing_words(found: StepRead, timeout_s: float) -> str:
     return str(found.head.get("problem") or "The part was not drawn").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
 
 
+SAME_PLACE_MM = 0.01  # how far a wall's, an edge's or a hole's centre may lie from the same one's in another reading of the part
+SETUP_NOT_CARRIED = ("This part's file is not the drawing its design makes (it lies or is numbered another way), so what is set up on it "
+                     "cannot be carried over to the part drawn again yet. Its sizes can be changed before anything is set up.")
+
+
+def _same_names(held: dict[str, Any], drawn: dict[str, Any]) -> bool:
+    """Whether two maps of one part name the same things the same way: every wall, edge and hole of one is in the other under its id,
+    its centre within `SAME_PLACE_MM`. A setup names walls, edges and holes by these ids, so only then is a setup stated on one map
+    stated on the other."""
+    def places(part_map: dict[str, Any]) -> dict[str, list[float]]:
+        found: dict[str, list[float]] = {}
+        for wall in part_map.get("walls") or []:
+            found[f"wall {wall.get('id')}"] = list(wall.get("centre_mm") or [])
+            for kind in ("edges", "holes"):
+                for item in wall.get(kind) or []:
+                    found[f"{kind} {wall.get('id')} {item.get('id')}"] = list(item.get("centre_mm") or [])
+        return found
+    try:
+        a, b = places(held), places(drawn)
+        return set(a) == set(b) and all(len(a[key]) == 3 and len(b[key]) == 3 and max(abs(x - y) for x, y in zip(a[key], b[key])) <= SAME_PLACE_MM
+                                        for key in a)
+    except (AttributeError, TypeError):
+        return False
+
+
+def _nothing_set_up(setup: dict[str, Any]) -> bool:
+    return not any(value for value in setup.values() if isinstance(value, (list, dict)))
+
+
+def _resize_a_part(actor: str, request: Request, response: Response, change: dict[str, Any], setup: dict[str, Any],
+                   part_map: dict[str, Any]) -> PartDrawingResponse:
+    """A part drawn again at other named sizes with its setup carried over (ADR-0215; `studio_tool.py part-resize`, ADR-0213
+    amendment 2). `change` is a `change_size` step's: `from`, the description the part was drawn from, `sizes`, the sizes changed, and
+    `design`, the design with every size as it becomes. Answered as a drawing is, with the setup carried, everything that could not
+    be carried and the design; `refused` in the tool's words. Recorded as a drawing's run. The setup is carried from the drawing the
+    description makes: a part whose own file is another reading of it (a customer's file, matched) with something set up on it is
+    refused with why, since the ids its setup names are not the drawing's (`_same_names`)."""
+    if not _nothing_set_up(setup):
+        before = draw_a_part(actor, request, Response(), PartDrawingRequest(description=change["from"]))
+        if before.state != "drawn" or before.map is None or not _same_names(part_map, before.map):
+            return PartDrawingResponse(run_id=None, state="refused", problem=SETUP_NOT_CARRIED, seconds=0.0)
+    try:
+        data = json.dumps({"description": change["from"], "sizes": change["sizes"], "setup": setup}, ensure_ascii=False, allow_nan=False,
+                          separators=(",", ":")).encode("utf-8")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The setup holds a number that is not finite") from exc
+    if len(data) > PART_SETUP_LIMIT_BYTES:
+        raise HTTPException(status_code=413, detail=f"A part's setup sent here is at most {PART_SETUP_LIMIT_BYTES} bytes")
+    receipt = PartDrawingReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    live: LiveSolver = request.app.state.live
+    try:
+        with live.one_read_of(_email(request)):
+            found = live.resize_part(data)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+        print(f"a part was not drawn again: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=PART_NOT_DRAWN) from exc
+    if found.state == "unavailable":
+        print(f"a part was not drawn again: {found.head.get('problem', 'no reason given')}", flush=True)
+        run_id = _record(request, actor, receipt, error="the shape builder is not installed")
+        raise HTTPException(status_code=503, detail=SHAPE_BUILDER_ABSENT, headers=_run_header(run_id))
+    seconds = round(found.seconds, 3)
+    head = found.head
+    file = head.get("file_base64")
+    if found.state != "drawn" or not isinstance(head.get("map"), dict) or not isinstance(file, str) or not isinstance(head.get("setup"), dict):
+        words = _drawing_words(found, live.timeout_s)
+        run_id = _record(request, actor, receipt, error=words)
+        if run_id is not None:
+            response.headers[RUN_ID_HEADER] = str(run_id)
+        return PartDrawingResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, seconds=seconds)
+    walls = head["map"].get("walls") or []
+    not_found = [entry for entry in head.get("not_found") or [] if isinstance(entry, dict)]
+    run_id = _record(request, actor, receipt, response={
+        "state": "drawn", "file_bytes": head.get("bytes"), "file_sha256": head.get("sha256"), "walls": len(walls),
+        "holes": sum(len(wall.get("holes") or []) for wall in walls), "not_found": len(not_found), "seconds": seconds})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return PartDrawingResponse(run_id=None if run_id is None else str(run_id), state="drawn", description=head.get("description") or change["description"],
+                               file_base64=file, bytes=head.get("bytes"), sha256=head.get("sha256"), map=head["map"],
+                               drawing=head.get("drawing") if isinstance(head.get("drawing"), dict) else None, seconds=seconds,
+                               features=head.get("features") if isinstance(head.get("features"), dict) else None,
+                               setup=head["setup"], not_found=not_found, design=change.get("design"))
+
+
 @app.post(PART_DRAWINGS, response_model=PartDrawingResponse)
 def draw_a_part(actor: Actor, request: Request, response: Response,
                 problem: Annotated[PartDrawingRequest, Depends(_read_part_drawing)]) -> PartDrawingResponse:
@@ -1339,6 +1425,96 @@ def part_as_plate(actor: Actor, request: Request, response: Response,
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return PartPlateResponse(run_id=None if run_id is None else str(run_id), left_out=left_out, seconds=seconds, **answer)
+
+
+async def _read_part_match(request: Request) -> PartMatchRequest:
+    """The request of a read part to hold against the library (ADR-0215), held to the size a setup's check is held to."""
+    return await _read_with_a_map(request, PartMatchRequest, "A part map")
+
+
+MOST_MATCHED = 64  # the designs one part is held against: the tool's own limit (`studio_tool.MOST_DESIGNS`)
+
+
+@app.post(PART_MATCHES, response_model=PartMatchResponse)
+def match_a_part(actor: Actor, request: Request, response: Response,
+                 problem: Annotated[PartMatchRequest, Depends(_read_part_match)]) -> PartMatchResponse:
+    """The library design a read part is (ADR-0215). The body is JSON: `part_map`, the map as `/v1/part-maps` answered it. The part
+    is held against the designs the requester may see (ADR-0214), the closest by `find_designs` first: the fea package, in
+    a process of its own, fits each design's named sizes to the map (a flat sheet's by algebra, any other design's by drawing it),
+    draws the first that fit at those sizes and compares each drawing's map with the part's (`studio_tool.py part-match`). Answered `matched` with the first design whose drawing is this
+    part, its named sizes as the part has them and the description that draws it; or `none`. No model is called and nothing is kept:
+    the answer is a proposal the page shows for the engineer to accept. The run record holds the request's size and SHA-256, the
+    state, the design matched and how many were held. 413 and 422 as for `/v1/part-setups`, 429 when the readers stay busy, 503 when
+    none can run or Gmsh is not installed."""
+    try:
+        found = design_library.designs(engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    try:  # the closest first (ADR-0214: the map's kind and wall count, then its sizes); the rest after, since fitting one is cheap
+        closest = [entry["design"] for entry in design_find.find_designs(
+            part_map=problem.part_map, engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None),
+            limit=design_find.MOST_FOUND)]
+    except ValueError:
+        closest = []  # a map the finder does not read is still held: the fit says what it cannot read
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    rank = {design_id: n for n, design_id in enumerate(closest)}
+    found = sorted(found, key=lambda design: rank.get(design["id"], len(rank)))  # a stable sort: the library's order among the rest
+    held = found[:MOST_MATCHED]  # designs of any moves: one of several walls is fitted by drawing it (`part_fit.fit_drawn`)
+    try:
+        data = json.dumps({"part_map": problem.part_map, "designs": [{"id": design["id"], "description": design["recipe"]} for design in held]},
+                          ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The part map holds a number that is not finite") from exc
+    receipt = PartSetupReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    if not held:
+        run_id = _record(request, actor, receipt, response={"state": "none", "held": 0, "seconds": 0.0})
+        return PartMatchResponse(run_id=None if run_id is None else str(run_id), state="none", seconds=0.0)
+    live: LiveSolver = request.app.state.live
+    try:
+        with live.one_read_of(_email(request)):
+            answered = live.match_part(data)
+    except LiveBusy as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except LiveRefused as exc:  # the cause may name a folder of this machine: it stays in the log, and the answer names none
+        print(f"a part was not held against the library: {exc}", flush=True)
+        raise HTTPException(status_code=503, detail=PART_NOT_DRAWN) from exc
+    if answered.state == "unavailable":
+        print(f"a part was not held against the library: {answered.head.get('problem', 'no reason given')}", flush=True)
+        run_id = _record(request, actor, receipt, error="the shape builder is not installed")
+        raise HTTPException(status_code=503, detail=SHAPE_BUILDER_ABSENT, headers=_run_header(run_id))
+    seconds = round(answered.seconds, 3)
+    matches = answered.head.get("matches")
+    if answered.state != "matched" or not isinstance(matches, list):
+        if answered.head.get("stopped") == "time":
+            words = f"Holding this part against the library took longer than {live.timeout_s:g} seconds, so it was stopped."
+        elif answered.head.get("stopped") == "ended" or answered.state == "matched":
+            words = "This part could not be held against the library: it stopped before it finished."
+        else:
+            words = str(answered.head.get("problem") or "The part was not held against the library").strip()[:STEP_WORDS_LIMIT].rstrip(".") + "."
+        run_id = _record(request, actor, receipt, error=words)
+        if run_id is not None:
+            response.headers[RUN_ID_HEADER] = str(run_id)
+        return PartMatchResponse(run_id=None if run_id is None else str(run_id), state="refused", problem=words, held=len(held), seconds=seconds)
+    by_id = {design["id"]: design for design in held}
+    match = None
+    for entry in matches:  # the first design, in the order held, whose drawing at the fitted sizes is this part
+        design = by_id.get(entry.get("id")) if isinstance(entry, dict) else None
+        sizes, drawn = (entry.get("sizes"), entry.get("description")) if isinstance(entry, dict) else (None, None)
+        if design is None or entry.get("changeable") is not True or not isinstance(sizes, dict) or not isinstance(drawn, dict):
+            continue
+        if any(not isinstance(sizes.get(size["name"]), (int, float)) for size in design["sizes"]):
+            continue
+        measured = set(entry.get("measured") or [])
+        match = {"design": design["id"], "name": design["name"], "kind": design["kind"], "drawn": drawn,
+                 "sizes": [{"name": size["name"], "role": size["role"], "value": float(sizes[size["name"]]), "unit": size["unit"],
+                            "measured": size["name"] in measured} for size in design["sizes"]]}
+        break
+    state = "none" if match is None else "matched"
+    run_id = _record(request, actor, receipt, response={"state": state, "design": None if match is None else match["design"], "held": len(held), "seconds": seconds})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return PartMatchResponse(run_id=None if run_id is None else str(run_id), state=state, match=match, held=len(held), seconds=seconds)
 
 
 async def _read_part_reading(request: Request) -> PartReadingRequest:
@@ -4535,7 +4711,7 @@ def _stage_answer(request: Request, engine, actor: str, kind: str, ask: str) -> 
 
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
-                    endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True) -> AgentRequestOutput:
+                    endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True, sized: bool = False) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
     before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body."""
     _orchestrator_on(request)
@@ -4551,7 +4727,7 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
             made = orchestrator.make_stages(_assistant(request, actor), ask, kind, calls, part_held,
-                                            answer=_stage_answer(request, engine, actor, kind, ask))
+                                            answer=_stage_answer(request, engine, actor, kind, ask), sized=sized)
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
@@ -5620,6 +5796,17 @@ def _part_drawer(request: Request) -> part_start.Drawer:
     return draw
 
 
+def _designs_for(request: Request, actor: str, statement: str) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """The library's designs a statement of a part is shown (ADR-0215): what `find_designs` answers for its words, among the designs
+    the requester may see (ADR-0214), and each one's description by its id. None when the words name no design, and none when the
+    library cannot be read: the shape is then stated by its own sizes, as before the library."""
+    try:
+        return part_start.library_for(statement, engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
+    except (ValueError, SQLAlchemyError) as exc:
+        print(f"the design library was not read for a statement: {type(exc).__name__}", flush=True)
+        return [], {}
+
+
 @app.post(PART_STARTS, response_model=PlanOutput)
 def start_a_part(problem: PlanRequest, actor: Actor, request: Request, response: Response) -> PlanOutput:
     """A problem stated whole in words, with no file, read for the shape of its part (ADR-0206 amendment 1): one call to the model
@@ -5634,10 +5821,11 @@ def start_a_part(problem: PlanRequest, actor: Actor, request: Request, response:
     engine = _records_engine(request)
     calls: list[ModelCall] = []
     draw = _part_drawer(request)
+    found, recipes = _designs_for(request, actor, problem.ask)
 
     def compute() -> PlanOutput:
         return _plan_and_keep(request, actor, engine, problem.ask, kind="draft", project_id=None, base=part_start.base_digest(),
-                              make=lambda assistant: part_start.make_start(assistant, problem.ask, calls, draw), calls=calls,
+                              make=lambda assistant: part_start.make_start(assistant, problem.ask, calls, draw, found, recipes), calls=calls,
                               specialist=part_start.SPECIALIST)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_STARTS)
@@ -5982,6 +6170,35 @@ def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, A
     return plan
 
 
+DESIGN_NOT_SENT = "This part names no design of the library, so it has no named sizes to change."
+
+
+def _sized_part(request: Request, actor: str, held: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A held part as the library design it is (ADR-0215): what the planner of sizes is shown (`part_start.part_shown`) and the
+    description that draws the part. 422 when no design was sent with the part, the requester's library holds no such design, or the
+    sizes sent are not that design's."""
+    if held is None:
+        raise HTTPException(status_code=422, detail=DESIGN_NOT_SENT)
+    try:
+        design = design_library.design(held.id, engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    names = None if design is None else {size["name"] for size in design["sizes"]}
+    if design is None or set(held.sizes) != names or set(held.description.get("sizes") or {}) != names:
+        raise HTTPException(status_code=422, detail=DESIGN_NOT_SENT)
+    sizes = {name: (int(value) if float(value).is_integer() else float(value)) for name, value in held.sizes.items()}
+    return part_start.part_shown(design, sizes), {**held.description, "sizes": sizes}
+
+
+def _is_sized(request: Request, actor: str, held: Any) -> bool:
+    """Whether a part's request is listed with the CAD agent on offer to change its sizes: the design sent is one the requester's
+    library holds, with these sizes. A design that does not read is no reason to refuse the request: its sizes are then not changed."""
+    try:
+        return held is not None and bool(_sized_part(request, actor, held))
+    except HTTPException:
+        return False
+
+
 def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: PartAdvanceIn, change: str | None = None
                           ) -> Callable[[str, list[ModelCall]], PlanOutput]:
     """What plans the stage a part's request stands at. The stage that states the shape (ADR-0206 amendment 9) is planned from the
@@ -5989,13 +6206,28 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
     like a start's, without the step that carried the statement on, which the later stages hold. Any other stage is planned on the map
     and the setup sent, as ever (422 when they are not sent)."""
     stage = orchestrator.current([dict(s) for s in kept.stages])
+    # (a shape stage whose plan is there and is not asked changed is the stage of a part just drawn, sent with its map so the stage
+    # can be closed: nothing is planned for it, and the part need name no design)
+    if stage is not None and orchestrator.is_shape_stage(stage) and problem.part_map is not None and (change is not None or not stage.get("plan")):
+        # a part held that is a library design (ADR-0215): the stage changes named sizes of it, planned on the design as the part has it
+        statement = " ".join([kept.ask, *stage.get("changes", []), *([change.strip()] if change and change.strip() else [])])
+        part, description = _sized_part(request, actor, problem.design)
+        draw = _part_drawer(request)
+
+        def sizes(_sentence: str, calls: list[ModelCall]) -> PlanOutput:
+            return _plan_and_keep(request, actor, engine, statement, kind="draft", project_id=None, base=part_start.resize_digest(description),
+                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw),
+                                  calls=calls, specialist=part_start.SPECIALIST)
+
+        return sizes
     if stage is not None and orchestrator.is_shape_stage(stage):
         statement = " ".join([kept.ask, *stage.get("changes", []), *([change.strip()] if change and change.strip() else [])])
         draw = _part_drawer(request)
+        found, recipes = _designs_for(request, actor, statement)
 
         def shape(_sentence: str, calls: list[ModelCall]) -> PlanOutput:
             def make(assistant: Any) -> planner.Planned:
-                made = part_start.make_start(assistant, statement, calls, draw)
+                made = part_start.make_start(assistant, statement, calls, draw, found, recipes)
                 return dataclasses.replace(made, steps=[s for s in made.steps if s.get("tool") != "carry"])
 
             return _plan_and_keep(request, actor, engine, statement, kind="draft", project_id=None, base=part_start.base_digest(), make=make,
@@ -6027,7 +6259,8 @@ def work_a_part_request(actor: Actor, request: Request, response: Response,
         if held:
             _read_part(request, problem.part_map, problem.setup)
 
-    return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS, project_id=model_id, part_held=held)
+    return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS, project_id=model_id, part_held=held,
+                           sized=held and _is_sized(request, actor, problem.design))
 
 
 @app.get(PART_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
@@ -6077,7 +6310,8 @@ SHAPE_NOT_WAITING = "No shape of this request waits to be drawn."
 
 
 @app.post(PART_REQUESTS + "/{request_id}/stages/{n}/draw", response_model=PartDrawingResponse)
-def draw_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Request, response: Response) -> PartDrawingResponse:
+def draw_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Request, response: Response,
+                      sent: PartStageDrawIn | None = None) -> PartDrawingResponse:
     """The shape a request's first stage states, drawn on the engineer's word (ADR-0206 amendment 9): the stage's plan, proposed, holds
     the drawn part's description; it is drawn as `/v1/part-drawings` draws one and answered with the file and its map, and the plan
     ends done, so the request's next step finds the stage ended and plans the next on the map the page sends. A part that cannot be
@@ -6092,11 +6326,19 @@ def draw_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Requ
         plan = fetch_any_plan(engine, uuid.UUID(stage["plan"]))
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    panel = next((s for s in (plan.steps if plan is not None else []) if s.get("tool") == "panel"), None)
+    # the step that holds the drawn part's description: the panel's, or a library design's at the statement's sizes (ADR-0215)
+    panel = next((s for s in (plan.steps if plan is not None else []) if s.get("tool") in ("panel", part_start.DESIGN_TOOL, part_start.RESIZE_TOOL)), None)
     if plan is None or plan.kind != "draft" or plan.state != "proposed" or panel is None:
         raise HTTPException(status_code=409, detail=SHAPE_NOT_WAITING)
     request.state.trace = Trace(kept.id, uuid.UUID(stage["id"]))
-    drawn = draw_a_part(actor, request, response, PartDrawingRequest(description=panel["change"]["description"]))
+    if panel["tool"] == part_start.RESIZE_TOOL:
+        # named sizes changed (ADR-0215): the part is drawn again from the description it was drawn from, and the setup the page
+        # holds is carried over to the new drawing
+        if sent is None or sent.setup is None or sent.part_map is None:
+            raise HTTPException(status_code=422, detail="Send the part's map and setup: the setup is carried over to the part drawn again.")
+        drawn = _resize_a_part(actor, request, response, panel["change"], sent.setup, sent.part_map)
+    else:
+        drawn = draw_a_part(actor, request, response, PartDrawingRequest(description=panel["change"]["description"]))
     if drawn.state == "drawn":
         try:
             update_plan(engine, plan.id, state="done", steps=[{**s, "state": "done"} for s in plan.steps], updated_at=dt.datetime.now(dt.timezone.utc))

@@ -31,7 +31,7 @@ export function ModelTree({ tree, testId, names = {}, under = {} }: {
               {group.rows.map((row) => (
                 <div key={`${row.proposed ? "p" : "m"}-${row.id}`} data-row={row.id} data-source={row.source} data-proposed={row.proposed ? "true" : undefined}
                   title={row.quote ? `You said: “${row.quote}”` : undefined}
-                  {...(names[group.id] && !row.proposed ? { [names[group.id]!.row]: row.id } : {})}>
+                  {...(names[group.id] && (!row.proposed || group.id === "design") ? { [names[group.id]!.row]: row.id } : {})}>
                   <dt>{rowWords(row)}{shared ? null : <span className="ws-tree-source" data-words={sourceWords(row)} />}</dt>
                   <dd>{row.value}{row.detail ? <span className="ws-tree-est"> {row.detail}</span> : null}</dd>
                 </div>

@@ -68,8 +68,11 @@ How it is built (`solve_part`):
   or a sine, its value at the middle of the walls it presses falling as a double half-sine to nothing on their sides,
   p = p0 sin(pi s) sin(pi t), with s and t the place's share of the walls' extent along the first wall's length (the map's `along`) and
   across it in their plane (`sine_shape`). A sine goes on flat walls that lie in one plane, as a plate's load does (ADR-0169 amendment 9).
-  The nodal forces are integrated at each element's three by three Gauss points with the pressure there, so the sine is resolved within
-  each element. Every load is written to CalculiX as these
+  A pressure's size may instead vary along one or two directions, each by a line of points (`varies_shape`), and a pressure may act
+  along a fixed direction per the area seen along it, p |n . along| dA, in place of along the walls' normal (`consistent_projected`;
+  ADR-0169 amendment 12): a wing's lift per plan area along its span and chord.
+  The nodal forces are integrated at each element's three by three Gauss points with the pressure there, so the sine or the line is
+  resolved within each element. Every load is written to CalculiX as these
   nodal forces (`*CLOAD`), so the load solved is the load the answer states: CalculiX's own shell pressure (`*DLOAD` P) put 422.40 N
   on the example wing whose lower skin's 0.5 kPa makes 422.75 N over its mid-surface, and the answer balanced neither (ADR-0169).
 - The ply's out-of-plane constants follow the rule the wing uses (ADR-0090): E3 = E2, G13 = G12, G23 = E2 / 3, nu13 = nu23 = 0; a
@@ -371,6 +374,9 @@ class Load:
     pushes_on: str | None = None
     distribution: str = "uniform"  # a pressure's: "uniform", or "sine" (see the module)
     axes: np.ndarray | None = None  # a sine pressure's two directions in its walls' plane: the first wall's length and across it
+    # a pressure's size along directions (ADR-0169 amendment 12): each (unit direction, places m rising, factors), multiplied
+    varies: tuple[tuple[np.ndarray, np.ndarray, np.ndarray], ...] = ()
+    acts: np.ndarray | None = None  # a pressure's fixed unit direction, per projected area, in place of its walls' normal
     at_m: np.ndarray | None = None  # a point force's point
     acceleration: np.ndarray | None = None  # an acceleration's, m/s^2, of its walls' own mass
     moment_Nm: np.ndarray | None = None  # an edge moment's total, N m about the part's axes (ADR-0193 amendment 3)
@@ -509,7 +515,8 @@ def answering_shell(part_map: dict) -> str:
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
           model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None,
-          plane: bool = True, across: int | None = None, drilling: float | None = None) -> Solved:
+          plane: bool = True, across: int | None = None, drilling: float | None = None,
+          load_cases: list[tuple[dict, dict, dict[str, float]]] | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result, solved on the shell `shell`
     names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4), CalculiX
     when a support holds an edge that runs along none of the part's axes (ADR-0169 amendment 8, which our shell refuses): our shell takes
@@ -528,7 +535,10 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     state (`part_files`, ADR-0180 amendment 1). `across`, the rows our shell lays across a narrow wall (`ACROSS_OURS` when not given,
     ADR-0182 amendment 9), is what the study of the displacement refines with the size (`part_settle`); a ceiling lowers it as it
     lowers the default. `drilling`, our shell's drilling penalty as a share of `facet_shell.shear_mean(A)` (`facet_shell.DRILLING` when None), is what the
-    study's check of a part's corners changes (`part_settle.corner_check`, ADR-0182 amendment 10)."""
+    study's check of a part's corners changes (`part_settle.corner_check`, ADR-0182 amendment 10). `load_cases`, a setup's load cases
+    as `part_cases.load_case_setups` makes them, with `setup` the same setup with all its loads (ADR-0169 amendment 13), solves each
+    case on the one mesh and answers the governing case whole with every case's row beside it: on our shell each load once and the
+    cases summed from them (`part_shell.solve_model_cases`), else each case's setup solved in turn."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
@@ -573,6 +583,15 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         most = most_elements_for(most_elements, plies)
         if count > most:
             raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
+    if load_cases is not None:  # a setup's load cases, each on this one mesh (ADR-0169 amendment 13)
+        axes = chosen and any(hold.axes is not None for hold in held_nodes(model, stated)[1].values())
+        if stated.analysis == "static" and stated.elements == "shell" and shell == "ours" and not axes:
+            from .part_shell import solve_model_cases
+
+            return solve_model_cases(model, stated, part_map, stage, began, drilling,
+                                     [(case, read_setup(part_map, own), factors) for case, own, factors in load_cases])
+        return _each_case(step_path, part_map, model, load_cases, stage, workdir=workdir, ccx=ccx, round_a_hole=round_a_hole,
+                          size_rule=size_rule, shell=None if chosen else shell, plane=plane, across=across, drilling=drilling)
     if stated.analysis == "frequencies":  # the natural modes, on our shell whichever shell would answer the part (ADR-0202)
         from .part_modes import solve_modes
 
@@ -616,6 +635,31 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     answer["solver"] = {"name": "CalculiX", "version": run.version, "seconds": round(run.elapsed_s, 3)}
     answer["seconds"] = round(time.perf_counter() - began, 3)
     return Solved(model, stated, forces, displacements, points, answer)
+
+
+def _each_case(step_path, part_map: dict, model: PartModel, load_cases: list, stage: Callable[[str], None], **solving) -> Solved:
+    """A setup's load cases where they are not summed from each load's solve (CalculiX, solid plies): each case's setup solved in turn
+    on the one mesh, the governing case's solve kept whole with every case's row (`part_cases.load_case_row`) beside it."""
+    from .part_cases import governing, load_case_row
+    from .part_setup import EACH_CASE_MOST
+
+    if len(load_cases) > EACH_CASE_MOST:
+        raise PartSolveRefused(f"The setup states {len(load_cases)} load cases, and where each is its own solve (CalculiX, or walls as solid "
+                               f"plies) at most {EACH_CASE_MOST} are solved in one job: our shell sums more from one solve per load")
+    rows, best = [], None
+    for k, (case, own, _) in enumerate(load_cases):
+        told = (lambda name: stage(name) if name in ("solve", "read") else None) if k == 0 else None
+        solved = solve(step_path, part_map, own, model=model, on_stage=told, **solving)
+        rows.append(load_case_row(case, solved.answer))
+        if rows[-1]["solver"] != rows[0]["solver"]:
+            raise PartSolveRefused(f"Load case {case['id']} was answered by {rows[-1]['solver']} and {rows[0]['id']} by "
+                                   f"{rows[0]['solver']}: the cases are set side by side only from one solver")
+        if governing(rows) == k:
+            best = solved
+    assert best is not None
+    best.answer["governing_case"] = rows[governing(rows)]["id"]
+    best.answer["load_cases"] = rows
+    return best
 
 
 def _same_mesh(model: PartModel, setup: Setup) -> None:
@@ -828,6 +872,9 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     walls = surface_walls(part_map)
     if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
         raise PartSolveRefused(f"The setup is not a part setup ({SETUP_SCHEMA})")
+    if setup.get("cases"):  # each is solved as its own setup (ADR-0169 amendment 13), never all its loads at once
+        raise PartSolveRefused("The setup states load cases, and each is solved as its own setup (`part_cases.solve_load_cases`): solve "
+                               "it as a part's job, or solve one case's setup")
     own: dict[str, Lamina] = {}
     own_density: dict[str, float | None] = {}
     shear: dict[str, tuple[float | None, float | None]] = {}
@@ -1040,14 +1087,18 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             pressure = _number(load.get("pressure_kPa"), f"Load {ident}'s pressure")
             if pressure <= 0:
                 raise PartSolveRefused(f"Load {ident}'s pressure must be more than zero; pushes_on says which side it pushes")
-            if load.get("pushes_on") not in SIDES:
+            acts = _acts(load.get("acts"), ident)
+            if acts is None and load.get("pushes_on") not in SIDES:
                 raise PartSolveRefused(f"Load {ident} pushes on side_a or side_b")
             distribution = load.get("distribution", "uniform")
             if distribution not in DISTRIBUTIONS:
                 raise PartSolveRefused(f"Load {ident}'s pressure is uniform or a sine, not {distribution!r}")
+            varies = _varies(load.get("varies"), ident)
+            if varies and distribution == "sine":
+                raise PartSolveRefused(f"Load {ident} is a sine and varies along a line both: state one way its size varies")
             axes = _sine_axes(ident, [walls[w] for w in on]) if distribution == "sine" else None
-            loads.append(Load(ident, kind, tuple(on), pressure_Pa=pressure * KPA, pushes_on=load["pushes_on"], distribution=distribution,
-                              axes=axes))
+            loads.append(Load(ident, kind, tuple(on), pressure_Pa=pressure * KPA, pushes_on=None if acts is not None else load["pushes_on"],
+                              distribution=distribution, axes=axes, varies=varies, acts=acts))
         else:
             raise PartSolveRefused(f"Load {ident} is an edge force, a point force, a pressure, an acceleration or an edge moment, not {kind!r}")
     if not loads and setup.get("analysis", "static") != "frequencies":  # a part's natural frequencies take none (ADR-0202)
@@ -1132,6 +1183,45 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         raise PartSolveRefused(str(refused)) from None
     return Setup(tuple(regions), tuple(supports), tuple(loads), criterion, tuple(probes), tuple(pieces.values()), tuple(refine),
                  tuple(paths), elements, analysis, int(modes), f12_star, tuple(connections), tuple(fracture), law)
+
+
+def _acts(value, ident: str) -> np.ndarray | None:
+    """A pressure's fixed direction (ADR-0169 amendment 12), a unit vector, or None for one along its walls' normal."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or value.get("per") != "projected area":
+        raise PartSolveRefused(f"Load {ident}'s acts is {{\"along\": [x, y, z], \"per\": \"projected area\"}}")
+    along = _point_m(value.get("along"), f"Load {ident}'s acts along", 1.0)
+    size = float(np.linalg.norm(along))
+    if not size > 0:
+        raise PartSolveRefused(f"Load {ident} acts along [0, 0, 0]")
+    return along / size
+
+
+def _varies(value, ident: str) -> tuple[tuple[np.ndarray, np.ndarray, np.ndarray], ...]:
+    """A pressure's lines along directions (ADR-0169 amendment 12): each its unit direction, its places in metres (rising) and its
+    factors."""
+    if value is None:
+        return ()
+    if not isinstance(value, list) or not 1 <= len(value) <= 2:
+        raise PartSolveRefused(f"Load {ident}'s varies lists one or two directions")
+    out = []
+    for k, item in enumerate(value, start=1):
+        what = f"Load {ident}'s varies {k}"
+        if not isinstance(item, dict):
+            raise PartSolveRefused(f"{what} is {{\"along\": [x, y, z], \"points\": [[s_mm, factor], ...]}}")
+        along = _point_m(item.get("along"), f"{what}'s along", 1.0)
+        size = float(np.linalg.norm(along))
+        points = item.get("points")
+        if not size > 0:
+            raise PartSolveRefused(f"{what} is along [0, 0, 0]")
+        if not isinstance(points, list) or not 2 <= len(points) <= 51 or any(not isinstance(p, list) or len(p) != 2 for p in points):
+            raise PartSolveRefused(f"{what}'s points are from 2 to 51 pairs, [s_mm, factor]")
+        line = np.array([[_number(a, f"{what}'s point"), _number(b, f"{what}'s point")] for a, b in points])
+        if np.any(np.diff(line[:, 0]) <= 0):
+            raise PartSolveRefused(f"{what}'s places do not each lie past the one before")
+        out.append((along / size, line[:, 0] * MM, line[:, 1]))
+    return tuple(out)
 
 
 def _point_m(value, what: str, unit: float = MM) -> np.ndarray:
@@ -2086,13 +2176,15 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
             by_load[load.id] = nodal_now.sum(axis=0)
         else:
             on = np.isin(model.wall_of, list(load.on))
-            # Positive along the element normal, which points out of side A: a pressure on side A pushes toward side B.
-            before = nodal.sum(axis=0)
-            signed = np.zeros(mesh.elements.shape[0])
-            signed[on] = -load.pressure_Pa if load.pushes_on == "side_a" else load.pressure_Pa
-            shape = None if load.axes is None else sine_shape(mesh.nodes[np.unique(mesh.elements[on])], load.axes)
-            nodal += consistent_pressure(mesh, signed, shape)
-            by_load[load.id] = nodal.sum(axis=0) - before
+            shape = pressure_shape(mesh, load, on)
+            if load.acts is not None:  # along its fixed direction, per the area seen along it (ADR-0169 amendment 12)
+                nodal_now = consistent_projected(mesh, on, load.pressure_Pa, load.acts, shape)
+            else:  # positive along the element normal, which points out of side A: a pressure on side A pushes toward side B
+                signed = np.zeros(mesh.elements.shape[0])
+                signed[on] = -load.pressure_Pa if load.pushes_on == "side_a" else load.pressure_Pa
+                nodal_now = consistent_pressure(mesh, signed, shape)
+            nodal += nodal_now
+            by_load[load.id] = nodal_now.sum(axis=0)
     return Applied(nodal, by_load, points, couples, moments)
 
 
@@ -2194,6 +2286,48 @@ def consistent_pressure(mesh, pressure: np.ndarray, shape: Callable[[np.ndarray]
                 force = force * shape(np.einsum("a,kai->ki", n, X))[:, None]
             np.add.at(out, mesh.elements[chosen], n[None, :, None] * force[:, None, :])
     return out
+
+
+def consistent_projected(mesh, on: np.ndarray, pressure_Pa: float, along: np.ndarray,
+                         shape: Callable[[np.ndarray], np.ndarray] | None = None) -> np.ndarray:
+    """The nodal forces of a pressure that acts along the fixed unit direction `along` per the area seen along it (ADR-0169 amendment
+    12) on the elements `on` (a mask): the integral of each shape function times p |n . along| dA, as along, n dA the element's area
+    normal, by three by three Gauss points, scaled by `shape` at each point as `consistent_pressure` is."""
+    out = np.zeros(mesh.nodes.shape)
+    chosen = np.flatnonzero(on)
+    points, weights = GAUSS_3
+    for xi, wx in zip(points, weights):
+        for eta, we in zip(points, weights):
+            n, dxi, deta = serendipity(float(xi), float(eta))
+            X = mesh.nodes[mesh.elements[chosen]]
+            area_normal = np.cross(np.einsum("a,kai->ki", dxi, X), np.einsum("a,kai->ki", deta, X))
+            size = pressure_Pa * np.abs(area_normal @ along) * wx * we
+            if shape is not None:
+                size = size * shape(np.einsum("a,kai->ki", n, X))
+            np.add.at(out, mesh.elements[chosen], n[None, :, None] * (size[:, None] * along[None, :])[:, None, :])
+    return out
+
+
+def pressure_shape(mesh, load: Load, on: np.ndarray) -> Callable[[np.ndarray], np.ndarray] | None:
+    """How a pressure's size varies over its walls, the factor at places (m), (k, 3) to (k,): a sine over the extent of its walls'
+    nodes (`sine_shape`), its lines along directions (`varies_shape`), or None where it is uniform."""
+    if load.axes is not None:
+        return sine_shape(mesh.nodes[np.unique(mesh.elements[on])], load.axes)
+    if load.varies:
+        return varies_shape(load.varies)
+    return None
+
+
+def varies_shape(varies: tuple[tuple[np.ndarray, np.ndarray, np.ndarray], ...]) -> Callable[[np.ndarray], np.ndarray]:
+    """A pressure's factor at places (m) from its lines (ADR-0169 amendment 12): along each direction, the place's distance s = x . along
+    from the part's origin, the factor straight between the line's points and held at its end values past them, the directions'
+    factors multiplied."""
+    def shape(points: np.ndarray) -> np.ndarray:
+        out = np.ones(points.shape[0])
+        for along, places, factors in varies:
+            out = out * np.interp(points @ along, places, factors)
+        return out
+    return shape
 
 
 def sine_shape(nodes: np.ndarray, axes: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:

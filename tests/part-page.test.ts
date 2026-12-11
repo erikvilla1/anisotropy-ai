@@ -351,6 +351,10 @@ test("the setup is listed read-only: each region's walls and layup, each support
   assert.deepEqual(rows.loads, [{ id: "L1", is: "Pressure 0.5 kPa, pushing on side A", on: "W2" }]);
   const sine = { ...approval.setup, loads: [{ ...(approval.setup as PartSetup).loads[0], distribution: "sine" }] } as PartSetup;
   assert.deepEqual(setupRows(sine, null).loads, [{ id: "L1", is: "Pressure 0.5 kPa at the middle, falling as a double half-sine to nothing on the sides, pushing on side A", on: "W2" }]);
+  const { pushes_on: _side, ...first } = (approval.setup as PartSetup).loads[0];
+  const lift = { ...approval.setup, loads: [{ ...first, varies: [{ along: [0, 1, 0], points: [[0, 1], [500, 0]] }],
+    acts: { along: [0, 0, 1], per: "projected area" } }] } as PartSetup; // a line along a direction, per projected area (ADR-0169 am. 12)
+  assert.deepEqual(setupRows(lift, null).loads, [{ id: "L1", is: "Pressure 0.5 kPa, times its factor along (0, 1, 0), acting along (0, 0, 1) per projected area", on: "W2" }]);
   assert.deepEqual(setupRows({ ...approval.setup, supports: [{ id: "S1", on: [{ wall: "W1", edge: "E4" }], holds: "simply supported" }] } as PartSetup, null).supports,
     [{ id: "S1", holds: "Simply supported", on: "W1 E4" }], "a simple support is said as itself");
   assert.equal(rows.criterion, "Maximum stress (none stated)");

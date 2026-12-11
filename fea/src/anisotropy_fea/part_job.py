@@ -34,7 +34,9 @@ mesh (ADR-0202, ADR-0205), and a mesh study settles them. A request that asks fo
 solved instead on three meshes, each finer everywhere by one factor (`part_mesh_study.study`: the `study` stage), within the same
 ceiling; the answer is the finest mesh's, with the study as its `mesh_study`. A request with a sweep (`"sweep"`, ADR-0171 amendment 7)
 is solved once for each of its values, each as any setup is (`part_cases.solve_cases`: the `cases` stage); the answer is the first
-case's, with every case's numbers as its `cases`. Nothing here computes a result: `part_solve`, `part_shell` and the studies do.
+case's, with every case's numbers as its `cases`. A setup with its own load cases (ADR-0169 amendment 13) is solved once for each
+(`part_cases.solve_load_cases`, the same stage); the answer is the governing case's, with every case beside it as its `load_cases`,
+and the twin, the standing and the files are that case's. Nothing here computes a result: `part_solve`, `part_shell` and the studies do.
 """
 
 from __future__ import annotations
@@ -47,7 +49,7 @@ from pathlib import Path
 
 from .calculix import CalculixError
 from .part_files import write_files
-from .part_cases import CASES_STAGE, solve_cases
+from .part_cases import CASES_STAGE, has_load_cases, solve_cases, solve_load_cases
 from .part_hole_study import SETTLE_STAGE
 from .part_mesh_study import STUDY_STAGE, study
 from .part_modes import BUCKLING_TWIN, modes_twin_check
@@ -105,6 +107,8 @@ def sweep_asked(path: Path) -> dict | None:
         return None
     if request.get("mesh_study") is True:
         raise PartSolveRefused("A request asks for a mesh study or a sweep of cases, not both: run the study on one case")
+    if has_load_cases(request.get("setup")):
+        raise PartSolveRefused("A request asks for a sweep of a setup with load cases: sweep one case's setup, or solve the cases")
     return request["sweep"]
 
 
@@ -195,9 +199,13 @@ def main(argv: list[str] | None = None) -> int:
     progress(None)
     try:
         step, part_map, setup, size = read_request(args.request)
-        found = cases = None
+        found = cases = load_cases = None
         swept = sweep_asked(args.request)
-        if swept is not None:
+        if has_load_cases(setup):  # each case its own setup (ADR-0169 amendment 13); the governing one's setup from here on
+            if study_asked(args.request):
+                raise PartSolveRefused("A request asks for a mesh study of a setup with load cases: study one case's setup")
+            solved, setup, load_cases = solve_load_cases(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
+        elif swept is not None:
             solved, cases = solve_cases(step, part_map, setup, swept, size, most_elements=args.most, on_stage=progress)
         elif study_asked(args.request):
             solved, found = study(step, part_map, setup, size, most_elements=args.most, on_stage=progress)
@@ -219,6 +227,9 @@ def main(argv: list[str] | None = None) -> int:
         answer["mesh_study"] = found
     if cases is not None:  # the first case's answer, whole, and every case's numbers beside it (ADR-0171 amendment 7)
         answer["cases"] = cases
+    if load_cases is not None:  # the governing case's answer, whole, and every case beside it (ADR-0169 amendment 13)
+        answer["governing_case"] = load_cases["governing"]
+        answer["load_cases"] = load_cases["cases"]
     report = args.out / REPORT
     _write(report, answer)
     if answer.get("analysis") == "frequencies":  # CalculiX's frequency step on the same mesh (ADR-0202 amendment 2)
@@ -254,7 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     summary = {"elements": answer["mesh"]["elements"], "nodes": answer["mesh"]["nodes"], "walls": len(answer["walls"]),
                "element_size_mm": answer["mesh"]["element_size_mm"], "seconds": answer["seconds"], "round_a_hole": solved.model.round_a_hole,
                **({"meshes": len(found["meshes"]), "settled": found["settled"]} if found is not None else {}),
-               **({"cases": len(cases["cases"])} if cases is not None else {})}
+               **({"cases": len(cases["cases"])} if cases is not None else {}),
+               **({"load_cases": len(load_cases["cases"]), "governing_case": load_cases["governing"]} if load_cases is not None else {})}
     return end("done", headline(answer), outputs, summary)
 
 

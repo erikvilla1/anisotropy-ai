@@ -17,6 +17,14 @@ picked, and nothing here computes a result (ADR-0001).
 - A shape that is not a flat panel with round holes is listed as not read (`not_offered`) and no part is stated: the page then
   says so, and the engineer brings a file.
 
+- A part the library holds a design of (ADR-0215): where `design_find` finds designs close to the statement, the model is shown
+  them (what each is and its named sizes) and one more step, `use_design`: the design's id and, for each named size the statement
+  gives, its value as written with its quote. Code fills the design's description (`anisotropy.drawn-part.v2`) with those sizes, the
+  rest as the design has them, and the same drawing holds the plan to a part that can be drawn. A size the statement gave is the
+  engineer's (`said`, with its quote); a size left as the design has it is the agent's proposal, and the plan says so. A number a
+  size's quote writes and no size takes is a reason to refuse: a written size is never dropped. Where no design is close the model is
+  shown exactly what it was shown before designs: the same tools, the same answer's shape, the same words.
+
 The plan is kept as a plan of kind `draft` with no project (it is a first draft of a part from words, counted with the day's planned
 requests, ADR-0144), by the planner `part-start` (api/specialists/planners/part-start/).
 """
@@ -34,13 +42,27 @@ from anisotropy_engine.shape_standing import drawn_standing
 
 from . import specialists, tool_list
 from .planner import Checked, Planned, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with, said_back
-from .planner_kinds import _number, _step
-from .proposals import UNREAD_REASONS, _plain, unit_named
+from .planner_kinds import _count, _number, _step
+from .proposals import UNREAD_REASONS, _plain, numbers_written, unit_named
 
 DRAWN_PART = "anisotropy.drawn-part.v1"  # `anisotropy_fea.drawn_part.SCHEMA`; the fea package reads and judges the description
 SPECIALIST = specialists.load("part-start")
-TOOLS = SPECIALIST.tools_offered("part")
-TOOL_WORDS: dict[str, str] = {name: words for name, (words, _) in tool_list.step_words("start", TOOLS, "part").items()}
+DESIGN_TOOL = "use_design"  # shown only with designs the library found close to the statement (ADR-0215)
+OFFERED = SPECIALIST.tools_offered("part")
+RESIZE_TOOL = "change_size"  # shown only for a part that is already a design of the library, alone (ADR-0215)
+TOOLS = tuple(name for name in OFFERED if name not in (DESIGN_TOOL, RESIZE_TOOL))  # what every statement is shown: the shape stated by its own sizes
+WITH_DESIGNS = (*TOOLS, DESIGN_TOOL)  # what a statement the library holds designs close to is shown
+TOOL_WORDS: dict[str, str] = {name: words for name, (words, _) in tool_list.step_words("start", OFFERED, "part").items()}
+DRAWN_DESIGN = "anisotropy.drawn-part.v2"  # `anisotropy_fea.part_recipe.SCHEMA`: a library design's description
+MOST_DESIGNS = 3  # the designs shown with one statement
+DESIGNS_RULE = ("These are designs of our library that may be the part the statement describes. When one is, state the part with "
+                "use_design alone, giving only the sizes the statement writes; this comes before the rule on shapes that are not "
+                "offered: a wing rib, a bracket or a section that one of these designs is, is offered through use_design. When none "
+                "of them is the part, state the shape with the other tools as if no design were shown. A design brings every feature it "
+                "has, asked for or not (its holes, its outline, its flanges): a plain panel, plate or strip with only the holes the "
+                "statement gives is stated with panel and hole, never as a design that has more. Never give a size the "
+                "statement does not write: the design's own value stays and is shown to the engineer as a proposal. A size the "
+                "statement gives that the design has no name for is listed under unread, never fitted to another size.")
 ARGS = ("length", "length_unit", "width", "width_unit", "diameter", "diameter_unit", "centred", "across", "across_unit", "along", "along_unit")
 MOST_HOLES = 64  # `anisotropy_fea.drawn_part.MOST_HOLES`
 # A length as written, in millimetres, exactly: the only arithmetic done on a size here.
@@ -51,26 +73,55 @@ UNITS_WORDS = "mm, cm, m or in"
 Drawer = Callable[[dict[str, Any]], str | None]
 
 
-def start_view(statement: str, refused: dict[str, Any] | None = None) -> dict[str, Any]:
-    """What the model is shown: the statement and the tools. With `refused`, the steps it gave before and why they were refused."""
+def library_for(statement: str, *, engine: Any = None, actor: str = "", user_email: str | None = None) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """What the library holds for a statement (ADR-0215): what `design_find.find_designs` answers for its words among the designs the
+    requester may see (ADR-0214), at most `MOST_DESIGNS`, and each one's description by its id. The route's and the bank's one reader."""
+    from . import design_find, design_library
+    found = design_find.find_designs(words=statement[:design_find.MOST_WORDS], engine=engine, actor=actor, user_email=user_email, limit=MOST_DESIGNS)
+    recipes: dict[str, dict[str, Any]] = {}
+    for entry in found:
+        held = design_library.design(entry["design"], engine=engine, actor=actor, user_email=user_email)
+        if held is not None and isinstance(held.get("recipe"), dict):
+            recipes[entry["design"]] = held["recipe"]
+    return [entry for entry in found if entry["design"] in recipes], recipes
+
+
+def shown_designs(found: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """The designs a statement is shown, from what `design_find.find_designs` or `design_library.design` answers: each by its id, its
+    name, what it is, and its named sizes with what each is, its value and its unit. At most `MOST_DESIGNS`."""
+    return [{"design": d.get("design", d.get("id")), "name": d["name"], "is": d["words"],
+             "sizes": [{"name": size["name"], "is": size["role"], "value": size["value"], "unit": size["unit"]} for size in d["sizes"]]}
+            for d in (found or [])[:MOST_DESIGNS]]
+
+
+def start_view(statement: str, refused: dict[str, Any] | None = None, designs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """What the model is shown: the statement and the tools. With `refused`, the steps it gave before and why they were refused. With
+    `designs` (`shown_designs`), the library's designs close to the statement, the step that uses one, and the rule for it."""
     view: dict[str, Any] = {
         "statement": statement,
-        "tools": {name: TOOL_WORDS[name] for name in TOOLS},
+        "tools": {name: TOOL_WORDS[name] for name in (WITH_DESIGNS if designs else TOOLS)},
         "after": "Once the shape is drawn, the whole statement goes in the engineer's own words to the agents that set the part up: "
                  "its material, plies, supports, loads, cases, runs and answers are theirs.",
     }
+    if designs:
+        view["designs"] = designs
+        view["designs_rule"] = DESIGNS_RULE
     if refused is not None:
         view["refused"] = {"steps": refused["plan"], "reasons": list(refused["reasons"])}
     return view
 
 
-def start_schema() -> dict[str, Any]:
+def start_schema(designs: bool = False) -> dict[str, Any]:
     """The model's answer (structured outputs): the steps, each a tool with every argument (null where it takes none) and its quote;
-    a question asked back; the words not read."""
+    a question asked back; the words not read. With `designs`, a step may also be `use_design`, with the design's id and its sizes."""
     text, nullable_text = {"type": "string"}, _nullable({"type": "string"})
     properties = {name: _nullable({"type": "boolean"}) if name == "centred" else nullable_text for name in ARGS}
+    if designs:
+        size = {"type": "object", "properties": {"name": text, "value": text, "unit": nullable_text, "quote": text},
+                "required": ["name", "value", "unit", "quote"], "additionalProperties": False}
+        properties = {**properties, "design": nullable_text, "sizes": _nullable({"type": "array", "items": size})}
     args = {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
-    step = {"type": "object", "properties": {"tool": {"type": "string", "enum": list(TOOLS)}, "args": args, "quote": text},
+    step = {"type": "object", "properties": {"tool": {"type": "string", "enum": list(WITH_DESIGNS if designs else TOOLS)}, "args": args, "quote": text},
             "required": ["tool", "args", "quote"], "additionalProperties": False}
     unread = {"type": "object", "properties": {"quote": text, "reason": {"type": "string", "enum": list(UNREAD_REASONS)}},
               "required": ["quote", "reason"], "additionalProperties": False}
@@ -123,9 +174,143 @@ def _said(value: Decimal) -> str:
     return mm if written.endswith(" mm") else f"{written} ({mm})"
 
 
-def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None) -> Checked:
+ANGLE_UNITS = ("deg", "degree", "degrees", "°")
+
+
+LENGTH_AFTER = re.compile(r"\s*-?\s*(mm|cm|m|in|inch|inches|millimet(?:re|er)s?|centimet(?:re|er)s?|met(?:re|er)s?|\"|″)(?![a-z])", re.I)
+
+
+def _only_a_length(value: str, quote: str) -> bool:
+    """Whether every place the quote writes this number has a unit of length straight after it: then it is a length the statement
+    gave, and no count ("1 in diameter" gives no count of one)."""
+    places = [m.end() for m in re.finditer(rf"(?<![\d.,]){re.escape(value)}(?![\d]|[.,]\d)", quote)]
+    return bool(places) and all(LENGTH_AFTER.match(quote, at) for at in places)
+
+
+def _design_size(entry: Any, about: dict[str, Any], statement: str) -> tuple[int | float | None, str | None, str | None]:
+    """One size of a design as the statement gives it: its value in the design's unit (a length in millimetres, a count whole, an
+    angle in degrees), the quote it was read from, or why it is none. `about` is the design's own entry for the size."""
+    name = about["name"]
+    quote_reason = _quote_reason(entry.get("quote"), statement)
+    if quote_reason:
+        return None, None, f"the size {name}: {quote_reason}"
+    quote = str(entry["quote"]).strip()
+    if about["unit"] == "count":
+        count, why = _count(entry.get("value"), statement, f"the size {name}", named=True)
+        if why is None and _only_a_length(str(entry.get("value")).strip(), quote):
+            why = f"the size {name} is a count, and “{quote}” writes {str(entry['value']).strip()} only as a length"
+        return (count, quote, None) if why is None else (None, None, why)
+    if about["unit"] == "degrees":
+        angle, why = _number(entry.get("value"), statement, f"the size {name}", named=True)
+        if why is None and entry.get("unit") is not None and _plain(str(entry["unit"])) not in ANGLE_UNITS:
+            why = f"the size {name} is an angle, and its unit {entry['unit']!r} is no unit of angle"
+        return (_mm(angle), quote, None) if why is None else (None, None, why)
+    length, _, why = _length(entry.get("value"), entry.get("unit"), statement, name, quote)
+    return (_mm(length), quote, None) if why is None else (None, None, f"the size {name}: {why}")
+
+
+SCALED_DIGITS = 2  # a proposed length that follows the main one, in millimetres, to a hundredth
+
+
+def _scaled(description: dict[str, Any], about: dict[str, dict[str, Any]], said: dict[str, tuple[int | float, str]],
+            proposed: list[str]) -> tuple[dict[str, Any], str] | None:
+    """The description with every length the statement did not give multiplied by the ratio the statement's value of the design's
+    largest length has to the design's own, and that length's name; None when the statement does not give that length, gives it as the
+    design has it, or no length is left to follow. Counts and angles never follow."""
+    lengths = [name for name in about if about[name]["unit"] == "mm"]
+    main = max(lengths, key=lambda name: about[name]["value"], default=None)
+    free = [name for name in proposed if name in lengths]
+    if main is None or main not in said or not free or not about[main]["value"]:
+        return None
+    ratio = said[main][0] / about[main]["value"]
+    if ratio == 1:
+        return None
+    follows = json.loads(json.dumps(description))
+    for name in free:
+        value = round(about[name]["value"] * ratio, SCALED_DIGITS)
+        follows["sizes"][name] = int(value) if value == int(value) else value
+    return follows, main
+
+
+def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: list[dict[str, Any]], recipes: dict[str, dict[str, Any]],
+                  draw: Drawer | None) -> Checked:
+    """The `use_design` step held to the header's rule: a design that was shown, each size one of its own, given once, as the
+    statement writes it; no written number of a size's quote left out. Kept, the plan's first step holds the design's description at
+    those sizes, the design by its id with every size, and where each size came from."""
+    args = step["args"]
+    shown = next((d for d in designs if d["design"] == args.get("design")), None)
+    if shown is None or shown["design"] not in recipes:
+        out.reasons.append(f"the design {args.get('design')!r} is not one of the designs shown")
+        return out
+    quote_reason = _quote_reason(step.get("quote"), statement)
+    if quote_reason:
+        out.reasons.append(f"the use_design step's quote {quote_reason}")
+        return out
+    about = {size["name"]: size for size in shown["sizes"]}
+    said: dict[str, tuple[int | float, str]] = {}
+    for entry in args.get("sizes") or []:
+        name = entry.get("name") if isinstance(entry, dict) else None
+        if name not in about:
+            out.reasons.append(f"{name!r} is not a named size of the design {shown['name']} ({', '.join(about)})")
+        elif name in said:
+            out.reasons.append(f"the size {name} is given twice")
+        else:
+            value, quote, why = _design_size(entry, about[name], statement)
+            if why:
+                out.reasons.append(why)
+            else:
+                said[name] = (value, quote)
+    if out.reasons:
+        return out
+    # a number a size's quote writes is a size the engineer gave: each is taken by a size read from that quote, never dropped
+    for quote in dict.fromkeys(quote for _, quote in said.values()):
+        taken = [Decimal(str(numbers_written(str(next(e["value"] for e in args["sizes"] if e["name"] == name)))[0]))
+                 for name, (_, q) in said.items() if q == quote and numbers_written(str(next(e["value"] for e in args["sizes"] if e["name"] == name)))]
+        left = [number for number in numbers_written(quote) if number not in taken]
+        if left:
+            out.reasons.append(f"“{quote}” writes {', '.join(f'{n:g}' for n in left)}, which no size of the design takes: a size the "
+                               "sentence writes is given to the size it is, or its words are not quoted for another size")
+            return out
+    description = json.loads(json.dumps(recipes[shown["design"]]))
+    for name, (value, _) in said.items():
+        description["sizes"][name] = value
+    proposed = [name for name in about if name not in said]
+    scaled_with = None
+    if draw is not None:
+        refusal = draw(description)
+        if refusal:
+            # the design's own values may not fit a part of another size: where the statement gives the design's largest length, the
+            # lengths it does not give follow it in proportion, and that part is drawn; they stay proposals
+            follows = _scaled(description, about, said, proposed)
+            if follows is None or draw(follows[0]):
+                out.reasons.append(f"the part cannot be drawn at these sizes: {refusal.rstrip('.')}")
+                return out
+            description, scaled_with = follows
+    words = {"mm": " mm", "degrees": " degrees", "count": ""}
+    given = [f"{about[name]['is']} {value:g}{words.get(about[name]['unit'], '')}" for name, (value, _) in said.items()]
+    line = f"Start from the library's {shown['name']}" + (f", with {'; '.join(given)}" if given else "")
+    if proposed and scaled_with:
+        line += (f". {len(proposed)} of its sizes you did not give are proposals: its lengths follow {about[scaled_with]['is']} in "
+                 "proportion, since the design's own do not fit a part of this size")
+    elif proposed:
+        line += f". {len(proposed)} of its sizes you did not give stay as the design has them, as proposals"
+    sources = {name: ({"source": "said", "quote": said[name][1]} if name in said else {"source": "agent", "quote": None}) for name in about}
+    out.steps = [_step(1, "Geometry", DESIGN_TOOL, line, quote=str(step["quote"]).strip(),
+                       change={"description": description, "sha256": description_digest(description),
+                               "design": {"id": shown["design"], "sizes": {name: description["sizes"][name] for name in about}},
+                               "sources": sources, "proposed": proposed,
+                               "shown": {"name": shown["name"], "sizes": [{"name": name, "role": about[name]["is"], "unit": about[name]["unit"]}
+                                                                          for name in about]}}),
+                 _step(2, "Setup", "carry", "Then the part's agents read the whole statement, in your words, for its material, plies, "
+                       "supports, loads and what to run", change={"words": statement, "placed": [quote for _, quote in said.values()]})]
+    return out
+
+
+def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None, designs: list[dict[str, Any]] | None = None,
+                recipes: dict[str, dict[str, Any]] | None = None) -> Checked:
     """The checks the steps pass before they are kept (the header's rules). The steps when kept: the panel, with the whole drawn part's
-    description as its change, one per hole, and the statement carried whole to the part's agents."""
+    description as its change, one per hole, and the statement carried whole to the part's agents; or, with `designs` shown and one
+    used, the design at the statement's sizes (`_check_design`; `recipes` holds each shown design's description by its id)."""
     out = Checked()
     steps = raw.get("steps") if isinstance(raw.get("steps"), list) else []
     quoted = {_plain(s["quote"]) for s in steps if isinstance(s, dict) and isinstance(s.get("quote"), str) and s["quote"].strip()}
@@ -139,6 +324,12 @@ def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None)
         else:
             out.question = question.strip()
         return out
+    using = [s for s in steps if isinstance(s, dict) and s.get("tool") == DESIGN_TOOL and isinstance(s.get("args"), dict)]
+    if using and designs:
+        if len(steps) != 1:
+            out.reasons.append("use_design stands alone: the part is the design at the sizes given, or it is stated by its own sizes")
+            return out
+        return _check_design(out, using[0], statement, designs, recipes or {}, draw)
     panels: list[tuple[Decimal, Decimal, str]] = []
     holes: list[tuple[Decimal, Decimal | None, Decimal | None, bool, str]] = []
     for raw_step in steps:
@@ -229,10 +420,160 @@ def description_digest(description: dict[str, Any]) -> str:
 
 def base_digest() -> str:
     """What a start is worked out on: the tools and their words alone (no project, no template)."""
-    return hashlib.sha256(json.dumps({"schema": DRAWN_PART, "tools": TOOL_WORDS}, sort_keys=True).encode("utf-8")).hexdigest()
+    return hashlib.sha256(json.dumps({"schema": DRAWN_PART, "tools": {name: TOOL_WORDS[name] for name in TOOLS}}, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def make_start(assistant: Any, statement: str, calls: list, draw: Drawer | None = None) -> Planned:
-    """The start for a statement: one call to the model and one more try with the reasons (`planner.plan_with`)."""
-    return plan_with(assistant, calls, view=lambda refused: start_view(statement, refused), schema=start_schema(),
-                     check=lambda raw: check_start(raw, statement, draw), system=SPECIALIST.instructions)
+def make_start(assistant: Any, statement: str, calls: list, draw: Drawer | None = None, found: list[dict[str, Any]] | None = None,
+               recipes: dict[str, dict[str, Any]] | None = None) -> Planned:
+    """The start for a statement: one call to the model and one more try with the reasons (`planner.plan_with`). `found` is what the
+    library's find answered for the statement and `recipes` each found design's description by its id: with them the model is shown
+    the designs and may state the part as one (ADR-0215); with none, exactly what it was shown before."""
+    designs = [d for d in shown_designs(found) if d["design"] in (recipes or {})]
+    return plan_with(assistant, calls, view=lambda refused: start_view(statement, refused, designs), schema=start_schema(bool(designs)),
+                     check=lambda raw: check_start(raw, statement, draw, designs, recipes), system=SPECIALIST.instructions)
+
+
+# ------------------------------------------------------------------------------- a named size of a drawn design changed (ADR-0215)
+RESIZE_RULE = ("The part is already drawn: it is the design of our library shown under part, at the sizes shown. State only what the "
+               "sentence asks to change of its shape, one change_size step for each size changed, with the sentence's own words for "
+               "it as the quote. A size the sentence does not ask to change gets no step. What the sentence asks of the material, "
+               "the plies, the supports, the loads or the runs is not yours and needs no step and no mention. A change of the shape "
+               "that no named size of the design makes (another outline, a feature the design does not have) is listed under unread "
+               "as not offered, never fitted to a size.")
+HOWS = ("to", "more", "less")
+RESIZE_ARGS = ("name", "value", "unit", "how")
+
+
+def resize_view(sentence: str, part: dict[str, Any], refused: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What the model is shown to change a size: the sentence, the part as the design it is (`shown_designs`' entry, its sizes as the
+    part has them), the one step and its rule. With `refused`, the steps it gave before and why they were refused."""
+    view: dict[str, Any] = {"statement": sentence, "part": part, "tools": {RESIZE_TOOL: TOOL_WORDS[RESIZE_TOOL]}, "part_rule": RESIZE_RULE}
+    if refused is not None:
+        view["refused"] = {"steps": refused["plan"], "reasons": list(refused["reasons"])}
+    return view
+
+
+def resize_schema() -> dict[str, Any]:
+    text, nullable_text = {"type": "string"}, _nullable({"type": "string"})
+    args = {"type": "object", "properties": {"name": text, "value": text, "unit": nullable_text, "how": {"type": "string", "enum": list(HOWS)}},
+            "required": list(RESIZE_ARGS), "additionalProperties": False}
+    step = {"type": "object", "properties": {"tool": {"type": "string", "enum": [RESIZE_TOOL]}, "args": args, "quote": text},
+            "required": ["tool", "args", "quote"], "additionalProperties": False}
+    unread = {"type": "object", "properties": {"quote": text, "reason": {"type": "string", "enum": list(UNREAD_REASONS)}},
+              "required": ["quote", "reason"], "additionalProperties": False}
+    return {"type": "object", "properties": {"steps": {"type": "array", "items": step}, "question": nullable_text,
+                                             "unread": {"type": "array", "items": unread}},
+            "required": ["steps", "question", "unread"], "additionalProperties": False}
+
+
+def part_shown(design: dict[str, Any], sizes: dict[str, Any]) -> dict[str, Any]:
+    """A part that is a library design as the model is shown it: the design (what `design_library.design` answers) with each named size
+    at the value the part has (`sizes`, the model's own)."""
+    return {"design": design["id"], "name": design["name"], "is": design["words"],
+            "sizes": [{"name": size["name"], "is": size["role"], "value": sizes[size["name"]], "unit": size["unit"]} for size in design["sizes"]]}
+
+
+def _whole(value: Decimal) -> bool:
+    return value == value.to_integral_value()
+
+
+def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None) -> Checked:
+    """The size changes held to the rule before they are kept: each names a size of the design, once; its value is a number the
+    sentence writes, a length with the unit its quote writes; the new size is the value (`to`) or the part's size grown or shrunk by
+    it, a sum done here and never by the model; a count stays a whole number of 1 or more and a length above zero; and the part can be
+    drawn at the new sizes (`draw`, the fea package's own sentence when it cannot). Kept, each step holds the size's name, what it was
+    and what it becomes, and all hold the description at the new sizes and the sizes changed, as the drawing's route takes them."""
+    out = Checked()
+    steps = raw.get("steps") if isinstance(raw.get("steps"), list) else []
+    quoted = {_plain(s["quote"]) for s in steps if isinstance(s, dict) and isinstance(s.get("quote"), str) and s["quote"].strip()}
+    out.unread = _unread(raw.get("unread"), sentence, quoted)
+    question = raw.get("question")
+    if isinstance(question, str) and question.strip():
+        reason = asked_back_reason(question, sentence)
+        if reason:
+            out.reasons.append(reason)
+            out.said = said_back(question, sentence)
+        else:
+            out.question = question.strip()
+        return out
+    about = {size["name"]: size for size in part["sizes"]}
+    changed: dict[str, tuple[int | float, str]] = {}
+    for step in steps:
+        if not isinstance(step, dict) or step.get("tool") != RESIZE_TOOL or not isinstance(step.get("args"), dict):
+            out.reasons.append("a step is not change_size with its arguments")
+            continue
+        args = step["args"]
+        name = args.get("name")
+        if name not in about:
+            out.reasons.append(f"{name!r} is not a named size of the {part['name']} ({', '.join(about)})")
+            continue
+        if name in changed:
+            out.reasons.append(f"the size {name} is changed twice")
+            continue
+        quote_reason = _quote_reason(step.get("quote"), sentence)
+        if quote_reason:
+            out.reasons.append(f"the size {name}: {quote_reason}")
+            continue
+        quote = str(step["quote"]).strip()
+        how = args.get("how")
+        if how not in HOWS:
+            out.reasons.append(f"the size {name}: how is one of {', '.join(HOWS)}")
+            continue
+        unit, was = about[name]["unit"], Decimal(str(about[name]["value"]))
+        if unit == "count":
+            count, why = _count(args.get("value"), sentence, f"the size {name}", named=True)
+            if why is None and _only_a_length(str(args.get("value")).strip(), quote):
+                why = f"the size {name} is a count, and “{quote}” writes {str(args['value']).strip()} only as a length"
+            value = None if why else Decimal(count)
+        elif unit == "degrees":
+            value, why = _number(args.get("value"), sentence, f"the size {name}", named=True)
+        else:
+            value, _, why = _length(args.get("value"), args.get("unit"), sentence, name, quote)
+            why = f"the size {name}: {why}" if why else None
+        if why:
+            out.reasons.append(why)
+            continue
+        new = value if how == "to" else was + value if how == "more" else was - value
+        if unit == "count" and (not _whole(new) or new < 1):
+            out.reasons.append(f"the size {name} would be {new}, not a whole number of 1 or more")
+        elif unit == "mm" and new <= 0:
+            out.reasons.append(f"the size {name} would be {new} mm, not a size")
+        elif new == was:
+            out.reasons.append(f"the size {name} is {was} already: a step changes a size")
+        else:
+            changed[name] = (_mm(new), quote)
+    if out.reasons:
+        return out
+    if not changed:
+        out.reasons.append(no_step_reason(out.unread))
+        return out
+    new_description = json.loads(json.dumps(description))
+    for name, (value, _) in changed.items():
+        new_description["sizes"][name] = value
+    if draw is not None:
+        refusal = draw(new_description)
+        if refusal:
+            out.reasons.append(f"the part cannot be drawn at these sizes: {refusal.rstrip('.')}")
+            return out
+    words = {"mm": " mm", "degrees": " degrees", "count": ""}
+    sizes = {name: value for name, (value, _) in changed.items()}
+    for n, (name, (value, quote)) in enumerate(changed.items(), start=1):
+        unit = words.get(about[name]["unit"], "")
+        out.steps.append(_step(n, "Geometry", RESIZE_TOOL, f"Change {about[name]['is']} from {_mm(Decimal(str(about[name]['value']))):g}{unit} to "
+                               f"{value:g}{unit}; the part is drawn again and its setup carried over", quote=quote,
+                               change={"size": name, "was": about[name]["value"], "becomes": value, "sizes": sizes, "from": description,
+                                       "description": new_description, "sha256": description_digest(new_description),
+                                       "design": {"id": part["design"], "sizes": {key: new_description["sizes"][key] for key in about}}}))
+    return out
+
+
+def make_resize(assistant: Any, sentence: str, calls: list, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None) -> Planned:
+    """The size changes a sentence asks of a part that is a library design: one call to the model and one more try with the reasons."""
+    return plan_with(assistant, calls, view=lambda refused: resize_view(sentence, part, refused), schema=resize_schema(),
+                     check=lambda raw: check_resize(raw, sentence, part, description, draw), system=SPECIALIST.instructions)
+
+
+def resize_digest(description: dict[str, Any]) -> str:
+    """What a size change is worked out on: the part's description as it is, and the step's words."""
+    return hashlib.sha256(json.dumps({"description": description, "tool": TOOL_WORDS[RESIZE_TOOL]}, sort_keys=True).encode("utf-8")).hexdigest()
+
