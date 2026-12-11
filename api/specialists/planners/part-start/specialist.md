@@ -7,7 +7,7 @@ kinds: [part]
 model: site
 effort: low
 agents: [cad]
-tools: [panel, hole]
+tools: [panel, hole, use_design, change_size]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
