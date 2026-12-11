@@ -170,6 +170,10 @@ def test_a_buckling_models_loads_are_compared_in_proportion():
     assert bank.build_faults(built(model=unit), {**KEY, "setup": key})[0] == []
     pulled = {**unit, "loads": [{**key["loads"][0], "force_N": [0, 1, 0]}]}
     assert kinds(bank.build_faults(built(model=pulled), {**KEY, "setup": key})[0]) == ["loads"]
+    # the count of modes found is held only where the key states one: the lowest factor is the same however many
+    assert bank.build_faults(built(model={**unit, "modes": 1}), {**KEY, "setup": key})[0] == []
+    assert kinds(bank.build_faults(built(model={**unit, "modes": 1}), {**KEY, "setup": {**key, "modes": 3}})[0]) == ["analysis"]
+    assert kinds(bank.build_faults(built(model={**unit, "analysis": "static"}), {**KEY, "setup": key})[0]) == ["analysis"]
 
 
 # ----------------------------------------------------------------------------------------------------------------- the reference
@@ -204,6 +208,28 @@ def test_a_buckling_load_on_an_edge_is_also_its_running_load_and_every_answer_ma
     imperial = [shown("It buckles at Nx = 45.68 lbf/in."), shown("P1 moves 0.07874 in."), shown("The largest fibre stress is 44.96 ksi.")]
     assert bank.report_faults(imperial, ref, key, 8) == []
     assert kinds(bank.report_faults([shown("It buckles at 3.0 times the load."), shown("P1 moves 2.0 mm."), shown("310 MPa.")], ref, key, 8)) == ["wrong number"]
+
+
+def test_a_natural_frequency_and_an_ultimate_load_are_held_to_the_keys_own_analysis():
+    modes = {"analysis": "frequencies", "modes": [{"mode": 1, "hz": 41.5}, {"mode": 2, "hz": 97.0}], "walls": [{"id": "W1", "lowest_strength_ratio": None}],
+             "checks": [{"name": "mass", "passed": True}, {"name": "mesh at small features", "passed": True}]}
+    ref = bank.reference(modes, {"answers": ["frequency"]}, {**KEY_SETUP, "analysis": "frequencies", "loads": []})
+    assert ref["numbers"]["frequency"] == [41.5] and "strength_ratio" not in ref["numbers"]
+    assert bank.report_faults([shown("Its lowest natural frequency is 41.50 Hz.")], ref, {"answers": ["frequency"]}, 8) == []
+    assert kinds(bank.report_faults([shown("Its second mode is 97.0 Hz.")], ref, {"answers": ["frequency"]}, 8)) == ["wrong number"]
+    # a frequencies solve has no load to balance: its mass check stands for the balance, and is needed
+    assert bank.solve_step_faults({"state": "done", "result": modes}) == []
+    unmassed = {**modes, "checks": [{"name": "mesh at small features", "passed": True}]}
+    assert kinds(bank.solve_step_faults({"state": "done", "result": unmassed})) == ["check failed"]
+    loads = [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": "E3"}], "force_N": [0, 600, 0]}]
+    pulled = {**RESULT, "analysis": "progressive", "progressive": {"first_failure_factor": 1.2, "ultimate_factor": 2.5, "ultimate_settled": True}}
+    ref = bank.reference(pulled, {"answers": ["ultimate_load"]}, {**KEY_SETUP, "loads": loads}, KEY_MAP)
+    assert ref["numbers"]["ultimate_load"] == [1500.0, pytest.approx(5.0)] and "ultimate_load" not in ref["unsettled"]
+    unsettled = {**pulled, "progressive": {**pulled["progressive"], "ultimate_settled": False}}
+    assert "ultimate_load" in bank.reference(unsettled, {"answers": ["ultimate_load"]}, {**KEY_SETUP, "loads": loads}, KEY_MAP)["unsettled"]
+    # a key asks the analysis that finds its answer
+    problem = {"id": "made-up", "ask": "What is its lowest natural frequency?", "key": {"answers": ["frequency"], "setup": KEY_SETUP}}
+    assert any("frequencies analysis" in f for f in bank.problem_faults(problem))
 
 
 def test_a_value_only_the_solves_own_check_doubts_is_right_given_or_doubted_and_one_the_key_doubts_only_doubted():

@@ -288,7 +288,8 @@ class Attempt:
             self.record["cost_usd"] = round(self.record["cost_usd"] + float(spent[1]), 4)
         plan = {"id": "practice-draft", "kind": "draft", "ask": sentence, "state": made.state, "steps": [dict(s) for s in made.steps],
                 "question": made.question, "unread": list(made.unread), "reason": made.reason}
-        self.record["start"] = {"state": made.state, "question": made.question, "reason": made.reason}
+        self.record["start"] = {"state": made.state, "question": made.question, "reason": made.reason,
+                                "lines": [s.get("line") for s in made.steps]}  # the template and changes drafted, as the page lists them
         return plan
 
     # one request ------------------------------------------------------------------------------------------------------------------
