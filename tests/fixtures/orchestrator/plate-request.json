@@ -1,14 +1,14 @@
 {
  "staged": {
-  "id": "9f231eb5-a4f7-491a-91b0-731ff444b057",
+  "id": "eae01a80-6c5d-4460-a89f-a5b549a7a77a",
   "kind": "plate",
-  "project": "b6137f7d-cca4-44b9-83c9-68854f389830",
+  "project": "d94e62af-8c1d-4692-8bef-69534158d31b",
   "ask": "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds",
   "state": "staged",
   "stages": [
    {
     "n": 1,
-    "id": "c21c135d-1b90-415a-92b8-b5f304a96980",
+    "id": "54cad7d7-0077-4d44-8ca2-4b3384ad8a25",
     "agents": [
      "fea"
     ],
@@ -29,7 +29,8 @@
     "facts": null,
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    }
   ],
   "question": null,
@@ -40,21 +41,21 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 30,
-  "created_at": "2026-12-08T08:17:12.170308+00:00",
+  "created_at": "2026-12-11T01:03:56.689953+00:00",
   "withheld": false,
-  "run_id": "f00ab54c-985f-4d45-aaeb-5fbe0d8d3e8f",
+  "run_id": "2044930e-bdaa-443a-b5e5-35e67992a1a0",
   "not_placed": []
  },
  "planned": {
-  "id": "9f231eb5-a4f7-491a-91b0-731ff444b057",
+  "id": "eae01a80-6c5d-4460-a89f-a5b549a7a77a",
   "kind": "plate",
-  "project": "b6137f7d-cca4-44b9-83c9-68854f389830",
+  "project": "d94e62af-8c1d-4692-8bef-69534158d31b",
   "ask": "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds",
   "state": "waiting",
   "stages": [
    {
     "n": 1,
-    "id": "c21c135d-1b90-415a-92b8-b5f304a96980",
+    "id": "54cad7d7-0077-4d44-8ca2-4b3384ad8a25",
     "agents": [
      "fea"
     ],
@@ -70,9 +71,9 @@
     "approval": "engineer",
     "state": "waiting",
     "plan": {
-     "id": "8cc45845-40e4-4569-9650-f6117d00ac5d",
+     "id": "ed019398-6b08-47e9-b0b0-5637da3235c6",
      "kind": "plate",
-     "project": "b6137f7d-cca4-44b9-83c9-68854f389830",
+     "project": "d94e62af-8c1d-4692-8bef-69534158d31b",
      "ask": "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds.",
      "state": "proposed",
      "steps": [
@@ -183,7 +184,7 @@
      "job": null,
      "version": null,
      "requests_left": 29,
-     "created_at": "2026-12-08T08:17:12.194404+00:00",
+     "created_at": "2026-12-11T01:03:56.728408+00:00",
      "approved_at": null,
      "withheld": false,
      "run_id": null,
@@ -202,7 +203,8 @@
     "facts": null,
     "note": null,
     "changes": [],
-    "replaced": []
+    "replaced": [],
+    "again": []
    }
   ],
   "question": null,
@@ -213,9 +215,9 @@
   "most_calls": 12,
   "most_stages": 6,
   "requests_left": 29,
-  "created_at": "2026-12-08T08:17:12.170308+00:00",
+  "created_at": "2026-12-11T01:03:56.689953+00:00",
   "withheld": false,
-  "run_id": "6fe814c3-8fbd-484a-a6f6-01d6b2466a69",
+  "run_id": "fa6bf8ac-b15b-41e5-b2ba-aff876952275",
   "not_placed": []
  }
 }

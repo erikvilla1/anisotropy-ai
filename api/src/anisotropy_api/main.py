@@ -4534,8 +4534,11 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
             stage.update(state="done", facts=orchestrator.plan_facts(plan.state, plan.steps))
         elif plan.state == "stopped":
             stage["facts"] = orchestrator.plan_facts(plan.state, plan.steps)
-            return _fail(stage, next((s.get("note") for s in plan.steps if s.get("state") == "failed" and s.get("note")), STAGE_STOPPED))
-        return {"state": orchestrator.state_of(stages)}
+            note = next((s.get("note") for s in plan.steps if s.get("state") == "failed" and s.get("note")), STAGE_STOPPED)
+            if not orchestrator.plan_again(stage, plan.steps, note):  # given back to its planner once, with the step and why (am. 16)
+                return _fail(stage, note)
+        if stage["state"] != "planned":
+            return {"state": orchestrator.state_of(stages)}
     if stage["only_reads"]:
         tool_id = orchestrator.READS[kept.kind][stage["agents"][0]]
         if tool_id in orchestrator.CALLS_MODEL:  # a read that asks the model counts in the request's calls and cost, like a plan
@@ -4556,8 +4559,9 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
     made, cost = trace_calls(engine, kept.id)
     capped = orchestrator.capped_reason(made, cost, kept.cost_cap_usd)
     if capped:
+        stage.pop("given_back", None)
         return {"state": "capped", "reason": capped}
-    if stage["from_result"]:
+    if stage["from_result"] and not stage.get("given_back"):  # a stage planned again carries the words it was planned with
         chosen, reason = orchestrator.make_next(_assistant(request, actor), kept.ask, stages, stage["n"], calls)
         if chosen is None:
             return {"state": "unavailable", "reason": reason}
@@ -4575,8 +4579,18 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
         capped = orchestrator.capped_reason(made + len(calls), spent, kept.cost_cap_usd)
         if capped:
             return {"state": "capped", "reason": capped}
-    plan = plan_stage(orchestrator.sentence_of(stage["words"]))
-    stage["plan"] = str(plan.id)
+    while True:
+        with planner.given_back(stage.pop("given_back", None)):
+            plan = plan_stage(orchestrator.sentence_of(stage["words"]))
+        stage["plan"] = str(plan.id)
+        # a plan refused after its planner's two answers goes back once more, with why, before the request stops (amendment 16)
+        if plan.state != "refused" or not orchestrator.plan_again(stage, [], plan.reason):
+            break
+        spent = cost + sum((call.cost_usd for call in calls if call.cost_usd is not None), Decimal(0))
+        capped = orchestrator.capped_reason(made + len(calls), spent, kept.cost_cap_usd)
+        if capped:
+            stage.pop("given_back", None)
+            return {"state": "capped", "reason": capped}
     if plan.state == "proposed":
         stage["state"] = "waiting"
         return {"state": "waiting"}
@@ -4781,8 +4795,10 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
         if left is not None and left <= 0:
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
+            part_map = getattr(request.state, "part_map", None)  # a length that is a size of the part held is the part's own
             made = orchestrator.make_stages(_assistant(request, actor), ask, kind, calls, part_held,
-                                            answer=_stage_answer(request, engine, actor, kind, ask), sized=sized)
+                                            answer=_stage_answer(request, engine, actor, kind, ask), sized=sized,
+                                            sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None)
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
