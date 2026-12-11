@@ -32,5 +32,8 @@
  {"question": "a 2 kg box mounted on the bracket", "subject": "supports-loads", "section": "supports-loads:mass-on-a-bracket"},
  {"question": "can I apply a temperature change to the part", "subject": "supports-loads", "section": "supports-loads:thermal-load"},
  {"question": "hydrostatic pressure on a tank wall", "subject": "supports-loads", "section": "supports-loads:hydrostatic-pressure"},
- {"question": "spring support with a stiffness", "subject": "supports-loads", "section": "supports-loads:elastic-foundation"}
+ {"question": "spring support with a stiffness", "subject": "supports-loads", "section": "supports-loads:elastic-foundation"},
+ {"question": "how do I model a beam sagging under its own weight with a symmetry plane", "subject": "fe-examples", "section": "fe-examples:strip-under-its-own-weight"},
+ {"question": "is there an example of an I-beam cantilever with a tip load at the shear centre", "subject": "fe-examples", "section": "fe-examples:i-beam-loaded-at-its-tip"},
+ {"question": "check a modal analysis of a pipe elbow", "subject": "fe-examples", "section": "fe-examples:tube-bend-natural-frequencies"}
 ]

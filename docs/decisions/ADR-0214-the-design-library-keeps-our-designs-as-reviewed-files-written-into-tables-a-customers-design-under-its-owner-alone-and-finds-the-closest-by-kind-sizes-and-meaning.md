@@ -167,3 +167,21 @@ on their own shelf in a later pull request.
 **Evidence.** The L-plate solved by the part job against the example's deck refined twice; the strip under its own weight, the I-beam
 and the elbow (for the later shelf) within 0.3 % of the same solver on the same mesh. Drawing every design for this test found that a
 flat design without a hole could not be fitted to a part (`part_fit` reshaped an empty table of holes); fixed, with a made-up test.
+
+## Amendment 4, 2026-12-11 (a design is found for a part only when its walls' outlines are the same shape; within the founder's approval of the plan)
+
+**Context.** The L-shaped plate (amendment 3) was offered third, at 0.262, for a plain rectangular skin panel read from a STEP file. The flat wing rib was offered second. `reads_as` held each wall's two sizes alone, so an L, an airfoil rib and a rectangle of like sizes looked the same to the find. A rectangle is not an L at other sizes: no named size of the L plate's recipe makes it one.
+
+**Options.** (a) Count each wall's outline edges. Refused: an airfoil outline is cut into as many edges as its CAD program chose (our rib reads as 3, a customer's may read as 2 or 5). (b) **How much of its bounding rectangle each flat wall's outline fills, with its round holes filled in (chosen).** It does not change when the part is scaled, it is the same whatever CAD drew it, and our reader already gives each wall's area and each round hole's diameter.
+
+**Decision.**
+- `design_library.wall_fill(wall)` gives a flat wall's outline fill, rounded to 0.01: 1 for a rectangle, 0.75 for the L plate, 0.70 for the flat wing rib. It gives None for a curved wall, a wall with no area read, or a hole with no diameter.
+- `reads_as` may hold `fills`, one fill (or null) for each wall, in the walls' order. Every one of our designs now states it, and `fea/tests/test_library_designs.py` reads each back from the drawing. A customer's kept design gets its fills from its map.
+- `find_designs` by a map leaves out a design when any of its walls, paired largest first, fills its rectangle more than `FILL_WITHIN` (0.15) differently from the part's: "walls of another count or outlines of another shape are another part". The tolerance allows a rib of another airfoil or other cut-outs (about 0.6 to 0.75). Where either fill is unknown, the walls are compared by their sizes alone, as before.
+
+**Evidence.**
+- `api/tests/test_design_find.py`: a rectangle is never offered the L plate or the rib. An L of other sizes finds the L plate first. A map with no area is compared as before.
+- The rectangular skin panel from a STEP file now finds the lightened plate alone (`tests/fixtures/design-library/find.json`).
+- The words-based bank answers are unchanged.
+
+**Consequences.** A rib's outline is not told apart from an L's by its fill (0.70 against 0.75); the rib's five holes against the L's none rank it lower. A wall's sizes stay the first thing compared; the fill only leaves a design out.
