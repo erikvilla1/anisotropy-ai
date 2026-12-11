@@ -116,7 +116,7 @@ from anisotropy_engine.engineering import engineering_constants
 from anisotropy_engine.failure import CRITERIA, check_criterion
 from anisotropy_engine.lamina import Lamina, Strengths
 from anisotropy_engine.laminate import Ply
-from anisotropy_engine.library import LibraryMaterial, find_dataset, library_material, list_datasets
+from anisotropy_engine.library import LibraryMaterial, find_dataset, library_core, library_material, list_datasets
 from anisotropy_engine.summary import laminate_summary
 from anisotropy_engine.units import UNIT_SYSTEMS
 
@@ -172,6 +172,7 @@ SIDES = ("side_a", "side_b")
 # A ply's angle, from -90 to 90 degrees: a fibre at 135 degrees is the fibre at -45, and is asked for so.
 ANGLE_DEGREES = 90.0
 THICKEST_PLY_MM = 2.0  # a heavy woven ply is under 1 mm thick; past 2 mm it is a core or a typing error
+THICKEST_CORE_MM = 300.0  # a sandwich core layer (ADR-0169 amendment 14): past 300 mm it is a typing error
 # A layup agrees with the thickness a solid wall is drawn at within this share of the larger of the two, as the part map takes two
 # thicknesses within it to be one wall's (`part_map.SAME_THICKNESS`), and within a nanometre (`part_map.SIZE_TOLERANCE_MM`).
 THICKNESS_SHARE = 0.01
@@ -278,6 +279,7 @@ class _Ply:
     dataset: str | None
     angle_degrees: float
     thickness_mm: float
+    core: bool = False  # a sandwich core layer (ADR-0169 amendment 14), its material a library core or the setup's own
 
 
 @dataclass
@@ -406,6 +408,8 @@ class _Material:
     source: str | None
     G13_MPa: float | None = None  # the transverse shear moduli when stated (ADR-0168 amendment 3)
     G23_MPa: float | None = None
+    is_core: bool = False  # a sandwich core of the setup's own (ADR-0169 amendment 14)
+    core_strength_MPa: float | None = None  # its transverse shear strength
 
 
 @dataclass
@@ -452,6 +456,17 @@ class _Layup:
     materials: list[LibraryMaterial]  # side A first, as the setup lists them
     answer: dict  # the region's numbers, in the setup's units
     areal_mass_kg_m2: float | None
+    cores: tuple[bool, ...] = ()  # side A first: which plies are sandwich core layers (ADR-0169 amendment 14)
+
+    @property
+    def rated_plies(self) -> list[Ply]:
+        """The plies a criterion rates, in the engine's order: all but the core layers, which a core shear check reads instead."""
+        cores = tuple(reversed(self.cores)) or (False,) * len(self.plies)
+        return [ply for ply, core in zip(self.plies, cores, strict=True) if not core]
+
+    @property
+    def rated_materials(self) -> list[LibraryMaterial]:
+        return [m for m, core in zip(self.materials, self.cores or (False,) * len(self.materials), strict=True) if not core]
 
 
 def read_request(data: bytes) -> tuple[dict, dict]:
@@ -539,7 +554,7 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
 
     if not walls:
         problem("walls", "The part map holds no wall, so there is nothing to give a layup to")
-    library = _Library(_own_materials(stated.materials, problem))
+    library = _Library(_own_materials(stated.materials, problem), {m.id for m in stated.materials if m.is_core})
     criterion = stated.criterion or DEFAULT_CRITERION
     region_of: dict[str, str] = {}
     layups: dict[str, _Layup | None] = {}
@@ -652,12 +667,18 @@ def _layup(region: _Region, library: _Library, problem) -> _Layup | None:
     materials: list[LibraryMaterial] = []
     good = True
     for n, ply in enumerate(region.plies, start=1):
-        found = library.material(ply.material, ply.dataset)
+        found = library.core(ply.material) if ply.core else library.material(ply.material, ply.dataset)
         if isinstance(found, str):
             problem(region.id, f"{region.id} ply {n}: {found}")
             good = False
         else:
             materials.append(found)
+        if ply.core:  # a core layer: its axes the region's, and as thick as a core is (ADR-0169 amendment 14)
+            if not 0 < ply.thickness_mm <= THICKEST_CORE_MM:
+                problem(region.id, f"{region.id} ply {n}: a core layer is more than 0 and at most {THICKEST_CORE_MM:g} mm thick, not "
+                                   f"{ply.thickness_mm:g} mm")
+                good = False
+            continue
         if not -ANGLE_DEGREES <= ply.angle_degrees <= ANGLE_DEGREES:
             same = (ply.angle_degrees + ANGLE_DEGREES) % (2 * ANGLE_DEGREES) - ANGLE_DEGREES
             problem(region.id, f"{region.id} ply {n}: an angle is from -90 to 90 degrees, and {ply.angle_degrees:g} is the fibre "
@@ -690,7 +711,8 @@ def _layup(region: _Region, library: _Library, problem) -> _Layup | None:
         "areal_mass_kg_per_m2": summary.areal_mass_kg_per_m2,
         "areal_mass_missing": None if summary.areal_mass_kg_per_m2 is not None else missing,
     }
-    return _Layup(plies=plies, materials=materials, answer=answer, areal_mass_kg_m2=summary.areal_mass_kg_per_m2)
+    return _Layup(plies=plies, materials=materials, answer=answer, areal_mass_kg_m2=summary.areal_mass_kg_per_m2,
+                  cores=tuple(ply.core for ply in region.plies))
 
 
 _STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
@@ -1179,12 +1201,13 @@ def _criterion(criterion: str, regions: list[_Region], layups: dict[str, _Layup 
         if layup is None:
             continue
         try:
-            check_criterion(layup.plies, criterion, f12_star)
+            if layup.rated_plies:  # a stack of core alone has no ply to rate
+                check_criterion(layup.rated_plies, criterion, f12_star)
         except ValueError:
             if criterion == "max_strain":
                 refused_by_strain = True
                 continue
-            lacking = sorted({_material_words(m) for m in layup.materials if m.lamina.strengths is None})
+            lacking = sorted({_material_words(m) for m in layup.rated_materials if m.lamina.strengths is None})
             notes.append({"where": region.id, "says": f"{region.id}: {_and(lacking) or 'a ply'} {'states' if len(lacking) <= 1 else 'state'} no "
                                                       f"strengths, so {word} gives its plies no strength ratio: the solve gives "
                                                       f"{_its_walls(region)} displacements and no strength ratio"})
@@ -1201,6 +1224,10 @@ def _progressive(stated: _Setup, layups: dict[str, _Layup | None], problem) -> N
     for region in stated.regions:
         layup = layups.get(region.id)
         if layup is None:
+            continue
+        if any(layup.cores):
+            problem(region.id, f"{region.id} has a sandwich core layer, and a progressive failure analysis follows plies only for now: "
+                               "solve it as a static analysis, which checks the core's shear")
             continue
         lacking = sorted({_material_words(m) for m in layup.materials if m.lamina.strengths is None})
         if lacking:
@@ -1286,8 +1313,9 @@ class _Library:
     """The engine's library, asked once per material and dataset in a check, and the setup's own materials (`own`: each id's
     material, or a sentence saying why its constants make no ply)."""
 
-    def __init__(self, own: dict[str, LibraryMaterial | str] | None = None) -> None:
+    def __init__(self, own: dict[str, LibraryMaterial | str] | None = None, own_cores: set[str] | None = None) -> None:
         self.own = own or {}
+        self.own_cores = own_cores or set()  # the setup's own materials that are cores (ADR-0169 amendment 14)
         self.found: dict[tuple[str, str | None], LibraryMaterial | str] = {}
         self.datasets = list_datasets()
 
@@ -1302,6 +1330,8 @@ class _Library:
                 return (f"{material_id} is not a material of the setup's own; " +
                         (f"its materials are {_and(listed)}" if listed else "the setup states none: state it in materials"))
             found = self.own[material_id]
+            if material_id in self.own_cores:
+                return f"{material_id} is a core: state it as a core layer, {{\"core\": \"{material_id}\", \"thickness_mm\": ...}}"
             return f"{material_id} cannot be a ply: {found}" if isinstance(found, str) else found
         key = (material_id, dataset_id)
         if key not in self.found:
@@ -1316,11 +1346,47 @@ class _Library:
         if dataset_id is not None and dataset_id not in own:
             return f"{material_id} has no dataset {dataset_id} in the library; its datasets are {', '.join(own)}"
         if find_dataset(material_id, dataset_id).get("family") == CORE_FAMILY:
-            return f"{material_id} is a sandwich core, and a core in a region's layup is not offered yet"
+            return f"{material_id} is a sandwich core: state it as a core layer, {{\"core\": \"{material_id}\", \"thickness_mm\": ...}}"
         try:
             return library_material(material_id, dataset_id)
         except ValueError as exc:  # the library's own words: what the dataset lacks
             return f"the library cannot make a ply of {material_id}: {exc}"
+
+
+    def core(self, core_id: str) -> LibraryMaterial | str:
+        """A core layer's material (ADR-0169 amendment 14): the setup's own core, or the library's (`core_material`); or a sentence
+        saying why it is none."""
+        if MATERIAL_ID.fullmatch(core_id):
+            if core_id not in self.own:
+                return f"{core_id} is not a material of the setup's own: state it in materials, with \"is\": \"core\""
+            if core_id not in self.own_cores:
+                return f"{core_id} is a ply material, not a core: state a core with \"is\": \"core\", or the ply as a ply"
+            found = self.own[core_id]
+            return f"{core_id} cannot be a core: {found}" if isinstance(found, str) else found
+        key = (core_id, CORE_FAMILY)
+        if key not in self.found:
+            self.found[key] = core_material(core_id)
+        return self.found[key]
+
+
+def core_material(core_id: str) -> LibraryMaterial | str:
+    """The library's sandwich core as a layer's material (ADR-0169 amendment 14), as the wing's model takes it: its compression
+    modulus in every direction, its shear modulus in every plane, every Poisson ratio zero, its density; or why it is none."""
+    try:
+        record = find_dataset(core_id, None)
+    except ValueError:
+        return f"{core_id} is not a material of the library"
+    if record.get("family") != CORE_FAMILY:
+        return f"{core_id} is a ply material, not a sandwich core: state it as a ply"
+    try:
+        core = library_core(core_id)
+    except ValueError as exc:
+        return (f"the library cannot make a core layer of {core_id}: {exc}; state its values as a core of the setup's own "
+                "(\"is\": \"core\")")
+    lamina = Lamina(E1=core.modulus_Pa, E2=core.modulus_Pa, G12=core.shear_modulus_Pa, nu12=0.0)
+    return LibraryMaterial(material_id=core.material_id, name=core.name, dataset_id=core.dataset_id, dataset=core.dataset_id,
+                           record_revision=None, rights=core.rights, citation=core.citation, lamina=lamina, ply_thickness_m=None,
+                           values=core.values, not_provided=(), density_kg_per_m3=core.density_kg_m3)
 
 
 def _material_words(material: LibraryMaterial) -> str:
@@ -1613,6 +1679,11 @@ def _read_region(entry, n: int) -> _Region:
     plies = []
     for k, ply in enumerate(_list(region["plies"], f"{ident}'s plies", MOST_PLIES), start=1):
         what = f"{ident} ply {k}"
+        if isinstance(ply, dict) and "core" in ply:  # a sandwich core layer, its axes the region's (ADR-0169 amendment 14)
+            values = _object(ply, what, ("core", "thickness_mm"))
+            plies.append(_Ply(material=_word(values["core"], f"{what}'s core", WORD_LONGEST), dataset=None, angle_degrees=0.0,
+                              thickness_mm=_number(values["thickness_mm"], f"{what}'s thickness_mm"), core=True))
+            continue
         values = _object(ply, what, ("material", "angle_degrees", "thickness_mm"), ("dataset",))
         dataset = values.get("dataset")
         plies.append(_Ply(material=_word(values["material"], f"{what}'s material", WORD_LONGEST),
@@ -1710,6 +1781,8 @@ def read_material(entry, n: int) -> _Material:
     "G13_MPa"?, "G23_MPa"? (amendment 3), "strengths_MPa"?: {"F1t", "F1c", "F2t", "F2c", "F6"}, "density_kg_m3"?, "source"?}. Whether its
     values make a ply is the check's."""
     ident = _first_id(entry, f"The setup's material {n}", MATERIAL_ID, "M1")
+    if isinstance(entry, dict) and entry.get("is") == "core":  # a sandwich core of the setup's own (ADR-0169 amendment 14)
+        return _read_core(entry, ident)
     material = _object(entry, ident, ("id", "name", "E1_MPa", "E2_MPa", "G12_MPa", "nu12"),
                        ("G13_MPa", "G23_MPa", "strengths_MPa", "density_kg_m3", "source"))
     shear = {key: None if material.get(key) is None else _number(material[key], f"{ident}'s {key}") for key in ("G13_MPa", "G23_MPa")}
@@ -1724,6 +1797,22 @@ def read_material(entry, n: int) -> _Material:
                      G12_MPa=_number(material["G12_MPa"], f"{ident}'s G12_MPa"), nu12=_number(material["nu12"], f"{ident}'s nu12"),
                      strengths_MPa=strengths, density_kg_m3=None if density is None else _number(density, f"{ident}'s density_kg_m3"),
                      source=None if source is None else _word(source, f"{ident}'s source", SOURCE_LONGEST), **shear)
+
+
+def _read_core(entry: dict, ident: str) -> _Material:
+    """A sandwich core of the setup's own (ADR-0169 amendment 14): {"id": "M2", "is": "core", "name", "modulus_mpa", "shear_modulus_mpa",
+    "shear_strength_mpa"?, "density_kg_m3"?, "source"?}. Taken as the wing's model takes a core: its modulus through the thickness in
+    every direction, its shear modulus in every plane (G12 = G13 = G23), every Poisson ratio zero."""
+    core = _object(entry, ident, ("id", "is", "name", "modulus_mpa", "shear_modulus_mpa"), ("shear_strength_mpa", "density_kg_m3", "source"))
+    modulus = _number(core["modulus_mpa"], f"{ident}'s modulus_mpa")
+    shear = _number(core["shear_modulus_mpa"], f"{ident}'s shear_modulus_mpa")
+    strength = core.get("shear_strength_mpa")
+    density = core.get("density_kg_m3")
+    source = core.get("source")
+    return _Material(id=ident, name=_word(core["name"], f"{ident}'s name", NAME_LONGEST), E1_MPa=modulus, E2_MPa=modulus, G12_MPa=shear,
+                     nu12=0.0, strengths_MPa=None, density_kg_m3=None if density is None else _number(density, f"{ident}'s density_kg_m3"),
+                     source=None if source is None else _word(source, f"{ident}'s source", SOURCE_LONGEST), G13_MPa=shear, G23_MPa=shear,
+                     is_core=True, core_strength_MPa=None if strength is None else _number(strength, f"{ident}'s shear_strength_mpa"))
 
 
 def _read_probe(entry, n: int) -> _Probe:

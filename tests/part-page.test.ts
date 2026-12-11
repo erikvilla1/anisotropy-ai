@@ -54,6 +54,11 @@ test("the solve's stages are said in plain words, and its end in one line from t
   const refused: PartSolve = { ...polls(WING)[0], state: "failed", problem: "This part is past the 30,000 elements a solve here takes." };
   assert.equal(solveWords(refused), refused.problem);
   assert.equal(solvedLine(resultOf(WING)), "Solved: lowest strength ratio 16.9 on W2, ply 4; largest displacement 18.5 mm on W1");
+  // a core's shear, by its ratio where a core states a strength and by its size where none does (ADR-0169 amendment 14)
+  const core = { wall: "W1", region: "R1", ply: 3, core: "M1", largest_shear_MPa: 0.0482, at_mm: [1, 2, 0], shear_strength_MPa: 0.2, strength_ratio: 4.15 };
+  assert.match(solvedLine({ ...resultOf(WING), core_shear: [core, { ...core, wall: "W2", strength_ratio: 6 }] }), /; core shear ratio 4\.15 on W1$/);
+  assert.match(solvedLine({ ...resultOf(WING), core_shear: [{ ...core, shear_strength_MPa: null, strength_ratio: null }] }),
+    /; core shear 0\.0482 MPa on W1, no strength stated$/);
 });
 
 test("the results panel: the largest displacement and where, each wall's lowest ratio with its ply, angle and mode, the supports, one line of balance", () => {
@@ -361,6 +366,10 @@ test("the setup is listed read-only: each region's walls and layup, each support
   const panel = planner("part-approve-answered");
   assert.deepEqual(setupRows(panel.setup, panel.check.check).loads, [{ id: "L1", is: "Edge force (2,000, 0, 0) N", on: "W1 E2" }]);
   assert.equal(layupWords([{ angle_degrees: 0 }, { angle_degrees: 90 }, { angle_degrees: 45 }]), "[0/90/45]");
+  // a sandwich core layer by its thickness, and a stack mirrored about two core layers still written once (ADR-0169 amendment 14)
+  assert.equal(layupWords([{ angle_degrees: 0 }, { angle_degrees: 0, core: "M1", thickness_mm: 10 }, { angle_degrees: 0 }]), "[0/core 10 mm/0]");
+  assert.equal(layupWords([{ angle_degrees: 45 }, { angle_degrees: 0, core: "M1", thickness_mm: 5 }, { angle_degrees: 0, core: "M1", thickness_mm: 5 },
+    { angle_degrees: 45 }]), "[45/core 5 mm]s");
   assert.equal(wallList(["W1"]), "W1");
   assert.equal(wallList(["W1", "W3"]), "W1 and W3");
   assert.equal(wallList(["W2", "W5", "W7"]), "W2, W5 and W7");
