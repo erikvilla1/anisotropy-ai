@@ -312,7 +312,7 @@
    "kind": "command", "style": "plain", "page": "part", "part": "doubler-on-plate-surfaces", "route": "plan",
    "live": {
     "plan": {"state": "proposed", "has": ["bond_walls", "solve", "answer"], "regions": ["W1", "W2"]},
-    "judge": "Bonds the doubler (W2) on the base (W1) through the film adhesive: 0.2 mm thick, shear modulus 800 MPa, Poisson's ratio 0.35, shear strength 40 MPa and peel strength 30 MPa, the 30 MPa the peel's and the 40 MPa the shear's; the layups, the clamp and the 2 kN pull; the solve; and an answer asking the adhesive's largest shear stress"
+    "judge": "Bonds the doubler (W2) on the base (W1) through the film adhesive: 0.2 mm thick, shear modulus 800 MPa, Poisson's ratio 0.35, shear strength 40 MPa and peel strength 30 MPa, the 30 MPa the peel's and the 40 MPa the shear's; the layups, the clamp and the 2 kN pull; the solve; and an answer step asking the adhesive's largest shear stress, read after the solve from the bonded layer's result. It is a plan: no step gives a value yet, and none should"
    },
    "source": "a bond of two walls stated in words, 2026-12-10 (ADR-0171 amendment 9, ADR-0204)"
   },
