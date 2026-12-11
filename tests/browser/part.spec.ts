@@ -920,7 +920,7 @@ const REPAIR_PAST = part("part-repair-wing-past");
 const REPAIR_ANALYZE = part("part-repair-wing-analyze");
 const REPAIR_ASK = "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side, and repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa";
 const REPAIR_KEY = "anisotropy.repair.v1"; // the repair page's own (ADR-0135)
-const REPAIR_LINE = "The adhesive stays elastic at the lower skin's load at the repair. The load there is 26.17 N/mm; the adhesive's elastic limit load is 228.8 N/mm, by hand.";
+const REPAIR_LINE = "The adhesive stays elastic at the lower skin's load at the repair. The load there is 26.25 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand.";
 const kept = (page: Page) => page.evaluate((key) => localStorage.getItem(key), REPAIR_KEY).then((text) => (text ? JSON.parse(text) : null));
 
 /** The wing dropped, the repair planned and approved: the page then starts the repair and follows it. */
@@ -977,9 +977,9 @@ test("a repair on a wall: planned, approved, its stages ticking, its answer shor
   const answer = page.getByTestId("part-repair-answer");
   await expect(answer).toHaveAttribute("data-elastic", "true");
   await expect(answer.getByTestId("part-repair-heading")).toHaveText("The adhesive stays elastic at the lower skin's load at the repair");
-  await expect(answer.getByTestId("part-repair-loads")).toHaveText("The load there is 26.17 N/mm; the adhesive's elastic limit load is 228.8 N/mm, by hand.");
+  await expect(answer.getByTestId("part-repair-loads")).toHaveText("The load there is 26.25 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand.");
   await expect(answer.getByTestId("part-repair-line")).toHaveText("A flush repair: 4 steps of 12.5 mm, 100 mm across, cut from side A (the outer side).");
-  await expect(answer.getByTestId("part-repair-direction")).toHaveText("The load is tension, at −0.3109° from the lower skin's 0° direction (along y); the repair's plies are turned to it.");
+  await expect(answer.getByTestId("part-repair-direction")).toHaveText("The load is tension, at −0.7105° from the lower skin's 0° direction (along y); the repair's plies are turned to it.");
   await expect(answer.getByTestId("part-repair-basis")).toHaveText("The part is not solved again with the repair in it. The load across and the wall's bending at the repair are not in the repair's slice, and the wall is taken flat there. By hand, elastic. Not the repair's strength: the adhesive yields before it fails.");
   await expect(step.getByTestId("plan-step-note")).toHaveCount(0); // said once, as the answer under the steps
   await expect(page.getByTestId("project-status")).toHaveText("Repair worked by hand. Open it in the repair page to solve its slice, or tell the assistant what to change.");
@@ -988,22 +988,22 @@ test("a repair on a wall: planned, approved, its stages ticking, its answer shor
   await expect(model).toHaveAttribute("data-ring", `W2 ${REPAIR_DONE.result.site.at_mm.join(",")} 100`);
   await expect(page.getByTestId("part-ring-note")).toHaveText("The repair, 100 mm across, on W2 (Lower skin)");
   // the results panel: the verdict, the loads, the repair and the site; the tables under Details
-  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive stays elastic at 26.17 N/mm. By hand, it reaches its elastic limit at 228.8 N/mm.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive stays elastic at 26.25 N/mm. By hand, it reaches its elastic limit at 228.9 N/mm.");
   await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "holds");
-  await expect(page.getByTestId("part-repair-card-row")).toHaveText(["Load at the repair26.17 N/mm, tension, −0.3109° from the 0° direction",
-    "Elastic limit load228.8 N/mm, by hand", "RepairFlush, 4 × 12.5 mm, 100 mm across", "SiteW2 (Lower skin), 2.543 mm from the point given"]);
+  await expect(page.getByTestId("part-repair-card-row")).toHaveText(["Load at the repair26.25 N/mm, tension, −0.7105° from the 0° direction",
+    "Elastic limit load228.9 N/mm, by hand", "RepairFlush, 4 × 12.5 mm, 100 mm across", "SiteW2 (Lower skin), 2.543 mm from the point given"]);
   await expect(page.getByTestId("part-repair-card-note")).toHaveText("Not the repair's strength: the adhesive yields before it fails.");
   await page.getByTestId("details-toggle").click();
   await expect(page.getByTestId("part-repair-site-table").locator("tbody tr")).toHaveText([
     "WallW2 (Lower skin)", "Asked at(200, 250, −10) mm", "Site on the wall(200.1, 250, −12.54) mm, 2.543 mm from the point given",
     "Nearest edge or jointThe joint with W3 (Front spar), 87.66 mm away", "Repair's reach50 mm from the site, 465 points of the wall within it",
-    "Load at the repair26.17 N/mm, tension", "Its direction−0.3109° from the wall's 0° direction", "Load across it0.1483 N/mm",
-    "Nx, Ny, Nxy there(26.17, 0.149, −0.1412) N/mm", "Mx, My, Mxy there(−0.08302, −0.2831, −0.1284) N·mm/mm", "Where it is largest(164, 218.4, −13.96) mm",
+    "Load at the repair26.25 N/mm, tension", "Its direction−0.7105° from the wall's 0° direction", "Load across it0.1403 N/mm",
+    "Nx, Ny, Nxy there(26.24, 0.1443, −0.3237) N/mm", "Mx, My, Mxy there(−0.01367, −0.1896, −0.109) N·mm/mm", "Where it is largest(160.5, 223.2, −14.08) mm",
   ]);
   await expect(page.getByTestId("part-repair-table").locator("tbody tr")).toHaveText([
     "KindFlush, in a stepped cut, from side A (the outer side)", "Damage25 mm across", "Steps4 of 12.5 mm, 1 ply each", "Across100 mm",
-    "Wall's layup, from side A[45/−45/0/90]s", "In the load's axes, lowest first[45.3/−44.7/0.311/−89.7]s", "Patch plies, deepest first[−89.7/0.311/−44.7/45.3]",
-    "Largest bondline shear3.431 MPa, at the inner end of the ledge of step 2", "Elastic limit load228.8 N/mm",
+    "Wall's layup, from side A[45/−45/0/90]s", "In the load's axes, lowest first[45.7/−44.3/0.711/−89.3]s", "Patch plies, deepest first[−89.3/0.711/−44.3/45.7]",
+    "Largest bondline shear3.44 MPa, at the inner end of the ledge of step 2", "Elastic limit load228.9 N/mm",
   ]);
   await page.getByTestId("details-close").click();
   // nothing of the engine's names or the solver's checks is shown, and nothing of the repair's gives a strength or a margin
@@ -1021,8 +1021,8 @@ test("a repair on a wall: planned, approved, its stages ticking, its answer shor
   // the repair page works the repair as it was cut, at the wall's load as its stated load
   await expect.poll(() => asked.analyzed.length).toBeGreaterThan(0);
   expect(asked.analyzed[0]).toEqual({ repair: REPAIR_DONE.result.repair_file });
-  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is elastic at 26.17 N/mm. By hand, the adhesive reaches its elastic limit at 228.8 N/mm.");
-  await expect(page.getByTestId("repair-headline")).toHaveText("Largest bondline shear 3.431 MPa under 26.17 N/mm");
+  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is elastic at 26.25 N/mm. By hand, the adhesive reaches its elastic limit at 228.9 N/mm.");
+  await expect(page.getByTestId("repair-headline")).toHaveText("Largest bondline shear 3.44 MPa under 26.25 N/mm");
   expect(errors).toEqual([]);
 });
 
@@ -1037,14 +1037,14 @@ test("a repair past its elastic limit at the wall's load says so plainly, with t
   const answer = page.getByTestId("part-repair-answer");
   await expect(answer).toHaveAttribute("data-elastic", "false", { timeout: 20_000 });
   await expect(answer.getByTestId("part-repair-heading")).toHaveText("The adhesive is past its elastic limit at the lower skin's load at the repair");
-  await expect(answer.getByTestId("part-repair-loads")).toHaveText("The load there is 418.8 N/mm; the adhesive's elastic limit load is 228.8 N/mm, by hand.");
-  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is past its elastic limit at 418.8 N/mm. By hand, it reaches its elastic limit at 228.8 N/mm.");
+  await expect(answer.getByTestId("part-repair-loads")).toHaveText("The load there is 420 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is past its elastic limit at 420 N/mm. By hand, it reaches its elastic limit at 228.9 N/mm.");
   await expect(page.getByTestId("card-verdict")).toHaveAttribute("data-tone", "past");
   const job = String(REPAIR_PAST.job_id);
   await expect.poll(() => asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual([`5 running ${job}`, `5 done ${job}`]);
-  expect(asked.steps[1].body.note).toBe("The adhesive is past its elastic limit at the lower skin's load at the repair. The load there is 418.8 N/mm; the adhesive's elastic limit load is 228.8 N/mm, by hand.");
+  expect(asked.steps[1].body.note).toBe("The adhesive is past its elastic limit at the lower skin's load at the repair. The load there is 420 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand.");
   expect(asked.repairs[0].setup).toEqual(REPAIR_PAST.result.setup);
-  for (const word of ["1.830", "1.83", "0.5464", "0.546", "fails under", "margin"]) await expect(page.getByTestId("part-repair-answer")).not.toContainText(word);
+  for (const word of ["1.834", "1.83", "0.5451", "0.545", "fails under", "margin"]) await expect(page.getByTestId("part-repair-answer")).not.toContainText(word);
 });
 
 test("Open in the repair page first says it replaces a different repair kept there, and Keep that repair changes nothing there", async ({ page }) => {
@@ -1075,7 +1075,7 @@ test("Open in the repair page first says it replaces a different repair kept the
   expect(await kept(page)).toEqual(REPAIR_DONE.result.repair_file);
   await expect.poll(() => asked.analyzed.length).toBeGreaterThan(0);
   expect(asked.analyzed.at(-1)).toEqual({ repair: REPAIR_DONE.result.repair_file });
-  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is elastic at 26.17 N/mm. By hand, the adhesive reaches its elastic limit at 228.8 N/mm.");
+  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is elastic at 26.25 N/mm. By hand, the adhesive reaches its elastic limit at 228.9 N/mm.");
 });
 
 test("a repair the API refuses at its start (422) says its sentence in the chat as a refused solve does, reports its step skipped, and rings nothing", async ({ page }) => {
