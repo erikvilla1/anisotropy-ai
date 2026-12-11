@@ -5804,6 +5804,693 @@
     "judge": "The skins' width is the width of the section, width_mm = 300 mm: it becomes 340 mm; each spar stays 30 mm in from its edge (step_x1_mm), so the far spar moves out with the edge; the depth and the length stay"
    },
    "source": "made up for a customer's wing box whose skins run past its spars, rebuilt as one section swept along its length (ADR-0226 amendment 15), 2026-12-11"
+  },
+  {
+   "ask": "Make the lightening holes in the spars 40 mm across.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 30.0,
+     "slot_length_mm": 120.0,
+     "slot_width_mm": 50.0,
+     "slot_along_mm": 600.0,
+     "hole_diameter_mm": 30.0,
+     "hole_1_along_mm": 100.0,
+     "hole_1_count": 3,
+     "hole_1_pitch_mm": 150.0,
+     "hole_2_count": 3
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 30.0,
+      "slot_length_mm": 120.0,
+      "slot_width_mm": 50.0,
+      "slot_along_mm": 600.0,
+      "hole_diameter_mm": 30.0,
+      "hole_1_along_mm": 100.0,
+      "hole_1_count": 3,
+      "hole_1_pitch_mm": 150.0,
+      "hole_2_count": 3
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      },
+      {
+       "id": "slot",
+       "move": "cutout",
+       "in": "section.1",
+       "shape": {
+        "is": "slot",
+        "length_mm": {
+         "size": "slot_length_mm"
+        },
+        "width_mm": {
+         "size": "slot_width_mm"
+        },
+        "angle_degrees": 0.0
+       },
+       "at_mm": [
+        {
+         "size": "slot_along_mm"
+        },
+        {
+         "size": "width_mm",
+         "times": 0.5
+        }
+       ]
+      },
+      {
+       "id": "hole-1",
+       "move": "cutout",
+       "in": "section.2",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_1_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      },
+      {
+       "id": "hole-2",
+       "move": "cutout",
+       "in": "section.3",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_2_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "hole_diameter_mm": 40.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the lightening holes in the spars 40 mm across",
+       "args": {
+        "name": "hole_diameter_mm",
+        "value": "40",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The lightening holes are round holes in the spar webs, hole_diameter_mm = 30 mm: they go to 40 mm across, in both spars (one family); where they are along the spars, their spacing, their count and the box's own sizes stay"
+   },
+   "source": "made up for a customer's wing box whose skins run past its spars, with lightening holes in its spar webs and an access slot in a skin, rebuilt as one section swept along its length with holes placed along the part and across each wall (ADR-0226 amendment 16), 2026-12-11"
+  },
+  {
+   "ask": "Space the spar holes 200 mm apart.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 30.0,
+     "slot_length_mm": 120.0,
+     "slot_width_mm": 50.0,
+     "slot_along_mm": 600.0,
+     "hole_diameter_mm": 30.0,
+     "hole_1_along_mm": 100.0,
+     "hole_1_count": 3,
+     "hole_1_pitch_mm": 150.0,
+     "hole_2_count": 3
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 30.0,
+      "slot_length_mm": 120.0,
+      "slot_width_mm": 50.0,
+      "slot_along_mm": 600.0,
+      "hole_diameter_mm": 30.0,
+      "hole_1_along_mm": 100.0,
+      "hole_1_count": 3,
+      "hole_1_pitch_mm": 150.0,
+      "hole_2_count": 3
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      },
+      {
+       "id": "slot",
+       "move": "cutout",
+       "in": "section.1",
+       "shape": {
+        "is": "slot",
+        "length_mm": {
+         "size": "slot_length_mm"
+        },
+        "width_mm": {
+         "size": "slot_width_mm"
+        },
+        "angle_degrees": 0.0
+       },
+       "at_mm": [
+        {
+         "size": "slot_along_mm"
+        },
+        {
+         "size": "width_mm",
+         "times": 0.5
+        }
+       ]
+      },
+      {
+       "id": "hole-1",
+       "move": "cutout",
+       "in": "section.2",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_1_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      },
+      {
+       "id": "hole-2",
+       "move": "cutout",
+       "in": "section.3",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_2_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "hole_1_pitch_mm": 200.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Space the spar holes 200 mm apart",
+       "args": {
+        "name": "hole_1_pitch_mm",
+        "value": "200",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The spar holes are spaced 150 mm centre to centre along the part, hole_1_pitch_mm, which both spars' rows share: it goes to 200 mm; the first hole's place, the holes' size and count, and the box stay"
+   },
+   "source": "made up for a customer's wing box whose skins run past its spars, with lightening holes in its spar webs and an access slot in a skin, rebuilt as one section swept along its length with holes placed along the part and across each wall (ADR-0226 amendment 16), 2026-12-11"
+  },
+  {
+   "ask": "Make the access slot 30 mm wider.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 300.0,
+     "height_mm": 60.0,
+     "length_mm": 800.0,
+     "step_x1_mm": 30.0,
+     "slot_length_mm": 120.0,
+     "slot_width_mm": 50.0,
+     "slot_along_mm": 600.0,
+     "hole_diameter_mm": 30.0,
+     "hole_1_along_mm": 100.0,
+     "hole_1_count": 3,
+     "hole_1_pitch_mm": 150.0,
+     "hole_2_count": 3
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 300.0,
+      "height_mm": 60.0,
+      "length_mm": 800.0,
+      "step_x1_mm": 30.0,
+      "slot_length_mm": 120.0,
+      "slot_width_mm": 50.0,
+      "slot_along_mm": 600.0,
+      "hole_diameter_mm": 30.0,
+      "hole_1_along_mm": 100.0,
+      "hole_1_count": 3,
+      "hole_1_pitch_mm": 150.0,
+      "hole_2_count": 3
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "plus": {
+            "size": "step_x1_mm",
+            "times": -1
+           }
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ],
+        [
+         [
+          0,
+          {
+           "size": "height_mm"
+          }
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      },
+      {
+       "id": "slot",
+       "move": "cutout",
+       "in": "section.1",
+       "shape": {
+        "is": "slot",
+        "length_mm": {
+         "size": "slot_length_mm"
+        },
+        "width_mm": {
+         "size": "slot_width_mm"
+        },
+        "angle_degrees": 0.0
+       },
+       "at_mm": [
+        {
+         "size": "slot_along_mm"
+        },
+        {
+         "size": "width_mm",
+         "times": 0.5
+        }
+       ]
+      },
+      {
+       "id": "hole-1",
+       "move": "cutout",
+       "in": "section.2",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_1_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      },
+      {
+       "id": "hole-2",
+       "move": "cutout",
+       "in": "section.3",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_1_along_mm"
+        },
+        {
+         "size": "height_mm",
+         "times": 0.5
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_2_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "slot_width_mm": 80.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the access slot 30 mm wider",
+       "args": {
+        "name": "slot_width_mm",
+        "value": "30",
+        "unit": "mm",
+        "how": "more"
+       }
+      }
+     ]
+    },
+    "judge": "The access slot in the skin is 50 mm wide, slot_width_mm: it goes 30 mm more, to 80 mm; its length, where it is along the part and the spar holes stay"
+   },
+   "source": "made up for a customer's wing box whose skins run past its spars, with lightening holes in its spar webs and an access slot in a skin, rebuilt as one section swept along its length with holes placed along the part and across each wall (ADR-0226 amendment 16), 2026-12-11"
   }
  ]
 }

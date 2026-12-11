@@ -45,8 +45,9 @@ const SECTION_STEPS: Record<string, [string, string, string]> = {
   z: ["up it (z)", "its bottom", "down from its top"],
 };
 const isSection = (held: Set<string>): boolean => held.has("height_mm") && ![...held].some((other) => FLANGE.test(other));
-/** A family of holes, slots or cutouts; those in a flange are placed along it and up it (ADR-0226 amendment 6). */
-const FEATURE = /^(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|along_mm|up_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm)$/;
+/** A family of holes, slots or cutouts; those in a flange are placed along it and up it (ADR-0226 amendment 6), those in a wall of a
+ * section along the part and across their wall (amendment 16). */
+const FEATURE = /^(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|along_mm|up_mm|across_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|pitch_across_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm|row_pitch_across_mm)$/;
 const PLURAL: Record<string, string> = { hole: "holes", slot: "slots", cutout: "cutouts" };
 
 /** The axes a rebuilt part is drawn in, said in words: along and across it, or along its chord from the nose where its outline is a NACA
@@ -145,6 +146,19 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
   const first = (several ? `the first ${word} ${label}` : label ? `${word} ${label}` : `the ${word}`).trim();
   const many = `${PLURAL[word]} ${label}`.trim();
   const flanged = [...held].some((other) => FLANGE.test(other)); // a cutout may be in a flange, whose own axes its sides then follow
+  if (isSection(held)) { // in a wall of a section swept along the part, placed in its own axes (ADR-0226 amendment 16)
+    const section: Record<string, string> = {
+      width_mm: `the width of ${one}, along the part (y)`,
+      height_mm: `the height of ${one}, across its wall of the section`,
+      along_mm: `where ${first}'s centre is along the part (y), from its end where y is least`,
+      across_mm: `where ${first}'s centre is across its wall of the section, from the wall's lower edge (from its edge where x is least, where the wall lies flat)`,
+      pitch_along_mm: `the spacing of the ${many}, centre to centre, along the part (y)`,
+      pitch_across_mm: `the spacing of the ${many}, centre to centre, across their wall`,
+      row_pitch_along_mm: `the spacing between the rows of ${many}, along the part (y)`,
+      row_pitch_across_mm: `the spacing between the rows of ${many}, across their wall`,
+    };
+    if (what in section && (word !== "slot" || (what !== "width_mm" && what !== "height_mm"))) return section[what];
+  }
   const words: Record<string, string> = {
     diameter_mm: `the diameter of ${one}`,
     length_mm: word === "slot" ? `the length of ${one}, tip to tip` : `the length of ${one}`,
@@ -155,17 +169,20 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
     y_mm: `where ${first}'s centre is, ${atY}`,
     along_mm: `where ${first}'s centre is along its flange, from the end of the edge the flange stands on`,
     up_mm: `where ${first}'s centre is up its flange, from the edge the flange stands on`,
+    across_mm: `where ${first}'s centre is across its wall`,
     count: `how many ${many} in a row`,
     pitch_mm: `the spacing of the ${many}, centre to centre`,
     pitch_x_mm: `the spacing of the ${many}, centre to centre, ${x}`,
     pitch_y_mm: `the spacing of the ${many}, centre to centre, ${y}`,
     pitch_along_mm: `the spacing of the ${many}, centre to centre, along their flange's edge`,
     pitch_up_mm: `the spacing of the ${many}, centre to centre, up their flange`,
+    pitch_across_mm: `the spacing of the ${many}, centre to centre, across their wall`,
     row_pitch_mm: `the spacing between the rows of ${many}`,
     row_pitch_x_mm: `the spacing between the rows of ${many}, ${x}`,
     row_pitch_y_mm: `the spacing between the rows of ${many}, ${y}`,
     row_pitch_along_mm: `the spacing between the rows of ${many}, along their flange's edge`,
     row_pitch_up_mm: `the spacing between the rows of ${many}, up their flange`,
+    row_pitch_across_mm: `the spacing between the rows of ${many}, across their wall`,
   };
   return words[what];
 }

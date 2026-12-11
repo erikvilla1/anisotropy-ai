@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12; a tab's reliefs may be round-ended, drawn and rebuilt so, since amendment 13; a NACA airfoil's digits are rebuilt as three sizes in percent of its chord, so a sentence changes them, since amendment 14; walls standing on each other (tees) are drawn as a profile's section of several polylines and rebuilt as one section swept along the part, each place in it a size, since amendment 15
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5; a flange's holes are placed along it and up it, since amendment 6; a flange along part of a side (a tab) is drawn and rebuilt by its length and the place of its middle, since amendment 7; a NACA airfoil is drawn as its definition draws it and a cambered rib drawn so is rebuilt, since amendment 8; an outline the file cuts into edges at other places (one curve round an airfoil's nose) is proved by runs of edges, since amendment 9; a chord fitted by least squares is stated round where the file cannot tell it from the round one, since amendment 10; a support or an edge load along a whole stretch of outline the drawing cuts at other places is carried onto the drawing's edges there, since amendment 11; a tab set in from its sheet's edge with bend reliefs beside its ends, as a CAD program draws one, is drawn and rebuilt by its inset and its reliefs' width and depth, since amendment 12; a tab's reliefs may be round-ended, drawn and rebuilt so, since amendment 13; a NACA airfoil's digits are rebuilt as three sizes in percent of its chord, so a sentence changes them, since amendment 14; walls standing on each other (tees) are drawn as a profile's section of several polylines and rebuilt as one section swept along the part, each place in it a size, since amendment 15; a section's walls may have holes, placed along the part and across each wall, since amendment 16
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -692,3 +692,41 @@ length 812.8 and an inset of 25.4 mm, and proves. The fea part set: 494 passed. 
 `tests/rebuilt-part.test.ts`: the section's words. Three questions join `tests/assistant-questions/part-start.json` (62) on a rebuilt
 wing box: "Make the box 10 mm deeper.", "move both spars 15mm further in from the edges" and "skins 340mm wide"; their real-model check
 is owed.
+
+## Amendment 16, 2026-12-11 (holes in a section's walls, placed along the part and across each wall; within the plan the founder asked to deploy)
+
+**Context.** Amendment 15 rebuilt parts whose walls stand on each other, but refused any wall with a hole. The parts it is for carry
+holes: lightening holes in spar webs, access holes and slots in skins, holes through stiffener blades. A cutout could go only in a
+sheet or a flange, so the description could not even state a hole in a profile's wall.
+
+**Options.**
+1. Place a section's holes in the part's own x, y and z: a wall that leans has no two of them in its plane, and a hole in a web would
+   be placed by its y and z, in a skin by its x and y, so the grammar would depend on which way each wall faces.
+2. **Chosen:** a cutout `in` a profile's wall (`section.2`, the profile's id and the wall's number) lies in that wall's own axes, as a
+   flange's holes lie in the flange's (amendment 6): u along the part (the axis swept along, from where the sweep starts), v across
+   the wall along its segment of the section, running toward +z, else +y, else +x, from the end it runs from. Such a cutout is a hole,
+   wholly inside its wall, clear of its edges and at least 0.001 mm clear of every wall standing on it, so a stem's edge stays whole.
+3. Allow notches across a wall's edge too: no file in hand needs one, and a notch changes the section along part of the length, which
+   is no longer one section swept straight; refused in words for now.
+
+**Decision.** `part_recipe` accepts `in` naming a wall of a profile before the cutout; a tube's walls take none. The check build
+cuts each such wall with its cutouts in its own axes (`_cut_walls`, which also cuts flanges), refuses a cutout that reaches its wall's
+edge, lies outside it, meets another, or reaches a wall standing on it (`_clear_of_stems`), and the drawing keeps a cut wall in its
+polyline's group when the walls are cut where they meet. `part_rebuild._section` reads each wall's holes in those axes, in families of
+one shape whatever wall each is in, placed by `along_mm` (along the part) and `across_mm` (across the wall), each half the length or
+the wall's width where it is centred: a web from the base to the top is half `height_mm`, a skin across the whole section half
+`width_mm`, any other wall half the sizes that place its ends. Where walls tie as the base (both skins of a wing box) or the section
+is alike both ways, the axes are the choice whose places, then whose holes, come first, so a file turned end for end or upside down
+gives the same description. The API and the page say the new names (`across_mm`, `pitch_across_mm`, `row_pitch_across_mm`, and in a
+section `along_mm`, a cutout's `width_mm` along the part and `height_mm` across its wall).
+
+**Evidence.** `fea/tests/test_part_recipe.py`: a wing box with four lightening holes in each spar web half way up and an access slot in
+its upper skin reads back with each hole where it was placed and its four tees whole; drawn 30 mm deeper the holes stay half way up;
+a hole crossing a stem's line, reaching an edge, meeting another or lying outside its wall is refused; a cutout in a tube's wall or in
+a wall the profile does not have is refused. `fea/tests/test_part_rebuild.py`: a blade drawn by another CAD program with a hole half
+way along and up rebuilds as that hole at half the length and half the height; a wing box with three holes in each spar and a slot in
+a skin, drawn turned four ways (end for end and upside down among them), rebuilds to one description that proves each time, and drawn
+deeper its spar holes stay half way up. `api/tests/test_rebuilt_part.py` and `tests/rebuilt-part.test.ts` hold the words to
+`tests/fixtures/rebuilt-size-words.json` (8 rows more). Three questions join `tests/assistant-questions/part-start.json` (65) on the
+rebuilt holed wing box: "Make the lightening holes in the spars 40 mm across.", "Space the spar holes 200 mm apart." and "Make the
+access slot 30 mm wider."; their real-model check is owed.

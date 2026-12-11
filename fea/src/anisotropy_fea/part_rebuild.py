@@ -14,7 +14,7 @@ a rectangle along a straight side of the wall it stands on (amendment 4), the wh
 same walls joined by round bends, drawn as a solid of one thickness (read at its mid-surfaces) or as surfaces, rebuilt as the part
 drawn sharp with each bend's radius a size (amendment 5); a flange's holes placed in its own axes (amendment 6); and walls of a file of
 surfaces standing on each other (a tee), each a rectangle as long as the others, as one section swept along the part (`_section`,
-amendment 15). A solid whose walls meet at sharp corners (welded or machined), walls that close round (a tube, a box), walls that meet
+amendment 15), with holes in its walls placed in each wall's own axes (amendment 16). A solid whose walls meet at sharp corners (welded or machined), walls that close round (a tube, a box), walls that meet
 along part of a side of each, an outline of curves that is no four-digit airfoil or an arc that is not a rounded corner is said not
 to be read yet, never guessed.
 
@@ -63,7 +63,10 @@ How a description is written (`rebuild`):
   a step another row already sizes is that size again. A hole in a flange (amendment 6) is placed in the flange's own axes, as the
   description draws it: `along_mm` along the edge it stands on, from the end that edge runs from toward +z, else +y, else +x, and
   `up_mm` up it from that edge (from where the walls would meet drawn sharp), each half the edge's length or the flange's height where
-  it is centred; a family of holes is one shape whatever wall each is in, and its places on each wall are its rows there. An arc cut
+  it is centred; a hole in a wall of a section (amendment 16) is placed in that wall's own axes as the description draws it: `along_mm`
+  along the part from where it starts, and `across_mm` across the wall from its end where its segment runs toward +z, else +x, each
+  half the part's length or the wall's width where it is centred (the wall's width as the sizes that place its ends make it); a family
+  of holes is one shape whatever wall each is in, and its places on each wall are its rows there. An arc cut
   in two or more pieces, as the description's own slot is drawn, is read as one.
 - Names say what each size is, so that the API can say it in words from the name alone (`rebuilt_part.size_role`, ADR-0226): a kind
   of hole (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind, a number when a family is placed
@@ -509,7 +512,8 @@ class _Sizes:
     """The named sizes as they are made, and the places already sized, by axis, so that one place is one size."""
 
     values: dict[str, float] = field(default_factory=dict)
-    places: dict[str, list[tuple[float, str]]] = field(default_factory=lambda: {"x": [], "y": [], "along": [], "up": [], "pitch": []})
+    places: dict[str, list[tuple[float, str]]] = field(default_factory=lambda: {"x": [], "y": [], "along": [], "up": [], "across": [],
+                                                                                "pitch": []})
 
     def size(self, name: str, value: float) -> dict[str, Any]:
         if name in self.values:
@@ -518,13 +522,16 @@ class _Sizes:
         return {"size": name}
 
     def place(self, axis: str, value: float, name: str, centred: dict[str, Any] | None = None) -> Any:
-        """A hole's place along `axis` ("x", "y"; in a flange "along", "up") or a row's step ("pitch"): 0 at the origin, half the
-        part's width or length (a flange's edge or height) when it is there (`centred`), the place already sized, or a new size called
-        `name`. A size is a length, so a place before the origin
-        (a round part's, whose origin is its centre) is its size taken back: times -1."""
+        """A hole's place along `axis` ("x", "y"; in a flange "along", "up"; in a wall of a section "along", "across") or a row's
+        step ("pitch"): 0 at the origin, half the part's width or length (a flange's edge or height, a section's wall's length or
+        width) when it is there (`centred`: its size, or `ref` a sum of sizes, and its value), the place already sized, or a new size
+        called `name`. A size is a length, so a place before the origin (a round part's, whose origin is its centre) is its size taken
+        back: times -1."""
         if abs(value) <= SAME_MM and axis != "pitch":
             return 0
         if centred is not None and abs(value - 0.5 * centred["value"]) <= SAME_MM:
+            if "ref" in centred:
+                return _Lin.of(centred["ref"]).times(0.5).ref()
             return {"size": centred["size"], "times": 0.5}
         sign, length = (-1, -value) if value < 0 else (1, value)
         for known, name_known in self.places[axis]:
@@ -1543,12 +1550,9 @@ def _tees_in(part_map: Any) -> bool:
 
 
 def _rectangle(wall: dict[str, Any], what: str) -> np.ndarray:
-    """A flat wall's four corners, in order round it, where its outline is a rectangle of four straight sides with no hole."""
-    loops = [lp for lp in wall["loops"] if isinstance(lp, dict)]
-    if any(lp.get("is") == "hole" for lp in loops):
-        raise _NotRead(f"{what} has holes, and a part whose walls stand on each other is rebuilt without cutouts today")
+    """A flat wall's four corners, in order round it, where its outline is a rectangle of four straight sides (its holes aside)."""
     pieces = _outline_pieces(wall)
-    if len(loops) != 1 or len(pieces) != 4 or any(not isinstance(pc, dict) or pc.get("is") != "line" for pc in pieces):
+    if len(pieces) != 4 or any(not isinstance(pc, dict) or pc.get("is") != "line" for pc in pieces):
         raise _NotRead(f"{what} is not a rectangle of four straight sides, and a part whose walls stand on each other is rebuilt from "
                        "walls of one section swept along one length")
     corners = np.asarray([_vector(pc.get("from_mm"), "A piece's start") for pc in pieces])
@@ -1567,7 +1571,10 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     corners are one polyline, and each polyline stands on another, or another on it, where a tee joins them. The first polyline is the
     one with the wall most walls stand on (the base), then the longest; the others follow as they meet those before them. Axes: y
     along the length, z the base wall's normal turned toward the walls standing on it, x across (y x z); the origin where x, y and z
-    are least. Every place in the section is a size it shares with the places in line with it: x from 0 to `width_mm`, z from 0 to
+    are least. Where walls tie as the base, or the section is alike both ways across or up, the choice whose places come first from
+    the least, then whose holes do (amendment 16), so that the description does not depend on how the file was turned. Each wall's
+    holes are cutouts in it, in its own axes (amendment 16): along the part, and across the wall from its lower end (its end where x
+    is least, where it lies flat). Every place in the section is a size it shares with the places in line with it: x from 0 to `width_mm`, z from 0 to
     `height_mm`, a place half way across the size's half, a place as far from the far side as one before it is from the near side that
     size taken back from the far side's, and each other place `step_x1_mm`, `step_z1_mm`, ... in turn; `length_mm` along y."""
     for body in part_map.get("bodies") or []:
@@ -1621,25 +1628,40 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
         if kind == "tee":
             stems[b if stem == a else a] += 1
     width_of = {ident: float(np.ptp(c - np.outer(c @ y, y), axis=0).max()) for ident, c in corners.items()}
-    base = min(by_id, key=lambda i: (-stems[i], -round(width_of[i] / SAME_MM), int(i[1:]) if i[1:].isdigit() else 0, i))
-    z = _vector(by_id[base].get("normal"), "A wall's facing")
-    z = z - float(z @ y) * y
-    z = _way(z)
-    centre = _vector(by_id[base].get("centre_mm"), "A wall's centre")
-    toward = sum(float((_vector(by_id[(b if a == base else a)].get("centre_mm"), "A wall's centre") - centre) @ z)
-                 for a, b, kind, stem in joins if kind == "tee" and base in (a, b) and stem != base)
-
     def levels(way: np.ndarray) -> list[int]:  # the places across a way, from the least, as the sizes will name them
         found = [float(p @ way) for c in corners.values() for p in c]
         return [round((v - min(found)) / SAME_MM) for v in _levels(found)]
 
-    # z toward the walls standing on the base wall; where as many stand each way, and for x, the way whose places come first from
-    # the least (so the description does not depend on how the file was turned)
-    if toward < -SAME_MM or (abs(toward) <= SAME_MM and levels(-z) < levels(z)):
-        z = -z
-    x = _way(np.cross(y, z))
-    if levels(-x) < levels(x):
-        x, y, y0 = -x, -y, -(y0 + length)
+    def least(way: np.ndarray) -> list[np.ndarray]:  # the way, or the other, whose places come first from the least; both where alike
+        one, other = levels(way), levels(-way)
+        return [way] if one < other else [-way] if other < one else [way, -way]
+
+    centres = [_vector(h.get("centre_mm"), "A hole's centre") for wall in by_id.values() for h in wall.get("holes") or []
+               if isinstance(h, dict)]
+
+    def holes_at(x: np.ndarray, z: np.ndarray) -> list[tuple[int, ...]]:  # the holes' centres in these axes, from the least corner
+        axes = (x, np.cross(z, x), z)
+        low = [min(float(p @ a) for c in corners.values() for p in c) for a in axes]
+        return sorted(tuple(round((float(c @ a) - lo) / SAME_MM) for a, lo in zip(axes, low, strict=True)) for c in centres)
+
+    # The base: the wall most walls stand on, then the widest; z its normal toward the walls standing on it (where as many stand each
+    # way, the way whose places come first from the least), x across (y x z), the way whose places come first from the least. Where
+    # walls tie as the base, or a way is alike both ways, the choice whose places, then whose holes (amendment 16), come first: so the
+    # description does not depend on how the file was turned, nor on the order its walls are listed in.
+    rank = {ident: (-stems[ident], -round(width_of[ident] / SAME_MM)) for ident in by_id}
+    tied = sorted((i for i in by_id if rank[i] == min(rank.values())), key=lambda i: (int(i[1:]) if i[1:].isdigit() else 0, i))
+    choices = []
+    for n, ident in enumerate(tied):
+        normal = _vector(by_id[ident].get("normal"), "A wall's facing")
+        up = _way(normal - float(normal @ y) * y)
+        centre = _vector(by_id[ident].get("centre_mm"), "A wall's centre")
+        toward = sum(float((_vector(by_id[(b if a == ident else a)].get("centre_mm"), "A wall's centre") - centre) @ up)
+                     for a, b, kind, stem in joins if kind == "tee" and ident in (a, b) and stem != ident)
+        for z in ([up if toward > 0 else -up] if abs(toward) > SAME_MM else least(up)):
+            choices += [((levels(z), levels(x)), holes_at(x, z), n, ident, x, z) for x in least(_way(np.cross(y, z)))]
+    *_, base, x, z = min(choices, key=lambda choice: choice[:3])
+    y = np.cross(z, x)
+    y0 = min(float(p @ y) for c in corners.values() for p in c)
 
     # each wall a segment of the section, in (x, z) from the least place
     ends: dict[str, list[np.ndarray]] = {}
@@ -1667,6 +1689,7 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
         if len(at_ends) != len(set(at_ends)):
             raise _NotRead(f"Three or more of its walls meet at one corner (at {ident}), which is not rebuilt yet")
     lines: list[list[np.ndarray]] = []
+    chains: list[list[str]] = []  # each polyline's walls, in the order its segments run
     line_of: dict[str, int] = {}
     key = lambda p: (round(float(p[0]) / SAME_MM), round(float(p[1]) / SAME_MM))  # noqa: E731
     for start in sorted(by_id, key=lambda i: (len(near[i]), i)):
@@ -1691,9 +1714,11 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
             points += [a, b] if not points else [b]
         if key(points[-1]) < key(points[0]):
             points.reverse()
+            chain.reverse()
         for ident in chain:
             line_of[ident] = len(lines)
         lines.append(points)
+        chains.append(chain)
     if any(len(near[i]) == 2 for i in by_id if i not in line_of):
         raise _NotRead("Its walls close round on themselves at corners (a closed cell of the section), which is not rebuilt yet")
     linked: dict[int, set[int]] = {n: set() for n in range(len(lines))}
@@ -1717,20 +1742,20 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
                                                  for k, (_, top, size) in enumerate(axes)}
     sizes.size("length_mm", length)
     for k, (letter, top, size) in enumerate(axes):
-        levels = named[k]
+        known = named[k]
         inner = [v for v in _levels([float(p[k]) for line in lines for p in line]) if SAME_MM < v < top - SAME_MM]
         steps: list[tuple[float, str]] = []
         for value in inner:
             if abs(value - top / 2) <= SAME_MM:
-                levels.append((value, {"size": size, "times": 0.5}))
+                known.append((value, {"size": size, "times": 0.5}))
                 continue
             mirror = next((name for v, name in steps if abs(top - v - value) <= SAME_MM), None)
             if mirror is not None:
-                levels.append((value, {"size": size, "plus": {"size": mirror, "times": -1}}))
+                known.append((value, {"size": size, "plus": {"size": mirror, "times": -1}}))
                 continue
             name = f"step_{letter}{len(steps) + 1}_mm"
             steps.append((value, name))
-            levels.append((value, sizes.size(name, value)))
+            known.append((value, sizes.size(name, value)))
 
     def at(k: int, value: float) -> Any:
         return copy.deepcopy(min(named[k], key=lambda level: abs(level[0] - value))[1])
@@ -1740,8 +1765,35 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     if len(section) > 1:
         move["branches_mm"] = section[1:]
     move.update({"length_mm": {"size": "length_mm"}, "along": "y"})
-    description = {"schema": SCHEMA, "sizes": dict(sizes.values), "moves": [move]}
     frame = _Frame(x=x, y=y, z=z, origin=np.asarray([float(low[0]), y0]), depth=float(low[1]))
+
+    # the holes of each wall, in its own axes as the description places them (amendment 16): along the part from where it starts,
+    # and across the wall from its end where its segment runs toward +z, else +x; a family of holes one shape on whichever walls
+    walled, centred = [], []
+    for ident in (ident for n in order for ident in chains[n]):
+        a, b = (np.asarray([float(p[0]), 0.0, float(p[1])]) for p in ends[ident])
+        v = _side_a(_way(b - a))
+        start, end = (a, b) if float(v @ (b - a)) > 0 else (b, a)
+        read = frame.way(_vector(by_id[ident].get("normal"), f"The facing of {ident}"))
+        u = np.asarray([0.0, 1.0, 0.0])
+        plane = _Plane(frame, start, u, v, 1.0 if float(np.cross(u, v) @ read) > 0 else -1.0)
+        walled.append([_hole(lp, plane) for lp in by_id[ident]["loops"] if isinstance(lp, dict) and lp.get("is") == "hole"])
+        width = None
+        for k, place in ((0, 0), (2, 1)):  # a wall along x or up z: as wide as the places its ends share sizes with are apart
+            if abs(float(end[2 - k] - start[2 - k])) <= SAME_MM:
+                apart = _Lin.of(at(place, float(end[k]))) + _Lin.of(at(place, float(start[k]))).times(-1)
+                width = {"ref": apart.ref(), "value": float(end[k] - start[k])}
+        centred.append({"along": {"size": "length_mm", "value": length}, "across": width})
+    moves = [move]
+    families = _families(walled)
+    for k in range(len(walled)):
+        moves += _cutouts(families, k, f"{SECTION}.{k + 1}", sizes, centred[k], ("along", "across"))
+    from .part_recipe import MOST_SIZES
+
+    if len(sizes.values) > MOST_SIZES:
+        raise _NotRead(f"The part would need {len(sizes.values)} named sizes, and a part is drawn from at most {MOST_SIZES}")
+    description = {"schema": SCHEMA, "sizes": {name: (int(v) if name.endswith("_count") else v) for name, v in sizes.values.items()},
+                   "moves": moves}
     return description, frame
 
 

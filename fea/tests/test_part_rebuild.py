@@ -1058,8 +1058,6 @@ def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
     assert rebuild(surfaces(tmp_path, "short", short_blade)).reasons == (
         "Its walls are not one section swept along one length (each as long as the others, square to the section, their ends in line), "
         "and a part whose walls stand on each other is rebuilt as such a section today",)
-    (reason,) = rebuild(surfaces(tmp_path, "holed", holed_blade)).reasons
-    assert reason.endswith("has holes, and a part whose walls stand on each other is rebuilt without cutouts today")
     assert rebuild(surfaces(tmp_path, "cell", boxed_web)).reasons == (
         "Its walls close round on themselves at corners (a closed cell of the section), which is not rebuilt yet",)
     found, _ = solid(tmp_path, "solid-tee", solid_tee)  # a solid's walls meet at corners, a tee among them: welded or machined
@@ -1069,6 +1067,52 @@ def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
     found = part_map.read_part_map(Path(__file__).resolve().parents[2] / "library" / "fe-examples" / "i-beam-loaded-at-its-tip.step")
     assert rebuild(found).reasons == ("Its walls W2 and W4 run on from each other in one plane (one wall drawn in pieces), which is not "
                                       "rebuilt yet",)
+
+
+def test_a_blades_lightening_hole_is_a_hole_in_its_wall_placed_along_the_part_and_across_it(tmp_path):
+    # ADR-0226 amendment 16: a blade drawn by another CAD program with a hole through it half way along and half way up: the hole is
+    # a cutout in the blade's wall of the section, each place half the size it is centred on
+    answer = rebuild_part(surfaces(tmp_path, "holed", holed_blade), tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == {"width_mm": 100, "height_mm": 30, "length_mm": 400, "hole_diameter_mm": 16}
+    assert answer["description"]["moves"][1] == {
+        "id": "hole", "move": "cutout", "in": "section.2", "shape": {"is": "round", "diameter_mm": {"size": "hole_diameter_mm"}},
+        "at_mm": [{"size": "length_mm", "times": 0.5}, {"size": "height_mm", "times": 0.5}]}
+
+
+def _holed_wing_box():
+    """`WING_BOX` with three lightening holes in each spar, half way up, the first 100 mm from one end, and an access slot in its upper
+    skin nearer the other end: alike across its section and up it, but not end to end."""
+    half_up = _s("h_mm", 0.5)
+    row = {"count": 3, "step_mm": [150, 0]}
+    holes = [{"id": f"spar-{k}-holes", "move": "cutout", "in": f"beam.{k}", "shape": {"is": "round", "diameter_mm": 30},
+              "at_mm": [100, half_up], "repeat": row} for k in (2, 3)]
+    slot = {"id": "access", "move": "cutout", "in": "beam.4", "shape": {"is": "slot", "length_mm": 120, "width_mm": 50, "angle_degrees": 0},
+            "at_mm": [600, _s("w_mm", 0.5)]}
+    return {**WING_BOX, "moves": [*WING_BOX["moves"], *holes, slot]}
+
+
+def test_a_wing_box_with_holes_in_its_spars_and_skin_is_rebuilt_alike_however_the_file_was_turned(tmp_path):
+    # ADR-0226 amendment 16: a section alike both ways across it and up it is laid in the axes whose holes come first, so the file
+    # turned end for end or upside down gives the same description; it is the file's part, and its holes move with the sizes
+    recipe = _holed_wing_box()
+    turns = [(TURNED, False), (TURNED, True), (((0.0, 0.0, 1.0), 180.0, (5.0, 6.0, 7.0)), False), (((0.0, 1.0, 0.0), 180.0, (0.0, 0.0, 0.0)), True)]
+    found = [drawn_file(tmp_path, f"box-{n}", recipe, turned=turned, flip=flip) for n, (turned, flip) in enumerate(turns)]
+    rebuilt = [rebuild(one) for one in found]
+    assert all(r.reasons == () and r.description == rebuilt[0].description for r in rebuilt)
+    sizes = rebuilt[0].description["sizes"]
+    assert {k: sizes[k] for k in ("width_mm", "height_mm", "length_mm", "step_x1_mm", "hole_diameter_mm", "hole_1_along_mm",
+                                   "hole_1_count", "hole_1_pitch_mm", "hole_2_count", "slot_length_mm", "slot_width_mm")} == {
+        "width_mm": 300, "height_mm": 60, "length_mm": 800, "step_x1_mm": 30, "hole_diameter_mm": 30, "hole_1_along_mm": 100,
+        "hole_1_count": 3, "hole_1_pitch_mm": 150, "hole_2_count": 3, "slot_length_mm": 120, "slot_width_mm": 50}
+    holes = [m for m in rebuilt[0].description["moves"] if m["move"] == "cutout"]
+    assert [m["at_mm"][1] for m in holes if m["shape"]["is"] == "round"] == [_s("height_mm", 0.5)] * 2  # half way up each spar
+    for n, (one, again) in enumerate(zip(found, rebuilt, strict=True)):
+        assert prove(again.description, again.motion, one, tmp_path / f"again-{n}.step") == (True, [])
+    deeper = part_recipe.draw_recipe(part_recipe.read_recipe({**rebuilt[0].description, "sizes": {**sizes, "height_mm": 80.0}}),
+                                     tmp_path / "deeper.step")
+    skin = deeper.features[next(m["in"] for m in holes if m["shape"]["is"] == "slot")]["wall"]
+    assert {round(f["centre_mm"][2], 6) for f in deeper.features.values() if f["is"] == "hole" and f["wall"] != skin} == {40.0}
 
 
 def _library():

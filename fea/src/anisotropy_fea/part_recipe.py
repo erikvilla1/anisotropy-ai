@@ -47,7 +47,11 @@ recipe and the model record keeps as `drawn`:
     feature (`id.1`, `id.2`, ...). Cutouts lie apart from each other. A cutout may be `in` a flange before it (ADR-0226 amendment
     6): then `at_mm` and the shape lie in the flange's own axes, u along the edge it stands on, from the end it runs from toward +z,
     else +y, else +x, and v up the flange from that edge (where the walls would meet drawn sharp), as x and y lie in a sheet. A
-    cutout in a flange is a hole, wholly inside its flat, clear of its edges and its bends.
+    cutout in a flange is a hole, wholly inside its flat, clear of its edges and its bends. A cutout may be `in` a wall of a profile
+    before it (amendment 16), named by the profile's id and the wall's number (`section.2`): then `at_mm` and the shape lie in that
+    wall's own axes, u along the part (the axis the profile is swept along, from where the sweep starts) and v across the wall (along
+    its segment of the section, running toward +z, else +y, else +x, from the end it runs from). Such a cutout is a hole, wholly inside
+    its wall, clear of its edges and at least `SMALLEST_MM` clear of every wall standing on it (a tee's stem keeps its whole edge).
   - `flange` (ADR-0213 amendment 1): a flat wall `height_mm` high standing `on` {"wall": a sheet or a flange before it,
     "edge_at_mm": [x, y, z]} the straight edge of that wall nearest the point, along the whole edge, turned `angle_degrees` (over 0,
     under 180; 90 stands square) from that wall's plane toward its side A (`side` "a") or away from it ("b"). Side A of a flat wall
@@ -217,8 +221,8 @@ class Cut:
     shape: Shape
     at: tuple[float, float]
     z: float = 0.0  # its sheet's plane
-    flange: bool = False  # in a flange: placed in the flange's own axes (ADR-0226 amendment 6)
-    axes: tuple[tuple[float, ...], ...] | None = None  # a flange's, once its wall is built: its origin, u and v in the part's x, y, z
+    own_axes: bool = False  # in a flange (ADR-0226 amendment 6) or a profile's wall (amendment 16): placed in that wall's own axes
+    axes: tuple[tuple[float, ...], ...] | None = None  # that wall's, once it is built: its origin, u and v in the part's x, y, z
 
 
 @dataclass(frozen=True)
@@ -877,6 +881,11 @@ def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
                  reader.size(found["length_mm"], f"{what}'s length", ident, "length_mm"), section, branches=tuple(branches))
 
 
+def _segments(profile: Swept) -> int:
+    """How many walls a profile makes: one a segment of each of its polylines."""
+    return sum(len(line) - 1 for line in (profile.section, *profile.branches))
+
+
 def _tube(move: dict, ident: str, reader: _Reader) -> Swept:
     what = f"The tube {ident}"
     found = _keys(move, what, ("id", "move", "section", "length_mm", "along"))
@@ -972,22 +981,24 @@ def read_recipe(description: Any) -> Recipe:
             sheets.append(Sheet(ident, outline) if "on" not in found else _laid(found["on"], ident, outline, reader, sheets))
         elif kind == "cutout":
             found = _keys(move, f"The cutout {ident}", ("id", "move", "in", "shape", "at_mm"), ("repeat",))
-            flanges = {w.id for w in walls if isinstance(w, Flange)}
-            if found["in"] not in {sheet.id for sheet in sheets} | flanges:
-                raise RecipeRefused(f"The cutout {ident} is in {str(found['in'])[:NAME_LONGEST]}, which is no sheet or flange before it")
+            own = {w.id for w in walls if isinstance(w, Flange)} | {f"{w.id}.{k}" for w in walls if isinstance(w, Swept)
+                                                                     and w.move == "profile" for k in range(1, _segments(w) + 1)}
+            if found["in"] not in {sheet.id for sheet in sheets} | own:
+                raise RecipeRefused(f"The cutout {ident} is in {str(found['in'])[:NAME_LONGEST]}, which is no sheet, flange or wall of a "
+                                    "profile before it")
             shape = _shape(found["shape"], reader, ident)
             at = reader.pair(found["at_mm"], f"The cutout {ident}'s centre", ident, "at_mm")
             z = next((sheet.z for sheet in sheets if sheet.id == found["in"]), 0.0)
-            flange = found["in"] in flanges
+            walled = found["in"] in own
             if "repeat" not in found:
-                cuts.append(Cut(ident, ident, found["in"], shape, at, z, flange))
+                cuts.append(Cut(ident, ident, found["in"], shape, at, z, walled))
             else:
                 repeat = _keys(found["repeat"], f"The cutout {ident}'s repeat", ("count", "step_mm"))
                 count = reader.count(repeat["count"], f"The cutout {ident}'s count", ident, "repeat.count")
                 step = reader.pair(repeat["step_mm"], f"The cutout {ident}'s step", ident, "repeat.step_mm")
                 if count > 1 and math.hypot(*step) < SMALLEST_MM:
                     raise RecipeRefused(f"The cutout {ident} repeats {count} times with no step, so its copies are one place")
-                cuts += [Cut(ident, f"{ident}.{k}", found["in"], shape, (at[0] + (k - 1) * step[0], at[1] + (k - 1) * step[1]), z, flange)
+                cuts += [Cut(ident, f"{ident}.{k}", found["in"], shape, (at[0] + (k - 1) * step[0], at[1] + (k - 1) * step[1]), z, walled)
                          for k in range(1, count + 1)]
         elif kind == "flange":
             walls.append(_flange(move, ident, reader, {sheet.id for sheet in sheets} | {w.id for w in walls if isinstance(w, Flange)}))
@@ -1233,7 +1244,7 @@ class _Wall:
     edge_names: dict[str, str] = field(default_factory=dict)
     offset: np.ndarray | None = None  # a sheet's: where its outline's origin lies, [x, y, z]
     overlap: tuple[float, list[list[float]]] | None = None  # a laid sheet's: its area over the sheet under it, and that area's box in x-y
-    axes: tuple[tuple[float, ...], ...] | None = None  # a flange's own axes, where its cutouts are placed: origin, u, v
+    axes: tuple[tuple[float, ...], ...] | None = None  # a flange's or a profile's wall's own axes, where its cutouts are placed: origin, u, v
     run: str | None = None  # a branched profile's wall: its polyline, cut only with the walls of it where the walls are cut (amendment 15)
 
 
@@ -1314,7 +1325,7 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
         outlines[sheet.id] = tag
     occ.synchronize()
     tools: dict[str, int] = {}
-    in_sheets = [cut for cut in recipe.cuts if not cut.flange]  # a flange's cutouts are placed once its wall is built (`_cut_flanges`)
+    in_sheets = [cut for cut in recipe.cuts if not cut.own_axes]  # those of a flange or a profile's wall once it is built (`_cut_walls`)
     for cut in in_sheets:
         tool = _cut_surface(occ, cut)
         tools[cut.feature] = tool
@@ -1493,14 +1504,17 @@ def _flange_axes(start: np.ndarray, end: np.ndarray, way: np.ndarray) -> tuple[t
     return tuple(tuple(float(c) + 0.0 for c in a) for a in (origin, u, v))
 
 
-def _cut_flanges(gmsh, recipe: Recipe, walls: list[_Wall], bands: dict[str, list[tuple[list[np.ndarray], str]]]) -> None:
-    """Each flange cut by the cutouts in it, placed in its own axes (ADR-0226 amendment 6): each a hole wholly inside its flat, clear
-    of its edges and of the strips its bends take (`bands`: each strip's corners and the flange whose bend it is), or refused."""
+def _cut_walls(gmsh, recipe: Recipe, walls: list[_Wall], bands: dict[str, list[tuple[list[np.ndarray], str]]],
+               moves: tuple[str, ...] = ("flange", "profile")) -> None:
+    """Each flange (ADR-0226 amendment 6) and each wall of a profile (amendment 16) among `moves` cut by the cutouts in it, placed in
+    its own axes: each a hole wholly inside its flat, clear of its edges and of the strips its bends take (`bands`: each strip's
+    corners and the flange whose bend it is), or refused."""
     occ = gmsh.model.occ
-    for wall in (w for w in walls if w.move == "flange"):
-        cuts = [replace(c, axes=wall.axes) for c in recipe.cuts if c.flange and c.sheet == wall.feature]
+    for wall in (w for w in walls if w.move in moves and w.axes is not None):
+        cuts = [replace(c, axes=wall.axes) for c in recipe.cuts if c.own_axes and c.sheet == wall.feature]
         if not cuts:
             continue
+        kind = "flange" if wall.move == "flange" else "wall"
         tools = {cut.feature: _cut_surface(occ, cut) for cut in cuts}
         occ.synchronize()
         for cut in cuts:
@@ -1526,18 +1540,37 @@ def _cut_flanges(gmsh, recipe: Recipe, walls: list[_Wall], bands: dict[str, list
             occ.remove(found, recursive=True)
             occ.synchronize()
             clear = min(_distance(occ, (1, a), (1, b)) for a in curves for b in _boundary(gmsh, 2, tools[cut.feature]))
-            where = f"The cutout {cut.feature}, centred at [{cut.at[0]:.6g}, {cut.at[1]:.6g}] mm in the flange {wall.feature}"
+            where = f"The cutout {cut.feature}, centred at [{cut.at[0]:.6g}, {cut.at[1]:.6g}] mm in the {kind} {wall.feature}"
             if inside <= AREA_SHARE * cut.shape.area_mm2:
                 raise RecipeRefused(f"{where}, lies outside it, so it cuts nothing")
             if inside < cut.shape.area_mm2 * (1 - 1e-7) or clear < SMALLEST_MM:
-                raise RecipeRefused(f"{where}, reaches its edge; a cutout in a flange is a hole, wholly inside it and clear of its edges")
+                raise RecipeRefused(f"{where}, reaches its edge; a cutout in a {'flange' if kind == 'flange' else 'wall of a profile'} is "
+                                    "a hole, wholly inside it and clear of its edges")
             removed += cut.shape.area_mm2
         made, _ = occ.cut([(2, wall.tag)], [(2, tools[c.feature]) for c in cuts], removeObject=True, removeTool=True)
         occ.synchronize()
         surfaces = [t for d, t in made if d == 2]
         if len(surfaces) != 1:
-            raise ShapeError(f"The flange {wall.feature} was not cut by its cutouts as one surface")
+            raise ShapeError(f"The {kind} {wall.feature} was not cut by its cutouts as one surface")
         wall.tag, wall.area, wall.holes_cut = surfaces[0], wall.area - removed, cuts
+
+
+def _clear_of_stems(gmsh, walls: list[_Wall], joins: list[_Join]) -> None:
+    """No hole of a wall reaches a wall that stands on it (a tee, amendment 15): the stem's edge stays whole on its wall (amendment 16)."""
+    occ = gmsh.model.occ
+    by_feature = {w.feature: w for w in walls}
+    for join in (j for j in joins if j.is_ == "tee" and j.stem is not None):
+        base = by_feature[next(f for f in join.walls if f != join.stem)]
+        stem = by_feature[join.stem]
+        for cut in base.holes_cut:
+            tool = _cut_surface(occ, cut)
+            occ.synchronize()
+            reach = _distance(occ, (2, tool), (2, stem.tag))
+            occ.remove([(2, tool)], recursive=True)
+            occ.synchronize()
+            if reach < SMALLEST_MM:
+                raise RecipeRefused(f"The cutout {cut.feature} in the wall {base.feature} reaches the wall {stem.feature}, which stands on "
+                                    f"it; a cutout lies at least {_mm(SMALLEST_MM)} clear of the walls standing on its wall")
 
 
 @dataclass
@@ -1743,7 +1776,7 @@ def _bent_walls(gmsh, recipe: Recipe) -> tuple[Recipe, list[_Wall], list[_Join],
         joins += [_Join((flange.on, feature), "smooth", 0.0), _Join((feature, flange.id), "smooth", 0.0)]
         bent.add(frozenset((flange.on, flange.id)))
     occ.synchronize()
-    _cut_flanges(gmsh, recipe, walls, bands)
+    _cut_walls(gmsh, recipe, walls, bands, ("flange",))
     return drawn, walls, joins, bent
 
 
@@ -1890,7 +1923,8 @@ def _swept_walls(gmsh, swept: Swept) -> tuple[list[_Wall], list[_Join]]:
             geometry = _quad(start, end, way)
             normal = _side_a(np.cross(end - start, axis) / float(np.linalg.norm(end - start)))
             walls.append(_Wall(f"{swept.id}.{len(walls) + 1}", swept.move, True, float(np.linalg.norm(end - start)) * swept.length_mm,
-                               _wall_surface(occ, geometry), geometry, normal=normal, run=f"{swept.id}#{n}" if swept.branches else None))
+                               _wall_surface(occ, geometry), geometry, normal=normal, run=f"{swept.id}#{n}" if swept.branches else None,
+                               axes=None if closed else _profile_axes(start, end, axis)))
         for k in range(count if closed else count - 1):
             one, two = walls[first + k], walls[first + (k + 1) % count]
             turn = _turn_degrees(points[(k + 1) % len(points)] - points[k], points[(k + 2) % len(points)] - points[(k + 1) % len(points)])
@@ -1899,6 +1933,16 @@ def _swept_walls(gmsh, swept: Swept) -> tuple[list[_Wall], list[_Join]]:
         for stem, base, planes in _tees([np.asarray(line, dtype=float) for line in lines], f"The profile {swept.id}"):
             joins.append(_Join((walls[base].feature, walls[stem].feature), "tee", planes, walls[stem].feature))
     return walls, joins
+
+
+def _profile_axes(start: np.ndarray, end: np.ndarray, axis: np.ndarray) -> tuple[tuple[float, ...], ...]:
+    """A profile's wall's own axes, where its cutouts are placed (ADR-0226 amendment 16): u along the part, the axis it is swept along,
+    from where the sweep starts; v across the wall, along its segment of the section running toward +z, else +y, else +x, from the
+    end it runs from."""
+    run = (end - start) / float(np.linalg.norm(end - start))
+    v = _side_a(run)
+    origin = start if float(v @ run) > 0 else end
+    return tuple(tuple(float(c) + 0.0 for c in a) for a in (origin, axis, v))
 
 
 def _cut_where_they_meet(gmsh, tags: list[tuple[int, str | None]]) -> list[list[tuple[int, int]]]:
@@ -1983,8 +2027,8 @@ def _measure(gmsh, recipe: Recipe) -> _Built:
             if len(made) > 1 or move.move == "profile":
                 moves[move.id] = [w.feature for w in made]
         occ.synchronize()
-    if drawn is recipe:
-        _cut_flanges(gmsh, recipe, walls, {})
+    _cut_walls(gmsh, recipe, walls, {}, ("flange", "profile") if drawn is recipe else ("profile",))
+    _clear_of_stems(gmsh, walls, joins)
     for wall in walls:
         if wall.move != "sheet" and abs(occ.getMass(2, wall.tag) - wall.area) > AREA_SHARE * wall.area:
             raise ShapeError(f"The wall {wall.feature} was not built with its area")
@@ -2182,8 +2226,9 @@ def _build(gmsh, recipe: Recipe, built: _Built) -> None:
         if wall.move != "sheet":
             surface = _wall_surface(occ, wall.geometry)
             if wall.holes_cut:
-                occ.cut([(2, surface)], [(2, _cut_surface(occ, cut)) for cut in wall.holes_cut])
-            elif wall.run is not None:
+                made, _ = occ.cut([(2, surface)], [(2, _cut_surface(occ, cut)) for cut in wall.holes_cut])
+                surface = next(t for d, t in made if d == 2)
+            if wall.run is not None:
                 runs[surface] = wall.run
     occ.synchronize()
     if len(built.walls) > 1 and runs:

@@ -138,7 +138,7 @@ ROUND = {"is": "round", "diameter_mm": 10}
     ({"schema": "anisotropy.drawn-part.v3", "moves": []}, "not stated as anisotropy.drawn-part.v2"),
     (part(rectangle()) | {"units": "mm"}, "states units"),
     (part(), "moves are not stated as a list"),
-    (part(cutout("hole", [10, 10], **ROUND)), "no sheet or flange before it"),
+    (part(cutout("hole", [10, 10], **ROUND)), "no sheet, flange or wall of a profile before it"),
     (part(rectangle(), rectangle()), "Two moves are called plate"),
     (part(rectangle(ident="Plate")), "lower-case letters, digits and hyphens"),
     (part(rectangle(ident="plate.1")), "lower-case letters, digits and hyphens"),
@@ -205,8 +205,12 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(rectangle(), flange(side="up")), "side a or side b"),
     (part(rectangle(), {**flange(), "bend_radius_mm": 0}), "The flange lip's bend radius is 0 mm; the smallest size drawn"),
     (part(profile([[0, 0], [10, 0], [10, 10]]), cutout("h", [5, 5], "section", **ROUND)),
-     "is in section, which is no sheet or flange before it"),
-    (part(rectangle(), cutout("h", [10, 10], "lip", **ROUND), flange()), "is in lip, which is no sheet or flange before it"),
+     "is in section, which is no sheet, flange or wall of a profile before it"),
+    (part(rectangle(), cutout("h", [10, 10], "lip", **ROUND), flange()), "is in lip, which is no sheet, flange or wall of a profile"),
+    # a cutout in a profile's wall (ADR-0226 amendment 16) names the profile and the wall's number; a tube's walls take none
+    (part(profile([[0, 0], [10, 0], [10, 10]]), cutout("h", [5, 5], "section.3", **ROUND)), "is in section.3, which is no sheet"),
+    (part(cutout("h", [5, 5], "section.1", **ROUND), profile([[0, 0], [10, 0]])), "is in section.1, which is no sheet"),
+    (part(tube({"is": "rectangle", "width_mm": 30, "height_mm": 40}), cutout("h", [5, 5], "tube.1", **ROUND)), "is in tube.1, which"),
     (part(profile([[0, 0]])), "2 to 200 points [u, v]"),
     (part(profile([[0, 0], [10, 0], [20, 0]])), "lie on one straight line"),
     (part(profile([[0, 0], [10, 0], [5, 0]])), "turns back on itself at point 2"),
@@ -640,6 +644,51 @@ def test_a_section_with_branches_is_read_back_with_each_branch_standing_on_its_w
     lean = part(branched([[0, 0], [100, 0]], [[35, 0], [35 + 30 / math.tan(math.radians(60)), 30], [60, 30]]))
     joins = draw_recipe(read_recipe(lean), tmp_path / "lean.step").part_map["wall_joins"]
     assert sorted((j["is"], j["angle_degrees"]) for j in joins) == [("corner", 60.0), ("tee", 60.0)]
+
+
+def holed_box(*cutouts, inset=30):
+    """The wing box of `test_a_section_with_branches_...` with cutouts in its walls: section.1 the lower skin, .2 and .3 the spars, .4
+    the upper skin."""
+    far = {"size": "width_mm", "plus": {"size": "inset_mm", "times": -1}}
+    height = {"size": "height_mm"}
+    box = branched([[0, 0], [{"size": "width_mm"}, 0]], [[{"size": "inset_mm"}, 0], [{"size": "inset_mm"}, height]], [[far, 0], [far, height]],
+                   [[0, height], [{"size": "width_mm"}, height]], length={"size": "length_mm"})
+    return part(box, *cutouts, sizes={"width_mm": 300, "height_mm": 60, "inset_mm": inset, "length_mm": 800})
+
+
+@needs_gmsh
+def test_holes_in_a_sections_walls_are_placed_along_the_part_and_across_each_wall(tmp_path):
+    # ADR-0226 amendment 16: lightening holes in both spar webs, half way up each, and an access slot in the upper skin; a cutout in a
+    # profile's wall lies in that wall's own axes, u along the part from where it starts, v across the wall from its lower edge
+    half = {"size": "height_mm", "times": 0.5}
+    row = {"count": 4, "step_mm": [200, 0]}
+    box = holed_box(cutout("front", [100, half], "section.2", row, **{"is": "round", "diameter_mm": 30}),
+                    cutout("rear", [100, half], "section.3", row, **{"is": "round", "diameter_mm": 30}),
+                    cutout("access", [400, 150], "section.4", **{"is": "slot", "length_mm": 120, "width_mm": 50, "angle_degrees": 0}))
+    drawn = draw_recipe(read_recipe(box), tmp_path / "box.step")
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    assert drawn.features["front.1"]["centre_mm"] == pytest.approx([30, 100, 30], abs=1e-6)
+    assert drawn.features["rear.4"]["centre_mm"] == pytest.approx([270, 700, 30], abs=1e-6)
+    assert drawn.features["access"]["centre_mm"] == pytest.approx([150, 400, 60], abs=1e-6)
+    assert [len(walls[drawn.features[f"section.{k}"]["wall"]]["holes"]) for k in range(1, 5)] == [0, 4, 4, 1]
+    assert walls[drawn.features["section.2"]["wall"]]["area_mm2"] == pytest.approx(60 * 800 - 4 * math.pi * 15**2, rel=1e-9)
+    assert sorted(j["is"] for j in drawn.part_map["wall_joins"]) == ["tee"] * 4  # each web still stands whole on both skins
+    deeper = draw_recipe(with_sizes(read_recipe(box), {"height_mm": 90}), tmp_path / "deeper.step")
+    assert deeper.features["front.1"]["centre_mm"] == pytest.approx([30, 100, 45], abs=1e-6)  # still half way up the web
+
+
+@needs_gmsh
+@pytest.mark.parametrize("described, says", [
+    (holed_box(cutout("h", [400, 30], "section.1", **ROUND)),
+     "The cutout h in the wall section.1 reaches the wall section.2, which stands on it; a cutout lies at least 0.001 mm clear"),
+    (holed_box(cutout("h", [400, 58], "section.2", **ROUND)), "in the wall section.2, reaches its edge; a cutout in a wall of a profile"),
+    (holed_box(cutout("h", [400, 30], "section.2", **ROUND), cutout("g", [405, 30], "section.2", **ROUND)), "The cutouts h and g meet"),
+    (holed_box(cutout("h", [900, 30], "section.2", **ROUND)), "lies outside it, so it cuts nothing"),
+])
+def test_a_hole_in_a_sections_wall_that_reaches_its_edge_or_a_wall_standing_on_it_is_refused(tmp_path, described, says):
+    with pytest.raises(RecipeRefused, match=re.escape(says)):
+        draw_recipe(read_recipe(described), tmp_path / "part.step")
+    assert not list(tmp_path.iterdir())
 
 
 @needs_gmsh

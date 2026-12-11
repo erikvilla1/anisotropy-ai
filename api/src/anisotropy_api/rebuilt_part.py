@@ -37,8 +37,11 @@ The grammar (ADR-0226):
   `y_mm` (where the first one's centre is); `count`,
   `pitch_mm` (or `pitch_x_mm` and `pitch_y_mm`, a slanting row) and `row_pitch_mm` (or `row_pitch_x_mm`, `row_pitch_y_mm`); holes in a
   flange (ADR-0226 amendment 6) are placed in the flange's own axes: `along_mm` (along it, from the end of the edge it stands on) and
-  `up_mm` (up it, from that edge), `pitch_along_mm`, `pitch_up_mm`, `row_pitch_along_mm`, `row_pitch_up_mm`; a family of holes is
-  one family whatever wall each is in.
+  `up_mm` (up it, from that edge), `pitch_along_mm`, `pitch_up_mm`, `row_pitch_along_mm`, `row_pitch_up_mm`; holes in a wall of a
+  section swept along the part (amendment 16) are placed in that wall's own axes: `along_mm` (along the part, y, from its end where y
+  is least) and `across_mm` (across the wall, from its lower edge, or from its edge where x is least where it lies flat), a cutout's
+  `width_mm` along the part and `height_mm` across its wall, `pitch_along_mm`, `pitch_across_mm`, `row_pitch_along_mm`,
+  `row_pitch_across_mm`; a family of holes is one family whatever wall each is in.
 """
 
 from __future__ import annotations
@@ -58,7 +61,8 @@ WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as name
          "channel, a Z or a hat section), a tab set in from its sheet's edge and relieved beside its ends as a CAD program draws it "
          "(square or round-ended reliefs), "
          "or walls standing on each other as one section swept along the part's length (an I or T beam, a panel with blades, a wing "
-         "box whose skins run past its spars: each place where a wall of the section stands or turns a size of it), "
+         "box whose skins run past its spars: each place where a wall of the section stands or turns a size of it, holes in its walls "
+         "placed along the part and across their wall), "
          "each joined sharp or by a bend, a bend's radius taken at "
          "the middle of the wall's thickness and its walls' sizes reaching where they would meet drawn sharp, a flange's holes placed "
          "along it from the end of the edge it stands on and up it from that edge. Drawn again at these sizes it is the file's part "
@@ -90,8 +94,8 @@ _SECTION = {"width_mm": "the width of the part's section, across it (x)",  # a s
 _SECTION_STEPS = {"x": ("across it (x)", "its side where x is least", "in from its other side"),
                   "z": ("up it (z)", "its bottom", "down from its top")}
 _FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|"
-                      r"along_mm|up_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|row_pitch_mm|row_pitch_x_mm|"
-                      r"row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm)")
+                      r"along_mm|up_mm|across_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|pitch_across_mm|"
+                      r"row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm|row_pitch_across_mm)")
 _PLURAL = {"hole": "holes", "slot": "slots", "cutout": "cutouts"}
 
 
@@ -218,6 +222,20 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
     first = (f"the first {word} {label}" if several else f"{word} {label}" if label else f"the {word}").strip()
     many = f"{_PLURAL[word]} {label}".strip()
     flanged = any(_FLANGE.fullmatch(other) for other in names)  # a cutout may be in a flange, whose own axes its sides then follow
+    if "height_mm" in names and not flanged:  # in a wall of a section swept along the part, placed in its own axes (amendment 16)
+        section = {
+            "width_mm": f"the width of {one}, along the part (y)",
+            "height_mm": f"the height of {one}, across its wall of the section",
+            "along_mm": f"where {first}'s centre is along the part (y), from its end where y is least",
+            "across_mm": (f"where {first}'s centre is across its wall of the section, from the wall's lower edge (from its edge where x "
+                          "is least, where the wall lies flat)"),
+            "pitch_along_mm": f"the spacing of the {many}, centre to centre, along the part (y)",
+            "pitch_across_mm": f"the spacing of the {many}, centre to centre, across their wall",
+            "row_pitch_along_mm": f"the spacing between the rows of {many}, along the part (y)",
+            "row_pitch_across_mm": f"the spacing between the rows of {many}, across their wall",
+        }
+        if what in section and (word != "slot" or what not in ("width_mm", "height_mm")):
+            return section[what]
     return {
         "diameter_mm": f"the diameter of {one}",
         "length_mm": f"the length of {one}, tip to tip" if word == "slot" else f"the length of {one}",
@@ -229,17 +247,20 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
         "y_mm": f"where {first}'s centre is, {at_y}",
         "along_mm": f"where {first}'s centre is along its flange, from the end of the edge the flange stands on",
         "up_mm": f"where {first}'s centre is up its flange, from the edge the flange stands on",
+        "across_mm": f"where {first}'s centre is across its wall",
         "count": f"how many {many} in a row",
         "pitch_mm": f"the spacing of the {many}, centre to centre",
         "pitch_x_mm": f"the spacing of the {many}, centre to centre, {x}",
         "pitch_y_mm": f"the spacing of the {many}, centre to centre, {y}",
         "pitch_along_mm": f"the spacing of the {many}, centre to centre, along their flange's edge",
         "pitch_up_mm": f"the spacing of the {many}, centre to centre, up their flange",
+        "pitch_across_mm": f"the spacing of the {many}, centre to centre, across their wall",
         "row_pitch_mm": f"the spacing between the rows of {many}",
         "row_pitch_x_mm": f"the spacing between the rows of {many}, {x}",
         "row_pitch_y_mm": f"the spacing between the rows of {many}, {y}",
         "row_pitch_along_mm": f"the spacing between the rows of {many}, along their flange's edge",
         "row_pitch_up_mm": f"the spacing between the rows of {many}, up their flange",
+        "row_pitch_across_mm": f"the spacing between the rows of {many}, across their wall",
     }[what]
 
 
