@@ -150,7 +150,7 @@
   },
   {
    "name": "flange_angle_degrees",
-   "role": "flange angle",
+   "role": "the angle the flange is bent from the wall it stands on (90 stands square)",
    "unit": "degrees"
   },
   {
@@ -311,6 +311,53 @@
     "chord_mm"
    ],
    "role": "the height of the cutout, across the chord (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_height_mm",
+   "role": "the height of the flange, from the side it stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_height_mm",
+   "role": "the height of each of the flanges, from the side each stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_angle_degrees",
+   "role": "the angle each of the flanges is bent from the wall it stands on (90 stands square)",
+   "unit": "degrees"
+  },
+  {
+   "name": "flange_b_height_mm",
+   "beside": [
+    "flange_a_height_mm"
+   ],
+   "role": "the height of flange B, from the side it stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_a_angle_degrees",
+   "beside": [
+    "flange_b_angle_degrees"
+   ],
+   "role": "the angle each of the flanges A is bent from the wall it stands on (90 stands square)",
+   "unit": "degrees"
+  },
+  {
+   "name": "width_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the base wall's width, across it (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "length_mm",
+   "beside": [
+    "flanges_height_mm"
+   ],
+   "role": "the base wall's length, along it (y)",
    "unit": "mm"
   }
  ]

@@ -15,6 +15,9 @@ The grammar (ADR-0226):
   `step_x<k>_mm` and `step_y<k>_mm`, the k-th place from the corner; its rounded corners' radius `corner_radius_mm` (outside corners)
   and `inside_corner_radius_mm` (inside corners), with a letter for each radius where corners of one kind have several
   (`corner_a_radius_mm`, in the order met going round the outline from its corner nearest the origin) (ADR-0226 amendment 2);
+- the flanges (ADR-0226 amendment 4): `flange_height_mm` and `flange_angle_degrees` (one flange), `flanges_height_mm` and
+  `flanges_angle_degrees` (several of one height and angle), a letter each where there are several families (`flange_a_height_mm`);
+  where a part has flanges its outline's width and length are its base wall's;
 - the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
   number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
   and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
@@ -31,8 +34,10 @@ from typing import Any
 REBUILT_DESIGN = "rebuilt-from-your-file"  # the id a model's `design` holds for a part rebuilt from its own file: no library design's
 NAME = "Your part, rebuilt from its file"
 WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as named sizes: its outline (a rectangle, a polygon of straight "
-         "edges, a circle or a NACA four-digit airfoil, its corners sharp or rounded) and its holes (round holes, slots and cutouts, a "
-         "cutout's corners sharp or rounded, those in a row by their count and spacing). Drawn again at these sizes it is the file's part "
+         "edges, a circle or a NACA four-digit airfoil, its corners sharp or rounded), its holes (round holes, slots and cutouts, a "
+         "cutout's corners sharp or rounded, those in a row by their count and spacing) and any flanges standing on its straight sides "
+         "(each a rectangle along a whole side, by its height and its angle from the wall it stands on, flanges of one height and angle "
+         "sharing those sizes: a bracket, a channel, a Z or a hat section). Drawn again at these sizes it is the file's part "
          "to within 0.01 mm. Places are measured from the corner of the part's outline where x and y are least (where a rounded corner's "
          "sides would meet; a round part's centre; an airfoil's nose); y runs along the part, x across it (an airfoil: x along its chord, "
          "y toward its upper surface).")
@@ -45,6 +50,8 @@ _CHORDWISE = ("along the chord (x)", "across the chord (y)")  # a part whose out
 _CHORD_PLACES = ("along the chord from the nose (x)", "from the chord line toward the upper surface (y)")  # where on it
 _STEP = re.compile(r"step_([xy])(\d+)_mm")
 _CORNER = re.compile(r"(inside_)?corner(?:_([a-z]))?_radius_mm")
+_FLANGE = re.compile(r"(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees)")
+_BASE = {"width_mm": "the base wall's width, across it (x)", "length_mm": "the base wall's length, along it (y)"}  # a part with flanges
 _FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|"
                       r"count|pitch_mm|pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)")
 _PLURAL = {"hole": "holes", "slot": "slots", "cutout": "cutouts"}
@@ -57,7 +64,7 @@ def size_unit(name: str) -> str:
 
 def is_rebuilt_name(name: Any) -> bool:
     """Whether a name is one a rebuilt part's size can have (the grammar above)."""
-    return isinstance(name, str) and (name in _OUTLINE or any(grammar.fullmatch(name) for grammar in (_STEP, _CORNER, _FEATURE)))
+    return isinstance(name, str) and (name in _OUTLINE or any(grammar.fullmatch(name) for grammar in (_STEP, _CORNER, _FLANGE, _FEATURE)))
 
 
 def size_role(name: str, names: Iterable[str] = ()) -> str:
@@ -68,8 +75,19 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
     names = set(names)
     x, y = _CHORDWISE if "chord_mm" in names else _AXES
     at_x, at_y = _CHORD_PLACES if "chord_mm" in names else _AXES
+    if name in _BASE and any(_FLANGE.fullmatch(other) for other in names):
+        return _BASE[name]
     if name in _OUTLINE:
         return _OUTLINE[name]
+    flange = _FLANGE.fullmatch(name)
+    if flange:
+        word, letter, what = flange.groups()
+        label = f" {letter.upper()}" if letter else ""
+        if what == "height_mm":
+            return (f"the height of each of the flanges{label}, from the side each stands on" if word == "flanges" else
+                    f"the height of {'flange' + label if label else 'the flange'}, from the side it stands on")
+        return (f"the angle each of the flanges{label} is bent from the wall it stands on (90 stands square)" if word == "flanges" else
+                f"the angle {'flange' + label if label else 'the flange'} is bent from the wall it stands on (90 stands square)")
     step = _STEP.fullmatch(name)
     if step:
         axis, n = step.groups()

@@ -21,13 +21,18 @@ const CHORDWISE: [string, string] = ["along the chord (x)", "across the chord (y
 const CHORD_PLACES: [string, string] = ["along the chord from the nose (x)", "from the chord line toward the upper surface (y)"];
 const STEP = /^step_([xy])(\d+)_mm$/;
 const CORNER = /^(inside_)?corner(?:_([a-z]))?_radius_mm$/;
+/** Flanges standing on the base wall's straight sides (ADR-0226 amendment 4): one, or several of one height and angle, by letter. */
+const FLANGE = /^(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees)$/;
+const BASE: Record<string, string> = { width_mm: "the base wall's width, across it (x)", length_mm: "the base wall's length, along it (y)" };
 const FEATURE = /^(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)$/;
 const PLURAL: Record<string, string> = { hole: "holes", slot: "slots", cutout: "cutouts" };
 
 /** The axes a rebuilt part is drawn in, said in words: along and across it, or along its chord from the nose where its outline is a NACA
  * airfoil (its sizes name its chord, ADR-0226 amendment 3). */
 export function rebuiltAxes(names: Iterable<string>): string {
-  return new Set(names).has("chord_mm") ? "x along its chord from the nose, y toward its upper surface" : "x across it, y along it";
+  const held = [...names];
+  if (held.includes("chord_mm")) return "x along its chord from the nose, y toward its upper surface";
+  return held.some((name) => FLANGE.test(name)) ? "x across its base wall, y along it, z square to it" : "x across it, y along it";
 }
 
 /** A named size's unit, from its name's ending. */
@@ -46,7 +51,19 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
   const held = new Set(names);
   const [x, y] = held.has("chord_mm") ? CHORDWISE : AXES;
   const [atX, atY] = held.has("chord_mm") ? CHORD_PLACES : AXES;
+  if (name in BASE && [...held].some((other) => FLANGE.test(other))) return BASE[name];
   if (name in OUTLINE) return OUTLINE[name];
+  const flange = FLANGE.exec(name);
+  if (flange) {
+    const [, word, letter, what] = flange;
+    const label = letter ? ` ${letter.toUpperCase()}` : "";
+    const one = label ? `flange${label}` : "the flange";
+    if (what === "height_mm") {
+      return word === "flanges" ? `the height of each of the flanges${label}, from the side each stands on` : `the height of ${one}, from the side it stands on`;
+    }
+    return word === "flanges" ? `the angle each of the flanges${label} is bent from the wall it stands on (90 stands square)`
+      : `the angle ${one} is bent from the wall it stands on (90 stands square)`;
+  }
   const step = STEP.exec(name);
   if (step) return `where the outline steps, ${step[1] === "x" ? x : y}: the ${ordinal(Number(step[2]))} step from the corner`;
   const corner = CORNER.exec(name);

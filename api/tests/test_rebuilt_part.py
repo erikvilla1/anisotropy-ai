@@ -44,6 +44,12 @@ from anisotropy_api.rebuilt_part import is_rebuilt_name, rebuilt_design, size_ro
     ("hole_y_mm", ["chord_mm"], "where the hole's centre is, from the chord line toward the upper surface (y)"),
     ("hole_pitch_x_mm", ["chord_mm"], "the spacing of the holes, centre to centre, along the chord (x)"),
     ("cutout_height_mm", ["chord_mm"], "the height of the cutout, across the chord (y)"),
+    # flanges on a base wall's sides (ADR-0226 amendment 4): one, several of one height and angle, a letter a family
+    ("flange_height_mm", [], "the height of the flange, from the side it stands on"),
+    ("flanges_height_mm", [], "the height of each of the flanges, from the side each stands on"),
+    ("flange_b_angle_degrees", ["flange_a_angle_degrees"], "the angle flange B is bent from the wall it stands on (90 stands square)"),
+    ("flanges_a_angle_degrees", [], "the angle each of the flanges A is bent from the wall it stands on (90 stands square)"),
+    ("width_mm", ["flanges_height_mm"], "the base wall's width, across it (x)"),
 ])
 def test_each_size_of_a_rebuilt_part_says_what_it_is_from_its_name_and_the_parts_other_names(name, beside, words):
     # a family is one hole until the part names its count, then each of a row and the first of it
@@ -53,6 +59,7 @@ def test_each_size_of_a_rebuilt_part_says_what_it_is_from_its_name_and_the_parts
 def test_a_name_outside_the_grammar_is_no_rebuilt_size_and_is_said_as_its_own_words():
     assert not is_rebuilt_name("spar_gap_mm") and size_role("spar_gap_mm") == "spar gap"
     assert not is_rebuilt_name("hole_depth_mm") and not is_rebuilt_name(3) and not is_rebuilt_name("corner_radius_a_mm")
+    assert not is_rebuilt_name("flange_width_mm") and not is_rebuilt_name("flanges_ab_height_mm")
     assert (size_unit("hole_count"), size_unit("slot_x_mm"), size_unit("turn_degrees")) == ("count", "mm", "degrees")
     assert rebuilt_design(["width_mm", "spar_gap_mm"]) is None and rebuilt_design([]) is None
     design = rebuilt_design(["width_mm", "hole_diameter_mm", "hole_count"])

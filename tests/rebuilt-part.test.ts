@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { REBUILT_DESIGN, REBUILT_NAME, sizeRole, sizeUnit } from "../lib/rebuilt-part";
+import { REBUILT_DESIGN, REBUILT_NAME, rebuiltAxes, sizeRole, sizeUnit } from "../lib/rebuilt-part";
 import { designRows, designWords, sizeSources } from "../lib/one-tree";
 import { readPartMatch } from "../lib/studio-api";
 
@@ -51,6 +51,14 @@ test("a rebuilt part's sizes are the agent's proposal until taken, then the file
   assert.equal(designWords(taken), "This part is your file, rebuilt as 2 named sizes. Name a size and its new value to change it: the part is drawn "
     + "again, and what you set up on it is carried over or said where it cannot be.");
   assert.deepEqual(designRows(taken, sizeSources(taken)).map((r) => [r.source, r.proposed]), [["agent", false], ["file", false], ["file", false]]);
+});
+
+test("a part rebuilt as a base wall and its flanges is said on its base wall (ADR-0226 amendment 4)", () => {
+  const names = ["width_mm", "length_mm", "flanges_a_height_mm", "flanges_a_angle_degrees", "flanges_b_height_mm", "flanges_b_angle_degrees"];
+  assert.equal(rebuiltAxes(names), "x across its base wall, y along it, z square to it");
+  assert.equal(sizeRole("width_mm", names), "the base wall's width, across it (x)");
+  assert.equal(sizeRole("flanges_b_height_mm", names), "the height of each of the flanges B, from the side each stands on");
+  assert.equal(sizeRole("width_mm", ["width_mm", "hole_count"]), "the part's width, across it (x)");
 });
 
 test("a part rebuilt as its NACA airfoil is said in its chord's axes, from the nose (ADR-0226 amendment 3)", () => {

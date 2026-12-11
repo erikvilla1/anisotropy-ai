@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -245,3 +245,43 @@ airfoil says why. All part tests together gave 328 passed. `cd api && uv run pyt
 real tool rebuilds a cambered rib with the shelf's sentence, and refuses a curved outline that is no NACA airfoil. A NACA 4415 at
 1000 mm drawn the textbook way (a scratch file, not a test): named NACA 4415, 1000 mm; not offered, its area 0.04 % off ours. Real-model
 check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).
+
+## Amendment 4, 2026-12-11 (flat walls joined edge to edge are a sheet and the flanges on it)
+
+**Context.** The plan's piece D covers bent sheets after flat panels and ribs. A bracket, a channel, a Z or a hat section is several flat
+walls joined at their edges, and the rebuild stopped at "this part has 2 walls". A drawn part already states such parts: a `flange`
+stands on a straight edge of a sheet or of another flange, by its height and its angle from that wall
+([ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md)
+amendment 1).
+
+**Options.**
+1. A `profile` (a section swept along a length) for every part of joined walls. Rejected: it states only parts whose walls all run the
+   whole length, with no holes and no flange on a flange's end, and a bracket's base with its holes is not one.
+2. **Chosen:** a `sheet` and `flange` moves. The wall at the middle of the tree of joins is the sheet (fewest joins to the farthest
+   wall, then most holes, then largest), drawn as any flat wall is today; every other wall is a flange on the wall it is joined to
+   nearer the sheet. A channel, a Z and a hat are a web and its flanges this way too.
+
+**Decision.**
+- The rebuild (`part_rebuild._walls`, `_flanges`): a file of surfaces whose flat walls are joined only at corners, as a tree. Each
+  flange is a rectangle along the whole straight side it stands on: its height from that side and its angle from that wall's plane,
+  turned toward that wall's side A or away from it, are found as the description draws a flange. Flanges of one height and angle are
+  one family that shares two sizes: `flange_height_mm` and `flange_angle_degrees` for one flange, `flanges_height_mm` and
+  `flanges_angle_degrees` where several share them, with a letter each where there are several families, in the order they are built.
+  The point that names the side a flange stands on is written as the sum of the sizes that place that side, so the flange follows
+  its side when a size changes. The proof is unchanged.
+- Said, never guessed: a solid of several walls (a bent sheet's bends are curved walls, and its walls do not meet at their
+  mid-surfaces); walls that close round (a tube, a box); walls laid on each other or apart; a flange with holes (a drawn flange takes
+  no cutout); a flange along part of a side; a wall that is no rectangle square to its side.
+- The words: the flange names are said in the API and on the page from one fixture; where a part has flanges its width and length are
+  "the base wall's", and the page names its axes "x across its base wall, y along it, z square to it". Three questions join the
+  part-start bank (count 43).
+- Next: a solid bent sheet, its walls carried to their mid-surfaces and its bends' radius a size, which the description does not draw
+  yet.
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_rebuild.py` gave 31 passed. An L-shaped base with three holes, a lip bent
+75 degrees, a tab bent 110 degrees the other way and a tip square on the lip was sent as surfaces turned anywhere, both faces up,
+then rebuilt and drawn again within 0.01 mm. It still draws as four walls and three joins with its length 30 mm longer. The library's
+channel and hat, turned anywhere, are a web and flanges of one height sharing one size. A flange with a hole, a flange along part of
+a side and a solid bent L each say why they are not rebuilt. All part tests together gave 332 passed. `cd api && uv run pytest`
+(rebuilt part, part-start bank, specialists, part start, part plans, planner kinds, part match, design library/find, tool list) gave
+336 passed, 2 skipped. Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).

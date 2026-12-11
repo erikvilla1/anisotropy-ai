@@ -8,8 +8,11 @@ is the same part (`prove`).
 
 What it reads today is one flat wall, drawn as a solid of one thickness or as a surface: a sheet whose outline is a rectangle, a
 polygon of straight edges, a circle or a NACA four-digit airfoil, its corners sharp or rounded, with holes that are round, slots,
-rectangles or polygons, their corners sharp or rounded alike (ADR-0226 amendments 2 and 3). A bent sheet, a part of several walls, an
-outline of curves that is no four-digit airfoil or an arc that is not a rounded corner is said not to be read yet, never guessed.
+rectangles or polygons, their corners sharp or rounded alike (ADR-0226 amendments 2 and 3); and flat walls of a file of surfaces joined
+edge to edge as a tree (a bracket, a channel, a Z or a hat section): the wall at the middle is the sheet, every other wall a flange,
+a rectangle along a whole straight side of the wall it stands on (amendment 4). A solid of several walls (a bent sheet's bends), walls
+that close round (a tube, a box), a flange with holes or along part of a side, an outline of curves that is no four-digit airfoil or
+an arc that is not a rounded corner is said not to be read yet, never guessed.
 
 How a description is written (`rebuild`):
 
@@ -26,6 +29,12 @@ How a description is written (`rebuild`):
   An outline of curves is an airfoil (`_airfoil`): the NACA four-digit airfoil whose formula lies within `AIRFOIL_SHARE` of its chord
   of every point traced, by its digits and `chord_mm`; the axes then have their origin at its nose, x along its chord and y toward its
   upper surface, as the description draws an airfoil.
+- The flanges (`_flanges`): each wall standing on the sheet, or on a flange, as the wall it stands on and which straight side, its
+  height from that side and its angle from that wall's plane, turned toward that wall's side A or away from it, as the description
+  draws a flange. Flanges of one height and angle are one family: `flange_height_mm` and `flange_angle_degrees` for one flange,
+  `flanges_height_mm` and `flanges_angle_degrees` where several share them, a letter each where there are several families
+  (`flange_a_height_mm`, ...), in the order they are built. The point that names the side a flange stands on is a sum of the sizes
+  that place that side, so the flange follows its side when a size changes.
 - The holes: those of one shape are one family (round holes of one diameter, slots of one length, width and angle, ...); each family's
   shape is its sizes (`hole_diameter_mm`, `slot_length_mm`, `cutout_width_mm`, `cutout_corner_radius_mm`, ...). A family's holes are placed as a row (equal
   steps along a line: the first one's place, its step, its `count`), a grid (rows of one count and step, the rows equal steps apart: one
@@ -58,6 +67,7 @@ SHARP_DEGREES = 30.0  # where an outline of curves turns this much or more betwe
 TANGENT_DEGREES = 0.1  # an arc between two sides that runs on from each within this is a rounded corner (drawn again, the proof decides)
 HALF_TURN = 180.0
 DIGITS = 4  # a size is stated to a tenth of a micrometre
+MOST_WALLS = 12  # walls of a part rebuilt as a sheet and the flanges on it
 SAME_PART_MM = 0.01  # how near the description drawn again must lie to the file for its sizes to be offered (part_fit's)
 KIND_ORDER = ("round", "slot", "rectangle", "polygon")
 KIND_WORD = {"round": "hole", "slot": "slot", "rectangle": "cutout", "polygon": "cutout"}
@@ -91,24 +101,79 @@ def _vector(value: Any, what: str) -> np.ndarray:
     return np.asarray(value, dtype=float)
 
 
-def _wall(part_map: Any) -> dict[str, Any]:
-    """The one flat wall a part is, or why it is not one."""
-    if not isinstance(part_map, dict) or not isinstance(part_map.get("walls"), list):
+def _checked(wall: Any, what: str) -> dict[str, Any]:
+    """A flat wall of one thickness whose outline was traced, or why it is not one."""
+    if not isinstance(wall, dict) or (wall.get("shape") or {}).get("is") != "flat":
+        raise _NotRead(f"{what} is curved, and a part is rebuilt into named sizes from flat walls today")
+    if wall.get("drawn_as") == "solid" and wall.get("constant_thickness") is not True:
+        raise _NotRead(f"{what}'s thickness changes across it, and a part is rebuilt into named sizes from walls of one thickness")
+    if not isinstance(wall.get("loops"), list) or not wall["loops"]:
+        raise _NotRead(f"{what}'s outline could not be traced from the file (read it again: a file read before outlines were traced has "
+                       "none)")
+    return wall
+
+
+def _walls(part_map: Any) -> tuple[dict[str, Any], list[tuple[dict[str, Any], dict[str, Any]]]]:
+    """The wall a part is drawn from first (its base) and every other wall with the wall it stands on, in the order they are built: one
+    flat wall alone, or flat walls joined edge to edge as a tree (ADR-0226 amendment 4), the base the wall at its middle (fewest joins
+    from it to the farthest wall), then the one with most holes, then the largest. Anything else is said, never guessed."""
+    if not isinstance(part_map, dict) or not isinstance(part_map.get("walls"), list) or not part_map["walls"]:
         raise _NotRead("The part map holds no walls")
-    walls = part_map["walls"]
-    if len(walls) != 1:
-        raise _NotRead(f"A part is rebuilt into named sizes from one flat wall today, and this part has {len(walls)} walls")
     for body in part_map.get("bodies") or []:
         if isinstance(body, dict) and body.get("is") not in ("walls", "surfaces"):
             raise _NotRead("Part of the file is not a wall (a block, or faces no wall explains), so the part cannot be rebuilt from its walls")
-    wall = walls[0]
-    if not isinstance(wall, dict) or (wall.get("shape") or {}).get("is") != "flat":
-        raise _NotRead("Its wall is curved, and a part is rebuilt into named sizes from one flat wall today")
-    if wall.get("drawn_as") == "solid" and wall.get("constant_thickness") is not True:
-        raise _NotRead("Its wall's thickness changes across it, and a part is rebuilt into named sizes from a wall of one thickness")
-    if not isinstance(wall.get("loops"), list) or not wall["loops"]:
-        raise _NotRead("Its outline could not be traced from the file (read it again: a file read before outlines were traced has none)")
-    return wall
+    walls = part_map["walls"]
+    if len(walls) == 1:
+        return _checked(walls[0], "Its wall"), []
+    if len(walls) > MOST_WALLS:
+        raise _NotRead(f"The part has {len(walls)} walls, and a part is rebuilt from at most {MOST_WALLS}")
+    if any(isinstance(wall, dict) and wall.get("drawn_as") == "solid" for wall in walls):
+        raise _NotRead("It is a solid of several walls (a bent or welded part), and a part of several walls is rebuilt from a file of its "
+                       "surfaces today")
+    by_id = {}
+    for wall in walls:
+        ident = wall.get("id") if isinstance(wall, dict) else None
+        by_id[str(ident)] = _checked(wall, f"Its wall {ident}")
+    near: dict[str, list[str]] = {ident: [] for ident in by_id}
+    for join in part_map.get("wall_joins") or []:
+        a, b = (str(join.get(k)) for k in ("wall", "with")) if isinstance(join, dict) else ("", "")
+        if a not in by_id or b not in by_id:
+            raise _NotRead("The part map's joins name walls it does not hold")
+        if join.get("is") != "corner":
+            raise _NotRead(f"Its walls {a} and {b} meet as a {join.get('is')}, and walls are rebuilt where they meet at an edge today")
+        near[a].append(b)
+        near[b].append(a)
+
+    def reach(start: str) -> dict[str, int]:  # how many joins from `start` each wall is
+        found, edge = {start: 0}, [start]
+        while edge:
+            nxt = []
+            for w in edge:
+                for n in sorted(near[w]):
+                    if n not in found:
+                        found[n] = found[w] + 1
+                        nxt.append(n)
+            edge = nxt
+        return found
+
+    if len(reach(next(iter(by_id)))) != len(by_id):
+        raise _NotRead("Its walls are not all joined into one part (sheets laid on each other, or apart), and a part is rebuilt from "
+                       "walls joined at their edges today")
+    if sum(len(n) for n in near.values()) // 2 != len(by_id) - 1:
+        raise _NotRead("Its walls close round on themselves (a tube, a box or a ring of walls), which is not rebuilt yet")
+    holes = lambda ident: sum(1 for lp in by_id[ident]["loops"] if isinstance(lp, dict) and lp.get("is") == "hole")  # noqa: E731
+    base = min(by_id, key=lambda i: (max(reach(i).values()), -holes(i), -float(by_id[i].get("area_mm2") or 0), i))
+    order, done, edge = [], {base}, [base]
+    while edge:
+        nxt = []
+        for parent in edge:
+            for child in sorted(near[parent]):
+                if child not in done:
+                    done.add(child)
+                    order.append((by_id[child], by_id[parent]))
+                    nxt.append(child)
+        edge = nxt
+    return by_id[base], order
 
 
 @dataclass
@@ -136,6 +201,15 @@ class _Frame:
         self.y, self.z = -self.y, -self.z
         self.origin = np.asarray([self.origin[0], -self.origin[1]])
         self.depth = -self.depth
+
+    def place(self, point: Any) -> np.ndarray:
+        """A place of the file in the description's axes, x, y and z."""
+        p = np.asarray(point, dtype=float)
+        return np.asarray([float(p @ self.x) - self.origin[0], float(p @ self.y) - self.origin[1], float(p @ self.z) - self.depth])
+
+    def way(self, direction: Any) -> np.ndarray:
+        d = np.asarray(direction, dtype=float)
+        return np.asarray([float(d @ self.x), float(d @ self.y), float(d @ self.z)])
 
     def motion(self) -> dict[str, Any]:
         rotation = np.vstack([self.x, self.y, self.z])
@@ -659,13 +733,189 @@ def _shape(hole: _Hole, stem: str, sizes: _Sizes) -> dict[str, Any]:
     return shape
 
 
+@dataclass
+class _Lin:
+    """A number as the named sizes make it: each size times its factor, plus a number; written as a reference (`part_recipe`)."""
+
+    terms: dict[str, float] = field(default_factory=dict)
+    const: float = 0.0
+
+    @staticmethod
+    def of(ref: Any) -> _Lin:
+        if not isinstance(ref, dict):
+            return _Lin({}, float(ref))
+        inner = _Lin.of(ref.get("plus", 0))
+        terms = dict(inner.terms)
+        terms[ref["size"]] = terms.get(ref["size"], 0.0) + float(ref.get("times", 1))
+        return _Lin(terms, inner.const)
+
+    def __add__(self, other: _Lin) -> _Lin:
+        terms = dict(self.terms)
+        for name, k in other.terms.items():
+            terms[name] = terms.get(name, 0.0) + k
+        return _Lin(terms, self.const + other.const)
+
+    def times(self, k: float) -> _Lin:
+        return _Lin({name: v * k for name, v in self.terms.items()}, self.const * k)
+
+    def value(self, values: dict[str, float]) -> float:
+        return self.const + sum(k * values[name] for name, k in self.terms.items())
+
+    def ref(self) -> Any:
+        named = [(name, k) for name, k in sorted(self.terms.items()) if abs(k) > 1e-6]  # a smaller factor is a direction's rounding
+        out: Any = _n(self.const) if abs(self.const) > 1e-9 or not named else None
+        for name, k in reversed(named):
+            reference: dict[str, Any] = {"size": name}
+            if abs(k - 1) > 1e-12:
+                reference["times"] = round(k, 6) + 0.0
+            if out is not None:
+                reference["plus"] = out
+            out = reference
+        return out
+
+
+def _side_a(normal: np.ndarray) -> np.ndarray:
+    """A flat wall's normal turned to the side the description's reader calls A: up (+z), else +y, else +x (`part_recipe`). A file's
+    walls are read to about a micrometre a metre, so a smaller part of the normal is no part of it: the description draws it as 0."""
+    for axis in (2, 1, 0):
+        if abs(float(normal[axis])) > 1e-6:
+            return normal if normal[axis] > 0 else -normal
+    return normal
+
+
+@dataclass
+class _Flange:
+    wall: dict[str, Any]
+    parent: str  # the id of the wall it stands on, in the part map
+    side_of: int  # the side of that wall it stands on, counted round its corners
+    height: float
+    angle: float  # degrees from the plane of the wall it stands on, toward `turn`
+    turn: str  # "a" or "b"
+    way: np.ndarray  # from its edge across it, in the description's axes
+    normal: np.ndarray  # its side A, as the description's reader names it
+
+
+def _corner_lins(outline: dict[str, Any]) -> list[list[_Lin]] | None:
+    """A rectangle's or a polygon's corners in the description, as sums of named sizes (x, y, z); None for any other outline."""
+    zero = _Lin()
+    if outline["is"] == "rectangle":
+        w, length = _Lin.of(outline["width_mm"]), _Lin.of(outline["length_mm"])
+        return [[zero, zero, zero], [w, zero, zero], [w, length, zero], [zero, length, zero]]
+    if outline["is"] == "polygon":
+        return [[_Lin.of(x), _Lin.of(y), zero] for x, y in outline["points_mm"]]
+    return None
+
+
+def _stands(own: list[np.ndarray], lines: list[tuple[np.ndarray, np.ndarray]], sides: list[np.ndarray]) -> tuple[int, int, bool] | None:
+    """Which side k of a flange's four corners is a straight edge (one of `lines`) of the wall it stands on, on which side j of that
+    wall's corners it lies, and whether it is that side's whole straight edge (no other edge lies on it); None when no side is."""
+    for k in range(4):
+        a, b = own[k], own[(k + 1) % 4]
+        if not any(min(np.linalg.norm(a - c) + np.linalg.norm(b - d), np.linalg.norm(a - d) + np.linalg.norm(b - c)) <= 2 * SAME_MM
+                   for c, d in lines):
+            continue
+        for j in range(len(sides)):
+            p, q = sides[j], sides[(j + 1) % len(sides)]
+            run = float(np.linalg.norm(q - p))
+            t = (q - p) / run
+            off = [float(np.linalg.norm((point - p) - float((point - p) @ t) * t)) for point in (a, b)]
+            if max(off) <= SAME_MM and -SAME_MM <= float(((a + b) / 2 - p) @ t) <= run + SAME_MM:
+                on = [(c, d) for c, d in lines if all(float(np.linalg.norm((e - p) - float((e - p) @ t) * t)) <= SAME_MM for e in (c, d))
+                      and -SAME_MM <= float(((c + d) / 2 - p) @ t) <= run + SAME_MM]
+                return k, j, len(on) == 1
+    return None
+
+
+def _flanges(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str, Any], outline: dict[str, Any], frame: _Frame,
+             sizes: _Sizes) -> list[dict[str, Any]]:
+    """The walls standing on the base, and on each other, as flanges (ADR-0226 amendment 4): each a rectangle along the whole of a
+    straight side of the wall it stands on, its height from that side and its angle from that wall's plane each a size. Flanges of one
+    height and angle are one family and share those sizes. Anything else is said, never guessed."""
+    corners_lin = {str(base["id"]): _corner_lins(outline)}
+    if corners_lin[str(base["id"])] is None:
+        raise _NotRead(f"Walls stand on its {outline['is']} outline, and a flange is drawn on a straight side of a rectangle or a "
+                       "polygon today")
+    corners = {str(base["id"]): [np.asarray([c.value(sizes.values) for c in corner]) for corner in corners_lin[str(base["id"])]]}
+    normals = {str(base["id"]): np.asarray([0.0, 0.0, 1.0])}
+    found: list[_Flange] = []
+    for wall, parent in order:
+        ident, under = str(wall["id"]), str(parent["id"])
+        what = f"The wall {ident}, standing on {under},"
+        loops = [lp for lp in wall["loops"] if isinstance(lp, dict)]
+        if any(lp.get("is") == "hole" for lp in loops):
+            raise _NotRead(f"{what} has holes, and a flange's holes are not drawn yet")
+        outer = [lp for lp in loops if lp.get("is") == "outline"]
+        pieces = outer[0].get("pieces") if len(outer) == 1 else None
+        if not isinstance(pieces, list) or len(pieces) != 4 or any(not isinstance(pc, dict) or pc.get("is") != "line" for pc in pieces):
+            raise _NotRead(f"{what} is no rectangle, and a flange is drawn as a rectangle along a whole straight side today")
+        own = [frame.place(pc["from_mm"]) for pc in pieces]
+        lines = [(frame.place(pc["from_mm"]), frame.place(pc["to_mm"]))
+                 for lp in parent["loops"] if isinstance(lp, dict) and lp.get("is") == "outline"
+                 for pc in lp.get("pieces") or [] if isinstance(pc, dict) and pc.get("is") == "line"]
+        sides = corners[under]
+        stood = _stands(own, lines, sides)
+        if stood is None or not stood[2]:
+            raise _NotRead(f"{what} does not stand along the whole of one straight side of it, and a flange is drawn along a whole side "
+                           "today")
+        k, j, _ = stood
+        a, b = own[k], own[(k + 1) % 4]
+        far = (own[(k + 2) % 4] + own[(k + 3) % 4]) / 2
+        across = far - (a + b) / 2
+        height = float(np.linalg.norm(across))
+        way = across / height
+        if (min(np.linalg.norm(own[(k + 2) % 4] - (b + across)), np.linalg.norm(own[(k + 2) % 4] - (a + across))) > SAME_MM
+                or abs(float(way @ (b - a))) > SAME_MM):
+            raise _NotRead(f"{what} is no rectangle square to the side it stands on, and a flange is drawn so today")
+        p, q = sides[j], sides[(j + 1) % len(sides)]
+        along = (q - p) / float(np.linalg.norm(q - p))
+        normal = normals[under]
+        out = np.cross(along, normal)
+        if float((frame.place(parent["centre_mm"]) - p) @ out) > 0:  # away from the middle of the wall it stands on, as it is drawn
+            out = -out
+        lift = float(way @ normal)
+        angle = math.degrees(math.atan2(abs(lift), float(way @ out)))
+        if not SAME_DEGREES < angle < 180 - SAME_DEGREES:
+            raise _NotRead(f"{what} lies in that wall's plane, so it is no flange")
+        corners[ident] = [p, q, q + height * way, p + height * way]
+        normals[ident] = _side_a(np.cross(along, way))
+        found.append(_Flange(wall, under, j, height, angle, "a" if lift > 0 else "b", way, normals[ident]))
+    families: list[list[_Flange]] = []
+    for flange in found:
+        family = next((f for f in families if abs(f[0].height - flange.height) <= SAME_MM and abs(f[0].angle - flange.angle) <= SAME_DEGREES),
+                      None)
+        if family is None:
+            families.append([flange])
+        else:
+            family.append(flange)
+    named: dict[str, tuple[str, str]] = {}
+    for n, family in enumerate(families):
+        stem = ("flanges" if len(family) > 1 else "flange") + ("" if len(families) == 1 else f"_{chr(ord('a') + n)}")
+        height = sizes.size(f"{stem}_height_mm", float(np.mean([f.height for f in family])))["size"]
+        angle = sizes.size(f"{stem}_angle_degrees", float(np.mean([f.angle for f in family])))["size"]
+        for flange in family:
+            named[str(flange.wall["id"])] = (height, angle)
+    moves, ids = [], {str(base["id"]): PLATE}
+    for n, flange in enumerate(found, start=1):
+        ident = str(flange.wall["id"])
+        ids[ident] = f"flange-{n}"
+        stands = corners_lin[flange.parent]
+        p, q = stands[flange.side_of], stands[(flange.side_of + 1) % len(stands)]
+        height, angle = named[ident]
+        rise = [_Lin({height: float(v)}) for v in flange.way]
+        corners_lin[ident] = [p, q, [c + r for c, r in zip(q, rise)], [c + r for c, r in zip(p, rise)]]
+        moves.append({"id": ids[ident], "move": "flange",
+                      "on": {"wall": ids[flange.parent], "edge_at_mm": [(c + d).times(0.5).ref() for c, d in zip(p, q)]},
+                      "height_mm": {"size": height}, "angle_degrees": {"size": angle}, "side": flange.turn})
+    return moves
+
+
 def rebuild(part_map: Any) -> Rebuilt:
     """The part as building moves whose numbers are named sizes (see the module), or why it cannot be rebuilt yet. Nothing is drawn: a
     description is offered only once it is drawn again and found to be the same part (`prove`, `rebuild_part`)."""
     from .part_recipe import MOST_SIZES, RecipeRefused, read_recipe
 
     try:
-        wall = _wall(part_map)
+        wall, standing = _walls(part_map)
         frame = _frame(wall)
         loops = wall["loops"]
         outer = [loop for loop in loops if isinstance(loop, dict) and loop.get("is") == "outline"]
@@ -681,6 +931,8 @@ def rebuild(part_map: Any) -> Rebuilt:
             frame.turn(max(off, key=lambda hole: round(float(np.linalg.norm(hole.centre)) / SAME_MM)).centre)
             holes = [_hole(loop, frame) for loop in loops if isinstance(loop, dict) and loop.get("is") == "hole"]
         moves = [{"id": PLATE, "move": "sheet", "outline": outline}, *_cutouts(holes, sizes, centred)]
+        if standing:
+            moves += _flanges(standing, wall, outline, frame, sizes)
         if len(sizes.values) > MOST_SIZES:
             raise _NotRead(f"The part would need {len(sizes.values)} named sizes, and a part is drawn from at most {MOST_SIZES}")
         description = {"schema": SCHEMA, "sizes": {name: (int(v) if name.endswith("_count") else v) for name, v in sizes.values.items()},

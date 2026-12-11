@@ -319,24 +319,132 @@ def test_an_airfoil_part_is_rebuilt_from_its_nose_wherever_and_whichever_face_up
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
+ANGLED = {"schema": "anisotropy.drawn-part.v2", "sizes": {"lip_mm": 30, "tab_mm": 20, "tip_mm": 12, "lip_degrees": 75, "tab_degrees": 110,
+                                                          "tip_degrees": 90}, "moves": [
+    {"id": "base", "move": "sheet", "outline": {"is": "polygon", "points_mm": [[0, 0], [120, 0], [120, 50], [50, 50], [50, 90], [0, 90]]}},
+    {"id": "h", "move": "cutout", "in": "base", "shape": {"is": "round", "diameter_mm": 10}, "at_mm": [25, 25],
+     "repeat": {"count": 3, "step_mm": [35, 0]}},
+    {"id": "lip", "move": "flange", "on": {"wall": "base", "edge_at_mm": [120, 25, 0]}, "height_mm": {"size": "lip_mm"},
+     "angle_degrees": {"size": "lip_degrees"}, "side": "a"},
+    {"id": "tab", "move": "flange", "on": {"wall": "base", "edge_at_mm": [25, 90, 0]}, "height_mm": {"size": "tab_mm"},
+     "angle_degrees": {"size": "tab_degrees"}, "side": "b"},
+    {"id": "tip", "move": "flange", "on": {"wall": "lip", "edge_at_mm": [128, 25, 29]}, "height_mm": {"size": "tip_mm"},
+     "angle_degrees": {"size": "tip_degrees"}, "side": "a"}]}
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_a_sheet_with_flanges_is_rebuilt_as_its_base_and_flanges_wherever_and_whichever_face_up_the_file_lies(tmp_path, flip):
+    # ADR-0226 amendment 4: an L-shaped base with three holes, a lip bent 75 degrees, a tab bent 110 the other way, and a tip square on
+    # the lip, sent as surfaces turned anywhere: the base is the sheet, each other wall a flange by its height and angle
+    found = drawn_file(tmp_path, "angled", ANGLED, flip=flip)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    sizes = rebuilt.description["sizes"]
+    assert {name: sizes[name] for name in sizes if name.startswith("flange")} == {
+        "flange_a_height_mm": 30.0, "flange_a_angle_degrees": 75.0, "flange_b_height_mm": 20.0, "flange_b_angle_degrees": 110.0,
+        "flange_c_height_mm": 12.0, "flange_c_angle_degrees": 90.0}
+    flanges = [move for move in rebuilt.description["moves"] if move["move"] == "flange"]
+    assert [move["on"]["wall"] for move in flanges] == ["plate", "plate", "flange-1"]  # the tip stands on the lip
+    # the point naming each side is a sum of the sizes that place it, so a flange follows its side when a size changes
+    assert all(isinstance(v, (dict, float)) for move in flanges for v in move["on"]["edge_at_mm"])
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+    wider = {**sizes, "length_mm": sizes["length_mm"] + 30}
+    drawn = part_recipe.draw_recipe(part_recipe.read_recipe({**rebuilt.description, "sizes": wider}), tmp_path / "wider.step")
+    assert len(drawn.part_map["walls"]) == 4 and len(drawn.part_map["wall_joins"]) == 3
+
+
+def test_a_channel_and_a_hat_are_a_web_and_flanges_of_one_height_sharing_one_size(tmp_path):
+    for name, expected in (("c-channel", {"width_mm": 60.0, "length_mm": 400.0, "flanges_height_mm": 30.0, "flanges_angle_degrees": 90.0}),
+                           ("hat-stringer", {"width_mm": 20.0, "length_mm": 500.0, "flanges_a_height_mm": 25.0, "flanges_a_angle_degrees": 90.0,
+                                             "flanges_b_height_mm": 15.0, "flanges_b_angle_degrees": 90.0})):
+        recipe = json.loads((DESIGNS / f"{name}.json").read_text(encoding="utf-8"))["recipe"]
+        found = drawn_file(tmp_path, name, recipe)
+        answer = rebuild_part(found, tmp_path / f"{name}-again.step")
+        assert answer["rebuilt"], answer["why_not"]
+        assert {s["name"]: s["value"] for s in answer["sizes"]} == expected
+
+
+def two_holed_walls(occ):
+    # a 80 x 60 base with two holes and a 40 mm wall square on its far side with one hole: the base has more holes, so it is the sheet
+    occ.addRectangle(0, 0, 0, 80, 60)
+    wall = occ.addRectangle(0, 0, 0, 80, 40)
+    occ.rotate([(2, wall)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.translate([(2, wall)], 0, 60, 0)
+    occ.cut([(2, wall)], [(2, occ.addDisk(40, 60, 20, 5, 5, zAxis=[0, 1, 0]))])
+    occ.cut([(2, 1)], [(2, occ.addDisk(20 + 40 * k, 20, 0, 4, 4)) for k in range(2)])
+    occ.fragment(occ.getEntities(2), [])
+
+
+def short_wall(occ):
+    # a 40 mm wide wall standing on the middle of an 80 mm side
+    occ.addRectangle(0, 0, 0, 80, 60)
+    wall = occ.addRectangle(0, 0, 0, 40, 30)
+    occ.rotate([(2, wall)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.translate([(2, wall)], 20, 60, 0)
+    occ.fragment(occ.getEntities(2), [])
+
+
+def surfaces(tmp_path, name, build, turned=TURNED):
+    """The map of a part made of surfaces by `build(occ)`, turned and shifted as a file from anywhere would be."""
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.add(name)
+        occ = gmsh.model.occ
+        build(occ)
+        occ.synchronize()
+        axis, degrees, shift = turned
+        faces = gmsh.model.getEntities(2)
+        occ.rotate(faces, 0, 0, 0, *axis, math.radians(degrees))
+        occ.translate(faces, *shift)
+        occ.synchronize()
+        path = tmp_path / f"{name}.step"
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+    return part_map.read_part_map(path)
+
+
+def bent_l(occ):
+    # an L bent from 2 mm sheet: legs of 60 and 40 mm outside, 80 mm wide, its bend rounded 3 mm inside and 5 mm outside
+    body, _ = occ.fuse([(3, occ.addBox(0, 0, 0, 60, 80, 2))], [(3, occ.addBox(0, 0, 0, 2, 80, 40))])
+    volume = body[0][1]
+    for corner, radius in (((2, 0, 2, 2, 80, 2), 3.0), ((0, 0, 0, 0, 80, 0), 5.0)):
+        occ.synchronize()
+        edge = next(tag for _, tag in gmsh.model.getEntities(1)
+                    if all(abs(a - b) < 1e-6 for a, b in zip(gmsh.model.getBoundingBox(1, tag), corner)))
+        volume = occ.fillet([volume], [edge], [radius])[0][1]
+
+
+def test_a_flange_with_holes_or_on_part_of_a_side_and_a_solid_of_several_walls_say_why(tmp_path):
+    assert rebuild(surfaces(tmp_path, "holed", two_holed_walls)).reasons == (
+        "The wall W2, standing on W1, has holes, and a flange's holes are not drawn yet",)
+    assert rebuild(surfaces(tmp_path, "short", short_wall)).reasons == (
+        "The wall W2, standing on W1, does not stand along the whole of one straight side of it, and a flange is drawn along a whole "
+        "side today",)
+    found, _ = solid(tmp_path, "bent", bent_l)
+    assert rebuild(found).reasons == ("It is a solid of several walls (a bent or welded part), and a part of several walls is rebuilt "
+                                      "from a file of its surfaces today",)
+
+
 def _library():
     return [pytest.param(json.loads(path.read_text(encoding="utf-8")), id=path.stem) for path in sorted(DESIGNS.glob("*.json"))]
 
 
 @pytest.mark.parametrize("design", _library())
 def test_each_design_of_the_library_drawn_as_a_customer_would_send_it_is_rebuilt_or_says_why(tmp_path, design):
-    # no rule for any one design: a flat sheet of straight edges, rounded corners or a NACA airfoil, with round holes, is rebuilt and
-    # proved; any other part says why
+    # no rule for any one design: a flat sheet of straight edges, rounded corners or a NACA airfoil, with round holes, and flat walls
+    # joined edge to edge (a bracket, a channel, a Z, a hat) are rebuilt and proved; any other part says why
     recipe = design["recipe"]
     found = part_recipe.draw_recipe(part_recipe.read_recipe(recipe), tmp_path / "theirs.step").part_map
     answer = rebuild_part(found, tmp_path / "again.step")
-    walls = found["walls"]
-    if len(walls) == 1 and walls[0]["shape"]["is"] == "flat":
+    moves = [move["move"] for move in recipe["moves"]]
+    if moves.count("sheet") + moves.count("profile") == 1 and set(moves) <= {"sheet", "cutout", "flange", "profile"}:
         assert answer["rebuilt"], answer["why_not"]
         assert len(answer["sizes"]) <= len(recipe["sizes"]) + 3
     else:
         assert not answer["rebuilt"] and answer["description"] is None
-        assert answer["why_not"] and "today" in answer["why_not"][0]
+        assert answer["why_not"] and ("today" in answer["why_not"][0] or "yet" in answer["why_not"][0])
 
 
 def test_a_solid_file_of_a_library_design_is_matched_to_it_at_its_mid_surface(tmp_path):
@@ -359,9 +467,9 @@ def test_a_part_of_several_walls_or_a_curved_outline_that_is_no_naca_airfoil_say
     (reason,) = rebuild(found).reasons
     assert reason.startswith("Its outline has curved edges that are no NACA four-digit airfoil (the nearest, NACA ") and reason.endswith(
         "mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and NACA four-digit airfoils today")
-    bracket = json.loads((DESIGNS / "angle-bracket.json").read_text(encoding="utf-8"))["recipe"]
-    found = part_recipe.draw_recipe(part_recipe.read_recipe(bracket), tmp_path / "bracket.step").part_map
-    assert rebuild(found).reasons == ("A part is rebuilt into named sizes from one flat wall today, and this part has 2 walls",)
+    box = json.loads((DESIGNS / "box-spar.json").read_text(encoding="utf-8"))["recipe"]
+    found = part_recipe.draw_recipe(part_recipe.read_recipe(box), tmp_path / "box.step").part_map
+    assert rebuild(found).reasons == ("Its walls close round on themselves (a tube, a box or a ring of walls), which is not rebuilt yet",)
     assert rebuild({"walls": "none"}).description is None
 
 
