@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readCase, StudioError, type CaseRecord } from "../lib/studio-api";
-import { caseBadge, caseDay, caseLine, WHY_MOST } from "../lib/part-case";
+import { caseBadge, caseDay, caseLine, casePulledBack, WHY_MOST } from "../lib/part-case";
 import { readFileSync } from "node:fs";
 
 // A job's sign-off as the page words it (ADR-0222): nothing while the job is open, a word or two once it is closed or withdrawn, and
 // who did it and when for a sign-in that may close jobs.
 
 const OPEN: CaseRecord = { status: "open", may_close: false, ready: false, not_ready: "This model has no finished solve yet. Solve it and check the answer, then close the job.",
-  closed_by: null, closed_at: null, withdrawn_by: null, withdrawn_at: null, withdrawn_why: null, changed_since: null, remembered: false };
+  closed_by: null, closed_at: null, withdrawn_by: null, withdrawn_at: null, withdrawn_why: null, changed_since: null, remembered: false, pulled_back: [] };
 const CLOSED: CaseRecord = { ...OPEN, status: "closed", may_close: true, ready: true, not_ready: null, closed_by: "engineer@example.com", closed_at: "2026-12-11T12:00:00+00:00",
   changed_since: false, remembered: true };
 const WITHDRAWN: CaseRecord = { ...CLOSED, status: "withdrawn", withdrawn_by: "engineer@example.com", withdrawn_at: "2026-12-12T12:00:00+00:00",
@@ -36,6 +36,21 @@ test("a withdrawn job says so with its reason, and a time that does not read is 
   assert.equal(caseLine(WITHDRAWN), "Withdrawn by engineer@example.com on 12 December 2026: The load was on the wrong face.");
   assert.equal(caseDay("not a time"), "");
   assert.equal(caseLine({ ...CLOSED, closed_at: "not a time", closed_by: null }), "Closed as verified.");
+});
+
+test("a closed job a solver fix pulls back says so, with what was wrong and the two ways out (ADR-0222 amendment 4)", () => {
+  const what = "A clamped edge was left free to turn about its own line, so the part read too soft.";
+  const pulled: CaseRecord = { ...CLOSED, remembered: false, pulled_back: [{ fault: "clamped-edge-free-to-turn", what }] };
+  assert.deepEqual(caseBadge(pulled), { state: "pulled-back", words: "Closed as verified · pulled back",
+    title: "Closed as verified on 11 December 2026. A fault in the solver was fixed after this job was solved, so it is not used as a past job until it is solved and closed again." });
+  assert.equal(caseBadge({ ...pulled, changed_since: true })?.state, "pulled-back"); // solved again and not yet closed again: still pulled back
+  assert.equal(casePulledBack(pulled), `A fault in the solver was fixed after this job was solved: ${what} It is not used as a past job until the model is solved again and closed again, or the job is withdrawn.`);
+  assert.equal(casePulledBack(CLOSED), null);
+  assert.equal(casePulledBack({ ...pulled, status: "withdrawn" }), null); // withdrawn, it is a withdrawn job like any other
+  assert.equal(caseBadge({ ...pulled, status: "withdrawn", withdrawn_at: null })?.state, "withdrawn");
+  // the faults are read as the service writes them, and anything else in the list is left out
+  assert.deepEqual(readCase({ ...pulled, pulled_back: [{ fault: "clamped-edge-free-to-turn", found: "2026-12-11", what, record: null }, { fault: 3 }, "x"] }).pulled_back, pulled.pulled_back);
+  assert.deepEqual(readCase({ ...CLOSED, pulled_back: undefined }).pulled_back, []);
 });
 
 test("the sign-off is read as the service writes it, and another shape is refused", () => {

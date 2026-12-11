@@ -354,6 +354,7 @@ class Staged:
     reason: str | None = None
     writer: str = "template"
     model: str | None = None
+    version: str | None = None  # the orchestrator's version that listed the stages, when they are picked up from an earlier request
 
 
 def _twice(assistant: Any, calls: list, view: Callable[[dict[str, Any] | None], dict[str, Any]], schema: dict[str, Any], system: str,
@@ -398,6 +399,35 @@ def carry_answer(stages: list[dict[str, Any]], answer: str | None) -> list[dict[
         if not stage["only_reads"]:
             stage["words"] = [*stage["words"], answer]
             break
+    return stages
+
+
+# what a stage holds as the orchestrator listed it, before any work: a stage picked up again starts from these (`resume`)
+LISTED = ("n", "agents", "shown", "does", "words", "from_result", "only_reads", "approval")
+
+
+def resume(earlier: list[dict[str, Any]], answer: str | None) -> list[dict[str, Any]] | None:
+    """The stages of a request that ended with a stage's question, picked up again with the engineer's answer (amendment 17), so the
+    sentence is not listed again and no stage is worked twice: each stage that ended before the one that asked is kept as it ended (its
+    plan, run and facts with it: its change stands on the model); the stage that asked starts again as it was listed, with the words
+    it was to be planned with and the answer after them (`answered`), and is planned at once, never chosen again from what the stages
+    before it found; the stages after it as listed. None when there is no answer, or the stage the request stands at is not a working
+    stage whose plan asked: the sentence is then listed afresh (amendment 14)."""
+    asked = current(earlier) if answer else None
+    if asked is None or asked["state"] != "planned" or not asked.get("plan") or asked["only_reads"] or confirms(asked):
+        return None
+    stages: list[dict[str, Any]] = []
+    for stage in earlier:
+        if stage["n"] < asked["n"]:
+            stages.append(dict(stage))
+            continue
+        fresh = {key: stage[key] for key in LISTED}
+        fresh.update(id=str(uuid.uuid4()), state="planned", plan=None, run=None, facts=None, note=None)
+        if stage["n"] == asked["n"]:
+            if not any(quotes(answer, word) for word in fresh["words"]):
+                fresh["words"] = [*fresh["words"], answer]
+            fresh["answered"] = answer
+        stages.append(fresh)
     return stages
 
 
