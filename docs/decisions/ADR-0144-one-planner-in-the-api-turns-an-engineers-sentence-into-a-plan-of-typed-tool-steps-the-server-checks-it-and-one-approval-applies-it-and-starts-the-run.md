@@ -1,6 +1,6 @@
 # ADR-0144: One planner in the API turns an engineer's sentence into a plan of typed tool steps, the server checks it, and one approval applies it and starts the run
 
-- Status: Proposed; a coupon's or a plate's run step is settled by the server from its job, and every answer step is carried, since amendment 2; a part read from a STEP file is a kind of plan, since amendment 3 ([ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md)); one message may be up to 6,000 characters, since amendment 4; a layup is one step, a plan holds 24 steps and several cases are planned one at a time, since amendment 5; a repair is planned no bond run for its elastic limit load, since amendment 6; a repair's several cases are planned one at a time too, since amendment 7; a repair's plan may carry the repair until its plies and its bond cannot hold the load, the page starting and following the run, since amendment 8; a wing's and a repair's plan that works or answers with no change, while the sentence asks for one no step makes, is refused as a coupon's is, since amendment 9; a blank coupon takes the test its statement names before the plan, since amendment 11; a step's quote is compared with the sentence without a pasted statement's layout marks, by [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) amendment 15
+- Status: Proposed; a coupon's or a plate's run step is settled by the server from its job, and every answer step is carried, since amendment 2; a part read from a STEP file is a kind of plan, since amendment 3 ([ADR-0171](ADR-0171-a-sentence-about-any-part-is-planned-by-the-planners-one-call-into-typed-steps-on-edge-groups-the-server-makes-and-a-service-not-available-yet-is-answered-in-the-servers-words.md)); one message may be up to 6,000 characters, since amendment 4; a layup is one step, a plan holds 24 steps and several cases are planned one at a time, since amendment 5; a repair is planned no bond run for its elastic limit load, since amendment 6; a repair's several cases are planned one at a time too, since amendment 7; a repair's plan may carry the repair until its plies and its bond cannot hold the load, the page starting and following the run, since amendment 8; a wing's and a repair's plan that works or answers with no change, while the sentence asks for one no step makes, is refused as a coupon's is, since amendment 9; a blank coupon takes the test its statement names before the plan, since amendment 11; a step's quote is compared with the sentence without a pasted statement's layout marks, by [ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) amendment 15; a plan's answers are asked all at once, and one not given stops no other, since amendment 15
 - Date: 2026-11-26
 - Decided by: Founder, 2026-11-25 ("Mockup and plan first"); 2026-11-26 ("let's cpntinue with our agentic engineering"; on the four choices of the plan: "number 4 everyone gets it no need for foudners anymore we need to scale fast now and progress faster", the other three taken as recommended; "ok i need you to deploy agents to finsiht eh rest of the plans") | Drafted by: Claude Code
 - Related: [ADR-0143](ADR-0143-a-models-setup-is-changed-through-typed-tools-in-the-api-that-the-page-the-mcp-server-and-the-workspaces-planner-share-and-the-server-keeps-its-versions.md) (the typed tools and the versions), [ADR-0088](ADR-0088-the-model-proposes-rows-from-the-engineers-words-a-source-guard-keeps-what-the-message-writes-and-the-engineer-ticks-what-enters.md) (the engineer applies), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (guards and caps), [ADR-0120](ADR-0120-each-call-to-the-language-model-is-kept-as-a-row-with-who-asked-what-for-the-tokens-billed-and-their-cost-read-through-three-views.md) (cost rows), [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md) (question banks), [ADR-0102](ADR-0102-a-question-of-why-about-a-result-is-answered-in-words-from-the-results-fact-sheet-and-the-matching-sections-of-our-own-theory-pages-named-under-the-answer.md) (answers in words), `api/src/anisotropy_api/planner.py`, `api/src/anisotropy_api/planner_kinds.py`, `components/studio/plan-card.tsx`, `tests/fixtures/planner/`
@@ -282,3 +282,38 @@ Amendment 6 is the bond's limit in a repair's plan (PR #412); this one follows i
 - `tests/test_specialists.py` holds the planner's new words (`tests/fixtures/specialists/words.json`, rewritten by its switch).
 - The planner bank has the question offline and live (Case 1 of 4).
 - No real-model evidence yet.
+
+## Amendment 15, 2026-12-11 (a plan's answers are asked all at once, and an answer not given stops no other; not yet confirmed by the founder)
+
+**Context.** Amendment 2 had the page ask a plan's answer steps one at a time in the plan's order, and none after one that was not given. Each answer is its own question of the same result, read from the same fact sheet, so the order bought nothing:
+- Asked in turn, each answer waited on the one before it. A plan's answers took one model call after another, with the page's report of each step between them. In the plate strip of 2026-12-11 (live commit 984a1dab, read from `model_call_times`), three answers took 12 s in turn, each call 2 to 4 s.
+- One answer that could not be read ("No answer to read in this result") skipped every answer after it, and the server stopped the plan at it. In the same run the last of the three answers was not read, and the stage was given back to its planner for two more calls (ADR-0191 amendment 16).
+- The wing, repair, part and joint pages already asked every ready answer at once (`components/workspace/*-plan.tsx`), but their steps' view (`kindViews`) still skipped every answer after one that failed. An answer given before it then showed as skipped, and its report was refused.
+
+The founder asked on 2026-12-11 that the agents answer faster, and approved the plan whose fourth part is to run in parallel what does not depend on another step ("ok lets start making this fast i like your plan").
+
+**Options.**
+1. Keep the order, and only stop skipping after a failed answer. Rejected: the answers would still wait on each other.
+2. Ask the answers in one model call. Rejected for now: it changes the result-answer route and its question bank, and each answer has its own guards and its own place reading (ADR-0181 amendment 1).
+3. Ask every answer at once, and let an answer not given fail alone. Chosen.
+
+**Decision.**
+- **The page** (`lib/plan-steps.ts` `answersDue`, `components/studio/plan-card.tsx`) asks every answer step that has not started, once the QA has let the result through, and each once. An answer not given is shown failed. The others are still asked, shown and reported with their own words. No answer is asked on a result the QA stopped or skipped, as before.
+- **A kind's steps** (`lib/plan-kinds.ts` `kindViews`): a failed or skipped answer skips no step after it. A step that is not an answer still skips every step after it.
+- **The server** (`planner.report_step`, `plan_state`):
+  - A failed answer fails alone. Other answers are left as they stand and may still start. Steps that are not answers and had not ended after it are skipped, as before.
+  - Any other failed step stops the plan as before, and no answer starts on it.
+  - While only answers have failed, the plan is `running` until every answer has ended, then `stopped`. A stage waiting on it waits until then. ADR-0191 amendment 18 ends such a stage as done rather than planning it again.
+
+**Evidence.**
+- `cd api && uv run pytest -q tests/test_planner_runs.py tests/test_planner.py`: 70 pass. Two new tests:
+  - an answer not given leaves the other two to run and end;
+  - a QA that fails still skips every answer, and no answer starts on it.
+- `npx tsx --test tests/plan-answers.test.ts tests/plan-kinds.test.ts`:
+  - two answers are due at once;
+  - after a failed answer the other is still due and keeps its words;
+  - a kind's second answer is not skipped after a first not given.
+- `npm test`: 1,106 pass.
+- The browser scenario "a plan with two answers asks both at once" (`tests/browser/workspace.spec.ts`) sees both answers asked together.
+- Time saved on the live site: not yet measured; it is read from `model_call_times` after the deploy.
+

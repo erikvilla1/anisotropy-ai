@@ -49,10 +49,10 @@ function stateOf(step: PlanStep, plan: Plan, p: PlanProgress, before: Map<string
     if (!p.qa) return { state: ran === "done" ? "running" : "planned", note: null };
     return { state: p.qa.verdict === "stop" ? "failed" : "done", note: p.qa.headline };
   }
-  // an answer: given only on a result the QA let through, each answer step its own, in order; none after one that was not given
-  const earlier = before.get("answer");
-  if (stopped || before.get("qa") === "failed" || before.get("qa") === "skipped" || earlier === "failed" || earlier === "skipped") return { state: "skipped", note: null };
-  const mine = p.answers ? p.answers[step.n] ?? null : earlier === undefined ? p.answer : null;
+  // an answer: given only on a result the QA let through, each answer step its own; one that was not given stops no other, since each
+  // reads the same result on its own (ADR-0144 amendment 15)
+  if (stopped || before.get("qa") === "failed" || before.get("qa") === "skipped") return { state: "skipped", note: null };
+  const mine = p.answers ? p.answers[step.n] ?? null : before.get("answer") === undefined ? p.answer : null;
   if (!mine) return { state: "planned", note: null };
   return { state: mine.state, note: mine.line };
 }
@@ -67,14 +67,13 @@ export function stepViews(plan: Plan, progress: PlanProgress): StepView[] {
   });
 }
 
-/** The answer step to ask now, by its number: the first one that is not done, when it has not started, the QA let the result through
- * and every answer before it is done. Null while one is under way, after one that was not given, and when none is left. So a plan's
- * answers are asked one at a time, in the plan's order, each once. */
-export function answerDue(views: StepView[]): number | null {
+/** The answer steps to ask now, by their numbers in the plan's order: every one that has not started, once the QA let the result
+ * through; none before. So a plan's answers are asked all at once, each once, whether or not another was given (ADR-0144 amendment
+ * 15): each is its own question of the same result, and asked one after the other they waited on each other for nothing. */
+export function answersDue(views: StepView[]): number[] {
   const qa = views.find((v) => v.tool === "qa");
-  if (qa && qa.state !== "done") return null;
-  const next = views.filter((v) => v.tool === "answer").find((v) => v.state !== "done");
-  return next && next.state === "planned" ? next.n : null;
+  if (qa && qa.state !== "done") return [];
+  return views.filter((v) => v.tool === "answer" && v.state === "planned").map((v) => v.n);
 }
 
 /** Whether every step has ended, and how many are done: the card's count ("4 of 6 done"). */
