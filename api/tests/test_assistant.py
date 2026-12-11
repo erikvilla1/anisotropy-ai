@@ -129,6 +129,45 @@ def test_the_claude_writer_keeps_a_draft_the_guard_passes():
     assert "temperature" not in call and "thinking" not in call
 
 
+def test_only_the_features_named_fast_ask_for_fast_mode_and_a_fast_rate_limit_is_asked_again_at_standard_speed():
+    """ADR-0224: a call of a feature the deployment names fast sends `speed: "fast"`, once and without the SDK's retries; past fast
+    mode's own rate limit it is asked again at once at standard speed; every other feature's call is as before."""
+    import anthropic
+    import httpx2 as httpx
+
+    client = StubClient("The coupon carries 16211 N in tension.")
+    writer = ClaudeAssistant("claude-opus-5-5", client=client, fast=["explain_result"])
+    writer.explain_result(FACTS, TEMPLATE)
+    writer.explain_setup(CHECKLIST, ["The setup is ready to solve."])
+    assert [call.get("speed") for call in client.calls] == ["fast", None]
+
+    limited = anthropic.RateLimitError("fast mode's limit", response=httpx.Response(429, request=httpx.Request("POST", "https://x")), body=None)
+
+    class FastLimited(StubClient):
+        def __init__(self):
+            super().__init__("The coupon carries 16211 N in tension.")
+            standard = self.beta.messages.create
+
+            def create(**kwargs):
+                if kwargs.get("speed") == "fast":
+                    self.calls.append(kwargs)
+                    raise limited
+                return standard(**kwargs)
+
+            self.beta = SimpleNamespace(messages=SimpleNamespace(create=create))
+            self.options = []
+
+        def with_options(self, **options):
+            self.options.append(options)
+            return self
+
+    other = FastLimited()
+    draft = ClaudeAssistant("claude-opus-5-5", client=other, fast=["explain_result"]).explain_result(FACTS, TEMPLATE)
+    assert draft.writer == "anthropic" and [call.get("speed") for call in other.calls] == ["fast", None]
+    assert other.options == [{"max_retries": 0}]
+    assert assistant_for("anthropic", "claude-opus-5-5", ("plan_steps",)).fast == frozenset({"plan_steps"})
+
+
 def test_the_instructions_go_as_one_block_marked_for_the_prompt_cache():
     """ADR-0220: every call of the writer states its instructions the same way, whole and first, so the provider keeps them after
     the first request and the next within five minutes reads them at a twentieth of the price. The words the model is shown do not

@@ -16,7 +16,7 @@ from anisotropy_api import access
 from anisotropy_api.assistant import ClaudeAssistant
 from anisotropy_api.cost_report import cache_share, report, table
 from anisotropy_api.main import MODEL_COST_HEADER, app
-from anisotropy_api.model_costs import FEATURES, PRICES_AS_OF, measure
+from anisotropy_api.model_costs import FAST_PRICES_AS_OF, FEATURES, PRICES_AS_OF, measure
 from anisotropy_api.records import ModelCallRow, record_model_calls
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
 
@@ -93,8 +93,10 @@ def test_a_long_prompt_a_us_only_call_fast_mode_and_an_unknown_model():
     assert measure("explain_result", "claude-opus-5-5", "low", answer(used=us), "", 1.0).cost_usd == Decimal("0.033000")
     fast = usage()
     fast.speed = "fast"
-    unpriced = measure("explain_result", "claude-opus-5-5", "low", answer(used=fast), "", 1.0)
-    assert unpriced.cost_usd is None and unpriced.prices_as_of is None and unpriced.output_tokens == 900
+    quick = measure("explain_result", "claude-opus-5-5", "low", answer(used=fast), "", 1.0)
+    assert quick.cost_usd == Decimal("0.060000") and quick.prices_as_of == FAST_PRICES_AS_OF  # fast mode's list: twice the standard (ADR-0224)
+    unpriced = measure("explain_result", "claude-sonnet-5-5", "low", answer(model="claude-sonnet-5-5", used=fast), "", 1.0)
+    assert unpriced.cost_usd is None and unpriced.prices_as_of is None and unpriced.output_tokens == 900  # no fast price for it
     other = measure("explain_result", "claude-unlisted-9", "low", answer(model="claude-unlisted-9"), "", 1.0)
     assert other.cost_usd is None and other.model == "claude-unlisted-9"
 
