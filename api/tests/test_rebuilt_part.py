@@ -31,6 +31,13 @@ from anisotropy_api.rebuilt_part import is_rebuilt_name, rebuilt_design, size_ro
     ("hole_pitch_y_mm", [], "the spacing of the holes, centre to centre, along the part (y)"),
     ("hole_row_pitch_mm", [], "the spacing between the rows of holes"),
     ("hole_row_pitch_x_mm", [], "the spacing between the rows of holes, across the part (x)"),
+    # rounded corners (ADR-0226 amendment 2): an outside corner's radius, an inside one's, a letter each where one kind has several
+    ("corner_radius_mm", [], "the radius of the part's rounded corners"),
+    ("inside_corner_radius_mm", [], "the radius of the part's rounded inside corners"),
+    ("corner_b_radius_mm", ["corner_a_radius_mm"],
+     "the radius of the part's rounded corners B, the 2nd radius met going round the outline from its corner nearest x = 0, y = 0"),
+    ("cutout_corner_radius_mm", [], "the radius of the rounded corners of the cutout"),
+    ("cutout_b_corner_radius_mm", ["cutout_b_count"], "the radius of the rounded corners of each cutout B"),
 ])
 def test_each_size_of_a_rebuilt_part_says_what_it_is_from_its_name_and_the_parts_other_names(name, beside, words):
     # a family is one hole until the part names its count, then each of a row and the first of it
@@ -39,7 +46,7 @@ def test_each_size_of_a_rebuilt_part_says_what_it_is_from_its_name_and_the_parts
 
 def test_a_name_outside_the_grammar_is_no_rebuilt_size_and_is_said_as_its_own_words():
     assert not is_rebuilt_name("spar_gap_mm") and size_role("spar_gap_mm") == "spar gap"
-    assert not is_rebuilt_name("hole_depth_mm") and not is_rebuilt_name(3)
+    assert not is_rebuilt_name("hole_depth_mm") and not is_rebuilt_name(3) and not is_rebuilt_name("corner_radius_a_mm")
     assert (size_unit("hole_count"), size_unit("slot_x_mm"), size_unit("turn_degrees")) == ("count", "mm", "degrees")
     assert rebuilt_design(["width_mm", "spar_gap_mm"]) is None and rebuilt_design([]) is None
     design = rebuilt_design(["width_mm", "hole_diameter_mm", "hole_count"])

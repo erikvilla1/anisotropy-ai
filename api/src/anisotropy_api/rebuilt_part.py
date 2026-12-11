@@ -10,10 +10,13 @@ model holds them, and checked against these names.
 The grammar (ADR-0226):
 
 - the outline: `width_mm` (across the part, x), `length_mm` (along it, y), `diameter_mm` (a round part); a polygon's corners step at
-  `step_x<k>_mm` and `step_y<k>_mm`, the k-th place from the corner;
+  `step_x<k>_mm` and `step_y<k>_mm`, the k-th place from the corner; its rounded corners' radius `corner_radius_mm` (outside corners)
+  and `inside_corner_radius_mm` (inside corners), with a letter for each radius where corners of one kind have several
+  (`corner_a_radius_mm`, in the order met going round the outline from its corner nearest the origin) (ADR-0226 amendment 2);
 - the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
   number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
-  and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `x_mm` and `y_mm` (where the first one's centre is); `count`,
+  and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
+  `y_mm` (where the first one's centre is); `count`,
   `pitch_mm` (or `pitch_x_mm` and `pitch_y_mm`, a slanting row) and `row_pitch_mm` (or `row_pitch_x_mm`, `row_pitch_y_mm`).
 """
 
@@ -26,15 +29,17 @@ from typing import Any
 REBUILT_DESIGN = "rebuilt-from-your-file"  # the id a model's `design` holds for a part rebuilt from its own file: no library design's
 NAME = "Your part, rebuilt from its file"
 WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as named sizes: its outline (a rectangle, a polygon of straight "
-         "edges or a circle) and its holes (round holes, slots and cutouts, those in a row by their count and spacing). Drawn again at "
-         "these sizes it is the file's part to within 0.01 mm. Places are measured from the corner of the part's outline where x and y "
-         "are least (a round part's centre); y runs along the part, x across it.")
+         "edges or a circle, its corners sharp or rounded) and its holes (round holes, slots and cutouts, a cutout's corners sharp or "
+         "rounded, those in a row by their count and spacing). Drawn again at these sizes it is the file's part to within 0.01 mm. Places "
+         "are measured from the corner of the part's outline where x and y are least (where a rounded corner's sides would meet; a round "
+         "part's centre); y runs along the part, x across it.")
 SAME_MM = 0.01  # how near the drawing at these sizes lay to the customer's file (`part_rebuild.SAME_PART_MM`)
 UNITS = {"_mm": "mm", "_degrees": "degrees", "_count": "count"}
 _OUTLINE = {"width_mm": "the part's width, across it (x)", "length_mm": "the part's length, along it (y)", "diameter_mm": "the part's diameter"}
 _STEP = re.compile(r"step_([xy])(\d+)_mm")
-_FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|x_mm|y_mm|count|pitch_mm|"
-                      r"pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)")
+_CORNER = re.compile(r"(inside_)?corner(?:_([a-z]))?_radius_mm")
+_FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|"
+                      r"count|pitch_mm|pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)")
 _PLURAL = {"hole": "holes", "slot": "slots", "cutout": "cutouts"}
 
 
@@ -45,7 +50,7 @@ def size_unit(name: str) -> str:
 
 def is_rebuilt_name(name: Any) -> bool:
     """Whether a name is one a rebuilt part's size can have (the grammar above)."""
-    return isinstance(name, str) and (name in _OUTLINE or bool(_STEP.fullmatch(name)) or bool(_FEATURE.fullmatch(name)))
+    return isinstance(name, str) and (name in _OUTLINE or any(grammar.fullmatch(name) for grammar in (_STEP, _CORNER, _FEATURE)))
 
 
 def size_role(name: str, names: Iterable[str] = ()) -> str:
@@ -58,6 +63,14 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
     if step:
         axis, n = step.groups()
         return f"where the outline steps, {'across the part (x)' if axis == 'x' else 'along the part (y)'}: the {_ordinal(int(n))} step from the corner"
+    corner = _CORNER.fullmatch(name)
+    if corner:
+        inside, letter = corner.groups()
+        corners = f"the part's rounded {'inside ' if inside else ''}corners"
+        if not letter:
+            return f"the radius of {corners}"
+        return (f"the radius of {corners} {letter.upper()}, the {_ordinal(ord(letter) - ord('a') + 1)} radius met going round the outline "
+                "from its corner nearest x = 0, y = 0")
     feature = _FEATURE.fullmatch(name)
     if not feature:
         return name.rsplit("_", 1)[0].replace("_", " ") if name.endswith(tuple(UNITS)) else name.replace("_", " ")
@@ -73,6 +86,7 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
         "length_mm": f"the length of {one}, tip to tip" if word == "slot" else f"the length of {one}",
         "width_mm": f"the width of {one}" + ("" if word == "slot" else ", across the part (x)"),
         "height_mm": f"the height of {one}, along the part (y)",
+        "corner_radius_mm": f"the radius of the rounded corners of {one}",
         "x_mm": f"where {first}'s centre is, across the part (x)",
         "y_mm": f"where {first}'s centre is, along the part (y)",
         "count": f"how many {many} in a row",

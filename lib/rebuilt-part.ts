@@ -15,7 +15,8 @@ const OUTLINE: Record<string, string> = {
   width_mm: "the part's width, across it (x)", length_mm: "the part's length, along it (y)", diameter_mm: "the part's diameter",
 };
 const STEP = /^step_([xy])(\d+)_mm$/;
-const FEATURE = /^(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|x_mm|y_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)$/;
+const CORNER = /^(inside_)?corner(?:_([a-z]))?_radius_mm$/;
+const FEATURE = /^(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)$/;
 const PLURAL: Record<string, string> = { hole: "holes", slot: "slots", cutout: "cutouts" };
 
 /** A named size's unit, from its name's ending. */
@@ -33,6 +34,13 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
   if (name in OUTLINE) return OUTLINE[name];
   const step = STEP.exec(name);
   if (step) return `where the outline steps, ${step[1] === "x" ? "across the part (x)" : "along the part (y)"}: the ${ordinal(Number(step[2]))} step from the corner`;
+  const corner = CORNER.exec(name);
+  if (corner) {
+    const corners = `the part's rounded ${corner[1] ? "inside " : ""}corners`;
+    if (!corner[2]) return `the radius of ${corners}`;
+    const nth = ordinal(corner[2].charCodeAt(0) - "a".charCodeAt(0) + 1);
+    return `the radius of ${corners} ${corner[2].toUpperCase()}, the ${nth} radius met going round the outline from its corner nearest x = 0, y = 0`;
+  }
   const feature = FEATURE.exec(name);
   if (!feature) {
     const ending = UNITS.find(([e]) => name.endsWith(e));
@@ -50,6 +58,7 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
     length_mm: word === "slot" ? `the length of ${one}, tip to tip` : `the length of ${one}`,
     width_mm: `the width of ${one}` + (word === "slot" ? "" : ", across the part (x)"),
     height_mm: `the height of ${one}, along the part (y)`,
+    corner_radius_mm: `the radius of the rounded corners of ${one}`,
     x_mm: `where ${first}'s centre is, across the part (x)`,
     y_mm: `where ${first}'s centre is, along the part (y)`,
     count: `how many ${many} in a row`,

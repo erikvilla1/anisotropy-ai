@@ -205,6 +205,55 @@
    ],
    "role": "the width of each cutout, across the part (x)",
    "unit": "mm"
+  },
+  {
+   "name": "corner_radius_mm",
+   "role": "the radius of the part's rounded corners",
+   "unit": "mm"
+  },
+  {
+   "name": "inside_corner_radius_mm",
+   "role": "the radius of the part's rounded inside corners",
+   "unit": "mm"
+  },
+  {
+   "name": "corner_a_radius_mm",
+   "beside": [
+    "corner_b_radius_mm"
+   ],
+   "role": "the radius of the part's rounded corners A, the 1st radius met going round the outline from its corner nearest x = 0, y = 0",
+   "unit": "mm"
+  },
+  {
+   "name": "corner_b_radius_mm",
+   "beside": [
+    "corner_a_radius_mm"
+   ],
+   "role": "the radius of the part's rounded corners B, the 2nd radius met going round the outline from its corner nearest x = 0, y = 0",
+   "unit": "mm"
+  },
+  {
+   "name": "inside_corner_c_radius_mm",
+   "role": "the radius of the part's rounded inside corners C, the 3rd radius met going round the outline from its corner nearest x = 0, y = 0",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_corner_radius_mm",
+   "role": "the radius of the rounded corners of the cutout",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_b_corner_radius_mm",
+   "role": "the radius of the rounded corners of cutout B",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_corner_radius_mm",
+   "beside": [
+    "cutout_count"
+   ],
+   "role": "the radius of the rounded corners of each cutout",
+   "unit": "mm"
   }
  ]
 }

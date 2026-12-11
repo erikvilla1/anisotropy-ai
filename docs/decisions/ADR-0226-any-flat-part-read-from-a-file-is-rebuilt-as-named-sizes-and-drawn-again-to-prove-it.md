@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -159,3 +159,45 @@ setup and then made wider, the setup ready on both drawings. The page's browser 
 onto the drawing" passes. Related tests: `test_part_replace`, `test_part_fit` and `test_part_rebuild` gave 71 passed; `test_part_recipe`
 gave 100 passed. The customer's own file is replaced in the project by its drawing once the sizes are taken, as it already was at
 the first change of size.
+
+## Amendment 2, 2026-12-11 (rounded corners are a size: drawn by the description, read from a file)
+
+**Context.** Most flat parts a CAD program sends have rounded corners: a plate's outside corners, an L's inside fillet, a window's
+corners. The drawing contract (ADR-0213) drew straight edges, circles and airfoils only, so the rebuild said "rounded corners or arcs"
+and offered no sizes for such a part (the plan's next piece after D1). A part map reads each rounded corner as an arc between two
+lines that runs on from both (`loops`, above).
+
+**Options.**
+1. Fillet the corners after drawing, by the kernel's fillet of a face's vertex. Rejected: the description would hold a radius the
+   drawing's own arithmetic cannot check (area, the points its curves pass through), and the kernel's fillet of a surface's vertex
+   is not offered for every corner of every outline.
+2. A new outline kind, `rounded_polygon`. Rejected: a rectangle rounded alike would leave the rectangle and its two sizes, and every
+   reader of a rectangle (door 1's fit, the setup's box) would need the new kind.
+3. **Chosen:** an optional radius on the outlines and cutouts that have corners. A rectangle's `corner_radius_mm` rounds its four
+   corners alike; a polygon's `corner_radii_mm` lists one radius a corner, 0 where it is sharp; a rectangle or polygon cutout takes
+   the same. The arc is drawn tangent to both sides, so a corner whose sides turn in (outside) is cut and one whose sides turn out
+   (inside) is filled.
+
+**Decision.**
+- The contract (`part_recipe`): each side keeps a straight part at least 1 µm long between its corners' arcs; a rounded corner whose
+  sides run straight on, or arcs that cross the outline's other sides, are refused in a sentence. The drawing's arithmetic holds the
+  rounding: the area less r² (tan(a/2) − a/2) at each outside corner turning by a, plus it at each inside one; the curves pass through
+  each arc's ends and middle. A side keeps its name, `side.k`; the arc of corner k is the edge `corner.k` (a notch's `notch:corner.k`).
+  A rectangle's box is its corners'; a rounded polygon's is reached by its arcs.
+- The rebuild (`part_rebuild`): an arc between two lines that runs on from both (within 0.1 degrees) is a rounded corner, its corner
+  where the two sides would meet, as a drawing dimensions it. A rectangle rounded alike stays a rectangle with `corner_radius_mm`.
+  Otherwise the outline is a polygon: an outside corner's radius is `corner_radius_mm`, an inside one's `inside_corner_radius_mm`,
+  one size for the corners rounded alike, and a letter each (`corner_a_radius_mm`, ...) where corners of one kind have several radii,
+  in the order met going round the outline from its corner nearest the origin. A cutout's corners rounded alike are
+  `<family>_corner_radius_mm`; a cutout rounded to several radii is said not to be rebuilt yet. A side the file cuts in two and a
+  circle it writes as several arcs are read as one. The proof is unchanged: drawn again within 0.01 mm, or not offered.
+- The words: `rebuilt_part.size_role` and the page's `sizeRole` say each new name ("the radius of the part's rounded corners", "the
+  radius of the rounded corners of the cutout", ...), held to one fixture. Three questions join the part-start bank.
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_recipe.py` gave 109 passed: a rounded plate with a rounded window and a rounded
+L with a notch are drawn with the areas the arithmetic above gives (to 1e-5 mm²), each arc an edge of its length; seven refusals say
+why. `tests/test_part_rebuild.py` gave 23 passed: a solid plate rounded to 12 mm with a window rounded to 4 mm, an L filleted 8 mm
+outside and 5 mm inside, and a plate with two radii, each made by Gmsh's own fillet as a CAD program would, turned in space, rebuilt
+and drawn again within 0.01 mm. All part tests together (map, fit, recipe, replace, rebuild, onto, library designs, drawn part) gave
+324 passed. `cd api && uv run pytest tests/test_rebuilt_part.py` gave 28 passed. Real-model check of the three new bank questions: not
+yet run (asked at the merge desk, within the daily cap).
