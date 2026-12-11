@@ -643,6 +643,20 @@ def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: n
         f += facet_pressure_loads(shell, pressure)
     if traction is not None:
         f += facet_traction_loads(shell, traction)
+    return solve_facet_many(shell, [(held, f)], ties, glued)[0]
+
+
+def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, int], float], np.ndarray]], ties: Sequence[Tie] = (),
+                     glued: Sequence[Glued] = ()) -> list[FacetSolution]:
+    """`solve_facet` for several loadings of one shell held at the same freedoms, its stiffness assembled and factored once (a setup's
+    load cases, ADR-0169 amendment 13): each loading its held values (the same (node, dof) keys, each loading's own values) and its
+    nodal forces and moments (n, 6)."""
+    n = shell.node_count
+    if not loads:
+        return []
+    keys = list(loads[0][0])
+    if any(set(held) != set(keys) for held, _ in loads):
+        raise KernelError("the loadings of one solve hold the same dofs")
     attached = np.zeros(n, dtype=bool)
     attached[shell.elements.ravel()] = True
     if not attached.all():
@@ -651,21 +665,16 @@ def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: n
     if glued:
         K_all = K_all + assemble_glue(n, glued)
     size = DOFS * n
-    held_dofs = np.array(sorted(DOFS * node + dof for node, dof in held), dtype=int)
-    if held_dofs.size and (held_dofs.min() < 0 or held_dofs.max() >= size or any(not 0 <= dof < DOFS for _, dof in held)):
+    held_dofs = np.array(sorted(DOFS * node + dof for node, dof in keys), dtype=int)
+    if held_dofs.size and (held_dofs.min() < 0 or held_dofs.max() >= size or any(not 0 <= dof < DOFS for _, dof in keys)):
         raise KernelError("a held dof is not a dof of the shell")
-    load_all = f.ravel()
     T, kept, fixed = tied_space(n, held_dofs, ties)
     K = (T.T @ K_all @ T).tocsr() if T is not None else K_all  # the tied nodes' dofs eliminated (ADR-0204): T' K T on the dofs kept
-    load = T.T @ load_all if T is not None else load_all
-    values = np.array([held[(int(kept[r]) // DOFS, int(kept[r]) % DOFS)] for r in fixed], dtype=float)
     size_kept = kept.size
-    u = np.zeros(size_kept)
-    u[fixed] = values
     free = np.setdiff1d(np.arange(size_kept), fixed)
+    factor = scale = None
     if free.size:
         K_ff = K[free][:, free].tocsc()
-        rhs = load[free] - (K[free][:, fixed] @ values if fixed.size else 0.0)
         diagonal = K_ff.diagonal()
         if (diagonal <= 0.0).any():
             at = int(free[np.flatnonzero(diagonal <= 0.0)[0]])
@@ -683,26 +692,48 @@ def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: n
         if pivots.min() <= SINGULAR_PIVOT_RATIO * pivots.max():
             raise KernelError(f"the stiffness matrix is singular to working precision (smallest scaled pivot {pivots.min():.2g} against "
                               f"{pivots.max():.2g}); a wall can move as a rigid body. Hold it somewhere")
-        u_free = scale * factor.solve(scale * rhs)
-        if not np.all(np.isfinite(u_free)):
-            raise KernelError("the solve produced non-finite displacements; the stiffness matrix is singular or badly scaled")
-        u[free] = u_free
-    residual = K @ u - load
-    reaction = np.zeros(size)
-    if T is not None:
-        reaction[kept[fixed]] = residual[fixed]  # T' (K u - f): the held node's share of what it carries for the nodes tied to it
-        u = T @ u
-    else:
-        reaction[fixed] = residual[fixed]
-    displacement = u.reshape(n, DOFS)
+        K_fixed = K[free][:, fixed]
     frames = element_frames(shell)
-    strain, curvature, shear = (state[:, 0] for state in facet_states(shell, displacement, frames=frames))
     A, B, D, H = facet_sections(shell, np.arange(shell.element_count))
     on = lambda stiffness, values: (stiffness @ values[:, :, None])[:, :, 0]  # noqa: E731
-    return FacetSolution(shell=shell, frames=frames, displacement=displacement, reaction=reaction.reshape(n, DOFS), strain=strain,
-                         curvature=curvature, shear_strain=shear, section_force=on(A, strain) + on(B, curvature),
-                         moment=on(B, strain) + on(D, curvature), shear_force=on(H, shear),
-                         free_residual=float(np.abs(residual[free]).max()) if free.size else 0.0)
+    out = []
+    for held, f in loads:
+        load_all = np.asarray(f, dtype=float).reshape(n, DOFS).ravel()
+        load = T.T @ load_all if T is not None else load_all
+        values = np.array([held[(int(kept[r]) // DOFS, int(kept[r]) % DOFS)] for r in fixed], dtype=float)
+        u = np.zeros(size_kept)
+        u[fixed] = values
+        if free.size:
+            rhs = load[free] - (K_fixed @ values if fixed.size else 0.0)
+            u_free = scale * factor.solve(scale * rhs)
+            if not np.all(np.isfinite(u_free)):
+                raise KernelError("the solve produced non-finite displacements; the stiffness matrix is singular or badly scaled")
+            u[free] = u_free
+        residual = K @ u - load
+        reaction = np.zeros(size)
+        if T is not None:
+            reaction[kept[fixed]] = residual[fixed]  # T' (K u - f): the held node's share of what it carries for the nodes tied to it
+            u = T @ u
+        else:
+            reaction[fixed] = residual[fixed]
+        displacement = u.reshape(n, DOFS)
+        strain, curvature, shear = (state[:, 0] for state in facet_states(shell, displacement, frames=frames))
+        out.append(FacetSolution(shell=shell, frames=frames, displacement=displacement, reaction=reaction.reshape(n, DOFS), strain=strain,
+                                 curvature=curvature, shear_strain=shear, section_force=on(A, strain) + on(B, curvature),
+                                 moment=on(B, strain) + on(D, curvature), shear_force=on(H, shear),
+                                 free_residual=float(np.abs(residual[free]).max()) if free.size else 0.0))
+    return out
+
+
+def combined_solution(solutions: Sequence[FacetSolution], factors: Sequence[float]) -> FacetSolution:
+    """The solution of the loadings times their factors, summed (a linear solve's, ADR-0169 amendment 13): every field linear in the
+    loads summed alike; the residual the largest of theirs times their factors' sizes, a bound on the sum's."""
+    first = solutions[0]
+    total = lambda name: sum(f * getattr(s, name) for s, f in zip(solutions, factors, strict=True))  # noqa: E731
+    return FacetSolution(shell=first.shell, frames=first.frames, displacement=total("displacement"), reaction=total("reaction"),
+                         strain=total("strain"), curvature=total("curvature"), shear_strain=total("shear_strain"),
+                         section_force=total("section_force"), moment=total("moment"), shear_force=total("shear_force"),
+                         free_residual=float(sum(abs(f) * s.free_residual for s, f in zip(solutions, factors, strict=True))))
 
 
 FIT_RANK = 1e-6  # a patch's element centres span its plane when the least eigenvalue of their scaled normal matrix is above this

@@ -515,7 +515,8 @@ def answering_shell(part_map: dict) -> str:
 def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
           ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
           model: PartModel | None = None, round_a_hole: int | None = None, size_rule: str | None = None, shell: str | None = None,
-          plane: bool = True, across: int | None = None, drilling: float | None = None) -> Solved:
+          plane: bool = True, across: int | None = None, drilling: float | None = None,
+          load_cases: list[tuple[dict, dict, dict[str, float]]] | None = None) -> Solved:
     """`solve_part`, keeping the model, the displacements and the printed points beside the part-result, solved on the shell `shell`
     names, "ours" or "calculix", and by default the one that answers the part (`answering_shell`, ADR-0182 amendment 4), CalculiX
     when a support holds an edge that runs along none of the part's axes (ADR-0169 amendment 8, which our shell refuses): our shell takes
@@ -534,7 +535,10 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     state (`part_files`, ADR-0180 amendment 1). `across`, the rows our shell lays across a narrow wall (`ACROSS_OURS` when not given,
     ADR-0182 amendment 9), is what the study of the displacement refines with the size (`part_settle`); a ceiling lowers it as it
     lowers the default. `drilling`, our shell's drilling penalty as a share of `facet_shell.shear_mean(A)` (`facet_shell.DRILLING` when None), is what the
-    study's check of a part's corners changes (`part_settle.corner_check`, ADR-0182 amendment 10)."""
+    study's check of a part's corners changes (`part_settle.corner_check`, ADR-0182 amendment 10). `load_cases`, a setup's load cases
+    as `part_cases.load_case_setups` makes them, with `setup` the same setup with all its loads (ADR-0169 amendment 13), solves each
+    case on the one mesh and answers the governing case whole with every case's row beside it: on our shell each load once and the
+    cases summed from them (`part_shell.solve_model_cases`), else each case's setup solved in turn."""
     stage = on_stage or (lambda _: None)
     stage("check")
     surface_walls(part_map)
@@ -579,6 +583,15 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         most = most_elements_for(most_elements, plies)
         if count > most:
             raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
+    if load_cases is not None:  # a setup's load cases, each on this one mesh (ADR-0169 amendment 13)
+        axes = chosen and any(hold.axes is not None for hold in held_nodes(model, stated)[1].values())
+        if stated.analysis == "static" and stated.elements == "shell" and shell == "ours" and not axes:
+            from .part_shell import solve_model_cases
+
+            return solve_model_cases(model, stated, part_map, stage, began, drilling,
+                                     [(case, read_setup(part_map, own), factors) for case, own, factors in load_cases])
+        return _each_case(step_path, part_map, model, load_cases, stage, workdir=workdir, ccx=ccx, round_a_hole=round_a_hole,
+                          size_rule=size_rule, shell=None if chosen else shell, plane=plane, across=across, drilling=drilling)
     if stated.analysis == "frequencies":  # the natural modes, on our shell whichever shell would answer the part (ADR-0202)
         from .part_modes import solve_modes
 
@@ -622,6 +635,31 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     answer["solver"] = {"name": "CalculiX", "version": run.version, "seconds": round(run.elapsed_s, 3)}
     answer["seconds"] = round(time.perf_counter() - began, 3)
     return Solved(model, stated, forces, displacements, points, answer)
+
+
+def _each_case(step_path, part_map: dict, model: PartModel, load_cases: list, stage: Callable[[str], None], **solving) -> Solved:
+    """A setup's load cases where they are not summed from each load's solve (CalculiX, solid plies): each case's setup solved in turn
+    on the one mesh, the governing case's solve kept whole with every case's row (`part_cases.load_case_row`) beside it."""
+    from .part_cases import governing, load_case_row
+    from .part_setup import EACH_CASE_MOST
+
+    if len(load_cases) > EACH_CASE_MOST:
+        raise PartSolveRefused(f"The setup states {len(load_cases)} load cases, and where each is its own solve (CalculiX, or walls as solid "
+                               f"plies) at most {EACH_CASE_MOST} are solved in one job: our shell sums more from one solve per load")
+    rows, best = [], None
+    for k, (case, own, _) in enumerate(load_cases):
+        told = (lambda name: stage(name) if name in ("solve", "read") else None) if k == 0 else None
+        solved = solve(step_path, part_map, own, model=model, on_stage=told, **solving)
+        rows.append(load_case_row(case, solved.answer))
+        if rows[-1]["solver"] != rows[0]["solver"]:
+            raise PartSolveRefused(f"Load case {case['id']} was answered by {rows[-1]['solver']} and {rows[0]['id']} by "
+                                   f"{rows[0]['solver']}: the cases are set side by side only from one solver")
+        if governing(rows) == k:
+            best = solved
+    assert best is not None
+    best.answer["governing_case"] = rows[governing(rows)]["id"]
+    best.answer["load_cases"] = rows
+    return best
 
 
 def _same_mesh(model: PartModel, setup: Setup) -> None:
@@ -834,6 +872,9 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
     walls = surface_walls(part_map)
     if not isinstance(setup, dict) or setup.get("schema") != SETUP_SCHEMA:
         raise PartSolveRefused(f"The setup is not a part setup ({SETUP_SCHEMA})")
+    if setup.get("cases"):  # each is solved as its own setup (ADR-0169 amendment 13), never all its loads at once
+        raise PartSolveRefused("The setup states load cases, and each is solved as its own setup (`part_cases.solve_load_cases`): solve "
+                               "it as a part's job, or solve one case's setup")
     own: dict[str, Lamina] = {}
     own_density: dict[str, float | None] = {}
     shear: dict[str, tuple[float | None, float | None]] = {}
