@@ -100,6 +100,9 @@ const filled = (form: StudioForm, key: string): boolean => Boolean((form[key] ??
 
 /** Whether the coupon is the engineer's own material: no library material picked. */
 export const isOwnMaterial = (form: StudioForm): boolean => !filled(form, "library");
+/** Whether an own material is set: no library material picked and one of its own rows given, as the agents apply one with no name
+ * (the package then names it). A blank form, or one whose library pick was cleared, is not. */
+export const ownMaterialBegun = (form: StudioForm): boolean => isOwnMaterial(form) && OWN_MATERIAL_KEYS.some((key) => key.startsWith("own_") && filled(form, key));
 /** Whether the picked library material's record gives no ply thickness, so the engineer gives it: the screen then shows the box (the
  * library holds nine such records, AS4/8552 among them). An id the library does not hold is left to the setup check. */
 export function needsPlyThickness(form: StudioForm): boolean {

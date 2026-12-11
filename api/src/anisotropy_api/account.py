@@ -38,6 +38,9 @@ _SAME = Decimal("0.0005")
 _DESIGNATION = re.compile(r"(?<!\S)[a-z]+\d+[a-z]*[/-]\S*")
 # a layup written in brackets with its subscript: listed whole, never angle by angle
 _BRACKETS = re.compile(r"\[[^\[\]]*\]\w*")
+# a list's marker, which numbers the items of a request and is no quantity (ADR-0206 amendment 28): "1." or "2)" at the start of the
+# statement or a line, or after a colon or a semicolon that ends the line before it ("Please report: 1. the stress; 2. the deflection")
+_MARKER = re.compile(r"(?:^|\n|[:;]\s)\s*(\d{1,2})[.)](?=\s+\D)")
 _NEAR = Decimal("0.0005")
 _LENGTH_KEYS = ("size_mm", "length_mm", "diameter_mm", "thickness_mm", "box_mm", "thickness_range_mm")
 
@@ -133,6 +136,8 @@ def not_placed(statement: str, spans: Iterable[str], lengths_mm: Iterable[Decima
     with their unit, in order, once each."""
     said = _plain(statement)
     held = _held(said, spans)
+    # the markers are read where the statement keeps its lines, then found again in its plain form by their order
+    markers = _markers(statement, said)
     sizes = list(lengths_mm)
     stated = list(values)
     left: list[str] = []
@@ -140,7 +145,7 @@ def not_placed(statement: str, spans: Iterable[str], lengths_mm: Iterable[Decima
     layups = [m for m in _BRACKETS.finditer(said)]
     for found in _NUMBER.finditer(said):
         at = (found.start(), found.end())
-        if any(a <= at[0] and at[1] <= b for a, b in held + names):
+        if any(a <= at[0] and at[1] <= b for a, b in held + names) or at[0] in markers:
             continue
         layup = next((m.group() for m in layups if m.start() <= at[0] and at[1] <= m.end()), None)
         after = _NAMED_BY.match(said, found.end())
@@ -152,6 +157,24 @@ def not_placed(statement: str, spans: Iterable[str], lengths_mm: Iterable[Decima
         if shown not in left:
             left.append(shown)
     return left
+
+
+def _markers(statement: str, said: str) -> set[int]:
+    """Where in the plain statement (`_plain`) each list marker's number starts: the markers as the statement writes them, with its
+    lines, matched in order to the same digits followed by "." or ")" in the plain text."""
+    wanted: list[str] = []
+    for m in _MARKER.finditer(statement.replace("\r\n", "\n")):  # a list counts up from 1: "load: 5. Then run it" writes a value
+        if int(m.group(1)) == len(wanted) + 1:
+            wanted.append(m.group(1))
+    found: set[int] = set()
+    at = 0
+    for digits in wanted:
+        hit = re.compile(rf"(?<![\w.]){re.escape(digits)}[.)](?=\s)").search(said, at)
+        if hit is None:
+            break
+        found.add(hit.start())
+        at = hit.end()
+    return found
 
 
 def request_spans(stages: Iterable[dict[str, Any]]) -> list[str]:
@@ -167,7 +190,9 @@ def request_spans(stages: Iterable[dict[str, Any]]) -> list[str]:
             continue
         spans += [s["quote"] for s in plan.get("steps") or [] if isinstance(s, dict) and isinstance(s.get("quote"), str)]
         spans += [u["quote"] for u in plan.get("unread") or [] if isinstance(u, dict) and isinstance(u.get("quote"), str)]
-        if plan.get("state") in ("question", "unavailable", "capped"):
+        # a plan that asks, could not be made, reached its cap or was refused says why in its own words, beside the request: its stage's
+        # numbers are not "used by no step" (a refused plan listed every number of the statement so, ADR-0206 amendment 28)
+        if plan.get("state") in ("question", "unavailable", "capped", "refused"):
             spans += words
     return spans
 
