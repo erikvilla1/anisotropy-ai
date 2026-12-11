@@ -41,8 +41,11 @@ export type PartState = {
   /** the library design the part is (ADR-0215), as the tree lists it: proposed once the file is read and a design of the library,
    * drawn at sizes fitted to the part, is this part; the model's own once the engineer takes it. Null for none */
   libraryDesign: TreeDesign | null;
-  /** the proposed design taken: the model names it with its sizes and keeps the description that draws the part */
-  takeDesign(): void;
+  /** the proposed design taken: the model names it with its sizes and keeps the description that draws the part, and the part moves
+   * onto that drawing with what was set up on the file (ADR-0226 amendment 1) */
+  takeDesign(): Promise<void>;
+  /** what was set up on the file and could not be carried onto the drawing when the design was taken, each with why; empty when all was */
+  notCarried: readonly { id: string; says: string }[];
   /** the proposed design not taken: the proposal is put away and the model names none */
   leaveDesign(): void;
   /** told by the chat which plans wait for an approval */
@@ -136,6 +139,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [keptAs, setKeptAs] = useState<string | null>(null);
   const [match, setMatch] = useState<PartMatch | null>(null); // the library's proposal, not the model's yet
   const [named, setNamed] = useState<PartMatch | null>(null); // the design the model names
+  const [notCarried, setNotCarried] = useState<{ id: string; says: string }[]>([]); // what taking the design could not carry onto its drawing
   const [solve, setSolve] = useState<PartSolve | null>(null);
   const [solvedSetup, setSolvedSetup] = useState<string | null>(null);
   const [design, setDesign] = useState<PartDesignJob | null>(null);
@@ -159,7 +163,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(next); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null); setSolve(null); setSolvedSetup(null);
-    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setMatch(null); setNamed(null);
+    setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setMatch(null); setNamed(null); setNotCarried([]);
     setReading(true);
     try {
       const found = await readPartFile(apiBaseUrl, next);
@@ -305,12 +309,31 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     void saveModel(apiBaseUrl, keptAs, file.name, { partMap: read.map, setup, sources, solve: solved, design: library, drawn: named?.drawn ?? null }).catch(() => undefined);
   }, [apiBaseUrl, keptAs, read, file, setup, sources, solve, solvedSetup, named]);
 
-  const takeDesign = useCallback(() => {
+  const setupNow = useRef(setup);
+  setupNow.current = setup;
+  const takeDesign = useCallback(async () => {
     if (!match) return;
-    setNamed(match);
-    setSources((before) => ({ ...before, ...sizeSources(match) })); // where each size came from is kept with the model's other sources
+    const taken = match;
+    setNamed(taken);
+    setSources((before) => ({ ...before, ...sizeSources(taken) })); // where each size came from is kept with the model's other sources
     setMatch(null);
-  }, [match]);
+    setNotCarried([]);
+    // the part moves onto the drawing that proved it (ADR-0226 amendment 1), what was set up on the file carried with it, so that every
+    // later change of size, and a study of one, is a drawing of the description to another. Where the drawing cannot be had, the part
+    // stays its own file: its sizes still change, before anything is set up on it. A model not kept yet stays so too: its kept file
+    // would be the file, and its kept map the drawing's
+    const part = live.current.read;
+    if (!apiBaseUrl || !part || !taken.motion || !keptNow.current) return;
+    try {
+      const drawn = await redrawPart(apiBaseUrl, { description: taken.drawn, sizes: {}, design: taken.design, part_map: part.map, setup: setupNow.current, motion: taken.motion });
+      const bytes = drawn.state === "drawn" && drawn.again ? bytesOf(drawn.file_base64) : null;
+      if (drawn.state !== "drawn" || !drawn.again || !bytes) return;
+      setNotCarried(drawn.again.notFound.map(({ id, says }) => ({ id, says })));
+      await redraw(new File([bytes as BlobPart], live.current.file?.name ?? DRAWN_FILE_NAME, { type: "model/step" }), drawn.again);
+    } catch {
+      // the part stays as read, its sizes the model's
+    }
+  }, [match, apiBaseUrl, redraw]);
   const leaveDesign = useCallback(() => setMatch(null), []);
   const libraryDesign = useMemo<TreeDesign | null>(() => {
     const shown = match ?? named;
@@ -328,7 +351,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     if (polling.current !== null) window.clearTimeout(polling.current);
     setFile(null); setRead(null); setSetup(EMPTY_PART_SETUP); setCheck(null); setTouched(null); setSources({}); setProposals([]); setKeptAs(null);
     setSolve(null); setSolvedSetup(null); setDesign(null); setDesignedOn(null); setApplied(null); setKept(null); setRepair(null); setProblem(null);
-    setMatch(null); setNamed(null);
+    setMatch(null); setNamed(null); setNotCarried([]);
     showProject(null);
     return null;
   }, [apiBaseUrl, keptAs]);
@@ -418,9 +441,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     : design?.state === "done" && design.result && applied === design.job_id ? design.result.part_result : null;
 
   const value = useMemo<PartState>(() => ({
-    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, fitBondGap, kept_as: keptAs, forget, touched, solve, solvedSetup,
+    apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, redraw, fitBondGap, kept_as: keptAs, forget, touched, solve, solvedSetup,
     design, designedOn, applied, kept, repair, shownResult, open, adopt, startSolve, startDesign, startRepair, applyDesign, keepDesign,
-  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, leaveDesign, modelDesign, redraw, fitBondGap, fitBondGap, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
+  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, redraw, fitBondGap, fitBondGap, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
     startSolve, startDesign, startRepair, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }

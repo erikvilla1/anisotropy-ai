@@ -1426,6 +1426,22 @@ def same_part(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float,
     and kind. `motion` {"rotation": 3 x 3, "shift_mm": [x, y, z]} is applied to map_b's places and directions first (a file drawn
     elsewhere, turned or mirrored); without it they are compared where they lie. The answer's differences say each one in a sentence,
     with sizes in millimetres; none when the parts are the same."""
+    differences, _ = _compared(map_a, map_b, tolerance_mm, motion, angle_degrees)
+    return not differences, differences
+
+
+def paired_parts(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float, motion: dict[str, Any] | None = None,
+                 angle_degrees: float = 0.5) -> dict[str, dict] | None:
+    """What each wall, edge and hole of map_b is in map_a, when the two read the same part (`same_part`, which pairs them so: each wall
+    by its centre, each edge and hole of it by theirs): {"walls": {b wall: a wall}, "edges": {(b wall, b edge): (a wall, a edge)},
+    "holes": {(b wall, b hole): (a wall, a hole)}}; None when they are not the same part. A setup stated on map_b names its walls,
+    edges and holes by map_b's ids: these say them in map_a's (ADR-0226 amendment 1)."""
+    differences, pairs = _compared(map_a, map_b, tolerance_mm, motion, angle_degrees)
+    return None if differences else pairs
+
+
+def _compared(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float, motion: dict[str, Any] | None,
+              angle_degrees: float) -> tuple[list[str], dict[str, dict]]:
     tolerance = _number(tolerance_mm, "The tolerance")
     if tolerance <= 0:
         raise RecipeRefused("The tolerance is more than nothing")
@@ -1442,6 +1458,7 @@ def same_part(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float,
     if len(walls_a) != len(walls_b):
         differences.append(f"{len(walls_a)} walls against {len(walls_b)}")
     match: dict[str, str] = {}
+    paired: dict[str, dict] = {"walls": {}, "edges": {}, "holes": {}}
     free = {w["id"]: w for w in walls_b}
     # Each wall is matched to the other part's wall nearest its centre, within half its own largest size, nearest pairs first; a match
     # whose centres differ by more than the tolerance is a difference, and so is a wall left with none.
@@ -1458,6 +1475,7 @@ def same_part(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float,
             differences.append(f"{wall['id']} has no wall of the other part at its centre {_where(wall['centre_mm'])}")
             continue
         other = next(w for w in walls_b if w["id"] == match[wall["id"]])
+        paired["walls"][other["id"]] = wall["id"]
         what = f"{wall['id']} (the other's {other['id']})"
         if apart(wall, other) > tolerance:
             differences.append(f"{what} has its centre {apart(wall, other):.6g} mm from the other's")
@@ -1484,6 +1502,7 @@ def same_part(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float,
                 differences.append(f"{what}'s edge {edge['id']} at {_where(edge['centre_mm'])} has no edge of the other part there")
                 continue
             edges_b.remove(near_edge)
+            paired["edges"][(other["id"], near_edge["id"])] = (wall["id"], edge["id"])
             if abs(edge["length_mm"] - near_edge["length_mm"]) > tolerance:
                 differences.append(f"{what}'s edge {edge['id']} is {_mm(edge['length_mm'])} long against {_mm(near_edge['length_mm'])}")
         for edge in edges_b:
@@ -1496,6 +1515,7 @@ def same_part(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float,
                 continue
             found = near_hole[0]
             holes_b.remove(found)
+            paired["holes"][(other["id"], found["id"])] = (wall["id"], hole["id"])
             if found["is"] != hole["is"]:
                 differences.append(f"{what}'s hole {hole['id']} is {hole['is']} against {found['is']}")
             elif hole["is"] == "round" and abs(hole["diameter_mm"] - found["diameter_mm"]) > tolerance:
@@ -1526,7 +1546,7 @@ def same_part(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float,
     kind_a, kind_b = (map_a.get("kind") or {}).get("is"), (map_b.get("kind") or {}).get("is")
     if kind_a != kind_b:
         differences.append(f"the part reads as a {kind_a} against a {kind_b}")
-    return not differences, differences
+    return differences, paired
 
 
 def as_mid_surface(part_map: dict[str, Any]) -> dict[str, Any]:

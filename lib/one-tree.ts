@@ -132,9 +132,10 @@ export function designWords(design: TreeDesign): string {
     // the part rebuilt from the engineer's own file (ADR-0226): every size is read off it, and its drawing was checked against it
     const all = design.sizes.length;
     const notes = (design.notes ?? []).map((note) => ` ${note}`).join("");
+    // taken, the part moves onto that drawing, laid in the description's own axes, what was set up on the file going with it (amendment 1)
     return design.proposed
-      ? `No design of the library is this part, so the CAD agent rebuilt it from your file as ${all} named size${all === 1 ? "" : "s"} and drew it again: the drawing is your part to within ${REBUILT_WITHIN_MM} mm.${notes}`
-      : `This part is your file, rebuilt as ${all} named size${all === 1 ? "" : "s"}. Name a size and its new value to change it, best before you set the part up: the part is drawn again, and what is set up on your own file is not carried over to it yet.`;
+      ? `No design of the library is this part, so the CAD agent rebuilt it from your file as ${all} named size${all === 1 ? "" : "s"} and drew it again: the drawing is your part to within ${REBUILT_WITHIN_MM} mm.${notes} Use them and the part is that drawing from here on, in its own axes: x across it, y along it.`
+      : `This part is your file, rebuilt as ${all} named size${all === 1 ? "" : "s"}. Name a size and its new value to change it: the part is drawn again, and what you set up on it is carried over or said where it cannot be.`;
   }
   if (!design.proposed) {
     return `This part is the library's ${design.name}. Name a size and its new value to change it: the part is drawn again and what you set up on it is carried over.`;

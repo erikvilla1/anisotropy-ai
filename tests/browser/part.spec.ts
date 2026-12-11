@@ -1717,6 +1717,39 @@ test("a file no design is, rebuilt from itself as named sizes, is proposed dashe
   expect(errors).toEqual([]);
 });
 
+test("taking a rebuilt part's sizes moves the model onto the drawing that proved it, its setup carried and what was not said (ADR-0226 amendment 1)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  await api(page, PANEL, [planner("part-plan-proposed")], planner("part-approve"));
+  const kept = await keeping(page);
+  const motion = { rotation: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]], shift_mm: [0, 0, 0] };
+  await library(page, { ...REBUILT, motion } as unknown as typeof MATCH);
+  const drawnFile = Buffer.from("ISO-10303-21; the drawing").toString("base64");
+  const redrawn: Record<string, unknown>[] = [];
+  await page.route(/\/v1\/part-redrawings$/, (route) => {
+    redrawn.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      run_id: null, state: "drawn", description: REBUILT.drawn, file_base64: drawnFile, bytes: 25, sha256: "cd".repeat(32), map: PANEL.read.map,
+      drawing: null, seconds: 0.6, setup: { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] }, design: { id: REBUILT.design, sizes: REBUILT.drawn.sizes },
+      not_found: [{ in: "supports", id: "S2", was: { id: "S2" }, says: "Its freedoms z, rx name the file's axes, which the drawing's axes are not" }] }) });
+  });
+  await drop(page, "bracket.step");
+  await expect(page).toHaveURL(/[?&]project=/); // the model is kept before its sizes can move it
+  const id = new URL(page.url()).searchParams.get("project")!;
+  await expect(page.getByTestId("part-read-design")).toContainText("Use them and the part is that drawing from here on, in its own axes: x across it, y along it.");
+
+  await page.getByTestId("part-design-take").click();
+  await expect.poll(() => redrawn.length).toBe(1);
+  expect(redrawn[0]).toMatchObject({ description: REBUILT.drawn, sizes: {}, design: REBUILT.design, part_map: PANEL.read.map, motion });
+  // the part is read again from the drawing, the model's kept file is the drawing now, and what did not go onto it is said
+  await expect(page.getByTestId("part-design-not-carried")).toContainText("S2: Its freedoms z, rx name the file's axes");
+  await expect(page.getByTestId("part-read-design")).toContainText("This part is your file, rebuilt as 6 named sizes. Name a size and its new value to change it");
+  await expect.poll(() => kept.files.get(id)?.file_base64).toBe(drawnFile);
+  await expect.poll(() => (kept.projects.get(id)!.content as { model: { design: unknown } }).model.design)
+    .toEqual({ id: "rebuilt-from-your-file", sizes: REBUILT.drawn.sizes });
+  expect(errors).toEqual([]);
+});
+
 test("a proposed design not taken is put away and the model names none; a part that is no design shows no design at all (ADR-0215)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));

@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -112,3 +112,50 @@ and to the model, does not import the fea package), or in the API from the size'
 A rebuilt part whose drawing is the file within 0.01 mm and yet whose solve differs from the file's own by more than the mesh's
 settling; a customer's flat file that is a sheet of straight edges and round holes and is said not rebuilt; or engineers asking for a
 size the grammar's names do not make sense of.
+
+## Amendment 1, 2026-12-11 (taking the sizes moves the part onto the drawing that proved it, with what was set up on the file)
+
+**Context.** A part matched to a design (ADR-0215) or rebuilt from its file (this record) keeps the customer's file as its shape once
+its sizes are taken. Its walls, edges and holes are named by the file's ids, and the file lies wherever the customer's CAD program put
+it. So a setup made on it after the sizes are taken cannot be carried when a size changes (`main._same_names` refuses it), and the size
+study (ADR-0224, PR #663) holds a part's map to its description's own drawing (`names_agree`) and refuses it too. The match proves the
+drawing is the file's part within 0.01 mm with a motion that lays the file in the description's axes, and `same_part` already pairs
+every wall, edge and hole of one with the other's to prove it.
+
+**Options.** (1) Keep the file and refuse a setup carry, as before: the size study and every later change of size fail on a part set up
+after its sizes were taken. (2) Draw the description where the file lies, by a placement added to the v2 description: every drawing of
+it would lie turned in space, and `replace_setup` carries a point by its wall's box along the part's axes, which a turned wall does not
+keep. (3) When the sizes are taken, move the part onto the description's own drawing, in the description's axes, and carry what was set
+up on the file onto it by the proof's pairing and the motion. Chosen: (3). A model that is a drawing of its description is what every
+later step already works on.
+
+**Decision.** `part_recipe.paired_parts` answers the pairing `same_part` makes (the same matching; `same_part` itself is unchanged).
+`part_onto.setup_onto_drawing` carries a setup stated on the file onto the drawing:
+- walls, edges and holes by that pairing;
+- points moved by the motion and laid on a flat wall's mid-surface, within the proof's tolerance, half a solid file's wall thickness
+  and a micrometre;
+- directions (forces, moments, accelerations, set movements, zero degrees, the way a pressure acts or varies) turned by the rotation,
+  and a varying pressure's places shifted with it;
+- held freedoms, a symmetry plane's normal and a piece's box renamed to the drawing's axes where the rotation lays each axis on an
+  axis, and listed as not carried where it does not;
+- `pushes_on` swapped where the drawing's wall faces the other way, and a region of such a wall listed as not carried, since its plies
+  are listed from side A.
+
+A mirror image carries nothing. `studio_tool.py part-resize` takes `held` {`part_map`, `motion`}: the setup goes onto the drawing at the
+description's own sizes, then to the new sizes, and the sizes may be none. The match answers its `motion` (`PartMatch.motion`, for a
+library match and a rebuild alike). `POST /v1/part-redrawings` takes `motion`, with `sizes` then allowed to be empty. On the page,
+"Use these named sizes" asks that redraw with no size changed. It opens the drawing as the model's file, keeps it as the project's
+file, and says in the chat what could not be carried. A model not kept yet, a match with no motion, or a redraw that fails leaves the
+part its own file, as before.
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_onto.py` gave 3 passed:
+- a solid plate turned 37 degrees about a slanting axis: every item is carried but a held support, whose freedoms name the file's
+  axes; the probe and point force stay on the hole's rim, on the mid-surface; the setup then follows a width change with nothing lost;
+- a plate lying along the file's x: the held freedoms are renamed;
+- the tool moves a part onto its drawing, with and without a size change.
+
+`cd api && uv run pytest tests/test_part_match_api.py -k taking` gave 2 passed: a library match and a rebuild, each taken with a
+setup and then made wider, the setup ready on both drawings. The page's browser test "taking a rebuilt part's sizes moves the model
+onto the drawing" passes. Related tests: `test_part_replace`, `test_part_fit` and `test_part_rebuild` gave 71 passed; `test_part_recipe`
+gave 100 passed. The customer's own file is replaced in the project by its drawing once the sizes are taken, as it already was at
+the first change of size.

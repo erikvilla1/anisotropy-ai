@@ -41,12 +41,23 @@ test("the match says where it came from: a library design's, or the part rebuilt
 test("a rebuilt part's sizes are the agent's proposal until taken, then the file's, and the words say how near its drawing lay", () => {
   const proposed = { name: REBUILT_NAME, proposed: true, sizes: rebuilt.sizes, from: "file" as const, notes: rebuilt.notes };
   assert.equal(designWords(proposed), "No design of the library is this part, so the CAD agent rebuilt it from your file as 2 named sizes and drew it "
-    + "again: the drawing is your part to within 0.01 mm. The file's wall is 3 mm thick. The sizes are its mid-surface's: the layup gives the thickness.");
+    + "again: the drawing is your part to within 0.01 mm. The file's wall is 3 mm thick. The sizes are its mid-surface's: the layup gives the thickness. "
+    + "Use them and the part is that drawing from here on, in its own axes: x across it, y along it.");
   assert.deepEqual(designRows(proposed).map((r) => [r.id, r.label, r.value, r.source, r.proposed]), [
     ["design", "This part is", REBUILT_NAME, "agent", true],
     ["width_mm", "The part's width, across it (x)", "80 mm", "agent", true],
     ["hole_count", "How many holes in a row", "3", "agent", true]]);
   const taken = { ...proposed, proposed: false };
-  assert.match(designWords(taken), /^This part is your file, rebuilt as 2 named sizes\. Name a size and its new value to change it/);
+  assert.equal(designWords(taken), "This part is your file, rebuilt as 2 named sizes. Name a size and its new value to change it: the part is drawn "
+    + "again, and what you set up on it is carried over or said where it cannot be.");
   assert.deepEqual(designRows(taken, sizeSources(taken)).map((r) => [r.source, r.proposed]), [["agent", false], ["file", false], ["file", false]]);
+});
+
+test("a match's motion is read when it is a rotation and a shift, and left out when it is not", () => {
+  const motion = { rotation: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]], shift_mm: [0, 125, -1.5] };
+  const read = readPartMatch({ state: "matched", match: { ...rebuilt, motion } })!;
+  assert.deepEqual(read.motion, motion);
+  for (const bad of [null, { rotation: [[1, 0, 0]], shift_mm: [0, 0, 0] }, { ...motion, shift_mm: [0, Number.NaN, 0] }, { rotation: motion.rotation }]) {
+    assert.equal(readPartMatch({ state: "matched", match: { ...rebuilt, motion: bad } })!.motion, null);
+  }
 });

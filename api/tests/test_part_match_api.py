@@ -178,6 +178,46 @@ def test_a_part_that_is_no_design_of_the_library_is_rebuilt_from_its_file_by_the
     assert not any((folder / "live").iterdir())
 
 
+@pytest.mark.parametrize("holes, source", [
+    ([{"diameter_mm": 12, "at_mm": [60, 100]}], "library"),  # the library's lightened plate
+    ([{"diameter_mm": 8, "at_mm": [30, 20]}, {"diameter_mm": 12, "at_mm": [90, 150]}, {"diameter_mm": 8, "at_mm": [50, 270]}], "file"),  # rebuilt
+])
+def test_taking_a_matched_parts_sizes_moves_it_onto_its_drawing_with_what_was_set_up_on_its_file(real_tool, monkeypatch, holes, source):  # noqa: F811
+    # ADR-0226 amendment 1: the match says how the file lies in the description's axes; a redraw with that motion and no size moves the
+    # part onto its own drawing, the setup stated on the file carried by the proof's pairing, and then any size changes with it
+    from anisotropy_api.main import PART_REDRAWINGS, PART_SETUPS
+
+    live, folder = real_tool
+    monkeypatch.setattr(app.state, "live", live, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    monkeypatch.setattr(app.state, "records", None, raising=False)
+    panel = {"schema": "anisotropy.drawn-part.v1", "panel": {"length_mm": 300, "width_mm": 120}, "holes": holes}
+    drawn = client.post(PART_DRAWINGS, json={"description": panel}).json()
+    match = client.post(PART_MATCHES, json={"part_map": drawn["map"]}).json()["match"]
+    assert match["source"] == source and len(match["motion"]["rotation"]) == 3 and len(match["motion"]["shift_mm"]) == 3
+    wall = drawn["map"]["walls"][0]
+    end = min(wall["edges"], key=lambda e: e["centre_mm"][1])  # the near short edge
+    plies = [{"material": "im7-8552", "angle_degrees": a, "thickness_mm": 0.125} for a in (0, 90, 90, 0)]
+    setup = {"schema": "anisotropy.part-setup.v1", "regions": [{"id": "R1", "walls": [wall["id"]], "zero_degrees": [0, 1, 0], "plies": plies}],
+             "supports": [{"id": "S1", "holds": "clamped", "on": [{"wall": wall["id"], "edge": end["id"]}]}],
+             "loads": [{"id": "L1", "is": "pressure", "on": [wall["id"]], "pressure_kPa": 5, "pushes_on": "side_a"}],
+             "refine": [{"id": "F1", "size_mm": 1, "wall": wall["id"], "hole": wall["holes"][0]["id"]}]}
+    ask = {"description": match["drawn"], "sizes": {}, "design": match["design"], "part_map": drawn["map"], "setup": setup, "motion": match["motion"]}
+    onto = client.post(PART_REDRAWINGS, json=ask)
+    assert onto.status_code == 200, onto.text
+    body = onto.json()
+    assert body["state"] == "drawn" and body["not_found"] == [], body.get("problem")
+    assert body["design"] == {"id": match["design"], "sizes": match["drawn"]["sizes"]}
+    assert client.post(PART_SETUPS, json={"part_map": body["map"], "setup": body["setup"]}).json()["state"] == "ready"
+    # on its drawing, a size changes with its setup carried as any drawn part's is
+    wider = client.post(PART_REDRAWINGS, json={**ask, "sizes": {"width_mm": 150}, "part_map": body["map"], "setup": body["setup"],
+                                               "motion": None}).json()
+    assert wider["state"] == "drawn" and wider["not_found"] == [] and wider["description"]["sizes"]["width_mm"] == 150
+    # no size and no motion is no redraw at all
+    assert client.post(PART_REDRAWINGS, json={**ask, "motion": None}).status_code == 422
+    assert not any((folder / "live").iterdir())
+
+
 @needs_gmsh
 def test_the_real_tool_draws_a_design_again_at_another_size_and_answers_what_the_stages_drawing_reads(real_tool):  # noqa: F811
     # what `main._resize_a_part` reads of `studio_tool.py part-resize` (ADR-0215): the file, the map, the setup carried and what was not
