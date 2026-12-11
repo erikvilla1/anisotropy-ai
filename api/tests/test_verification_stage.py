@@ -10,6 +10,7 @@ import dataclasses
 import datetime as dt
 import hashlib
 import json
+import os
 import uuid
 from pathlib import Path
 
@@ -30,6 +31,27 @@ from test_planner import calls, scripted
 CASES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "verification"
 AT = "/v1/part-requests"
 STUDY = plan(step("study", "Run a mesh study of the part"))
+# The stage as the API answers it at each of its moments, for the page's tests (tests/browser/part.spec.ts, tests/agent-requests.test.ts)
+CONTRACT = CASES.parent / "orchestrator" / "part-verification.json"
+QUESTION_CONTRACT = CONTRACT.with_name("part-verification-question.json")
+WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
+
+
+def contract(path: Path, ours: dict) -> None:
+    """The answers kept for the page's tests are the ones the API gives now: the same moments, each in the same state with the same
+    keys, its verification at the same round. Written again on purpose with `ANISOTROPY_WRITE_PLANNER_FIXTURES=1`."""
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        path.write_text(json.dumps(ours, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    assert list(kept) == list(ours), f"run with {WRITE_CONTRACT}=1"
+    for name in ours:
+        if "stages" not in ours[name]:  # a plan's approval
+            assert set(kept[name]) == set(ours[name]), f"{name}: run with {WRITE_CONTRACT}=1"
+            continue
+        assert set(kept[name]) == set(ours[name]) and kept[name]["state"] == ours[name]["state"], f"{name}: run with {WRITE_CONTRACT}=1"
+        assert [(set(s), s["state"], s["words"], s["facts"], set(s["verification"] or {}), (s["plan"] or {}).get("state")) for s in kept[name]["stages"]] == \
+            [(set(s), s["state"], s["words"], s["facts"], set(s["verification"] or {}), (s["plan"] or {}).get("state")) for s in ours[name]["stages"]], \
+            f"{name}: run with {WRITE_CONTRACT}=1"
 
 
 def case(name: str) -> dict:
@@ -150,11 +172,14 @@ def test_a_rounds_step_is_a_plan_the_engineer_approves_and_the_round_after_reads
     part = case("exam-load-ten-percent-low")
     model = scripted(monkeypatch, one_stage(part), part["reading"], STUDY)
     client, held = parts_api.client, {"part_map": part["part_map"], "setup": part["setup"]}
-    rid = staged(client, part)["id"]
+    shown = {"staged": staged(client, part)}
+    rid = shown["staged"]["id"]
     first = solves(part)
-    assert client.post(f"{AT}/{rid}/advance", json={**held, "job_id": first}).json()["state"] == "waiting"
+    shown["proposed"] = client.post(f"{AT}/{rid}/advance", json={**held, "job_id": first}).json()
+    assert shown["proposed"]["state"] == "waiting"
 
     one = client.post(f"{AT}/{rid}/stages/1/round", json=held)
+    shown["fix"] = one.json()
     assert one.status_code == 200, one.text
     at = one.json()["stages"][0]
     assert (one.json()["state"], at["state"], at["facts"]["state"]) == ("waiting", "waiting", "fix")
@@ -168,6 +193,7 @@ def test_a_rounds_step_is_a_plan_the_engineer_approves_and_the_round_after_reads
     approved = client.post(f"{PART_PLANS}/{plan_id}/approve", json={**held, "base": at["plan"]["base"]})
     assert approved.status_code == 200, approved.text
     assert approved.json()["setup"] == part["setup"], "the study changes nothing of the setup"
+    shown["approved"] = approved.json()
     studied = solves(part, part["after"]["mesh.study"])
     assert client.post(f"{PART_PLANS}/{plan_id}/steps/2", json={"state": "done", "job": studied}).json()["state"] == "done"
     two = client.post(f"{AT}/{rid}/advance", json=held)
@@ -178,6 +204,8 @@ def test_a_rounds_step_is_a_plan_the_engineer_approves_and_the_round_after_reads
     assert "cannot-match-is-an-answer" in [s["name"] for s in at["verification"]["skills"]]
     assert any("The loads as applied" in line for line in at["facts"]["answer"]), at["facts"]["answer"]
     assert len(model.asked) == 3
+    shown["ended"] = two.json()
+    contract(CONTRACT, shown)
 
 
 @needs_test_database
@@ -185,9 +213,11 @@ def test_a_rounds_question_stays_in_the_stage_and_going_on_checks_further_never_
     part = case("exam-load-stated")
     model = scripted(monkeypatch, one_stage(part), part["reading"])
     client, held = parts_api.client, {"part_map": part["part_map"], "setup": part["setup"]}
-    rid = staged(client, part)["id"]
+    shown = {"staged": staged(client, part)}
+    rid = shown["staged"]["id"]
     job = solves(part)
-    assert client.post(f"{AT}/{rid}/advance", json={**held, "job_id": job}).json()["state"] == "waiting"
+    shown["proposed"] = client.post(f"{AT}/{rid}/advance", json={**held, "job_id": job}).json()
+    assert shown["proposed"]["state"] == "waiting"
 
     asked = client.post(f"{AT}/{rid}/stages/1/round", json=held).json()
     at = asked["stages"][0]
@@ -203,6 +233,7 @@ def test_a_rounds_question_stays_in_the_stage_and_going_on_checks_further_never_
     at = ended["stages"][0]
     assert (ended["state"], at["state"], at["facts"]["state"], at["facts"]["round"]) == ("done", "done", "round limit", 3)
     assert len(model.asked) == 2, "the rounds asked no model"
+    contract(QUESTION_CONTRACT, {**shown, "asked": asked, "further": further, "ended": ended})
 
 
 @needs_test_database
