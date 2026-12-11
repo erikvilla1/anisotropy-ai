@@ -136,6 +136,9 @@ LINES = {"check": "Check the setup before the solve",
 # (ADR-0171 amendment 1).
 SOLVE_BASIS = ("Checked by the {criterion} criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: "
                "no buckling, large displacement or mesh study")
+# a study's basis: the same, the mesh study being what it is (ADR-0171 amendment 12)
+STUDY_BASIS = ("Checked by the {criterion} criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: "
+               "no buckling or large displacement")
 # What a buckling solve rests on (ADR-0171 amendment 11): linear buckling of the part as drawn, which a real part's imperfections lower.
 BUCKLING_BASIS = ("Linear buckling of the part as drawn, with the loads' own stresses before it: no imperfection or large displacement, "
                   "so a real part can buckle at a lower load; a factor below 1 means the loads stated already buckle it")
@@ -1498,6 +1501,32 @@ def coordinate(value: Any, sentence: str) -> tuple[Decimal | None, str, list[str
     return number * LENGTH_UNITS[named], f"{_written(number)} {named}", []
 
 
+def _probe_on_edge(args: dict[str, Any], wall: str, sentence: str, offer: Offer, out: Typed) -> Typed:
+    """A probe at a place the sentence names in words, by a wall's end or edge ("how far the loaded end of the web moves", ADR-0171
+    amendment 12): the middle of the one edge of that wall in the edge group named, as the map gives it. Heights are not read there:
+    an edge's middle is a place to read how far it moves."""
+    edges, _, _, reasons = _edges(args.get("edges"), [wall], offer)
+    if reasons:
+        out.reasons += reasons
+        return out
+    if len(edges) != 1 or edges[0].centre_mm is None:
+        out.reasons.append(f"{wall} has {len(edges)} edges in {' or '.join(offer.groups[g].words for g in args['edges'] if g in offer.groups)}: "
+                           "a probe at an edge's middle names a group holding one edge of its wall, or gives its point as x, y and z")
+        return out
+    if any(isinstance(q, dict) and q.get("what") == "height" for q in args.get("quantities") or []):
+        out.reasons.append("a probe read at an edge's middle reads how far it moves: a height through the thickness is asked at a point "
+                           "given as x, y and z")
+        return out
+    edge = edges[0]
+    point = [float(v) for v in edge.centre_mm]
+    group = next(g for g in args["edges"] if g in offer.groups)
+    out.walls = [wall]
+    out.change = {"action": "probe", "wall": wall, "at_mm": point}
+    out.line = (f"Read the middle of {_walls_words([wall], sentence, offer)}'s edge at {offer.groups[group].words} "
+                f"({', '.join(_mm(v) for v in point)} mm): how far it moves and every ply's stress through the thickness there")
+    return out
+
+
 def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence: str, offer: Offer, out: Typed) -> Typed:
     """A point force or a probe: one wall, and a point whose three coordinates are each the sentence's (`coordinate`); a point force's
     force read as an edge force's is, its direction held to the sentence's words."""
@@ -1505,8 +1534,11 @@ def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence
     if walls is None or len(walls) != 1:
         out.reasons.append(f"{what} names the one wall its point is on")
     at = args.get("at")
+    if tool == "probe" and at in (None, []) and args.get("edges") not in (None, []) and walls is not None and len(walls) == 1:
+        return _probe_on_edge(args, walls[0], sentence, offer, out)  # a point the sentence names by a wall's end or edge (amendment 12)
     if not isinstance(at, list) or len(at) != 3:
-        out.reasons.append(f"{what} gives its point as three values, x, y and z, each with its unit")
+        out.reasons.append(f"{what} gives its point as three values, x, y and z, each with its unit"
+                           + (", or the edge group whose edge of its wall it is read at the middle of" if tool == "probe" else ""))
         return out
     mm, words = [], []
     for axis, value in zip(AXES, at, strict=True):
@@ -3267,7 +3299,7 @@ def study_line(check: dict[str, Any], probed: bool = False) -> str:
     """The study's line (ADR-0189 amendment 2): the solve on three meshes and how far each value settled, then the solve's basis."""
     criterion = str(check.get("criterion") or "max_stress")
     words = CRITERION_WORDS.get(criterion, criterion.replace("_", " "))
-    return f"{LINES['study'].format(read=' and every value read at a point' if probed else '')}. {SOLVE_BASIS.format(criterion=words)}"
+    return f"{LINES['study'].format(read=' and every value read at a point' if probed else '')}. {STUDY_BASIS.format(criterion=words)}"
 
 
 def solve_line(check: dict[str, Any], changed: bool = True, probed: bool = False) -> str:

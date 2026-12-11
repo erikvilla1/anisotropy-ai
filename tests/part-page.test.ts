@@ -296,7 +296,7 @@ test("a ratio read at a clamped edge says so; one beside a point where the stres
     [["W2", true, ""], ["W3", true, ""], ["W1", false, "at the held edge"], ["W4", true, ""]]);
   assert.match(solvedLine(wing), /; the lowest strength ratio of W2, W3 and W4 is not known from this model, beside a point where the stress has no finite value$/);
   const asked = partPlanAnswer("Does it hold?", wing, map);
-  assert.equal(asked.heading, "Not known from this model: the lowest strength ratio, 17.2, is on W2 (Lower skin), where walls meet at a held edge, where the stress has no finite value.");
+  assert.equal(asked.heading, "Not known from this model: the lowest strength ratio by maximum stress, 17.2, is on W2 (Lower skin), where walls meet at a held edge, where the stress has no finite value.");
   assert.equal(asked.more[0], said.line);
   for (const line of [said.line, verdict.after, asked.heading]) assert.deepEqual(bannedIn(line), [], line);
 
