@@ -104,7 +104,7 @@ from .schemas import (
 from .records import delete_project, fetch_projectless_request, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
-from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
+from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
 from . import report as report_agent
 from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
@@ -114,6 +114,7 @@ from . import airfoil_library, case_records, design_find, design_library, past_j
 from .schemas import PastJobFound, PastJobsFindRequest, PastJobsFindResponse
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
+from .schemas import PART_STUDY_SAMPLES
 from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, LibraryDesign, LibraryDesignListed, LibraryFound
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -1196,20 +1197,24 @@ def _nothing_set_up(setup: dict[str, Any]) -> bool:
 
 
 def _resize_a_part(actor: str, request: Request, response: Response, change: dict[str, Any], setup: dict[str, Any],
-                   part_map: dict[str, Any]) -> PartDrawingResponse:
+                   part_map: dict[str, Any], held: dict[str, Any] | None = None) -> PartDrawingResponse:
     """A part drawn again at other named sizes with its setup carried over (ADR-0215; `studio_tool.py part-resize`, ADR-0213
     amendment 2). `change` is a `change_size` step's: `from`, the description the part was drawn from, `sizes`, the sizes changed, and
     `design`, the design with every size as it becomes. Answered as a drawing is, with the setup carried, everything that could not
     be carried and the design; `refused` in the tool's words. Recorded as a drawing's run. The setup is carried from the drawing the
     description makes: a part whose own file is another reading of it (a customer's file, matched) with something set up on it is
-    refused with why, since the ids its setup names are not the drawing's (`_same_names`)."""
-    if not _nothing_set_up(setup):
+    refused with why, since the ids its setup names are not the drawing's (`_same_names`), unless `held` gives the motion that lays
+    that file in the description's axes: the setup is then carried from the file onto the drawing by the proof's own pairing (ADR-0226
+    amendment 1), and `change`'s sizes may be none, the part moved onto its own drawing alone."""
+    if held is None and not _nothing_set_up(setup):
         before = draw_a_part(actor, request, Response(), PartDrawingRequest(description=change["from"]))
         if before.state != "drawn" or before.map is None or not _same_names(part_map, before.map):
             return PartDrawingResponse(run_id=None, state="refused", problem=SETUP_NOT_CARRIED, seconds=0.0)
     try:
-        data = json.dumps({"description": change["from"], "sizes": change["sizes"], "setup": setup}, ensure_ascii=False, allow_nan=False,
-                          separators=(",", ":")).encode("utf-8")
+        asked = {"description": change["from"], "sizes": change["sizes"], "setup": setup}
+        if held is not None:
+            asked["held"] = {"part_map": part_map, "motion": held}
+        data = json.dumps(asked, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="The setup holds a number that is not finite") from exc
     if len(data) > PART_SETUP_LIMIT_BYTES:
@@ -1275,7 +1280,8 @@ def draw_a_part_again(actor: Actor, request: Request, response: Response,
     sizes = {**own, **problem.sizes}
     change = {"from": problem.description, "sizes": dict(problem.sizes), "design": {"id": problem.design, "sizes": sizes},
               "description": {**problem.description, "sizes": sizes}}
-    return _resize_a_part(actor, request, response, change, problem.setup, problem.part_map)
+    held = None if problem.motion is None else problem.motion.model_dump()
+    return _resize_a_part(actor, request, response, change, problem.setup, problem.part_map, held=held)
 
 
 @app.post(PART_DRAWINGS, response_model=PartDrawingResponse)
@@ -1570,7 +1576,7 @@ def match_a_part(actor: Actor, request: Request, response: Response,
         if any(not isinstance(sizes.get(size["name"]), (int, float)) for size in design["sizes"]):
             continue
         measured = set(entry.get("measured") or [])
-        match = {"design": design["id"], "name": design["name"], "kind": design["kind"], "drawn": drawn,
+        match = {"design": design["id"], "name": design["name"], "kind": design["kind"], "drawn": drawn, "motion": _motion(entry.get("motion")),
                  "sizes": [{"name": size["name"], "role": size["role"], "value": float(sizes[size["name"]]), "unit": size["unit"],
                             "measured": size["name"] in measured} for size in design["sizes"]]}
         break
@@ -1604,10 +1610,37 @@ def _rebuilt_match(rebuilt: Any, part_map: dict[str, Any]) -> tuple[dict[str, An
     kind = part_map.get("kind")
     kind = kind.get("is") if isinstance(kind, dict) else kind
     notes = [str(n).strip()[:STEP_WORDS_LIMIT] for n in rebuilt.get("notes") or [] if isinstance(n, str) and n.strip()][:MOST_REBUILT_REASONS]
+    shelf = _shelf_words(drawn)
+    if shelf and len(notes) < MOST_REBUILT_REASONS:
+        notes.append(shelf)
     return {"design": rebuilt_part.REBUILT_DESIGN, "name": rebuilt_part.NAME, "kind": kind if isinstance(kind, str) and kind else "plate",
-            "drawn": drawn, "source": "file", "notes": notes,
+            "drawn": drawn, "source": "file", "notes": notes, "motion": _motion(rebuilt.get("motion")),
             "sizes": [{"name": size["name"], "role": size["role"], "value": float(values[size["name"]]), "unit": size["unit"], "measured": True}
                       for size in design["sizes"]]}, []
+
+
+def _shelf_words(drawn: dict[str, Any]) -> str | None:
+    """What the airfoil shelf says of a rebuilt part's outline when it is a NACA airfoil the shelf holds (ADR-0218, ADR-0226 amendment
+    3): the outline named by its digits is the shelf's entry of that name. The public shelf only: a rebuild asks no database."""
+    moves = drawn.get("moves")
+    outline = moves[0].get("outline") if isinstance(moves, list) and moves and isinstance(moves[0], dict) else None
+    if not isinstance(outline, dict) or outline.get("is") != "airfoil" or not isinstance(outline.get("naca"), str):
+        return None
+    entry = airfoil_library.by_name(f"NACA {outline['naca']}")
+    return entry["means"] if entry and isinstance(entry.get("means"), str) else None
+
+
+def _motion(found: Any) -> dict[str, Any] | None:
+    """The motion that lays a part's file in its description's axes (ADR-0226 amendment 1) as the fea package answered it, or None
+    when it is not a 3 x 3 rotation and a shift of finite numbers: the part then stays its own file when its sizes are taken."""
+    if not isinstance(found, dict):
+        return None
+    rotation, shift = found.get("rotation"), found.get("shift_mm")
+    numbers = lambda row: isinstance(row, list) and len(row) == 3 and all(  # noqa: E731
+        isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in row)
+    if not isinstance(rotation, list) or len(rotation) != 3 or not all(numbers(row) for row in rotation) or not numbers(shift):
+        return None
+    return {"rotation": [[float(v) for v in row] for row in rotation], "shift_mm": [float(v) for v in shift]}
 
 
 async def _read_part_reading(request: Request) -> PartReadingRequest:
@@ -1678,6 +1711,7 @@ PART_MODEL_KEYS = {"abaqus": "abaqus_model", "ansys": "ansys_model"}  # the part
 PART_MODEL_NAMES = {"abaqus": "part-abaqus.inp", "ansys": "part-ansys.cdb"}  # as `anisotropy_fea.part_files` names them
 PART_MODEL_GONE = "This solve kept no model file. Solve the part again to get one."
 PART_FIELD_KEY = "result_field"  # the part job's result field among its outputs (anisotropy_fea.part_field.OUTPUT_KEY, ADR-0223)
+PART_SAMPLE_FIELD_KEY = "result_field_sample_{n}"  # a study's sample's field (anisotropy_fea.part_size_study.FIELD_KEY, ADR-0224)
 PART_FIELD_GONE = "This solve kept no values by element. Solve the part again to see them."
 PART_SOLVE_TOO_LARGE = (f"A part's solve takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup of at most "
                         f"{PART_SETUP_LIMIT_BYTES} bytes")
@@ -1961,20 +1995,22 @@ def part_solve_model(job_id: uuid.UUID, request: Request, program: ModelProgram)
 
 @app.get(PART_SOLVES + "/{job_id}/field", response_model=None,
          responses={200: {"content": {"application/json": {}}, "description": "The result field"}})
-def part_solve_field(job_id: uuid.UUID, request: Request) -> Response:
+def part_solve_field(job_id: uuid.UUID, request: Request,
+                     sample: Annotated[int | None, Query(ge=1, le=PART_STUDY_SAMPLES)] = None) -> Response:
     """A done solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh
     its answer came from, as the job wrote it beside its part-result (`anisotropy_fea.part_field`, `anisotropy.part-field.v1`), for the
-    page to colour the part element by element. Read from the job's folder or the store; nothing is solved and no model is asked. 409
-    while the solve has not ended done, 404 when it kept no field (a solve of before ADR-0223, or one whose field could not be written);
-    the cause goes to the log."""
+    page to colour the part element by element. `sample`, for a study of a size, is the field of that sample, counted from 1 in the
+    study's order (ADR-0224). Read from the job's folder or the store; nothing is solved and no model is asked. 409 while the solve has
+    not ended done, 404 when it kept no field (a solve of before ADR-0223, one whose field could not be written, or a sample that was
+    not solved); the cause goes to the log."""
     jobs = _coupon_jobs(request)
     job = _part_solve_job(request, jobs, job_id)
     if job.state != "done":
         raise HTTPException(status_code=409, detail="The values by element are written once the solve is done.")
     try:
-        content = jobs.output_file(job, PART_FIELD_KEY).read_bytes()
+        content = jobs.output_file(job, PART_FIELD_KEY if sample is None else PART_SAMPLE_FIELD_KEY.format(n=sample)).read_bytes()
     except (KeyError, OSError, PermissionError) as exc:
-        print(f"part solve {job_id}: no result field: {exc}", flush=True)
+        print(f"part solve {job_id}: no result field{'' if sample is None else f' of sample {sample}'}: {exc}", flush=True)
         raise HTTPException(status_code=404, detail=PART_FIELD_GONE) from exc
     return Response(content, media_type="application/json", headers={"Cache-Control": "private, max-age=3600"})
 
@@ -6740,10 +6776,12 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         statement = " ".join([kept.ask, *stage.get("changes", []), *([change.strip()] if change and change.strip() else [])])
         part, description = _sized_part(request, actor, problem.design)
         draw = _part_drawer(request)
+        limits = problem.design.may_change if problem.design else None
 
         def sizes(_sentence: str, calls: list[ModelCall]) -> PlanOutput:
             return _plan_and_keep(request, actor, engine, statement, kind="draft", project_id=None, base=part_start.resize_digest(description),
-                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw),
+                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw,
+                                                                                limits),
                                   calls=calls, specialist=part_start.SPECIALIST)
 
         return sizes
@@ -6763,6 +6801,23 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         return shape
     if problem.part_map is None or problem.setup is None:
         raise HTTPException(status_code=422, detail=PART_NOT_SENT)
+    if stage is not None and orchestrator.is_study_stage(stage):
+        # a study of a named size (ADR-0224 amendment 1): planned in the Optimization agent's own call on the design as the part has it,
+        # the setup the page holds and what the engineer lets change; kept as a part's plan whose solve carries the study
+        part, description = _sized_part(request, actor, problem.design)
+        part_map, setup, limits = problem.part_map, problem.setup, problem.design.may_change if problem.design else None
+
+        def study(sentence: str, calls: list[ModelCall]) -> PlanOutput:
+            checker, _ = _read_part(request, part_map, setup)
+            try:
+                check = checker(part_planner.nameless(part_map), setup)
+            except part_planner.CheckRefused as exc:
+                raise HTTPException(status_code=422, detail=f"The setup cannot be checked: {exc}") from exc
+            return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
+                                  make=lambda assistant: size_study.make_study(assistant, sentence, calls, part, description, setup, check, limits),
+                                  calls=calls, specialist=size_study.WORDS)  # type: ignore[arg-type]
+
+        return study
     alone = stage is not None and bool(getattr(getattr(request.app.state, "settings", None), "agents_plan", False))
     return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup, list(stage["agents"]) if alone else None)
 

@@ -48,7 +48,7 @@
    }
   ],
   "done": [],
-  "base": "cc9a48855ab4c20055dd94289cbc72c44397e5687b89d3ceccb12f346d4730c7",
+  "base": "e8f4ddac419a8b53843e8928cd6e40494bc8c8e47fae931f1fe1a45a996430c3",
   "question": null,
   "unread": [],
   "reason": null,
@@ -272,7 +272,7 @@
      "nu_yx": 0.31480813669541197,
      "areal_mass_kg_per_m2": 2.3116032,
      "areal_mass_missing": null,
-     "mass_g": 154.0900645738514
+     "mass_g": 154.07511100923685
     }
    ],
    "walls": [
@@ -308,39 +308,39 @@
      "id": "W5",
      "name": null,
      "region": "R2",
-     "area_mm2": 13331.878462,
-     "mass_g": 30.81801291477028
+     "area_mm2": 13330.584679,
+     "mass_g": 30.81502220184737
     },
     {
      "id": "W6",
      "name": null,
      "region": "R2",
-     "area_mm2": 13331.878462,
-     "mass_g": 30.81801291477028
+     "area_mm2": 13330.584679,
+     "mass_g": 30.81502220184737
     },
     {
      "id": "W7",
      "name": null,
      "region": "R2",
-     "area_mm2": 13331.878462,
-     "mass_g": 30.81801291477028
+     "area_mm2": 13330.584679,
+     "mass_g": 30.81502220184737
     },
     {
      "id": "W8",
      "name": null,
      "region": "R2",
-     "area_mm2": 13331.878462,
-     "mass_g": 30.81801291477028
+     "area_mm2": 13330.584679,
+     "mass_g": 30.81502220184737
     },
     {
      "id": "W9",
      "name": null,
      "region": "R2",
-     "area_mm2": 13331.878462,
-     "mass_g": 30.81801291477028
+     "area_mm2": 13330.584679,
+     "mass_g": 30.81502220184737
     }
    ],
-   "mass_g": 4474.258175073405,
+   "mass_g": 4474.243221508791,
    "mass_missing": null
   }
  },
