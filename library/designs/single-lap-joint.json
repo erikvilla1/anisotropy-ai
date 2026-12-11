@@ -1,0 +1,119 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "single-lap-joint",
+ "name": "Single lap joint",
+ "called": [
+  "single lap joint",
+  "lap joint",
+  "single lap",
+  "slj",
+  "bonded lap joint",
+  "lap shear joint",
+  "single lap shear",
+  "overlap joint"
+ ],
+ "kind": "walls",
+ "words": "Two flat adherends of one width bonded face to face over their overlapping ends, the upper one laid on the lower one at its far end. Also called a lap joint, a single lap shear joint or an SLJ; the simplest bonded joint, where the pull's offset bends the adherends and peels the adhesive at the ends of the overlap.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "length_mm",
+   "role": "each adherend's length, along y",
+   "value": 100,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "width_mm",
+   "role": "the adherends' width, across x",
+   "value": 25,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "overlap_mm",
+   "role": "the length the adherends overlap and are bonded over, along y",
+   "value": 12.5,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "bond_gap_mm",
+   "role": "the distance between the lower adherend's and the upper adherend's mid-surfaces: half of each one's layup thickness and the adhesive's; the layup stage sets it from the layups and the adhesive",
+   "value": 2.2,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "length_mm": 100,
+   "width_mm": 25,
+   "overlap_mm": 12.5,
+   "bond_gap_mm": 2.2
+  },
+  "moves": [
+   {
+    "id": "lower",
+    "move": "sheet",
+    "outline": {
+     "is": "rectangle",
+     "length_mm": {
+      "size": "length_mm"
+     },
+     "width_mm": {
+      "size": "width_mm"
+     }
+    }
+   },
+   {
+    "id": "upper",
+    "move": "sheet",
+    "outline": {
+     "is": "rectangle",
+     "length_mm": {
+      "size": "length_mm"
+     },
+     "width_mm": {
+      "size": "width_mm"
+     }
+    },
+    "on": {
+     "sheet": "lower",
+     "side": "a",
+     "gap_mm": {
+      "size": "bond_gap_mm"
+     },
+     "at_mm": [
+      0,
+      {
+       "size": "length_mm",
+       "plus": {
+        "size": "overlap_mm",
+        "times": -1
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "walls",
+  "walls": [
+   [
+    100,
+    25
+   ],
+   [
+    100,
+    25
+   ]
+  ],
+  "holes": 0
+ }
+}
