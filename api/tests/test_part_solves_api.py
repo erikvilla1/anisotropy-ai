@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from anisotropy_api import access, coupon_jobs
+from anisotropy_api import access, coupon_jobs, solver_faults
 from anisotropy_api.coupon_jobs import JOBS_PREFIX, PART_INPUT, PART_SOLVE_ENVIRONMENT, CouponJobs, Job, part_job_command, part_solve_environment
 from anisotropy_api.live import STEP_ENVIRONMENT, LiveSolver
 from anisotropy_api.main import (ENQUEUE_HEADER, NO_SUCH_RESULTS, PART_MODEL_GONE, PART_SOLVE_NOT_STARTED, PART_SOLVE_STOPPED, PART_SOLVE_TOO_LARGE,
@@ -388,7 +388,9 @@ def test_through_the_queue_the_file_waits_in_the_store_never_the_row_and_is_gone
     assert status["state"] == "done" and status["message"] == HEADLINE and status["result"]["seen"]["sha256"] == hashlib.sha256(STEP).hexdigest()
     run = fetch_run(table, uuid.UUID(status["run_id"]))
     assert run.endpoint == SOLVES and run.status == "solved" and run.inputs == row.inputs
-    assert run.response == {"state": "done", "walls": 2, "regions": 1, "elements": 40, "seconds": 1.2, "job_id": str(job_id)}
+    # with the solver faults its build has fixed (ADR-0222 amendment 4), by which a job closed on it is told from one solved before a fix
+    assert run.response == {"state": "done", "walls": 2, "regions": 1, "elements": 40, "seconds": 1.2, "job_id": str(job_id),
+                            "faults_fixed": solver_faults.fixed_here()}
     kept = json.dumps([run.inputs, run.response, run.error])
     assert "part.step" not in kept and "request.json" not in kept and "ISO-10303" not in kept and "anisotropy.part-map.v1" not in kept
 

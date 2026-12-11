@@ -107,7 +107,7 @@ from . import account, draft, joint_planner, orchestrator, part_planner, part_st
 from . import report as report_agent
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import airfoil_library, case_records, design_find, design_library, past_jobs
+from . import airfoil_library, case_records, design_find, design_library, past_jobs, solver_faults
 from .schemas import PastJobFound, PastJobsFindRequest, PastJobsFindResponse
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
@@ -199,10 +199,11 @@ def job_recorder(app: FastAPI):
 
 def _part_solve_record(job: Job, outcome: dict) -> dict:
     """What a done part's solve's run record answers (ADR-0170): its state, the counts of walls and regions its setup's check found and of
-    the elements its mesh held, and the seconds its tool took, as the tool counted them."""
+    the elements its mesh held, and the seconds its tool took, as the tool counted them; and the solver faults the build that solved
+    it had fixed (ADR-0222 amendment 4), by which a job closed on it is told from one solved before a later fix."""
     summary = outcome.get("summary") if isinstance(outcome.get("summary"), dict) else {}
     return {"state": "done", "walls": job.inputs.get("walls"), "regions": job.inputs.get("regions"), "elements": summary.get("elements"),
-            "seconds": outcome.get("seconds"), "job_id": str(job.id)}
+            "seconds": outcome.get("seconds"), "job_id": str(job.id), "faults_fixed": solver_faults.fixed_here()}
 
 
 def _part_design_record(job: Job, outcome: dict) -> dict:

@@ -2123,7 +2123,9 @@ export async function deleteModel(apiBase: string, id: string, signal?: AbortSig
  * it; `changed_since` whether the model has changed since it was closed. */
 export type CaseRecord = { status: "open" | "closed" | "withdrawn"; may_close: boolean; ready: boolean; not_ready: string | null;
   closed_by: string | null; closed_at: string | null; withdrawn_by: string | null; withdrawn_at: string | null; withdrawn_why: string | null;
-  changed_since: boolean | null; remembered: boolean };
+  changed_since: boolean | null; remembered: boolean;
+  /** The solver faults fixed since the job's solve that pull it back out of memory (ADR-0222 amendment 4): each one's id and what was wrong. */
+  pulled_back: { fault: string; what: string }[] };
 
 export function readCase(payload: unknown): CaseRecord {
   if (!isObject(payload) || (payload.status !== "open" && payload.status !== "closed" && payload.status !== "withdrawn") || typeof payload.may_close !== "boolean") {
@@ -2131,7 +2133,8 @@ export function readCase(payload: unknown): CaseRecord {
   }
   return { status: payload.status, may_close: payload.may_close, ready: payload.ready === true, not_ready: text(payload.not_ready),
     closed_by: text(payload.closed_by), closed_at: text(payload.closed_at), withdrawn_by: text(payload.withdrawn_by), withdrawn_at: text(payload.withdrawn_at),
-    withdrawn_why: text(payload.withdrawn_why), changed_since: typeof payload.changed_since === "boolean" ? payload.changed_since : null, remembered: payload.remembered === true };
+    withdrawn_why: text(payload.withdrawn_why), changed_since: typeof payload.changed_since === "boolean" ? payload.changed_since : null, remembered: payload.remembered === true,
+    pulled_back: (Array.isArray(payload.pulled_back) ? payload.pulled_back : []).flatMap((f) => (isObject(f) && typeof f.fault === "string" && typeof f.what === "string" ? [{ fault: f.fault, what: f.what }] : [])) };
 }
 
 const caseOf = (apiBase: string, id: string) => `${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/case`;

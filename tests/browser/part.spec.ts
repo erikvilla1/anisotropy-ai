@@ -91,7 +91,7 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
  * only the server writes, both read back and deleted together. Set after `api`, so these paths are answered here. */
 async function keeping(page: Page, signOff?: { mayClose: boolean }) {
   const kept = { projects: new Map<string, Record<string, unknown>>(), files: new Map<string, { file_base64: string; name: string }>(), saves: 0,
-    cases: new Map<string, Record<string, unknown>>(), closings: [] as string[], withdrawals: [] as unknown[] };
+    cases: new Map<string, Record<string, unknown>>(), closings: [] as string[], withdrawals: [] as unknown[], faults: [] as { fault: string; what: string }[] };
   await page.route(/\/v1\/projects\/.*/, (route) => {
     const request = route.request();
     const [id, rest, act] = new URL(request.url()).pathname.slice("/v1/projects/".length).split("/");
@@ -108,7 +108,9 @@ async function keeping(page: Page, signOff?: { mayClose: boolean }) {
         const reason = model.solve === null ? "This model has no finished solve yet. Solve it and check the answer, then close the job."
           : solved ? null : "The setup has changed since the last solve. Solve the model again, then close the job.";
         return { ...none, ...(record ?? { status: "open" }), may_close: signOff.mayClose, ready: reason === null, not_ready: reason,
-          ...(record ? { changed_since: JSON.stringify(model.setup) !== record.setup } : {}), setup: undefined };
+          ...(record ? { changed_since: JSON.stringify(model.setup) !== record.setup } : {}), setup: undefined,
+          // a solver fault fixed since the solve pulls a closed job back out of memory (ADR-0222 amendment 4)
+          pulled_back: record?.status === "closed" ? kept.faults : [], ...(record?.status === "closed" && kept.faults.length ? { remembered: false } : {}) };
       };
       if (request.method() === "GET" && act === undefined) return json(shown());
       if (request.method() === "POST" && act === "close") {
@@ -372,6 +374,15 @@ test("a solved job is closed as verified by a sign-in that may, and withdrawn fo
   await page.reload();
   await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "9");
   await expect(page.getByTestId("part-case-badge")).toHaveText("Closed as verified");
+
+  // a solver fault fixed since the solve pulls the job back: the page says so, with what was wrong and the two ways out (amendment 4)
+  kept.faults.push({ fault: "clamped-edge-free-to-turn", what: "A clamped edge was left free to turn about its own line, so the part read too soft." });
+  await page.reload();
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "9");
+  await expect(page.getByTestId("part-case-badge")).toHaveText("Closed as verified · pulled back");
+  await expect(page.getByTestId("part-case-pulled")).toHaveText("A fault in the solver was fixed after this job was solved: A clamped edge was left free to turn about its own line, so the part read too soft. It is not used as a past job until the model is solved again and closed again, or the job is withdrawn.");
+  await expect(page.getByTestId("part-case-withdraw")).toBeVisible();
+  await expect(page.getByTestId("part-case-close")).toHaveCount(0); // not on the solve made before the fix
   await expect(page.locator("body")).not.toContainText("ADR-");
   expect(errors).toEqual([]);
 });
