@@ -72,14 +72,19 @@ test("a model kept on the server is listed with the projects, what it holds coun
   await Promise.all([page.waitForURL(new RegExp(`/workspace/part/?\\?project=${id}$`)), row.getByRole("button", { name: "Open" }).click()]);
 });
 
-test("the workspace opens on the start box, three tiles and the projects, the server's among them, and FEA opens blank in three columns (ADR-0062, ADR-0124)", async ({ page }) => {
+test("the workspace opens on the start box, the three sections as small links and the projects, the server's among them, and FEA opens blank in three columns (ADR-0062, ADR-0124, ADR-0227)", async ({ page }) => {
   const store: Record<string, Record<string, unknown>> = {};
   await quietApi(page, store);
   await page.goto("/workspace");
   const tiles = page.getByTestId("workspace-tiles");
   await expect(tiles.locator("[data-workspace]")).toHaveCount(3);
-  await expect(tiles.locator("[data-workspace] h3")).toHaveText(["FEA", "CAD", "Laminate"]); // the founder's order; each section's one name
-  await expect(tiles.locator("[data-workspace=cad]")).toContainText("Make the part from a template"); // built, no longer planned (ADR-0149)
+  await expect(tiles.locator("[data-workspace]")).toHaveText(["FEA", "CAD", "Laminate"]); // the founder's order; each section's one name
+  await expect(tiles.locator("[data-workspace=cad]")).toHaveAttribute("title", /^Make the part from a template/); // built, no longer planned (ADR-0149)
+  await expect(tiles.locator("[data-workspace=cad]")).not.toHaveAttribute("data-planned", "true");
+  // the approved start screen (ADR-0227): a strip to bring a file, and the agents who work on a project
+  await expect(page.getByTestId("workspace-file")).toContainText("Bring a file");
+  await expect(page.getByTestId("workspace-part")).toHaveText("STEP part");
+  await expect(page.getByTestId("workspace-agents").locator("li")).toHaveText(["CAD", "Composite", "Layup", "FEA", "Optimization", "Repair", "Verification", "Report"]);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("What do you want to work on?");
   await expect(page.getByRole("textbox", { name: "What do you want to work on?" })).toBeVisible();
   await expect(page.getByTestId("projects-source")).toHaveText("Saved to your account and in this browser.");

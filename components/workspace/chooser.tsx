@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowUp, FileUp, FolderOpen, History, Plus } from "lucide-react";
+import { ArrowUp, FileUp, FolderOpen, History } from "lucide-react";
 import { mergedNow, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
@@ -68,6 +68,17 @@ const kindWord = (project: Project): string => project.kind === "wing" ? `${work
 const hrefOf = (project: Project): string => project.kind === "wing" ? WING_HREF : workspace(ROUTE[project.kind]).href;
 
 /** Suggestions under the start box: one of each kind of request it reads (ADR-0124). */
+/** The agents a project's stages are worked by (ADR-0191), by the names and lines their own files give them (api/specialists/<agent>). */
+const AGENTS = [
+  { name: "CAD", does: "Makes and changes the shape" },
+  { name: "Composite", does: "States a ply material and chooses the failure criterion" },
+  { name: "Layup", does: "Chooses and changes ply stacks" },
+  { name: "FEA", does: "Sets supports and loads, runs the analysis and answers questions about its result" },
+  { name: "Optimization", does: "Studies sizes and searches for better parts within set bounds" },
+  { name: "Repair", does: "States, sizes and solves a stepped bonded repair" },
+  { name: "Verification", does: "Holds a result against a target the engineer states" },
+  { name: "Report", does: "Writes the report of how the model was analysed" },
+] as const;
 const STARTS = ["I want to test some coupons", "ABD matrix of a [0/90]s laminate", "What is a mesh convergence study?"];
 /** Whether the coupon chat's own patterns read rows in a message, so it is carried to it. */
 const couponReads = (text: string): boolean => applyMessage({ ...blankForm(), date: "" }, text).understood.length > 0;
@@ -264,7 +275,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
       <div className="studio-heading">
         <span className="eyebrow">WORKSPACE</span>
         <h1>What do you want to work on?</h1>
-        <p>Say it in a line, or pick a section.</p>
+        <p>Say it in a line, or bring a file. The agents set it up and you approve each stage before anything changes.</p>
       </div>
       <div className="ws-start-box" data-testid="workspace-start">
         <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
@@ -274,9 +285,31 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void start(); } }} />
           <button className="send-button" type="submit" disabled={!said.trim() || !!drafting} aria-label="Start"><ArrowUp size={18} /></button>
         </form>
-        <div className="ws-start-chips">{STARTS.map((s) => <button type="button" key={s} disabled={!!drafting} onClick={() => { setSaid(s); void start(s); }}>{s}</button>)}</div>
-        {/* any part of the engineer's own, as a STEP file: read into its walls and solved on the part's page (ADR-0172) */}
-        <p className="ws-start-part"><Link href={PART_HREF} className="studio-text-button" data-testid="workspace-part"><FileUp size={14} aria-hidden="true" /> {PART_ENTRY}</Link></p>
+        {/* any part of the engineer's own, as a STEP file: read into its walls and solved on the part's page (ADR-0172); a strip of its
+            own under the box, as the approved start screen draws it (ADR-0227) */}
+        <div className="ws-start-file" data-testid="workspace-file">
+          <FileUp size={18} aria-hidden="true" />
+          <span className="ws-start-file-t">Bring a file</span>
+          <Link href={PART_HREF} className="ws-chip" data-testid="workspace-part" aria-label={PART_ENTRY}>STEP part</Link>
+          <span className="ws-start-file-note">Its walls are read and drawn; a flat part is rebuilt as named sizes you can change.</span>
+        </div>
+        <div className="ws-start-row">
+          <span className="ws-start-k">Or try</span>
+          <div className="ws-start-chips">{STARTS.map((s) => <button type="button" key={s} disabled={!!drafting} onClick={() => { setSaid(s); void start(s); }}>{s}</button>)}</div>
+          {/* the sections, as small links beside the examples (ADR-0227): FEA, CAD and Laminate, each still a project of its own */}
+          <nav className="ws-sections" aria-label="Open a section" data-testid="workspace-tiles">
+            <span className="ws-start-k">Open a section</span>
+            {WORKSPACES.map((w) => (
+              <button type="button" key={w.id} className="ws-section" data-workspace={w.id} data-planned={w.planned ? "true" : undefined} title={w.detail} onClick={() => create(w.id)}>
+                {w.title}
+              </button>
+            ))}
+          </nav>
+        </div>
+        <div className="ws-start-row" data-testid="workspace-agents">
+          <span className="ws-start-k">Who works on it</span>
+          <ul className="ws-agents">{AGENTS.map((a) => <li key={a.name} title={a.does}>{a.name}</li>)}</ul>
+        </div>
         {drafting ? (
           <p className="studio-muted" role="status" data-testid="workspace-drafting" data-doing={drafting}>
             {drafting === "draft" ? "Making a first draft of the part…" : drafting === "start" ? "Reading the part from your words…" : "Drawing the part…"}
@@ -325,15 +358,6 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
           </div>
         ) : null}
       </div>
-      <div className="ws-tiles ws-tiles-3" data-testid="workspace-tiles">
-        {WORKSPACES.map((w) => (
-          <button type="button" key={w.id} className="ws-tile" data-workspace={w.id} data-planned={w.planned ? "true" : undefined} onClick={() => create(w.id)}>
-            <span className="eyebrow">{w.eyebrow}</span>
-            <h3><Plus size={15} /> {w.title}</h3>
-            <p>{w.detail}</p>
-          </button>
-        ))}
-      </div>
       <section className="studio-panel ws-projects" data-testid="workspace-projects" data-source={source}>
         <h3><FolderOpen size={15} /> Your projects</h3>
         {source === "down"
@@ -365,7 +389,7 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
               ))}
             </tbody>
           </table>
-        ) : <p className="studio-muted">None yet. Start one from the tiles above.</p>}
+        ) : <p className="studio-muted">None yet. Say what you want to work on above, bring a file, or open a section.</p>}
       </section>
       {apiBaseUrl ? (
         <section className="studio-panel ws-projects" data-testid="workspace-analyses" data-state={runs === null ? "checking" : runs === "down" ? "down" : "listed"}>

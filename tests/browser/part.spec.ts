@@ -1398,6 +1398,18 @@ for (const size of SIZES) {
       await page.screenshot({ path: `${SHOTS}/part-repair-opened-${at}.png` });
     });
 
+    test(`the rib's size study, its answer and its overview, at ${at}`, async ({ page }) => {
+      await studiedRib(page);
+      await expect(page.getByTestId("part-study")).toBeVisible();
+      await settle(page);
+      await page.screenshot({ path: `${SHOTS}/part-study-${at}.png` }); // on a wide screen the study's overview is open under the model
+      await measure(page, `${SHOTS}/part-study-${at}.json`);
+      if (phone) await page.getByTestId("sheet-card").click();
+      await page.getByTestId("details-toggle").click(); // closes it on a wide screen, opens it on a phone
+      await settle(page);
+      await page.screenshot({ path: `${SHOTS}/part-study-toggled-${at}.png` });
+    });
+
     test(`the wing's page, worked, at ${at}`, async ({ page }) => {
       await workedWing(page);
       await settle(page);
@@ -1785,9 +1797,8 @@ test("a proposed design not taken is put away and the model names none; a part t
 // written by scripts/make-part-page-fixtures.py --study from a running API, so the card, the table, the chart and the part come from one study
 const RIB_STUDY = recorded("rib-study");
 
-test("a study of a size: the card offers each size and the lightest that passes, a size picked shows its own part and numbers, the details hold the table and the chart, and Take draws the model at it (ADR-0224)", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", pageErrors(errors));
+/** The rib kept with its study solved (ADR-0224), opened again from the projects. */
+async function studiedRib(page: Page) {
   const done = RIB_STUDY.polls.at(-1)!;
   const asked = await api(page, RIB_STUDY, [], {}, [done, done]);
   const kept = await keeping(page);
@@ -1803,6 +1814,13 @@ test("a study of a size: the card offers each size and the lightest that passes,
   await page.goto(`/workspace/part?project=${id}`);
   const model = page.getByTestId("part-model");
   await expect(model).toHaveAttribute("data-drawn", "true");
+  return { done, asked, design, model };
+}
+
+test("a study of a size: the card offers each size and the lightest that passes, a size picked shows its own part and numbers, the details hold the table and the chart, and Take draws the model at it (ADR-0224)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const { done, asked, design, model } = await studiedRib(page);
   type Sample = { value: number; solved: boolean; passes: boolean; fails: string[]; numbers: { mass_g: number; lowest_strength_ratio: number; buckling_factor: number; web_mm: number; elements: number } };
   const study = (done.result as { size_study: { best: number; shown: number; samples: Sample[] } }).size_study;
   const best = study.samples[study.best];
@@ -1828,8 +1846,8 @@ test("a study of a size: the card offers each size and the lightest that passes,
   // a size whose values by element were not kept here keeps the model's own walls
   await picks.nth(0).click();
   await expect(model).toHaveAttribute("data-field", "");
-  // the details: the rules, every size's row and the chart, a row picked as a button is
-  await page.getByTestId("details-toggle").click();
+  // the details, open under the model as the study's answer shows (ADR-0227): the rules, every size's row and the chart, a row picked as a button is
+  await expect(page.getByTestId("ws-details")).toBeVisible();
   await expect(page.getByTestId("part-study-rules")).toContainText("Each size must reach a strength ratio of at least 1, a buckling factor of at least 1 and at least 5 mm of web round its holes.");
   const rows = page.getByTestId("part-study-row");
   await expect(rows).toHaveCount(6);
