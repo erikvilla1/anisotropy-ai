@@ -331,6 +331,22 @@ def test_a_web_between_two_flanges_is_an_i_beam_whole_or_drawn_in_two_pieces_at_
 
 
 @needs_gmsh
+def test_a_cross_and_a_fin_on_a_tube_are_not_a_box_beam_or_a_bent_strip(drawn):
+    """ADR-0167 amendment 13: a skin with a blade standing on each side of it at one place, one solid, reads as four walls each
+    joined to two others, but they meet at one line and close round nothing: not a box beam. A fin standing on a tube meets its
+    curved wall sharp: the tube is no bend, and the part no bent strip. Each is said as walls and asked about, never guessed."""
+    cross = read_part_map(drawn.write(lambda occ: occ.fuse([(3, occ.addBox(0, 0, 0, 400, 100, 3))], [
+        (3, occ.addBox(0, 48.5, 3, 400, 3, 30)), (3, occ.addBox(0, 48.5, -30, 400, 3, 30))])))
+    assert len(cross["walls"]) == 4 and cross["kind"]["is"] == "walls"
+    def finned(occ):
+        tube, _ = occ.cut([(3, occ.addCylinder(0, 0, 0, 300, 0, 0, 20))], [(3, occ.addCylinder(-1, 0, 0, 302, 0, 0, 18.5))])
+        occ.fuse(tube, [(3, occ.addBox(0, -1.5, 19, 300, 3, 40))])
+    fin = read_part_map(drawn.write(finned))
+    assert [w["shape"]["is"] for w in fin["walls"]] == ["curved one way", "flat"] and fin["kind"]["is"] == "walls"
+    assert "bend" not in {w["role"]["is"] for w in fin["walls"]}
+
+
+@needs_gmsh
 def test_skins_with_webs_standing_between_them_round_cells_are_a_box_beam_of_skins_and_webs(drawn):
     """ADR-0167 amendment 11: two parallel skins with webs standing between them, closing round at least one cell, are a box beam:
     its skins running past its webs (a wing box's covers past its spars), more than one cell, a skin drawn in pieces where a web
@@ -656,7 +672,7 @@ def distances_to_faces(path: Path, mapped: dict, drawing: dict) -> dict[str, flo
         gmsh.model.occ.importShapes(str(path), highestDimOnly=False)
         gmsh.model.occ.synchronize()
         farthest = {}
-        sides = _drawn_sides(mapped)
+        sides = _drawn_sides(mapped, gmsh)
         for wall, drawn in zip(mapped["walls"], drawing["walls"], strict=True):
             worst = 0.0
             for point in triples(drawn["positions"]):
@@ -664,6 +680,22 @@ def distances_to_faces(path: Path, mapped: dict, drawing: dict) -> dict[str, flo
                                        for face in sides.get(wall["id"], wall["side_a"]["faces"])))
             farthest[wall["id"]] = worst
         return farthest
+    finally:
+        gmsh.finalize()
+
+
+def drawn_sides(path: Path, mapped: dict) -> dict[str, list[int]]:
+    """The faces each solid wall is drawn on (`_drawn_sides`), from the file read again as the reader reads it."""
+    import gmsh
+
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.option.setString("Geometry.OCCTargetUnit", "MM")
+        gmsh.option.setNumber("Geometry.OCCImportLabels", 1 if mapped["names_read"] else 0)
+        gmsh.model.occ.importShapes(str(path), highestDimOnly=False)
+        gmsh.model.occ.synchronize()
+        return _drawn_sides(mapped, gmsh)
     finally:
         gmsh.finalize()
 
@@ -729,7 +761,7 @@ def test_a_wall_under_a_face_other_walls_share_is_measured_on_its_own_side_and_j
         assert [edge["centre_mm"] for edge in long_sides] == [pytest.approx([x, y, 6.0 - t / 2], abs=1e-6) for y in (0.0, 40.0)]
     thin, middle, thick = (by_thickness[t]["id"] for t in (2, 4, 6))
     assert by_thickness[2]["joins"] == [middle] and by_thickness[6]["joins"] == [middle] and sorted(by_thickness[4]["joins"]) == sorted([thin, thick])
-    sides = _drawn_sides(mapped)
+    sides = drawn_sides(path, mapped)
     assert all(sides[wall["id"]] == wall["side_b"]["faces"] for wall in mapped["walls"])  # drawn on its own tread, not the top face
     for wall, drawn_wall in zip(mapped["walls"], drawing["walls"], strict=True):
         assert area(drawn_wall) == pytest.approx(wall["area_mm2"], rel=0.02), wall["id"]

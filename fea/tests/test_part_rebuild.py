@@ -593,12 +593,9 @@ def overhanging_wall(occ):
     occ.fragment(occ.getEntities(2), [])
 
 
-def test_walls_meeting_along_part_of_a_side_of_each_and_a_welded_solid_say_why(tmp_path):
+def test_walls_meeting_along_part_of_a_side_of_each_say_why(tmp_path):
     assert rebuild(surfaces(tmp_path, "over", overhanging_wall)).reasons == (
         "Its walls meet along part of a side of each, and a flange stands along a whole side of its own today",)
-    found, _ = solid(tmp_path, "welded", welded_l)
-    assert rebuild(found).reasons == ("Its walls W1 and W2 meet at a sharp corner in a solid (a welded or machined part), and a solid of "
-                                      "several walls is rebuilt when they are joined by bends today",)
 
 
 def test_a_wall_on_part_of_a_side_is_a_flange_by_its_length_and_its_middle_along_that_side(tmp_path):
@@ -1070,6 +1067,65 @@ def solid_tee(occ):
     occ.fuse([(3, occ.addBox(0, 0, 0, 100, 400, 2))], [(3, occ.addBox(49, 0, 2, 2, 400, 30))])
 
 
+def finned_tube(occ):
+    # a tube 40 mm across, 1.5 mm thick, a fin 3 mm thick standing on it along its length, in one solid
+    tube, _ = occ.cut([(3, occ.addCylinder(0, 0, 0, 300, 0, 0, 20))], [(3, occ.addCylinder(-1, 0, 0, 302, 0, 0, 18.5))])
+    occ.fuse(tube, [(3, occ.addBox(0, -1.5, 19, 300, 3, 40))])
+
+
+def welded_tee(occ):
+    # a 4 mm flange 60 wide, a 2 mm web 30 tall standing on it 11 mm from one side: a machined T, its walls of two thicknesses
+    occ.fuse([(3, occ.addBox(0, 0, 0, 400, 60, 4))], [(3, occ.addBox(0, 10, 4, 400, 2, 30))])
+
+
+def machined_i(occ):
+    # flanges 60 wide and 6 thick, a 4 mm web between them, 100 deep and 500 long
+    occ.fuse([(3, occ.addBox(0, 0, 0, 500, 60, 6))], [(3, occ.addBox(0, 28, 6, 500, 4, 88)), (3, occ.addBox(0, 0, 94, 500, 60, 6))])
+
+
+def extruded_box(occ, web=False):
+    # a box 100 x 40 outside, 3 mm walls, 400 long; with a 3 mm web half way across, two cells
+    inside = [(0, 3, 3, 400, 94, 34)] if not web else [(0, 3, 3, 400, 45.5, 34), (0, 51.5, 3, 400, 45.5, 34)]
+    occ.cut([(3, occ.addBox(0, 0, 0, 400, 100, 40))], [(3, occ.addBox(*box)) for box in inside])
+
+
+def welded_channel(occ):
+    # a floor 80 wide and two walls 43 tall, 3 mm thick, 300 long: a channel welded or machined
+    occ.fuse([(3, occ.addBox(0, 0, 0, 300, 80, 3))], [(3, occ.addBox(0, 0, 3, 300, 3, 40)), (3, occ.addBox(0, 77, 3, 300, 3, 40))])
+
+
+def holed_tee(occ):
+    # solid_tee with an 8 mm hole through its flange, 20 mm from one side and 100 from one end
+    tee, _ = occ.fuse([(3, occ.addBox(0, 0, 0, 400, 60, 3))], [(3, occ.addBox(0, 28.5, 3, 400, 3, 30))])
+    occ.cut(tee, [(3, occ.addCylinder(100, 20, -1, 0, 0, 5, 4))])
+
+
+SHARP = "The sizes are their mid-surfaces', where the walls meet drawn sharp: the layup gives the thickness."
+SOLID_WALLS = [  # amendment 19: each the part drawn sharp at its walls' mid-surfaces, its sizes, and its walls' thickness
+    pytest.param(solid_tee, {"width_mm": 100, "height_mm": 31, "length_mm": 400}, "2", id="tee"),
+    pytest.param(welded_tee, {"width_mm": 60, "height_mm": 32, "length_mm": 400, "step_x1_mm": 11}, "4 and 2", id="tee-off-middle"),
+    pytest.param(machined_i, {"width_mm": 60, "height_mm": 94, "length_mm": 500}, "6 and 4", id="i-beam"),
+    pytest.param(extruded_box, {"width_mm": 97, "height_mm": 37, "length_mm": 400}, "3", id="box"),
+    pytest.param(lambda occ: extruded_box(occ, web=True), {"width_mm": 97, "height_mm": 37, "length_mm": 400}, "3", id="box-with-web"),
+    pytest.param(welded_l, {"width_mm": 59, "length_mm": 80, "flange_height_mm": 39, "flange_angle_degrees": 90}, "2", id="angle"),
+    pytest.param(welded_channel, {"width_mm": 77, "length_mm": 300, "flanges_height_mm": 41.5, "flanges_angle_degrees": 90}, "3",
+                 id="channel"),
+    pytest.param(holed_tee, {"width_mm": 60, "height_mm": 31.5, "length_mm": 400, "hole_diameter_mm": 8, "hole_along_mm": 300,
+                             "hole_across_mm": 20}, "3", id="tee-with-a-hole"),
+]
+
+
+@pytest.mark.parametrize(("build", "sizes", "thick"), SOLID_WALLS)
+def test_a_solid_of_flat_walls_meeting_sharp_is_rebuilt_at_their_mid_surfaces_drawn_sharp(tmp_path, build, sizes, thick):
+    # amendment 19: a machined, extruded or welded part (a T, an I, a box, an angle, a channel), turned and shifted as a file from
+    # anywhere is, rebuilt as the same part drawn as surfaces at its walls' mid-surfaces meeting sharp, and proved against the file
+    found, _ = solid(tmp_path, "solid", build)
+    answer = rebuild_part(found, tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == pytest.approx(sizes)
+    assert answer["notes"] == [f"The file's walls are {thick} mm thick. {SHARP}"]
+
+
 def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
     assert rebuild(surfaces(tmp_path, "short", short_blade)).reasons == (
         "Its walls are not one section swept along one length (each as long as the others, square to the section, their ends in line), "
@@ -1077,9 +1133,10 @@ def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
     assert rebuild(surfaces(tmp_path, "cells", two_boxes)).reasons == (
         "Its walls close round two cells at corners apart from each other, and a section is rebuilt with one closed polyline, its "
         "branches standing on it, today",)
-    found, _ = solid(tmp_path, "solid-tee", solid_tee)  # a solid's walls meet at corners, a tee among them: welded or machined
-    assert rebuild(found).reasons == ("Its walls W1 and W2 meet at a sharp corner in a solid (a welded or machined part), and a solid of "
-                                      "several walls is rebuilt when they are joined by bends today",)
+    found, _ = solid(tmp_path, "finned", finned_tube)  # amendment 19: a solid's walls meet sharp, one of them not flat
+    assert rebuild(found).reasons == (
+        "Its walls W1 and W2 meet at a sharp corner in a solid, and such a solid is rebuilt where its walls are each flat, of one "
+        "thickness and edged straight, and each two meet once, at a corner or one standing on the other inside its outline",)
     # amendment 17: a wall in two pieces is one wall of the section only where one wall stands between them
     assert rebuild(surfaces(tmp_path, "pieces", skin_in_pieces)).reasons == (
         "Its walls W1 and W2 run on from each other in one plane (one wall drawn in pieces) with no wall standing where they meet, which "
@@ -1250,6 +1307,17 @@ def test_a_solid_file_of_a_library_design_is_matched_to_it_at_its_mid_surface(tm
     answer = match_design(design, found, tmp_path / "ours.step")
     assert answer["fits"] and answer["changeable"], answer["why_not"]
     assert answer["sizes"] == pytest.approx({name: float(value) for name, value in design["sizes"].items()}, abs=2e-3)
+
+
+def test_a_machined_i_beam_is_matched_to_the_librarys_i_beam_at_its_walls_mid_surfaces(tmp_path):
+    # amendment 19: a solid I beam, flanges 6 mm and web 4 mm thick, its flanges' mid-surfaces 100 apart, matched to the design that
+    # draws its walls at their mid-surfaces meeting sharp
+    design = json.loads((DESIGNS / "i-beam.json").read_text(encoding="utf-8"))["recipe"]
+    found, _ = solid(tmp_path, "machined-i", lambda occ: occ.fuse(
+        [(3, occ.addBox(0, 0, -3, 800, 60, 6))], [(3, occ.addBox(0, 28, 3, 800, 4, 94)), (3, occ.addBox(0, 0, 97, 800, 60, 6))]))
+    answer = match_design(design, found, tmp_path / "ours.step")
+    assert answer["fits"] and answer["changeable"], answer["why_not"]
+    assert answer["sizes"] == pytest.approx({"length_mm": 800, "web_mm": 100, "flange_mm": 60}, abs=2e-3)
 
 
 def test_a_part_of_several_walls_or_a_curved_outline_that_is_no_naca_airfoil_says_why_and_is_never_guessed(tmp_path):
