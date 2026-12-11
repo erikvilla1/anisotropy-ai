@@ -38,6 +38,9 @@ states it, a worked example on a made-up part, what to check and the usual mista
 repair and joint knowledge (ADR-0217), subject "repairs-joints" (`repair_joint_sections`): one section per entry of `library/repairs-joints/`,
 each kind of bonded repair and joint, damage, adhesive, check and term in words, how the load crosses it and how our repair or joint
 states it, never its example's numbers, and one per thing our descriptions cannot state yet; the repair's chat searches the entries too.
+And the published finite element examples (ADR-0211 amendment 1), subject "fe-examples" (`fe_example_sections`): one section per entry of
+`library/fe-examples/`, what the example is, what it shows of stating a setup, its supports, loads and analysis and how to check an
+answer; the result its source states and ours stay in the file, held by a test, and are never a section's.
 """
 
 from __future__ import annotations
@@ -227,7 +230,7 @@ QUANTITY = re.compile(rf"\d[\d.,]*\s*{UNIT}|\d+\.\d+|\d\s*(?:to|–|-)\s*\d|§\s
 END = re.compile(rf"\s*[+-]?\d[\d.,]*(?:\s*(?:to|–|-)\s*\d[\d.,]*)?\s*{UNIT}\s*(?:\([^()]*\))?\s*$")
 DANGLING = re.compile(r"\b(?:at|to|of|on|in|with|by|from|for|and|or|the|a|an|is|are|was|were|be)$", re.IGNORECASE)
 LEANS = re.compile(r"(?:as|which|and|or|but|so|with|while|where|that)\b")  # a clause that opens so goes on from the one before
-SHELF_SUBJECTS = ("materials", "examples", "supports-loads", "repairs-joints", "airfoils")
+SHELF_SUBJECTS = ("materials", "examples", "supports-loads", "repairs-joints", "airfoils", "fe-examples")
 
 
 def cut(text: str, marks: str) -> list[tuple[str, str]]:
@@ -439,6 +442,32 @@ def repair_joint_sections() -> tuple[Section, ...]:
     return repair_entry_sections() + tuple(repair_joint_gap_section(gap) for gap in gaps)
 
 
+# Published finite element examples (ADR-0211 amendment 1): reviewed JSON of ours, one example a file, set up in our form on its own
+# part with the result its source states and ours beside it, both held by a test (`fea/tests/test_fe_examples.py`). The shelf holds what
+# the example is, what it shows of stating a setup and how to check an answer: never a result, which stays in the file as its proof.
+FE_EXAMPLES = REPO / "library" / "fe-examples"
+FE_EXAMPLE_STATED = ("supports", "loads", "analysis", "modes")  # what of an example's setup its section shows
+FE_EXAMPLE_SOURCE = ("Source: a published finite element example, credited in its file and set up in our form on its own part; our tests "
+                     "solve it with the part job on every change and hold the answer to the result its source states. Its setup names its "
+                     "own part's walls and edges, and its numbers are the example's, never a project's.")
+
+
+def fe_example_section(entry: dict) -> Section:
+    """One published finite element example as the shelf holds it: what it is, what it shows of stating a setup, its supports, loads and
+    analysis as a part's setup states them, how to check an answer and the words it is called by. Never its source's result or ours."""
+    stated = {key: entry["setup"][key] for key in FE_EXAMPLE_STATED if key in entry["setup"]}
+    lines = [entry["means"], "What it shows: " + " ".join(entry["teaches"]), f"Stated in a part's setup as: {compact(stated)}",
+             f"Check the answer: {entry['check']}", "Also called: " + ", ".join(entry["words"]) + ".", FE_EXAMPLE_SOURCE]
+    return Section(f"fe-examples:{entry['id']}", "fe-examples", "Finite element examples", entry["name"], "\n\n".join(lines),
+                   "fe-examples", ", ".join(["finite element example", *entry["words"]]))
+
+
+@lru_cache(maxsize=1)
+def fe_example_sections() -> tuple[Section, ...]:
+    """Every published finite element example, by its file's name, one section each (ADR-0211 amendment 1)."""
+    return tuple(fe_example_section(json.loads(path.read_text(encoding="utf-8"))) for path in sorted(FE_EXAMPLES.glob("*.json")))
+
+
 # The airfoil shelf (ADR-0218): named outlines, one reviewed file an entry, proved by `airfoil_library.proof` in our tests
 AIRFOILS = REPO / "library" / "airfoils"
 AIRFOIL_FAMILIES = {"naca4": "NACA four-digit", "naca5": "NACA five-digit", "naca6": "NACA 6-series", "other": "other"}
@@ -557,9 +586,10 @@ def airfoil_sections() -> tuple[Section, ...]:
 
 def shelf_sections() -> tuple[Section, ...]:
     """What the one search every agent calls holds (ADR-0211): every page's sections of every subject, the library's materials, our
-    worked examples, the supports and loads library (ADR-0216), the repair and joint knowledge entries (ADR-0217) and the airfoil
-    shelf (ADR-0218)."""
-    return sections() + material_sections() + example_sections() + support_load_sections() + repair_joint_sections() + airfoil_sections()
+    worked examples, the supports and loads library (ADR-0216), the repair and joint knowledge entries (ADR-0217), the airfoil
+    shelf (ADR-0218) and the published finite element examples (ADR-0211 amendment 1)."""
+    return (sections() + material_sections() + example_sections() + support_load_sections() + repair_joint_sections() + airfoil_sections()
+            + fe_example_sections())
 
 
 def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2) -> list[tuple[Section, float]]:

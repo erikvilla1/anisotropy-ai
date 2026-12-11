@@ -105,6 +105,8 @@ from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, su
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, RepairAdvanceIn, RepairStageChangeIn
 from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
 from . import report as report_agent
+from . import verification as verification_agent
+from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
 from . import airfoil_library, case_records, design_find, design_library, past_jobs
@@ -1643,6 +1645,8 @@ PART_SOLVE_NOT_STARTED = "The solve could not be started right now. Try again in
 PART_MODEL_KEYS = {"abaqus": "abaqus_model", "ansys": "ansys_model"}  # the part job's model files among its outputs (ADR-0180)
 PART_MODEL_NAMES = {"abaqus": "part-abaqus.inp", "ansys": "part-ansys.cdb"}  # as `anisotropy_fea.part_files` names them
 PART_MODEL_GONE = "This solve kept no model file. Solve the part again to get one."
+PART_FIELD_KEY = "result_field"  # the part job's result field among its outputs (anisotropy_fea.part_field.OUTPUT_KEY, ADR-0223)
+PART_FIELD_GONE = "This solve kept no values by element. Solve the part again to see them."
 PART_SOLVE_TOO_LARGE = (f"A part's solve takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup of at most "
                         f"{PART_SETUP_LIMIT_BYTES} bytes")
 NO_SUCH_RESULTS = "These results are no longer available. Run the analysis again from your project."  # as for any job not the requester's
@@ -1921,6 +1925,26 @@ def part_solve_model(job_id: uuid.UUID, request: Request, program: ModelProgram)
         print(f"part solve {job_id}: no {program} model file: {exc}", flush=True)
         raise HTTPException(status_code=404, detail=PART_MODEL_GONE) from exc
     return Response(content, media_type="text/plain", headers={"Content-Disposition": f'attachment; filename="{PART_MODEL_NAMES[program]}"'})
+
+
+@app.get(PART_SOLVES + "/{job_id}/field", response_model=None,
+         responses={200: {"content": {"application/json": {}}, "description": "The result field"}})
+def part_solve_field(job_id: uuid.UUID, request: Request) -> Response:
+    """A done solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh
+    its answer came from, as the job wrote it beside its part-result (`anisotropy_fea.part_field`, `anisotropy.part-field.v1`), for the
+    page to colour the part element by element. Read from the job's folder or the store; nothing is solved and no model is asked. 409
+    while the solve has not ended done, 404 when it kept no field (a solve of before ADR-0223, or one whose field could not be written);
+    the cause goes to the log."""
+    jobs = _coupon_jobs(request)
+    job = _part_solve_job(request, jobs, job_id)
+    if job.state != "done":
+        raise HTTPException(status_code=409, detail="The values by element are written once the solve is done.")
+    try:
+        content = jobs.output_file(job, PART_FIELD_KEY).read_bytes()
+    except (KeyError, OSError, PermissionError) as exc:
+        print(f"part solve {job_id}: no result field: {exc}", flush=True)
+        raise HTTPException(status_code=404, detail=PART_FIELD_GONE) from exc
+    return Response(content, media_type="application/json", headers={"Cache-Control": "private, max-age=3600"})
 
 
 # ----------------------------------------------------------------------------- a part's layup design, as a job (ADR-0174)
@@ -5913,6 +5937,94 @@ def draft_a_part(problem: PlanRequest, actor: Actor, request: Request, response:
                               specialist=draft.SPECIALIST)
 
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=DRAFTS)
+
+
+# ----------------------------------------------------------------------------- a part's result held against a target (ADR-0221)
+
+PART_VERIFICATIONS = "/v1/part-verifications"
+VERIFICATION_TOO_LARGE = f"A part's verification with its map and setup is at most {PART_SETUP_LIMIT_BYTES} bytes"
+VERIFICATION_NOT_DONE = "That solve has not finished with a result, so nothing can be held against a target yet."
+VERIFICATION_OTHER_SETUP = ("The map and the setup sent are not the ones that solve was given: a result is held against a target with the "
+                            "model that made it.")
+
+
+async def _read_part_verification(request: Request) -> PartVerificationRequest:
+    return await _read_with_a_map(request, PartVerificationRequest, "A part's verification with its map and setup")
+
+
+async def _read_part_verification_round(request: Request) -> PartVerificationRoundRequest:
+    return await _read_with_a_map(request, PartVerificationRoundRequest, "A part's verification with its map and setup")
+
+
+def _solved_for_verification(request: Request, problem: PartVerificationRequest | PartVerificationRoundRequest) -> tuple[dict[str, Any], str]:
+    """The part-result a verification reads: the requester's own solve, done, and solved from the map and the setup sent (their digest
+    is the one the solve kept). 404 for no such solve of theirs, 409 while it has no result, 422 for another map or setup."""
+    jobs = _coupon_jobs(request)
+    try:
+        job_id = uuid.UUID(problem.job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=NO_SUCH_RESULTS) from exc
+    job = _part_solve_job(request, jobs, job_id)
+    digest = hashlib.sha256(_part_data(problem, VERIFICATION_TOO_LARGE)[0]).hexdigest()
+    result = _part_solve_output(jobs, job).result
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=409, detail=VERIFICATION_NOT_DONE)
+    if job.inputs.get("setup_sha256") != digest:
+        raise HTTPException(status_code=422, detail=VERIFICATION_OTHER_SETUP)
+    return result, digest
+
+
+@app.post(PART_VERIFICATIONS, response_model=PartVerificationOutput)
+def propose_part_verification(actor: Actor, request: Request, response: Response,
+                              problem: Annotated[PartVerificationRequest, Depends(_read_part_verification)]) -> PartVerificationOutput:
+    """The pass rule for a target an engineer states for a part's result (the Verification agent, ADR-0221). The body is JSON: `ask`,
+    the sentence ("the test gave 13.1 mm at the tip, match it within 5 %"); `job_id`, a done solve of the requester's; `part_map` and
+    `setup` as that solve was given them. One call to the model reads the sentence into targets, each a value of the result by name
+    and place and quotes of the sentence; code takes every number from the quotes, refuses what it cannot read (one more call with the
+    reasons), and writes the rule's lines. A tolerance the sentence does not state is proposed by the kind of source and said to be.
+    Answers `proposed` with the rule for the engineer to confirm, `question`, `refused` with why, or `unavailable` with no model.
+    Nothing is compared here and nothing is kept: the rule goes back, unchanged, with the request for a round. Recorded as a run (the
+    sentence, the solve's id and the digest of the map and setup), and each call to the model as a row of `model_calls`."""
+    result, digest = _solved_for_verification(request, problem)
+    receipt = PartVerificationReceipt(ask=problem.ask, job_id=problem.job_id, setup_sha256=digest)
+    calls: list[ModelCall] = []
+
+    def compute() -> PartVerificationOutput:
+        found = verification_agent.propose(_assistant(request, actor), problem.ask, result, calls)
+        return PartVerificationOutput(state=found.state, rule=found.rule, question=found.question, problem=found.reason, writer=found.writer,
+                                      model=found.model, most_rounds=verification_agent.MAX_ROUNDS)
+
+    return _deliver(request, response, actor, receipt, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),
+                    calls=calls, recorded=lambda body: {"state": body.state, "targets": len((body.rule or {}).get("targets") or []),
+                                                        "rule": (body.rule or {}).get("digest"), "problem": body.problem})
+
+
+@app.post(PART_VERIFICATIONS + "/rounds", response_model=PartVerificationRoundOutput)
+def work_part_verification_round(actor: Actor, request: Request, response: Response,
+                                 problem: Annotated[PartVerificationRoundRequest, Depends(_read_part_verification_round)],
+                                 ) -> PartVerificationRoundOutput:
+    """One round of a pass rule the engineer confirmed (ADR-0221). The body is JSON: `rule`, as `/v1/part-verifications` proposed it
+    (sending it back is the confirmation; a rule changed since fails its digest); `job_id`, a done solve of the requester's: the first,
+    or the one made after the step the round before offered; `part_map` and `setup` as that solve was given them; and `earlier`, the
+    rounds before this one, in order. No model is called: code compares each line, runs the checks of a gap in their fixed order
+    (units, direction, where the value is read, material, layup, supports, loads, mesh, the kind of model, a second solver) and offers
+    one question or one typed step, or answers matched, cannot match or the round limit. 422 with the sentence for a rule that does not
+    fit this result, an ended verification or a round past the limit. Recorded as a run: the rule's digest, the round's number and its
+    state."""
+    result, digest = _solved_for_verification(request, problem)
+    receipt = PartVerificationReceipt(job_id=problem.job_id, setup_sha256=digest, rule=str(problem.rule.get("digest"))[:64],
+                                      round=len(problem.earlier) + 1)
+
+    def compute() -> PartVerificationRoundOutput:
+        try:
+            worked = verification_agent.work_round(problem.rule, result, problem.setup, problem.part_map, problem.earlier)
+        except verification_agent.RuleRefused as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return PartVerificationRoundOutput(round=worked, skills=specialists.skills_for(verification_agent.AGENT, worked["situations"]))
+
+    return _deliver(request, response, actor, receipt, compute,
+                    recorded=lambda body: {"state": body.round["state"], "n": body.round["n"], "fix": (body.round["fix"] or {}).get("key"),
+                                           "situations": body.round["situations"]})
 
 
 PART_STARTS = "/v1/workspace/part-starts"
