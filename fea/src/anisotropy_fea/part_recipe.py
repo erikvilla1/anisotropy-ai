@@ -47,7 +47,11 @@ recipe and the model record keeps as `drawn`:
     feature (`id.1`, `id.2`, ...). Cutouts lie apart from each other. A cutout may be `in` a flange before it (ADR-0226 amendment
     6): then `at_mm` and the shape lie in the flange's own axes, u along the edge it stands on, from the end it runs from toward +z,
     else +y, else +x, and v up the flange from that edge (where the walls would meet drawn sharp), as x and y lie in a sheet. A
-    cutout in a flange is a hole, wholly inside its flat, clear of its edges and its bends.
+    cutout in a flange is a hole, wholly inside its flat, clear of its edges and its bends. A cutout may be `in` a wall of a profile
+    before it (amendment 16), named by the profile's id and the wall's number (`section.2`): then `at_mm` and the shape lie in that
+    wall's own axes, u along the part (the axis the profile is swept along, from where the sweep starts) and v across the wall (along
+    its segment of the section, running toward +z, else +y, else +x, from the end it runs from). Such a cutout is a hole, wholly inside
+    its wall, clear of its edges and at least `SMALLEST_MM` clear of every wall standing on it (a tee's stem keeps its whole edge).
   - `flange` (ADR-0213 amendment 1): a flat wall `height_mm` high standing `on` {"wall": a sheet or a flange before it,
     "edge_at_mm": [x, y, z]} the straight edge of that wall nearest the point, along the whole edge, turned `angle_degrees` (over 0,
     under 180; 90 stands square) from that wall's plane toward its side A (`side` "a") or away from it ("b"). Side A of a flat wall
@@ -67,12 +71,17 @@ recipe and the model record keeps as `drawn`:
     it, its depth to the bottom of that round and the round starting where the bend ends or past it ("rectangle", the default, is
     square).
   - `profile` (amendment 1): an open polyline `section_mm` [[u, v], ...] swept straight from 0 to `length_mm` `along` x, y or z, one
-    flat wall per segment (`id.1`, `id.2`, ...) joined where the section turns: an L, a C, a Z, a hat. Along x the section's [u, v]
+    flat wall per segment (`id.1`, `id.2`, ...) joined where the section turns: an L, a C, a Z, a hat. The section may close round a
+    cell (amendment 18), its last point its first, at least three segments and a corner where it closes: a box beam, a trapezoid, a
+    ring of flat walls joined at each turn, the last wall to the first. Along x the section's [u, v]
     lies in (y, z), along y in (x, z), along z in (x, y) (`FRAMES`). With `branches_mm` (ADR-0226 amendment 15), [[[u, v], ...], ...],
     its section has more polylines, each swept the same way, its walls numbered on after the section's: each stands on a segment of
     one before it, or one before it stands on it, where an end of a segment lies inside another, at least `SMALLEST_MM` from its ends
     and leaving it at more than `TEE_DEGREES` (a tee: an I or T beam, a panel with blades, a wing box whose skins run past its spars).
-    Polylines meet nowhere else. The walls a tee joins are not cut where they meet, as a customer's surface model draws them.
+    A polyline runs straight on only at a point where an end of one other polyline stands, leaving the line at more than
+    `TEE_DEGREES` (amendment 17, a split: an I beam drawn for meshing, each flange two walls in one plane each side of the web), each
+    piece joined to it at a corner. Polylines meet nowhere else; only the section closes, a branch never (a box's inner web is a
+    branch with both ends on it). The walls a tee joins are not cut where they meet, as a customer's surface model draws them.
   - `tube` (amendment 1): a closed `section` swept the same way, centred on the axis: `round` {diameter_mm}, one curved wall, or
     `rectangle` {width_mm along u, height_mm along v}, four flat walls (`id.1` at -v/2 first, then round the section toward +u).
   Walls meet only where a move joins them (a flange's edge, a section's turn): walls that touch or cross anywhere else are refused.
@@ -217,8 +226,8 @@ class Cut:
     shape: Shape
     at: tuple[float, float]
     z: float = 0.0  # its sheet's plane
-    flange: bool = False  # in a flange: placed in the flange's own axes (ADR-0226 amendment 6)
-    axes: tuple[tuple[float, ...], ...] | None = None  # a flange's, once its wall is built: its origin, u and v in the part's x, y, z
+    own_axes: bool = False  # in a flange (ADR-0226 amendment 6) or a profile's wall (amendment 16): placed in that wall's own axes
+    axes: tuple[tuple[float, ...], ...] | None = None  # that wall's, once it is built: its origin, u and v in the part's x, y, z
 
 
 @dataclass(frozen=True)
@@ -248,7 +257,7 @@ class Flange:
 
 @dataclass(frozen=True)
 class Swept:
-    """A section swept straight from 0 to `length_mm` along an axis: a profile (an open polyline, one wall per segment) or a tube
+    """A section swept straight from 0 to `length_mm` along an axis: a profile (a polyline, open or closed, one wall per segment) or a tube
     (round, one curved wall; or a rectangle, four walls), its section's [u, v] laid on the axes `FRAMES` gives `along`."""
 
     id: str
@@ -783,24 +792,49 @@ def _flange(move: dict, ident: str, reader: _Reader, walls: set[str]) -> Flange:
                   found.get("relief_shape", "rectangle"))
 
 
-def _polyline(xy: np.ndarray, what: str) -> None:
-    """An open polyline of a profile's section: no segment of no length, none running straight on or back, none crossing another."""
+def _closes(xy: Any) -> bool:
+    """Whether a polyline's last point is its first: a closed section, a cell (ADR-0226 amendment 18)."""
+    return len(xy) > 3 and float(np.linalg.norm(np.asarray(xy[0], dtype=float) - np.asarray(xy[-1], dtype=float))) < SMALLEST_MM
+
+
+def _polyline(xy: np.ndarray, what: str, closes: bool = False) -> list[int]:
+    """A polyline of a profile's section: no segment of no length, none running back, none crossing another; open, or where `closes`
+    (the section itself, amendment 18) closed on itself, its last point its first, at least three segments round a cell and a corner
+    where it closes. Answers the points where it runs straight on (counted from 0), which only a branch standing there allows
+    (`_straight_on`, amendment 17)."""
     n = len(xy) - 1
     for k in range(n):
         if float(np.linalg.norm(xy[k + 1] - xy[k])) < SMALLEST_MM:
             raise RecipeRefused(f"{what}: points {k + 1} and {k + 2} are one point")
-    if n > 1 and float(np.linalg.norm(xy[0] - xy[-1])) < SMALLEST_MM:
-        raise RecipeRefused(f"{what} closes on itself: a closed section is a tube")
-    for k in range(n - 1):
-        turn = _turn_degrees(xy[k + 1] - xy[k], xy[k + 2] - xy[k + 1])
+    closed = n > 1 and float(np.linalg.norm(xy[0] - xy[-1])) < SMALLEST_MM
+    if closed and not closes:
+        raise RecipeRefused(f"{what} closes on itself; only a profile's section closes round a cell, and its branches stand on it")
+    if closed and n < 3:
+        raise RecipeRefused(f"{what} closes on itself in {n} segments; a closed section has at least three")
+    straight = []
+    for k in range(n - 1 + closed):
+        after = xy[k + 2] if k + 2 <= n else xy[1]  # round the cell where it closes
+        turn = _turn_degrees(xy[k + 1] - xy[k], after - xy[k + 1])
+        if turn < 1e-6 and k + 1 == n:
+            raise RecipeRefused(f"{what} runs straight on where it closes; start a closed section at a corner")
         if turn < 1e-6:
-            raise RecipeRefused(f"{what}: points {k + 1} to {k + 3} lie on one straight line; make them one segment")
+            straight.append(k + 1)
         if turn > 180 - 1e-6:
-            raise RecipeRefused(f"{what} turns back on itself at point {k + 2}")
+            raise RecipeRefused(f"{what} turns back on itself at point {k + 2 if k + 1 < n else 1}")
     for i in range(n):
         for j in range(i + 2, n):
-            if _segments_cross(xy[i], xy[i + 1], xy[j], xy[j + 1]):
+            if not (closed and i == 0 and j == n - 1) and _segments_cross(xy[i], xy[i + 1], xy[j], xy[j + 1]):
                 raise RecipeRefused(f"{what}: its segments {i + 1} and {j + 1} cross")
+    return straight
+
+
+def _straight_on(straight: list[int], held: set[int], what: str) -> None:
+    """A polyline runs straight on at a point only where a branch stands between its two pieces (amendment 17): elsewhere the two are
+    one segment."""
+    for k in straight:
+        if k not in held:
+            raise RecipeRefused(f"{what}: points {k} to {k + 2} lie on one straight line; make them one segment, or stand a branch "
+                                "where its two pieces meet")
 
 
 def _point_to_segment(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
@@ -818,19 +852,47 @@ def _segment_gap(p: np.ndarray, q: np.ndarray, r: np.ndarray, s: np.ndarray) -> 
     return min(_point_to_segment(p, r, s)[0], _point_to_segment(q, r, s)[0], _point_to_segment(r, p, q)[0], _point_to_segment(s, p, q)[0])
 
 
-def _tees(polylines: list[np.ndarray], what: str) -> list[tuple[int, int, float]]:
-    """Where a profile's polylines meet (ADR-0226 amendment 15): each as (the stem segment, the segment it stands on, the angle between
-    their walls' planes, 0 to 90 degrees, as the reader gives a tee's), segments counted through the polylines in order. Two polylines
-    meet only where an end of a segment of one lies inside a segment of the other, at least `SMALLEST_MM` from its ends, and leaves it
-    at more than `TEE_DEGREES`; and each branch meets the polylines before it. Anything else is refused."""
+def _tees(polylines: list[np.ndarray], what: str, straight: list[list[int]] | None = None
+          ) -> tuple[list[tuple[int, int, float]], list[tuple[int, int, int]]]:
+    """Where a profile's polylines meet (ADR-0226 amendments 15 and 17): the tees, each as (the stem segment, the segment it stands on,
+    the angle between their walls' planes, 0 to 90 degrees, as the reader gives a tee's), and the splits, each as (the stem segment,
+    the two segments it stands between), segments counted through the polylines in order. Two polylines meet only where an end of a
+    segment of one lies inside a segment of the other, at least `SMALLEST_MM` from its ends, and leaves it at more than
+    `TEE_DEGREES` (a tee); or where an end of one polyline lies on a point where another runs straight on, `straight` (by polyline,
+    the points counted from 0), leaving that line at more than `TEE_DEGREES` (a split: a wall drawn in two pieces with a web standing
+    where they meet, as a surface model drawn for meshing draws an I beam); and each branch meets the polylines before it. Anything
+    else is refused."""
+    straight = straight or [[] for _ in polylines]
     segments = [(n, k, line[k], line[k + 1]) for n, line in enumerate(polylines) for k in range(len(line) - 1)]
+    first = [sum(len(line) - 1 for line in polylines[:n]) for n in range(len(polylines))]  # each polyline's first segment
     names = ["its section"] + [f"its branch {n}" for n in range(1, len(polylines))]
     found: list[tuple[int, int, float]] = []
+    splits: list[tuple[int, int, int]] = []
     linked: set[tuple[int, int]] = set()
+    handled: set[frozenset[int]] = set()
+    for n, line in enumerate(polylines):  # the splits: an end of a polyline on a point where another runs straight on
+        if _closes(line):
+            continue  # a closed section has no end (amendment 18)
+        for stem, end, away in ((first[n], line[0], line[1]), (first[n] + len(line) - 2, line[-1], line[-2])):
+            for m, other in enumerate(polylines):
+                for k in (k for k in straight[m] if m != n and float(np.linalg.norm(other[k] - end)) <= READ_MM):
+                    run, leaves = other[k + 1] - other[k - 1], away - end
+                    planes = math.degrees(math.acos(min(1.0, abs(float(run @ leaves)) / float(np.linalg.norm(run) * np.linalg.norm(leaves)))))
+                    where = f"{what}: {names[n]} and {names[m]}"
+                    if planes <= TEE_DEGREES:
+                        raise RecipeRefused(f"{where} lie along each other where one runs straight on; a branch leaves the line it stands "
+                                            f"on at more than {TEE_DEGREES:g} degrees")
+                    pair = (first[m] + k - 1, first[m] + k)
+                    if any(s[1:] == pair for s in splits):
+                        raise RecipeRefused(f"{where} meet where another branch already stands; one branch stands where a polyline runs "
+                                            "straight on")
+                    splits.append((stem, *pair))
+                    handled |= {frozenset((stem, pair[0])), frozenset((stem, pair[1]))}
+                    linked |= {(n, m), (m, n)}
     for i, (n, k, p, q) in enumerate(segments):
         for j in range(i + 1, len(segments)):
             m, h, r, s = segments[j]
-            if m == n or _segment_gap(p, q, r, s) >= SMALLEST_MM:
+            if m == n or frozenset((i, j)) in handled or _segment_gap(p, q, r, s) >= SMALLEST_MM:
                 continue
             where = f"{what}: segment {k + 1} of {names[n]} and segment {h + 1} of {names[m]}"
             ends = [(stem, base, end) for stem, base, (a, b), (c, d) in ((i, j, (p, q), (r, s)), (j, i, (r, s), (p, q)))
@@ -855,14 +917,14 @@ def _tees(polylines: list[np.ndarray], what: str) -> list[tuple[int, int, float]
         if not any((n, m) in linked for m in range(n)):
             raise RecipeRefused(f"{what}: its branch {n} does not meet the section before it; each branch stands on a segment before "
                                 "it, or one stands on it")
-    return found
+    return found, splits
 
 
 def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
     what = f"The profile {ident}"
     found = _keys(move, what, ("id", "move", "section_mm", "length_mm", "along"), ("branches_mm",))
     section = reader.points(found["section_mm"], f"{what}'s section", ident, "section_mm", fewest=2, axes="uv")
-    _polyline(np.asarray(section, dtype=float), f"{what}'s section")
+    straight = [_polyline(np.asarray(section, dtype=float), f"{what}'s section", closes=True)]
     branches: list[tuple[tuple[float, float], ...]] = []
     if "branches_mm" in found:
         raw = found["branches_mm"]
@@ -870,11 +932,21 @@ def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
             raise RecipeRefused(f"{what}'s branches are not stated as a list of 1 to {MOST_BRANCHES} polylines")
         for n, line in enumerate(raw, start=1):
             branch = reader.points(line, f"{what}'s branch {n}", ident, f"branches_mm.{n - 1}", fewest=2, axes="uv")
-            _polyline(np.asarray(branch, dtype=float), f"{what}'s branch {n}")
+            straight.append(_polyline(np.asarray(branch, dtype=float), f"{what}'s branch {n}"))
             branches.append(branch)
-        _tees([np.asarray(line, dtype=float) for line in (section, *branches)], what)
+    lines = [np.asarray(line, dtype=float) for line in (section, *branches)]
+    _, splits = _tees(lines, what, straight) if branches else ([], [])
+    held = {split[2] for split in splits}  # the second piece's first segment: its number less the polyline's first is the straight point
+    for n, points in enumerate(straight):
+        start = sum(len(other) - 1 for other in lines[:n])
+        _straight_on(points, {k - start for k in held}, f"{what}'s section" if n == 0 else f"{what}'s branch {n}")
     return Swept(ident, "profile", _along(found["along"], what),
                  reader.size(found["length_mm"], f"{what}'s length", ident, "length_mm"), section, branches=tuple(branches))
+
+
+def _segments(profile: Swept) -> int:
+    """How many walls a profile makes: one a segment of each of its polylines."""
+    return sum(len(line) - 1 for line in (profile.section, *profile.branches))
 
 
 def _tube(move: dict, ident: str, reader: _Reader) -> Swept:
@@ -972,22 +1044,24 @@ def read_recipe(description: Any) -> Recipe:
             sheets.append(Sheet(ident, outline) if "on" not in found else _laid(found["on"], ident, outline, reader, sheets))
         elif kind == "cutout":
             found = _keys(move, f"The cutout {ident}", ("id", "move", "in", "shape", "at_mm"), ("repeat",))
-            flanges = {w.id for w in walls if isinstance(w, Flange)}
-            if found["in"] not in {sheet.id for sheet in sheets} | flanges:
-                raise RecipeRefused(f"The cutout {ident} is in {str(found['in'])[:NAME_LONGEST]}, which is no sheet or flange before it")
+            own = {w.id for w in walls if isinstance(w, Flange)} | {f"{w.id}.{k}" for w in walls if isinstance(w, Swept)
+                                                                     and w.move == "profile" for k in range(1, _segments(w) + 1)}
+            if found["in"] not in {sheet.id for sheet in sheets} | own:
+                raise RecipeRefused(f"The cutout {ident} is in {str(found['in'])[:NAME_LONGEST]}, which is no sheet, flange or wall of a "
+                                    "profile before it")
             shape = _shape(found["shape"], reader, ident)
             at = reader.pair(found["at_mm"], f"The cutout {ident}'s centre", ident, "at_mm")
             z = next((sheet.z for sheet in sheets if sheet.id == found["in"]), 0.0)
-            flange = found["in"] in flanges
+            walled = found["in"] in own
             if "repeat" not in found:
-                cuts.append(Cut(ident, ident, found["in"], shape, at, z, flange))
+                cuts.append(Cut(ident, ident, found["in"], shape, at, z, walled))
             else:
                 repeat = _keys(found["repeat"], f"The cutout {ident}'s repeat", ("count", "step_mm"))
                 count = reader.count(repeat["count"], f"The cutout {ident}'s count", ident, "repeat.count")
                 step = reader.pair(repeat["step_mm"], f"The cutout {ident}'s step", ident, "repeat.step_mm")
                 if count > 1 and math.hypot(*step) < SMALLEST_MM:
                     raise RecipeRefused(f"The cutout {ident} repeats {count} times with no step, so its copies are one place")
-                cuts += [Cut(ident, f"{ident}.{k}", found["in"], shape, (at[0] + (k - 1) * step[0], at[1] + (k - 1) * step[1]), z, flange)
+                cuts += [Cut(ident, f"{ident}.{k}", found["in"], shape, (at[0] + (k - 1) * step[0], at[1] + (k - 1) * step[1]), z, walled)
                          for k in range(1, count + 1)]
         elif kind == "flange":
             walls.append(_flange(move, ident, reader, {sheet.id for sheet in sheets} | {w.id for w in walls if isinstance(w, Flange)}))
@@ -1233,7 +1307,7 @@ class _Wall:
     edge_names: dict[str, str] = field(default_factory=dict)
     offset: np.ndarray | None = None  # a sheet's: where its outline's origin lies, [x, y, z]
     overlap: tuple[float, list[list[float]]] | None = None  # a laid sheet's: its area over the sheet under it, and that area's box in x-y
-    axes: tuple[tuple[float, ...], ...] | None = None  # a flange's own axes, where its cutouts are placed: origin, u, v
+    axes: tuple[tuple[float, ...], ...] | None = None  # a flange's or a profile's wall's own axes, where its cutouts are placed: origin, u, v
     run: str | None = None  # a branched profile's wall: its polyline, cut only with the walls of it where the walls are cut (amendment 15)
 
 
@@ -1314,7 +1388,7 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
         outlines[sheet.id] = tag
     occ.synchronize()
     tools: dict[str, int] = {}
-    in_sheets = [cut for cut in recipe.cuts if not cut.flange]  # a flange's cutouts are placed once its wall is built (`_cut_flanges`)
+    in_sheets = [cut for cut in recipe.cuts if not cut.own_axes]  # those of a flange or a profile's wall once it is built (`_cut_walls`)
     for cut in in_sheets:
         tool = _cut_surface(occ, cut)
         tools[cut.feature] = tool
@@ -1493,14 +1567,17 @@ def _flange_axes(start: np.ndarray, end: np.ndarray, way: np.ndarray) -> tuple[t
     return tuple(tuple(float(c) + 0.0 for c in a) for a in (origin, u, v))
 
 
-def _cut_flanges(gmsh, recipe: Recipe, walls: list[_Wall], bands: dict[str, list[tuple[list[np.ndarray], str]]]) -> None:
-    """Each flange cut by the cutouts in it, placed in its own axes (ADR-0226 amendment 6): each a hole wholly inside its flat, clear
-    of its edges and of the strips its bends take (`bands`: each strip's corners and the flange whose bend it is), or refused."""
+def _cut_walls(gmsh, recipe: Recipe, walls: list[_Wall], bands: dict[str, list[tuple[list[np.ndarray], str]]],
+               moves: tuple[str, ...] = ("flange", "profile")) -> None:
+    """Each flange (ADR-0226 amendment 6) and each wall of a profile (amendment 16) among `moves` cut by the cutouts in it, placed in
+    its own axes: each a hole wholly inside its flat, clear of its edges and of the strips its bends take (`bands`: each strip's
+    corners and the flange whose bend it is), or refused."""
     occ = gmsh.model.occ
-    for wall in (w for w in walls if w.move == "flange"):
-        cuts = [replace(c, axes=wall.axes) for c in recipe.cuts if c.flange and c.sheet == wall.feature]
+    for wall in (w for w in walls if w.move in moves and w.axes is not None):
+        cuts = [replace(c, axes=wall.axes) for c in recipe.cuts if c.own_axes and c.sheet == wall.feature]
         if not cuts:
             continue
+        kind = "flange" if wall.move == "flange" else "wall"
         tools = {cut.feature: _cut_surface(occ, cut) for cut in cuts}
         occ.synchronize()
         for cut in cuts:
@@ -1526,18 +1603,37 @@ def _cut_flanges(gmsh, recipe: Recipe, walls: list[_Wall], bands: dict[str, list
             occ.remove(found, recursive=True)
             occ.synchronize()
             clear = min(_distance(occ, (1, a), (1, b)) for a in curves for b in _boundary(gmsh, 2, tools[cut.feature]))
-            where = f"The cutout {cut.feature}, centred at [{cut.at[0]:.6g}, {cut.at[1]:.6g}] mm in the flange {wall.feature}"
+            where = f"The cutout {cut.feature}, centred at [{cut.at[0]:.6g}, {cut.at[1]:.6g}] mm in the {kind} {wall.feature}"
             if inside <= AREA_SHARE * cut.shape.area_mm2:
                 raise RecipeRefused(f"{where}, lies outside it, so it cuts nothing")
             if inside < cut.shape.area_mm2 * (1 - 1e-7) or clear < SMALLEST_MM:
-                raise RecipeRefused(f"{where}, reaches its edge; a cutout in a flange is a hole, wholly inside it and clear of its edges")
+                raise RecipeRefused(f"{where}, reaches its edge; a cutout in a {'flange' if kind == 'flange' else 'wall of a profile'} is "
+                                    "a hole, wholly inside it and clear of its edges")
             removed += cut.shape.area_mm2
         made, _ = occ.cut([(2, wall.tag)], [(2, tools[c.feature]) for c in cuts], removeObject=True, removeTool=True)
         occ.synchronize()
         surfaces = [t for d, t in made if d == 2]
         if len(surfaces) != 1:
-            raise ShapeError(f"The flange {wall.feature} was not cut by its cutouts as one surface")
+            raise ShapeError(f"The {kind} {wall.feature} was not cut by its cutouts as one surface")
         wall.tag, wall.area, wall.holes_cut = surfaces[0], wall.area - removed, cuts
+
+
+def _clear_of_stems(gmsh, walls: list[_Wall], joins: list[_Join]) -> None:
+    """No hole of a wall reaches a wall that stands on it (a tee, amendment 15): the stem's edge stays whole on its wall (amendment 16)."""
+    occ = gmsh.model.occ
+    by_feature = {w.feature: w for w in walls}
+    for join in (j for j in joins if j.is_ == "tee" and j.stem is not None):
+        base = by_feature[next(f for f in join.walls if f != join.stem)]
+        stem = by_feature[join.stem]
+        for cut in base.holes_cut:
+            tool = _cut_surface(occ, cut)
+            occ.synchronize()
+            reach = _distance(occ, (2, tool), (2, stem.tag))
+            occ.remove([(2, tool)], recursive=True)
+            occ.synchronize()
+            if reach < SMALLEST_MM:
+                raise RecipeRefused(f"The cutout {cut.feature} in the wall {base.feature} reaches the wall {stem.feature}, which stands on "
+                                    f"it; a cutout lies at least {_mm(SMALLEST_MM)} clear of the walls standing on its wall")
 
 
 @dataclass
@@ -1743,7 +1839,7 @@ def _bent_walls(gmsh, recipe: Recipe) -> tuple[Recipe, list[_Wall], list[_Join],
         joins += [_Join((flange.on, feature), "smooth", 0.0), _Join((feature, flange.id), "smooth", 0.0)]
         bent.add(frozenset((flange.on, flange.id)))
     occ.synchronize()
-    _cut_flanges(gmsh, recipe, walls, bands)
+    _cut_walls(gmsh, recipe, walls, bands, ("flange",))
     return drawn, walls, joins, bent
 
 
@@ -1883,22 +1979,46 @@ def _swept_walls(gmsh, swept: Swept) -> tuple[list[_Wall], list[_Join]]:
     walls, joins = [], []
     for n, line in enumerate(lines):
         points = [a * u + b * v for a, b in line]
-        count = len(points) if closed else len(points) - 1
+        ring = closed or n == 0 and _closes(line)  # a tube, or a profile's section closed round a cell (amendment 18)
+        if ring and not closed:
+            points = points[:-1]  # its last point is its first
+        count = len(points) if ring else len(points) - 1
         first = len(walls)
         for k in range(count):
             start, end = points[k], points[(k + 1) % len(points)]
             geometry = _quad(start, end, way)
             normal = _side_a(np.cross(end - start, axis) / float(np.linalg.norm(end - start)))
             walls.append(_Wall(f"{swept.id}.{len(walls) + 1}", swept.move, True, float(np.linalg.norm(end - start)) * swept.length_mm,
-                               _wall_surface(occ, geometry), geometry, normal=normal, run=f"{swept.id}#{n}" if swept.branches else None))
-        for k in range(count if closed else count - 1):
+                               _wall_surface(occ, geometry), geometry, normal=normal, run=f"{swept.id}#{n}" if swept.branches else None,
+                               axes=None if closed else _profile_axes(start, end, axis)))
+        for k in range(count if ring else count - 1):
             one, two = walls[first + k], walls[first + (k + 1) % count]
             turn = _turn_degrees(points[(k + 1) % len(points)] - points[k], points[(k + 2) % len(points)] - points[(k + 1) % len(points)])
             joins.append(_Join((one.feature, two.feature), _joined(turn), turn))
     if swept.branches:
-        for stem, base, planes in _tees([np.asarray(line, dtype=float) for line in lines], f"The profile {swept.id}"):
+        arrays = [np.asarray(line, dtype=float) for line in lines]
+        tees, splits = _tees(arrays, f"The profile {swept.id}", [_polyline(line, f"The profile {swept.id}", closes=n == 0)
+                                                                for n, line in enumerate(arrays)])
+        for stem, base, planes in tees:
             joins.append(_Join((walls[base].feature, walls[stem].feature), "tee", planes, walls[stem].feature))
+        ends = [w.geometry[1][:2] for w in walls]  # each wall's segment of the section, where the sweep starts
+        for stem, one, two in splits:  # a wall drawn in two pieces, each joined to the wall standing where they meet (amendment 17)
+            meet = ends[one][1]
+            leaves = next(end for end in ends[stem] if float(np.linalg.norm(end - meet)) > READ_MM) - meet
+            for half, away in ((one, ends[one][0]), (two, ends[two][1])):
+                turn = _turn_degrees(meet - away, leaves)
+                joins.append(_Join((walls[half].feature, walls[stem].feature), _joined(turn), turn))
     return walls, joins
+
+
+def _profile_axes(start: np.ndarray, end: np.ndarray, axis: np.ndarray) -> tuple[tuple[float, ...], ...]:
+    """A profile's wall's own axes, where its cutouts are placed (ADR-0226 amendment 16): u along the part, the axis it is swept along,
+    from where the sweep starts; v across the wall, along its segment of the section running toward +z, else +y, else +x, from the
+    end it runs from."""
+    run = (end - start) / float(np.linalg.norm(end - start))
+    v = _side_a(run)
+    origin = start if float(v @ run) > 0 else end
+    return tuple(tuple(float(c) + 0.0 for c in a) for a in (origin, axis, v))
 
 
 def _cut_where_they_meet(gmsh, tags: list[tuple[int, str | None]]) -> list[list[tuple[int, int]]]:
@@ -1983,8 +2103,8 @@ def _measure(gmsh, recipe: Recipe) -> _Built:
             if len(made) > 1 or move.move == "profile":
                 moves[move.id] = [w.feature for w in made]
         occ.synchronize()
-    if drawn is recipe:
-        _cut_flanges(gmsh, recipe, walls, {})
+    _cut_walls(gmsh, recipe, walls, {}, ("flange", "profile") if drawn is recipe else ("profile",))
+    _clear_of_stems(gmsh, walls, joins)
     for wall in walls:
         if wall.move != "sheet" and abs(occ.getMass(2, wall.tag) - wall.area) > AREA_SHARE * wall.area:
             raise ShapeError(f"The wall {wall.feature} was not built with its area")
@@ -2182,8 +2302,9 @@ def _build(gmsh, recipe: Recipe, built: _Built) -> None:
         if wall.move != "sheet":
             surface = _wall_surface(occ, wall.geometry)
             if wall.holes_cut:
-                occ.cut([(2, surface)], [(2, _cut_surface(occ, cut)) for cut in wall.holes_cut])
-            elif wall.run is not None:
+                made, _ = occ.cut([(2, surface)], [(2, _cut_surface(occ, cut)) for cut in wall.holes_cut])
+                surface = next(t for d, t in made if d == 2)
+            if wall.run is not None:
                 runs[surface] = wall.run
     occ.synchronize()
     if len(built.walls) > 1 and runs:
@@ -2556,6 +2677,8 @@ def as_mid_surface(part_map: dict[str, Any]) -> dict[str, Any]:
     middle of its thickness, tangent to its two walls' mid-surfaces, and each wall's edges as a surface model's are, one a piece of its
     outline, those along a bend meeting it. A description draws a sheet at its mid-surface, and the layup gives its thickness: this is
     the map that drawing is compared with, by a part's rebuild (`part_rebuild`) and by its match to a design (`part_fit.match_design`).
+    A body of flat walls meeting sharp (machined, welded or extruded: a T, an I, an angle, a box) is carried whole too (`_mid_sharp`,
+    amendment 19): each wall's side at a join carried to the other wall's mid-surface, as a surface model drawn sharp meets there.
     A wall that is not flat or not of one thickness, and its body, are left as they are."""
     out = copy.deepcopy(part_map)
     moved: set[str] = set()
@@ -2572,13 +2695,167 @@ def as_mid_surface(part_map: dict[str, Any]) -> dict[str, Any]:
     by_id = {wall.get("id"): wall for wall in out.get("walls") or []}
     for body in out.get("bodies") or []:
         if body.get("is") == "walls" and body.get("walls") and set(body["walls"]) <= moved:
-            body["is"] = "surfaces"
+            walls = {ident: by_id[ident] for ident in body["walls"] if ident in by_id}
+            joins = [j for j in out.get("wall_joins") or [] if j.get("wall") in walls and j.get("with") in walls]
+            if len(walls) == 1 and not joins or len(walls) == len(body["walls"]) and _mid_sharp(walls, joins):
+                body["is"] = "surfaces"
+            else:  # walls of a solid that meet some other way: left a solid, its holes alone carried
+                for ident in walls:
+                    walls[ident]["drawn_as"] = "solid"
         elif body.get("is") == "walls" and body.get("walls") and set(body["walls"]) & moved:
             walls = {ident: by_id[ident] for ident in body["walls"] if ident in by_id}
             joins = [j for j in out.get("wall_joins") or [] if j.get("wall") in walls and j.get("with") in walls]
             if len(walls) == len(body["walls"]) and _mid_bends(walls, joins, moved):
                 body["is"] = "surfaces"
     return out
+
+
+SHARP_MM = 1e-3  # a solid wall's side lies at another's face when within half that wall's thickness and this of its mid-surface
+
+
+def _mid_sharp(walls: dict[str, dict], joins: list[dict]) -> bool:
+    """A solid's flat walls of one thickness (already at their mid-surfaces, `as_mid_surface`) that meet sharp, carried to where their
+    mid-surfaces meet, in place (ADR-0226 amendment 19); False, with nothing changed, unless every join is a corner and each is read
+    so. At each join a wall's side along it that lies at the other wall (within half the other's thickness of its mid-surface: at its
+    face) is carried to the other's mid-surface, along the wall's own plane. Where only one wall's side lies at the other, that wall
+    stands on the other inside its outline: a tee, the wall its stem (a web on a flange). Where each wall's side lies at the other,
+    the two turn a corner (the leg of an angle, a box's corner, whichever wall the file gave the corner's block to). Each wall's
+    area, centre, size and edges are then those of its outline carried; a side carried is an edge that meets the other wall."""
+    def outline_of(wall: dict) -> list[dict] | None:
+        loop = next((lp for lp in wall.get("loops") or [] if lp.get("is") == "outline"), None)
+        pieces = (loop or {}).get("pieces") or []
+        return pieces if pieces and all(pc.get("is") == "line" for pc in pieces) else None
+
+    outlines = {ident: outline_of(wall) for ident, wall in walls.items()}
+    if not joins or any(o is None for o in outlines.values()) or any(j.get("is") != "corner" for j in joins):
+        return False
+    if any(loop.get("is") == "hole" and not loop.get("hole") for wall in walls.values() for loop in wall.get("loops") or []):
+        return False  # a loop no hole of the wall bounds: the feet of walls standing on both its sides, its outline not its own
+    plane = {ident: (np.asarray(w["normal"], dtype=float), np.asarray(w["centre_mm"], dtype=float)) for ident, w in walls.items()}
+
+    def side_at(ident: str, other: str, line: np.ndarray) -> int | None:
+        normal, centre = plane[other]
+        reach = float(walls[other]["thickness_mm"]) / 2 + SHARP_MM
+        found = []
+        for k, piece in enumerate(outlines[ident]):
+            a, b = np.asarray(piece["from_mm"], dtype=float), np.asarray(piece["to_mm"], dtype=float)
+            if abs(float((b - a) @ line)) < math.cos(math.radians(0.1)) * float(np.linalg.norm(b - a)):
+                continue
+            off = max(abs(float((a - centre) @ normal)), abs(float((b - centre) @ normal)))
+            if off <= reach:
+                found.append((off, k))
+        return min(found)[1] if len(found) == 1 else None
+
+    moves: list[tuple[str, int, str]] = []  # (wall, its outline piece, the wall it is carried to)
+    read: list[tuple[dict, str | None]] = []
+    for join in joins:
+        one, two = join["wall"], join["with"]
+        line = np.cross(plane[one][0], plane[two][0])
+        if float(np.linalg.norm(line)) < 1e-9:
+            return False
+        line = line / np.linalg.norm(line)
+        at_one, at_two = side_at(one, two, line), side_at(two, one, line)
+        if at_one is None and at_two is None:
+            return False
+        moves += [(one, at_one, two)] if at_one is not None else []
+        moves += [(two, at_two, one)] if at_two is not None else []
+        read.append((join, None if at_one is not None and at_two is not None else one if at_one is not None else two))
+    if len({(ident, k) for ident, k, _ in moves}) != len(moves):
+        return False  # one side at two walls: three meeting at one line
+    if {(ident, (k + step) % len(outlines[ident])) for ident, k, _ in moves for step in (-1, 1)} & {(ident, k) for ident, k, _ in moves}:
+        return False  # two sides of a wall next to each other both carried: a wall between two walls along one end
+    carried: list[tuple[str, int, list[float], list[float]]] = []
+    for ident, k, other in moves:
+        pieces = outlines[ident]
+        normal, centre = plane[other]
+        a, b = (np.asarray(pieces[k][key], dtype=float) for key in ("from_mm", "to_mm"))
+        way = np.cross(plane[ident][0], b - a)
+        way = way / np.linalg.norm(way)
+        if abs(float(way @ normal)) < 1e-6:
+            return False
+        ends = [at - float((at - centre) @ normal) / float(way @ normal) * way for at in (a, b)]
+        carried.append((ident, k, *([round(float(v), 9) + 0.0 for v in at] for at in ends)))
+    for ident, k, start, end in carried:  # each side carried, and the sides beside it to its new ends
+        pieces = outlines[ident]
+        pieces[k]["from_mm"] = pieces[k - 1]["to_mm"] = start
+        pieces[k]["to_mm"] = pieces[(k + 1) % len(pieces)]["from_mm"] = end
+
+    for ident, wall in walls.items():  # each wall's area and centre: its outline's, less its holes'
+        along = np.asarray(wall["along"], dtype=float)
+        across = np.cross(plane[ident][0], along)
+        origin = np.asarray(outlines[ident][0]["from_mm"], dtype=float)
+        area, moment = 0.0, np.zeros(2)
+        for loop in wall.get("loops") or []:
+            loop_area, loop_mid = _loop_measure(loop.get("pieces") or [], origin, along, across, plane[ident][0])
+            sign = 1.0 if loop.get("is") == "outline" else -1.0
+            area += sign * loop_area
+            moment += sign * loop_area * loop_mid
+        points = [np.asarray(pc["from_mm"], dtype=float) for pc in outlines[ident]]
+        wall["area_mm2"] = round(area, 6) + 0.0
+        wall["centre_mm"] = [round(float(v), 6) + 0.0 for v in origin + moment[0] / area * along + moment[1] / area * across]
+        wall["size_mm"] = [round(float(np.ptp([p @ axis for p in points])), 6) + 0.0 for axis in (along, across)]
+    for ident, wall in walls.items():
+        edges = {edge["id"]: edge for edge in wall.get("edges") or []}
+        meets = {k: other for wall_id, k, other in moves if wall_id == ident}
+        for k, piece in enumerate(outlines[ident]):
+            a, b = np.asarray(piece["from_mm"], dtype=float), np.asarray(piece["to_mm"], dtype=float)
+            if piece.get("edge") not in edges:
+                number = 1 + max((int(e[1:]) for e in edges if e[1:].isdigit()), default=0)
+                piece["edge"] = f"E{number}"
+                edges[piece["edge"]] = {"id": piece["edge"]}
+            edge = edges[piece["edge"]]
+            edge["length_mm"] = round(float(np.linalg.norm(b - a)), 6) + 0.0
+            edge["centre_mm"] = [round(float(v), 6) + 0.0 for v in (a + b) / 2]
+            edge["meets"] = [meets[k]] if k in meets else []
+        wall["edges"] = sorted(edges.values(), key=lambda e: int(e["id"][1:]) if e["id"][1:].isdigit() else 0)
+    for join, stem in read:
+        join["is"] = "tee" if stem else "corner"
+        if stem:
+            join["stem"] = stem
+        owner, other = (stem, join["with"] if stem == join["wall"] else join["wall"]) if stem else (join["wall"], join["with"])
+        side = next(outlines[ident][k] for ident, k, to in moves if ident == owner and to == other)
+        join["length_mm"] = round(float(np.linalg.norm(np.asarray(side["to_mm"]) - np.asarray(side["from_mm"]))), 6) + 0.0
+    return True
+
+
+def _loop_measure(pieces: list[dict], origin: np.ndarray, along: np.ndarray, across: np.ndarray, normal: np.ndarray) -> tuple[float, np.ndarray]:
+    """The area a loop of a wall's outline (`part_map._loops`: lines, arcs and curves, counterclockwise seen along `normal`) bounds
+    and its centroid, in the wall's plane (`along`, `across` from `origin`): the polygon through its pieces' ends and a curve's
+    points, and each arc's segment beyond its chord (r^2 (t - sin t) / 2, its centroid 4 r sin^3(t/2) / (3 (t - sin t)) from the
+    arc's centre toward its middle; a whole circle is its disc)."""
+    def flat(point) -> np.ndarray:
+        offset = np.asarray(point, dtype=float) - origin
+        return np.asarray([float(offset @ along), float(offset @ across)])
+
+    ring: list[np.ndarray] = []
+    segments: list[tuple[float, np.ndarray]] = []
+    for piece in pieces:
+        if piece.get("is") == "curve":
+            ring += [flat(point) for point in piece["points_mm"][:-1]]
+            continue
+        ring.append(flat(piece["from_mm"]))
+        if piece.get("is") == "arc":
+            turn = math.radians(float(piece["turn_degrees"]))
+            radius = float(piece["radius_mm"])
+            centre, start = flat(piece["centre_mm"]), flat(piece["from_mm"])
+            if float(normal @ np.cross(along, across)) < 0:
+                turn = -turn
+            angle = math.atan2(*(start - centre)[::-1]) + turn / 2
+            size = abs(turn)
+            area = radius ** 2 * (size - math.sin(size)) / 2
+            reach = 4 * radius * math.sin(size / 2) ** 3 / (3 * (size - math.sin(size))) if size > 1e-9 else radius
+            segments.append((math.copysign(area, turn), centre + reach * np.asarray([math.cos(angle), math.sin(angle)])))
+    area, moment = 0.0, np.zeros(2)
+    for p, q in zip(ring, ring[1:] + ring[:1], strict=True):
+        cross = float(p[0] * q[1] - q[0] * p[1])
+        area += cross / 2
+        moment += cross * (p + q) / 6
+    for segment, mid in segments:
+        area += segment
+        moment += segment * mid
+    if abs(area) < 1e-12:
+        return 0.0, np.zeros(2)
+    return abs(area), moment / area
 
 
 def _mid_bends(walls: dict[str, dict], joins: list[dict], flat: set[str]) -> bool:

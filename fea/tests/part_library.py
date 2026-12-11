@@ -249,6 +249,28 @@ def stiffened_skin_surfaces(occ) -> None:
     occ.translate([(2, web)], 0, 50, 0)
 
 
+def i_beam_surfaces(occ) -> None:
+    """An I beam 200 mm long along x drawn for meshing, as the library's example is: a web 40 mm deep and two flanges 20 mm wide,
+    each flange two surfaces 10 mm wide either side of the web, five parts touching along their edges, not stitched."""
+    occ.addRectangle(0, -10, 0, 200, 10)  # the lower flange's two pieces
+    occ.addRectangle(0, 0, 0, 200, 10)
+    web = occ.addRectangle(0, 0, 0, 200, 40)
+    occ.rotate([(2, web)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.addRectangle(0, -10, 40, 200, 10)  # the upper flange's
+    occ.addRectangle(0, 0, 40, 200, 10)
+
+
+def wing_box_surfaces(occ) -> None:
+    """A box beam 400 mm long along x whose skins run past its webs, as a wing box's covers run past its spars (ADR-0167 amendment
+    11): two skins 120 mm wide, 40 mm apart, and two webs 40 mm deep standing on both, 15 mm in from the skins' edges; four parts
+    touching along their edges, not stitched."""
+    occ.addRectangle(0, 0, 0, 400, 120)  # the lower skin
+    occ.addRectangle(0, 0, 40, 400, 120)  # the upper skin
+    for y in (15, 105):
+        web = occ.addRectangle(0, y, 0, 400, 40)
+        occ.rotate([(2, web)], 0, y, 0, 1, 0, 0, math.pi / 2)
+
+
 def angle_surfaces(occ) -> None:
     """An angle drawn as two surfaces, 100 x 40 and 60 x 40, meeting square along a 40 mm edge, each its own part: edge to edge."""
     occ.addRectangle(0, 0, 0, 100, 40)
@@ -359,6 +381,20 @@ LIBRARY: tuple[Part, ...] = (
         bodies=2, walls=(Wall(None, "flat", size=(100, 40), name="Base", role="leg"),
                          Wall(None, "flat", size=(60, 40), body="B2", name="Upright", role="leg")),
         seams=(("corner", 90.0, 40.0, False),), name="Angle", kind="angle"), written=named("Base", "Upright", whole="Angle")),
+    Part("i-beam-surfaces", i_beam_surfaces, Facts(
+        bodies=5, walls=(*(Wall(None, "flat", area=2000, size=(200, 10), body=f"B{k}", name=name, role="flange")
+                           for k, name in ((2, "Lower flange left"), (3, "Upper flange left"), (4, "Lower flange right"),
+                                           (5, "Upper flange right"))),
+                         Wall(None, "flat", area=8000, size=(200, 40), body="B1", name="Web", role="web")),
+        seams=(("smooth", 0.0, 200.0, False),) * 2 + (("corner", 90.0, 200.0, False),) * 4, name="I beam", kind="I beam"),
+        written=named("Lower flange left", "Lower flange right", "Web", "Upper flange left", "Upper flange right", whole="I beam")),
+    Part("wing-box-surfaces", wing_box_surfaces, Facts(
+        bodies=4, walls=(Wall(None, "flat", area=400 * 120, size=(400, 120), body="B1", name="Lower skin", role="skin"),
+                         Wall(None, "flat", area=400 * 120, size=(400, 120), body="B2", name="Upper skin", role="skin"),
+                         Wall(None, "flat", area=400 * 40, size=(400, 40), body="B3", name="Front spar", role="web"),
+                         Wall(None, "flat", area=400 * 40, size=(400, 40), body="B4", name="Rear spar", role="web")),
+        seams=(("tee", 90.0, 400.0, False),) * 4, name="Wing box", kind="box beam"),
+        written=named("Lower skin", "Upper skin", "Front spar", "Rear spar", whole="Wing box")),
     Part("doubler-on-plate-surfaces", doubler_on_plate_surfaces, Facts(
         bodies=2, walls=(Wall(None, "flat", area=200 * 80, size=(200, 80), name="Base", role="wall"),
                          Wall(None, "flat", area=80 * 80, size=(80, 80), body="B2", name="Doubler", role="wall")),
