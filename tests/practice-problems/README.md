@@ -29,3 +29,8 @@ Batch E1 (2026-12-11): seven flat panels: a bracket under 9 g with a sensor's ma
 deck panel the customer offers to quarter, a tie strip whose failing pull is asked with no load given, a plate with a hole
 near a free edge, a panel's buckling with mixed edges and decimal commas, and a fabric cover whose wind load must be asked
 for. Three more of the batch are held back.
+
+Batch E2 (2026-12-11): a fan panel's lowest natural frequency against 3000 rpm, a fin's first frequency in inches, a shear
+web's buckling shear flow, a panel with a central hole asked what it takes before it buckles, a margin at a factor of safety
+of 1.5, a splice plate's first and last ply (progressive failure), and a cover's deflection at three thicknesses (a sweep).
+Three more of the batch are held back.
