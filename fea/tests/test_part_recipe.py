@@ -174,6 +174,7 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(rectangle(), flange(angle=180)), "more than 0 and less than 180 degrees"),
     (part(rectangle(), flange(angle=0)), "more than 0 and less than 180 degrees"),
     (part(rectangle(), flange(side="up")), "side a or side b"),
+    (part(rectangle(), {**flange(), "bend_radius_mm": 0}), "The flange lip's bend radius is 0 mm; the smallest size drawn"),
     (part(rectangle(), flange(), cutout("h", [10, 10], "lip", **ROUND)), "is in lip, which is no sheet before it"),
     (part(profile([[0, 0]])), "2 to 200 points [u, v]"),
     (part(profile([[0, 0], [10, 0], [20, 0]])), "lie on one straight line"),
@@ -535,6 +536,65 @@ def test_a_channel_of_flanges_and_a_flange_on_a_flange(tmp_path):
     (part(rectangle(), flange(at=(120, 100, 0), ident="one"), flange(at=(60, 200, 0), ident="two")), "walls one and two meet"),  # a corner
 ])
 def test_walls_that_meet_where_no_move_joins_them_are_refused(tmp_path, described, says):
+    with pytest.raises(RecipeRefused, match=says):
+        draw_recipe(read_recipe(described), tmp_path / "part.step")
+    assert not list(tmp_path.iterdir())
+
+
+# --- bent flanges (ADR-0226 amendment 5) ---------------------------------------------------------------------------------------------
+
+
+def bent(move, radius):
+    return {**move, "bend_radius_mm": radius}
+
+
+@needs_gmsh
+def test_a_bent_flange_is_its_bend_and_its_flat_its_sizes_reaching_the_edge_drawn_sharp(tmp_path):
+    # a 59 x 80 plate and a 39 mm leg square on it, bent 4 mm: each flat stops 4 mm short of the edge they would meet at drawn sharp
+    described = part(rectangle(80, 59), bent(flange(at=(0, 40, 0), height=39, ident="leg"), {"size": "bend_mm"}), sizes={"bend_mm": 4})
+    drawn = draw_recipe(read_recipe(described), tmp_path / "l.step")
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    plate, leg, bend = (walls[drawn.features[f]["wall"]] for f in ("plate", "leg", "leg.bend"))
+    assert plate["area_mm2"] == pytest.approx(55 * 80) and leg["area_mm2"] == pytest.approx(35 * 80)
+    assert bend["shape"] == {"is": "curved one way", "radius_mm": [4.0, 4.0]}
+    assert bend["area_mm2"] == pytest.approx(4 * math.pi / 2 * 80)
+    assert sorted((j["is"], j["angle_degrees"]) for j in drawn.part_map["wall_joins"]) == [("smooth", 0.0)] * 2
+    assert sorted(drawn.edge_names[bend["id"]].values()) == ["side.1", "side.2", "side.3", "side.4"]
+    assert drawn.boxes[bend["id"]] == [pytest.approx([0, 0, 0], abs=1e-9), pytest.approx([4, 80, 4], abs=1e-9)]
+    # the radius changed: the flats change with it, the part's sizes do not
+    larger = draw_recipe(with_sizes(read_recipe(described), {"bend_mm": 10}), tmp_path / "larger.step")
+    walls = {w["id"]: w for w in larger.part_map["walls"]}
+    assert walls[larger.features["plate"]["wall"]]["area_mm2"] == pytest.approx(49 * 80)
+    assert walls[larger.features["leg"]["wall"]]["area_mm2"] == pytest.approx(29 * 80)
+
+
+@needs_gmsh
+def test_a_lipped_channel_bent_at_each_edge_is_nine_walls_joined_smoothly(tmp_path):
+    lipped = part(rectangle(300, 60), bent(flange(at=(0, 150, 0), height=30, ident="left"), 3),
+                  bent(flange(at=(60, 150, 0), height=30, ident="right"), 3), bent(flange("left", (0, 150, 30), 10, ident="left-lip"), 2),
+                  bent(flange("right", (60, 150, 30), 10, side="b", ident="right-lip"), 2))
+    drawn = draw_recipe(read_recipe(lipped), tmp_path / "lipped.step")
+    assert len(drawn.part_map["walls"]) == 9
+    assert {j["is"] for j in drawn.part_map["wall_joins"]} == {"smooth"} and len(drawn.part_map["wall_joins"]) == 8
+    walls = {w["id"]: w for w in drawn.part_map["walls"]}
+    side = walls[drawn.features["right"]["wall"]]
+    assert side["area_mm2"] == pytest.approx((30 - 3 - 2) * 300)  # its flat taken back at its foot by its bend, at its top by its lip's
+    assert walls[drawn.features["right-lip"]["wall"]]["centre_mm"] == pytest.approx([60 - 2 - 4, 150, 30], abs=1e-6)  # turned in
+
+
+@needs_gmsh
+@pytest.mark.parametrize("described, says", [
+    (part(sheet("plate", **{"is": "rectangle", "length_mm": 200, "width_mm": 120, "corner_radius_mm": 5}), bent(flange(), 3)),
+     "stands on a side of plate whose corners are rounded"),
+    (part(rectangle(), cutout("n", [60, 200], **{"is": "rectangle", "width_mm": 20, "height_mm": 20}), bent(flange(at=(60, 190, 0)), 3)),
+     "no whole side of its outline or its quadrilateral"),
+    (part(rectangle(), cutout("h", [60, 190], **ROUND), bent(flange(), 6)), "The cutout h lies where the bend of lip is drawn"),
+    (part(rectangle(), bent(flange(), 3), flange(at=(120, 100, 0), ident="side")), "The flange side stands on a side of plate that the bend "
+                                                                                   "of lip shortens"),
+    (part(rectangle(10, 120), bent(flange(at=(60, 10, 0)), 20)), "more than the sides beside it are long"),
+    (part(rectangle(), bent(flange(height=3), 5)), "take back more than it is high or long"),
+])
+def test_a_bend_that_cannot_be_drawn_is_refused_saying_why(tmp_path, described, says):
     with pytest.raises(RecipeRefused, match=says):
         draw_recipe(read_recipe(described), tmp_path / "part.step")
     assert not list(tmp_path.iterdir())

@@ -23,6 +23,8 @@ const STEP = /^step_([xy])(\d+)_mm$/;
 const CORNER = /^(inside_)?corner(?:_([a-z]))?_radius_mm$/;
 /** Flanges standing on the base wall's straight sides (ADR-0226 amendment 4): one, or several of one height and angle, by letter. */
 const FLANGE = /^(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees)$/;
+/** A bent flange's bend radius at the middle of the wall's thickness (ADR-0226 amendment 5): one radius, or several by letter. */
+const BEND = /^bend(?:_([a-z]))?_radius_mm$/;
 const BASE: Record<string, string> = { width_mm: "the base wall's width, across it (x)", length_mm: "the base wall's length, along it (y)" };
 const FEATURE = /^(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)$/;
 const PLURAL: Record<string, string> = { hole: "holes", slot: "slots", cutout: "cutouts" };
@@ -63,6 +65,12 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
     }
     return word === "flanges" ? `the angle each of the flanges${label} is bent from the wall it stands on (90 stands square)`
       : `the angle ${one} is bent from the wall it stands on (90 stands square)`;
+  }
+  const bend = BEND.exec(name);
+  if (bend) {
+    if (!bend[1]) return "the radius of the bends, at the middle of the wall's thickness (half the thickness more than inside each bend)";
+    const nth = ordinal(bend[1].charCodeAt(0) - "a".charCodeAt(0) + 1);
+    return `the radius of bends ${bend[1].toUpperCase()}, at the middle of the wall's thickness (half the thickness more than inside each bend): the ${nth} radius met building the flanges out from the base wall`;
   }
   const step = STEP.exec(name);
   if (step) return `where the outline steps, ${step[1] === "x" ? x : y}: the ${ordinal(Number(step[2]))} step from the corner`;

@@ -1,6 +1,6 @@
 # ADR-0226: Any flat part read from a file is rebuilt as named sizes by code, and its sizes are offered only when the part drawn again from them is the file's part
 
-- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4
+- Status: Proposed; taking the sizes moves the part onto the drawing that proved it, with its setup, since amendment 1; rounded corners are drawn as a size and rebuilt from a file, since amendment 2; an outline of curves is rebuilt as the NACA four-digit airfoil that draws it, its chord a size, since amendment 3; flat walls joined edge to edge are rebuilt as a sheet and the flanges on it, since amendment 4; a bent sheet, solid or surfaces, is rebuilt as the part drawn sharp with its bends' radius a size, since amendment 5
 - Date: 2026-12-11
 - Decided by: Founder, 2026-12-11 ("no no deploy all the plans and features we currenlty hav been having planned" and "yea my bad don't pause anythign anymore", on the plans in progress, among them "Plan: make the rib workspace mock real", piece D: any customer STEP made editable) | Drafted by: Claude Code
 - Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md), [ADR-0213](ADR-0213-a-part-is-described-by-named-sizes-and-building-moves-and-every-drawing-is-read-back-by-the-part-reader-before-it-is-answered.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_rebuild.py`, `fea/src/anisotropy_fea/part_map.py` (`_loops`, `_rim`, `_reach`), `fea/src/anisotropy_fea/part_recipe.py` (`as_mid_surface`), `fea/tools/studio_tool.py` (`part-match`), `api/src/anisotropy_api/rebuilt_part.py`, `api/src/anisotropy_api/main.py` (`_rebuilt_match`, `_sized_part`), `fea/tests/test_part_rebuild.py`, `api/tests/test_part_match_api.py`, `api/tests/test_rebuilt_part.py`
@@ -285,3 +285,44 @@ channel and hat, turned anywhere, are a web and flanges of one height sharing on
 a side and a solid bent L each say why they are not rebuilt. All part tests together gave 332 passed. `cd api && uv run pytest`
 (rebuilt part, part-start bank, specialists, part start, part plans, planner kinds, part match, design library/find, tool list) gave
 336 passed, 2 skipped. Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).
+
+## Amendment 5, 2026-12-11 (a bent sheet is the part drawn sharp and its bends' radius)
+
+**Context.** Amendment 4 rebuilt flat walls joined at sharp corners, which is how surfaces are often drawn, but a formed bracket or
+channel sent as a solid has round bends: curved walls between its flat walls, which then do not meet at their mid-surfaces, and the
+rebuild said "a solid of several walls is not read". The description could not draw a bend either: a `flange` met its wall at a sharp
+corner only.
+
+**Options.**
+1. Name a bent part by its outside sizes and inside radius, as sheet-metal drawings often do. Rejected: the part reader and the
+   shell model work at the mid-surface, and outside sizes change with the thickness, so one thickness change would move every size.
+2. Make each bend a move of its own between two flanges. Rejected: a bend never stands alone, and the flange's height and angle would
+   then no longer be the sizes an engineer names.
+3. **Chosen:** a flange takes an optional `bend_radius_mm`, the bend's radius at the middle of the wall's thickness, and every other
+   size stays that of the part drawn sharp (the walls' planes meeting at the edge named). The rebuild folds each bend back into that
+   sharp corner and keeps its radius as a size.
+
+**Decision.**
+- The description (`part_recipe`): a bent flange is drawn as the part drawn sharp, then each flat is taken back from the sharp line
+  by the setback R tan(angle/2) and a round bend (`<flange>.bend`) joins the two smoothly, its area R times the turn in radians times its length. A bend is
+  refused, with words, where it would take back more than a flat is high or long, where it stands on a side whose corners are rounded,
+  where it shortens a side another flange stands on, where the sides beside it are not square to it, and where a cutout lies on it.
+- The rebuild (`part_rebuild._sharpened`): a solid is first carried to its mid-surfaces (`part_recipe.as_mid_surface`, now with its
+  bends: each a cylinder of one thickness tangent to two flat walls); then each bend between two flat walls, round and tangent to both
+  along their whole edges, is folded into the corner where their planes meet and its radius kept. Amendment 4's sheet and flanges
+  follow. The radii are `bend_radius_mm` where all bends share one, else `bend_a_radius_mm`, `bend_b_radius_mm`, ... in the order
+  the flanges are built. The notes say the radius is taken at the middle of the wall's thickness, half the thickness more than inside
+  the bend. The proof is unchanged: the description drawn again must be the file's part within 0.01 mm.
+- Said, never guessed: a solid whose walls meet at sharp corners (welded or machined), a bend that is not round, not of one
+  thickness or not tangent to both its walls along their whole edges.
+- The words: the API and the page say the bend names from the one fixture; three questions join the part-start bank (count 46).
+
+**Evidence.** `cd fea && uv run pytest tests/test_part_map.py tests/test_part_fit.py tests/test_part_recipe.py
+tests/test_part_replace.py tests/test_part_rebuild.py tests/test_part_onto.py tests/test_part_design.py tests/test_drawn_part.py`
+gave 376 passed. A drawn bent L read back as the same part as a solid bent L at its mid-surface. Solid parts rebuilt and drawn again
+within 0.01 mm, plain and turned: an L (59 by 80 mm, flange 39 mm at 90 degrees, bend 4 mm); a lipped channel (bend 3 mm); a Z with
+two radii (4 and 2.5 mm); a hat whose sides lean 71.57 degrees (bend 5 mm). Each was drawn again at a larger radius. A lipped
+channel drawn as bent surfaces rebuilds as the description it was drawn from. A welded L says why. `cd api && uv run pytest`
+(rebuilt part, part-start bank, specialists, part start, planner kinds, part match, design library, part planner) gave 523 passed and
+1 failed: a planner test that fails only after `tests/test_specialists.py` in the same process, on the branch below too. `npm test`
+gave 0 failed. Real-model check of the three new bank questions: not yet run (asked at the merge desk, within the daily cap).

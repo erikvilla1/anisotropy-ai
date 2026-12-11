@@ -8,6 +8,7 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from anisotropy_fea import part_map, part_recipe
@@ -416,15 +417,135 @@ def bent_l(occ):
         volume = occ.fillet([volume], [edge], [radius])[0][1]
 
 
-def test_a_flange_with_holes_or_on_part_of_a_side_and_a_solid_of_several_walls_say_why(tmp_path):
+def welded_l(occ):
+    # the same L as two plates fused at a sharp corner, as a welded or machined part is drawn
+    occ.fuse([(3, occ.addBox(0, 0, 0, 60, 80, 2))], [(3, occ.addBox(0, 0, 0, 2, 80, 40))])
+
+
+def bent_profile(points, radii, thickness, length):
+    """A sheet `thickness` thick bent as a press brake bends it, as a CAD program's sheet-metal part is drawn: its mid-line in x-z
+    through `points`, each corner between bent to its radius in `radii` at the middle of the thickness, swept `length` along y."""
+    def build(occ):
+        p = [np.asarray(q, dtype=float) for q in points]
+        d = [(p[j + 1] - p[j]) / np.linalg.norm(p[j + 1] - p[j]) for j in range(len(p) - 1)]
+        n = [np.array([-v[1], v[0]]) for v in d]
+        bends = []  # each corner's tangent points on its two sides and the centre of its arcs
+        for i in range(1, len(p) - 1):
+            turn = math.acos(float(np.clip(d[i - 1] @ d[i], -1.0, 1.0)))
+            left = 1.0 if d[i - 1][0] * d[i][1] - d[i - 1][1] * d[i][0] > 0 else -1.0
+            back = radii[i - 1] * math.tan(turn / 2)
+            bends.append((p[i] - back * d[i - 1], p[i] + back * d[i], p[i] - back * d[i - 1] + radii[i - 1] * left * n[i - 1]))
+
+        def point(v):
+            return occ.addPoint(float(v[0]), 0.0, float(v[1]))
+
+        def face(side):  # one face of the sheet from its first end to its last: its points, and each arc's centre after it
+            walk = [(p[0] + side * thickness / 2 * n[0], None)]
+            for k, (first, then, centre) in enumerate(bends):
+                walk += [(first + side * thickness / 2 * n[k], None), (then + side * thickness / 2 * n[k + 1], centre)]
+            return walk + [(p[-1] + side * thickness / 2 * n[-1], None)]
+
+        top, bottom = face(1.0), face(-1.0)
+        # round the outline: along the top face, across the last end, back along the bottom face, across the first end
+        walk = top + [(q, None) for q, _ in bottom[-1:]]
+        for k in range(len(bottom) - 1, 0, -1):
+            walk.append((bottom[k - 1][0], bottom[k][1]))
+        tags = [point(q) for q, _ in walk]
+        curves = []
+        for k in range(len(walk)):
+            centre = walk[(k + 1) % len(walk)][1]
+            if centre is None:
+                curves.append(occ.addLine(tags[k], tags[(k + 1) % len(walk)]))
+            else:
+                middle = point(centre)
+                curves.append(occ.addCircleArc(tags[k], middle, tags[(k + 1) % len(walk)]))
+                occ.remove([(0, middle)])
+        occ.extrude([(2, occ.addPlaneSurface([occ.addCurveLoop(curves)]))], 0, length, 0)
+    return build
+
+
+def test_a_flange_with_holes_or_on_part_of_a_side_and_a_welded_solid_say_why(tmp_path):
     assert rebuild(surfaces(tmp_path, "holed", two_holed_walls)).reasons == (
         "The wall W2, standing on W1, has holes, and a flange's holes are not drawn yet",)
     assert rebuild(surfaces(tmp_path, "short", short_wall)).reasons == (
         "The wall W2, standing on W1, does not stand along the whole of one straight side of it, and a flange is drawn along a whole "
         "side today",)
+    found, _ = solid(tmp_path, "welded", welded_l)
+    assert rebuild(found).reasons == ("Its walls W1 and W2 meet at a sharp corner in a solid (a welded or machined part), and a solid of "
+                                      "several walls is rebuilt when they are joined by bends today",)
+
+
+def test_a_solid_bent_l_is_its_mid_surface_drawn_sharp_and_its_bend_a_radius(tmp_path):
+    # ADR-0226 amendment 5: the L bent 3 mm inside and 5 mm outside from 2 mm sheet is, at its mid-surface, a 59 mm leg and a 39 mm
+    # flange meeting where they would drawn sharp, joined by a bend 4 mm in radius
     found, _ = solid(tmp_path, "bent", bent_l)
-    assert rebuild(found).reasons == ("It is a solid of several walls (a bent or welded part), and a part of several walls is rebuilt "
-                                      "from a file of its surfaces today",)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == pytest.approx({"width_mm": 59.0, "length_mm": 80.0, "flange_height_mm": 39.0,
+                                                          "flange_angle_degrees": 90.0, "bend_radius_mm": 4.0})
+    assert rebuilt.notes == ("The file's wall is 2 mm thick. The sizes are its mid-surface's: the layup gives the thickness.",
+                             "Its bends' radius is taken at the middle of the wall's thickness: 4 mm, 1 mm more than inside the bend and 1 "
+                             "mm less than outside it.")
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+    # the solid read at its mid-surface is a surface model's map: three walls, each edge one piece of its outline, the bend between
+    mid = part_recipe.as_mid_surface(found)
+    assert [body["is"] for body in mid["bodies"]] == ["surfaces"]
+    bend = next(wall for wall in mid["walls"] if wall["shape"]["is"] == "curved one way")
+    assert bend["shape"]["radius_mm"] == [4.0, 4.0] and len(bend["edges"]) == 4
+    assert sorted(len(wall["edges"]) for wall in mid["walls"]) == [4, 4, 4]
+
+
+@pytest.mark.parametrize("name, points, radii, thickness, expected", [
+    # a lipped channel: a 60 mm web, 30 mm sides, 10 mm lips turned in, every bend 3 mm at the mid-surface (2 inside, 4 outside)
+    ("lipped", [(10, 30), (0, 30), (0, 0), (60, 0), (60, 30), (50, 30)], [3, 3, 3, 3], 2.0,
+     {"width_mm": 60.0, "length_mm": 400.0, "flanges_a_height_mm": 30.0, "flanges_a_angle_degrees": 90.0, "flanges_b_height_mm": 10.0,
+      "flanges_b_angle_degrees": 90.0, "bend_radius_mm": 3.0}),
+    # a Z of 1.6 mm sheet, its two bends of two radii: a letter each, in the order the flanges are built
+    ("zed", [(-25, 0), (0, 0), (0, 50), (20, 50)], [4, 2.5], 1.6,
+     {"width_mm": 50.0, "length_mm": 400.0, "flange_a_height_mm": 25.0, "flange_a_angle_degrees": 90.0, "flange_b_height_mm": 20.0,
+      "flange_b_angle_degrees": 90.0, "bend_a_radius_mm": 4.0, "bend_b_radius_mm": 2.5}),
+    # a hat whose sides lean out: its crown the base, its sides and feet each a family, all bent 5 mm
+    ("hat", [(-20, 0), (0, 0), (10, 30), (50, 30), (60, 0), (80, 0)], [5, 5, 5, 5], 2.0,
+     {"width_mm": 40.0, "length_mm": 400.0, "flanges_a_height_mm": math.hypot(10, 30), "flanges_a_angle_degrees": 71.5651,
+      "flanges_b_height_mm": 20.0, "flanges_b_angle_degrees": 71.5651, "bend_radius_mm": 5.0}),
+])
+def test_a_solid_bent_sheet_is_rebuilt_as_flanges_drawn_sharp_with_its_bends_radii(tmp_path, name, points, radii, thickness, expected):
+    found, _ = solid(tmp_path, name, bent_profile(points, radii, thickness, 400.0))
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == pytest.approx(expected, abs=1e-3)
+    flanges = [move for move in rebuilt.description["moves"] if move["move"] == "flange"]
+    assert all(move["bend_radius_mm"]["size"].startswith("bend_") for move in flanges)
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+    # a bend's radius is a size like any other: changed, the part is drawn again with the same walls and joins
+    radius = next(n for n in expected if n.startswith("bend_"))
+    larger = {**rebuilt.description["sizes"], radius: rebuilt.description["sizes"][radius] + 1.0}
+    drawn = part_recipe.draw_recipe(part_recipe.read_recipe({**rebuilt.description, "sizes": larger}), tmp_path / "larger.step")
+    assert len(drawn.part_map["walls"]) == len(found["walls"])
+
+
+BENT = {"schema": "anisotropy.drawn-part.v2", "sizes": {"web_mm": 60, "long_mm": 400, "side_mm": 30, "lip_mm": 10, "square_degrees": 90,
+                                                        "bend_mm": 3, "lip_bend_mm": 1.5}, "moves": [
+    {"id": "web", "move": "sheet", "outline": {"is": "rectangle", "width_mm": {"size": "web_mm"}, "length_mm": {"size": "long_mm"}}},
+    {"id": "left", "move": "flange", "on": {"wall": "web", "edge_at_mm": [0, 200, 0]}, "height_mm": {"size": "side_mm"},
+     "angle_degrees": {"size": "square_degrees"}, "side": "a", "bend_radius_mm": {"size": "bend_mm"}},
+    {"id": "right", "move": "flange", "on": {"wall": "web", "edge_at_mm": [60, 200, 0]}, "height_mm": {"size": "side_mm"},
+     "angle_degrees": {"size": "square_degrees"}, "side": "a", "bend_radius_mm": {"size": "bend_mm"}},
+    {"id": "left-lip", "move": "flange", "on": {"wall": "left", "edge_at_mm": [0, 200, 30]}, "height_mm": {"size": "lip_mm"},
+     "angle_degrees": {"size": "square_degrees"}, "side": "b", "bend_radius_mm": {"size": "lip_bend_mm"}},
+    {"id": "right-lip", "move": "flange", "on": {"wall": "right", "edge_at_mm": [60, 200, 30]}, "height_mm": {"size": "lip_mm"},
+     "angle_degrees": {"size": "square_degrees"}, "side": "a", "bend_radius_mm": {"size": "lip_bend_mm"}}]}
+
+
+def test_a_bent_part_drawn_as_surfaces_is_rebuilt_as_the_description_it_was_drawn_from(tmp_path):
+    # a lipped channel, its sides bent 3 mm round and its lips 1.5 mm, sent as surfaces turned anywhere and the other face up
+    found = drawn_file(tmp_path, "bent", BENT, flip=True)
+    answer = rebuild_part(found, tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == {
+        "width_mm": 60.0, "length_mm": 400.0, "flanges_a_height_mm": 30.0, "flanges_a_angle_degrees": 90.0, "flanges_b_height_mm": 10.0,
+        "flanges_b_angle_degrees": 90.0, "bend_a_radius_mm": 3.0, "bend_b_radius_mm": 1.5}
+    assert answer["notes"] == ["Its bends' radius is the radius of the surface drawn, the middle of the wall's thickness."]
 
 
 def _library():

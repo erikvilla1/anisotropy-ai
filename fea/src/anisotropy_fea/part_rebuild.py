@@ -10,9 +10,11 @@ What it reads today is one flat wall, drawn as a solid of one thickness or as a 
 polygon of straight edges, a circle or a NACA four-digit airfoil, its corners sharp or rounded, with holes that are round, slots,
 rectangles or polygons, their corners sharp or rounded alike (ADR-0226 amendments 2 and 3); and flat walls of a file of surfaces joined
 edge to edge as a tree (a bracket, a channel, a Z or a hat section): the wall at the middle is the sheet, every other wall a flange,
-a rectangle along a whole straight side of the wall it stands on (amendment 4). A solid of several walls (a bent sheet's bends), walls
-that close round (a tube, a box), a flange with holes or along part of a side, an outline of curves that is no four-digit airfoil or
-an arc that is not a rounded corner is said not to be read yet, never guessed.
+a rectangle along a whole straight side of the wall it stands on (amendment 4); and the same walls joined by round bends, drawn as a
+solid of one thickness (read at its mid-surfaces) or as surfaces, rebuilt as the part drawn sharp with each bend's radius a size
+(amendment 5). A solid whose walls meet at sharp corners (welded or machined), walls that close round (a tube, a box), a flange with
+holes or along part of a side, an outline of curves that is no four-digit airfoil or an arc that is not a rounded corner is said not to
+be read yet, never guessed.
 
 How a description is written (`rebuild`):
 
@@ -35,6 +37,10 @@ How a description is written (`rebuild`):
   `flanges_height_mm` and `flanges_angle_degrees` where several share them, a letter each where there are several families
   (`flange_a_height_mm`, ...), in the order they are built. The point that names the side a flange stands on is a sum of the sizes
   that place that side, so the flange follows its side when a size changes.
+- The bends (`_sharpened`): each wall curved one way between two flat walls, tangent to both along their whole edges, is folded into
+  the corner where the two walls' planes meet, so heights and widths are those of the part drawn sharp at the middle of the wall's
+  thickness (not the outside mould lines a sheet-metal drawing often uses); its radius there is `bend_radius_mm` where all
+  bends share it, `bend_a_radius_mm`, `bend_b_radius_mm`, ... in the order the flanges are built where they differ.
 - The holes: those of one shape are one family (round holes of one diameter, slots of one length, width and angle, ...); each family's
   shape is its sizes (`hole_diameter_mm`, `slot_length_mm`, `cutout_width_mm`, `cutout_corner_radius_mm`, ...). A family's holes are placed as a row (equal
   steps along a line: the first one's place, its step, its `count`), a grid (rows of one count and step, the rows equal steps apart: one
@@ -113,10 +119,14 @@ def _checked(wall: Any, what: str) -> dict[str, Any]:
     return wall
 
 
-def _walls(part_map: Any) -> tuple[dict[str, Any], list[tuple[dict[str, Any], dict[str, Any]]]]:
+Bends = dict[frozenset[str], float]  # each bend's radius at the mid-surface, by the two flat walls it joins
+
+
+def _walls(part_map: Any) -> tuple[dict[str, Any], list[tuple[dict[str, Any], dict[str, Any]]], Bends]:
     """The wall a part is drawn from first (its base) and every other wall with the wall it stands on, in the order they are built: one
     flat wall alone, or flat walls joined edge to edge as a tree (ADR-0226 amendment 4), the base the wall at its middle (fewest joins
-    from it to the farthest wall), then the one with most holes, then the largest. Anything else is said, never guessed."""
+    from it to the farthest wall), then the one with most holes, then the largest; walls joined by bends as the part drawn sharp, with
+    each bend's radius (`_sharpened`, amendment 5). Anything else is said, never guessed."""
     if not isinstance(part_map, dict) or not isinstance(part_map.get("walls"), list) or not part_map["walls"]:
         raise _NotRead("The part map holds no walls")
     for body in part_map.get("bodies") or []:
@@ -124,12 +134,11 @@ def _walls(part_map: Any) -> tuple[dict[str, Any], list[tuple[dict[str, Any], di
             raise _NotRead("Part of the file is not a wall (a block, or faces no wall explains), so the part cannot be rebuilt from its walls")
     walls = part_map["walls"]
     if len(walls) == 1:
-        return _checked(walls[0], "Its wall"), []
+        return _checked(walls[0], "Its wall"), [], {}
     if len(walls) > MOST_WALLS:
         raise _NotRead(f"The part has {len(walls)} walls, and a part is rebuilt from at most {MOST_WALLS}")
-    if any(isinstance(wall, dict) and wall.get("drawn_as") == "solid" for wall in walls):
-        raise _NotRead("It is a solid of several walls (a bent or welded part), and a part of several walls is rebuilt from a file of its "
-                       "surfaces today")
+    part_map, bends = _sharpened(part_map)
+    walls = part_map["walls"]
     by_id = {}
     for wall in walls:
         ident = wall.get("id") if isinstance(wall, dict) else None
@@ -173,7 +182,120 @@ def _walls(part_map: Any) -> tuple[dict[str, Any], list[tuple[dict[str, Any], di
                     order.append((by_id[child], by_id[parent]))
                     nxt.append(child)
         edge = nxt
-    return by_id[base], order
+    return by_id[base], order, bends
+
+
+def _sharpened(part_map: dict[str, Any]) -> tuple[dict[str, Any], Bends]:
+    """A part whose flat walls are joined by bends as the same part drawn sharp (ADR-0226 amendment 5), and each bend's radius: a solid
+    first carried to its mid-surfaces (`part_recipe.as_mid_surface`); then each bend, a wall curved one way joined smoothly to two flat
+    walls, gone, those two walls' outlines carried out along it to the edge where their mid-surfaces meet (by its radius times the
+    tangent of half its turn) and the two joined there at the angle the bend turns, as the description draws a bent flange. A solid
+    whose walls meet at sharp corners, or a bend that is not round and tangent to both its walls, is said, never guessed."""
+    from .part_recipe import as_mid_surface
+
+    joins = [j for j in part_map.get("wall_joins") or [] if isinstance(j, dict)]
+    solids = [b for b in part_map.get("bodies") or [] if isinstance(b, dict) and b.get("is") == "walls" and len(b.get("walls") or []) > 1]
+    for body in solids:
+        inside = set(body["walls"])
+        sharp = next((j for j in joins if j.get("wall") in inside and j.get("with") in inside and j.get("is") != "smooth"), None)
+        if sharp is not None:
+            raise _NotRead(f"Its walls {sharp['wall']} and {sharp['with']} meet at a sharp {sharp.get('is')} in a solid (a welded or "
+                           "machined part), and a solid of several walls is rebuilt when they are joined by bends today")
+    if solids:
+        part_map = as_mid_surface(part_map)
+        if any(isinstance(b, dict) and b.get("is") == "walls" and len(b.get("walls") or []) > 1 for b in part_map.get("bodies") or []):
+            raise _NotRead("It is a solid of several walls whose bends are not each a round bend of one thickness between two flat walls, "
+                           "which is not rebuilt yet")
+    else:
+        part_map = copy.deepcopy(part_map)
+    walls = {str(w.get("id")): w for w in part_map["walls"] if isinstance(w, dict)}
+    joins = [j for j in part_map.get("wall_joins") or [] if isinstance(j, dict)]
+    flat = {i for i, w in walls.items() if (w.get("shape") or {}).get("is") == "flat"}
+    bends: Bends = {}
+    gone: set[str] = set()
+    for ident, wall in walls.items():
+        meets = [j for j in joins if ident in (j.get("wall"), j.get("with"))]
+        others = [str(j["with"] if j["wall"] == ident else j["wall"]) for j in meets]
+        if ((wall.get("shape") or {}).get("is") != "curved one way" or len(meets) != 2 or any(j.get("is") != "smooth" for j in meets)
+                or any(o not in flat for o in others) or len(set(others)) != 2):
+            continue
+        one, two = (walls[o] for o in others)
+        axis = _way(_vector(wall.get("along"), f"The way its bend {ident} runs"))
+        centre = _vector(wall.get("centre_mm"), f"Its bend {ident}'s centre")
+        seam_one, seam_two = _seam(one, axis, centre), _seam(two, axis, centre)
+        what = f"Its bend {ident}, between {others[0]} and {others[1]},"
+        if seam_one is None or seam_two is None:
+            raise _NotRead(f"{what} does not end along a straight edge of each, which is not rebuilt yet")
+        (k1, a1, b1), (k2, a2, b2) = seam_one, seam_two
+        normals = [_vector(w.get("normal"), "A wall's facing") for w in (one, two)]
+        system = np.vstack([*normals, axis])
+        if abs(float(np.linalg.det(system))) < 1e-9:
+            raise _NotRead(f"{what} joins two walls in one plane, which is not rebuilt yet")
+        sharp = np.linalg.solve(system, [float(normals[0] @ _vector(one.get("centre_mm"), "A wall's centre")),
+                                         float(normals[1] @ _vector(two.get("centre_mm"), "A wall's centre")), float(a1 @ axis)])
+        start_two = a2 + float((a1 - a2) @ axis) * axis
+        back_one, back_two = float(np.linalg.norm(sharp - a1)), float(np.linalg.norm(sharp - start_two))
+        turn = math.acos(max(-1.0, min(1.0, float((sharp - a1) @ (start_two - sharp)) / max(back_one * back_two, 1e-300))))
+        stated = float(np.mean((wall.get("shape") or {}).get("radius_mm") or [0.0]))
+        radius = back_one / math.tan(turn / 2) if turn > 0 else 0.0
+        if (abs(back_one - back_two) > SAME_MM or abs(float((a1 - a2) @ axis)) > SAME_MM or abs(float((b1 - b2) @ axis)) > SAME_MM
+                or abs(radius - stated) > SAME_MM):
+            raise _NotRead(f"{what} is not a round bend tangent to both of them along their whole edges, which is not rebuilt yet")
+        for other, k, start in ((one, k1, a1), (two, k2, start_two)):
+            _carry_out(other, k, sharp - start, what)
+        bends[frozenset(others)] = radius
+        joins = [j for j in joins if j not in meets] + [{"wall": others[0], "with": others[1], "is": "corner",
+                                                          "angle_degrees": math.degrees(turn), "length_mm": float(np.linalg.norm(b1 - a1))}]
+        gone.add(ident)
+    part_map["walls"] = [w for w in part_map["walls"] if not (isinstance(w, dict) and str(w.get("id")) in gone)]
+    part_map["wall_joins"] = joins
+    return part_map, bends
+
+
+def _outline_pieces(wall: dict[str, Any]) -> list[dict[str, Any]]:
+    outer = [lp for lp in wall.get("loops") or [] if isinstance(lp, dict) and lp.get("is") == "outline"]
+    return outer[0].get("pieces") or [] if len(outer) == 1 else []
+
+
+def _seam(wall: dict[str, Any], axis: np.ndarray, near: np.ndarray) -> tuple[int, np.ndarray, np.ndarray] | None:
+    """The straight piece of a wall's outline along a bend (running its way, the nearest such to the bend's centre): its place in the
+    outline and its ends, first the one less far along."""
+    found = []
+    for k, piece in enumerate(_outline_pieces(wall)):
+        if not isinstance(piece, dict) or piece.get("is") != "line":
+            continue
+        a, b = _vector(piece.get("from_mm"), "A piece's start"), _vector(piece.get("to_mm"), "A piece's end")
+        if abs(float((b - a) @ axis)) < math.cos(math.radians(TANGENT_DEGREES)) * float(np.linalg.norm(b - a)):
+            continue
+        off = (near - a) - float((near - a) @ axis) * axis
+        found.append((float(np.linalg.norm(off)), k, *sorted((a, b), key=lambda p: float(p @ axis))))
+    return min(found, key=lambda f: f[0])[1:] if found else None
+
+
+def _carry_out(wall: dict[str, Any], k: int, by: np.ndarray, what: str) -> None:
+    """A wall's outline carried out across its piece k by `by` (square to it), the straight pieces beside it lengthened to meet it, and
+    its area and centre with the strip added."""
+    pieces = _outline_pieces(wall)
+    n = len(pieces)
+    reach = float(np.linalg.norm(by))
+    if reach <= SAME_MM:
+        return
+    out = by / reach
+    for side in (pieces[(k - 1) % n], pieces[(k + 1) % n]):
+        a, b = _vector(side.get("from_mm"), "A piece's start"), _vector(side.get("to_mm"), "A piece's end")
+        if n < 3 or side.get("is") != "line" or abs(float((b - a) @ out)) < math.cos(math.radians(TANGENT_DEGREES)) * float(np.linalg.norm(b - a)):
+            raise _NotRead(f"{what} ends where the edges beside it are not straight and square to it, which is not rebuilt yet")
+    seam = pieces[k]
+    a, b = _vector(seam["from_mm"], "A piece's start"), _vector(seam["to_mm"], "A piece's end")
+    length = float(np.linalg.norm(b - a))
+    seam["from_mm"], seam["to_mm"] = [float(v) for v in a + by], [float(v) for v in b + by]
+    pieces[(k - 1) % n]["to_mm"] = seam["from_mm"]
+    pieces[(k + 1) % n]["from_mm"] = seam["to_mm"]
+    area = float(wall.get("area_mm2") or 0.0)
+    strip = reach * length
+    centre = _vector(wall.get("centre_mm"), "A wall's centre")
+    wall["centre_mm"] = [float(v) for v in (area * centre + strip * ((a + b) / 2 + by / 2)) / (area + strip)]
+    wall["area_mm2"] = area + strip
 
 
 @dataclass
@@ -827,7 +949,7 @@ def _stands(own: list[np.ndarray], lines: list[tuple[np.ndarray, np.ndarray]], s
 
 
 def _flanges(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str, Any], outline: dict[str, Any], frame: _Frame,
-             sizes: _Sizes) -> list[dict[str, Any]]:
+             sizes: _Sizes, bends: Bends) -> list[dict[str, Any]]:
     """The walls standing on the base, and on each other, as flanges (ADR-0226 amendment 4): each a rectangle along the whole of a
     straight side of the wall it stands on, its height from that side and its angle from that wall's plane each a size. Flanges of one
     height and angle are one family and share those sizes. Anything else is said, never guessed."""
@@ -894,6 +1016,13 @@ def _flanges(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str,
         angle = sizes.size(f"{stem}_angle_degrees", float(np.mean([f.angle for f in family])))["size"]
         for flange in family:
             named[str(flange.wall["id"])] = (height, angle)
+    radii: list[float] = []
+    for flange in found:  # the bends' radii in the order the flanges are built, one size for each radius
+        radius = bends.get(frozenset((str(flange.wall["id"]), flange.parent)), 0.0)
+        if radius > 0 and not any(abs(radius - r) <= SAME_MM for r in radii):
+            radii.append(radius)
+    bend_names = [(r, sizes.size(f"bend_{letter}_radius_mm" if letter else "bend_radius_mm", r)) for letter, r in
+                  zip(_letters(len(radii)), radii, strict=True)]
     moves, ids = [], {str(base["id"]): PLATE}
     for n, flange in enumerate(found, start=1):
         ident = str(flange.wall["id"])
@@ -903,9 +1032,13 @@ def _flanges(order: list[tuple[dict[str, Any], dict[str, Any]]], base: dict[str,
         height, angle = named[ident]
         rise = [_Lin({height: float(v)}) for v in flange.way]
         corners_lin[ident] = [p, q, [c + r for c, r in zip(q, rise)], [c + r for c, r in zip(p, rise)]]
-        moves.append({"id": ids[ident], "move": "flange",
-                      "on": {"wall": ids[flange.parent], "edge_at_mm": [(c + d).times(0.5).ref() for c, d in zip(p, q)]},
-                      "height_mm": {"size": height}, "angle_degrees": {"size": angle}, "side": flange.turn})
+        move = {"id": ids[ident], "move": "flange",
+                "on": {"wall": ids[flange.parent], "edge_at_mm": [(c + d).times(0.5).ref() for c, d in zip(p, q)]},
+                "height_mm": {"size": height}, "angle_degrees": {"size": angle}, "side": flange.turn}
+        radius = bends.get(frozenset((ident, flange.parent)), 0.0)
+        if radius > 0:
+            move["bend_radius_mm"] = copy.deepcopy(next(ref for r, ref in bend_names if abs(r - radius) <= SAME_MM))
+        moves.append(move)
     return moves
 
 
@@ -915,7 +1048,7 @@ def rebuild(part_map: Any) -> Rebuilt:
     from .part_recipe import MOST_SIZES, RecipeRefused, read_recipe
 
     try:
-        wall, standing = _walls(part_map)
+        wall, standing, bends = _walls(part_map)
         frame = _frame(wall)
         loops = wall["loops"]
         outer = [loop for loop in loops if isinstance(loop, dict) and loop.get("is") == "outline"]
@@ -932,7 +1065,7 @@ def rebuild(part_map: Any) -> Rebuilt:
             holes = [_hole(loop, frame) for loop in loops if isinstance(loop, dict) and loop.get("is") == "hole"]
         moves = [{"id": PLATE, "move": "sheet", "outline": outline}, *_cutouts(holes, sizes, centred)]
         if standing:
-            moves += _flanges(standing, wall, outline, frame, sizes)
+            moves += _flanges(standing, wall, outline, frame, sizes, bends)
         if len(sizes.values) > MOST_SIZES:
             raise _NotRead(f"The part would need {len(sizes.values)} named sizes, and a part is drawn from at most {MOST_SIZES}")
         description = {"schema": SCHEMA, "sizes": {name: (int(v) if name.endswith("_count") else v) for name, v in sizes.values.items()},
@@ -949,9 +1082,16 @@ def rebuild(part_map: Any) -> Rebuilt:
     if outline["is"] == "airfoil":
         notes += (f"Its outline is the NACA {outline['naca']} airfoil, {description['sizes']['chord_mm']:g} mm chord, as the four-digit "
                   "formula draws it.",)
-    if wall.get("drawn_as") == "solid" and isinstance(wall.get("thickness_mm"), (int, float)):
-        notes += (f"The file's wall is {float(wall['thickness_mm']):g} mm thick. The sizes are its mid-surface's: the layup gives the "
-                 "thickness.",)
+    read = next((w for w in part_map["walls"] if isinstance(w, dict) and w.get("id") == wall.get("id")), wall)
+    thickness = read.get("thickness_mm") if read.get("drawn_as") == "solid" else None
+    if isinstance(thickness, (int, float)):
+        notes += (f"The file's wall is {float(thickness):g} mm thick. The sizes are its mid-surface's: the layup gives the thickness.",)
+    radii = sorted({v for name, v in description["sizes"].items() if name.startswith("bend_")})
+    if radii and isinstance(thickness, (int, float)):
+        notes += (f"Its bends' radius is taken at the middle of the wall's thickness: {', '.join(f'{r:g}' for r in radii)} mm, "
+                  f"{float(thickness) / 2:g} mm more than inside the bend and {float(thickness) / 2:g} mm less than outside it.",)
+    elif radii:
+        notes += ("Its bends' radius is the radius of the surface drawn, the middle of the wall's thickness.",)
     listed = tuple({"name": name, "value": value, "unit": size_unit(name)}
                    for name, value in description["sizes"].items())
     return Rebuilt(description, listed, frame.motion(), notes)

@@ -50,6 +50,11 @@ from anisotropy_api.rebuilt_part import is_rebuilt_name, rebuilt_design, size_ro
     ("flange_b_angle_degrees", ["flange_a_angle_degrees"], "the angle flange B is bent from the wall it stands on (90 stands square)"),
     ("flanges_a_angle_degrees", [], "the angle each of the flanges A is bent from the wall it stands on (90 stands square)"),
     ("width_mm", ["flanges_height_mm"], "the base wall's width, across it (x)"),
+    # bent flanges (ADR-0226 amendment 5): one radius for every bend, or a letter a radius in the order the flanges are built
+    ("bend_radius_mm", ["flanges_height_mm"],
+     "the radius of the bends, at the middle of the wall's thickness (half the thickness more than inside each bend)"),
+    ("bend_b_radius_mm", ["bend_a_radius_mm"], "the radius of bends B, at the middle of the wall's thickness (half the thickness more "
+                                               "than inside each bend): the 2nd radius met building the flanges out from the base wall"),
 ])
 def test_each_size_of_a_rebuilt_part_says_what_it_is_from_its_name_and_the_parts_other_names(name, beside, words):
     # a family is one hole until the part names its count, then each of a row and the first of it
@@ -60,6 +65,7 @@ def test_a_name_outside_the_grammar_is_no_rebuilt_size_and_is_said_as_its_own_wo
     assert not is_rebuilt_name("spar_gap_mm") and size_role("spar_gap_mm") == "spar gap"
     assert not is_rebuilt_name("hole_depth_mm") and not is_rebuilt_name(3) and not is_rebuilt_name("corner_radius_a_mm")
     assert not is_rebuilt_name("flange_width_mm") and not is_rebuilt_name("flanges_ab_height_mm")
+    assert not is_rebuilt_name("bend_mm") and not is_rebuilt_name("bends_radius_mm")
     assert (size_unit("hole_count"), size_unit("slot_x_mm"), size_unit("turn_degrees")) == ("count", "mm", "degrees")
     assert rebuilt_design(["width_mm", "spar_gap_mm"]) is None and rebuilt_design([]) is None
     design = rebuilt_design(["width_mm", "hole_diameter_mm", "hole_count"])

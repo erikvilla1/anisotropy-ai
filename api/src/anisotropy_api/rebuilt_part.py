@@ -17,7 +17,9 @@ The grammar (ADR-0226):
   (`corner_a_radius_mm`, in the order met going round the outline from its corner nearest the origin) (ADR-0226 amendment 2);
 - the flanges (ADR-0226 amendment 4): `flange_height_mm` and `flange_angle_degrees` (one flange), `flanges_height_mm` and
   `flanges_angle_degrees` (several of one height and angle), a letter each where there are several families (`flange_a_height_mm`);
-  where a part has flanges its outline's width and length are its base wall's;
+  where a part has flanges its outline's width and length are its base wall's; a bent flange's bend radius, at the middle of the
+  wall's thickness, `bend_radius_mm` (one radius) or `bend_a_radius_mm`, `bend_b_radius_mm`, ... (several, in the order the flanges
+  are built out from the base wall) (ADR-0226 amendment 5);
 - the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
   number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
   and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
@@ -37,7 +39,8 @@ WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as name
          "edges, a circle or a NACA four-digit airfoil, its corners sharp or rounded), its holes (round holes, slots and cutouts, a "
          "cutout's corners sharp or rounded, those in a row by their count and spacing) and any flanges standing on its straight sides "
          "(each a rectangle along a whole side, by its height and its angle from the wall it stands on, flanges of one height and angle "
-         "sharing those sizes: a bracket, a channel, a Z or a hat section). Drawn again at these sizes it is the file's part "
+         "sharing those sizes: a bracket, a channel, a Z or a hat section), each joined sharp or by a bend, a bend's radius taken at "
+         "the middle of the wall's thickness and its walls' sizes reaching where they would meet drawn sharp. Drawn again at these sizes it is the file's part "
          "to within 0.01 mm. Places are measured from the corner of the part's outline where x and y are least (where a rounded corner's "
          "sides would meet; a round part's centre; an airfoil's nose); y runs along the part, x across it (an airfoil: x along its chord, "
          "y toward its upper surface).")
@@ -51,6 +54,7 @@ _CHORD_PLACES = ("along the chord from the nose (x)", "from the chord line towar
 _STEP = re.compile(r"step_([xy])(\d+)_mm")
 _CORNER = re.compile(r"(inside_)?corner(?:_([a-z]))?_radius_mm")
 _FLANGE = re.compile(r"(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees)")
+_BEND = re.compile(r"bend(?:_([a-z]))?_radius_mm")
 _BASE = {"width_mm": "the base wall's width, across it (x)", "length_mm": "the base wall's length, along it (y)"}  # a part with flanges
 _FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|"
                       r"count|pitch_mm|pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)")
@@ -64,7 +68,7 @@ def size_unit(name: str) -> str:
 
 def is_rebuilt_name(name: Any) -> bool:
     """Whether a name is one a rebuilt part's size can have (the grammar above)."""
-    return isinstance(name, str) and (name in _OUTLINE or any(grammar.fullmatch(name) for grammar in (_STEP, _CORNER, _FLANGE, _FEATURE)))
+    return isinstance(name, str) and (name in _OUTLINE or any(grammar.fullmatch(name) for grammar in (_STEP, _CORNER, _FLANGE, _BEND, _FEATURE)))
 
 
 def size_role(name: str, names: Iterable[str] = ()) -> str:
@@ -88,6 +92,13 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
                     f"the height of {'flange' + label if label else 'the flange'}, from the side it stands on")
         return (f"the angle each of the flanges{label} is bent from the wall it stands on (90 stands square)" if word == "flanges" else
                 f"the angle {'flange' + label if label else 'the flange'} is bent from the wall it stands on (90 stands square)")
+    bend = _BEND.fullmatch(name)
+    if bend:
+        letter = bend.group(1)
+        if not letter:
+            return "the radius of the bends, at the middle of the wall's thickness (half the thickness more than inside each bend)"
+        return (f"the radius of bends {letter.upper()}, at the middle of the wall's thickness (half the thickness more than inside each "
+                f"bend): the {_ordinal(ord(letter) - ord('a') + 1)} radius met building the flanges out from the base wall")
     step = _STEP.fullmatch(name)
     if step:
         axis, n = step.groups()

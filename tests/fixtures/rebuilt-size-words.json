@@ -359,6 +359,30 @@
    ],
    "role": "the base wall's length, along it (y)",
    "unit": "mm"
+  },
+  {
+   "name": "bend_radius_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the radius of the bends, at the middle of the wall's thickness (half the thickness more than inside each bend)",
+   "unit": "mm"
+  },
+  {
+   "name": "bend_a_radius_mm",
+   "beside": [
+    "bend_b_radius_mm"
+   ],
+   "role": "the radius of bends A, at the middle of the wall's thickness (half the thickness more than inside each bend): the 1st radius met building the flanges out from the base wall",
+   "unit": "mm"
+  },
+  {
+   "name": "bend_b_radius_mm",
+   "beside": [
+    "bend_a_radius_mm"
+   ],
+   "role": "the radius of bends B, at the middle of the wall's thickness (half the thickness more than inside each bend): the 2nd radius met building the flanges out from the base wall",
+   "unit": "mm"
   }
  ]
 }

@@ -61,6 +61,14 @@ test("a part rebuilt as a base wall and its flanges is said on its base wall (AD
   assert.equal(sizeRole("width_mm", ["width_mm", "hole_count"]), "the part's width, across it (x)");
 });
 
+test("a bent part's bend radius is said at the middle of its wall's thickness (ADR-0226 amendment 5)", () => {
+  const names = ["width_mm", "length_mm", "flanges_height_mm", "flanges_angle_degrees", "bend_a_radius_mm", "bend_b_radius_mm"];
+  assert.equal(rebuiltAxes(names), "x across its base wall, y along it, z square to it");
+  assert.equal(sizeRole("bend_a_radius_mm", names), "the radius of bends A, at the middle of the wall's thickness (half the thickness more "
+    + "than inside each bend): the 1st radius met building the flanges out from the base wall");
+  assert.equal(sizeUnit("bend_a_radius_mm"), "mm");
+});
+
 test("a part rebuilt as its NACA airfoil is said in its chord's axes, from the nose (ADR-0226 amendment 3)", () => {
   const names = ["chord_mm", "hole_a_diameter_mm", "hole_a_x_mm", "hole_a_count", "hole_a_pitch_mm"];
   const sizes = names.map((name, k) => ({ name, role: sizeRole(name, names), value: [450, 30, 160, 3, 42.5][k], unit: sizeUnit(name), measured: true }));
