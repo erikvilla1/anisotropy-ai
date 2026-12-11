@@ -42,7 +42,7 @@ if play == "SECOND":  # the first fits and is another part, the second is the pa
          "seen": ids})
 elif play == "NONE":
     say({"state": "matched", "matches": [{"id": i, **none} for i in ids], "rebuilt": {"rebuilt": False, "sizes": [], "description": None,
-         "motion": None, "notes": [], "why_not": ["Its outline has curved edges, and an outline is rebuilt from straight edges, rounded corners and whole circles today"]}})
+         "motion": None, "notes": [], "why_not": ["Its outline has curved edges that are no NACA four-digit airfoil (the nearest, NACA 2412, lies 3.1 mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and NACA four-digit airfoils today"]}})
 elif play in ("REBUILT", "ODD"):  # no design is the part: it is rebuilt from its own file, when the request asks
     names = ["width_mm", "length_mm", "hole_diameter_mm", "hole_y_mm", "hole_count", "hole_pitch_mm"] + (["web_mm"] if play == "ODD" else [])
     values = [80.0, 250.0, 40.0, 55.0, 3, 70.0, 5.0]
@@ -110,7 +110,7 @@ def test_a_part_no_design_is_is_rebuilt_from_its_own_file_with_every_size_read_o
 def test_no_design_that_is_the_part_is_none_and_what_stops_the_tool_is_said(tool):
     none = client.post(PART_MATCHES, json={"part_map": {"play": "NONE"}}).json()
     assert none["state"] == "none" and none["match"] is None and none["held"] >= 2
-    assert none["why_not"] == ["Its outline has curved edges, and an outline is rebuilt from straight edges, rounded corners and whole circles today"]
+    assert none["why_not"] == ["Its outline has curved edges that are no NACA four-digit airfoil (the nearest, NACA 2412, lies 3.1 mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and NACA four-digit airfoils today"]
     refused = client.post(PART_MATCHES, json={"part_map": {"play": "REFUSED"}}).json()
     assert refused["state"] == "refused" and refused["problem"] == "The part map could not be read as one: KeyError."
     slow = client.post(PART_MATCHES, json={"part_map": {"play": "SLEEPS"}}).json()
@@ -169,12 +169,27 @@ def test_a_part_that_is_no_design_of_the_library_is_rebuilt_from_its_file_by_the
     # the description answered draws the part again
     again = client.post(PART_DRAWINGS, json={"description": body["match"]["drawn"]}).json()
     assert again["state"] == "drawn" and again["map"]["walls"][0]["area_mm2"] == pytest.approx(drawn["map"]["walls"][0]["area_mm2"], abs=0.5)
-    # a cambered airfoil sheet is no design of the library and its curved outline is not rebuilt yet: none, and why
+    # a cambered airfoil sheet is no design of the library: it is rebuilt as its NACA airfoil and chord (ADR-0226 amendment 3)
     rib = {"schema": "anisotropy.drawn-part.v2", "sizes": {"chord_mm": 300}, "moves": [
         {"id": "web", "move": "sheet", "outline": {"is": "airfoil", "naca": "2412", "chord_mm": {"size": "chord_mm"}}}]}
-    curved = client.post(PART_DRAWINGS, json={"description": rib}).json()
+    cambered = client.post(PART_DRAWINGS, json={"description": rib}).json()
+    body = client.post(PART_MATCHES, json={"part_map": cambered["map"]}).json()
+    assert body["state"] == "matched" and body["match"]["source"] == "file", body
+    assert body["match"]["sizes"] == [{"name": "chord_mm", "role": "the chord of the part's airfoil outline, from its nose to its trailing edge (x)",
+                                       "value": 300.0, "unit": "mm", "measured": True}]
+    assert body["match"]["drawn"]["moves"][0]["outline"]["naca"] == "2412"
+    # named from the airfoil shelf: the shelf's NACA 2412 says what its digits mean
+    assert body["match"]["notes"] == ["Its outline is the NACA 2412 airfoil, 300 mm chord, as the four-digit formula draws it.",
+                                      "NACA 2412: the largest camber is 2 % of the chord, at 40 % of the chord from the leading edge, and the "
+                                      "largest thickness is 12 % of the chord."]
+    # an outline of curves that is no four-digit airfoil is not rebuilt: none, and why
+    plank = {"schema": "anisotropy.drawn-part.v2", "sizes": {"chord_mm": 400}, "moves": [{"id": "web", "move": "sheet", "outline": {
+        "is": "airfoil", "chord_mm": {"size": "chord_mm"},
+        "points": {"upper": [[0, 0], [0.05, 0.05], [0.3, 0.09], [0.7, 0.07], [1, 0.004]],
+                   "lower": [[0, 0], [0.05, -0.02], [0.3, -0.02], [0.7, -0.005], [1, -0.004]]}}}]}
+    curved = client.post(PART_DRAWINGS, json={"description": plank}).json()
     none = client.post(PART_MATCHES, json={"part_map": curved["map"]}).json()
-    assert none["state"] == "none" and none["match"] is None and "curved edges" in none["why_not"][0], none
+    assert none["state"] == "none" and none["match"] is None and "no NACA four-digit airfoil" in none["why_not"][0], none
     assert not any((folder / "live").iterdir())
 
 

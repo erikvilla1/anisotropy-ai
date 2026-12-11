@@ -9,15 +9,27 @@ model holds them, and checked against these names.
 
 The grammar (ADR-0226):
 
-- the outline: `width_mm` (across the part, x), `length_mm` (along it, y), `diameter_mm` (a round part); a polygon's corners step at
+- the outline: `width_mm` (across the part, x), `length_mm` (along it, y), `diameter_mm` (a round part), `chord_mm` (a NACA four-digit
+  airfoil, its digits stated in the description; x then runs along the chord from the nose, y toward the upper surface) (ADR-0226
+  amendment 3); a polygon's corners step at
   `step_x<k>_mm` and `step_y<k>_mm`, the k-th place from the corner; its rounded corners' radius `corner_radius_mm` (outside corners)
   and `inside_corner_radius_mm` (inside corners), with a letter for each radius where corners of one kind have several
   (`corner_a_radius_mm`, in the order met going round the outline from its corner nearest the origin) (ADR-0226 amendment 2);
+- the flanges (ADR-0226 amendment 4): `flange_height_mm` and `flange_angle_degrees` (one flange), `flanges_height_mm` and
+  `flanges_angle_degrees` (several of one height and angle), a letter each where there are several families (`flange_a_height_mm`);
+  where a part has flanges its outline's width and length are its base wall's; a bent flange's bend radius, at the middle of the
+  wall's thickness, `bend_radius_mm` (one radius) or `bend_a_radius_mm`, `bend_b_radius_mm`, ... (several, in the order the flanges
+  are built out from the base wall) (ADR-0226 amendment 5); a flange along part of a side, a tab, by its family's `flange_length_mm`
+  and, where it is neither centred nor at an end of its side, `flange_along_mm`, where its middle is along that side from its end
+  (`flanges_along_mm`, `flanges_along_2_mm`, ... each place of a family of several) (ADR-0226 amendment 7);
 - the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
   number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
   and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
   `y_mm` (where the first one's centre is); `count`,
-  `pitch_mm` (or `pitch_x_mm` and `pitch_y_mm`, a slanting row) and `row_pitch_mm` (or `row_pitch_x_mm`, `row_pitch_y_mm`).
+  `pitch_mm` (or `pitch_x_mm` and `pitch_y_mm`, a slanting row) and `row_pitch_mm` (or `row_pitch_x_mm`, `row_pitch_y_mm`); holes in a
+  flange (ADR-0226 amendment 6) are placed in the flange's own axes: `along_mm` (along it, from the end of the edge it stands on) and
+  `up_mm` (up it, from that edge), `pitch_along_mm`, `pitch_up_mm`, `row_pitch_along_mm`, `row_pitch_up_mm`; a family of holes is
+  one family whatever wall each is in.
 """
 
 from __future__ import annotations
@@ -29,17 +41,31 @@ from typing import Any
 REBUILT_DESIGN = "rebuilt-from-your-file"  # the id a model's `design` holds for a part rebuilt from its own file: no library design's
 NAME = "Your part, rebuilt from its file"
 WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as named sizes: its outline (a rectangle, a polygon of straight "
-         "edges or a circle, its corners sharp or rounded) and its holes (round holes, slots and cutouts, a cutout's corners sharp or "
-         "rounded, those in a row by their count and spacing). Drawn again at these sizes it is the file's part to within 0.01 mm. Places "
-         "are measured from the corner of the part's outline where x and y are least (where a rounded corner's sides would meet; a round "
-         "part's centre); y runs along the part, x across it.")
+         "edges, a circle or a NACA four-digit airfoil, its corners sharp or rounded), its holes (round holes, slots and cutouts, a "
+         "cutout's corners sharp or rounded, those in a row by their count and spacing) and any flanges standing on its straight sides "
+         "(each a rectangle along a side, the whole of it or part of it as a tab by its length and where its middle is along the side, by "
+         "its height and its angle from the wall it stands on, flanges of one height, angle and length sharing those sizes: a bracket, a "
+         "channel, a Z or a hat section), each joined sharp or by a bend, a bend's radius taken at "
+         "the middle of the wall's thickness and its walls' sizes reaching where they would meet drawn sharp, a flange's holes placed "
+         "along it from the end of the edge it stands on and up it from that edge. Drawn again at these sizes it is the file's part "
+         "to within 0.01 mm. Places are measured from the corner of the part's outline where x and y are least (where a rounded corner's "
+         "sides would meet; a round part's centre; an airfoil's nose); y runs along the part, x across it (an airfoil: x along its chord, "
+         "y toward its upper surface).")
 SAME_MM = 0.01  # how near the drawing at these sizes lay to the customer's file (`part_rebuild.SAME_PART_MM`)
 UNITS = {"_mm": "mm", "_degrees": "degrees", "_count": "count"}
-_OUTLINE = {"width_mm": "the part's width, across it (x)", "length_mm": "the part's length, along it (y)", "diameter_mm": "the part's diameter"}
+_OUTLINE = {"width_mm": "the part's width, across it (x)", "length_mm": "the part's length, along it (y)", "diameter_mm": "the part's diameter",
+            "chord_mm": "the chord of the part's airfoil outline, from its nose to its trailing edge (x)"}
+_AXES = ("across the part (x)", "along the part (y)")
+_CHORDWISE = ("along the chord (x)", "across the chord (y)")  # a part whose outline is an airfoil
+_CHORD_PLACES = ("along the chord from the nose (x)", "from the chord line toward the upper surface (y)")  # where on it
 _STEP = re.compile(r"step_([xy])(\d+)_mm")
 _CORNER = re.compile(r"(inside_)?corner(?:_([a-z]))?_radius_mm")
+_FLANGE = re.compile(r"(flanges?)(?:_([a-z]))?_(height_mm|angle_degrees|length_mm|along(?:_(\d+))?_mm)")
+_BEND = re.compile(r"bend(?:_([a-z]))?_radius_mm")
+_BASE = {"width_mm": "the base wall's width, across it (x)", "length_mm": "the base wall's length, along it (y)"}  # a part with flanges
 _FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|"
-                      r"count|pitch_mm|pitch_x_mm|pitch_y_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm)")
+                      r"along_mm|up_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|row_pitch_mm|row_pitch_x_mm|"
+                      r"row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm)")
 _PLURAL = {"hole": "holes", "slot": "slots", "cutout": "cutouts"}
 
 
@@ -50,19 +76,50 @@ def size_unit(name: str) -> str:
 
 def is_rebuilt_name(name: Any) -> bool:
     """Whether a name is one a rebuilt part's size can have (the grammar above)."""
-    return isinstance(name, str) and (name in _OUTLINE or any(grammar.fullmatch(name) for grammar in (_STEP, _CORNER, _FEATURE)))
+    return isinstance(name, str) and (name in _OUTLINE or any(grammar.fullmatch(name) for grammar in (_STEP, _CORNER, _FLANGE, _BEND, _FEATURE)))
 
 
 def size_role(name: str, names: Iterable[str] = ()) -> str:
     """What a named size of a rebuilt part is, in words, from its name and the other names of the part: the same words wherever the
     part's sizes are read, so the page and the agents say one thing. A family of holes is said as one (`hole A`) unless the part names
-    its count, then as each and the first of them. A name outside the grammar is said as its own words."""
+    its count, then as each and the first of them; x and y are said along and across the chord where the part is an airfoil. A name
+    outside the grammar is said as its own words."""
+    names = set(names)
+    x, y = _CHORDWISE if "chord_mm" in names else _AXES
+    at_x, at_y = _CHORD_PLACES if "chord_mm" in names else _AXES
+    if name in _BASE and any(_FLANGE.fullmatch(other) for other in names):
+        return _BASE[name]
     if name in _OUTLINE:
         return _OUTLINE[name]
+    flange = _FLANGE.fullmatch(name)
+    if flange:
+        word, letter, what, number = flange.groups()
+        label = f" {letter.upper()}" if letter else ""
+        one = "flange" + label if label else "the flange"
+        if what == "length_mm":
+            return (f"the length of each of the flanges{label} along the side each stands on (a tab, along part of it)" if word == "flanges"
+                    else f"the length of {one} along the side it stands on (a tab, along part of it)")
+        if what.startswith("along"):
+            if word == "flanges":
+                return (f"where the middle of a flange{label} is along the side it stands on, from the end of that side"
+                        + (f" (the {_ordinal(int(number))} such place)" if number else ""))
+            return f"where the middle of {one} is along the side it stands on, from the end of that side"
+        if what == "height_mm":
+            return (f"the height of each of the flanges{label}, from the side each stands on" if word == "flanges" else
+                    f"the height of {'flange' + label if label else 'the flange'}, from the side it stands on")
+        return (f"the angle each of the flanges{label} is bent from the wall it stands on (90 stands square)" if word == "flanges" else
+                f"the angle {'flange' + label if label else 'the flange'} is bent from the wall it stands on (90 stands square)")
+    bend = _BEND.fullmatch(name)
+    if bend:
+        letter = bend.group(1)
+        if not letter:
+            return "the radius of the bends, at the middle of the wall's thickness (half the thickness more than inside each bend)"
+        return (f"the radius of bends {letter.upper()}, at the middle of the wall's thickness (half the thickness more than inside each "
+                f"bend): the {_ordinal(ord(letter) - ord('a') + 1)} radius met building the flanges out from the base wall")
     step = _STEP.fullmatch(name)
     if step:
         axis, n = step.groups()
-        return f"where the outline steps, {'across the part (x)' if axis == 'x' else 'along the part (y)'}: the {_ordinal(int(n))} step from the corner"
+        return f"where the outline steps, {x if axis == 'x' else y}: the {_ordinal(int(n))} step from the corner"
     corner = _CORNER.fullmatch(name)
     if corner:
         inside, letter = corner.groups()
@@ -77,25 +134,33 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
     word, letter, number, what = feature.groups()
     label = (letter or "").upper() + (number or "")
     family = name[: feature.start(4)]  # `hole_b_2_`: the family's names begin so
-    several = f"{family}count" in set(names)
+    several = f"{family}count" in names
     one = (f"each {word} {label}" if several else f"{word} {label}" if label else f"the {word}").strip()
     first = (f"the first {word} {label}" if several else f"{word} {label}" if label else f"the {word}").strip()
     many = f"{_PLURAL[word]} {label}".strip()
+    flanged = any(_FLANGE.fullmatch(other) for other in names)  # a cutout may be in a flange, whose own axes its sides then follow
     return {
         "diameter_mm": f"the diameter of {one}",
         "length_mm": f"the length of {one}, tip to tip" if word == "slot" else f"the length of {one}",
-        "width_mm": f"the width of {one}" + ("" if word == "slot" else ", across the part (x)"),
-        "height_mm": f"the height of {one}, along the part (y)",
+        "width_mm": f"the width of {one}" + ("" if word == "slot" else
+                                             ": across the base wall (x), or along the edge in a flange" if flanged else f", {x}"),
+        "height_mm": f"the height of {one}" + (": along the base wall (y), or up from the edge in a flange" if flanged else f", {y}"),
         "corner_radius_mm": f"the radius of the rounded corners of {one}",
-        "x_mm": f"where {first}'s centre is, across the part (x)",
-        "y_mm": f"where {first}'s centre is, along the part (y)",
+        "x_mm": f"where {first}'s centre is, {at_x}",
+        "y_mm": f"where {first}'s centre is, {at_y}",
+        "along_mm": f"where {first}'s centre is along its flange, from the end of the edge the flange stands on",
+        "up_mm": f"where {first}'s centre is up its flange, from the edge the flange stands on",
         "count": f"how many {many} in a row",
         "pitch_mm": f"the spacing of the {many}, centre to centre",
-        "pitch_x_mm": f"the spacing of the {many}, centre to centre, across the part (x)",
-        "pitch_y_mm": f"the spacing of the {many}, centre to centre, along the part (y)",
+        "pitch_x_mm": f"the spacing of the {many}, centre to centre, {x}",
+        "pitch_y_mm": f"the spacing of the {many}, centre to centre, {y}",
+        "pitch_along_mm": f"the spacing of the {many}, centre to centre, along their flange's edge",
+        "pitch_up_mm": f"the spacing of the {many}, centre to centre, up their flange",
         "row_pitch_mm": f"the spacing between the rows of {many}",
-        "row_pitch_x_mm": f"the spacing between the rows of {many}, across the part (x)",
-        "row_pitch_y_mm": f"the spacing between the rows of {many}, along the part (y)",
+        "row_pitch_x_mm": f"the spacing between the rows of {many}, {x}",
+        "row_pitch_y_mm": f"the spacing between the rows of {many}, {y}",
+        "row_pitch_along_mm": f"the spacing between the rows of {many}, along their flange's edge",
+        "row_pitch_up_mm": f"the spacing between the rows of {many}, up their flange",
     }[what]
 
 
