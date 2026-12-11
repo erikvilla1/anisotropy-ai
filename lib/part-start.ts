@@ -6,7 +6,8 @@
  * model, past the day's planned requests, or a statement that is no part that can be drawn, the start box answers as before.
  * Pure: `tests/part-start.test.ts` runs it in Node. */
 
-import type { Plan } from "./studio-api";
+import type { PartMatch, Plan } from "./studio-api";
+import type { Sources } from "./one-tree";
 import { draftsPlate, type WorkspaceAsk } from "./draft";
 import { readJoint, readRepair } from "./work-intent";
 
@@ -35,11 +36,58 @@ export function startsAPart(text: string, ask: WorkspaceAsk): boolean {
   return ask.route === "workspace-open" && ask.target === "fea" && !readRepair(text) && !readJoint(text);
 }
 
+/** Whether a statement that names a design of the library starts as a part (ADR-0215): `named` is the name the library's find says
+ * the words call a design by ("wing rib"), and the statement is that part when the name comes before any word of another kind of
+ * work: "a wing rib with a 450 mm chord" and "a flat rib for a NACA 2412 wing" are a rib; "a 2 m wing with ribs every 200 mm" is a
+ * wing, and "repair the C-channel" a repair. `route` reads the words before the name as the start box reads a whole statement. A name
+ * the statement does not spell as the library does changes nothing. */
+export function namedDesignStarts(text: string, named: string | null, route: (words: string) => WorkspaceAsk): boolean {
+  const name = named?.trim().toLowerCase();
+  if (!name) return false;
+  const at = text.toLowerCase().search(new RegExp(`(?<![a-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "[\\s-]+")}`));
+  if (at < 0) return false;
+  const before = text.slice(0, at);
+  if (readRepair(before) || readJoint(before)) return false;
+  const ask = route(before);
+  return ask.route === "workspace-pick" || (ask.route === "workspace-open" && (ask.target === "fea" || ask.target === "cad"));
+}
+
 /** Whether a plate stated in the start box starts as a part on the one model, in place of a first draft on the plate's own page
  * (ADR-0206 amendment 16): the deployment says so (`plates_on_model`, which needs stages), the sentence would be drafted as a flat
  * plate, and it states the two sizes a panel is drawn from. A coupon of a test keeps its page. */
 export function plateStartsOnModel(text: string, ask: WorkspaceAsk, opts: { platesOnModel: boolean; plates: boolean }): boolean {
   return opts.platesOnModel && ask.route === "draft" && ask.page === "coupon" && statesSizes(text) && draftsPlate(text, opts.plates);
+}
+
+/** The step that states a part as a design of the library at the statement's sizes (ADR-0215), in place of a panel and its holes. */
+export const DESIGN_STEP = "use_design";
+
+/** A library design a drawn part was stated as: the design with its sizes as drawn, and where each size came from (the engineer's
+ * words with their quote, or the design's own value, the agent's to state). */
+export type StatedDesign = { design: PartMatch; sources: Sources };
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The design a plan's shape was stated as, read from its `use_design` step as the server kept it; null when the shape was stated by
+ * its own sizes, or when the step does not read (the part is then a drawn part with no design named). */
+export function statedDesign(plan: Pick<Plan, "steps"> | null | undefined): StatedDesign | null {
+  const change = plan?.steps.find((s) => s.tool === DESIGN_STEP)?.change;
+  if (!change || !isRecord(change.description) || !isRecord(change.design) || !isRecord(change.shown) || !isRecord(change.sources)) return null;
+  const { id, sizes: values } = change.design;
+  const { name, sizes: about } = change.shown;
+  if (typeof id !== "string" || typeof name !== "string" || !isRecord(values) || !Array.isArray(about)) return null;
+  const sizes: PartMatch["sizes"] = [];
+  const sources: Sources = {};
+  for (const size of about) {
+    if (!isRecord(size) || typeof size.name !== "string" || typeof size.role !== "string" || typeof size.unit !== "string") return null;
+    const value = values[size.name];
+    const from = change.sources[size.name];
+    if (typeof value !== "number" || !Number.isFinite(value) || !isRecord(from)) return null;
+    const said = from.source === "said" && typeof from.quote === "string";
+    sizes.push({ name: size.name, role: size.role, unit: size.unit, value, measured: false });
+    sources[size.name] = said ? { source: "said", quote: from.quote as string } : { source: "agent", quote: null };
+  }
+  return { design: { design: id, name, kind: "", sizes, drawn: change.description }, sources };
 }
 
 /** A part's start as the start box shows it: the plan's lines, the description to draw and the statement that goes on whole. */
@@ -57,7 +105,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 export function startOutcome(plan: Plan): StartOutcome {
   if (plan.state === "question" && plan.question) return { show: "question", heading: "One question first", words: plan.question };
   if (plan.state !== "proposed") return { show: "as-before" };
-  const description = plan.steps.find((s) => s.tool === "panel")?.change?.description;
+  const description = plan.steps.find((s) => s.tool === "panel" || s.tool === DESIGN_STEP)?.change?.description;
   const words = plan.steps.find((s) => s.tool === "carry")?.change?.words;
   if (!isObject(description) || typeof words !== "string" || !words.trim()) return { show: "as-before" };
   return { show: "plan", start: { id: plan.id, lines: plan.steps.map((s) => s.line), description, statement: words } };

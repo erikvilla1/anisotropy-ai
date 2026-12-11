@@ -10,7 +10,8 @@ import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat
 import { customerText } from "@/lib/studio-copy";
 import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
 import { EXAMPLE_PART } from "@/lib/part-page";
-import { bytesOf, DRAWN_FILE_NAME, takePartStart } from "@/lib/part-start";
+import { designWords } from "@/lib/one-tree";
+import { bytesOf, DRAWN_FILE_NAME, statedDesign, takePartStart } from "@/lib/part-start";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { usePart } from "./part-context";
@@ -41,7 +42,7 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile } = usePart();
+  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile, modelDesign, redraw, libraryDesign, takeDesign, leaveDesign } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -82,8 +83,8 @@ export function PartChat() {
   }, [openFile]);
   // the request whose shape stage was just drawn: its conversation is kept as the drawn part's map arrives, and it goes on from there
   const drawnFor = useRef<{ id: number; request: AgentRequest } | null>(null);
-  const live = useRef({ entries, map, setup, kept_as });
-  live.current = { entries, map, setup, kept_as };
+  const live = useRef({ entries, map, setup, kept_as, modelDesign, file });
+  live.current = { entries, map, setup, kept_as, modelDesign, file };
   const nextId = () => { next.current += 1; return next.current; };
   /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
   const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow, stage?: number) =>
@@ -94,7 +95,8 @@ export function PartChat() {
     })), []);
   const updateFlowAt = updateFlow;
   /** what the page holds of the part now, as it goes with every call of a request */
-  const held = () => (live.current.map ? { part_map: live.current.map, setup: live.current.setup } : {});
+  // (with the library design the model names, when it names one: its sizes can then be changed by a sentence, ADR-0215)
+  const held = () => (live.current.map ? { part_map: live.current.map, setup: live.current.setup, ...(live.current.modelDesign ? { design: live.current.modelDesign } : {}) } : {});
   /** what goes with a step of that request: what the page holds, and once, the kept model a part drawn for it became */
   const heldFor = (request: AgentRequest) => {
     const model = modelToName(request, live.current.kept_as, !!live.current.map);
@@ -291,7 +293,8 @@ export function PartChat() {
     updateFlowAt(id, (f) => ({ ...f, stage: "approving", problem: null, since: Date.now() }), n);
     const failed = (problem: string, stage: KindFlow["stage"] = "proposed") => updateFlowAt(id, (f) => ({ ...f, stage, problem }), n);
     try {
-      const drawn = await drawPartStage(apiBaseUrl, request.id, n);
+      const before = live.current;
+      const drawn = await drawPartStage(apiBaseUrl, request.id, n, before.map ? { part_map: before.map, setup: before.setup } : {});
       if (drawn.state === "refused") { failed(drawn.problem); return; }
       const bytes = bytesOf(drawn.file_base64);
       if (!bytes) { failed("The drawn part could not be read. Try again."); return; }
@@ -300,7 +303,22 @@ export function PartChat() {
       setEntries((list) => list.map((e) => (e.id === id && e.role === "request"
         ? { ...e, request: { ...now, notPlaced: e.request.notPlaced }, flows: { ...e.flows, [n]: { ...e.flows[n], stage: "approved", plan: plan ?? e.flows[n].plan } } } : e)));
       drawnFor.current = { id, request: now };
-      await openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }));
+      if (drawn.again) {
+        // named sizes changed (ADR-0215): the part drawn again takes the old one's place on the same model, its setup carried over;
+        // what could not be carried is said, never dropped in silence
+        const again = drawn.again;
+        const said = Object.fromEntries((plan ?? request.stages.find((s) => s.n === n)?.plan)?.steps.flatMap((s) =>
+          (s.tool === "change_size" && typeof s.change?.size === "string" ? [[s.change.size, { source: "said" as const, quote: s.quote }]] : [])) ?? []);
+        if (again.notFound.length) {
+          setEntries((list) => [...list, { id: nextId(), role: "checks", heading: "Not carried over to the part drawn again",
+            lines: again.notFound.map((f) => (f.was ? `${f.was}: ${f.says}` : f.says)), note: "Everything else of the setup was carried over. State these again on the new part." }]);
+        }
+        await redraw(new File([bytes as BlobPart], before.file?.name ?? DRAWN_FILE_NAME, { type: "model/step" }), again, said);
+        window.setTimeout(() => { if (drawnFor.current?.id === id && !live.current.map) drawnFor.current = null; }, 3000);
+        return;
+      }
+      // a shape stated as a design of the library is named on the model with its sizes (ADR-0215)
+      await openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }), statedDesign(plan ?? request.stages.find((s) => s.n === n)?.plan));
       // a drawn file the page could not read leaves no map: the request stays where it is, and the next part starts a new conversation
       window.setTimeout(() => { if (drawnFor.current?.id === id && !live.current.map) drawnFor.current = null; }, 3000);
     } catch (error) {
@@ -421,6 +439,19 @@ export function PartChat() {
               <div>
                 <h4>{capital(map.kind.is)}, {map.walls.length} walls</h4>
                 <p>{capital(map.kind.says)}.</p>
+                {libraryDesign ? (
+                  // the library design the file was matched to (ADR-0215), said where the engineer talks as the tree shows it: a
+                  // proposal until taken, then the part's own named sizes, which a sentence can change
+                  <div data-testid="part-read-design" data-proposed={libraryDesign.proposed ? "true" : undefined}>
+                    <p>{designWords(libraryDesign)}</p>
+                    {libraryDesign.proposed ? (
+                      <div className="studio-buttons">
+                        <button type="button" className="studio-text-button" onClick={takeDesign} data-testid="part-read-design-take">Use these named sizes</button>
+                        <button type="button" className="studio-text-button" onClick={leaveDesign} data-testid="part-read-design-leave">Not this design</button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 {open.length ? (
                   <>
                     <p className="chat-note">Not in the file yet:</p>

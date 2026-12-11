@@ -141,9 +141,11 @@ export const modelToName = (request: AgentRequest, keptAs: string | null, partHe
 
 /** The shape a request's first stage states, drawn on the engineer's word: the STEP file the page then opens as one brought in, or why
  * it cannot be drawn. The stage's plan ends done with it. A 409 means no shape of the request waits to be drawn. */
-export async function drawPartStage(apiBase: string, request: string, n: number, signal?: AbortSignal): Promise<PartDrawn> {
+export async function drawPartStage(apiBase: string, request: string, n: number, held: { part_map?: unknown; setup?: unknown } = {}, signal?: AbortSignal): Promise<PartDrawn> {
+  // `held`: the part's map and setup as the page holds them, sent when the stage changes named sizes of a part held (ADR-0215): the
+  // setup is carried over to the part drawn again
   return readPartDrawn(await studioCall(apiPath(apiBase, `/v1/part-requests/${encodeURIComponent(request)}/stages/${n}/draw`),
-    { method: "POST", body: "{}", signal }, "drawing the part"));
+    { method: "POST", body: JSON.stringify({ part_map: held.part_map, setup: held.setup }), signal }, "drawing the part"));
 }
 
 export const askRepairRequest = (apiBase: string, ask: string, repair: unknown, signal?: AbortSignal) => repairRequests.ask(apiBase, ask, { repair }, signal);
