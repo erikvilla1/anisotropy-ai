@@ -38,11 +38,31 @@ def wing(solid: bool = True, **changes):
     return wing_from_dict(data)
 
 
-def test_the_example_wing_with_its_foam_core_is_not_stated_and_why_is_said():
+def test_the_example_wing_with_its_foam_core_is_stated_and_a_core_without_stiffness_is_not():
     found = part_of_wing(wing(solid=False)[0])
-    assert found.material is None and "sandwich" in found.reasons[0]
+    assert found.reasons == () and [core["id"] for core in found.cores] == ["M2"] and found.cores[0]["is"] == "core"
+    skin = found.layups["skin"]
+    assert [ply.get("angle_degrees", "core") for ply in skin] == [0, 45, -45, 0, "core", 0, -45, 45, 0]
+    assert skin[4] == {"core": "M2", "thickness_mm": 6.0} and all("core" not in ply for ply in found.layups["spar"])
+    data = tomllib.loads(EXAMPLE.read_text(encoding="utf-8"))
+    del data["skin"]["core"]
+    data["skin"]["core_density"] = 48.0
+    bare = part_of_wing(wing_from_dict(data)[0])
+    assert bare.material is None and "no stiffness" in bare.reasons[0]
     with pytest.raises(ValueError, match="read its reasons"):
-        found.setup_on({"walls": []})
+        bare.setup_on({"walls": []})
+
+
+@needs_gmsh
+def test_the_example_wing_whole_with_its_core_and_every_flight_case_is_a_ready_setup(tmp_path):
+    described, envelope = wing(solid=False)
+    path = tmp_path / "wing.step"
+    build_wing_shape(described, path)
+    mapped = read_part_map(path)
+    setup = part_of_wing(described, envelope).setup_on(mapped, ALL_CASES)
+    checked = check_part_setup(mapped, setup)
+    assert checked["state"] == "ready", checked["problems"]
+    assert len(setup["materials"]) == 2 and len(setup["cases"]) == 34
 
 
 def test_the_layups_are_the_wings_mirrored_stacks_and_a_ribs_angles_change_sign():

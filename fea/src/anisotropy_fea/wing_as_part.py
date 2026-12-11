@@ -16,6 +16,8 @@ What is carried, and how:
   Rear spar, Rib 1, ...), and a wall is given its layup by that name;
 - the material: the wing's ply material as a material of the setup's own (`materials`, M1), by the constants, the five strengths,
   the density and the cured ply thickness the wing itself uses, whatever dataset or basis its strengths came from;
+- a sandwich core (ADR-0206 amendment 24): a core of the setup's own (`materials`, M2, by the wing's core's modulus through the
+  thickness, shear modulus, shear strength and density, ADR-0169 amendment 14), one layer between the half stack and its mirror;
 - the layups: a wing's layup is its half stack and its mirror, so it reads the same from both faces; the skins' and the webs' 0
   degree direction is the span (+y) and the ribs' the chord (+x), as `wing_model.reference_axis`; a positive angle turns about the
   normal out of side A in the setup and, in the wing's model, about the outward normal on a skin, the aft one on a web and the one
@@ -40,7 +42,7 @@ What is carried, and how:
   patterns by the case's factors (ADR-0169 amendment 13), a pattern a case has none of left out of its sum.
 
 What the one model cannot state of a wing yet is said in a sentence each. `reasons` are what stops the layups being stated at all
-(no setup is answered): a sandwich core, spar caps, zones along the span, a rib with no layup. `not_stated` is what a setup is
+(no setup is answered): a sandwich core with no stiffness given, spar caps, zones along the span, a rib with no layup. `not_stated` is what a setup is
 answered without: the wing's own checks (its section by hand, buckling of each bay, divergence, reversal and flutter) and the
 root zone its results are read outside of; and, with no flight envelope given, the flight loads.
 """
@@ -88,6 +90,7 @@ class WingAsPart:
     reasons: tuple[str, ...] = ()
     not_stated: tuple[str, ...] = (NO_LOADS, *NOT_STATED)
     material: dict[str, Any] | None = None
+    cores: tuple[dict[str, Any], ...] = ()  # each sandwich core the wing names, a material of the setup's own
     layups: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     patterns: dict[str, dict[str, Any]] = field(default_factory=dict)  # each load pattern at its unit size, as a pressure with no `on`
     cases: dict[str, dict[str, float]] = field(default_factory=dict)  # each flight case's name: how much of each pattern it is
@@ -128,7 +131,7 @@ class WingAsPart:
                     acts = {**pattern["acts"], "along": [0.0, 0.0, 1.0 if factor > 0 else -1.0]}
                     loads.append({"id": f"L{len(loads) + 1}", "is": "pressure", "on": walls["skin"], **pattern, "acts": acts,
                                   "pressure_kPa": _plain(pattern["pressure_kPa"] * abs(factor))})
-        setup = {"schema": SETUP_SCHEMA, "materials": [self.material], "regions": regions,
+        setup = {"schema": SETUP_SCHEMA, "materials": [self.material, *self.cores], "regions": regions,
                  "supports": [{"id": "S1", "holds": "clamped", "on": root}], "loads": loads}
         if every:  # every pattern once, and each flight case a sum of them by its factors (ADR-0169 amendment 13)
             # a pattern is stated at the largest size any case takes it at, so a case's factor is its share of that, from -1 to 1
@@ -148,11 +151,14 @@ def _plain(value: float) -> float:
     return float(f"{value:.12g}") + 0.0
 
 
-def _plies(layup: Layup, turns: float = 1.0) -> list[dict[str, Any]]:
-    """A wing's layup from side A: its half stack, outside ply first, and its mirror; each angle turned as side A's normal turns it."""
+def _plies(layup: Layup, turns: float = 1.0, core: str | None = None) -> list[dict[str, Any]]:
+    """A wing's layup from side A: its half stack, outside ply first, its core where it has one, and the half's mirror; each angle
+    turned as side A's normal turns it."""
     half = [float(angle) * turns + 0.0 for angle in layup.half_stack_deg]
     thickness = _plain(layup.material.ply_thickness_m / MM)
-    return [{"material": "M1", "angle_degrees": angle, "thickness_mm": thickness} for angle in half + half[::-1]]
+    faces = [{"material": "M1", "angle_degrees": angle, "thickness_mm": thickness} for angle in half]
+    middle = [{"core": core, "thickness_mm": _plain(layup.core_thickness_m / MM)}] if core else []
+    return faces + middle + faces[::-1]
 
 
 def _line(along: list[float], points: list[tuple[float, float]]) -> dict[str, Any]:
@@ -198,8 +204,9 @@ def part_of_wing(wing: Wing, envelope: FlightEnvelope | None = None) -> WingAsPa
     for name, layup in (("skins", wing.skin), ("spar webs", wing.spar), ("ribs", wing.rib)):
         if layup is None:
             continue
-        if layup.core_thickness_m > 0:
-            reasons.append(f"Its {name} are a sandwich, plies on a core, and a core in a region's layup is not offered yet")
+        if layup.core_thickness_m > 0 and layup.core is None:
+            reasons.append(f"Its {name} are a sandwich whose core has a density and no stiffness, and a core in a region's layup is stated "
+                           "by its modulus and its shear modulus: name a library core or give both")
         if layup.zones:
             reasons.append(f"Its {name} change layup along the span, in zones whose shells are offset to one surface, which a part's setup "
                            "has no word for")
@@ -219,10 +226,24 @@ def part_of_wing(wing: Wing, envelope: FlightEnvelope | None = None) -> WingAsPa
            "strengths_MPa": {key: _plain(getattr(strengths, key) / MPA) for key in ("F1t", "F1c", "F2t", "F2c", "F6")},
            "density_kg_m3": material.density_kg_m3,
            "source": "The wing's own ply material" + (f", strengths: {material.strength_dataset}" if material.strength_dataset else "")}
-    layups = {"skin": _plies(wing.skin), "spar": _plies(wing.spar)}
-    if wing.rib is not None:
-        layups["rib"] = _plies(wing.rib, RIB_TURNS)
+    # a sandwich's core is a material of the setup's own (ADR-0169 amendment 14), one for each core the wing names
+    cores: list[dict[str, Any]] = []
+    layups: dict[str, list[dict[str, Any]]] = {}
+    for kind, layup, turns in (("skin", wing.skin, 1.0), ("spar", wing.spar, 1.0), ("rib", wing.rib, RIB_TURNS)):
+        if layup is None:
+            continue
+        ident = None
+        if layup.core_thickness_m > 0:
+            stated = {"is": "core", "name": layup.core.name, "modulus_mpa": _plain(layup.core.modulus_Pa / MPA),
+                      "shear_modulus_mpa": _plain(layup.core.shear_modulus_Pa / MPA), "density_kg_m3": layup.core_density_kg_m3}
+            if layup.core.shear_strength_Pa is not None:
+                stated["shear_strength_mpa"] = _plain(layup.core.shear_strength_Pa / MPA)
+            ident = next((core["id"] for core in cores if {**core, "id": None} == {**stated, "id": None}), None)
+            if ident is None:
+                ident = f"M{len(cores) + 2}"
+                cores.append({"id": ident, **stated})
+        layups[kind] = _plies(layup, turns, ident)
     if envelope is None:
-        return WingAsPart((), (NO_LOADS, *NOT_STATED), own, layups)
+        return WingAsPart((), (NO_LOADS, *NOT_STATED), own, tuple(cores), layups)
     cases = {case_name(case): case_factors(case, wing, envelope) for case in flight_cases(envelope, wing.geometry.chord_m)[0]}
-    return WingAsPart((), NOT_STATED, own, layups, flight_patterns(wing, envelope), cases)
+    return WingAsPart((), NOT_STATED, own, tuple(cores), layups, flight_patterns(wing, envelope), cases)
