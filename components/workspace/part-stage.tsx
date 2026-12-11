@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
@@ -10,7 +10,8 @@ import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRo
 import { NOT_THE_STRENGTH } from "@/lib/repair";
 import { LapTable } from "./repair-details";
 import { shown } from "@/lib/wing";
-import type { PartDesign, PartMap, PartResult, PartSetup } from "@/lib/studio-api";
+import { partSolveField, StudioError, type PartDesign, type PartMap, type PartResult, type PartSetup } from "@/lib/studio-api";
+import { displays, leftOutWords, readField, type PartField } from "@/lib/part-field";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { CardVerdictLine } from "./card-verdict";
 import { usePart } from "./part-context";
@@ -106,9 +107,38 @@ function DropZone() {
   );
 }
 
-/** The walls' key: each role in its tone before a solve, or the strength used once solved, the wing's legend. */
-function Legend({ map, result }: { map: PartMap; result: PartResult | null }) {
+/** A done solve's values by element and node (ADR-0223), read once the solve is the one shown; null before, for a design's or a repair's
+ * result, and for a solve that kept none (one of before the field, or one whose field could not be written): the walls then keep one
+ * colour each. */
+function useResultField(apiBaseUrl: string, job: string | null): PartField | null {
+  const [read, setRead] = useState<{ job: string; field: PartField } | null>(null);
+  useEffect(() => {
+    if (!job) return;
+    const abort = new AbortController();
+    partSolveField(apiBaseUrl, job, abort.signal)
+      .then((payload) => setRead({ job, field: readField(payload) }))
+      .catch((error: unknown) => { // a solve that kept none (404) is drawn as before; any other miss is said on the console only
+        if (!abort.signal.aborted && !(error instanceof StudioError && error.status === 404)) console.warn("the solve's values by element were not drawn:", error);
+      });
+    return () => abort.abort();
+  }, [apiBaseUrl, job]);
+  return read && read.job === job ? read.field : null;
+}
+
+/** The walls' key: each role in its tone before a solve, or the strength used once solved, the wing's legend; with the solve's values by
+ * element drawn, what they show and what was left out of them, the bands' legend being over the view. */
+function Legend({ map, result, field }: { map: PartMap; result: PartResult | null; field: PartField | null }) {
   const tones = roleTones(map);
+  if (result && field) {
+    return (
+      <div className="studio-legend cv-legend part-field-key" data-testid="part-legend" data-shows="field">
+        <div className="cv-legend-head"><span className="cv-legend-title">By element</span>
+          <span className="cv-legend-sub">{(field.elements.length / 4).toLocaleString("en-US")} elements</span></div>
+        <div className="cv-legend-note">{displays(field).filter((d) => d.id !== "plain").map((d) => d.label).join(", ")}: pick one from Display over the part.</div>
+        {leftOutWords(field).map((line) => <div key={line} className="cv-legend-note" data-testid="part-field-left-out">{line}</div>)}
+      </div>
+    );
+  }
   if (result) {
     return (
       <div className="studio-legend cv-legend wing-used-legend" data-testid="part-legend" data-shows="used">
@@ -136,7 +166,7 @@ function Legend({ map, result }: { map: PartMap; result: PartResult | null }) {
  * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
  * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
 export function PartStage() {
-  const { map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, shownResult } = usePart();
+  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, shownResult } = usePart();
   const slots = useCanvasSlots();
   const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
@@ -151,6 +181,8 @@ export function PartStage() {
   // where it fails first, marked once solved (ADR-0172 amendment 8); a repair's site takes its place while a repair is shown
   const spot = useMemo(() => (result && !repaired ? partSpot(result) : null), [result, repaired]);
   const peak = useMemo(() => (result && !repaired ? partPeakSpot(result) : null), [result, repaired]);
+  // each element's values, from the solve's own field, while the solve's result is the one shown (ADR-0223)
+  const field = useResultField(apiBaseUrl, solve?.state === "done" && result !== null && result === solve.result && !repaired && !designed ? solve.job_id : null);
   const stale = solve?.state === "done" ? result !== null && solvedSetup !== null && solvedAs(JSON.parse(solvedSetup) as PartSetup) !== solvedAs(setup)
     : designed && applied === design?.job_id ? JSON.stringify(designed.setup) !== JSON.stringify(setup) : false;
   const colours = useMemo(() => {
@@ -181,6 +213,7 @@ export function PartStage() {
     <div className="part-stage" data-testid="part-stage" data-shows={result ? "result" : "roles"}>
       {drawing ? (
         <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.id ?? null} picked={picked?.id ?? null} ring={ring} spot={spot} peak={peak}
+          field={field} wallName={(id) => { const w = map.walls.find((x) => x.id === id); return w?.name ? `${id} (${w.name})` : id; }}
           onPoint={(id, at) => setPointed(id && at ? { id, at } : null)} onPick={(id, at) => setPicked(id && at ? { id, at } : null)} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
       <Slot name="project">
@@ -192,12 +225,13 @@ export function PartStage() {
       </Slot>
       <Slot name="view">
         <div className="cv-model-words part-card-views" data-testid="part-card-views">
-          <Legend map={map} result={result} />
+          <Legend map={map} result={result} field={field} />
           {repaired ? (
             <p className="cv-legend-note part-ring-note" data-testid="part-ring-note"><span className="part-ring-swatch" aria-hidden="true" />
               The repair, {shown(repaired.repair.width_mm)} mm across, on {repaired.wall.id}{repaired.wall.name ? ` (${repaired.wall.name})` : ""}</p>
           ) : null}
-          <p className="cv-legend-note wing-model-hint">Drag to turn the part, scroll to zoom. Point at a wall for what it is.</p>
+          <p className="cv-legend-note wing-model-hint">{field ? "Drag to turn the part, scroll to zoom. Point at an element for its values; click it for its wall."
+            : "Drag to turn the part, scroll to zoom. Point at a wall for what it is."}</p>
         </div>
       </Slot>
       <Slot name="answer">
