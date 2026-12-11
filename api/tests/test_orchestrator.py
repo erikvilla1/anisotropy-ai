@@ -529,7 +529,7 @@ def test_the_answer_to_a_stages_question_reaches_the_planner_that_asked(staged, 
     asks_back = {**plan(), "question": "Which part do you mean?"}
     answered = plan(wing_step("add_plies", "Add 2 0° plies from the root to 25 % span", part="spar_caps", angle="0", count="2", **{"from": "root", "to": "25"}),
                     wing_step("check", "check it with the finite element model"))
-    model = scripted(monkeypatch, one, asks_back, one, answered, one)
+    model = scripted(monkeypatch, one, asks_back, answered, one)  # the answer lists nothing again (amendment 17)
     client = staged.client
     pid = project(client, {"wing": capped()}, kind="wing")
     first = client.post(f"/v1/projects/{pid}/requests", json={"ask": sentence}).json()
@@ -539,13 +539,79 @@ def test_the_answer_to_a_stages_question_reaches_the_planner_that_asked(staged, 
 
     again = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{sentence.rstrip('.')}. the spar caps"}).json()
     assert again["state"] == "staged" and again["stages"][0]["words"] == [*words, "the spar caps"], "the answer, which the list left out"
+    assert again["calls"] == 0 and len(model.asked) == 2, "the stages are picked up, not listed again"
     planned = client.post(f"/v1/projects/{pid}/requests/{again['id']}/advance").json()
     assert planned["state"] == "waiting" and planned["stages"][0]["plan"]["state"] == "proposed", planned
-    assert "the spar caps." in model.asked[3]["messages"][0]["content"], "the planner that asked is given the answer"
+    assert "the spar caps." in model.asked[2]["messages"][0]["content"], "the planner that asked is given the answer"
 
     # a sentence that continues the first one after its question was answered carries nothing: the latest request asked nothing
     other = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{sentence.rstrip('.')}. the spar caps. and the skins"}).json()
     assert other["stages"][0]["words"] == words, "the earlier question was answered: its request did not end with a question"
+
+
+def test_an_answer_picks_up_the_stages_of_the_request_that_asked():
+    """Amendment 17: the stages before the one that asked are kept as they ended, the one that asked starts again as listed with the
+    answer after its words, the ones after it as listed; nothing is picked up when there is no answer or no working stage asked."""
+    def earlier():
+        return [{"n": 1, "id": "a", "agents": ["optimization"], "shown": ["Optimization"], "does": "Find the change", "words": ["Raise the margin"],
+                 "from_result": False, "only_reads": True, "approval": "none", "state": "done", "plan": None, "run": "r1", "facts": {"found": 1},
+                 "note": None},
+                {"n": 2, "id": "b", "agents": ["layup"], "shown": ["Layup"], "does": "Make the change", "words": [CHANGE], "from_result": True,
+                 "only_reads": False, "approval": "engineer", "state": "planned", "plan": "p2", "run": None, "facts": None,
+                 "note": "Which caps?", "again": ["the plan stopped"], "replaced": ["p1"], "changes": ["only the root"]},
+                {"n": 3, "id": "c", "agents": ["fea"], "shown": ["FEA"], "does": "Check it", "words": ["check it"], "from_result": True,
+                 "only_reads": False, "approval": "engineer", "state": "planned", "plan": None, "run": None, "facts": None, "note": None}]
+
+    one, two, three = orchestrator.resume(earlier(), "both")
+    assert one == earlier()[0], "a stage that ended stands as it ended"
+    assert two["words"] == [CHANGE, "both"] and two["answered"] == "both" and two["id"] != "b"
+    assert {k: two[k] for k in ("state", "plan", "run", "facts", "note")} == {"state": "planned", "plan": None, "run": None, "facts": None, "note": None}
+    assert not {"again", "replaced", "changes"} & set(two), "the stage starts again as it was listed"
+    assert three["words"] == ["check it"] and "answered" not in three and three["id"] != "c"
+    assert orchestrator.resume(earlier(), "the SPAR caps")[1]["words"] == [CHANGE], "an answer a stage already quotes is not added"
+    assert orchestrator.resume(earlier(), None) is None
+    waiting = earlier()
+    waiting[1]["state"] = "waiting"
+    assert orchestrator.resume(waiting, "both") is None, "a stage whose plan waits for approval asked nothing"
+    unplanned = earlier()
+    unplanned[1]["plan"] = None
+    assert orchestrator.resume(unplanned, "both") is None, "the orchestrator's own question: the sentence is listed afresh"
+
+
+@needs_test_database
+def test_an_answer_to_a_later_stage_keeps_the_stages_before_it_and_plans_the_one_that_asked_at_once(staged, monkeypatch):
+    """Amendment 17: the second stage's plan asked after the first stage had read; the answer neither lists the stages again nor works
+    the first stage again, and the stage that asked is planned with the answer, not chosen again from what the first one found."""
+    asks_back = {**plan(), "question": "Which spar caps do you mean?"}
+    model = scripted(monkeypatch, GOOD, GO, asks_back, WING_PLAN)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    asked = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+    assert (asked["state"], asked["stages"][0]["state"], len(model.asked)) == ("question", "done", 3), asked
+
+    again = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{ASK.rstrip('.')}. both"}).json()
+    assert again["state"] == "staged" and again["calls"] == 0 and len(model.asked) == 3, "nothing is listed again"
+    first, second = again["stages"]
+    assert {k: first[k] for k in ("id", "state", "run", "facts")} == {k: asked["stages"][0][k] for k in ("id", "state", "run", "facts")}
+    assert second["words"] == [*asked["stages"][1]["words"], "both"] and second["state"] == "planned" and second["plan"] is None
+    planned = client.post(f"/v1/projects/{pid}/requests/{again['id']}/advance").json()
+    assert planned["state"] == "waiting" and planned["stages"][1]["plan"]["state"] == "proposed" and len(model.asked) == 4, planned
+    assert "both." in model.asked[3]["messages"][0]["content"], "planned at once, with the answer"
+
+
+@needs_test_database
+def test_the_same_answer_on_another_project_is_listed_afresh(staged, monkeypatch):
+    model = scripted(monkeypatch, GOOD, GO, {**plan(), "question": "Which spar caps do you mean?"}, GOOD)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    assert client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()["state"] == "question"
+    elsewhere = project(client, {"wing": capped()}, kind="wing")
+    other = client.post(f"/v1/projects/{elsewhere}/requests", json={"ask": f"{ASK.rstrip('.')}. both"}).json()
+    assert other["calls"] == 1 and len(model.asked) == 4 and [s["state"] for s in other["stages"]] == ["planned", "planned"], other
 
 
 @needs_test_database
