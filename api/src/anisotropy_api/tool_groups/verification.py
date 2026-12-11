@@ -7,8 +7,9 @@ changes nothing in a model, and every number in it is the engineer's own, read f
 - `check_round` works one round of a confirmed rule on a part's result (`POST /v1/part-verifications/rounds`): the comparison, the
   causes of a gap checked in a fixed order, and the one step or question the round offers.
 
-Offered by no door yet: no planner plans a verification, and the MCP server does not show it. The orchestrator gives the agent a stage
-of its own in a later slice. A verification reads a part today (`verification.RESULT_SCHEMA`).
+Offered by no door: no planner plans a verification, and the MCP server does not show it. The orchestrator gives the agent a stage of
+its own on a part (`orchestrator.READS`, `CONFIRMS`; ADR-0221 amendment 1), which proposes the rule, waits for the engineer's yes and
+keeps each round. A verification reads a part today (`verification.RESULT_SCHEMA`).
 """
 
 from __future__ import annotations
