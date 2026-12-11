@@ -230,6 +230,9 @@ export type Fields = {
     hole_edge?: { value: number; element: number; label: string; xy: number[] } | null;
     /** present when the plate was solved with nonlinear geometry (ADR-0142) */
     followed?: Followed | null;
+    /** A bending coupon read on its centre line at the loading nose, as a flexure test reports it (ADR-0089 amendment 10): where (`place`, in
+     * words, at `x`, `y`) and the deflection there, signed (negative is down, against z). Only the keys the page reads; absent otherwise. */
+    flexure?: { place: string; x: number; y: number; deflection: number } | null;
     /** A plate's largest displacement out of its plane against its thickness, `ratio` the one over the other, and whether that is past
      * where a linear solve holds (about half the thickness); absent on a model solved in
      * its plane and on a result solved before it (ADR-0142). */
