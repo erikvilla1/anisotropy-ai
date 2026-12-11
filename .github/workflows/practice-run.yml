@@ -93,7 +93,7 @@ jobs:
             export ANISOTROPY_ASSISTANT_MODEL="$MODEL"
           fi
           uv run --project api python scripts/practice-run.py --bank tests/practice-problems --store practice --only "$ONLY" --budget "$BUDGET" \
-            --label "${GITHUB_SHA::12}" $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "true" ] && echo --agents-plan)
+            --label "${GITHUB_SHA::12}" --log-report $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "true" ] && echo --agents-plan)
       - name: What the run cost, kept in the cost table (ADR-0120 amendment 3)
         if: always()
         env:

@@ -594,7 +594,12 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
             return done, {}
         if args.dry_run:
             return done, {k: p for k, p in wanted.items() if store.get(k) is None}
-        resolve(client, wanted, store, spend, batch=args.batch)
+        try:
+            resolve(client, wanted, store, spend, batch=args.batch)
+        except OverBudget as exc:  # the attempts that ended are graded; the others are named, not scored
+            for problem in problems:
+                done.setdefault(problem["id"], {"id": problem["id"], "ungraded": f"stopped at the budget before it ended ({exc})"})
+            return done, {}
     for problem in problems:
         done.setdefault(problem["id"], {"id": problem["id"], "ended": f"not ended after {MOST_ROUNDS} rounds", "requests": [], "questions": []})
     return done, {}
@@ -672,6 +677,7 @@ def run() -> int:
     parser.add_argument("--dry-run", action="store_true", help="work the attempts as far as the stored answers go, and say what the rest would cost")
     parser.add_argument("--references", action="store_true", help="solve the keys' models alone and print the numbers each answer is held to")
     parser.add_argument("--label", default="", help="a name for this run in the scores table, such as the commit")
+    parser.add_argument("--log-report", action="store_true", help="print the whole report to the log too: for the public set only, never the held-back one")
     args = parser.parse_args()
 
     only = {i.strip() for i in args.only.split(",") if i.strip()} or None
@@ -707,12 +713,20 @@ def run() -> int:
             print(f"{len(working)} problems ({len(broken)} broken). {len(still)} requests of this round are not stored yet, about ${dollars:.2f} "
                   "on the high side; each attempt asks one at a time, about four to eight in all. Nothing was sent.")
             return 0
-        grades_judged = judged(working, tried, store, spend, client, args.batch)
+        ended = [p for p in working if not tried[p["id"]].get("ungraded")]
+        try:
+            grades_judged = judged(ended, tried, store, spend, client, args.batch)
+        except OverBudget as exc:
+            grades_judged = {}
+            print(f"The judge was not asked: {exc}.", file=sys.stderr)
     except OverBudget as exc:
         print(f"Stopped before sending: {exc}.", file=sys.stderr)
         return 3
+    stopped = [p["id"] for p in working if tried[p["id"]].get("ungraded")]
     grades = {}
     for p in working:
+        if p["id"] in stopped:
+            continue
         attempt = {**tried[p["id"]], "key_model": models[p["id"]], "reference": references[p["id"]], "judged": grades_judged.get(p["id"])}
         grade = bank.graded(attempt, p["key"])
         if attempt.get("error"):
@@ -726,19 +740,25 @@ def run() -> int:
     header = [f"# Practice run, {at:%Y-%m-%d %H:%M} UTC", "",
               f"Bank: {args.bank.name}, {len(problems)} problems{f' ({len(broken)} broken: ' + '; '.join(broken.values()) + ')' if broken else ''}. "
               f"Agents' model: {args.model}{' (each stage by its agents alone)' if args.agents_plan else ''}; judge: {JUDGE_MODEL}. "
-              f"Spent ${spend.dollars:.2f} of ${args.budget:.2f}: {len(store.sent)} requests sent, {len(store.used - store.sent)} answered from the store."]
+              f"Spent ${spend.dollars:.2f} of ${args.budget:.2f}: {len(store.sent)} requests sent, {len(store.used - store.sent)} answered from the store."
+              + (f" Stopped at the budget: {len(stopped)} attempts did not end and are not scored ({', '.join(stopped)}); a rerun takes"
+                 " the answers kept and asks only what is left." if stopped else "")]
     text = report(working, grades, tried, score, header)
     (args.store / "report.md").write_text(text + "\n", encoding="utf-8")
     (args.store / "attempts.json").write_text(json.dumps({"tried": tried, "grades": grades}, ensure_ascii=False, default=str), encoding="utf-8")
     scores = args.store / "scores.json"
     kept = json.loads(scores.read_text(encoding="utf-8")) if scores.exists() else []
     kept.append({"at": at.isoformat(), "label": args.label, "bank": args.bank.name, "model": args.model, "agents_plan": args.agents_plan,
-                 "spent_usd": round(spend.dollars, 4), "score": score, "by_problem": {i: g["whole"] for i, g in grades.items()}})
+                 "spent_usd": round(spend.dollars, 4), "score": score, "by_problem": {i: g["whole"] for i, g in grades.items()},
+                 "not_ended": stopped})
     scores.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
     # the log names problems by id alone, and shows the score: the held-back problems' words stay in the private store
     print("\n".join(bank.score_table(score)))
     print("\n".join(f"{i}: {'right' if g['whole'] else 'wrong at ' + next(s for s in bank.STEPS if not g['steps'][s]['passed'])}" for i, g in grades.items()))
-    return 0
+    print("\n".join(f"{i}: not ended, stopped at the budget" for i in stopped))
+    if args.log_report:  # the public set only: its words are public, and the report is otherwise in an artifact alone
+        print("\n" + text)
+    return 3 if stopped else 0
 
 
 if __name__ == "__main__":
