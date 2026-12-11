@@ -1,0 +1,104 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "stepped-lap-joint",
+ "is": "joint",
+ "name": "Stepped lap joint",
+ "means": "Two adherends meet in a series of steps: one thins in steps as the other thickens, so across every step their thicknesses add up to about the same.",
+ "carries": "Each step's bondline passes part of the load from the adherend that is thinning to the one that is thickening. The shear peaks at the ends of each step and the end steps usually work hardest; balancing the adherends' stiffness at the ends evens the steps out.",
+ "states": {
+  "adherends": {
+   "load_in": {
+    "modulus": 60000
+   },
+   "load_out": {
+    "modulus": 60000
+   }
+  },
+  "steps": [
+   {
+    "length": 15,
+    "load_in_thickness": 3,
+    "load_out_thickness": 1
+   },
+   {
+    "length": 15,
+    "load_in_thickness": 2,
+    "load_out_thickness": 2
+   },
+   {
+    "length": 15,
+    "load_in_thickness": 1,
+    "load_out_thickness": 3
+   }
+  ]
+ },
+ "words": [
+  "step lap",
+  "stepped joint",
+  "stepped splice",
+  "multi-step lap"
+ ],
+ "example": {
+  "says": "A 3 mm and a 3 mm laminate joined in three 15 mm steps, one thinning 1 mm a step as the other thickens.",
+  "setup": {
+   "units": "mm-MPa",
+   "adherends": {
+    "load_in": {
+     "modulus": 60000
+    },
+    "load_out": {
+     "modulus": 60000
+    }
+   },
+   "steps": [
+    {
+     "length": 15,
+     "load_in_thickness": 3,
+     "load_out_thickness": 1
+    },
+    {
+     "length": 15,
+     "load_in_thickness": 2,
+     "load_out_thickness": 2
+    },
+    {
+     "length": 15,
+     "load_in_thickness": 1,
+     "load_out_thickness": 3
+    }
+   ],
+   "adhesives": [
+    {
+     "shear_modulus": 900,
+     "thickness": 0.15,
+     "shear_strength": 35
+    }
+   ],
+   "applied": {
+    "load": 300
+   }
+  }
+ },
+ "mistake": "Making every step the same length when the end steps carry most. Longer end steps, or end steps where the two adherends are closer in stiffness, lower the governing peak.",
+ "related": [
+  "step-length",
+  "scarf-joint",
+  "adhesive-shear-peak"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Thick or highly loaded joints, such as a composite skin to a metal or composite fitting, where a single or double lap cannot pass the load.",
+ "instead": [
+  {
+   "entry": "scarf-joint",
+   "when": "a smooth taper can be machined and the most load for the length is wanted"
+  },
+  {
+   "entry": "double-lap-joint",
+   "when": "the adherends are thin"
+  }
+ ],
+ "check": "Which step governs and at which end, the load each step passes, and the elastic limit load."
+}

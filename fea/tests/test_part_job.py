@@ -19,6 +19,8 @@ from test_plate_step import Drawn
 
 from anisotropy_fea import part_job, part_settle, part_shell, part_solve
 from anisotropy_fea.calculix import CalculixError
+from anisotropy_fea.part_field import FILE as FIELD_FILE
+from anisotropy_fea.part_field import OUTPUT_KEY as FIELD_KEY
 from anisotropy_fea.part_files import ABAQUS_FILE, ANSYS_FILE
 from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
 from anisotropy_fea.part_settle import DISPLACEMENT_CHECK
@@ -69,7 +71,8 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     assert outcome["status"] == "done" and outcome["coupon"] is None and outcome["attempt"] is None and outcome["documents"] is None
     assert outcome["outputs"] == {OUTPUT_KEY: str((tmp_path / "model" / REPORT).resolve()),  # with the model as Abaqus and Ansys files (ADR-0180)
                                   "abaqus_model": str((tmp_path / "model" / ABAQUS_FILE).resolve()),
-                                  "ansys_model": str((tmp_path / "model" / ANSYS_FILE).resolve())}
+                                  "ansys_model": str((tmp_path / "model" / ANSYS_FILE).resolve()),
+                                  FIELD_KEY: str((tmp_path / "model" / FIELD_FILE).resolve())}  # and the result field (ADR-0223)
     assert (tmp_path / "model" / ABAQUS_FILE).read_text(encoding="ascii").startswith("*Heading")
     assert (tmp_path / "model" / ANSYS_FILE).read_text(encoding="ascii").count("SECDATA,") == len(CROSS_PLY)
     written = read(tmp_path / "model" / REPORT)
@@ -100,7 +103,7 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     assert outcome["summary"] == {"elements": 2208, "nodes": written["mesh"]["nodes"], "walls": 1, "element_size_mm": 4.44444,
                                   "seconds": written["seconds"], "round_a_hole": 64}
     progress = read(tmp_path / "progress.json")
-    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "refine", "study", "twin"]
+    assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "refine", "study", "cases", "twin"]
     assert progress["stage"] is None and progress["done"] == ["check", "mesh", "solve", "read", "refine", "twin"], "a part with no hole has no holes' study"
     assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s", "refine_s", "twin_s"}
 

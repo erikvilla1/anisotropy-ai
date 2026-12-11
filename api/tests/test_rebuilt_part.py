@@ -1,0 +1,56 @@
+"""A part rebuilt from its own file as named sizes (ADR-0226): what each size is, said from its name alone."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from anisotropy_api import rebuilt_part
+from anisotropy_api.rebuilt_part import is_rebuilt_name, rebuilt_design, size_role, size_unit
+
+
+@pytest.mark.parametrize("name, beside, words", [
+    ("width_mm", [], "the part's width, across it (x)"),
+    ("length_mm", [], "the part's length, along it (y)"),
+    ("diameter_mm", [], "the part's diameter"),
+    ("step_x1_mm", [], "where the outline steps, across the part (x): the 1st step from the corner"),
+    ("step_y12_mm", [], "where the outline steps, along the part (y): the 12th step from the corner"),
+    ("hole_diameter_mm", [], "the diameter of the hole"),
+    ("hole_diameter_mm", ["hole_count"], "the diameter of each hole"),
+    ("slot_length_mm", [], "the length of the slot, tip to tip"),
+    ("slot_width_mm", ["slot_count"], "the width of each slot"),
+    ("cutout_width_mm", [], "the width of the cutout, across the part (x)"),
+    ("cutout_b_height_mm", ["cutout_b_count"], "the height of each cutout B, along the part (y)"),
+    ("hole_x_mm", [], "where the hole's centre is, across the part (x)"),
+    ("hole_x_mm", ["hole_count"], "where the first hole's centre is, across the part (x)"),
+    ("hole_b_2_y_mm", [], "where hole B2's centre is, along the part (y)"),
+    ("hole_b_2_y_mm", ["hole_b_count"], "where hole B2's centre is, along the part (y)"),  # another row's count says nothing of this one
+    ("hole_b_2_y_mm", ["hole_b_2_count"], "where the first hole B2's centre is, along the part (y)"),
+    ("hole_count", [], "how many holes in a row"),
+    ("slot_a_pitch_mm", [], "the spacing of the slots A, centre to centre"),
+    ("hole_pitch_y_mm", [], "the spacing of the holes, centre to centre, along the part (y)"),
+    ("hole_row_pitch_mm", [], "the spacing between the rows of holes"),
+    ("hole_row_pitch_x_mm", [], "the spacing between the rows of holes, across the part (x)"),
+])
+def test_each_size_of_a_rebuilt_part_says_what_it_is_from_its_name_and_the_parts_other_names(name, beside, words):
+    # a family is one hole until the part names its count, then each of a row and the first of it
+    assert is_rebuilt_name(name) and size_role(name, [name, *beside]) == words
+
+
+def test_a_name_outside_the_grammar_is_no_rebuilt_size_and_is_said_as_its_own_words():
+    assert not is_rebuilt_name("spar_gap_mm") and size_role("spar_gap_mm") == "spar gap"
+    assert not is_rebuilt_name("hole_depth_mm") and not is_rebuilt_name(3)
+    assert (size_unit("hole_count"), size_unit("slot_x_mm"), size_unit("turn_degrees")) == ("count", "mm", "degrees")
+    assert rebuilt_design(["width_mm", "spar_gap_mm"]) is None and rebuilt_design([]) is None
+    design = rebuilt_design(["width_mm", "hole_diameter_mm", "hole_count"])
+    assert design == {"id": rebuilt_part.REBUILT_DESIGN, "name": rebuilt_part.NAME, "words": rebuilt_part.WORDS, "sizes": [
+        {"name": "width_mm", "role": "the part's width, across it (x)", "unit": "mm"},
+        {"name": "hole_diameter_mm", "role": "the diameter of each hole", "unit": "mm"},  # the part's own names say it is a row
+        {"name": "hole_count", "role": "how many holes in a row", "unit": "count"}]}
+
+
+def test_the_words_are_the_ones_the_page_says():
+    # tests/fixtures/rebuilt-size-words.json holds the page's words (lib/rebuilt-part.ts) and these to one list
+    fixture = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "rebuilt-size-words.json").read_text(encoding="utf-8"))
+    assert (fixture["design"], fixture["name"]) == (rebuilt_part.REBUILT_DESIGN, rebuilt_part.NAME)
+    assert all(s["role"] == size_role(s["name"], [s["name"], *s.get("beside", [])]) and s["unit"] == size_unit(s["name"]) for s in fixture["sizes"])

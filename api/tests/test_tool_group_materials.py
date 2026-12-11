@@ -18,13 +18,14 @@ from anisotropy_api.tool_groups import materials
 ROOT = Path(__file__).resolve().parents[2]
 BEFORE = json.loads((ROOT / "tests" / "fixtures" / "tool-list" / "materials-draft-before.json").read_text(encoding="utf-8"))
 
-NAMES = ["list_materials", "material_values", "laminate_response", "solve_laminate", "laminate_moments_for_curvature", "suggest_change",
-         "suggest_wing_change", "suggest_repair_change", "set", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib"]
+NAMES = ["list_materials", "material_values", "search_references", "laminate_response", "solve_laminate", "laminate_moments_for_curvature", "suggest_change",
+         "suggest_wing_change", "suggest_repair_change", "search_repair_designs", "search_wing_designs", "search_setup_designs", "set", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib"]
 REQUESTS = {"laminate_response": AnalysisRequest, "solve_laminate": LaminateProblem, "laminate_moments_for_curvature": PrescribedCurvatureRequest,
             "suggest_wing_change": WingRequest, "suggest_repair_change": RepairRequest}
 # Who shows each tool today: the MCP server (by hand), the first draft, or no door yet (a route only a page calls).
-DOORS = {"list_materials": ("mcp",), "material_values": ("mcp",), "suggest_change": ("mcp",), "laminate_response": (), "solve_laminate": (),
-         "laminate_moments_for_curvature": (), "suggest_wing_change": (), "suggest_repair_change": ()}
+DOORS = {"list_materials": ("mcp",), "material_values": ("mcp",), "search_references": ("mcp",), "suggest_change": ("mcp",), "laminate_response": (), "solve_laminate": ("mcp",),
+         "laminate_moments_for_curvature": (), "suggest_wing_change": (), "suggest_repair_change": (), "search_repair_designs": ("mcp",),
+         "search_wing_designs": ("mcp",), "search_setup_designs": ("mcp",)}
 # The kinds of project a draft's template is (`draft.PAGES`: the two repairs are both a repair).
 TEMPLATE_KIND = {"coupon": "coupon", "plate": "plate", "wing": "wing", "repair": "repair", "repair_on_top": "repair"}
 
@@ -84,3 +85,21 @@ def test_the_library_tools_and_the_coupons_suggestion_are_the_mcp_servers_hand_w
     suggestion = tool_list.tool("materials.suggest_change")
     assert suggestion.fits == ("coupon", "plate") and list(suggestion.input["properties"]) == ["setup"]
     assert suggestion.route.body is None  # the server sends the setup as the workspace keeps it, under content
+
+
+def test_the_one_search_fits_every_kind_reads_the_shelf_and_says_a_material_is_never_valued_by_it():
+    # ADR-0211: one search every agent calls, on any project, the bonded joint's too; Composite owns it, read-only
+    t = tool_list.tool("materials.search_references")
+    assert t.kind == "reads" and t.fits == tool_list.PROJECT_KINDS and t.route.path == "/v1/workspace/theory-sections" and t.route.body is None
+    assert list(t.input["properties"]) == ["question"] and t.input["required"] == ["question"]
+    assert "never valued" in t.words and "material_values" in t.words and "never the project's" in t.words
+
+
+def test_the_laminate_loads_name_each_resultants_units_from_the_engines_table():
+    """A model sent zero moments in "N" and was refused twice (merge desk, 2026-12-10): the argument names the units each kind takes."""
+    from anisotropy_engine.units import units_of
+
+    words = tool_list.tool("materials.solve_laminate").input["properties"]["loads"]["description"]
+    forces, moments = words.split("Mx, My and Mxy are")
+    assert all(unit in forces for unit in units_of("N")) and all(unit in moments for unit in units_of("M"))
+    assert "N*mm/mm" in moments and "a zero moment too" in moments

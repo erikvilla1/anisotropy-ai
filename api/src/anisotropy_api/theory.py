@@ -24,12 +24,31 @@ the default search the same way, as the subject "part" (ADR-0102 amendment 7). T
 shell since the switch (ADR-0182 amendment 4), so the part's chat searches them, and a coupon's does not. The part's chat searches
 both with the page "Thin-walled parts", which is of the subject "part-references", and with the wing's and the repair's reference
 pages, since a part's walls are laminates and a repair may be cut into one (ADR-0127 amendment 1): `part_sections()`.
+
+The one shelf every agent searches (ADR-0211), `shelf_sections()`: every section above, of every subject, with two more kinds of section
+that are not pages. The material library's materials, one section each, subject "materials" (`material_sections`): what a material is,
+its form, the conditions and the use of each dataset and its source, in words only; every clause of the library's own sentences that
+holds a quantity is left out, so a material's section never gives a number of it, and its values stay with the library's own route. And
+our own worked examples, one section each, subject "examples" (`example_sections`): the solved checks of `engine/validation/` that are
+ours (their source opens "Constructed" or "Synthetic"; a printed problem is its publisher's, held only to check our code against), each
+its title and the source that states it, numbers and all, which are the example's and never a project's. Both are read from the files
+in the checkout, with the standard library, as the pages are. And the supports and loads library (ADR-0216), subject "supports-loads"
+(`support_load_sections`): one section per entry of `library/supports-loads/`, what a support or a load means, how a part's setup
+states it, a worked example on a made-up part, what to check and the usual mistake, and one per thing a setup cannot state yet. And the
+repair and joint knowledge (ADR-0217), subject "repairs-joints" (`repair_joint_sections`): one section per entry of `library/repairs-joints/`,
+each kind of bonded repair and joint, damage, adhesive, check and term in words, how the load crosses it and how our repair or joint
+states it, never its example's numbers, and one per thing our descriptions cannot state yet; the repair's chat searches the entries too.
+And the published finite element examples (ADR-0211 amendment 1), subject "fe-examples" (`fe_example_sections`): one section per entry of
+`library/fe-examples/`, what the example is, what it shows of stating a setup, its supports, loads and analysis and how to check an
+answer; the result its source states and ours stay in the file, held by a test, and are never a section's.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import re
+import tomllib
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -56,12 +75,17 @@ SOURCES: dict[str, tuple[str, Path]] = {  # by id: the name an engineer reads, a
 # a page whose every section is of one subject
 SUBJECT_OF = {"rules": "references", "tests": "references", "allowables": "references", "repairs": "repair-references", "parts": "part-references"}
 WING_SUBJECTS = ("wing", "references")  # what the wing's chat searches
-REPAIR_SUBJECTS = ("repair", "repair-references")  # what the repair's chat searches
+REPAIR_SUBJECTS = ("repair", "repair-references", "repairs-joints")  # what the repair's chat searches (the knowledge entries: ADR-0217)
 PART_SUBJECTS = ("part", "our-shell", "part-references", "references", "repair-references")  # what the part's chat searches
 HEADING = re.compile(r"^(#{2,3})\s+(.*?)\s*$")
 MARKER = re.compile(r"^<!-- code: .*? -->\n?", re.MULTILINE)  # the line that pairs an equation with its function: the code's, not a reader's
 ALSO = re.compile(r"^<!-- also: (.*?) -->\n?", re.MULTILINE)  # the other words a section is asked by: counted as its title's, never shown
 WORD = re.compile(r"[a-z][a-z0-9]+|σ|τ|ε")
+# What a question names besides its words (`named_words`): a designation written apart, letters then a number ("NACA 2412", "naca-4415"),
+# as one word, the way it is written joined; and a share, "12 %" as "pct12". Only a section that carries such a word among the words it
+# is also asked by (an airfoil of the shelf) is found by it, so no page's ranking changes.
+DESIGNATION = re.compile(r"\b([a-z]{2,6})[ -]?(\d{3,6})\b")
+PERCENT = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d+)?)\s*(?:%|percent\b)")
 # words that say nothing about the subject: the question's own grammar and the documents' most common words
 STOP = frozenset("""a an and are as at be by can could do does for from had has have how if in into is it its may more most of on or our so than
 that the their then there these this to under was we what when where which while why will with would you your not no each every all any
@@ -115,6 +139,13 @@ def words_of(text: str) -> list[str]:
             word = word[:-1]
         found.append(SAME.get(word, word))
     return found
+
+
+def named_words(question: str) -> list[str]:
+    """The designations and shares a question names, as words (`DESIGNATION`, `PERCENT`): "NACA 2412" is "naca2412", "15 %" is "pct15"."""
+    lowered = question.lower()
+    return ([letters + digits for letters, digits in DESIGNATION.findall(lowered)]
+            + ["pct" + number.rstrip("0").rstrip(".") if "." in number else "pct" + number for number in PERCENT.findall(lowered)])
 
 
 def split(source: str, document: str, text: str, of: str = "") -> list[Section]:
@@ -171,8 +202,9 @@ def wing_sections() -> tuple[Section, ...]:
 
 
 def repair_sections() -> tuple[Section, ...]:
-    """What the repair's chat searches: the repair's theory and the page "Bonded repairs" (ADR-0136)."""
-    return tuple(section for section in sections() if section.subject in REPAIR_SUBJECTS)
+    """What the repair's chat searches: the repair's theory, the page "Bonded repairs" (ADR-0136) and the repair and joint knowledge
+    entries (ADR-0217)."""
+    return tuple(section for section in sections() if section.subject in REPAIR_SUBJECTS) + repair_entry_sections()
 
 
 def part_sections() -> tuple[Section, ...]:
@@ -181,25 +213,411 @@ def part_sections() -> tuple[Section, ...]:
     return tuple(section for section in sections() if section.subject in PART_SUBJECTS)
 
 
+# The one shelf (ADR-0211): the material library and our worked examples, as sections beside the pages'.
+LIBRARY = REPO / "engine" / "src" / "anisotropy_engine" / "data" / "material-library.json"  # the engine's library (`library.load_library`)
+EXAMPLES = REPO / "engine" / "validation"  # each folder of solved checks, by the words a section of it is also asked by
+EXAMPLE_FOLDERS = {"cases": "laminate, laminate theory", "patch_repair_cases": "patch repair, stepped patch, bonded patch",
+                   "repair_cases": "bonded repair, stepped lap, bondline, adhesive", "repair_solid_cases": "ply as a solid, three dimensional",
+                   "wing_cases": "wing, spar, sandwich"}
+OURS = re.compile(r"^(?:Constructed|Synthetic)\b")  # a solved check of ours; any other (a textbook's printed problem) is its publisher's
+# The rights classes a dataset may be described under (ADR-0018, `lib/source-rights.ts`), by their labels; a user's own data never.
+RIGHTS = {"public-domain": "Public domain", "open-publisher": "Open publisher data", "licensed-reference": "Licensed reference"}
+# A number with a unit, a share, a decimal, a range or a section's number: a quantity, which a material's section never gives (ADR-0211).
+UNIT = r"(?:°\s*[FC]?|%|‰|g/m²|gsm|in\s*Hg|inHg|in|inch|inches|mm|cm|m|ft|psi|ksi|Msi|MPa|GPa|Pa|min|minutes?|h|hours?|K|pcf|kg/m³|lb/ft³|lb|N)(?![\w-])"
+QUANTITY = re.compile(rf"\d[\d.,]*\s*{UNIT}|\d+\.\d+|\d\s*(?:to|–|-)\s*\d|§\s*\d")
+# A quantity at the very end of a clause, a range too, with the bracket of its other units: taken off when the words left stand alone
+# ("Ambient 24 °C (75 °F)" is "Ambient"); a quantity anywhere else takes its clause with it.
+END = re.compile(rf"\s*[+-]?\d[\d.,]*(?:\s*(?:to|–|-)\s*\d[\d.,]*)?\s*{UNIT}\s*(?:\([^()]*\))?\s*$")
+DANGLING = re.compile(r"\b(?:at|to|of|on|in|with|by|from|for|and|or|the|a|an|is|are|was|were|be)$", re.IGNORECASE)
+LEANS = re.compile(r"(?:as|which|and|or|but|so|with|while|where|that)\b")  # a clause that opens so goes on from the one before
+SHELF_SUBJECTS = ("materials", "examples", "supports-loads", "repairs-joints", "airfoils", "fe-examples")
+
+
+def cut(text: str, marks: str) -> list[tuple[str, str]]:
+    """A text cut at each of the marks that is outside brackets and followed by a space: each piece with the mark and space before it."""
+    found: list[tuple[str, str]] = []
+    depth, start, before = 0, 0, ""
+    for at, char in enumerate(text):
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if depth == 0 and char in marks and text[at + 1:at + 2] == " ":
+            found.append((before, text[start:at]))
+            before, start = char + " ", at + 2
+    found.append((before, text[start:]))
+    return found
+
+
+def words_only(text: str) -> str:
+    """The library's sentences in words only: a quantity at a clause's end is taken off when the words left stand alone, a clause that
+    still holds one is left out whole, and a sentence left with none is dropped. Sentences and clauses are cut outside brackets; a
+    clause that leans on one left out ("as the report states") goes with it."""
+    kept: list[str] = []
+    for _, sentence in cut(text.strip().rstrip("."), "."):
+        said: list[str] = []
+        for before, clause in cut(sentence, ",;:"):
+            clause = END.sub("", clause.strip()).strip()
+            if (clause and not QUANTITY.search(clause) and not re.search(r"\([^()]*\d[^()]*\)", clause) and not DANGLING.search(clause)
+                    and not (before and not said and LEANS.match(clause))):
+                said.append((before if said else "") + clause)
+        if said:
+            first = said[0]
+            kept.append(first[0].upper() + first[1:] + "".join(said[1:]) + ".")
+    return " ".join(kept)
+
+
+def cited(source: dict) -> str:
+    """A dataset's source as a customer's download names it (`lib/curated-materials.ts` `citedSource`): title, authors, publisher,
+    revision, date, page, link and its rights class."""
+    parts = [source.get("title"), source.get("authors"), source.get("publisher"), source.get("revision"), source.get("date"),
+             f"page {source['page']}" if source.get("page") is not None else None, source.get("url"), RIGHTS[source["rights"]]]
+    return "Source: " + ", ".join(str(part) for part in parts if part)
+
+
+def material_section(material_id: str, datasets: list[dict]) -> Section:
+    """One material of the library as the shelf holds it: its family and form, each dataset's label, basis, conditions and use in words
+    only, and each dataset's source. Nothing is read from a dataset's properties, so no value of it can be here."""
+    first = datasets[0]
+    lines = [f"{first['family']}, {first['architecture'].replace(' · ', ', ')}. In the library as {material_id}; its values, each with "
+             "its source's page, come from the library by that id, never from this text."]
+    for dataset in datasets:
+        said = [f"{dataset['dataset']}, dataset {dataset['datasetId']}" + (", the one used when none is named" if dataset["primary"] else "")]
+        if dataset.get("strengthBasis"):
+            said.append(f"strengths at {dataset['strengthBasis']}")
+        words = " ".join(part for part in (words_only(dataset["conditions"]), words_only(dataset["application"])) if part)
+        lines.append("; ".join(said) + (f": {words}" if words else "."))
+        lines.append(cited(dataset["source"]))
+    return Section(f"materials:{material_id}", "materials", "Material library", first["name"], "\n\n".join(lines), "materials",
+                   f"{first['family']}, {first['architecture'].replace(' · ', ', ')}, material")
+
+
+@lru_cache(maxsize=1)
+def material_sections() -> tuple[Section, ...]:
+    """Every material of the library, in the library's order, one section each: datasets of a user's own (no rights class here) are
+    never described."""
+    by_material: dict[str, list[dict]] = {}
+    for dataset in json.loads(LIBRARY.read_text(encoding="utf-8"))["datasets"]:
+        if dataset["source"].get("rights") in RIGHTS:
+            by_material.setdefault(dataset["materialId"], []).append(dataset)
+    return tuple(material_section(material_id, datasets) for material_id, datasets in by_material.items())
+
+
+# A clause that names our code (a file, a folder of the repository, a function or another check by its file's name): the code's, not a
+# reader's, as a heading's file is (`split`)
+CODE = re.compile(r"\.(?:py|toml|md)\b|\b(?:engine|fea|api|docs)/|\bconstructed-[a-z0-9-]+|\b[a-z]+(?:_[a-z0-9]+){2,}\b")
+
+
+RECORD = re.compile(r"\s*\(ADR-\d+[^()]*\)")  # a bracket naming one of our decision records: ours, not a reader's
+
+
+def without_code(text: str) -> str:
+    """An example's source with every clause that names our code left out, cut as `words_only` cuts, and a sentence whose code a colon
+    introduces ("Closed form: ...") or whose first clause is code left out whole; the rest word for word, but for a bracket naming one
+    of our decision records."""
+    kept: list[str] = []
+    for _, sentence in cut(RECORD.sub("", text).strip().rstrip("."), "."):
+        clauses = cut(sentence, ",;:")
+        if CODE.search(clauses[0][1]) or any(before.startswith(":") and CODE.search(clause) for before, clause in clauses):
+            continue
+        said = [(before if said_any else "") + clause for said_any, (before, clause) in
+                ((index > 0, pair) for index, pair in enumerate(clauses)) if not CODE.search(clause)]
+        kept.append("".join(said) + ".")
+    return " ".join(kept)
+
+
+@lru_cache(maxsize=1)
+def example_sections() -> tuple[Section, ...]:
+    """Every worked example of ours, folder by folder and by name: its title, then the source that states it and how it is solved. A
+    template (a name that starts with `_`) and a problem printed by another (a source that does not open "Constructed" or "Synthetic")
+    are never here."""
+    found: list[Section] = []
+    for folder, also in EXAMPLE_FOLDERS.items():
+        for path in sorted((EXAMPLES / folder).glob("*.toml")):
+            if path.name.startswith("_"):
+                continue
+            case = tomllib.loads(path.read_text(encoding="utf-8"))
+            source = str(case.get("source", "")).strip()
+            if not OURS.match(source) or not case.get("title"):
+                continue
+            text = (f"{without_code(source)}\n\nSource: Anisotropy's own worked check, not a printed problem; our tests solve it on every change and hold "
+                    "each answer it states to its tolerance. Its numbers are the example's, never a project's.")
+            found.append(Section(f"examples:{path.stem}", "examples", "Worked examples", str(case["title"]), text, "examples",
+                                 f"worked example, {also}"))
+    return tuple(found)
+
+
+# The supports and loads library (ADR-0216): one reviewed file an entry, what a support or a load means and how a part's setup states it
+SUPPORTS_LOADS = REPO / "library" / "supports-loads"
+GAPS_FILE = "not-yet.json"  # what a part's setup cannot state yet, beside the entries
+SUPPORT_LOAD_SOURCE = ("Source: Anisotropy's own library of supports and loads, in our words; its instance is a made-up part, and our tests "
+                       "check its setup with the part's own setup check on every change. Its numbers are that made-up part's, never a project's.")
+
+
+def compact(value) -> str:
+    """A setup's fragment as one line of JSON, as the engineer or the agent writes it."""
+    return json.dumps(value, ensure_ascii=False, separators=(", ", ": "))
+
+
+def support_load_section(entry: dict, names: dict[str, str]) -> Section:
+    """One entry of the supports and loads library as the shelf holds it: what it means, what it holds, how a part's setup states it,
+    when it is right and what to use instead, a worked example with its setup, what to check in the answer, the usual mistake, the
+    words it is called by, the findings it rests on and its source."""
+    lines = [entry["means"]]
+    if entry.get("holds"):
+        lines.append("Holds: " + ", ".join(entry["holds"]) + ".")
+    lines += [f"Stated in a part's setup as: {compact(entry['states'])}", f"When it is right: {entry['when']}",
+              "Instead: " + "; ".join(f"{names[other['entry']]} when {other['when']}" for other in entry["instead"]) + ".",
+              f"For instance: {entry['example']['says']} Its setup: {compact(entry['example']['setup'])}",
+              f"Check the answer: {entry['check']}", f"The usual mistake: {entry['mistake']}",
+              "Also called: " + ", ".join(entry["words"]) + "."]
+    lines += [f"Rests on: {finding}" for finding in entry.get("findings", [])]
+    lines.append(SUPPORT_LOAD_SOURCE)
+    return Section(f"supports-loads:{entry['id']}", "supports-loads", "Supports and loads", entry["name"], "\n\n".join(lines),
+                   "supports-loads", ", ".join([entry["is"], *entry["words"]]))
+
+
+def gap_section(gap: dict) -> Section:
+    """What a part's setup cannot state yet, found by its words so an agent says so rather than promising it."""
+    text = f"{gap['says']}\n\nWhat can be done instead: {gap['instead']}\n\nAlso called: {', '.join(gap['words'])}.\n\n{SUPPORT_LOAD_SOURCE}"
+    return Section(f"supports-loads:{gap['id']}", "supports-loads", "Supports and loads", f"Not yet: {gap['name']}", text,
+                   "supports-loads", ", ".join(["cannot be stated yet", *gap["words"]]))
+
+
+@lru_cache(maxsize=1)
+def support_load_sections() -> tuple[Section, ...]:
+    """Every entry of the supports and loads library, by its file's name, then what cannot be stated yet (ADR-0216)."""
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(SUPPORTS_LOADS.glob("*.json")) if path.name != GAPS_FILE]
+    names = {entry["id"]: entry["name"].lower() for entry in entries}
+    gaps = json.loads((SUPPORTS_LOADS / GAPS_FILE).read_text(encoding="utf-8"))["gaps"]
+    return tuple(support_load_section(entry, names) for entry in entries) + tuple(gap_section(gap) for gap in gaps)
+
+# The repair and bonded-joint knowledge entries (ADR-0217): reviewed JSON of ours, one entry a file, each a kind of repair or joint, a
+# damage, an adhesive, a check or a term, in words, with the fragment of a repair or joint table that states it.
+REPAIRS_JOINTS = REPO / "library" / "repairs-joints"
+ENTRY_KINDS = {"repair": "kind of repair", "joint": "kind of bonded joint", "damage": "damage", "adhesive": "adhesive", "check": "check",
+               "term": "term"}
+# how each table of a fragment is stated, in words: the repair description's (`repair/repair_file.py`) and the joint's (`joint.py`)
+STATED = {"kind": "the repair's kind (flush unless said, or external)", "damage": "the damage's diameter (the deepest cut, or the hole)",
+          "steps": "the steps (a repair's count, length and plies a step; a joint's list of steps, each its length and both adherends' "
+                   "thicknesses)", "cover": "the cover plies (their angles and how far they reach past the widest cut)",
+          "patch": "the patch (its angles, its overlap past the hole and its shape)", "pocket": "the pocket (what fills the deepest step)",
+          "adhesive": "the adhesive (its shear modulus, the bondline's thickness, and its strengths, Poisson's ratio and fracture energies "
+                      "when wanted)", "adherends": "the adherends (the modulus along the load of the one the load comes in through and "
+                                                   "of the one it leaves through)", "applied": "the load per unit width",
+          "parent": "the laminate (its material and its angles, bottom face first)"}
+
+
+REPAIR_JOINT_SOURCE = "Source: Anisotropy's own repair and joint knowledge, in our words; a general rule, never a project's number."
+
+
+def entry_section(entry: dict, names: dict[str, str]) -> Section:
+    """One knowledge entry as the shelf holds it (ADR-0217): what it is, how the load crosses it, when it is right and what instead, the
+    usual mistake, what to check and how our model states it. Its example (a sentence and a whole table of made-up values) is the entry's
+    proof, never a section's: no number of it is handed to a reader, so the reader takes its numbers from the project."""
+    lines = [entry["means"], f"How the load goes: {entry['carries']}", f"When it is right: {entry['when']}",
+             "Instead: " + "; ".join(f"{names[other['entry']]} when {other['when']}" for other in entry["instead"]) + ".",
+             f"The usual mistake: {entry['mistake']}", f"Check the answer: {entry['check']}",
+             "Stated on our model by " + "; ".join(STATED[table] for table in entry["states"]) + ".", REPAIR_JOINT_SOURCE]
+    return Section(f"repairs-joints:{entry['id']}", "repairs-joints", "Repair and joint knowledge", entry["name"], "\n\n".join(lines),
+                   "repairs-joints", f"{ENTRY_KINDS[entry['is']]}, {', '.join(entry['words'])}")
+
+
+def repair_joint_gap_section(gap: dict) -> Section:
+    """What our repair and joint descriptions cannot state yet, found by its words so an agent says so rather than promising it."""
+    text = f"{gap['says']}\n\nWhat can be done instead: {gap['instead']}\n\n{REPAIR_JOINT_SOURCE}"
+    return Section(f"repairs-joints:{gap['id']}", "repairs-joints", "Repair and joint knowledge", f"Not yet: {gap['name']}", text,
+                   "repairs-joints", ", ".join(["cannot be stated yet", *gap["words"]]))
+
+
+@lru_cache(maxsize=1)
+def repair_entry_sections() -> tuple[Section, ...]:
+    """Every repair and joint knowledge entry, by its file's name, one section each (ADR-0217): what the repair's chat searches beside
+    its pages."""
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(REPAIRS_JOINTS.glob("*.json")) if path.name != GAPS_FILE]
+    names = {entry["id"]: entry["name"].lower() for entry in entries}
+    return tuple(entry_section(entry, names) for entry in entries)
+
+
+def repair_joint_sections() -> tuple[Section, ...]:
+    """The entries, then what our repair and joint descriptions cannot state yet: what the one shelf holds of them (ADR-0217)."""
+    gaps = json.loads((REPAIRS_JOINTS / GAPS_FILE).read_text(encoding="utf-8"))["gaps"]
+    return repair_entry_sections() + tuple(repair_joint_gap_section(gap) for gap in gaps)
+
+
+# Published finite element examples (ADR-0211 amendment 1): reviewed JSON of ours, one example a file, set up in our form on its own
+# part with the result its source states and ours beside it, both held by a test (`fea/tests/test_fe_examples.py`). The shelf holds what
+# the example is, what it shows of stating a setup and how to check an answer: never a result, which stays in the file as its proof.
+FE_EXAMPLES = REPO / "library" / "fe-examples"
+FE_EXAMPLE_STATED = ("supports", "loads", "analysis", "modes")  # what of an example's setup its section shows
+FE_EXAMPLE_SOURCE = ("Source: a published finite element example, credited in its file and set up in our form on its own part; our tests "
+                     "solve it with the part job on every change and hold the answer to the result its source states. Its setup names its "
+                     "own part's walls and edges, and its numbers are the example's, never a project's.")
+
+
+def fe_example_section(entry: dict) -> Section:
+    """One published finite element example as the shelf holds it: what it is, what it shows of stating a setup, its supports, loads and
+    analysis as a part's setup states them, how to check an answer and the words it is called by. Never its source's result or ours."""
+    stated = {key: entry["setup"][key] for key in FE_EXAMPLE_STATED if key in entry["setup"]}
+    lines = [entry["means"], "What it shows: " + " ".join(entry["teaches"]), f"Stated in a part's setup as: {compact(stated)}",
+             f"Check the answer: {entry['check']}", "Also called: " + ", ".join(entry["words"]) + ".", FE_EXAMPLE_SOURCE]
+    return Section(f"fe-examples:{entry['id']}", "fe-examples", "Finite element examples", entry["name"], "\n\n".join(lines),
+                   "fe-examples", ", ".join(["finite element example", *entry["words"]]))
+
+
+@lru_cache(maxsize=1)
+def fe_example_sections() -> tuple[Section, ...]:
+    """Every published finite element example, by its file's name, one section each (ADR-0211 amendment 1)."""
+    return tuple(fe_example_section(json.loads(path.read_text(encoding="utf-8"))) for path in sorted(FE_EXAMPLES.glob("*.json")))
+
+
+# The airfoil shelf (ADR-0218): named outlines, one reviewed file an entry, proved by `airfoil_library.proof` in our tests
+AIRFOILS = REPO / "library" / "airfoils"
+AIRFOIL_FAMILIES = {"naca4": "NACA four-digit", "naca5": "NACA five-digit", "naca6": "NACA 6-series", "other": "other"}
+AIRFOIL_WORDS = "airfoil, aerofoil, wing section, section shape, profile, naca, outline"
+# names an engineer often asks for that the shelf does not hold yet, written joined as the search reads a designation: the 230-series and
+# the 6-series' common members, and well-known sections of other designers
+NOT_HELD = ("naca23012", "naca23015", "naca23018", "naca23021", "naca23024", "naca63215", "naca63412", "naca64215", "naca64415",
+            "naca65215", "naca65415", "naca66215", "s1223", "s1210", "e387", "e423", "sd7062", "sd7037", "fx63", "clarky", "ag35",
+            "mh32", "rg15")
+
+
+def percent(ratio: float) -> str:
+    """A fraction of the chord as a percentage, as an airfoil's name says it: 0.12 is "12", 0.00253 is "0.253"."""
+    return f"{ratio * 100:.3f}".rstrip("0").rstrip(".")
+
+
+def airfoil_section(entry: dict) -> Section:
+    """One airfoil of the shelf as the one search holds it: what its name says, how it is drawn, its open trailing edge, how to use it,
+    the names it is called by and its source."""
+    family, source = AIRFOIL_FAMILIES[entry["family"]], entry["source"]
+    public = entry["rights"] == "Public domain"
+    if entry["naca"] is not None:
+        drawn = (f"Drawn from its digits by Anisotropy's own code from the {family} series' formulas, so a part drawn with it is exact to "
+                 "the formula.")
+    elif public:
+        drawn = f"Its points are those of {source['table']}, page {source['page']}, as printed."
+    else:  # the private store (ADR-0218 amendment 1): the publisher's file, held for our agents and never republished
+        drawn = f"Its points are those of the published file {source['table']}, held for our agents alone and never republished."
+    checked = ("Our tests check this entry against its name on every change" if public else
+               "The store checks this entry when it is loaded and again when it is read")
+    shape = "symmetric" if not entry["camber"]["ratio"] else "cambered"
+    text = "\n\n".join([
+        entry["means"],
+        f"A {shape} {family} airfoil. {drawn} Its trailing edge is open, {percent(entry['trailing_edge'])} % of the chord thick.",
+        f"To use it: name it as the airfoil of a rib's outline or a wing by its name, {entry['name']}, at the chord the part has; its "
+        "outline is in fractions of the chord, so the chord scales it.",
+        "Also called: " + ", ".join(entry["words"]) + ".",
+        f"Source: {source['report']} ({entry['rights'].lower()}). {checked}: x increasing on both surfaces, no crossing, its "
+        "thickness and camber within 0.1 % of the chord."])
+    shares = [f"pct{percent(entry['thickness']['ratio'])} thick"] + ([f"pct{percent(entry['camber']['ratio'])} camber"] if entry["camber"]["ratio"] else [])
+    return Section(f"airfoils:{entry['id']}", "airfoils", "Airfoils", entry["name"], text, "airfoils",
+                   ", ".join([AIRFOIL_WORDS, shape, family.lower(), *entry["words"], *shares]))
+
+
+def airfoil_gap_section(entries: list[dict], stored: tuple[dict, ...] = ()) -> Section:
+    """What the shelf does not hold, found by the names an engineer may use, so an agent asks for the coordinates rather than guess them.
+    With the private store (ADR-0218 amendment 1) it says how many of each family the store adds, and a name the store holds is no
+    longer one of the names this section is found by."""
+    held = ", ".join(entry["name"] for entry in entries)
+    if stored:
+        counts: dict[str, int] = {}
+        for entry in stored:
+            counts[AIRFOIL_FAMILIES[entry["family"]]] = counts.get(AIRFOIL_FAMILIES[entry["family"]], 0) + 1
+        eppler = sum(entry["name"].lower().startswith("eppler") for entry in stored)
+        families = ", ".join(f"{n} {label}" + (f" ({eppler} of them Eppler)" if label == "other" and eppler else "")
+                             for label, n in counts.items())
+        holds = (f"The airfoil shelf holds {held}, drawn from their digits, and {len(stored)} more sections of the UIUC Airfoil "
+                 f"Coordinates Database ({families}), each found by its name. An airfoil that no name finds (a Selig, Wortmann or "
+                 "Clark section, or any other)")
+        names = {name.replace(" ", "").replace("-", "") for entry in stored for name in (entry["id"], *entry["words"])}
+        not_held = [name for name in NOT_HELD if name not in names]
+    else:
+        holds = (f"The airfoil shelf holds these airfoils alone: {held}. An airfoil it does not hold (a NACA five-digit such as 23012, a "
+                 "6-series, an Eppler, Selig, Wortmann or Clark section, or any other)")
+        not_held = list(NOT_HELD)
+    text = (f"{holds} is never drawn from a guess or from a near name: say that the shelf does not hold its coordinates and ask for "
+            "them, pasted or as a .dat file, which stay with that model alone; offer a held airfoil as a stand-in only as a question."
+            "\n\nSource: Anisotropy's own airfoil shelf.")
+    return Section("airfoils:not-held", "airfoils", "Airfoils", "An airfoil the shelf does not hold", text, "airfoils",
+                   f"{AIRFOIL_WORDS}, not held, coordinates, dat file, five-digit, 6-series, eppler, selig, wortmann, clark y, custom airfoil, "
+                   + ", ".join(not_held))
+
+
+# the private store's entries (ADR-0218 amendment 1), already proved, handed here by `airfoil_library.keep_level`: this module reads no
+# database, so the MCP server's tests can load it alone
+_stored_airfoils: tuple[dict, ...] = ()
+# their sections' ids, which `find` leaves out of its word counts, each with the words of its names that hold a digit (e387, 23012,
+# naca23012), one of which a question must hold for `find` to score that section
+_stored_ids: dict[str, frozenset[str]] = {}
+
+
+_stored_keys: frozenset[str] = frozenset()
+
+
+def joined_words(question: str) -> set[str]:
+    """Up to five neighbouring pieces of letters and digits of a question, joined: "NACA 64-008A" gives "naca64008a"."""
+    pieces = re.findall(r"[a-z0-9]+", question.lower())
+    return {"".join(pieces[i:j]) for i in range(len(pieces)) for j in range(i + 1, min(i + 5, len(pieces)) + 1)}
+
+
+def _name_keys(entry: dict) -> frozenset[str]:
+    names = [entry["id"], entry["name"], *entry["words"]]
+    found = {word for name in names for word in words_of(name)} | {word for name in names for word in named_words(name)}
+    found |= {re.sub(r"[^a-z0-9]", "", name.lower()) for name in names}
+    return frozenset(word for word in found if len(word) >= 3 and any(c.isdigit() for c in word) and not word.startswith("pct"))
+
+
+def hold_stored_airfoils(entries: tuple[dict, ...]) -> None:
+    """The one search holds the private store's entries from now on; the shelf's sections are made again only when they changed."""
+    global _stored_airfoils, _stored_ids, _stored_keys
+    if entries is not _stored_airfoils and entries != _stored_airfoils:
+        _stored_airfoils = entries
+        _stored_ids = {f"airfoils:{entry['id']}": _name_keys(entry) for entry in entries}
+        _stored_keys = frozenset(key for keys in _stored_ids.values() for key in keys)
+        airfoil_sections.cache_clear()
+
+
+@lru_cache(maxsize=1)
+def airfoil_sections() -> tuple[Section, ...]:
+    """Every airfoil of the shelf, by its file's name, then the private store's by id, then what neither holds (ADR-0218)."""
+    entries = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(AIRFOILS.glob("*.json"))]
+    stored = _stored_airfoils
+    return (tuple(airfoil_section(entry) for entry in (*entries, *stored))
+            + ((airfoil_gap_section(entries, stored),) if entries else ()))
+
+
+def shelf_sections() -> tuple[Section, ...]:
+    """What the one search every agent calls holds (ADR-0211): every page's sections of every subject, the library's materials, our
+    worked examples, the supports and loads library (ADR-0216), the repair and joint knowledge entries (ADR-0217), the airfoil
+    shelf (ADR-0218) and the published finite element examples (ADR-0211 amendment 1)."""
+    return (sections() + material_sections() + example_sections() + support_load_sections() + repair_joint_sections() + airfoil_sections()
+            + fe_example_sections())
+
+
 def find(question: str, among: tuple[Section, ...] | None = None, limit: int = 2) -> list[tuple[Section, float]]:
     """The sections a question's words find, best first, each with its score; none when no word of the question is in any section. The
     sections searched are `among`, by default every section but the wing's and the references'. Where the subjects searched take it,
     the order and the score are the words' and the meaning's together (`fused`)."""
     among = of_subject() if among is None else among
-    asked = set(words_of(question))
+    asked = set(words_of(question)) | set(named_words(question))
+    if _stored_keys:  # a stored airfoil's name written in pieces ("NACA 64-008A", "64(2)-215"), joined as its section holds it
+        asked |= joined_words(question) & _stored_keys
     if not asked or not among:
         return []
     bags = [section.words for section in among]
-    average = sum(len(bag) for bag in bags) / len(bags)
-    holding = {word: sum(word in bag for bag in map(set, bags)) for word in asked}
+    # how rare a word is and how long a section is on average are counted without the private airfoil store's sections (ADR-0218
+    # amendment 1), so holding them moves no other section's rank: they are scored by the same counts as every other
+    counted = [bag for section, bag in zip(among, bags) if section.id not in _stored_ids] or bags
+    average = sum(len(bag) for bag in counted) / len(counted)
+    holding = {word: sum(word in bag for bag in map(set, counted)) for word in asked}
     scored: list[tuple[Section, float]] = []
     for section, bag in zip(among, bags):
+        if section.id in _stored_ids and not asked & _stored_ids[section.id]:
+            continue  # a stored airfoil is found by its name alone, never by the words every airfoil shares
         score = 0.0
         for word in asked:
             count = bag.count(word)
             if not count:
                 continue
-            rarity = math.log(1 + (len(among) - holding[word] + 0.5) / (holding[word] + 0.5))
+            rarity = math.log(1 + (len(counted) - holding[word] + 0.5) / (holding[word] + 0.5))
             score += rarity * count * (K1 + 1) / (count + K1 * (1 - B + B * len(bag) / average))
         if score > 0:
             scored.append((section, round(score, 6)))

@@ -290,7 +290,7 @@ DELETE = object()
 @pytest.mark.parametrize(("path", "value", "where", "words"), [
     ("regions.0.plies.0.material", "im7-8553", "R1", "R1 ply 1: im7-8553 is not a material of the library; its ply materials are "),
     ("regions.0.plies.2", ply(-45, dataset="no-such-dataset"), "R1", "R1 ply 3: im7-8552 has no dataset no-such-dataset in the library"),
-    ("regions.0.plies.0.material", "divinycell-h45", "R1", "R1 ply 1: divinycell-h45 is a sandwich core, and a core in a region's layup is not offered yet"),
+    ("regions.0.plies.0.material", "divinycell-h45", "R1", 'R1 ply 1: divinycell-h45 is a sandwich core: state it as a core layer, {"core": "divinycell-h45", "thickness_mm": ...}'),
     ("regions.0.plies.0.material", "7781-e765", "R1", "R1 ply 1: the library cannot make a ply of 7781-e765: "),
     ("regions.0.plies.1.angle_degrees", 135, "R1", "R1 ply 2: an angle is from -90 to 90 degrees, and 135 is the fibre direction of -45 degrees"),
     ("regions.0.plies.3.thickness_mm", 0, "R1", "R1 ply 4: a ply is more than 0 and at most 2 mm thick, not 0 mm"),
@@ -306,14 +306,14 @@ DELETE = object()
     ("supports.0.on.1", {"wall": "W2", "edge": "E9"}, "S1", "S1 names edge E9 of W2 (Stiffener), which has no such edge: its edges are E1, E2, E3 and E4"),
     ("supports.0.on.1", {"wall": "W7", "edge": "E1"}, "S1", "S1 names an edge of W7, which is not a wall of the part map"),
     ("supports.0.on.1", {"wall": "W1", "edge": "E4"}, "S1", "S1 lists edge E4 of W1 twice"),
-    ("loads", [], "loads", "The setup loads the part nowhere: state at least one load"),
+    ("loads", [], "loads", "The setup loads the part nowhere: state at least one load, or a support that moves its edges"),
     ("loads.0.force_N", [0, 0, 0], "L1", "L1's force is zero: state it in newtons along x, y and z"),
     ("loads.0.force_N", [2e9, 0, 0], "L1", "L1's force is past 1e+09 N along an axis"),
     ("loads.0.on", [], "L1", "L1 acts on no edge: list the edges it is spread over"),
     ("loads.1.pressure_kPa", 0, "L2", "L2's pressure is 0 kPa: a pressure is above zero"),
     ("loads.1.pressure_kPa", -3, "L2", "L2's pressure is -3 kPa: a pressure is above zero"),
     ("loads.1.on", ["W1", "W5"], "L2", "L2 pushes on W5, which is not a wall of the part map"),
-    ("criterion", "tsai-wu", "criterion", "Tsai-Wu needs the interaction term f12*, measured or assumed, and a setup has no place to state it yet"),
+    ("criterion", "tsai-wu", "criterion", "Tsai-Wu needs the interaction term f12*, measured or assumed: state it as the setup's f12_star"),
     ("criterion", "max-strain", "criterion", "Maximum strain needs each ply's strain limits, which the library does not state"),
     ("regions.1.plies.0.material", "M2", "R2", "R2 ply 1: M2 is not a material of the setup's own; the setup states none: state it in "
      "materials"),
@@ -326,6 +326,10 @@ DELETE = object()
      "L1's force is zero: state it in newtons along x, y and z"),
     ("probes", [{"id": "P1", "wall": "W1", "at_mm": [100, 50, -2]}], "P1", "P1's point (100, 50, -2) mm lies 2 mm off the plane of W1 (Skin)"),
     ("probes", [{"id": "P1", "wall": "W8", "at_mm": [100, 50, 0]}], "P1", "P1 is on W8, which is not a wall of the part map"),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [100, 50, 0], "heights": [{"of_thickness": 0.6}]}], "P1",
+     "P1's height 0.6 of the thickness lies outside the laminate"),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [100, 50, 0], "heights": [{"mm": -0.8}]}], "P1",
+     "P1's height -0.8 mm lies outside W1's laminate, 1.463 mm thick"),
 ])
 def test_each_problem_makes_the_setup_incomplete_and_says_where_it_is(maps, path, value, where, words):
     answer = checked(maps, "stiffened-skin-surfaces", edit(skin_and_stiffener(), path, value))
@@ -514,7 +518,7 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
 
 @pytest.mark.parametrize(("path", "value", "words"), [
     ("schema", "anisotropy.part-setup.v2", "This is not a part setup this check reads: its schema is not anisotropy.part-setup.v1"),
-    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes, materials, pieces, refine'),
+    ("colour", "blue", 'The setup has "colour", which it does not take: it takes schema, regions, supports, loads, criterion, probes, materials, pieces, refine, paths, elements, analysis, modes, f12_star, connections, fracture_energies, law, patterns, cases'),
     ("loads", DELETE, "The setup has no loads"),
     ("materials", [{"id": "X1"}], "The setup's material 1's id is not an id of the form M1"),
     ("materials", [{"id": "M1", "name": "Tape", "E1_MPa": 1, "E2_MPa": 1, "G12_MPa": 1}], "M1 has no nu12"),
@@ -547,8 +551,8 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
     ("supports.0", {"id": "S1", "on": [{"wall": "W1", "edge": "E4"}], "holds": "symmetry", "normal": "w"},
      "S1's symmetry plane's normal is x, y or z"),
     ("supports.0", {"id": "S1", "on": [{"wall": "W1", "edge": "E4"}], "holds": "clamped", "freedoms": ["x"]},
-     'S1 has "freedoms", which it does not take: it takes id, on, holds'),
-    ("loads.0.is", "moment", "L1 is an edge force, a point force or a pressure"),
+     'S1 has "freedoms", which it does not take: it takes id, on, holds, moves_mm'),
+    ("loads.0.is", "moment", "L1 is an edge force, a point force, a pressure, an acceleration or an edge moment"),
     ("loads.0.pressure_kPa", 3.0, 'L1 has "pressure_kPa", which it does not take: it takes id, is, on, force_N'),
     ("loads.1.pushes_on", "top", "L2 pushes_on side_a or side_b"),
     ("criterion", "von-mises", "The setup's criterion is one of max-stress, max-strain, tsai-hill, tsai-wu"),
@@ -559,7 +563,9 @@ def test_a_block_the_part_holds_is_noted_and_left_out_of_the_mass_without_stoppi
     ("probes", {"P1": {}}, "The setup's probes are not a list"),
     ("probes", [{"id": "Q1", "wall": "W1", "at_mm": [0, 0, 0]}], "The setup's probe 1's id is not an id of the form P1"),
     ("probes", [{"id": "P1", "wall": "W1"}], "P1 has no at_mm"),
-    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0], "read": "u"}], 'P1 has "read", which it does not take: it takes id, wall, at_mm, name'),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0], "read": "u"}], 'P1 has "read", which it does not take: it takes id, wall, at_mm, name, heights'),
+    ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0], "heights": [{"z": 1}]}],
+     'P1\'s height 1 is not {"mm": a height in mm} or {"of_thickness": a share of the thickness}'),
     ("probes", [{"id": "P1", "wall": "W1", "at_mm": [0, 0, 0]}, {"id": "P1", "wall": "W2", "at_mm": [0, 50, 5]}],
      "The setup's probes use the id P1 twice: each has its own"),
 ])
@@ -628,6 +634,8 @@ def test_the_tool_writes_the_check_or_the_refusal_as_part_setup_json(maps, tmp_p
     assert done.returncode == 0 and done.stdout.startswith("ready: 0 problems"), done.stdout + done.stderr
     answer = json.loads((out / "part-setup.json").read_text(encoding="utf-8"))
     assert answer["state"] == "ready" and answer["check"]["regions"][0]["thickness_mm"] == pytest.approx(8 * T, rel=1e-12)
+    walls = len(maps["stiffened-skin-surfaces"]["walls"])  # a ready setup is also read as a plate, or said not to be one (ADR-0206 amendment 13)
+    assert answer["plate"] == {"is": False, "reasons": [f"The part has {walls} walls, and a plate is one flat wall"], "left_out": []}
     request.write_text(json.dumps({"part_map": maps["stiffened-skin-surfaces"], "setup": {**skin_and_stiffener(), "schema": "v0"}}), encoding="utf-8")
     done = subprocess.run([sys.executable, str(STUDIO), "part-setup", str(request), "--out", str(out)],
                           capture_output=True, text=True, encoding="utf-8", timeout=180)

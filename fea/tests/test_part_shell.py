@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import subprocess
 import sys
@@ -492,6 +493,49 @@ def test_a_part_its_supports_leave_free_to_turn_is_refused_in_the_part_flows_wor
                            element_size_mm=10.0)
 
 
+@needs_gmsh
+def test_a_curved_edge_held_at_a_coarse_size_is_followed_though_its_straight_elements_fall_short_of_its_length(parts):
+    """ADR-0169 amendment 16. The tube 40 mm across clamped at its end at 10.5 mm, twelve elements round: their chords add up to 1.1 %
+    less than the circle, and an edge was taken as followed only when its elements' length was within 1 % of the edge's, so the
+    part was refused ("could not be followed through the mesh"). The curves the edge lies along are measured by their own length."""
+    path, mapped = part(parts, "tube")
+    wall = mapped["walls"][0]
+    root = next(e for e in wall["edges"] if abs(e["centre_mm"][0]) < 1e-6)
+    assert 2 * 12 * 20 * math.sin(math.pi / 12) < 0.99 * root["length_mm"]  # the twelve chords, against the 1 % the edge had
+    stated = setup(["W1"], [45, -45, 0, 90, 90, 0, -45, 45], clamped(("W1", root["id"])),
+                   [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 1000.0, "pushes_on": "side_b"}])
+    solved = solve_on_our_shell(path, mapped, stated, element_size_mm=10.5)
+    ours_balanced(solved.answer)
+    held = solved.model.mesh.nodes[np.abs(solved.model.mesh.nodes[:, 0]) < 1e-9]
+    assert len(held) == 2 * 12  # the circle's corner and middle nodes
+
+
+@needs_gmsh
+def test_a_surface_the_kernel_leaves_unmeshed_is_refused_at_once_naming_its_wall(parts, monkeypatch):
+    """ADR-0169 amendment 16. Gmsh leaves a surface whose edges it cannot keep to with no element, and says no error: the part was
+    then refused later in words that named no cause, and the slower ways it meshes could run without end on such a surface. One
+    meshing that leaves the stiffener's web empty (as Gmsh leaves it) is refused there, naming the web, and no other way is tried."""
+    import gmsh
+
+    generate, calls = gmsh.model.mesh.generate, []
+
+    def leaves_the_web(dim=3):
+        calls.append(dim)
+        generate(dim)
+        web = [(2, tag) for _, tag in gmsh.model.getEntities(2) if gmsh.model.occ.getCenterOfMass(2, tag)[2] > 1.0]
+        assert web
+        gmsh.model.mesh.clear(web)
+
+    monkeypatch.setattr(gmsh.model.mesh, "generate", leaves_the_web)
+    path, mapped = part(parts, "tee")
+    stated = setup(["W1", "W2"], CROSS_PLY, clamped(("W1", "E4")), pulled((0, 0, 1.0), ("W2", "E3")))
+    with pytest.raises(PartSolveRefused) as caught:
+        solve_on_our_shell(path, mapped, stated, element_size_mm=10.0)
+    assert str(caught.value) == ("The part's surfaces could not be meshed at 10 mm: the mesher could not keep to the edges of W2, at any "
+                                 "way it meshes. Redraw the surface of that wall, or try another element size")
+    assert calls == [2]
+
+
 # ------------------------------------------------------------------------------------------------ the stress at a free edge (slice 4)
 
 QUASI = [45, 0, -45, 90, 90, -45, 0, 45]
@@ -603,6 +647,10 @@ def test_a_panels_lowest_ratio_beside_its_hole_is_read_at_the_hole_and_named(tmp
     assert wall["at_free_edge"] and wall["at_hole_edge"] == "H2"
     assert np.linalg.norm(np.array(wall["at_mm"][:2]) - [150.0, 40.0]) == pytest.approx(8.0, rel=0.005)  # a side's middle, inside the arc
     assert wall["lowest_strength_ratio"] < solved.points.ratio[np.isfinite(solved.points.ratio)].min()
+    largest = wall["largest_stress"]["sigma1_tension"]  # the 0 degree plies' pull peaks at a hole's edge (ADR-0198 amendment 3)
+    assert largest["at_hole_edge"] in ("H1", "H2") and largest["angle_degrees"] == 0.0 and largest["value_known"]
+    assert largest["MPa"] * 1e6 > solved.points.stress_12[:, 0].max()
+    assert wall["lowest_face"]["strength_ratio"] == wall["lowest_strength_ratio"]
 
 @needs_gmsh
 @needs_ccx

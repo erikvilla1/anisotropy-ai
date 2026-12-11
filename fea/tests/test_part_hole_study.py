@@ -16,26 +16,27 @@ PART_MAP = {"walls": [{"id": "W1", "area_mm2": 250.0 * 1500.0 - math.pi * 25.0,
 SIZE = 13.0
 
 
-def stand_in(ratio_at, element="CPS8R", refuse_from=None, plies=8, grows=lambda n: 1.0):
-    """A solve whose lowest ratio at `n` elements round the hole is `ratio_at(n)`, listing every count it is asked for."""
+def stand_in(ratio_at, element="CPS8R", refuse_from=None, plies=8, grows=lambda n: 1.0, refined=None):
+    """A solve whose lowest ratio at `n` elements round the hole is `ratio_at(n)`, listing every count it is asked for; with `refined`,
+    the setup refines the hole to that many elements round it, which a coarser count keeps (`part_solve.ring_edge` against `refine`)."""
     asked = []
 
     def solve_at(step, part_map, setup, size=None, workdir=None, ccx=None, most_elements=None, on_stage=None, round_a_hole=None,
                  size_rule=None):
-        n = ROUND_A_HOLE if round_a_hole is None else round_a_hole
-        asked.append(n)
+        asked.append(ROUND_A_HOLE if round_a_hole is None else round_a_hole)
+        n = max(asked[-1], refined or 0)
         if refuse_from is not None and n >= refuse_from:
             raise PartSolveRefused("The part's surfaces could not be meshed")
         elements = int(expected_elements(PART_MAP, SIZE, n) * grows(n))
         if most_elements is not None and elements > most_elements:
             raise PartTooLarge(f"At 13 mm the part's surfaces take {elements:,} elements", elements)
         model = SimpleNamespace(holes=[{"wall": "W1", "hole": "H1", "elements": n}], element_size_mm=SIZE, size_rule="the rule's",
-                                round_a_hole=n)
+                                round_a_hole=asked[-1])
         answer = {"mesh": {"element": element, "elements": elements},
                   "walls": [{"id": "W1", "lowest_strength_ratio": ratio_at(n)}],
                   "checks": [{"name": "equilibrium", "passed": True}, {"name": HOLE_CHECK, "passed": False, "walls": ["W1"]}],
                   "seconds": 1.0}
-        setup_read = SimpleNamespace(regions=[SimpleNamespace(walls=("W1",), plies=(None,) * plies)])
+        setup_read = SimpleNamespace(regions=[SimpleNamespace(walls=("W1",), plies=(None,) * plies)], analysis="static")
         return SimpleNamespace(model=model, answer=answer, setup=setup_read)
 
     return solve_at, asked
@@ -59,6 +60,18 @@ def test_a_series_that_closes_on_its_answer_one_way_stops_once_the_error_left_is
     assert check["says"].startswith("refined round the holes until the answer settled: the lowest strength ratio of W1 read 1.21 at 64, "
                                     "1.204 at 96, 1.202 at 144 elements round each hole, and the error left in the last is estimated at ")
     assert [c["name"] for c in solved.answer["checks"]] == ["equilibrium", HOLE_CHECK], "the one mesh's check is replaced"
+
+
+def test_a_hole_the_setup_refines_starts_the_series_at_the_count_its_refinement_gives_and_says_the_counts_meshed():
+    """A practice problem (2026-12-10) refined its holes past 64 round: the study asked 64 and 96 of a mesh the refinement already
+    held at more, solved the same mesh twice and called a series not moving one way not known. It starts at the count the first
+    mesh has round its holes, every mesh after finer by `RATIO`, and its words give the counts meshed."""
+    solve_at, asked = stand_in(lambda n: 1.2 + 40.0 / n**2, refined=126)
+    solved = part_hole_study.settle("part.step", PART_MAP, {}, solve_at=solve_at)
+    check = the_check(solved)
+    assert asked[0] == ROUND_A_HOLE and asked[1:] == [189, 284][: len(asked) - 1] and len(asked) == 3
+    assert [e["round"] for e in check["series"]] == [126, 189, 284] and check["passed"] and check["settled"]
+    assert " at 126, " in check["says"] and " at 284 elements round each hole" in check["says"]
 
 
 def test_a_series_that_swings_up_and_down_stops_there_not_known_with_the_meshes_that_show_it():
@@ -179,3 +192,34 @@ def test_a_thick_laminate_s_ceiling_is_lowered_as_its_solve_lowers_it():
     solve_at, _ = stand_in(lambda n: 1.2 + 0.5 / math.sqrt(n), plies=32)
     check = the_check(part_hole_study.settle("part.step", PART_MAP, {}, most_elements=30_000, solve_at=solve_at))
     assert check["most"] < 30_000
+
+
+@pytest.mark.skipif(__import__("anisotropy_fea.mesher", fromlist=["gmsh_available"]).gmsh_available() is None, reason="Gmsh is not available")
+def test_a_made_up_strip_whose_hole_is_refined_is_studied_from_the_refined_mesh_up(tmp_path):
+    """A made-up [0/90/0/90]s strip, 200 by 40 mm with an 8 mm hole, clamped at one end and pulled at the other, its hole refined to
+    0.3 mm (about 84 elements round): the study's first mesh is the refined one, each after it 1.5 times finer round the hole, and
+    its words give the counts meshed. (Whether it settles is the study's own verdict: at 4 mm elsewhere this one turns back and is
+    said not known; refined to 0.2 mm with 2.5 mm elsewhere, a run made for this change settled within 0.1 % of the strip
+    without the refinement.)"""
+    from test_part_solve import CROSS_PLY, setup
+    from test_plate_step import Drawn
+
+    from anisotropy_fea.part_map import read_part_map
+    from anisotropy_fea.part_settle import settle
+
+    def strip(occ):
+        occ.cut([(2, occ.addRectangle(0, 0, 0, 200, 40))], [(2, occ.addDisk(100, 20, 0, 4, 4))])
+
+    path = Drawn(tmp_path).write(strip, "strip.step")
+    mapped = read_part_map(path)
+    edges = mapped["walls"][0]["edges"]
+    end = {round(e["centre_mm"][0]): e["id"] for e in edges if abs(e["centre_mm"][1] - 20) < 1e-6}
+    hole = mapped["walls"][0]["holes"][0]["id"]
+    stated = setup(["W1"], CROSS_PLY, [{"id": "S1", "on": [{"wall": "W1", "edge": end[0]}], "holds": "clamped"}],
+                   [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": end[200]}], "force_N": [20000.0, 0.0, 0.0]}],
+                   refine=[{"id": "F1", "wall": "W1", "hole": hole, "size_mm": 0.3}])
+    solved = settle(path, mapped, stated, element_size_mm=4.0)
+    check = the_check(solved)
+    rounds = [e["elements_round"] for e in check["series"]]
+    assert rounds[0] >= 80 and all(b / a == pytest.approx(part_hole_study.RATIO, rel=0.03) for a, b in zip(rounds, rounds[1:]))
+    assert rounds[0] < 100 and f" at {rounds[-1]} elements round each hole" in check["says"], check["says"]

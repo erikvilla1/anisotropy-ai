@@ -64,8 +64,9 @@ QUANTITY = "part largest displacement"  # what the series is in `hole_study.FORM
 
 
 def applies(solved: Solved) -> bool:
-    """Whether the study refines this solve: our shell answered it."""
-    return solved.answer["mesh"]["element"] == OUR_ELEMENT
+    """Whether the study refines this solve: our shell answered it, a static answer (a part's natural frequencies, buckling and plies
+    followed to failure keep their one mesh, ADR-0202 and ADR-0205)."""
+    return solved.setup.analysis == "static" and solved.answer["mesh"]["element"] == OUR_ELEMENT
 
 
 def rows_at(size_mm: float, size0_mm: float, rows0: int) -> int:
@@ -155,7 +156,10 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
             break
         size = size / RATIO
     chosen = series[-3:]
-    if limit and len(chosen) < 3:  # the ceiling reached before three meshes: the three ending at the finest that fits, going coarser
+    # the ceiling reached before three meshes, or before the three settled, with room left below it: the three ending at the finest
+    # that fits, going coarser in even steps, so that the study spends what the ceiling allows (ADR-0182 amendment 17)
+    room = bool(series) and finest_fitting(fits, series[-1]["size_mm"]) < series[-1]["size_mm"] * (1 - 1e-3)
+    if limit and (len(chosen) < 3 or (room and not judged(chosen, points)["settled"])):
         last: list[dict] = []
         for _ in range(3):  # a size whose mesh passes the ceiling lowers what fits, and the three are sought again above it
             over = len(too_large)

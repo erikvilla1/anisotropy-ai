@@ -8,8 +8,10 @@ import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noSt
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
-import { EXAMPLE_PART } from "@/lib/part-page";
-import { bytesOf, DRAWN_FILE_NAME, takePartStart } from "@/lib/part-start";
+import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
+import { BUCKLING_MODES, EXAMPLE_PART } from "@/lib/part-page";
+import { designWords } from "@/lib/one-tree";
+import { bytesOf, DRAWN_FILE_NAME, statedDesign, takePartStart } from "@/lib/part-start";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { usePart } from "./part-context";
@@ -27,7 +29,9 @@ type Entry =
   /** a question of rules or theory, answered from the sections of our pages its words find, once the API answers (ADR-0127 amendment 1) */
   | { id: number; role: "reference"; sections: ReferenceSection[] | null }
   /** a plan that could not be made, in the page's words */
-  | { id: number; role: "problem"; title: string; text: string };
+  | { id: number; role: "problem"; title: string; text: string }
+  /** the CAD agent's own checks of the part's shape that stand against it, said as a warning when the file is read (ADR-0208 amendment 2) */
+  | { id: number; role: "checks"; heading: string; lines: string[]; note: string };
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const NO_PLANS = "Plans are not available on this page right now, so nothing was changed.";
@@ -38,7 +42,7 @@ const NO_PLANS = "Plans are not available on this page right now, so nothing was
  * from our reference pages instead, as the wing's chat answers its own (`readPartAsk`, ADR-0127 amendment 1). It computes nothing:
  * every number it shows is the result's. */
 export function PartChat() {
-  const { apiBaseUrl, map, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile } = usePart();
+  const { apiBaseUrl, map, shape, file, setup, kept_as, adopt, propose, startSolve, startDesign, startRepair, open: openFile, modelDesign, redraw, fitBondGap, libraryDesign, takeDesign, leaveDesign } = usePart();
   const router = useRouter();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
@@ -56,6 +60,8 @@ export function PartChat() {
   const driving = useRef(new Set<number>()); // the requests the page is asking the next step of
   // the waiting stage the next message changes (ADR-0191 amendment 7): its request's entry and the stage's number
   const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
+  // the verification stage whose round is being worked (ADR-0221 amendment 1)
+  const [comparing, setComparing] = useState<{ id: number; n: number } | null>(null);
   const [infoRead, setInfoRead] = useState(!apiBaseUrl); // whether the API said how it works a sentence, so a carried statement goes that way
   useEffect(() => {
     if (!apiBaseUrl) return;
@@ -79,8 +85,8 @@ export function PartChat() {
   }, [openFile]);
   // the request whose shape stage was just drawn: its conversation is kept as the drawn part's map arrives, and it goes on from there
   const drawnFor = useRef<{ id: number; request: AgentRequest } | null>(null);
-  const live = useRef({ entries, map, setup, kept_as });
-  live.current = { entries, map, setup, kept_as };
+  const live = useRef({ entries, map, setup, kept_as, modelDesign, file });
+  live.current = { entries, map, setup, kept_as, modelDesign, file };
   const nextId = () => { next.current += 1; return next.current; };
   /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
   const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow, stage?: number) =>
@@ -91,7 +97,8 @@ export function PartChat() {
     })), []);
   const updateFlowAt = updateFlow;
   /** what the page holds of the part now, as it goes with every call of a request */
-  const held = () => (live.current.map ? { part_map: live.current.map, setup: live.current.setup } : {});
+  // (with the library design the model names, when it names one: its sizes can then be changed by a sentence, ADR-0215)
+  const held = () => (live.current.map ? { part_map: live.current.map, setup: live.current.setup, ...(live.current.modelDesign ? { design: live.current.modelDesign } : {}) } : {});
   /** what goes with a step of that request: what the page holds, and once, the kept model a part drawn for it became */
   const heldFor = (request: AgentRequest) => {
     const model = modelToName(request, live.current.kept_as, !!live.current.map);
@@ -100,14 +107,18 @@ export function PartChat() {
   // a new part starts a new conversation: the plans before were of another part. The part a request's own first stage drew is that
   // request's part: its conversation stays, and its later stages are asked for on the map just read
   useEffect(() => {
+    // the shape's own checks that stand against it, said once as the part's file is read (ADR-0208 amendment 2)
+    const { warning } = checksToWarn(map ? readOwnChecks(shape) : null, new Set(), "part");
+    const warned: Entry[] = warning ? [{ id: nextId(), role: "checks", heading: warning.heading, lines: warning.lines, note: warning.note }] : [];
     const drawn = drawnFor.current;
     if (drawn) {
       if (!map) return;
       drawnFor.current = null;
+      setEntries((list) => [...list, ...warned]);
       void drive(drawn.id, drawn.request, true);
       return;
     }
-    setEntries([]); planAsking.current = null; setChanging(null);
+    setEntries(warned); planAsking.current = null; setChanging(null);
   }, [map]); // eslint-disable-line react-hooks/exhaustive-deps -- when the part changes
   useEffect(() => {
     if (!bare || !infoRead) return;
@@ -224,6 +235,17 @@ export function PartChat() {
       return;
     }
     adopt(approved.plan, approved.setup, approved.check);
+    // sheets bonded face to face are drawn again half their layups and the adhesive apart (ADR-0206 amendment 26), before anything
+    // is solved on them: the setup carried to the new drawing is the one the plan's later steps work on
+    const fitted = approved.plan.state === "stopped" ? null : await fitBondGap(approved.setup, approved.check);
+    if (fitted) {
+      approved = { ...approved, setup: fitted.setup };
+      const mm = (value: number) => `${Number(value.toFixed(4))} mm`;
+      setEntries((list) => [...list, { id: nextId(), role: "checks", heading: "Drawn again to fit the bond",
+        lines: [`The sheets' middles now lie ${mm(fitted.change.becomes)} apart (${mm(fitted.change.was)} before): half of each layup's thickness and the adhesive's.`,
+          ...fitted.notFound.map((f) => (f.was ? `${f.was}: ${f.says}` : f.says))],
+        note: fitted.notFound.length ? "Everything else of the setup was carried over. State these again on the new part." : "The setup was carried over to the part as drawn now." }]);
+    }
     updateFlow(id, (f) => ({ ...f, stage: "approved", plan: approved.plan, left: JSON.stringify(approved.setup) }));
     if (approved.plan.state === "stopped") return;
     // the part opened as the open-hole coupon (ADR-0171 amendment 6, ADR-0172 amendment 7): the coupon's chat on the FEA page takes it,
@@ -269,7 +291,9 @@ export function PartChat() {
     const solveStep = approved.plan.steps.find((s) => s.tool === "solve");
     if (!solveStep || solveStep.state !== "planned") return;
     try {
-      const job = await startSolve(approved.setup);
+      // a buckling step solves the setup with its analysis set to buckling; the page's own setup stays static (ADR-0171 amendment 11)
+      const solved = solveStep.analysis === "buckling" ? { ...approved.setup, analysis: "buckling", modes: BUCKLING_MODES } : approved.setup;
+      const job = await startSolve(solved, solveStep.mesh_study === true, solveStep.sweep);
       updateFlow(id, (f) => ({ ...f, solve: job }));
     } catch (error) {
       updateFlow(id, (f) => ({ ...f, solveProblem: error instanceof StudioError ? error.message : "The solve could not be started. Try again." }));
@@ -284,7 +308,8 @@ export function PartChat() {
     updateFlowAt(id, (f) => ({ ...f, stage: "approving", problem: null, since: Date.now() }), n);
     const failed = (problem: string, stage: KindFlow["stage"] = "proposed") => updateFlowAt(id, (f) => ({ ...f, stage, problem }), n);
     try {
-      const drawn = await drawPartStage(apiBaseUrl, request.id, n);
+      const before = live.current;
+      const drawn = await drawPartStage(apiBaseUrl, request.id, n, before.map ? { part_map: before.map, setup: before.setup } : {});
       if (drawn.state === "refused") { failed(drawn.problem); return; }
       const bytes = bytesOf(drawn.file_base64);
       if (!bytes) { failed("The drawn part could not be read. Try again."); return; }
@@ -293,7 +318,22 @@ export function PartChat() {
       setEntries((list) => list.map((e) => (e.id === id && e.role === "request"
         ? { ...e, request: { ...now, notPlaced: e.request.notPlaced }, flows: { ...e.flows, [n]: { ...e.flows[n], stage: "approved", plan: plan ?? e.flows[n].plan } } } : e)));
       drawnFor.current = { id, request: now };
-      await openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }));
+      if (drawn.again) {
+        // named sizes changed (ADR-0215): the part drawn again takes the old one's place on the same model, its setup carried over;
+        // what could not be carried is said, never dropped in silence
+        const again = drawn.again;
+        const said = Object.fromEntries((plan ?? request.stages.find((s) => s.n === n)?.plan)?.steps.flatMap((s) =>
+          (s.tool === "change_size" && typeof s.change?.size === "string" ? [[s.change.size, { source: "said" as const, quote: s.quote }]] : [])) ?? []);
+        if (again.notFound.length) {
+          setEntries((list) => [...list, { id: nextId(), role: "checks", heading: "Not carried over to the part drawn again",
+            lines: again.notFound.map((f) => (f.was ? `${f.was}: ${f.says}` : f.says)), note: "Everything else of the setup was carried over. State these again on the new part." }]);
+        }
+        await redraw(new File([bytes as BlobPart], before.file?.name ?? DRAWN_FILE_NAME, { type: "model/step" }), again, said);
+        window.setTimeout(() => { if (drawnFor.current?.id === id && !live.current.map) drawnFor.current = null; }, 3000);
+        return;
+      }
+      // a shape stated as a design of the library is named on the model with its sizes (ADR-0215)
+      await openFile(new File([bytes as BlobPart], DRAWN_FILE_NAME, { type: "model/step" }), statedDesign(plan ?? request.stages.find((s) => s.n === n)?.plan));
       // a drawn file the page could not read leaves no map: the request stays where it is, and the next part starts a new conversation
       window.setTimeout(() => { if (drawnFor.current?.id === id && !live.current.map) drawnFor.current = null; }, 3000);
     } catch (error) {
@@ -311,7 +351,7 @@ export function PartChat() {
     const show = (now: AgentRequest, problem: string | null = null) => setEntries((list) => list.map((e) => {
       if (e.id !== id || e.role !== "request") return e;
       const flows = { ...e.flows };
-      for (const stage of now.stages) if (stage.plan && !flows[stage.n] && stage.plan.state === "proposed") flows[stage.n] = newKindFlow(stage.plan);
+      for (const stage of now.stages) if (stage.plan && stage.plan.state === "proposed" && (!flows[stage.n] || (stage.verifying && flows[stage.n].plan.id !== stage.plan.id))) flows[stage.n] = newKindFlow(stage.plan);
       // a request read again without the part (after a 409) comes back with its numbers not counted: the count before stands
       return { ...e, request: now.notPlaced === null ? { ...now, notPlaced: e.request.notPlaced } : now, flows, problem };
     }));
@@ -385,13 +425,41 @@ export function PartChat() {
       let request: AgentRequest;
       try { request = await partRequests.advance(apiBaseUrl, entry.request.id, heldFor(entry.request)); }
       catch { await new Promise((resolve) => window.setTimeout(resolve, 1500)); continue; }
-      if (request.state !== "waiting" || currentStage(request)?.n !== n) {
+      // a verification's step ended (ADR-0221 amendment 1): its next round is worked, and the stage may wait for the engineer again
+      const worked = request.stages.find((s) => s.n === n);
+      if (request.state !== "waiting" || currentStage(request)?.n !== n || (worked?.verifying && !worked.plan)) {
         const now = request;
         if (movesOn(now)) void drive(id, now);
         else setEntries((list) => list.map((e) => (e.id === id && e.role === "request" ? { ...e, request: now } : e)));
         return;
       }
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
+    }
+  }
+
+  /** The engineer's word to go on at a Verification agent's stage (ADR-0221 amendment 1), on the map and the setup the page holds: its
+   * pass rule confirmed and compared, the next round after a question, or the next round without the step it offered, whose plan is
+   * then put away. A step the round offers arrives as the stage's plan, approved like any other. */
+  async function roundFor(id: number, n: number) {
+    const entry = live.current.entries.find((e) => e.id === id);
+    if (!entry || entry.role !== "request" || comparing) return;
+    setComparing({ id, n });
+    try {
+      const request = await partRequests.round(apiBaseUrl, entry.request.id, n, heldFor(entry.request));
+      const plan = request.stages.find((s) => s.n === n)?.plan ?? null;
+      setEntries((list) => list.map((e) => {
+        if (e.id !== id || e.role !== "request") return e;
+        const flows = { ...e.flows };
+        if (plan?.state === "proposed") flows[n] = newKindFlow(plan);
+        else if (flows[n]?.stage === "proposed") delete flows[n]; // the step left out: its plan can no longer be approved
+        return { ...e, request: request.notPlaced === null ? { ...request, notPlaced: e.request.notPlaced } : request, flows, problem: null };
+      }));
+      if (movesOn(request)) void drive(id, request);
+    } catch (error) {
+      const problem = error instanceof StudioError ? error.message : "The comparison could not be made. Try again.";
+      setEntries((list) => list.map((e) => (e.id === id && e.role === "request" ? { ...e, problem } : e)));
+    } finally {
+      setComparing(null);
     }
   }
 
@@ -414,6 +482,19 @@ export function PartChat() {
               <div>
                 <h4>{capital(map.kind.is)}, {map.walls.length} walls</h4>
                 <p>{capital(map.kind.says)}.</p>
+                {libraryDesign ? (
+                  // the library design the file was matched to (ADR-0215), said where the engineer talks as the tree shows it: a
+                  // proposal until taken, then the part's own named sizes, which a sentence can change
+                  <div data-testid="part-read-design" data-proposed={libraryDesign.proposed ? "true" : undefined}>
+                    <p>{designWords(libraryDesign)}</p>
+                    {libraryDesign.proposed ? (
+                      <div className="studio-buttons">
+                        <button type="button" className="studio-text-button" onClick={takeDesign} data-testid="part-read-design-take">Use these named sizes</button>
+                        <button type="button" className="studio-text-button" onClick={leaveDesign} data-testid="part-read-design-leave">{libraryDesign.from === "file" ? "Not now" : "Not this design"}</button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 {open.length ? (
                   <>
                     <p className="chat-note">Not in the file yet:</p>
@@ -438,6 +519,7 @@ export function PartChat() {
                 <div>
                   {e.role === "request" ? (
                     <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
+                      onRound={(n) => void roundFor(e.id, n)} onChange={(n) => beginChange(e.id, n)} comparing={comparing?.id === e.id ? comparing.n : null}
                       planOf={(stage) => (e.flows[stage.n] ? (
                         <PartPlanCard flow={e.flows[stage.n]} onFlow={(change) => updateFlow(e.id, change, stage.n)} onApprove={() => void approve(e.id, stage.n)}
                           onEdit={() => beginChange(e.id, stage.n)} onPlanAgain={() => void planFor(null, e.request.ask)}
@@ -447,6 +529,13 @@ export function PartChat() {
                     <PartPlanCard flow={e.flow} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)}
                       onEdit={() => edit(e.id, e.flow.plan.ask)} onPlanAgain={() => void planFor(null, e.flow.plan.ask)} />
                   ) : e.role === "reference" ? <FromPages sections={e.sections} />
+                  : e.role === "checks" ? (
+                    <div className="chat-checks" role="status" data-testid="part-chat-checks">
+                      <h4>{e.heading}</h4>
+                      {e.lines.map((line) => <p key={line}>{line}</p>)}
+                      <p className="chat-note">{e.note}</p>
+                    </div>
+                  )
                     : <><h4>{e.title}</h4><p className="chat-problem" role="alert" data-testid="plan-failed">{e.text}</p></>}
                 </div>
               </div>

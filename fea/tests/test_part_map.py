@@ -496,6 +496,21 @@ def test_a_file_of_curves_alone_is_refused_for_having_no_solid_and_no_surface(dr
                                           "surfaces")
 
 
+
+@needs_gmsh
+def test_a_file_whose_faces_no_product_names_is_refused_saying_so_not_as_empty(drawn):
+    """Some older exporters write a solid's faces with no product naming its shape: the kernel reads such a file as empty, and the
+    refusal says the faces are there and why none was read (made here from a box with its SHAPE_DEFINITION_REPRESENTATION left out)."""
+    step = drawn.write(lambda occ: occ.addBox(0, 0, 0, 100, 50, 2))
+    text = step.read_text(encoding="ascii")
+    orphan = step.with_name("orphan.step")
+    orphan.write_text("\n".join(line for line in text.splitlines() if "SHAPE_DEFINITION_REPRESENTATION" not in line) + "\n", encoding="ascii")
+    assert refusal(orphan) == ("The file states 6 faces, and none of them could be read: no product in the file names the shape its faces "
+                               "make (it has no SHAPE_DEFINITION_REPRESENTATION), and a shape is read through the product that names it. "
+                               "Nothing was read from it")
+    assert read_part_map(step)["bodies"][0]["is"] in ("walls", "block")  # the same box, its product kept, reads
+
+
 # --- the drawing beside the map (amendment 3) -------------------------------------------------------------------------------------
 
 ON_WALL_MM = 10 ** -DRAWING_DIGITS  # a point of the drawing is rounded to 0.01 mm: within this of the face it was drawn on
@@ -664,7 +679,8 @@ def test_the_library_holds_parts_of_every_kind_the_map_names():
 
 
 AGENT_FIXTURES = Path(__file__).parents[2] / "tests" / "fixtures" / "part-agent"
-AGENT_PARTS = ("product-wing", "plate-two-holes", "t-joint", "skin-panel-surface", "stiffened-skin-surfaces", "open-hole-panel-surface")
+AGENT_PARTS = ("product-wing", "plate-two-holes", "t-joint", "skin-panel-surface", "stiffened-skin-surfaces", "open-hole-panel-surface",
+               "doubler-on-plate-surfaces")
 AGENT_MM = 1e-5  # how far a number of a committed map may lie from today's read: the map writes six decimals
 
 

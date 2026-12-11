@@ -1,0 +1,97 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "box-spar",
+ "name": "Rectangular box spar",
+ "called": [
+  "box spar",
+  "box beam",
+  "box section",
+  "rectangular tube",
+  "square tube",
+  "spar"
+ ],
+ "kind": "box beam",
+ "words": "A rectangular box beam open at its ends: four flat walls joined into a ring round its length. Also called a box spar, a box section or a rectangular tube; used as a wing spar or a beam.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "length_mm",
+   "role": "the box's length, along x",
+   "value": 800,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "width_mm",
+   "role": "the box's width, between the side walls' mid-surfaces (y)",
+   "value": 30,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "height_mm",
+   "role": "the box's height, between the top and bottom walls' mid-surfaces (z)",
+   "value": 40,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "length_mm": 800,
+   "width_mm": 30,
+   "height_mm": 40
+  },
+  "moves": [
+   {
+    "id": "box",
+    "move": "tube",
+    "section": {
+     "is": "rectangle",
+     "width_mm": {
+      "size": "width_mm"
+     },
+     "height_mm": {
+      "size": "height_mm"
+     }
+    },
+    "length_mm": {
+     "size": "length_mm"
+    },
+    "along": "x"
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "box beam",
+  "walls": [
+   [
+    800,
+    40
+   ],
+   [
+    800,
+    40
+   ],
+   [
+    800,
+    30
+   ],
+   [
+    800,
+    30
+   ]
+  ],
+  "holes": 0,
+  "fills": [
+   1.0,
+   1.0,
+   1.0,
+   1.0
+  ]
+ }
+}

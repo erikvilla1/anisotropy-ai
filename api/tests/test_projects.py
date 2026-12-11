@@ -190,6 +190,13 @@ def test_a_model_is_a_project_of_its_own_kind_and_its_file_receipt_is_the_server
     assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content=solved)).json()["content"]["model"]["solve"] == solved["model"]["solve"]
     for bad in ({"job": 3, "setup": {}}, {"job": "x"}, "done"):
         assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "solve": bad}})).status_code == 422
+    # the library design its part is, by id with its named sizes (ADR-0215); anything else under `design` is refused
+    design = {"id": "plate-with-holes", "sizes": {"length_mm": 200, "hole_d_mm": 6.35, "hole_count": 2, "skew_degrees": 0.0}}
+    named = recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "design": design}}))
+    assert named.status_code == 200 and named.json()["content"]["model"]["design"] == design
+    for bad in ({"id": "x"}, {"id": "", "sizes": {}}, {"id": "x", "sizes": {"length": 200}}, {"id": "x", "sizes": {"length_mm": "200"}},
+                {"id": "x", "sizes": {"hole_count": True}}, {"id": "x", "sizes": {}, "name": "a plate"}, "plate-with-holes"):
+        assert recording.put(f"/v1/projects/{pid}", json=body(kind="model", name="bracket.step", content={"model": {**MODEL["model"], "design": bad}})).status_code == 422
     # the other routes of a project say what a model is not
     assert recording.post(f"/v1/projects/{pid}/setup-changes", json={"changes": [], "base": None}).status_code == 422
 

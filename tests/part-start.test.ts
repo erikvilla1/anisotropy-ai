@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { routeWorkspace } from "../lib/draft";
-import { PART_START_KEY, bytesOf, lengthsIn, putPartStart, startOutcome, startsAPart, statesSizes, takePartStart } from "../lib/part-start";
+import { PART_START_KEY, bytesOf, holdsOrLoadsAtAPoint, lengthsIn, plateNeedsAPart, plateStartsOnModel, putPartStart, startOutcome, startsAPart, statesSizes, takePartStart } from "../lib/part-start";
 import { readPartDrawn, readPlanOutput } from "../lib/studio-api";
 
 // ADR-0206 amendment 2: a whole problem with no file, sent from the start box, read for the shape of its part, drawn and handed to the part's page
@@ -16,6 +16,10 @@ test("a statement says enough of a part when it writes two lengths with their un
   assert.equal(statesSizes("a plate 12 in by 3 in with a 0.25 in hole"), true);
   assert.equal(statesSizes("a bracket 1.2 m long and 30cm wide"), true);
   assert.equal(statesSizes("a 300 mm strip, pull it 10 kN"), false, "one length is no part");
+  assert.equal(lengthsIn("Hatch cover 500 x 350 mm, hinged on a long edge"), 2, "sizes written together before one unit are each a length");
+  assert.equal(lengthsIn("a skin bay 18 by 12 in, and a 300 × 220 × 3 mm cover"), 5);
+  assert.equal(statesSizes("a cover 300x220mm"), true);
+  assert.equal(statesSizes("a [0/90]2s layup, 2 x 3 plies"), false, "numbers multiplied with no unit are no lengths");
   assert.equal(statesSizes("pull it with 300 N/mm over 20 N/m"), false, "a load by the length is no length");
   assert.equal(statesSizes("What is a mesh convergence study?"), false);
   assert.equal(statesSizes("ABD matrix of a [0/90]s laminate"), false);
@@ -57,6 +61,18 @@ test("the drawn part is read as its file or the sentence of why not", () => {
   assert.throws(() => readPartDrawn({ state: "drawn" }));
 });
 
+test("a part drawn again is read whole: its description, its named sizes, the set-up carried and what could not be", () => {
+  const again = { state: "drawn", file_base64: "SVNP", description: { schema: "anisotropy.drawn-part.v2" }, design: { id: "flat-wing-rib", sizes: { chord_mm: 400 } },
+    setup: { regions: [], supports: [{ id: "s1" }], loads: [] }, not_found: [{ in: "loads", id: "l1", was: "edge 4", says: "No edge is where this one was." }] };
+  assert.deepEqual(readPartDrawn(again), { state: "drawn", file_base64: "SVNP", again: { description: again.description, design: again.design, setup: again.setup,
+    notFound: [{ id: "l1", was: "edge 4", says: "No edge is where this one was." }] } });
+  const bare = readPartDrawn({ ...again, not_found: undefined });
+  assert.deepEqual(bare.state === "drawn" ? bare.again?.notFound : null, []);
+  // a set-up without its named sizes, or with a list missing, is not taken in part
+  assert.throws(() => readPartDrawn({ ...again, design: null }));
+  assert.throws(() => readPartDrawn({ ...again, setup: { regions: [], supports: [] } }));
+});
+
 function storage() {
   const kept = new Map<string, string>();
   return { kept, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } };
@@ -77,4 +93,75 @@ test("a drawn part waits for the part's page in this tab and is taken once, with
   assert.equal(takePartStart(tab, 1000), null);
   assert.deepEqual([...bytesOf(drawn.file_base64)!].map((b) => String.fromCharCode(b)).join(""), "ISO-10303-21;");
   assert.equal(bytesOf("not base64 !"), null);
+});
+
+// ADR-0206 amendment 16: a plate stated with its sizes starts on the one model where the deployment says so
+
+test("a plate with its sizes starts on the one model only where the deployment says so; a coupon of a test and a plate with no sizes keep their page", () => {
+  const READS = { modelReads: true, plates: true };
+  const on = { platesOnModel: true, plates: true }, off = { platesOnModel: false, plates: true };
+  const plate = "Analyse a flat plate 300 mm by 200 mm, [0/45/-45/90]s IM7/8552, simply supported on all edges under 10 kPa";
+  const ask = routeWorkspace(plate, READS);
+  assert.deepEqual(ask, { route: "draft", page: "coupon" }, "today it is sent for a first draft on the plate's page");
+  assert.equal(plateStartsOnModel(plate, ask, on), true);
+  assert.equal(plateStartsOnModel(plate, ask, off), false, "the switch is off: as before");
+  const bare = "Analyse a carbon plate clamped on all edges under 10 kPa";
+  assert.equal(plateStartsOnModel(bare, routeWorkspace(bare, READS), on), false, "no sizes to draw a panel from");
+  const coupon = "Run a tension test of a [0/90]2s IM7/8552 coupon 250 mm long and 25 mm wide";
+  assert.equal(plateStartsOnModel(coupon, routeWorkspace(coupon, READS), on), false, "a coupon of a test keeps its page");
+  const wing = "Design a wing with a 2 m span and a 300 mm chord, check it at 500 N";
+  assert.equal(plateStartsOnModel(wing, routeWorkspace(wing, READS), on), false);
+});
+
+// ADR-0206 amendment 27: a plate held or loaded at a point or a corner starts as a part, which can state that place
+
+test("a plate held or loaded at a point or a corner starts as a part on every deployment; a place a result is read at changes nothing", () => {
+  const READS = { modelReads: true, plates: true };
+  const needs = (said: string) => plateNeedsAPart(said, routeWorkspace(said, READS), { plates: true });
+  const sign = "Check a flat plate 420 mm by 260 mm, [0/90]3s IM7/8552, clamped along the left edge with a 3 kg lamp hung from the far top corner";
+  assert.deepEqual(routeWorkspace(sign, READS), { route: "draft", page: "coupon" }, "today it is sent for a first draft on the plate's page");
+  assert.equal(needs(sign), true);
+  assert.equal(needs("Analyse a carbon plate 600 x 400 mm, [0/45/-45/90]s, resting on its four corners under 2 kPa"), true, "held at corners");
+  assert.equal(needs("Analyse a glass plate 15 in by 10 in, [0/90]4s, clamped on all edges with a point load of 40 lbf in the middle"), true);
+  assert.equal(needs("Run a plate 300 mm by 200 mm, [0/90]2s IM7/8552, fixed on the left edge, and a concentrated force of 50 N at the centre"), true);
+  const face = "Analyse a flat plate 300 mm by 200 mm, [0/45/-45/90]s IM7/8552, simply supported on all edges under 10 kPa, and tell me the deflection at the free corner";
+  assert.equal(needs(face), false, "a result read at a corner is no load there");
+  assert.equal(needs("Analyse a plate 300 mm by 200 mm, [0/90]2s IM7/8552, fix the left edge and pull the right edge with 500 N"), false);
+  assert.equal(needs("Analyse a carbon plate clamped on one edge with 2 kg hung from a corner"), false, "no sizes to draw a panel from");
+  assert.equal(holdsOrLoadsAtAPoint("a bracket with rounded corners, 200 mm by 80 mm"), false, "a corner of the shape is no place held or loaded");
+  assert.equal(holdsOrLoadsAtAPoint("a 5 N load at each corner"), true);
+});
+
+test("a shape stated as a library design is read with its sizes and where each came from (ADR-0215)", async () => {
+  const { statedDesign, DESIGN_STEP } = await import("../lib/part-start");
+  const step = (change: Record<string, unknown>) => ({ steps: [{ n: 1, role: "Geometry", tool: DESIGN_STEP, line: "", quote: "wing rib", regions: [], change, question: null, state: "proposed", note: null }] }) as never;
+  const change = { description: { schema: "anisotropy.drawn-part.v2" }, design: { id: "flat-wing-rib", sizes: { chord_mm: 450, hole_count: 3 } },
+    sources: { chord_mm: { source: "said", quote: "450 mm chord" }, hole_count: { source: "agent", quote: null } }, proposed: ["hole_count"],
+    shown: { name: "Flat wing rib", sizes: [{ name: "chord_mm", role: "the chord", unit: "mm" }, { name: "hole_count", role: "how many lightening holes", unit: "count" }] } };
+  const stated = statedDesign(step(change));
+  assert.deepEqual(stated?.design, { design: "flat-wing-rib", name: "Flat wing rib", kind: "", drawn: change.description, sizes: [
+    { name: "chord_mm", role: "the chord", unit: "mm", value: 450, measured: false }, { name: "hole_count", role: "how many lightening holes", unit: "count", value: 3, measured: false }] });
+  assert.deepEqual(stated?.sources, { chord_mm: { source: "said", quote: "450 mm chord" }, hole_count: { source: "agent", quote: null } });
+  // a step that does not read names no design: the part is still a drawn part
+  assert.equal(statedDesign(step({ ...change, shown: null })), null);
+  assert.equal(statedDesign(step({ ...change, design: { id: "flat-wing-rib", sizes: { chord_mm: 450 } } })), null);
+  assert.equal(statedDesign({ steps: [] } as never), null);
+});
+
+test("a statement that names a library design before any word of another kind of work starts as a part (ADR-0215)", async () => {
+  const { namedDesignStarts } = await import("../lib/part-start");
+  const route = (words: string) => routeWorkspace(words, { modelReads: true, plates: true });
+  const rib = "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.";
+  assert.equal(route(rib).route, "draft", "by its words alone the start box would draft a wing");
+  assert.equal(namedDesignStarts(rib, "wing rib", route), true);
+  assert.equal(namedDesignStarts("A flat rib for a NACA 2412 wing, chord 300 mm", "rib", route), true);
+  assert.equal(namedDesignStarts("Rib with a NACA 23012 section, 400 mm chord.", "rib", route), true);
+  assert.equal(namedDesignStarts("an L-bracket with 50 mm legs", "l bracket", route), true, "a name spelled with a hyphen is the same name");
+  // another kind of work named first keeps its page
+  assert.equal(namedDesignStarts("a 2 m wing with a rib every 200 mm", "rib", route), false);
+  assert.equal(namedDesignStarts("Repair the C-channel with a stepped patch", "c-channel", route), false);
+  // no name, or a name the statement does not spell: nothing changes
+  assert.equal(namedDesignStarts(rib, null, route), false);
+  assert.equal(namedDesignStarts(rib, "hat stringer", route), false);
+  assert.equal(namedDesignStarts("a calibre 50 mm tube", "rib", route), false, "a name inside another word is not the name");
 });

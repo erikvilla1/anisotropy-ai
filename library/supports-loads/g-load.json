@@ -1,0 +1,93 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "g-load",
+ "is": "situation",
+ "name": "Own weight or a g-load",
+ "means": "A part accelerated as a whole, its own walls' mass times the acceleration: gravity at 1 g, a manoeuvre or landing at several g.",
+ "states": {
+  "loads": [
+   {
+    "id": "L1",
+    "is": "acceleration",
+    "on": [
+     "W1"
+    ],
+    "acceleration_m_s2": [
+     0,
+     0,
+     -29.43
+    ]
+   }
+  ]
+ },
+ "words": [
+  "3 g",
+  "g-load",
+  "load factor",
+  "manoeuvre",
+  "landing load",
+  "inertia",
+  "dynamic load factor",
+  "n g"
+ ],
+ "when": "The load is the part's mass being accelerated. n g is n x 9.81 m/s^2 along the direction the acceleration loads the part (down for weight). Masses the part carries add their own forces where they attach.",
+ "instead": [
+  {
+   "entry": "acceleration",
+   "when": "only the load's form is needed"
+  },
+  {
+   "entry": "mass-on-a-bracket",
+   "when": "a carried component's weight is the load"
+  }
+ ],
+ "example": {
+  "says": "Clamp E1 of a made-up strip 200 mm long (y) and 50 mm wide (x), its ends E1 (y = 0) and E3 (y = 200), its sides E4 (x = 0) and E2 (x = 50) and load it at 3 g downward, z up.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "acceleration",
+     "on": [
+      "W1"
+     ],
+     "acceleration_m_s2": [
+      0,
+      0,
+      -29.43
+     ]
+    }
+   ]
+  }
+ },
+ "check": "The reactions sum to the walls' mass times 29.43 m/s^2. Every ply needs a density.",
+ "mistake": "A g-load in g where m/s^2 is asked (3 instead of 29.43), and leaving out the carried masses, which on a light composite part are often most of the load.",
+ "related": [
+  "acceleration",
+  "mass-on-a-bracket"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

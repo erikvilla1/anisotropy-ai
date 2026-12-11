@@ -1,0 +1,97 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "cover-ply",
+ "is": "term",
+ "name": "Cover ply",
+ "means": "One or more extra plies laid over a flush patch and a ring of the laminate around it, often at 45 degrees, reaching a set overlap past the widest cut.",
+ "carries": "It bridges the outermost ledge, where the shear and peel are highest, taking some load over the top and protecting the patch's edge.",
+ "states": {
+  "cover": {
+   "layup": [
+    45,
+    -45
+   ],
+   "overlap": 12
+  }
+ },
+ "words": [
+  "cap ply",
+  "doubler ply",
+  "extra ply",
+  "outer ply",
+  "sacrificial ply",
+  "over-ply"
+ ],
+ "example": {
+  "says": "Two cover plies at plus and minus 45 degrees reaching 12 mm past the widest step.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ]
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 20
+   },
+   "steps": {
+    "count": 3,
+    "length": 10
+   },
+   "cover": {
+    "layup": [
+     45,
+     -45
+    ],
+    "overlap": 12
+   }
+  }
+ },
+ "mistake": "Ending the cover ply right at the cut. It must reach past the widest cut, or its own edge adds a peel peak on top of the ledge's.",
+ "related": [
+  "stepped-flush-repair",
+  "overlap",
+  "peel-stress"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "Most flush repairs, to protect the patch's edge and ease the outermost ledge.",
+ "instead": [
+  {
+   "entry": "stepped-flush-repair",
+   "when": "the surface must be exactly flush, so no ply goes over the patch and the outermost ledge carries alone"
+  }
+ ],
+ "check": "The cover's overlap past the widest cut, and the shear and peel under its edge."
+}

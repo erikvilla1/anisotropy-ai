@@ -1,0 +1,558 @@
+{
+ "job_id": "5d1f2c3a-7777-4888-9999-000000000001",
+ "state": "done",
+ "started_at": "2026-11-26T09:00:00+00:00",
+ "finished_at": "2026-11-26T09:00:00+00:00",
+ "stage": null,
+ "stages_done": [
+  "check",
+  "mesh",
+  "solve",
+  "read",
+  "twin"
+ ],
+ "stages": [
+  "check",
+  "mesh",
+  "solve",
+  "read",
+  "settle",
+  "refine",
+  "study",
+  "cases",
+  "twin"
+ ],
+ "message": "Solved: the lowest strength ratio is 7.759 (max_stress) on wall W1, ply 2; the largest displacement is 0.04841 mm on wall W1; the stress at the holes of wall W1 is not known from this mesh; the lowest buckling factor is 0.06983",
+ "run_id": null,
+ "result": {
+  "schema": "anisotropy.part-result.v1",
+  "state": "solved",
+  "mesh": {
+   "elements": 4360,
+   "nodes": 4525,
+   "element_size_mm": 2.8,
+   "element": "MITC4",
+   "element_size_from": "the part's 15720.4 mm2 over about 2000 elements, and at least 4 across its narrowest wall (80 mm), to two figures",
+   "quality": {
+    "elements": 4360,
+    "corner_angle_degrees": {
+     "least": 48.66,
+     "least_wall": "W1",
+     "most": 134.7,
+     "most_wall": "W1"
+    },
+    "aspect_ratio": {
+     "most": 2.578,
+     "wall": "W1",
+     "at_mm": [
+      42.58,
+      35.63,
+      0.0
+     ]
+    },
+    "limits": {
+     "aspect_ratio_most": 10.0,
+     "corner_angle_least_degrees": 10.0,
+     "corner_angle_most_degrees": 160.0
+    },
+    "poor": 0,
+    "poor_on": {},
+    "beside_lowest": [],
+    "says": "All 4,360 elements are well shaped: corners between 48.7 and 135 degrees, sides at most 2.58 to 1"
+   }
+  },
+  "displacement": {
+   "largest_mm": 0.0484106,
+   "at_mm": [
+    200.0,
+    40.0,
+    0.0
+   ],
+   "wall": "W1",
+   "vector_mm": [
+    -0.048411,
+    5e-06,
+    0.0
+   ]
+  },
+  "walls": [
+   {
+    "id": "W1",
+    "name": "Skin panel",
+    "lowest_strength_ratio": 7.75879,
+    "ply": 2,
+    "angle_degrees": 90.0,
+    "at_mm": [
+     151.941261,
+     47.750964,
+     0.54864
+    ],
+    "criterion": "max_stress",
+    "mode": "in-plane shear",
+    "region": "R1",
+    "at_free_edge": true,
+    "at_hole_edge": "H2",
+    "hot_spots": [
+     {
+      "lowest_strength_ratio": 7.75879,
+      "ply": 2,
+      "angle_degrees": 90.0,
+      "mode": "in-plane shear",
+      "at_mm": [
+       151.941261,
+       47.750964,
+       0.54864
+      ],
+      "at_hole_edge": "H2"
+     },
+     {
+      "lowest_strength_ratio": 9.37118,
+      "ply": 1,
+      "angle_degrees": 0.0,
+      "mode": "in-plane shear",
+      "at_mm": [
+       152.500719,
+       32.33109,
+       0.73152
+      ]
+     },
+     {
+      "lowest_strength_ratio": 10.7894,
+      "ply": 3,
+      "angle_degrees": 0.0,
+      "mode": "in-plane shear",
+      "at_mm": [
+       48.436767,
+       44.792946,
+       0.36576
+      ]
+     },
+     {
+      "lowest_strength_ratio": 10.7965,
+      "ply": 6,
+      "angle_degrees": 0.0,
+      "mode": "in-plane shear",
+      "at_mm": [
+       48.436702,
+       35.207085,
+       -0.18288
+      ]
+     },
+     {
+      "lowest_strength_ratio": 18.3208,
+      "ply": 2,
+      "angle_degrees": 90.0,
+      "mode": "in-plane shear",
+      "at_mm": [
+       144.105464,
+       33.115251,
+       0.54864
+      ]
+     }
+    ],
+    "ratio_area": {
+     "wall_area_mm2": 15720.847,
+     "below": [
+      {
+       "ratio": 1.0,
+       "share": 0.0
+      },
+      {
+       "ratio": 1.5,
+       "share": 0.0
+      },
+      {
+       "ratio": 2.0,
+       "share": 0.0
+      },
+      {
+       "ratio": 3.0,
+       "share": 0.0
+      }
+     ],
+     "within_of_lowest": [
+      {
+       "times": 1.1,
+       "ratio": 8.53467,
+       "share": 0.0
+      },
+      {
+       "times": 1.5,
+       "ratio": 11.6382,
+       "share": 0.0004
+      },
+      {
+       "times": 2.0,
+       "ratio": 15.5176,
+       "share": 0.0014
+      }
+     ],
+     "read_from": "each element's lowest ratio over every ply face under its four in-plane points, its area its corners'"
+    },
+    "largest_stress": {
+     "sigma1_tension": {
+      "MPa": 40.4507,
+      "ply": 7,
+      "angle_degrees": 90.0,
+      "face": "toward side B",
+      "at_mm": [
+       157.980718,
+       40.392278,
+       -0.54864
+      ],
+      "at_hole_edge": "H2",
+      "value_known": true
+     },
+     "sigma1_compression": {
+      "MPa": -177.357,
+      "ply": 1,
+      "angle_degrees": 0.0,
+      "face": "toward side B",
+      "at_mm": [
+       150.391776,
+       47.980752,
+       0.54864
+      ],
+      "at_hole_edge": "H2",
+      "value_known": true
+     },
+     "sigma2_tension": {
+      "MPa": 2.26591,
+      "ply": 8,
+      "angle_degrees": 0.0,
+      "face": "toward side B",
+      "at_mm": [
+       157.980718,
+       40.392278,
+       -0.73152
+      ],
+      "at_hole_edge": "H2",
+      "value_known": true
+     },
+     "sigma2_compression": {
+      "MPa": -9.9349,
+      "ply": 2,
+      "angle_degrees": 90.0,
+      "face": "toward side A",
+      "at_mm": [
+       150.391776,
+       47.980752,
+       0.54864
+      ],
+      "at_hole_edge": "H2",
+      "value_known": true
+     },
+     "tau12": {
+      "MPa": -11.7478,
+      "ply": 2,
+      "angle_degrees": 90.0,
+      "face": "toward side A",
+      "at_mm": [
+       151.941261,
+       47.750964,
+       0.54864
+      ],
+      "at_hole_edge": "H2",
+      "value_known": true
+     }
+    },
+    "lowest_face": {
+     "ply": 2,
+     "angle_degrees": 90.0,
+     "face": "toward side A",
+     "height_mm": 0.54864,
+     "stress_MPa": [
+      -4.15426,
+      -5.06181,
+      -11.7478
+     ],
+     "strength_ratio": 7.75879,
+     "mode": "in-plane shear",
+     "value_known": true
+    }
+   }
+  ],
+  "first_ply_failure": null,
+  "strength_ratios_missing": null,
+  "supports": [
+   {
+    "id": "S1",
+    "holds": "clamped",
+    "force_N": [
+     2000.0,
+     -6.26832e-13,
+     -3.66042e-25
+    ],
+    "moment_N_mm": [
+     7.06385e-25,
+     5.86767e-23,
+     -1.12151e-09
+    ],
+    "about_mm": [
+     0.0,
+     40.0,
+     0.0
+    ]
+   }
+  ],
+  "loads": [
+   {
+    "id": "L1",
+    "force_N": [
+     -2000.0,
+     0.0,
+     0.0
+    ]
+   }
+  ],
+  "probes": [],
+  "checks": [
+   {
+    "name": "equilibrium",
+    "passed": true,
+    "says": "the supports' reactions balance the applied loads to 1.0e-14 of the forces added up"
+   },
+   {
+    "name": "moment equilibrium",
+    "passed": true,
+    "says": "the supports' moments balance the loads' moments about the part's middle to 1.3e-14 of the moments added up"
+   },
+   {
+    "name": "mesh at small features",
+    "passed": true,
+    "features": [],
+    "walls": [],
+    "says": "at 2.8 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements"
+   },
+   {
+    "name": "curved walls",
+    "passed": true,
+    "rise": 0.0,
+    "mark": 0.01,
+    "walls": [],
+    "says": "the walls' curvature leaves this answer's displacement within 1 % of a firm joint of rotations inside them (under 0.01 % estimated)"
+   },
+   {
+    "name": "stress at holes",
+    "passed": false,
+    "walls": [
+     "W1"
+    ],
+    "peaks": [
+     {
+      "wall": "W1",
+      "peak": 5.458,
+      "along_degrees": 0.0
+     }
+    ],
+    "measured_to": 3.4538,
+    "fails_all_the_same": false,
+    "says": "beside its holes the laminate of W1 peaks at 5.458 times the far stress, pulled at 0 degrees to its 0 degree direction, past the 3.454 that 64 elements round a hole are measured to read within 1 %: a peak this sharp is read low, so the strength ratio of W1 can read high, and it is not known from this mesh"
+   },
+   {
+    "name": "buckling",
+    "passed": false,
+    "factor": 0.0698256,
+    "says": "the loads times 0.06983 buckle the part (mode 1, on W1, across the wall): it buckles before its loads are reached, so the stresses and displacements answered for the full loads do not stand"
+   },
+   {
+    "name": "twin",
+    "passed": true,
+    "displacement": 0.002272,
+    "stress_median": 0.000859,
+    "stress_95th": 0.010768,
+    "stress_largest": 0.055217,
+    "faces": 237568,
+    "elements_away": 3712,
+    "thick": [],
+    "says": "on the same mesh this answer's displacements are within 0.23 % of a second solver's largest, and its ply stresses away from supports, forces, joints and free edges within 1.08 % of the second solver's largest stress at 95 % of 237568 faces (median 0.09 %, largest 5.52 %)",
+    "not_compared": "this answer and the second solver's are not compared within two elements of a support, a force, a joint between walls or a free edge: at the first three both solvers' stresses change with the mesh, and beside a free edge the second solver's shell model lets plies at an angle move against each other through the thickness, so its ply stress there can differ from laminate theory by a tenth or more"
+   },
+   {
+    "name": "buckling twin",
+    "passed": true,
+    "run": true,
+    "difference": 0.00528065,
+    "compared": 4,
+    "theirs": [
+     0.0698538,
+     0.398598,
+     0.608638,
+     0.948725
+    ],
+    "says": "a second solver, on the same mesh, finds the buckling factors 0.06985, 0.3986, 0.6086, 0.9487: mode 2 differs most, by 0.53 % (within 3 %)"
+   }
+  ],
+  "solver": {
+   "name": "our shell",
+   "version": "0.1.0",
+   "seconds": 4.462
+  },
+  "seconds": 5.448,
+  "analysis": "buckling",
+  "buckling": {
+   "lowest_factor": 0.0698256,
+   "modes": [
+    {
+     "mode": 1,
+     "factor": 0.0698256,
+     "moves_most": {
+      "wall": "W1",
+      "at_mm": [
+       200.0,
+       40.0,
+       0.0
+      ],
+      "how": "across the wall"
+     }
+    },
+    {
+     "mode": 2,
+     "factor": 0.400714,
+     "moves_most": {
+      "wall": "W1",
+      "at_mm": [
+       200.0,
+       0.0,
+       0.0
+      ],
+      "how": "across the wall"
+     }
+    },
+    {
+     "mode": 3,
+     "factor": 0.608299,
+     "moves_most": {
+      "wall": "W1",
+      "at_mm": [
+       142.0,
+       40.0,
+       0.0
+      ],
+      "how": "across the wall"
+     }
+    },
+    {
+     "mode": 4,
+     "factor": 0.951084,
+     "moves_most": {
+      "wall": "W1",
+      "at_mm": [
+       133.333333,
+       0.0,
+       0.0
+      ],
+      "how": "across the wall"
+     }
+    }
+   ],
+   "reversed_lowest_factor": null
+  },
+  "standing": {
+   "schema": "anisotropy.part-standing.v1",
+   "trusted": false,
+   "governing": {
+    "wall": "W1",
+    "ratio": 7.75879,
+    "ply": 2,
+    "at_mm": [
+     151.941261,
+     47.750964,
+     0.54864
+    ],
+    "criterion": "max_stress",
+    "mode": "in-plane shear"
+   },
+   "checks": [
+    {
+     "name": "balance",
+     "verdict": "pass",
+     "says": "the supports' reactions balance the loads in force and in moment",
+     "walls": []
+    },
+    {
+     "name": "held",
+     "verdict": "pass",
+     "says": "the supports hold the part against every rigid motion",
+     "walls": []
+    },
+    {
+     "name": "mesh at small features",
+     "verdict": "pass",
+     "says": "at 2.8 mm every hole has the elements round it that reading the stress beside it takes, every curve is followed closely enough, and every wall is wide enough for its elements",
+     "walls": []
+    },
+    {
+     "name": "stress at holes",
+     "verdict": "warn",
+     "says": "beside its holes the laminate of W1 peaks at 5.458 times the far stress, pulled at 0 degrees to its 0 degree direction, past the 3.454 that 64 elements round a hole are measured to read within 1 %: a peak this sharp is read low, so the strength ratio of W1 can read high, and it is not known from this mesh",
+     "walls": [
+      "W1"
+     ]
+    },
+    {
+     "name": "mesh quality",
+     "verdict": "pass",
+     "says": "all 4,360 elements are well shaped: corners between 48.7 and 135 degrees, sides at most 2.58 to 1",
+     "walls": []
+    },
+    {
+     "name": "second solver",
+     "verdict": "pass",
+     "says": "a second solver gives the same displacements and stresses away from supports, loads, joints and free edges; it also finds the buckling factors 0.06985, 0.3986, 0.6086, 0.9487: mode 2 differs most, by 0.53 % (within 3 %)",
+     "walls": []
+    },
+    {
+     "name": "singular point",
+     "verdict": "pass",
+     "says": "no wall's lowest strength ratio lies at a point force, the end of a held edge or a joint at an angle",
+     "walls": []
+    },
+    {
+     "name": "linear",
+     "verdict": "pass",
+     "says": "the largest displacement, 0.0484 mm on W1, is small enough for a linear answer",
+     "walls": []
+    },
+    {
+     "name": "shell",
+     "verdict": "pass",
+     "says": "every wall is at least 10 times as wide as its laminate is thick",
+     "walls": []
+    },
+    {
+     "name": "buckling",
+     "verdict": "fail",
+     "says": "the loads times 0.06983 buckle the part (mode 1, on W1, across the wall): it buckles before its loads are reached, so the stresses and displacements answered for the full loads do not stand",
+     "walls": [
+      "W1"
+     ]
+    },
+    {
+     "name": "hand value",
+     "verdict": "not run",
+     "says": "no hand value is worked for a part of any shape yet",
+     "walls": []
+    },
+    {
+     "name": "solver warnings",
+     "verdict": "not run",
+     "says": "the solvers' own warnings are not read yet",
+     "walls": []
+    }
+   ],
+   "opening": "Lowest strength ratio 7.76 on W1, ply 2. Lowest buckling factor 0.06983 (mode 1; it moves most on W1, across the wall). Not to be trusted yet: Beside its holes the laminate of W1 peaks at 5.458 times the far stress, pulled at 0 degrees to its 0 degree direction, past the 3.454 that 64 elements round a hole are measured to read within 1 %: a peak this sharp is read low, so the strength ratio of W1 can read high, and it is not known from this mesh. The loads times 0.06983 buckle the part (mode 1, on W1, across the wall): it buckles before its loads are reached, so the stresses and displacements answered for the full loads do not stand. The reactions balance the loads; the supports hold the part against every rigid motion; the mesh is fine enough at its small features; its elements are well shaped; a second solver agrees; no lowest strength ratio sits on a singular point; the deflection is small enough for a linear answer; every wall is thin enough for a shell. Not checked: hand value and solver warnings.",
+   "situations": [
+    "unsettled"
+   ],
+   "skills": [
+    {
+     "name": "settled",
+     "when": "a result's value may still move with the mesh, or a second solver differs",
+     "says": "A value is settled when one more refinement moves it by less than the stated mark. A value beside a coarse feature, on a singular point, or one a second solver disputes is not shown settled. Never report it as the answer: give it as what this mesh reads, say what would settle it, and ask before a finer solve. <size> is the finest solved mesh's element size over 1.5, worked out, never asked. Say: \"This mesh reads <value>, but it is not shown settled: <why>. A solve at <size> mm would show whether it moves. Shall I run it?\""
+    }
+   ]
+  }
+ },
+ "problem": null
+}

@@ -14,6 +14,7 @@ import { readShapeParts, type ModelDownload, type ShapeParts } from "./model-sha
 import { readSuggestion, type Suggestion } from "./result-suggestion";
 import { readRepairSuggestion, type RepairSuggestion } from "./repair-suggestion";
 import { readWingSuggestion, type WingSuggestion } from "./wing-suggestion";
+import { readDesignSearch, type RepairFound, type RepairSearch, type WingFound, type WingSearch } from "./design-search";
 import { ANALYSIS_UNAVAILABLE, ANSWER_UNREADABLE, customerText, DOWNLOAD_LABELS, failedText, FILE_URL_KEY, JOB_GONE, RESULTS_UNREADABLE, sentence } from "./studio-copy";
 
 export const ACTOR = "studio";
@@ -1038,9 +1039,12 @@ function readRepairPlies(payload: unknown): RepairPliesJob {
 
 /** Start carrying a repair until its plies and its bond cannot hold the load (ADR-0141 amendment 1): a job, since it takes minutes.
  * The engine reads the description first; a repair that lacks the plies' fracture energies is refused with the list. `finer` asks
- * for a mesh that many steps finer than the run's own. Poll it with `getRepairPlies` until it is neither queued nor running. */
-export async function startRepairPlies(apiBaseUrl: string, repair: RepairDescription, finer = 0, signal?: AbortSignal): Promise<RepairPliesJob> {
-  return readRepairPlies(await call(`${base(apiBaseUrl)}/v1/repairs/plies`, { method: "POST", headers, body: JSON.stringify({ repair, finer }), signal }, "starting the repair's run"));
+ * for a mesh that many steps finer than the run's own. `settles` (with `finer` 2) names the same repair's done runs on its own mesh and
+ * one step finer: the run joins them as the last of a study and says how far the load may still move (ADR-0141 amendment 7). Poll it
+ * with `getRepairPlies` until it is neither queued nor running. */
+export async function startRepairPlies(apiBaseUrl: string, repair: RepairDescription, finer = 0, signal?: AbortSignal, settles?: readonly string[]): Promise<RepairPliesJob> {
+  const body = JSON.stringify(settles ? { repair, finer, settles } : { repair, finer });
+  return readRepairPlies(await call(`${base(apiBaseUrl)}/v1/repairs/plies`, { method: "POST", headers, body, signal }, "starting the repair's run"));
 }
 
 export async function getRepairPlies(apiBaseUrl: string, jobId: string, signal?: AbortSignal): Promise<RepairPliesJob> {
@@ -1071,6 +1075,20 @@ export async function previewWingChange(apiBaseUrl: string, wing: WingDescriptio
 export async function suggestWingChange(apiBaseUrl: string, wing: WingDescription, signal?: AbortSignal): Promise<WingSuggestion> {
   const payload = await call(`${base(apiBaseUrl)}/v1/wings/suggestion`, { method: "POST", headers, body: JSON.stringify({ wing }), signal }, "finding a change to try");
   try { return readWingSuggestion(payload); } catch { throw unreadable("finding a change to try: not a suggestion"); }
+}
+
+/** A bounded search for a better wing (ADR-0209): pairs of plies on the governing part combined round after round, at most 40 wings worked
+ * by hand, and the 3 best. Several seconds. Nothing is kept or applied. */
+export async function searchWingDesigns(apiBaseUrl: string, wing: WingDescription, signal?: AbortSignal): Promise<WingSearch> {
+  const payload = await call(`${base(apiBaseUrl)}/v1/wings/search`, { method: "POST", headers, body: JSON.stringify({ wing }), signal }, "searching for better designs");
+  try { return readDesignSearch<WingFound>(payload, "wing") as WingSearch; } catch { throw unreadable("searching for better designs: not a search"); }
+}
+
+/** A bounded search for a better repair (ADR-0209): longer steps, one more step, a longer overlap and a thicker bondline combined round
+ * after round, at most 40 repairs worked by hand, and the 3 best. Well under a second. Nothing is kept or applied. */
+export async function searchRepairDesigns(apiBaseUrl: string, repair: RepairDescription, signal?: AbortSignal): Promise<RepairSearch> {
+  const payload = await call(`${base(apiBaseUrl)}/v1/repairs/search`, { method: "POST", headers, body: JSON.stringify({ repair }), signal }, "searching for better designs");
+  try { return readDesignSearch<RepairFound>(payload, "repair") as RepairSearch; } catch { throw unreadable("searching for better designs: not a search"); }
 }
 
 /** One change to try after a repair's result (ADR-0165 amendment 1): longer steps, one more step, a longer overlap or a thicker
@@ -1214,7 +1232,10 @@ export type ProposalAnswer = {
 };
 export type AssistantInfo = { proposes: boolean; provider: string | null; model: string | null;
   /** the API works a sentence as stages of agents (ADR-0191); absent or false, a sentence is planned as before */
-  stages?: boolean };
+  stages?: boolean;
+  /** a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16); absent or false, it is
+   * drafted on the plate's own page as before */
+  plates_on_model?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
@@ -1414,7 +1435,13 @@ export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; 
   /** a part's design step's request (ADR-0173), held as the server wrote it and sent back with the design as it is */
   design?: PartDesignAsk | null;
   /** a part's repair step's request (slice 6, ADR-0172 amendment 3), held as the server wrote it and sent back with the repair as it is */
-  repair?: PartRepairAsk | null };
+  repair?: PartRepairAsk | null;
+  /** a part's solve the page asks on three meshes, each finer by 1.5 (ADR-0189 amendment 2) */
+  mesh_study?: boolean;
+  /** a part's solve the page asks once for each value listed (ADR-0171 amendment 7), held as the server wrote it */
+  sweep?: PartSweep;
+  /** a part's solve the page asks as buckling (ADR-0171 amendment 11): the setup sent with its analysis set to buckling */
+  analysis?: "buckling" };
 /** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
@@ -1437,7 +1464,11 @@ export type Plan = {
   /** a sentence of several cases, planned one case at a time (ADR-0144 amendment 5): the words of each, in the sentence's order, and the
    * one this plan sets up; [] and null for a sentence of one case */
   cases: string[]; case: string | null;
+  /** the engineer's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 7), for the card to name; [] for none */
+  past_jobs: PlanPastJob[];
 };
+/** A past job a plan was read beside: its project, its name and the day it was closed (`YYYY-MM-DD`), as the service kept them. */
+export type PlanPastJob = { job: string; name: string | null; closed: string | null };
 /** A run an approval carried (ADR-0144, step 5): the step's number, its tool, and what that tool's own route answers. On a wing:
  * `analyze` (as `/v1/wings/analyze`) and `check` (as `/v1/wings/checks`, queued). On a repair: `sweep` (as `/v1/repairs/sweeps`),
  * `solve` (`{headline, report}`, and after the sweep's pick its `check`) and `bond` (`{headline, report}`); a repair's `plies` is a job
@@ -1458,7 +1489,10 @@ function readPlanStep(value: unknown): PlanStep | null {
   return { n: value.n, role, tool: value.tool, line: value.line, quote: isText(value.quote) ? value.quote : null,
     regions: Array.isArray(value.regions) ? value.regions.filter(isText) : [], change, question: isText(value.question) ? value.question : null,
     state: (STEP_STATES as readonly unknown[]).includes(value.state) ? value.state as StepState : "planned", note: isText(value.note) ? value.note : null,
-    ...(isObject(value.design) ? { design: value.design } : {}), ...(value.tool === "repair" && isObject(value.repair) ? { repair: value.repair } : {}) };
+    ...(isObject(value.design) ? { design: value.design } : {}), ...(value.tool === "repair" && isObject(value.repair) ? { repair: value.repair } : {}),
+    ...(value.tool === "solve" && value.mesh_study === true ? { mesh_study: true } : {}),
+    ...(value.tool === "solve" && isObject(value.sweep) ? { sweep: value.sweep as PartSweep } : {}),
+    ...(value.tool === "solve" && value.analysis === "buckling" ? { analysis: "buckling" as const } : {}) };
 }
 
 /** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair, a part or
@@ -1479,6 +1513,8 @@ export function readPlanOutput(payload: unknown): Plan {
     version: payload.version ?? null, requests_left: wholeNumber(payload.requests_left) ? payload.requests_left : null,
     created_at: isText(payload.created_at) ? payload.created_at : "", approved_at: textOr(payload.approved_at),
     cases: Array.isArray(payload.cases) ? payload.cases.filter(isText) : [], case: textOr(payload.case),
+    past_jobs: (Array.isArray(payload.past_jobs) ? payload.past_jobs : []).filter((j): j is Record<string, unknown> => isObject(j) && isText(j.job) && !!j.job)
+      .map((j) => ({ job: j.job as string, name: textOr(j.name), closed: textOr(j.closed) })),
   };
 }
 
@@ -1559,17 +1595,35 @@ export async function askPartStart(apiBase: string, ask: string, signal?: AbortS
 
 /** A part drawn from its description (ADR-0206): the STEP file the part's page then opens as one brought in, or the sentence of why
  * it cannot be drawn. */
-export type PartDrawn = { state: "drawn"; file_base64: string } | { state: "refused"; problem: string };
+export type PartDrawn = { state: "drawn"; file_base64: string; again?: PartDrawnAgain } | { state: "refused"; problem: string };
+/** What a part drawn again at other named sizes comes with (ADR-0215): the description that draws it now, the design with every size
+ * as drawn, the setup carried over to the new drawing, and everything of the setup that could not be carried, each with where it
+ * was and why. */
+export type PartDrawnAgain = { description: Record<string, unknown>; design: ModelDesign; setup: PartSetup; notFound: { id: string; was: string; says: string }[] };
 
 export function readPartDrawn(payload: unknown): PartDrawn {
   if (!isObject(payload)) throw unreadable("the drawn part");
   if (payload.state === "refused") return { state: "refused", problem: isText(payload.problem) ? payload.problem : "This part could not be drawn." };
   if (payload.state !== "drawn" || !isText(payload.file_base64)) throw unreadable("the drawn part");
-  return { state: "drawn", file_base64: payload.file_base64 };
+  if (!isObject(payload.setup)) return { state: "drawn", file_base64: payload.file_base64 };
+  // drawn again: the setup carried is the part's from here on, so an answer that does not read whole is not taken in part
+  const design = readModelDesign(payload.design);
+  const setup = payload.setup as Partial<PartSetup>;
+  if (!design || !isObject(payload.description) || !Array.isArray(setup.regions) || !Array.isArray(setup.supports) || !Array.isArray(setup.loads)) throw unreadable("the part drawn again");
+  const notFound = (Array.isArray(payload.not_found) ? payload.not_found : []).filter(isObject)
+    .map((entry) => ({ id: isText(entry.id) ? entry.id : "", was: isText(entry.was) ? entry.was : "", says: isText(entry.says) ? entry.says : "It could not be carried over." }));
+  return { state: "drawn", file_base64: payload.file_base64, again: { description: payload.description, design, setup: payload.setup as unknown as PartSetup, notFound } };
 }
 
 export async function drawPart(apiBase: string, description: Record<string, unknown>, signal?: AbortSignal): Promise<PartDrawn> {
   return readPartDrawn(await call(`${base(apiBase)}/v1/part-drawings`, { method: "POST", headers, body: JSON.stringify({ description }), signal }, "drawing the part"));
+}
+
+/** A part drawn from a description drawn again at other named sizes, its setup carried over (`POST /v1/part-redrawings`, ADR-0206
+ * amendment 26): asked by a rule of the page's own, never by a plan. Answered as a `change_size` step's drawing is. */
+export async function redrawPart(apiBase: string, ask: { description: Record<string, unknown>; sizes: Record<string, number>; design: string;
+  part_map: PartMap; setup: PartSetup }, signal?: AbortSignal): Promise<PartDrawn> {
+  return readPartDrawn(await call(`${base(apiBase)}/v1/part-redrawings`, { method: "POST", headers, body: JSON.stringify(ask), signal }, "drawing the part again"));
 }
 
 const REPAIR_PLANS = "/v1/workspace/repair-plans";
@@ -1660,15 +1714,23 @@ export type PartDrawing = {
   edges: { wall: string; edge: string; points: number[] }[];
   triangles: number; size_mm: number; complete: boolean;
 };
-export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | null } | { state: "refused"; problem: string };
-export type PartPly = { material: string; angle_degrees: number; thickness_mm: number };
-export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[] };
+/** `shape`: the CAD agent's own checks of the part's shape (ADR-0208 amendment 1), which the part's chat says as warnings (amendment 2);
+ * read by `readOwnChecks`, null when the API sent none. */
+export type PartRead = { state: "read"; map: PartMap; drawing: PartDrawing | null; shape: unknown } | { state: "refused"; problem: string };
+/** A ply; or a sandwich core layer (ADR-0169 amendment 14), `{ core, thickness_mm }` with no material or angle, its axes the region's. */
+export type PartPly = { material: string; angle_degrees: number; thickness_mm: number; core?: string };
+/** A region; `drawn_at` says where its drawn surface lies in its stack, its middle when left out (ADR-0169 amendment 15). */
+export type PartRegion = { id: string; name?: string | null; walls: string[]; plies: PartPly[]; zero_degrees?: number[];
+  drawn_at?: "middle" | "side_a" | "side_b" | { from_side_a_mm: number } };
 export type PartEdgeRef = { wall: string; edge: string };
 /** A support (ADR-0168): clamped, pinned, held in the freedoms it names, or a symmetry plane by its normal (ADR-0193). */
-export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string; freedoms?: string[]; normal?: string };
+export type PartSupport = { id: string; on: PartEdgeRef[]; holds: string; freedoms?: string[]; normal?: string; moves_mm?: number[] };
 /** A load: an edge force or a pressure acts `on` edges or walls, a point force on one `wall` at its point `at_mm` (ADR-0168 amendment 1). */
 export type PartLoad = { id: string; is: string; on?: (string | PartEdgeRef)[]; wall?: string; at_mm?: number[]; pressure_kPa?: number; pushes_on?: string; distribution?: "uniform" | "sine";
-  force_N?: number[] } & Record<string, unknown>;
+  force_N?: number[];
+  /** A pressure's size along one or two directions, each a line of [s_mm, factor] points, and a direction it acts along per projected
+   * area in place of its walls' normal (ADR-0169 amendment 12). */
+  varies?: { along: number[]; points: number[][] }[]; acts?: { along: number[]; per: "projected area" } } & Record<string, unknown>;
 /** A point of a wall where the solve reads the displacement (ADR-0168 amendment 1). */
 export type PartProbe = { id: string; wall: string; at_mm: number[]; name?: string | null };
 /** A part's setup (`anisotropy.part-setup.v1`, ADR-0168): its regions with their plies, its supports and loads, the points read when it
@@ -1710,9 +1772,34 @@ export type PartStressAt = { MPa: number; ply: number; angle_degrees: number; fa
 export type PartFirstPlyFailure = { ratio: number; wall: string; ply: number; angle_degrees: number; mode: string | null;
   loads: { id: string; is: string; force_N?: number[]; pressure_kPa?: number; acceleration_m_s2?: number[]; moment_N_mm?: number[] }[];
   supports_moved: { id: string; moves_mm: number[] }[]; value_known: boolean; why?: string; says: string };
+/** One value followed over a mesh study's meshes (ADR-0189 amendment 2), the shape the plate page's study shares: its name, where it is,
+ * its unit, its value on each mesh, whether it settled (and the error estimated left in the last), is not settling as at a singular
+ * point, or is small beside the others read with it; and its sentence. */
+export type PartStudied = { name: string; where: string | null; unit: string; values: number[]; settled: boolean; singular: boolean;
+  left: number | null; small?: boolean; says: string };
+/** What the model itself leaves out beside the mesh: a theory limit, or what a second solver found. */
+export type PartModelLimit = { kind: "theory limit" | "second solver"; says: string; share?: number; difference?: number };
+export type PartMeshStudy = { meshes: { element_size_mm: number; elements: number }[]; numbers: PartStudied[]; read?: PartStudied[];
+  model?: PartModelLimit[]; settled: boolean; says: string };
+/** What a part solved once for each value listed of one quantity asks (ADR-0171 amendment 7), as the plan's solve step carries it: a
+ * total thickness in mm on the walls named, or the size of one load by its id (N for a force, kPa for a pressure). */
+export type PartSweep = { what: "total_thickness" | "load"; walls?: string[]; load?: string; values: number[] };
+/** One case's numbers, to set beside the others: the lowest strength ratio and where, the largest displacement, the values read at
+ * points. */
+export type PartCaseNumbers = { lowest_strength_ratio: number | null; wall: string | null; ply: number | null; criterion: string | null;
+  largest_displacement_mm: number | null; displaced_wall: string | null; points: { name: string; where: string; unit: string; value: number }[] };
+export type PartCases = { what: "total_thickness" | "load"; unit: string; walls?: string[]; load?: string; values: number[];
+  cases: { value: number; numbers: PartCaseNumbers }[] };
+/** The plies' stresses at one height asked through a point read (ADR-0198 amendment 4): the ply that holds it, both on an interface, in
+ * the fibre axes and the wall's 0 and 90 degree directions; the transverse shear where the solve gives it. */
+export type PartProbeHeight = {
+  asked: string; height_mm: number; on_interface: boolean; transverse_shear_MPa?: number[];
+  plies: { ply: number; angle_degrees: number; stress_MPa: number[]; stress_wall_MPa: number[] }[];
+};
 /** A point read in a part solved (ADR-0169 amendment 2): where on its wall's mesh it was read, how far the point stated lies from there,
  * and its displacement. */
-export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[] };
+export type PartResultProbe = { id: string; name: string | null; wall: string; at_mm: number[]; off_mm: number; displacement_mm: number[];
+  at_heights?: PartProbeHeight[] };
 /** A part solved (`anisotropy.part-result.v1`, ADR-0169): the mesh, the largest displacement and where, each point read, each wall's lowest
  * strength ratio with its ply, angle and mode, each support's force and moment, each load as applied, and the checks that it balances. */
 export type PartResult = {
@@ -1725,19 +1812,38 @@ export type PartResult = {
   walls: PartResultWall[];
   /** The loads at which the first ply fails (ADR-0198 amendment 3); absent in a result made before it. */
   first_ply_failure?: PartFirstPlyFailure | null;
+  /** Each cored wall's largest transverse shear in its core, sqrt(τxz² + τyz²), with its ratio to the core's shear strength where stated
+   * (ADR-0169 amendment 14). */
+  core_shear?: { wall: string; region: string; ply: number; core: string; largest_shear_MPa: number; at_mm: number[];
+    shear_strength_MPa: number | null; strength_ratio: number | null; why?: string;
+    /** The same read on elements that touch no held node, so a held edge's boundary layer is told apart. */
+    largest_away?: { largest_shear_MPa: number; ply: number; at_mm: number[]; strength_ratio: number | null } | null }[] | null;
   /** Why some plies have no strength ratio: their material states no strengths (ADR-0169 amendment 4); null when every ply has one. */
   strength_ratios_missing?: string | null;
   /** The walls of a part solved as shells beside whose holes and free edges each ply's stress can differ from laminate theory: those
    * with a ply at other than 0 and 90 degrees (ADR-0169 amendment 7). Null when no wall is one, or the part was solved as one layer. */
   edge_plies?: { walls: string[]; holes: string[]; free_edges: string[]; says: string } | null;
-  supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[]; freedoms?: string[] }[];
+  supports: { id: string; holds: string; force_N: number[]; moment_N_mm: number[]; about_mm: number[]; freedoms?: string[]; moves_mm?: number[] }[];
   loads: { id: string; force_N: number[]; at_mm?: number[]; off_mm?: number }[];
   probes?: PartResultProbe[];
+  /** the mesh study, where the solve was asked on three meshes (ADR-0189 amendment 2): every value followed in one shape */
+  mesh_study?: PartMeshStudy;
+  /** every case's numbers, where the part was solved once for each value listed (ADR-0171 amendment 7); the rest is the first case's */
+  cases?: PartCases;
+  /** what the solve found (ADR-0202): absent or "static" for the answer to the loads alone */
+  analysis?: string;
+  /** a buckling solve's factors on the loads (ADR-0202 amendment 1), the lowest first; the rest of the result is its static answer */
+  buckling?: PartBuckling;
   checks: PartResultCheck[];
   /** The answer's own checks read into one standing (`anisotropy.part-standing.v1`, ADR-0186 amendment 1): absent in a result made
    * before it. Read through `standingOf`, which leaves out one it cannot read. */
   standing?: PartStanding;
 };
+/** A buckling solve's answer (ADR-0202 amendment 1): the lowest factor on the loads stated that buckles the part (null when the loads
+ * press nothing: they pull more than they press), each mode's factor and the point its shape moves most at, and the lowest factor with
+ * every load reversed where the solve found one. */
+export type PartBuckling = { lowest_factor: number | null; modes: { mode: number; factor: number; moves_most: { wall: string; at_mm: number[]; how?: string } | null }[];
+  reversed_lowest_factor?: number | null };
 /** One check of a part's standing: its name, its verdict, what it says and the walls it touches (ADR-0186 amendment 1). */
 export type PartStandingCheck = { name: string; verdict: "pass" | "warn" | "fail" | "not run"; says: string; walls: string[] };
 /** A part's answer judged by its own checks: whether it is to be trusted, and each check (ADR-0186 amendment 1). */
@@ -1826,7 +1932,7 @@ export function readPartRead(payload: unknown): PartRead {
   const drawing = isObject(d) && Array.isArray(d.walls) && Array.isArray(d.edges)
     && d.walls.every((w) => isObject(w) && isText(w.id) && numbers(w.positions) && numbers(w.triangles))
     && d.edges.every((e) => isObject(e) && isText(e.wall) && isText(e.edge) && numbers(e.points)) ? d as unknown as PartDrawing : null;
-  return { state: "read", map: map as unknown as PartMap, drawing };
+  return { state: "read", map: map as unknown as PartMap, drawing, shape: payload.shape ?? null };
 }
 
 const partResult = (r: unknown): PartResult | null =>
@@ -1963,7 +2069,14 @@ export type ModelSources = Record<string, { source: "said" | "file" | "agent" | 
  * receipt of the file the part was read from, which the server writes. */
 export type KeptModel = { id: string; name: string; partMap: PartMap; setup: PartSetup; sources: ModelSources; file: { name: string; bytes: number } | null;
   /** the last solve that ended done, and the setup it was solved on: read again when the model is opened */
-  solve: KeptSolve | null };
+  solve: KeptSolve | null;
+  /** the description the part is drawn from (`anisotropy.drawn-part.v1` or `.v2`), or null for a part known by its file alone */
+  drawn: Record<string, unknown> | null;
+  /** the library design the part is, with its named sizes as this part has them (ADR-0215), or null */
+  design: ModelDesign | null };
+/** A library design named on a model: its id and its named sizes. The sizes can be changed only while the model holds the
+ * description that draws the part (`drawn`); a part matched by its file alone shows them as read. */
+export type ModelDesign = { id: string; sizes: Record<string, number> };
 export type KeptSolve = { job: string; setup: PartSetup };
 
 const SOURCES = ["said", "file", "agent", "rule"];
@@ -1980,12 +2093,25 @@ export function readKeptModel(record: ProjectRecord): KeptModel | null {
   const file = isObject(model.file) && typeof model.file.name === "string" && typeof model.file.bytes === "number"
     ? { name: model.file.name, bytes: model.file.bytes } : null; // the file's digest stays the server's
   const solved = isObject(model.solve) && typeof model.solve.job === "string" && isObject(model.solve.setup) ? { job: model.solve.job, setup: model.solve.setup as unknown as PartSetup } : null;
-  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved };
+  return { id: record.id, name: record.name, partMap: model.part_map as unknown as PartMap, setup: model.setup as unknown as PartSetup, sources, file, solve: solved,
+    drawn: isObject(model.drawn) ? model.drawn : null, design: readModelDesign(model.design) };
+}
+
+const SIZE_ENDINGS = ["_mm", "_count", "_degrees"];
+/** A model's design as kept, or null when there is none or it does not read: an id and sizes that are numbers under size names. */
+export function readModelDesign(value: unknown): ModelDesign | null {
+  if (!isObject(value) || typeof value.id !== "string" || !value.id || !isObject(value.sizes)) return null;
+  const sizes: Record<string, number> = {};
+  for (const [name, size] of Object.entries(value.sizes)) {
+    if (typeof size !== "number" || !Number.isFinite(size) || !SIZE_ENDINGS.some((ending) => name.endsWith(ending))) return null;
+    sizes[name] = size;
+  }
+  return { id: value.id, sizes };
 }
 
 /** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */
-export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null }, signal?: AbortSignal): Promise<KeptModel | null> {
-  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: null, solve: model.solve ?? null } };
+export async function saveModel(apiBase: string, id: string, name: string, model: { partMap: PartMap; setup: PartSetup; sources: ModelSources; solve?: KeptSolve | null; drawn?: Record<string, unknown> | null; design?: ModelDesign | null }, signal?: AbortSignal): Promise<KeptModel | null> {
+  const content = { model: { schema: MODEL_SCHEMA, part_map: model.partMap, setup: model.setup, sources: model.sources, drawn: model.drawn ?? null, design: model.design ?? null, solve: model.solve ?? null } };
   return readKeptModel(await putProject(apiBase, id, { kind: "model", name, content, form_version: null, units: null }, signal));
 }
 
@@ -2007,6 +2133,43 @@ export async function readModelFile(apiBase: string, id: string, signal?: AbortS
 export async function deleteModel(apiBase: string, id: string, signal?: AbortSignal): Promise<void> {
   const response = await send(`${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}`, { method: "DELETE", headers, signal });
   if (!response.ok) throw new StudioError("The project could not be deleted. Try again.", response.status);
+}
+
+// ------------------------------------------------------------------------------------------ a job closed as verified (ADR-0222)
+
+/** A model project's case as its owner reads it: open until an engineer named to do so closes the job as verified, then closed, or
+ * withdrawn once it is taken back. Only a closed job is remembered as a past job. `may_close` says whether this sign-in may close
+ * it; `changed_since` whether the model has changed since it was closed. */
+export type CaseRecord = { status: "open" | "closed" | "withdrawn"; may_close: boolean; ready: boolean; not_ready: string | null;
+  closed_by: string | null; closed_at: string | null; withdrawn_by: string | null; withdrawn_at: string | null; withdrawn_why: string | null;
+  changed_since: boolean | null; remembered: boolean;
+  /** The solver faults fixed since the job's solve that pull it back out of memory (ADR-0222 amendment 4): each one's id and what was wrong. */
+  pulled_back: { fault: string; what: string }[] };
+
+export function readCase(payload: unknown): CaseRecord {
+  if (!isObject(payload) || (payload.status !== "open" && payload.status !== "closed" && payload.status !== "withdrawn") || typeof payload.may_close !== "boolean") {
+    throw unreadable("a job's sign-off");
+  }
+  return { status: payload.status, may_close: payload.may_close, ready: payload.ready === true, not_ready: text(payload.not_ready),
+    closed_by: text(payload.closed_by), closed_at: text(payload.closed_at), withdrawn_by: text(payload.withdrawn_by), withdrawn_at: text(payload.withdrawn_at),
+    withdrawn_why: text(payload.withdrawn_why), changed_since: typeof payload.changed_since === "boolean" ? payload.changed_since : null, remembered: payload.remembered === true,
+    pulled_back: (Array.isArray(payload.pulled_back) ? payload.pulled_back : []).flatMap((f) => (isObject(f) && typeof f.fault === "string" && typeof f.what === "string" ? [{ fault: f.fault, what: f.what }] : [])) };
+}
+
+const caseOf = (apiBase: string, id: string) => `${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/case`;
+
+export async function getCase(apiBase: string, id: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(caseOf(apiBase, id), { method: "GET", headers, signal }, "the job's sign-off"));
+}
+
+/** The job closed as verified on its last solve; a job that cannot be closed as it stands is refused with the reason in a sentence. */
+export async function closeCase(apiBase: string, id: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(`${caseOf(apiBase, id)}/close`, { method: "POST", headers, signal }, "closing the job"));
+}
+
+/** A closed job taken back, for the reason given: it is no longer remembered, and the reason stays on its record. */
+export async function withdrawCase(apiBase: string, id: string, why: string, signal?: AbortSignal): Promise<CaseRecord> {
+  return readCase(await call(`${caseOf(apiBase, id)}/withdraw`, { method: "POST", headers, body: JSON.stringify({ why }), signal }, "withdrawing the job"));
 }
 
 const PART_PLANS = "/v1/part-plans";
@@ -2045,8 +2208,10 @@ export async function reportPartPlanStep(apiBase: string, plan: string, n: numbe
 
 /** A part's solve started (ADR-0170) with the file, its map and the setup the page holds; the job as it then stands. A setup that is not
  * ready is refused (422) with the check's sentence. */
-export async function startPartSolve(apiBase: string, file: Blob, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartSolve> {
-  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), part_map: partMap, setup });
+export async function startPartSolve(apiBase: string, file: Blob, partMap: PartMap, setup: PartSetup, signal?: AbortSignal,
+  meshStudy = false, sweep?: PartSweep): Promise<PartSolve> {
+  const body = JSON.stringify({ file_base64: base64Of(new Uint8Array(await file.arrayBuffer())), part_map: partMap, setup,
+    ...(meshStudy ? { mesh_study: true } : {}), ...(sweep ? { sweep } : {}) });
   const response = await send(`${base(apiBase)}/v1/part-solves`, { method: "POST", headers, body, signal });
   const text = await response.text();
   if (response.status === 422) {
@@ -2112,6 +2277,107 @@ export async function partModelFile(apiBase: string, job: string, program: Model
   if (!text) throw unreadable("the model file: empty");
   const stem = (partName ?? "").replace(/\.(step|stp)$/i, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
   return { name: `${stem || "part"}${MODEL_FILE_ENDINGS[program]}`, text };
+}
+
+/** A done part solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh the
+ * answer came from, as its job wrote them beside the part-result; `readField` (`lib/part-field.ts`) reads it for the 3D view. */
+export async function partSolveField(apiBase: string, job: string, signal?: AbortSignal): Promise<unknown> {
+  return call(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}/field`, { method: "GET", headers, signal }, "the values by element",
+    "This solve kept no values by element. Solve the part again to see them.");
+}
+
+/** A part's model as the plate the plate engine takes (`POST /v1/part-plates`, ADR-0206 amendment 13): the plate's values for the same
+ * problem, or the reasons it is no plate, the setup's problems when it is not ready, or why it could not be read. */
+export type PartPlate = { state: "plate" | "no plate" | "incomplete" | "refused"; values: StudioValues | null; reasons: string[]; left_out: string[]; problems: string[] };
+
+export function readPartPlate(payload: unknown): PartPlate {
+  const what = "reading the part as a plate";
+  if (!isObject(payload) || !isText(payload.state) || !["plate", "no plate", "incomplete", "refused"].includes(payload.state)) throw unreadable(what);
+  const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : []);
+  const state = payload.state as PartPlate["state"];
+  if (state === "plate" && !isObject(payload.values)) throw unreadable(what);
+  const check = isObject(payload.check) && Array.isArray(payload.check.problems) ? payload.check.problems : [];
+  const problems = state === "refused" ? texts([payload.problem]) : check.map((p) => (isObject(p) ? p.says : null)).filter(isText);
+  return { state, values: state === "plate" ? (payload.values as StudioValues) : null, reasons: texts(payload.reasons), left_out: texts(payload.left_out), problems };
+}
+
+export async function partAsPlate(apiBase: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartPlate> {
+  const body = JSON.stringify({ part_map: partMap, setup });
+  return readPartPlate(await call(`${base(apiBase)}/v1/part-plates`, { method: "POST", headers, body, signal }, "reading the part as a plate"));
+}
+
+/** A part's model as the bonded joint the hand calculation takes (`POST /v1/part-joints`, ADR-0206 amendment 18): the joint's table for
+ * the same problem, the reasons the model is no joint worked by hand, or the setup's problems. `left_out` names what the table does not hold. */
+export type PartJoint = { state: "joint" | "no joint" | "incomplete" | "refused"; values: JointTable | null; reasons: string[]; left_out: string[]; problems: string[] };
+
+export function readPartJoint(payload: unknown): PartJoint {
+  const what = "reading the part as a joint";
+  if (!isObject(payload) || !isText(payload.state) || !["joint", "no joint", "incomplete", "refused"].includes(payload.state)) throw unreadable(what);
+  const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter(isText) : []);
+  const state = payload.state as PartJoint["state"];
+  if (state === "joint" && !isObject(payload.values)) throw unreadable(what);
+  const check = isObject(payload.check) && Array.isArray(payload.check.problems) ? payload.check.problems : [];
+  const problems = state === "refused" ? texts([payload.problem]) : check.map((p) => (isObject(p) ? p.says : null)).filter(isText);
+  return { state, values: state === "joint" ? (payload.values as JointTable) : null, reasons: texts(payload.reasons), left_out: texts(payload.left_out), problems };
+}
+
+export async function partAsJoint(apiBase: string, partMap: PartMap, setup: PartSetup, signal?: AbortSignal): Promise<PartJoint> {
+  const body = JSON.stringify({ part_map: partMap, setup });
+  return readPartJoint(await call(`${base(apiBase)}/v1/part-joints`, { method: "POST", headers, body, signal }, "reading the part as a joint"));
+}
+
+// ------------------------------------------------------------------------------------------ a part held against the design library (ADR-0215)
+
+/** One named size of a matched design as the part has it; `measured` says the file's shape gave the value. */
+export type PartMatchSize = { name: string; role: string; value: number; unit: string; measured: boolean };
+/** The library design a read part is: its id, name and kind, its named sizes as the part has them, and the description that draws it.
+ * `source` is `file` for a part no design is, rebuilt from its own file as named sizes (ADR-0226), with `notes` (what the rebuild
+ * leaves to the setup: a solid file's thickness). */
+export type PartMatch = {
+  design: string; name: string; kind: string; sizes: PartMatchSize[]; drawn: Record<string, unknown>; source?: "library" | "file"; notes?: string[];
+};
+
+/** `/v1/part-matches` read: the match (a design of the library, or the part rebuilt from its own file), or null when the part is
+ * neither or the answer does not read. */
+export function readPartMatch(payload: unknown): PartMatch | null {
+  if (!isObject(payload) || payload.state !== "matched" || !isObject(payload.match)) return null;
+  const m = payload.match;
+  if (typeof m.design !== "string" || typeof m.name !== "string" || typeof m.kind !== "string" || !Array.isArray(m.sizes) || !isObject(m.drawn)) return null;
+  const sizes: PartMatchSize[] = [];
+  for (const size of m.sizes) {
+    if (!isObject(size) || typeof size.name !== "string" || typeof size.role !== "string" || typeof size.value !== "number" || !Number.isFinite(size.value)
+      || typeof size.unit !== "string" || typeof size.measured !== "boolean") return null;
+    sizes.push({ name: size.name, role: size.role, value: size.value, unit: size.unit, measured: size.measured });
+  }
+  const notes = Array.isArray(m.notes) ? m.notes.filter((n): n is string => typeof n === "string") : [];
+  return { design: m.design, name: m.name, kind: m.kind, sizes, drawn: m.drawn, source: m.source === "file" ? "file" : "library", notes };
+}
+
+/** The library design a read part is, with its named sizes, or null: no model is asked, the part's map is held against the library. */
+export async function matchPart(apiBase: string, partMap: PartMap, signal?: AbortSignal): Promise<PartMatch | null> {
+  const body = JSON.stringify({ part_map: partMap });
+  return readPartMatch(await call(`${base(apiBase)}/v1/part-matches`, { method: "POST", headers, body, signal }, "holding the part against the library"));
+}
+
+/** The name the engineer's words call a design of the library by ("wing rib"), as the library's find answers it for its closest
+ * design; null when the words name none, or the find cannot be asked. No model is asked. */
+export async function designNamed(apiBase: string, words: string, signal?: AbortSignal): Promise<string | null> {
+  try {
+    const payload = await call(`${base(apiBase)}/v1/designs/find`, { method: "POST", headers, body: JSON.stringify({ words: words.slice(0, 4000), limit: 1 }), signal }, "reading the library design");
+    const first = isObject(payload) && Array.isArray(payload.designs) ? payload.designs[0] : null;
+    return isObject(first) && typeof first.named === "string" && first.named.trim() ? first.named : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A library design's name and what each of its named sizes is, for a kept model that names it; null when it is no longer there. */
+export async function readDesignNames(apiBase: string, id: string, signal?: AbortSignal): Promise<{ name: string; sizes: { name: string; role: string; unit: string }[] } | null> {
+  const payload = await call(`${base(apiBase)}/v1/designs/${encodeURIComponent(id)}`, { method: "GET", headers, signal }, "reading the library design");
+  if (!isObject(payload) || typeof payload.name !== "string" || !Array.isArray(payload.sizes)) return null;
+  const sizes = payload.sizes.filter((s): s is { name: string; role: string; unit: string } => isObject(s) && typeof s.name === "string" && typeof s.role === "string" && typeof s.unit === "string")
+    .map((s) => ({ name: s.name, role: s.role, unit: s.unit }));
+  return { name: payload.name, sizes };
 }
 
 /** A part's solve as it stands now. */

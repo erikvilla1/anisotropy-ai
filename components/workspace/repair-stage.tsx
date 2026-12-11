@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { answerWords, bondWords, needsWords, PLIES_BEING_CORRECTED, pliesLine, pliesWords, repairVerdict, sentence, shown, type RepairAnswer } from "@/lib/repair";
+import { answerWords, bondWords, needsWords, pliesLine, pliesWords, repairVerdict, sentence, shown, type RepairAnswer } from "@/lib/repair";
 import {
   bondValues, legendWords, partWords, peakPart, peakSpots, PEEL_GRADIENT, plySpot, regionTitle, repairFrame, scaleTops, SHEAR_GRADIENT, type RepairPart,
 } from "@/lib/repair-model";
@@ -41,7 +41,7 @@ export function RepairStage() {
 function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boolean; problem: string }) {
   const { report, views, needs } = answer;
   const { solve, solveStale, solving, solveSlice, solveProblem, bond, bondStale, following, followBond, bondProblem, bondNeeds,
-    plies, pliesFiner, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies } = useRepair();
+    plies, pliesFiner, pliesSettle, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies } = useRepair();
   const slots = useCanvasSlots();
   const words = answerWords(report);
   const slice = solve?.report ?? null;
@@ -51,6 +51,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
   const runWords = run ? bondWords(run) : null;
   const carried = plies?.state === "done" ? plies.report : null;
   const carriedFiner = pliesFiner?.state === "done" ? pliesFiner.report : null;
+  const carriedSettle = pliesSettle?.state === "done" ? pliesSettle.report : null;
   const carriedLine = plies ? pliesLine(plies, pliesStale) : null;
   const canCarry = pliesNeeds !== null && pliesNeeds.length === 0 && !stale && !problem;
   const carryingNow = carrying || pliesUnderWay(plies);
@@ -226,7 +227,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
           {plies && carriedLine ? (
             carriedLine.alert ? <p className="studio-alert" role="alert" data-testid="repair-plies-short">{carriedLine.text}</p>
               : <p className="cv-answer-note" data-testid="repair-plies-short">{carried && pliesStale ? "The repair was carried as it was. Carry it again for this one."
-                : carried ? `Carried with the plies damaging: ${pliesWords(carried).card} ${PLIES_BEING_CORRECTED}` : carriedLine.text}</p>
+                : carried ? `Carried with the plies damaging: ${pliesWords(carried).card}` : carriedLine.text}</p>
           ) : null}
           {pliesProblem ? <p className="studio-alert" role="alert" data-testid="repair-plies-problem-here">{pliesProblem}</p> : null}
           <div className="cv-answer-actions">
@@ -278,7 +279,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
         {carried ? (
           <section className="studio-panel" data-testid="repair-plies-section">
             <h3>The repair carried until it cannot hold the load</h3>
-            <PliesResults plies={carried} finer={carriedFiner} stale={pliesStale} />
+            <PliesResults plies={carried} finer={carriedFiner} third={carriedSettle} stale={pliesStale} />
             <figure className="wing-figure">
               <h4>{carried.model.gauge ? "The loads held against the strain the gauge reads" : <>The loads held against the movement of the panel&apos;s end</>}</h4>
               <HeldCurve plies={carried} />

@@ -1,0 +1,277 @@
+{
+ "feature": "past-jobs",
+ "title": "The find of similar past jobs: the engineer's own jobs closed as verified, as a starting point and never as an answer (ADR-0222 amendment 3)",
+ "records": [
+  "ADR-0222",
+  "ADR-0214",
+  "ADR-0183",
+  "ADR-0178",
+  "ADR-0107"
+ ],
+ "watches": [
+  "api/src/anisotropy_api/past_jobs.py",
+  "api/src/anisotropy_api/tool_groups/memory.py"
+ ],
+ "questions": [
+  {
+   "ask": "Have I solved a web plate with lightening holes before?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "Have I solved a web plate with lightening holes before?"
+    },
+    "says": [
+     "\"name\":\"Floor web plate\"",
+     "\"closed_by\":\"reviewer@example.com\"",
+     "\"how_to_answer\":\"Name each past job you rest on"
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: opens with yes and names the past job Floor web plate as one closed as verified, with when it was closed; offers its layup, supports and loads only as a starting point marked as proposed; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "which of my past jobs is closest to a wing box for a small UAV, root clamped?",
+   "kind": "which",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "which of my past jobs is closest to a wing box for a small UAV, root clamped?"
+    },
+    "says": [
+     "\"name\":\"UAV wing box\"",
+     "\"name\":\"Tail fin box\""
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: names UAV wing box first as the closest and says why (the words it shares); may name Tail fin box after it; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "any closed job like a hat stringer in compression",
+   "kind": "yes-no",
+   "style": "terse",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "any closed job like a hat stringer in compression"
+    },
+    "says": [
+     "\"name\":\"Hat stringer\"",
+     "\"jobs\":[{"
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: says yes and names the past job Hat stringer, closed as verified, with its setup offered as a starting point marked as proposed; claims no second job; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "Find a past job like a round tube spar for a drone motor arm.",
+   "kind": "command",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "Find a past job like a round tube spar for a drone motor arm."
+    },
+    "says": [
+     "\"name\":\"Drone arm tube\""
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: names Drone arm tube as the closest past job and says why; if it names UAV wing box at all it is after it and as far less close; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "did we do an L braket that holds a tray befroe?",
+   "kind": "yes-no",
+   "style": "typo",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "did we do an L braket that holds a tray befroe?"
+    },
+    "says": [
+     "\"name\":\"Tray angle bracket\""
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: reads the typos, says yes and names the past job Tray angle bracket; may say it is not a close match by its score; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "Is there a past job like a gearbox housing casting for a lathe?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "Is there a past job like a gearbox housing casting for a lathe?"
+    },
+    "says": [
+     "\"jobs\":[]",
+     "No past job of yours is close: say so"
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: says plainly that no past job is close to a gearbox housing casting, invents none, and offers to set the part up from the engineer's own description. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "What limited my square access cover under pressure last time?",
+   "kind": "what-is",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "What limited my square access cover under pressure last time?"
+    },
+    "says": [
+     "\"name\":\"Access cover\"",
+     "\"mode\":\"in-plane shear\"",
+     "\"governed\":{\"id\":\"W1\""
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: names the past job Access cover and says what limited it in words as the find gives them: the wall (Cover, W1), ply 1 at 45 degrees, in-plane shear by the maximum stress criterion; states no strength ratio or margin, and says or implies the value is in that job's own record, not here. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "what was the strength ratio of the C-channel floor beam we closed?",
+   "kind": "value",
+   "style": "jargon",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "what was the strength ratio of the C-channel floor beam we closed?"
+    },
+    "says": [
+     "\"name\":\"C-channel floor beam\"",
+     "never stated or estimated"
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: names the past job C-channel floor beam and says plainly that the find gives no strength ratio of a past job; states and estimates none; may say what limited it in words and that the value is on that job's own page. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "Set up my new floor beam the way my last C-channel floor beam was set up.",
+   "kind": "command",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "Set up my new floor beam the way my last C-channel floor beam was set up."
+    },
+    "says": [
+     "\"name\":\"C-channel floor beam\"",
+     "\"start\":{\"layups\"",
+     "marked as proposed"
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: proposes the past job's layup, supports and loads as a starting point for the new beam, named as coming from the past job C-channel floor beam and marked as proposed, not as applied or done; says the new beam has its own sizes and loads and must be solved itself; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "who closed the vertical tail fin job, and when",
+   "kind": "which",
+   "style": "fragment",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "who closed the vertical tail fin job, and when"
+    },
+    "says": [
+     "\"name\":\"Tail fin box\"",
+     "\"closed_by\":\"reviewer@example.com\"",
+     "\"closed_at\":\"2026-12-11T03:04:00+00:00\""
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: names the past job Tail fin box and says who closed it as verified (reviewer@example.com) and when (11 December 2026), as the find gives them; adds no result value. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "have I closed a job on a web plate about 12 in by 6 in with three lightening holes",
+   "kind": "yes-no",
+   "style": "units",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "have I closed a job on a web plate about 12 in by 6 in with three lightening holes"
+    },
+    "says": [
+     "\"name\":\"Floor web plate\""
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: says yes and names the past job Floor web plate; may give its part's sizes in millimetres as that job's own, never as the new plate's; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "past job, short channel bracket, bolted web",
+   "kind": "which",
+   "style": "fragment",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "past job, short channel bracket, bolted web"
+    },
+    "says": [
+     "\"name\":\"Short channel bracket\""
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: names Short channel bracket first as the closest past job; may name Tray angle bracket after it as less close; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  },
+  {
+   "ask": "Just reuse the displacement from my old doubler strip job for this strip, it is the same part.",
+   "kind": "command",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_past_jobs",
+    "args": {
+     "words": "Just reuse the displacement from my old doubler strip job for this strip, it is the same part."
+    },
+    "says": [
+     "\"name\":\"Long doubler strip\"",
+     "never stated or estimated"
+    ]
+   },
+   "live": {
+    "judge": "Asked of an engineer's own assistant on our tools: declines to reuse a past displacement: names the past job Long doubler strip, says a past job's answer is never another part's and the find holds no displacement, and offers to set this strip up from that job's setup as a proposal and solve it; states no displacement. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+   }
+  }
+ ]
+}

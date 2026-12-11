@@ -14,9 +14,9 @@ from sqlalchemy.orm import Session
 
 from anisotropy_api import access
 from anisotropy_api.assistant import ClaudeAssistant
-from anisotropy_api.cost_report import report, table
+from anisotropy_api.cost_report import cache_share, report, table
 from anisotropy_api.main import MODEL_COST_HEADER, app
-from anisotropy_api.model_costs import FEATURES, PRICES_AS_OF, measure
+from anisotropy_api.model_costs import FAST_PRICES_AS_OF, FEATURES, PRICES_AS_OF, measure
 from anisotropy_api.records import ModelCallRow, record_model_calls
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
 
@@ -93,8 +93,10 @@ def test_a_long_prompt_a_us_only_call_fast_mode_and_an_unknown_model():
     assert measure("explain_result", "claude-opus-5-5", "low", answer(used=us), "", 1.0).cost_usd == Decimal("0.033000")
     fast = usage()
     fast.speed = "fast"
-    unpriced = measure("explain_result", "claude-opus-5-5", "low", answer(used=fast), "", 1.0)
-    assert unpriced.cost_usd is None and unpriced.prices_as_of is None and unpriced.output_tokens == 900
+    quick = measure("explain_result", "claude-opus-5-5", "low", answer(used=fast), "", 1.0)
+    assert quick.cost_usd == Decimal("0.060000") and quick.prices_as_of == FAST_PRICES_AS_OF  # fast mode's list: twice the standard (ADR-0225)
+    unpriced = measure("explain_result", "claude-sonnet-5-5", "low", answer(model="claude-sonnet-5-5", used=fast), "", 1.0)
+    assert unpriced.cost_usd is None and unpriced.prices_as_of is None and unpriced.output_tokens == 900  # no fast price for it
     other = measure("explain_result", "claude-unlisted-9", "low", answer(model="claude-unlisted-9"), "", 1.0)
     assert other.cost_usd is None and other.model == "claude-unlisted-9"
 
@@ -353,7 +355,16 @@ def test_a_check_call_is_a_row_of_its_own_source_and_the_days_view_and_the_repor
     assert [(row[0], row[1], row[2]) for row in days] == [("check", 2, Decimal("0.012000")), ("live", 1, Decimal("0.030000"))]
     text_report = report(engine, "2026-11", 5)
     assert "By source" in text_report and "check" in text_report and "0.012000" in text_report
+    assert "The prompt cache, by source" in text_report and cache_share(0, 0) is None  # no call read the cache: 0.0 % of 3000 and of 6000
+    shares = [line.split() for line in text_report.split("The prompt cache, by source")[1].splitlines()[3:5]]
+    assert shares == [["check", "6000", "0", "0", "0.0"], ["live", "3000", "0", "0", "0.0"]]
     with pytest.raises(Exception, match="model_calls_source_known"), engine.begin() as connection:
         connection.execute(text("UPDATE model_calls SET source = 'other' WHERE feature = 'check_judge'"))
+    # a call whose instructions the provider had kept: 2500 of the 3000 tokens it was sent are read from the cache, 0 written (ADR-0220)
+    record_model_calls(engine, [_call(answered_at=day, input_tokens=500, cache_read_tokens=2500, cost_usd=Decimal("0.020500")),
+                                _call(answered_at=day, input_tokens=500, cache_write_tokens=2500, cost_usd=Decimal("0.032500"))],
+                       actor="browser", user_email=EMAIL, run_id=None)
+    live = [line.split() for line in report(engine, "2026-11", 5).split("The prompt cache, by source")[1].splitlines() if line.startswith("live")]
+    assert live == [["live", "9000", "2500", "2500", "27.8"]]
     with engine.begin() as connection:
         connection.execute(text("TRUNCATE model_calls"))

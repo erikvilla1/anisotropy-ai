@@ -1,0 +1,181 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "electronics-cover-wind",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "asks_back",
+  "fabric",
+  "library_material",
+  "pressure"
+ ],
+ "ask": "Weather cover for an electronics box: flat, 350 x 250 mm, screwed closely all round so treat the edges as clamped. It's T650/5320-1 plain weave, 12 plies of 0.2 mm, all at 0/90 with the warp along the 350 mm side. It sees wind. How much does it flex in the middle?",
+ "replies": [
+  "Design wind pressure is 1.8 kPa, pushing inward on the outer face."
+ ],
+ "key": {
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 350,
+    "width_mm": 250
+   },
+   "holes": []
+  },
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Cover",
+     "walls": [
+      "W1"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         125,
+         0,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         125,
+         350,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         0,
+         175,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         250,
+         175,
+         0
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "pressure",
+     "on": [
+      "W1"
+     ],
+     "pressure_kPa": 1.8,
+     "pushes_on": "side_a"
+    }
+   ],
+   "probes": [
+    {
+     "id": "P1",
+     "wall": "W1",
+     "at_mm": [
+      125,
+      175,
+      0
+     ]
+    }
+   ]
+  },
+  "asks": [
+   "pressure",
+   "wind"
+  ],
+  "answers": [
+   "displacement"
+  ]
+ }
+}

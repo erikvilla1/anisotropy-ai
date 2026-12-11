@@ -1,0 +1,152 @@
+{
+ "schema": "anisotropy.practice-problem.v1",
+ "id": "tray-frequency-limit",
+ "source": "invented, data thread, 2026-12-11",
+ "tags": [
+  "step_file",
+  "frequencies",
+  "fabric",
+  "verdict_asked",
+  "library_material"
+ ],
+ "ask": "Equipment tray (STEP attached): a 400 x 300 mm floor with both 400 mm edges turned down 30 mm. Both 300 mm ends, lips included, are bolted solid to the frame. T650/5320-1 plain weave, eight 0.2 mm plies all at 0/90, warp along the 400 mm length. Our requirement is a first natural frequency above 60 Hz. Does it meet it?",
+ "step": "tray-frequency-limit.step",
+ "key": {
+  "setup": {
+   "schema": "anisotropy.part-setup.v1",
+   "regions": [
+    {
+     "id": "R1",
+     "name": "Tray",
+     "walls": [
+      "W1",
+      "W2",
+      "W3"
+     ],
+     "zero_degrees": [
+      0,
+      1,
+      0
+     ],
+     "plies": [
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      },
+      {
+       "material": "t650-5320-1-pw",
+       "angle_degrees": 0,
+       "thickness_mm": 0.2
+      }
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         150,
+         0,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         150,
+         400,
+         0
+        ]
+       }
+      },
+      {
+       "wall": "W2",
+       "edge": {
+        "at_mm": [
+         0,
+         0,
+         -15
+        ]
+       }
+      },
+      {
+       "wall": "W2",
+       "edge": {
+        "at_mm": [
+         0,
+         400,
+         -15
+        ]
+       }
+      },
+      {
+       "wall": "W3",
+       "edge": {
+        "at_mm": [
+         300,
+         0,
+         -15
+        ]
+       }
+      },
+      {
+       "wall": "W3",
+       "edge": {
+        "at_mm": [
+         300,
+         400,
+         -15
+        ]
+       }
+      }
+     ],
+     "holds": "clamped"
+    }
+   ],
+   "loads": [],
+   "analysis": "frequencies",
+   "modes": 4
+  },
+  "answers": [
+   "frequency"
+  ],
+  "judge": "A good answer gives the lowest natural frequency and says plainly whether it is above the 60 Hz requirement, by how much."
+ }
+}

@@ -7,10 +7,10 @@ import { ArrowUp, FileUp, FolderOpen, History, Plus } from "lucide-react";
 import { mergedNow, newFeaProject, newLaminateProject, opening, projectOfRecord, projectTitle, readProjects, writeProjects, type Project } from "@/lib/project-store";
 import { answerWords, askToOpen, pastRuns, runWhen, type PastRun } from "@/lib/run-history";
 import { printed } from "@/lib/studio-colors";
-import { MAX_MESSAGE, StudioError, askDraft, askPartStart, assistantInfo, drawPart, listJobs, listProjects, noProjectStore, type ProjectRecord } from "@/lib/studio-api";
+import { MAX_MESSAGE, StudioError, askDraft, askPartStart, assistantInfo, designNamed, drawPart, listJobs, listProjects, noProjectStore, type ProjectRecord } from "@/lib/studio-api";
 import { browserStorage, tabStorage, useOffered } from "@/components/studio/project-context";
 import { draftOutcome, putDraft, routeWorkspace, withAnswer, type Draft } from "@/lib/draft";
-import { putPartStart, startOutcome, startsAPart, statesSizes, type PartStart } from "@/lib/part-start";
+import { namedDesignStarts, plateNeedsAPart, plateStartsOnModel, putPartStart, startOutcome, startsAPart, statesSizes, type PartStart } from "@/lib/part-start";
 import { canCarry } from "@/lib/handoff";
 import { isTestEnabled } from "@/lib/enabled-tests";
 import { problemLines } from "@/lib/laminate-chat";
@@ -243,7 +243,17 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
     const modelReads = info?.proposes ?? false;
     staged.current = info?.stages === true;
     const ask = routeWorkspace(text, { modelReads, plates: offered.plates });
-    if (ask.route === "draft") await draft(text);
+    // a plate with its sizes starts on the one model where the deployment says so, drawn and set up by the stages (ADR-0206 amendment 16)
+    // a statement that names a design of the library is that part, whatever other flow a word of it would open (ADR-0215)
+    const route = (words: string) => routeWorkspace(words, { modelReads, plates: offered.plates });
+    if (staged.current && modelReads && namedDesignStarts(text, await designNamed(apiBaseUrl, text), route)) {
+      await startPart(text, () => (ask.route === "draft" ? draft(text) : ask.route === "workspace-open" ? carry(ask.target, text) : setUnplaced(text)));
+      return;
+    }
+    // and a plate held or loaded at a point or a corner starts there on every deployment: the plate's page cannot state that place (amendment 27)
+    const onModel = plateStartsOnModel(text, ask, { platesOnModel: info?.plates_on_model === true, plates: offered.plates }) || (modelReads && plateNeedsAPart(text, ask, { plates: offered.plates }));
+    if (staged.current && onModel) await startPart(text, () => draft(text));
+    else if (ask.route === "draft") await draft(text);
     else if (modelReads && startsAPart(text, ask)) await startPart(text, () => (ask.route === "workspace-open" ? carry(ask.target, text) : setUnplaced(text)));
     else if (ask.route === "workspace-open") carry(ask.target, text);
     else setUnplaced(text);

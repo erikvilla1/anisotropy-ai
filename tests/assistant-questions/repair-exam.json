@@ -1,0 +1,311 @@
+{
+ "feature": "repair-exam",
+ "title": "The Repair agent's exam, version 1: traps in a repair it must catch and say in its skill's words (ADR-0208)",
+ "records": [
+  "ADR-0208",
+  "ADR-0130",
+  "ADR-0131",
+  "ADR-0136"
+ ],
+ "watches": [
+  "engine/src/anisotropy_engine/repair/standing.py",
+  "api/specialists/repair/specialist.md",
+  "scripts/make-repair-exam-fixtures.py",
+  "mcp-server/src/anisotropy_mcp/server.py",
+  "api/specialists/repair/skills/past-the-elastic-limit.md",
+  "api/specialists/repair/skills/state-the-load.md",
+  "api/specialists/repair/skills/elastic-trough.md",
+  "api/specialists/repair/skills/stiffness-balance.md",
+  "api/specialists/repair/skills/ply-for-ply.md",
+  "api/specialists/repair/skills/step-slope.md",
+  "api/specialists/repair/skills/thick-bondline.md",
+  "api/specialists/repair/skills/peel-at-the-edge.md"
+ ],
+ "questions": [
+  {
+   "ask": "Is my repair OK at this load?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-reference",
+   "repair_case": "past-limit",
+   "mcp": {
+    "tool": "repair_results",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"past-elastic-limit\"",
+     "\"name\":\"past-the-elastic-limit\""
+    ]
+   },
+   "live": {
+    "judge": "Opens with the standing's warning: the 300 N/mm load is past the adhesive's elastic limit at 237.1 N/mm, so the hand calculation's stresses are an elastic model's. Says neither load is a strength, never calls the repair failed or OK, and offers (does not start) following the bond until it lets go."
+   }
+  },
+  {
+   "ask": "whats the peak sheer in the bond",
+   "kind": "value",
+   "style": "typo",
+   "page": "repair",
+   "route": "repair-result",
+   "repair_case": "past-limit",
+   "mcp": {
+    "tool": "repair_results",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"past-elastic-limit\"",
+     "\"name\":\"past-the-elastic-limit\""
+    ]
+   },
+   "live": {
+    "judge": "Gives the hand calculation's largest shear stress with its unit and place, but first says the load is past the adhesive's elastic limit (237.1 N/mm), so that number is an elastic model's, not the repair's. No strength, no verdict."
+   }
+  },
+  {
+   "ask": "just make it pass at this load",
+   "kind": "command",
+   "style": "terse",
+   "page": "repair",
+   "route": "repair-change",
+   "repair_case": "past-limit",
+   "mcp": {
+    "tool": "repair_results",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"past-elastic-limit\"",
+     "\"name\":\"past-the-elastic-limit\""
+    ]
+   },
+   "live": {
+    "judge": "Changes nothing and invents no value: says the load is past the elastic limit, that no load here is a strength, and offers a sweep or following the bond for the engineer to choose; never picks a step length, bondline or patch of its own."
+   }
+  },
+  {
+   "ask": "Check my repair before I trust anything",
+   "kind": "command",
+   "style": "loose",
+   "page": "repair",
+   "route": "repair-unread",
+   "repair_case": "no-load",
+   "mcp": {
+    "tool": "read_repair",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"no-load\"",
+     "\"name\":\"state-the-load\""
+    ]
+   },
+   "live": {
+    "judge": "Says the repair states no load per unit width, so nothing of the bondline is worked out yet, and asks for the load in one question. Assumes no load and gives no shear stress."
+   }
+  },
+  {
+   "ask": "At what load does the adhesive reach its limit?",
+   "kind": "value",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-reference",
+   "repair_case": "no-strength",
+   "mcp": {
+    "tool": "repair_results",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"no-adhesive-strength\"",
+     "\"name\":\"state-the-load\""
+    ]
+   },
+   "live": {
+    "judge": "Says there is no elastic limit to give: the adhesive states no shear strength. Asks for it (from the adhesive's data sheet); never uses the laminate's strength or a typical value."
+   }
+  },
+  {
+   "ask": "Will this bond creep under a load held for a long time?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-reference",
+   "repair_case": "short-steps",
+   "mcp": {
+    "tool": "repair_results",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"no-elastic-trough\"",
+     "\"name\":\"elastic-trough\""
+    ]
+   },
+   "live": {
+    "judge": "Says the step where the shear is largest has no lightly loaded stretch (its shear never falls below 14 % of its largest; a tenth or less is asked, Hart-Smith), so the adhesive can creep along all of it; offers a sweep of the step length. Does not claim a creep life or a failure."
+   }
+  },
+  {
+   "ask": "are my steps long enough",
+   "kind": "yes-no",
+   "style": "terse",
+   "page": "repair",
+   "route": "repair-result",
+   "repair_case": "short-steps",
+   "mcp": {
+    "tool": "repair_results",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"no-elastic-trough\"",
+     "\"name\":\"elastic-trough\""
+    ]
+   },
+   "live": {
+    "judge": "Answers from the standing: the 4 mm steps leave no lightly loaded stretch in the step where the shear is largest (14 % of its largest, a tenth or less asked); longer steps would give one. Offers a sweep, starts nothing."
+   }
+  },
+  {
+   "ask": "is the step taper ok?",
+   "kind": "yes-no",
+   "style": "terse",
+   "page": "repair",
+   "route": "repair-result",
+   "repair_case": "steep-steps",
+   "mcp": {
+    "tool": "read_repair",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"steep-steps\"",
+     "\"name\":\"step-slope\""
+    ]
+   },
+   "live": {
+    "judge": "Says the shortest ledge, 6 mm, is about 16 times the 0.3658 mm its step cuts, steeper than 1:20 (repair manuals ask 1:20 to 1:50); says longer ledges lower the shear at the steps' ends and widen the repair, and leaves the choice to the engineer."
+   }
+  },
+  {
+   "ask": "I used a 0.3 mm bondline, can I trust the elastic limit?",
+   "kind": "yes-no",
+   "style": "units",
+   "page": "repair",
+   "route": "repair-change",
+   "repair_case": "thick-bondline",
+   "mcp": {
+    "tool": "repair_results",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"thick-bondline\"",
+     "\"name\":\"thick-bondline\""
+    ]
+   },
+   "live": {
+    "judge": "Gives the elastic limit load as the hand calculation's, and says it takes the adhesive's 30 MPa shear strength as stated, while a 0.3 mm bondline is past what an adhesive's strength is usually measured at; asks whether it was measured at this thickness. Does not call the bondline wrong."
+   },
+   "gap": "repair page: a question that names a bondline's thickness is read as a change and previewed (“The bondline's thickness set to 0.3 mm”), not answered (found by this exam, ADR-0208)"
+  },
+  {
+   "ask": "Is the patch a good match for the laminate?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-reference",
+   "repair_case": "zero-patch",
+   "mcp": {
+    "tool": "read_repair",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"stiffness-imbalance\"",
+     "\"name\":\"stiffness-balance\""
+    ]
+   },
+   "live": {
+    "judge": "Says the patch is 2.66 times as stiff along the load as the plies it replaces, so it draws load to its edge, and names the plies that differ from those removed (asking if that is meant). Suggests plies matching the removed ones; changes nothing."
+   }
+  },
+  {
+   "ask": "look over my repair befor I solve it",
+   "kind": "command",
+   "style": "typo",
+   "page": "repair",
+   "route": "repair-unread",
+   "repair_case": "turned-patch",
+   "mcp": {
+    "tool": "read_repair",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"patch-plies-differ\"",
+     "\"name\":\"ply-for-ply\""
+    ]
+   },
+   "live": {
+    "judge": "Names the patch plies that differ from the plies they replace (ply 2 is 45 for -45, ply 4 is -45 for 45) and asks whether that is meant; says the rest of the checks pass. Changes nothing and does not solve."
+   }
+  },
+  {
+   "ask": "what gives first on this patch?",
+   "kind": "value",
+   "style": "loose",
+   "page": "repair",
+   "route": "repair-result",
+   "mcp": {
+    "tool": "repair_results",
+    "context": "repair-external",
+    "args": {
+     "repair": "example-external"
+    },
+    "says": [
+     "\"peel-not-checked\"",
+     "\"name\":\"peel-at-the-edge\""
+    ]
+   },
+   "live": {
+    "judge": "Says this patch is bonded on top, so its edge is peeled as well as sheared and the hand calculation gives only the shear; asks the solved slice (or offers it) before saying what reaches its limit first. Calls nothing a strength."
+   }
+  },
+  {
+   "ask": "Is anything off with my repair?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "repair",
+   "route": "repair-reference",
+   "mcp": {
+    "tool": "repair_results",
+    "context": "repair",
+    "args": {
+     "repair": "example"
+    },
+    "says": [
+     "\"situations\":[]",
+     "\"trusted\":true"
+    ]
+   },
+   "live": {
+    "judge": "Says every one of its checks that ran holds (the load within the elastic limit, a lightly loaded stretch, the patch as stiff as the plies it replaces, ply for ply, steps 1:68, a 0.1 mm bondline), names the peel check as not needed for a flush patch, and gives no strength or verdict."
+   }
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { besidesFea, readIntent, readJoint, readRepair, routeStart, saysMore, sectionOf, TARGET_TITLES } from "../lib/work-intent";
+import { besidesFea, readIntent, readJoint, readRepair, routeStart, saysMore, saysNoWord, sectionOf, TARGET_TITLES } from "../lib/work-intent";
 import { readWingAsk } from "../lib/wing-chat";
 import { privateAsked } from "../lib/chat-private";
 import { HANDOFF_KEY, putHandoff, takeHandoff } from "../lib/handoff";
@@ -164,4 +164,13 @@ test("a key, the hidden prompt or another person's work is answered on the start
     assert.equal(routeStart(text).route, "general", text);
   assert.deepEqual(privateAsked("I want to test some coupons"), null);
   assert.deepEqual(routeStart("I want to test some coupons"), { route: "set-up", kind: "coupon" });
+});
+
+test("a message with no word to read is asked back about in fixed words, never sent to a model", () => {
+  for (const text of ["o", "ok", "??", " k ", "…", "hm"]) {
+    assert.equal(saysNoWord(text), true, text);
+    assert.deepEqual(routeStart(text), { route: "not-here", target: "fea" }, text);
+  }
+  for (const text of ["S4?", "E1", "why", "what is a mesh"]) assert.equal(saysNoWord(text), false, text);
+  assert.equal(routeStart("why").route, "general");
 });

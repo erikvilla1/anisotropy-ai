@@ -60,13 +60,13 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
 export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
-  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
+  "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
  * (page "start", `routeStart` in `lib/work-intent.ts`, ADR-0124), then the wing's chat (pages "wing" and "wing-caps", `readWingAsk` in
  * `lib/wing-chat.ts`, ADR-0128), then the repair's chat (pages "repair", "repair-solved" with its slice solved, "repair-external" and
  * "repair-bond" with its bond followed until it lets go, ADR-0140, and "repair-plies" with the repair carried until its plies and its bond
- * cannot hold the load, on two meshes, ADR-0141; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
+ * cannot hold the load, on two meshes, ADR-0141, and "repair-settled" the same settled on three, ADR-0141 amendment 7; `readRepairAsk` in `lib/repair-chat.ts`, ADR-0136), then the CAD assistant (pages
  * "cad-new" with no part started, "cad" a coupon just started, "cad-sized" a coupon with its plies and the sizes the standard chose,
  * "cad-plate" a flat plate, "cad-tabs" a coupon with bonded tabs and "cad-open-hole" an open-hole coupon (ADR-0089 amendment 9);
  * `routeCadAsk` in `lib/cad-chat.ts`, ADR-0149), then the wing's CAD assistant (page "cad-wing", the example wing; `routeWingCadAsk` in
@@ -93,7 +93,11 @@ export const REPORT_ROUTES = ["report"] as const;
 /** The start of a part from words (ADR-0206 amendment 1): a whole problem with no file read for the shape of its part. A route of its
  * own bank until the start box sends a statement there; `api/tests/test_part_start_bank.py` and the real-model run read it meanwhile. */
 export const PART_START_ROUTES = ["start"] as const;
-export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number] | (typeof PART_START_ROUTES)[number];
+/** The Verification agent's one call (ADR-0221): a sentence that states what a part's result should read, read into a pass rule. Its
+ * bank waits like the Report agent's; `api/tests/test_verification_bank.py` and the real-model run read it meanwhile. */
+export const VERIFICATION_ROUTES = ["target"] as const;
+export type AnyRoute = (typeof ALL_ROUTES)[number] | (typeof ORCHESTRATOR_ROUTES)[number] | (typeof REPORT_ROUTES)[number] | (typeof PART_START_ROUTES)[number]
+  | (typeof VERIFICATION_ROUTES)[number];
 
 export type Kind = (typeof KINDS)[number];
 export type Style = (typeof STYLES)[number];
@@ -162,7 +166,11 @@ export type Live = {
   /** The shape a whole problem with no file states (route "start", `scripts/part_start_bank.py`): proposed with the drawn part's
    * description, a question back, or refused with the words listed as not read. `steps` is the plainest answer that meets it and
    * `leaves` spans that are no size of the shape. */
-  shape?: { state: "proposed" | "question" | "refused"; steps?: { tool: string; quote: string; args: Record<string, string | boolean> }[];
+  shape?: { state: "proposed" | "question" | "refused"; steps?: { tool: string; quote: string; args: Record<string, unknown> }[];
+    /** a part the library holds a design of (ADR-0215): the design's id and each size the statement gives, in the design's unit */
+    design?: string; sizes?: Record<string, number>;
+    /** a sentence asked on a held design (`held`): each named size it changes, at what the size becomes */
+    changes?: Record<string, number>;
     description?: { schema: string; panel: { length_mm: number; width_mm: number }; holes: { diameter_mm: number; at_mm: number[] }[] };
     leaves?: string[]; unread?: string[] };
   /** The stages a sentence is listed as (route "stages", `scripts/orchestrator_bank.py`): staged with the list, or a question back. Each
@@ -185,10 +193,19 @@ export type Question = {
   after?: string[];
   /** On page "part" (a part read from a STEP file, ADR-0171): the part on the page, a map of tests/fixtures/part-agent/ by its name. */
   part?: string;
+  /** Route "start": the part the sentence is asked on, a library design by its id at the sizes the part has, when it changes a named
+   * size of it (ADR-0215, `scripts/part_start_bank.py` `part_of`). */
+  held?: { design: string; sizes: Record<string, number> };
+  /** Route "stages", page "part": the part held is a library design, so the CAD agent is on offer to change a named size (ADR-0215). */
+  sized?: boolean;
   /** On page "part": the setup the page holds when the question is asked, by the name of the part page's fixture that keeps it
    * (tests/fixtures/part-page/<name>.json, the setup a plan's approval left on that part, whose map must be the question's part); with
    * none, the empty setup of a part just read (`EMPTY_PART_SETUP`). */
   setup?: string;
+  /** On page "part": the engineer's own closed jobs on parts like this one are shown to the planner beside the sentence, as the API
+   * shows them where memory at the start is on (ADR-0222 amendment 5): the made-up ones tests/fixtures/past-jobs/at-start.json keeps
+   * for the question's part. The right plan follows the sentence, whatever a past job had (the exam against blind copying). */
+  past?: boolean;
   /** On page "part", with a `setup`: the page holds that setup solved, the result its fixture's last poll holds, and the question is
    * answered as a plan's answer step after the solve is (`partPlanAnswer`, as part-plan.tsx gives it; ADR-0121 amendment 17). */
   solved?: boolean;
@@ -275,16 +292,18 @@ const WING_ANSWERS: Record<string, { report: WingReport; wing: WingDescription }
  * bonded on top, the flush example with its bond followed until it lets go (ADR-0140), and the same carried until its plies and its
  * bond cannot hold the load, on its own mesh and a finer one (ADR-0141), as the page holds them when a message is answered. */
 const repairFile = (name: string) => JSON.parse(readFileSync(`tests/fixtures/repair/${name}.json`, "utf8"));
-const repairHeld = (answer: string, solve?: string, bond?: string, plies?: string): RepairHeld => {
+const repairHeld = (answer: string, solve?: string, bond?: string, plies?: string, settled = false): RepairHeld => {
   const found = repairFile(answer);
   return { repair: found.repair, report: found.report, slice: solve ? repairFile(solve).report : null, sliceStale: false, needs: found.needs,
     bond: bond ? repairFile(bond).report : null, bondStale: false, bondNeeds: found.bond_needs ?? null,
-    plies: plies ? repairFile(plies).report : null, pliesFiner: plies ? repairFile(`${plies}-finer`).report : null, pliesStale: false, pliesNeeds: found.ply_needs ?? null };
+    plies: plies ? repairFile(plies).report : null, pliesFiner: plies ? repairFile(`${plies}-finer`).report : null,
+    pliesSettle: plies && settled ? repairFile(`${plies}-settle`).report : null, pliesStale: false, pliesNeeds: found.ply_needs ?? null };
 };
 const REPAIR_HELD: Record<string, RepairHeld> = {
   repair: repairHeld("example-answer"), "repair-solved": repairHeld("example-answer", "example-solve"), "repair-external": repairHeld("external-answer"),
   "repair-bond": repairHeld("example-answer", "example-solve", "example-bond"),
   "repair-plies": repairHeld("example-answer", "example-solve", "example-bond", "example-plies"),
+  "repair-settled": repairHeld("example-answer", "example-solve", "example-bond", "example-plies", true),
 };
 /** The bonded joint's page (ADR-0184): the engine's answer to the example joint, as the page holds it when a message is answered. */
 const JOINT_HELD: { joint: JointTable; report: JointReport } = JSON.parse(readFileSync("tests/fixtures/joint/example-answer.json", "utf8"));
@@ -342,6 +361,13 @@ const REPAIR_CAD_HELD: Record<string, RepairShapeMap> = {
 export function partMap(question: Question): Record<string, unknown> {
   if (!question.part) throw new Error(`“${question.ask}” is asked on page part and names no part of tests/fixtures/part-agent/`);
   return JSON.parse(readFileSync(`tests/fixtures/part-agent/${question.part}.json`, "utf8"));
+}
+/** The past jobs a part's planner is shown beside a question that says `past`: those the fixture keeps for its part, as the API words
+ * them (`past_jobs.start_example`; api/tests/test_past_jobs_at_start.py writes the file and holds it to the API). */
+export function pastJobs(question: Question): Record<string, unknown>[] {
+  const shown = JSON.parse(readFileSync("tests/fixtures/past-jobs/at-start.json", "utf8")).shown[question.part ?? ""];
+  if (!Array.isArray(shown) || !shown.length) throw new Error(`“${question.ask}” is asked with past jobs, and tests/fixtures/past-jobs/at-start.json keeps none for the part ${question.part}`);
+  return shown;
 }
 export function partSetup(question: Question): Record<string, unknown> {
   if (!question.setup) return structuredClone(EMPTY_PART_SETUP);
@@ -826,7 +852,9 @@ export function modelRequests(question: Question): ModelRequest[] {
     if (question.asking === "plan" && !asked) return [];
     const ask = asked ? `${asked.replace(/[.\s]+$/, "")}. ${question.ask}` : question.ask;
     // a part is not a kept project: its map and the setup the page holds go with the sentence (askPartPlan in lib/studio-api.ts)
-    if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question) } }];
+    // with `past`, the jobs the API itself would find and show the planner go with it (ADR-0222 amendment 5): the reader has no database
+    if (question.page === "part") return [{ reader: "part-plans", body: { ask, part_map: partMap(question), setup: partSetup(question),
+      ...(question.past ? { past_jobs: pastJobs(question) } : {}) } }];
     // a blank coupon takes the test its statement names before the plan is made, as the coupon chat sets it (ADR-0144 amendment 11)
     const test = "test" in routed && typeof routed.test === "string" ? routed.test : null;
     const form = test ? withTest(s.form, test).form : s.form;

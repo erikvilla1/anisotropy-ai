@@ -165,6 +165,121 @@
        "diameter_mm": 16.0
       }
      ],
+     "loops": [
+      {
+       "is": "outline",
+       "pieces": [
+        {
+         "is": "line",
+         "edge": "E1",
+         "from_mm": [
+          0.0,
+          0.0,
+          0.0
+         ],
+         "to_mm": [
+          200.0,
+          0.0,
+          0.0
+         ]
+        },
+        {
+         "is": "line",
+         "edge": "E2",
+         "from_mm": [
+          200.0,
+          0.0,
+          0.0
+         ],
+         "to_mm": [
+          200.0,
+          80.0,
+          0.0
+         ]
+        },
+        {
+         "is": "line",
+         "edge": "E3",
+         "from_mm": [
+          200.0,
+          80.0,
+          0.0
+         ],
+         "to_mm": [
+          0.0,
+          80.0,
+          0.0
+         ]
+        },
+        {
+         "is": "line",
+         "edge": "E4",
+         "from_mm": [
+          0.0,
+          80.0,
+          0.0
+         ],
+         "to_mm": [
+          0.0,
+          0.0,
+          0.0
+         ]
+        }
+       ]
+      },
+      {
+       "is": "hole",
+       "hole": "H2",
+       "pieces": [
+        {
+         "is": "arc",
+         "from_mm": [
+          158.0,
+          40.0,
+          0.0
+         ],
+         "to_mm": [
+          158.0,
+          40.0,
+          0.0
+         ],
+         "centre_mm": [
+          150.0,
+          40.0,
+          0.0
+         ],
+         "radius_mm": 8.0,
+         "turn_degrees": 360.0
+        }
+       ]
+      },
+      {
+       "is": "hole",
+       "hole": "H1",
+       "pieces": [
+        {
+         "is": "arc",
+         "from_mm": [
+          55.0,
+          40.0,
+          0.0
+         ],
+         "to_mm": [
+          55.0,
+          40.0,
+          0.0
+         ],
+         "centre_mm": [
+          50.0,
+          40.0,
+          0.0
+         ],
+         "radius_mm": 5.0,
+         "turn_degrees": 360.0
+        }
+       ]
+      }
+     ],
      "joins": [],
      "role": {
       "is": "panel",
@@ -7308,6 +7423,11 @@
      "name": "shell-or-solid",
      "when": "a wall is less than ten times as wide as its laminate is thick",
      "says": "A shell stands for a wall much wider than it is thick: it carries the shear through the thickness to one fixed share and gives no stress across the thickness. Below about ten times, and at ply drops or wherever a through-thickness stress is asked for, a shell can be off, and only a solid model of the plies reads it. We solve shells only today: never present a thick wall's stress as exact. Say: \"Wall <wall> is only <ratio> times as wide as it is thick, so a shell, which this solve uses, can be off there; a solid model of its plies would read it.\""
+    },
+    {
+     "name": "thick-laminate",
+     "when": "a wall is thick for its span, so laminate theory and a shell's one shear stiffness are near their limits",
+     "says": "Laminate theory and a shell take the stack as thin: shear through the thickness is held to one fixed share, and the stresses between plies are not worked. When a wall's span is less than about ten times its thickness, the shear through the thickness and the stresses between plies grow, a shell's deflection reads low and its ply stresses can be several percent off, and where plies end or the edge is free the plies may part before any ply fails in its plane. A thick laminate is also harder to make: heat from the cure, residual stress and voids grow with thickness. Say what the thin answer leaves out, and offer the check: the wall solved as solid layers, ply by ply. Say: \"<the wall> is thick for its span (<span over thickness>), so a shell's answer reads its bending low and leaves out the stresses between plies. Shall I solve it as solid layers to check?\""
     }
    ]
   },

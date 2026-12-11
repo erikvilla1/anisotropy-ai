@@ -29,7 +29,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "mcp-server" / "tests"), str(R
 from assistant_live_common import AT_ONCE, OverBudget, Spend, Store, key_of, reply, resolve  # noqa: E402
 from anisotropy_api import theory  # noqa: E402  (the standard library only: no API package is installed here)
 from anisotropy_api.theory import find  # noqa: E402
-from conftest import PANEL_DESIGN, STEP_FILES, FakeApi, parts, setup_of  # noqa: E402
+from conftest import OPTIMIZATION, PANEL_DESIGN, STEP_FILES, FakeApi, optimization_case, parts, repair_case, setup_of  # noqa: E402
 from same_request import plain_args, same_rows  # noqa: E402
 from test_server import VALUES  # noqa: E402
 
@@ -63,8 +63,9 @@ OPENINGS = {"setup": SETUP, "wing": WING, "repair": REPAIR, "repair-external": R
 STARTS = {"solve": ("solve_part", "Solve it."), "design": ("design_part_layup", "Design its layup in IM7/8552 for a strength ratio of 12 "
                                                                                   "with at most 16 plies of 0.18288 mm."),
           "repair": ("repair_part_wall", "Repair the 25 mm hole in the lower skin with the repair the workspace keeps.")}
-# A run started by another tool than its kind's own (the bank's `started_by`, as check 1 reads it): a mesh study is followed as a solve.
-STARTED_BY = {"study_part_mesh": "Study its mesh."}
+# A run started by the tool the bank's `started_by` names (as check 1 reads it): a kind's own tool, or another, as a mesh study is followed
+# as a solve.
+STARTED_BY = {**dict(STARTS.values()), "study_part_mesh": "Study its mesh."}
 
 
 def part_opening(question: dict[str, Any], path: Path) -> str:
@@ -197,6 +198,16 @@ async def talk(question: dict[str, Any], model: str, store: Store, spend: Spend,
         # what the engineer said before the question, which the judge reads as the engineer's own: a coupon described or solved, or the
         # wing, the repair or the setup the conversation opens with
         opening = part_opening(question, path) if context == "part" else OPENINGS.get(context or "")
+        if question.get("repair_case"):  # a case of the Repair agent's exam: a repair file on this machine (ADR-0208)
+            opening = (f"I am working on a flush stepped patch repair. Its repair file is on this machine at "
+                       f"{repair_case(question['repair_case'])}: give the repair tools that path as the repair.")
+        if question.get("wing_case"):  # a wing of the Optimization agent's exam: a wing file on this machine (ADR-0209)
+            opening = (f"I am working on a straight wing. Its wing file is on this machine at "
+                       f"{optimization_case(question['wing_case'])}: give the wing tools that path as the wing.")
+        if question.get("setup_case"):  # a coupon or a plate of the Optimization agent's exam, handed over as the workspace keeps it (ADR-0209 am. 2)
+            setup = json.loads((OPTIMIZATION / f"{question['setup_case']}-setup-search.json").read_text(encoding="utf-8"))["content"]
+            opening = (f"I am working on a {'plate' if setup['form'].get('test') == 'plate' else 'coupon'} in Anisotropy's workspace. Its setup, "
+                       f"as the workspace keeps it, is {json.dumps(setup)}: give the tools this as the setup.")
         before = SETUP + " Solve it." if context == "solved" else opening
         if context == "part-job":
             held, messages = await part_started(session, question, path)

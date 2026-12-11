@@ -22,7 +22,7 @@ ROWS = 21
 TIP = SIDE * 1e-3  # the nodes lie along x, m; the largest displacement at the far end
 
 
-def stand_in(moved_at, element="MITC4", probes=None, spike_at=None, ratio_at=None, plies=8, joint=0.0):
+def stand_in(moved_at, element="MITC4", probes=None, spike_at=None, ratio_at=None, plies=8, joint=0.0, analysis="static"):
     """A solve whose nodes along a line move `moved_at(size)` mm at the far end, in proportion along it, listing every size and rows
     it is asked for. `probes` maps a probe to its displacement at a size; `spike_at`, a point force's point (m) whose node moves as the
     mesh's own, more as the size shrinks; `ratio_at(round, size)`, the lowest strength ratio beside a hole, for a part with one."""
@@ -57,7 +57,7 @@ def stand_in(moved_at, element="MITC4", probes=None, spike_at=None, ratio_at=Non
                   "walls": [{"id": "W1", "lowest_strength_ratio": ratio_at(n, size) if ratio_at else 2.0, "criterion": "tsai_wu", "ply": 1}],
                   "checks": [{"name": "equilibrium", "passed": True}] + ([{"name": HOLE_CHECK, "passed": False, "walls": ["W1"]}] if ratio_at else []),
                   "seconds": 1.0}
-        setup_read = SimpleNamespace(regions=[SimpleNamespace(walls=("W1",), plies=(None,) * plies)])
+        setup_read = SimpleNamespace(regions=[SimpleNamespace(walls=("W1",), plies=(None,) * plies)], analysis=analysis)
         return SimpleNamespace(model=model, answer=answer, setup=setup_read, displacements=displacements,
                                applied=SimpleNamespace(points=points))
 
@@ -189,14 +189,36 @@ def test_at_the_ceiling_before_three_meshes_the_study_solves_the_three_ending_at
     assert all(expected_elements(PART_MAP, s) <= 3000 for s, _, _ in asked)
 
 
-def test_at_the_ceiling_after_three_meshes_the_last_three_are_judged():
+def test_at_the_ceiling_after_three_meshes_not_settled_the_study_spends_the_room_left_on_the_three_ending_at_the_finest_that_fits():
+    """ADR-0182 amendment 17. A practice problem (2026-12-10) stopped at three meshes because the next 1.5 times finer passed the
+    ceiling, though a mesh between them fitted, and its three, not yet closing one way, were said not known. Where the three have
+    not settled and a finer mesh fits, the study solves the three ending at the finest that fits, in even steps, and judges them."""
     solve_at, asked = stand_in(lambda s: 1.0 - 0.05 * (s / SIZE) ** 0.45)
     check = the_check(part_settle.settle("part.step", PART_MAP, {}, most_elements=12_000, solve_at=solve_at))
-    assert len(asked) == 3 and check["at_the_limit"] and check["says"].startswith("refined whole as far as 12,000 elements allow")
+    finest = math.sqrt(SIDE * SIDE * part_settle.GROWN_SPARE / 12_000)
+    assert len(asked) > 3 and check["at_the_limit"] and check["says"].startswith("refined whole as far as 12,000 elements allow")
+    assert [m["size_mm"] for m in check["meshes"]] == pytest.approx([2.25 * finest, 1.5 * finest, finest], rel=2e-3)
+    assert all(expected_elements(PART_MAP, s) * part_settle.GROWN_SPARE <= 12_000 for s, _, _ in asked)
+
+
+def test_at_the_ceiling_after_three_meshes_with_no_room_left_the_last_three_are_judged():
+    solve_at, asked = stand_in(lambda s: 1.0 - 0.05 * (s / SIZE) ** 0.45)
+    most = math.ceil(expected_elements(PART_MAP, SIZE / 2.25) * part_settle.GROWN_SPARE) + 1
+    check = the_check(part_settle.settle("part.step", PART_MAP, {}, most_elements=most, solve_at=solve_at))
+    assert len(asked) == 3 and check["at_the_limit"] and check["says"].startswith(f"refined whole as far as {most:,} elements allow")
 
 
 def test_a_part_calculix_answers_is_solved_once_with_no_displacement_check():
     solve_at, asked = stand_in(lambda s: 1.0, element="S8R")
+    solved = part_settle.settle("part.step", PART_MAP, {}, solve_at=solve_at)
+    assert len(asked) == 1 and DISPLACEMENT_CHECK not in [c["name"] for c in solved.answer["checks"]]
+
+
+@pytest.mark.parametrize("analysis", ["frequencies", "buckling", "progressive"])
+def test_a_part_our_shell_answers_with_other_than_a_static_answer_keeps_its_one_mesh(analysis):
+    """ADR-0182 amendment 16: a part's natural frequencies, its buckling factors and its plies followed to failure keep their one mesh
+    (ADR-0202, ADR-0205); neither the displacement's study nor the hole's refines them."""
+    solve_at, asked = stand_in(lambda s: 1.0 + 0.1 * s, ratio_at=lambda n, s: 5.0 + s, analysis=analysis)
     solved = part_settle.settle("part.step", PART_MAP, {}, solve_at=solve_at)
     assert len(asked) == 1 and DISPLACEMENT_CHECK not in [c["name"] for c in solved.answer["checks"]]
 

@@ -17,7 +17,7 @@ from anisotropy_api.schemas import OfferedRow
 from anisotropy_api.setup_tools import layup_parts
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 
-from conftest import TEST_URL, needs_test_database
+from conftest import TEST_URL, needs_test_database, instructions
 
 WRITTEN_LAYUPS = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "layups" / "written.json").read_text(encoding="utf-8"))["layups"]
 
@@ -96,7 +96,6 @@ def test_a_laminate_value_keeps_the_unit_written_and_a_cooling_reads_negative():
     (proposal("length", "260", "mm", "250 mm long"), "260 is not a number the quoted words write"),
     (proposal("length", "9.84", "in", "250 mm long"), "9.84 is not a number the quoted words write"),
     (proposal("hole_diameter", "6", "mm", "6 mm hole"), "not a row on offer"),
-    (proposal("width", "1", "in", "1 in wide"), "in belongs to US units (in, lbf, psi), and this coupon is stated in SI units (mm, N, MPa): give it in mm, or switch the coupon's units"),
     (proposal("length", "250", "cm", "250 mm long"), "the unit 'cm' is not written in the quoted words"),
     (proposal("own_E1", "250", "mm", "250 mm long"), "mm is not a unit of the row, which is stated in MPa"),
     (proposal("own_nu12", "250", "mm", "250 mm long"), "the row is a pure number and carries no unit"),
@@ -323,9 +322,9 @@ def test_the_claude_writer_asks_for_the_schema_and_returns_its_answer_unjudged()
     [call] = client.calls
     assert call["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": PROPOSAL_SCHEMA}}
     assert call["fallbacks"] == "default" and call["betas"] == ["server-side-fallback-2026-07-01"] and call["max_tokens"] == 8000
-    assert "digit for digit" in call["system"] and "a 250 mm long strip" in call["messages"][0]["content"]
+    assert "digit for digit" in instructions(call) and "a 250 mm long strip" in call["messages"][0]["content"]
     assert PROPOSAL_SCHEMA["properties"]["unread"]["items"]["properties"]["reason"]["enum"] == ["not_offered", "no_value", "refers_back"]
-    assert "unread" in PROPOSAL_SCHEMA["required"] and all(reason in call["system"] for reason in ("not_offered", "no_value", "refers_back"))
+    assert "unread" in PROPOSAL_SCHEMA["required"] and all(reason in instructions(call) for reason in ("not_offered", "no_value", "refers_back"))
     assert "temperature" not in call and "thinking" not in call
 
 
@@ -353,7 +352,7 @@ REQUEST = {"product": "coupon", "message": "A 250 mm long strip, pulled to 10 kN
 
 def test_with_no_model_the_page_is_told_and_a_proposal_request_reads_nothing(monkeypatch):
     monkeypatch.setattr(app.state, "assistant", TemplateAssistant(), raising=False)
-    assert client.get("/v1/workspace/assistant").json() == {"proposes": False, "provider": None, "model": None, "checked": None, "stages": False}
+    assert client.get("/v1/workspace/assistant").json() == {"proposes": False, "provider": None, "model": None, "checked": None, "stages": False, "plates_on_model": False}
     body = client.post("/v1/workspace/proposals", json=REQUEST).json()
     assert body["writer"] == "template" and body["proposals"] == [] and body["model"] is None and body["reason"] is None
 
@@ -363,11 +362,12 @@ def test_the_endpoint_returns_what_the_guard_keeps_and_the_model_saw_no_name_or_
                             proposal("width", "1", "in", "1 in wide"), proposal("width", "25", "mm", "25 mm wide")], "conditions": [], "question": None}
     stub = StubClient(json.dumps(answer))
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=stub), raising=False)
-    assert client.get("/v1/workspace/assistant").json() == {"proposes": True, "provider": "anthropic", "model": "claude-opus-5-5", "checked": True, "stages": False}
+    assert client.get("/v1/workspace/assistant").json() == {"proposes": True, "provider": "anthropic", "model": "claude-opus-5-5", "checked": True, "stages": False, "plates_on_model": False}
     body = client.post("/v1/workspace/proposals", json=REQUEST).json()
     assert body["writer"] == "anthropic" and body["model"] == "claude-opus-5-5"
-    assert [(p["key"], p["value"], p["unit"]) for p in body["proposals"]] == [("length", "250", "mm"), ("force", "10000", "N")]
-    assert [d["key"] for d in body["dropped"]] == ["width", "width"] and body["unread"] == []
+    # "1 in wide" on a coupon in mm is converted by the engine's constants (ADR-0061 amendment 2); "25 mm wide" is not in the message
+    assert [(p["key"], p["value"], p["unit"]) for p in body["proposals"]] == [("length", "250", "mm"), ("force", "10000", "N"), ("width", "25.4", "mm")]
+    assert [d["key"] for d in body["dropped"]] == ["width"] and body["unread"] == []
     said = {**answer, "proposals": [], "unread": [{"quote": "1 in wide", "reason": "not_offered"}, {"quote": "a 2 m span", "reason": "not_offered"}]}
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=StubClient(json.dumps(said))), raising=False)
     nothing = client.post("/v1/workspace/proposals", json=REQUEST).json()

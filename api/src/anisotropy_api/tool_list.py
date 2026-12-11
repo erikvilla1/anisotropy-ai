@@ -10,7 +10,8 @@ A record (`Tool`):
 - `name`: the name a model is shown. Two tools may share one (the planners' `answer`), never on one door for one kind of project.
 - `group`: who defines it (`GROUPS`): each group's tools are in its own module of `tool_groups/`, so groups never edit one file.
 - `kind`: `reads`, `checks`, `changes`, `starts_run` or `polls` (`KINDS`).
-- `fits`: the kinds of project it is offered on (`PROJECT_KINDS`, the planner's own `planner.KINDS`); the materials group's fit the five kinds before the bonded joint.
+- `fits`: the kinds of project it is offered on (`PROJECT_KINDS`, the planner's own `planner.KINDS`); the materials group's fit the five kinds before the bonded joint,
+  but for its one search (`materials.search_references`, ADR-0211), which fits every kind.
 - `doors`: who shows it to a model (`DOORS`): a planner of the API (one of four, or the first draft's) or the MCP server; none for a
   route only a page calls today, listed so an agent's file can name it (it then calls its route and has no door's own words).
 - `words`: the one sentence a model is shown; `words_for` a door's own sentence where that door shows another today. A planner step's
@@ -49,7 +50,7 @@ DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft", "
 Door = Literal["planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner", "start", "mcp"]
 PLANNER_DOORS = ("planner", "wing_planner", "repair_planner", "part_planner", "draft", "joint_planner", "start")
 # The groups that define tools, each in its own module `tool_groups/<group>.py`, in the order the list holds them.
-GROUPS = ("part", "coupon_plate", "wing", "repair", "materials", "joint", "report", "start")
+GROUPS = ("part", "coupon_plate", "wing", "repair", "materials", "joint", "report", "start", "design", "verification", "memory")
 METHODS = ("GET", "POST", "PUT", "PATCH")
 # The ways a route's body is made from a tool's input (ADR-0177): an argument as given, a file at an argument's path, what the caller
 # holds under an id, a fixed value.

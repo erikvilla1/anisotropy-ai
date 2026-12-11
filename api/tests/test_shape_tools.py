@@ -164,11 +164,11 @@ def test_a_relative_change_of_a_blank_row_starts_from_the_size_the_package_chose
     assert blind.refused == [{"change": 1, "reason": "Length (mm) is not set yet: set it to a number first"}]
 
 
-def test_units_of_the_models_own_system_are_converted_and_another_systems_refused():
+def test_units_of_either_system_are_converted_and_a_size_from_the_other_says_what_was_given():
     metres = tools.change_shape(PLATE, [{"action": "add", "size": "length", "value": 0.02, "unit": "m"}])
     assert metres.ok and metres.content["form"]["length"] == "270"
-    inches = tools.change_shape(PLATE, [{"action": "set", "size": "width", "value": 1, "unit": "in"}])
-    assert not inches.ok and "give it in mm" in inches.refused[0]["reason"]
+    inches = tools.change_shape(PLATE, [{"action": "set", "size": "width", "value": 1, "unit": "in"}])  # ADR-0061 amendment 2
+    assert inches.ok and inches.content["form"]["width"] == "25.4" and inches.done == ["Width (mm): 25 → 25.4 (1 in as given)"]
     bevel = tools.change_shape(with_form(COUPON, test="unnotched tension"), [{"action": "feature", "feature": "tabs", "on": True,
                                                                               "sizes": {"tab_thickness": 1.5, "tab_bevel": 7}, "unit": "rad"}], every=True)
     assert not bevel.ok  # rad is no unit of a thickness in millimetres

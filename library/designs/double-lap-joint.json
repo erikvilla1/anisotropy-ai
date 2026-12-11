@@ -1,0 +1,164 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "double-lap-joint",
+ "name": "Double lap joint",
+ "called": [
+  "double lap joint",
+  "double lap",
+  "dlj",
+  "double lap shear",
+  "double shear lap joint",
+  "bonded double lap"
+ ],
+ "kind": "walls",
+ "words": "A centre adherend with two outer adherends bonded on its two faces over its far end, one on each side, so the pull has no offset through the joint. Also called a double lap shear joint or a DLJ; it carries more than a single lap of the same overlap and peels less.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "inner_length_mm",
+   "role": "the centre adherend's length, along y",
+   "value": 150,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "outer_length_mm",
+   "role": "each outer adherend's length, along y",
+   "value": 100,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "width_mm",
+   "role": "the adherends' width, across x",
+   "value": 25,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "overlap_mm",
+   "role": "the length each outer adherend overlaps the centre one and is bonded over, along y",
+   "value": 15,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "bond_gap_mm",
+   "role": "the distance between the centre adherend's and the each outer adherend's mid-surfaces: half of each one's layup thickness and the adhesive's; the layup stage sets it from the layups and the adhesive",
+   "value": 2.2,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "inner_length_mm": 150,
+   "outer_length_mm": 100,
+   "width_mm": 25,
+   "overlap_mm": 15,
+   "bond_gap_mm": 2.2
+  },
+  "moves": [
+   {
+    "id": "inner",
+    "move": "sheet",
+    "outline": {
+     "is": "rectangle",
+     "length_mm": {
+      "size": "inner_length_mm"
+     },
+     "width_mm": {
+      "size": "width_mm"
+     }
+    }
+   },
+   {
+    "id": "outer-a",
+    "move": "sheet",
+    "outline": {
+     "is": "rectangle",
+     "length_mm": {
+      "size": "outer_length_mm"
+     },
+     "width_mm": {
+      "size": "width_mm"
+     }
+    },
+    "on": {
+     "sheet": "inner",
+     "side": "a",
+     "gap_mm": {
+      "size": "bond_gap_mm"
+     },
+     "at_mm": [
+      0,
+      {
+       "size": "inner_length_mm",
+       "plus": {
+        "size": "overlap_mm",
+        "times": -1
+       }
+      }
+     ]
+    }
+   },
+   {
+    "id": "outer-b",
+    "move": "sheet",
+    "outline": {
+     "is": "rectangle",
+     "length_mm": {
+      "size": "outer_length_mm"
+     },
+     "width_mm": {
+      "size": "width_mm"
+     }
+    },
+    "on": {
+     "sheet": "inner",
+     "side": "b",
+     "gap_mm": {
+      "size": "bond_gap_mm"
+     },
+     "at_mm": [
+      0,
+      {
+       "size": "inner_length_mm",
+       "plus": {
+        "size": "overlap_mm",
+        "times": -1
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "walls",
+  "walls": [
+   [
+    150,
+    25
+   ],
+   [
+    100,
+    25
+   ],
+   [
+    100,
+    25
+   ]
+  ],
+  "holes": 0,
+  "fills": [
+   1.0,
+   1.0,
+   1.0
+  ]
+ }
+}

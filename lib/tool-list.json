@@ -34,7 +34,10 @@
   "materials",
   "joint",
   "report",
-  "start"
+  "start",
+  "design",
+  "verification",
+  "memory"
  ],
  "tools": [
   {
@@ -107,7 +110,7 @@
      },
      "setup": {
       "type": "object",
-      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, the lowest, and the force and moment per width), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry; any of them with \"moves_mm\": [x, y, z] only when the engineer moves those edges by a set amount, along translations it holds}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle} or {\"id\": \"L4\", \"is\": \"acceleration\", \"on\": [\"W1\", ...], \"acceleration_m_s2\": [x, y, z]} only when the engineer loads the part by its own weight or an acceleration (gravity [0, 0, -9.81] where the engineer says z is up; it needs every ply's density) or {\"id\": \"L5\", \"is\": \"edge moment\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"moment_N_mm\": [x, y, z], the total in N mm about the part's axes spread along the edges} only when the engineer puts a moment on edges], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional, \"heights\": optional [{\"of_thickness\": a share from -0.5 (side B's face) to 0.5 (side A's face), 0 the middle} or {\"mm\": a height out of side A from the middle}, ...] only where the engineer asks the stress at a height through the thickness}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, in its fibre axes and the wall's 0 and 90 degree directions, and the transverse shear, the lowest, the force and moment per width, and the stresses at each height asked), \"paths\": [{\"id\": \"A1\", \"wall\": \"W1\", \"from_mm\": [x, y, z], \"to_mm\": [x, y, z], \"points\": 2 to 201, 21 when left out, \"name\": optional}] only when the engineer asks how a value varies along a line (each point along it reads the displacement, the lowest strength ratio and the force and moment per width; a point in a hole reads as off the wall), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, \"elements\": \"solid\" only when the engineer asks for solid elements, the stresses between plies (interlaminar shear or peel, delamination) or a wall too thick for a shell, and the walls are flat and join no other (each ply becomes a layer of bricks; for the stresses between plies an element size at most 15 ply thicknesses), \"analysis\": \"frequencies\" with \"modes\": 1 to 20 (6 when left out) only when the engineer asks for natural frequencies, mode shapes, resonance or vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), \"analysis\": \"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part buckles (the loads as for a static solve; shells only), \"analysis\": \"progressive\" only when the engineer asks what load the part finally carries, its ultimate load, or how its plies fail one after another past the first (the loads as for a static solve, at least one; shells only; every ply's strengths; no moving supports), \"fracture_energies\": [{\"material\", \"fibre_tension_kj_m2\", \"fibre_compression_kj_m2\", \"matrix_mode_one_kj_m2\", \"matrix_mode_two_kj_m2\"}] with \"analysis\": \"progressive\" only when the engineer states a ply material's fracture energies, \"law\": \"crack band\" with \"analysis\": \"progressive\" only when the engineer asks for plies softened by their fracture energies or an ultimate load that does not hang on the element size (a library material with published energies takes those; it runs much longer than the default ply discount), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": [the wall bonded to, the wall bonded on it], \"name\": optional, \"adhesive\": optional {\"thickness_mm\", \"shear_modulus_mpa\", \"poisson_ratio\", \"name\", \"shear_strength_mpa\", \"peel_strength_mpa\"}}] only when the map draws two flat, parallel walls one over the other, each at its mid-surface half their layups' thicknesses apart (and the adhesive's thickness), and the engineer says they are bonded (a doubler on a skin, a patch over a hole, a flange laid on a skin): the wall bonded on moves with the one under it where it lies over it, rigidly or through the adhesive layer stated (its values as the engineer or the adhesive's data sheet gives them; ask for them when the engineer wants the adhesive's stresses), so no support holds it, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it), with \"f12_star\": Tsai-Wu's interaction term, a number strictly between -1 and 1, only with tsai_wu and as the engineer states it (ask for it when they do not)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
      }
     },
     "required": [
@@ -157,7 +160,7 @@
      },
      "setup": {
       "type": "object",
-      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, the lowest, and the force and moment per width), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry; any of them with \"moves_mm\": [x, y, z] only when the engineer moves those edges by a set amount, along translations it holds}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle} or {\"id\": \"L4\", \"is\": \"acceleration\", \"on\": [\"W1\", ...], \"acceleration_m_s2\": [x, y, z]} only when the engineer loads the part by its own weight or an acceleration (gravity [0, 0, -9.81] where the engineer says z is up; it needs every ply's density) or {\"id\": \"L5\", \"is\": \"edge moment\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"moment_N_mm\": [x, y, z], the total in N mm about the part's axes spread along the edges} only when the engineer puts a moment on edges], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional, \"heights\": optional [{\"of_thickness\": a share from -0.5 (side B's face) to 0.5 (side A's face), 0 the middle} or {\"mm\": a height out of side A from the middle}, ...] only where the engineer asks the stress at a height through the thickness}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, in its fibre axes and the wall's 0 and 90 degree directions, and the transverse shear, the lowest, the force and moment per width, and the stresses at each height asked), \"paths\": [{\"id\": \"A1\", \"wall\": \"W1\", \"from_mm\": [x, y, z], \"to_mm\": [x, y, z], \"points\": 2 to 201, 21 when left out, \"name\": optional}] only when the engineer asks how a value varies along a line (each point along it reads the displacement, the lowest strength ratio and the force and moment per width; a point in a hole reads as off the wall), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, \"elements\": \"solid\" only when the engineer asks for solid elements, the stresses between plies (interlaminar shear or peel, delamination) or a wall too thick for a shell, and the walls are flat and join no other (each ply becomes a layer of bricks; for the stresses between plies an element size at most 15 ply thicknesses), \"analysis\": \"frequencies\" with \"modes\": 1 to 20 (6 when left out) only when the engineer asks for natural frequencies, mode shapes, resonance or vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), \"analysis\": \"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part buckles (the loads as for a static solve; shells only), \"analysis\": \"progressive\" only when the engineer asks what load the part finally carries, its ultimate load, or how its plies fail one after another past the first (the loads as for a static solve, at least one; shells only; every ply's strengths; no moving supports), \"fracture_energies\": [{\"material\", \"fibre_tension_kj_m2\", \"fibre_compression_kj_m2\", \"matrix_mode_one_kj_m2\", \"matrix_mode_two_kj_m2\"}] with \"analysis\": \"progressive\" only when the engineer states a ply material's fracture energies, \"law\": \"crack band\" with \"analysis\": \"progressive\" only when the engineer asks for plies softened by their fracture energies or an ultimate load that does not hang on the element size (a library material with published energies takes those; it runs much longer than the default ply discount), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": [the wall bonded to, the wall bonded on it], \"name\": optional, \"adhesive\": optional {\"thickness_mm\", \"shear_modulus_mpa\", \"poisson_ratio\", \"name\", \"shear_strength_mpa\", \"peel_strength_mpa\"}}] only when the map draws two flat, parallel walls one over the other, each at its mid-surface half their layups' thicknesses apart (and the adhesive's thickness), and the engineer says they are bonded (a doubler on a skin, a patch over a hole, a flange laid on a skin): the wall bonded on moves with the one under it where it lies over it, rigidly or through the adhesive layer stated (its values as the engineer or the adhesive's data sheet gives them; ask for them when the engineer wants the adhesive's stresses), so no support holds it, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it), with \"f12_star\": Tsai-Wu's interaction term, a number strictly between -1 and 1, only with tsai_wu and as the engineer states it (ask for it when they do not)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
      }
     },
     "required": [
@@ -195,7 +198,7 @@
    "doors": [
     "mcp"
    ],
-   "words": "Start the static check of a part that read_part read, with a setup that checks ready: one linear static solve of its walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest displacement, at each probe the displacement and every ply's stress through the thickness, each wall's lowest strength ratio and the supports' reactions.",
+   "words": "Start the static check of a part that read_part read, with a setup that checks ready: one linear static solve of its walls under the loads stated, a run of minutes that answers a job_id to follow with part_job, and once done the largest displacement, at each probe the displacement and every ply's stress through the thickness, along each path the values at its points, each wall's lowest strength ratio with the ply face there (its stresses along and across the fibres and in shear), its other low places and how much of its area is highly stressed, each wall's largest ply stresses (tension and compression along and across the fibres, and in-plane shear, each with its ply and place, and value_known false where it lies at a point force, a held edge's end or a joint, a singular point), the loads at first ply failure (every load times the lowest strength ratio), the supports' reactions, and each bond of a setup's connections (the area bonded, its nodes tied and left free, and that the stress where a rigid bond ends is a singular point; through an adhesive, the layer's largest shear, peel and press with their places, whether the elements there are fine enough to hold each peak and the size that would, and with its strengths stated the factor on the loads that brings it to one); a setup solved as solid layers adds, at each probe, the shear and peel between every two plies, and for each wall its largest stresses between plies, beside a support, a load or a free edge (a singular point) and away from them; a setup with \"analysis\": \"frequencies\" answers instead the lowest natural frequencies with the supports held and no load, each mode's frequency in Hz, where it moves most (across the wall or in its plane) and its effective mass share along x, y and z (the share of the part's mass a shake of the supports that way excites in it), and how much of the mass the modes found cover; a setup with \"analysis\": \"buckling\" answers the static answer and, beside it, the lowest factors that the loads times each would buckle the part at (a linear buckling factor, an upper bound for a real part), each with where it moves most, and the lowest factor of the loads reversed where one was found; a setup with \"analysis\": \"progressive\" answers the static answer and, beside it, the loads raised until the part can carry no more: with the crack band, each ply softens by its fracture energy over its element's size (law \"crack band\", the energies used and where they came from, whether the ultimate load is settled and, if not, the element size it needs), else each failed ply is discounted where it failed (law \"ply discount\"): the factor on the loads at the first ply failure (Hashin's) and at the ultimate load, why it stopped, and each failure in order with its factor, wall, ply, angle, mode (fibre or matrix, tension or compression) and place.",
    "takes": {},
    "input": {
     "type": "object",
@@ -207,7 +210,7 @@
      },
      "setup": {
       "type": "object",
-      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, the lowest, and the force and moment per width), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry; any of them with \"moves_mm\": [x, y, z] only when the engineer moves those edges by a set amount, along translations it holds}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle} or {\"id\": \"L4\", \"is\": \"acceleration\", \"on\": [\"W1\", ...], \"acceleration_m_s2\": [x, y, z]} only when the engineer loads the part by its own weight or an acceleration (gravity [0, 0, -9.81] where the engineer says z is up; it needs every ply's density) or {\"id\": \"L5\", \"is\": \"edge moment\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"moment_N_mm\": [x, y, z], the total in N mm about the part's axes spread along the edges} only when the engineer puts a moment on edges], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional, \"heights\": optional [{\"of_thickness\": a share from -0.5 (side B's face) to 0.5 (side A's face), 0 the middle} or {\"mm\": a height out of side A from the middle}, ...] only where the engineer asks the stress at a height through the thickness}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, in its fibre axes and the wall's 0 and 90 degree directions, and the transverse shear, the lowest, the force and moment per width, and the stresses at each height asked), \"paths\": [{\"id\": \"A1\", \"wall\": \"W1\", \"from_mm\": [x, y, z], \"to_mm\": [x, y, z], \"points\": 2 to 201, 21 when left out, \"name\": optional}] only when the engineer asks how a value varies along a line (each point along it reads the displacement, the lowest strength ratio and the force and moment per width; a point in a hole reads as off the wall), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, \"elements\": \"solid\" only when the engineer asks for solid elements, the stresses between plies (interlaminar shear or peel, delamination) or a wall too thick for a shell, and the walls are flat and join no other (each ply becomes a layer of bricks; for the stresses between plies an element size at most 15 ply thicknesses), \"analysis\": \"frequencies\" with \"modes\": 1 to 20 (6 when left out) only when the engineer asks for natural frequencies, mode shapes, resonance or vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), \"analysis\": \"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part buckles (the loads as for a static solve; shells only), \"analysis\": \"progressive\" only when the engineer asks what load the part finally carries, its ultimate load, or how its plies fail one after another past the first (the loads as for a static solve, at least one; shells only; every ply's strengths; no moving supports), \"fracture_energies\": [{\"material\", \"fibre_tension_kj_m2\", \"fibre_compression_kj_m2\", \"matrix_mode_one_kj_m2\", \"matrix_mode_two_kj_m2\"}] with \"analysis\": \"progressive\" only when the engineer states a ply material's fracture energies, \"law\": \"crack band\" with \"analysis\": \"progressive\" only when the engineer asks for plies softened by their fracture energies or an ultimate load that does not hang on the element size (a library material with published energies takes those; it runs much longer than the default ply discount), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": [the wall bonded to, the wall bonded on it], \"name\": optional, \"adhesive\": optional {\"thickness_mm\", \"shear_modulus_mpa\", \"poisson_ratio\", \"name\", \"shear_strength_mpa\", \"peel_strength_mpa\"}}] only when the map draws two flat, parallel walls one over the other, each at its mid-surface half their layups' thicknesses apart (and the adhesive's thickness), and the engineer says they are bonded (a doubler on a skin, a patch over a hole, a flange laid on a skin): the wall bonded on moves with the one under it where it lies over it, rigidly or through the adhesive layer stated (its values as the engineer or the adhesive's data sheet gives them; ask for them when the engineer wants the adhesive's stresses), so no support holds it, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it), with \"f12_star\": Tsai-Wu's interaction term, a number strictly between -1 and 1, only with tsai_wu and as the engineer states it (ask for it when they do not)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
      }
     },
     "required": [
@@ -249,7 +252,7 @@
    "doors": [
     "mcp"
    ],
-   "words": "Start a mesh study of a part that read_part read, with a setup that checks ready, when the engineer asks whether its mesh is fine enough or asks for a mesh or convergence study: the static check solved on three meshes, each finer everywhere by 1.5, a run of minutes that answers a job_id to follow with part_job as a solve, and once done the finest mesh's answer with its mesh_study: the lowest strength ratio and the largest displacement on each mesh, and whether each settled, is not settling as at a singular point, or is not known.",
+   "words": "Start a mesh study of a part that read_part read, with a setup that checks ready, when the engineer asks whether its mesh is fine enough or asks for a mesh or convergence study: the static check solved on three meshes, each finer everywhere by 1.5, a run of minutes that answers a job_id to follow with part_job as a solve, and once done the finest mesh's answer with its mesh_study: the lowest strength ratio and the largest displacement on each mesh, and every value read at a point (how far it moves and the stresses at each height asked), each with whether it settled and the error estimated left, is not settling as at a singular point, or is not known, and what the model leaves out beside the mesh (the transverse shear's estimate, what a second solver found).",
    "takes": {},
    "input": {
     "type": "object",
@@ -261,7 +264,7 @@
      },
      "setup": {
       "type": "object",
-      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, the lowest, and the force and moment per width), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry; any of them with \"moves_mm\": [x, y, z] only when the engineer moves those edges by a set amount, along translations it holds}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle} or {\"id\": \"L4\", \"is\": \"acceleration\", \"on\": [\"W1\", ...], \"acceleration_m_s2\": [x, y, z]} only when the engineer loads the part by its own weight or an acceleration (gravity [0, 0, -9.81] where the engineer says z is up; it needs every ply's density) or {\"id\": \"L5\", \"is\": \"edge moment\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"moment_N_mm\": [x, y, z], the total in N mm about the part's axes spread along the edges} only when the engineer puts a moment on edges], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional, \"heights\": optional [{\"of_thickness\": a share from -0.5 (side B's face) to 0.5 (side A's face), 0 the middle} or {\"mm\": a height out of side A from the middle}, ...] only where the engineer asks the stress at a height through the thickness}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, in its fibre axes and the wall's 0 and 90 degree directions, and the transverse shear, the lowest, the force and moment per width, and the stresses at each height asked), \"paths\": [{\"id\": \"A1\", \"wall\": \"W1\", \"from_mm\": [x, y, z], \"to_mm\": [x, y, z], \"points\": 2 to 201, 21 when left out, \"name\": optional}] only when the engineer asks how a value varies along a line (each point along it reads the displacement, the lowest strength ratio and the force and moment per width; a point in a hole reads as off the wall), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, \"elements\": \"solid\" only when the engineer asks for solid elements, the stresses between plies (interlaminar shear or peel, delamination) or a wall too thick for a shell, and the walls are flat and join no other (each ply becomes a layer of bricks; for the stresses between plies an element size at most 15 ply thicknesses), \"analysis\": \"frequencies\" with \"modes\": 1 to 20 (6 when left out) only when the engineer asks for natural frequencies, mode shapes, resonance or vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), \"analysis\": \"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part buckles (the loads as for a static solve; shells only), \"analysis\": \"progressive\" only when the engineer asks what load the part finally carries, its ultimate load, or how its plies fail one after another past the first (the loads as for a static solve, at least one; shells only; every ply's strengths; no moving supports), \"fracture_energies\": [{\"material\", \"fibre_tension_kj_m2\", \"fibre_compression_kj_m2\", \"matrix_mode_one_kj_m2\", \"matrix_mode_two_kj_m2\"}] with \"analysis\": \"progressive\" only when the engineer states a ply material's fracture energies, \"law\": \"crack band\" with \"analysis\": \"progressive\" only when the engineer asks for plies softened by their fracture energies or an ultimate load that does not hang on the element size (a library material with published energies takes those; it runs much longer than the default ply discount), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": [the wall bonded to, the wall bonded on it], \"name\": optional, \"adhesive\": optional {\"thickness_mm\", \"shear_modulus_mpa\", \"poisson_ratio\", \"name\", \"shear_strength_mpa\", \"peel_strength_mpa\"}}] only when the map draws two flat, parallel walls one over the other, each at its mid-surface half their layups' thicknesses apart (and the adhesive's thickness), and the engineer says they are bonded (a doubler on a skin, a patch over a hole, a flange laid on a skin): the wall bonded on moves with the one under it where it lies over it, rigidly or through the adhesive layer stated (its values as the engineer or the adhesive's data sheet gives them; ask for them when the engineer wants the adhesive's stresses), so no support holds it, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it), with \"f12_star\": Tsai-Wu's interaction term, a number strictly between -1 and 1, only with tsai_wu and as the engineer states it (ask for it when they do not)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
      }
     },
     "required": [
@@ -318,7 +321,7 @@
      },
      "setup": {
       "type": "object",
-      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, the lowest, and the force and moment per width), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry; any of them with \"moves_mm\": [x, y, z] only when the engineer moves those edges by a set amount, along translations it holds}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle} or {\"id\": \"L4\", \"is\": \"acceleration\", \"on\": [\"W1\", ...], \"acceleration_m_s2\": [x, y, z]} only when the engineer loads the part by its own weight or an acceleration (gravity [0, 0, -9.81] where the engineer says z is up; it needs every ply's density) or {\"id\": \"L5\", \"is\": \"edge moment\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"moment_N_mm\": [x, y, z], the total in N mm about the part's axes spread along the edges} only when the engineer puts a moment on edges], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional, \"heights\": optional [{\"of_thickness\": a share from -0.5 (side B's face) to 0.5 (side A's face), 0 the middle} or {\"mm\": a height out of side A from the middle}, ...] only where the engineer asks the stress at a height through the thickness}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, in its fibre axes and the wall's 0 and 90 degree directions, and the transverse shear, the lowest, the force and moment per width, and the stresses at each height asked), \"paths\": [{\"id\": \"A1\", \"wall\": \"W1\", \"from_mm\": [x, y, z], \"to_mm\": [x, y, z], \"points\": 2 to 201, 21 when left out, \"name\": optional}] only when the engineer asks how a value varies along a line (each point along it reads the displacement, the lowest strength ratio and the force and moment per width; a point in a hole reads as off the wall), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, \"elements\": \"solid\" only when the engineer asks for solid elements, the stresses between plies (interlaminar shear or peel, delamination) or a wall too thick for a shell, and the walls are flat and join no other (each ply becomes a layer of bricks; for the stresses between plies an element size at most 15 ply thicknesses), \"analysis\": \"frequencies\" with \"modes\": 1 to 20 (6 when left out) only when the engineer asks for natural frequencies, mode shapes, resonance or vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), \"analysis\": \"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part buckles (the loads as for a static solve; shells only), \"analysis\": \"progressive\" only when the engineer asks what load the part finally carries, its ultimate load, or how its plies fail one after another past the first (the loads as for a static solve, at least one; shells only; every ply's strengths; no moving supports), \"fracture_energies\": [{\"material\", \"fibre_tension_kj_m2\", \"fibre_compression_kj_m2\", \"matrix_mode_one_kj_m2\", \"matrix_mode_two_kj_m2\"}] with \"analysis\": \"progressive\" only when the engineer states a ply material's fracture energies, \"law\": \"crack band\" with \"analysis\": \"progressive\" only when the engineer asks for plies softened by their fracture energies or an ultimate load that does not hang on the element size (a library material with published energies takes those; it runs much longer than the default ply discount), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": [the wall bonded to, the wall bonded on it], \"name\": optional, \"adhesive\": optional {\"thickness_mm\", \"shear_modulus_mpa\", \"poisson_ratio\", \"name\", \"shear_strength_mpa\", \"peel_strength_mpa\"}}] only when the map draws two flat, parallel walls one over the other, each at its mid-surface half their layups' thicknesses apart (and the adhesive's thickness), and the engineer says they are bonded (a doubler on a skin, a patch over a hole, a flange laid on a skin): the wall bonded on moves with the one under it where it lies over it, rigidly or through the adhesive layer stated (its values as the engineer or the adhesive's data sheet gives them; ask for them when the engineer wants the adhesive's stresses), so no support holds it, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it), with \"f12_star\": Tsai-Wu's interaction term, a number strictly between -1 and 1, only with tsai_wu and as the engineer states it (ask for it when they do not)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
      },
      "design": {
       "type": "object",
@@ -380,7 +383,7 @@
      },
      "setup": {
       "type": "object",
-      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle}], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, the lowest, and the force and moment per width), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
+      "description": "The setup stated on the part's map, with the ids read_part's map gives (walls W1, W2, ...; an edge by its wall and its own id), and only what the engineer stated: {\"schema\": \"anisotropy.part-setup.v1\", \"regions\": [{\"id\": \"R1\", \"walls\": [\"W1\", ...], \"plies\": [{\"material\": a library material's id such as im7-8552, or the id of one of the setup's own materials, \"angle_degrees\": from -90 to 90, \"thickness_mm\": the ply's thickness}, ... listed from side A to side B], \"zero_degrees\": [x, y, z], the direction 0 degrees points along, in the part's axes}], \"materials\": [{\"id\": \"M1\", \"name\": ..., \"E1_MPa\": ..., \"E2_MPa\": ..., \"G12_MPa\": ..., \"nu12\": ..., \"G13_MPa\" and \"G23_MPa\": optional, the transverse shear moduli, each left out taken as G12 and E2 / 3, \"strengths_MPa\": {\"F1t\", \"F1c\", \"F2t\", \"F2c\", \"F6\"} or left out, \"density_kg_m3\": optional, \"source\": optional}] only for a ply material the engineer states by its constants (without strengths the solve gives displacements and no strength ratio), \"supports\": [{\"id\": \"S1\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E4\"}], \"holds\": \"clamped\" (every translation and turn), \"pinned\" (the translations) or \"simply supported\", or \"held\" with \"freedoms\": some of [\"x\", \"y\", \"z\", \"rx\", \"ry\", \"rz\"] only when the engineer holds an edge in some freedoms alone (a roller that only stops z: [\"z\"]), or \"symmetry\" with \"normal\": \"x\", \"y\" or \"z\" only when the engineer models part of a symmetric part and that edge lies on its plane of symmetry; any of them with \"moves_mm\": [x, y, z] only when the engineer moves those edges by a set amount, along translations it holds}], \"loads\": [{\"id\": \"L1\", \"is\": \"edge force\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"force_N\": [x, y, z], the total in newtons spread along the edges} or {\"id\": \"L2\", \"is\": \"point force\", \"wall\": \"W1\", \"at_mm\": [x, y, z], a point of that wall, \"force_N\": [x, y, z]} or {\"id\": \"L3\", \"is\": \"pressure\", \"on\": [\"W2\"], \"pressure_kPa\": the pressure in kilopascals, \"pushes_on\": \"side_a\" or \"side_b\", and \"distribution\": \"sine\" only for a pressure the engineer says varies as a sine over flat walls in one plane, the value at their middle} or {\"id\": \"L4\", \"is\": \"acceleration\", \"on\": [\"W1\", ...], \"acceleration_m_s2\": [x, y, z]} only when the engineer loads the part by its own weight or an acceleration (gravity [0, 0, -9.81] where the engineer says z is up; it needs every ply's density) or {\"id\": \"L5\", \"is\": \"edge moment\", \"on\": [{\"wall\": \"W1\", \"edge\": \"E2\"}], \"moment_N_mm\": [x, y, z], the total in N mm about the part's axes spread along the edges} only when the engineer puts a moment on edges], \"probes\": [{\"id\": \"P1\", \"wall\": \"W2\", \"at_mm\": [x, y, z], \"name\": optional, \"heights\": optional [{\"of_thickness\": a share from -0.5 (side B's face) to 0.5 (side A's face), 0 the middle} or {\"mm\": a height out of side A from the middle}, ...] only where the engineer asks the stress at a height through the thickness}] only when the engineer asks how far points move or what the stress is at a point (each one reads the displacement there, every ply's stress and strength ratio on both its faces, in its fibre axes and the wall's 0 and 90 degree directions, and the transverse shear, the lowest, the force and moment per width, and the stresses at each height asked), \"paths\": [{\"id\": \"A1\", \"wall\": \"W1\", \"from_mm\": [x, y, z], \"to_mm\": [x, y, z], \"points\": 2 to 201, 21 when left out, \"name\": optional}] only when the engineer asks how a value varies along a line (each point along it reads the displacement, the lowest strength ratio and the force and moment per width; a point in a hole reads as off the wall), \"pieces\": [{\"id\": \"C1\", \"wall\": \"W1\", \"edge\": \"E4\" or \"hole\": \"H2\", \"within_mm\": [[x0, y0, z0], [x1, y1, z1]], the box in the part's axes whose part of the edge or hole it is (left out, the whole of it), \"name\": optional}] only when the engineer holds or loads part of an edge or a hole (a clamp on part of an edge, a bolt bearing on half its hole), each then named in a support's or an edge force's on as {\"piece\": \"C1\"}, \"refine\": [{\"id\": \"F1\", \"wall\": \"W1\" with \"edge\": \"E2\" or \"hole\": \"H1\", or \"piece\": \"C1\", \"size_mm\": the element size there}] only when the engineer asks for a finer mesh along that edge, hole or piece alone, \"elements\": \"solid\" only when the engineer asks for solid elements, the stresses between plies (interlaminar shear or peel, delamination) or a wall too thick for a shell, and the walls are flat and join no other (each ply becomes a layer of bricks; for the stresses between plies an element size at most 15 ply thicknesses), \"analysis\": \"frequencies\" with \"modes\": 1 to 20 (6 when left out) only when the engineer asks for natural frequencies, mode shapes, resonance or vibration (then \"loads\": [] and no probes, paths or moving supports; it needs every ply's density), \"analysis\": \"buckling\" with \"modes\": 1 to 20 (4 when left out) only when the engineer asks whether or at what load the part buckles (the loads as for a static solve; shells only), \"analysis\": \"progressive\" only when the engineer asks what load the part finally carries, its ultimate load, or how its plies fail one after another past the first (the loads as for a static solve, at least one; shells only; every ply's strengths; no moving supports), \"fracture_energies\": [{\"material\", \"fibre_tension_kj_m2\", \"fibre_compression_kj_m2\", \"matrix_mode_one_kj_m2\", \"matrix_mode_two_kj_m2\"}] with \"analysis\": \"progressive\" only when the engineer states a ply material's fracture energies, \"law\": \"crack band\" with \"analysis\": \"progressive\" only when the engineer asks for plies softened by their fracture energies or an ultimate load that does not hang on the element size (a library material with published energies takes those; it runs much longer than the default ply discount), \"connections\": [{\"id\": \"J1\", \"is\": \"bonded\", \"walls\": [the wall bonded to, the wall bonded on it], \"name\": optional, \"adhesive\": optional {\"thickness_mm\", \"shear_modulus_mpa\", \"poisson_ratio\", \"name\", \"shear_strength_mpa\", \"peel_strength_mpa\"}}] only when the map draws two flat, parallel walls one over the other, each at its mid-surface half their layups' thicknesses apart (and the adhesive's thickness), and the engineer says they are bonded (a doubler on a skin, a patch over a hole, a flange laid on a skin): the wall bonded on moves with the one under it where it lies over it, rigidly or through the adhesive layer stated (its values as the engineer or the adhesive's data sheet gives them; ask for them when the engineer wants the adhesive's stresses), so no support holds it, and \"criterion\": max_stress, max_strain, tsai_hill or tsai_wu only when the engineer names one (maximum stress without it), with \"f12_star\": Tsai-Wu's interaction term, a number strictly between -1 and 1, only with tsai_wu and as the engineer states it (ask for it when they do not)}. Every wall is in one region; a setup that check_part_setup or a run answered is passed back as it came"
      },
      "repair": {
       "type": "object",
@@ -551,8 +554,8 @@
    "words": "Give walls one layup: plies of one material, listed from side A to side B as the sentence writes the layup; it takes the place of the layup those walls had.",
    "takes": {
     "walls": "the walls, by id, or [\"all\"] for every wall",
-    "material": "the material, by id from those listed, or \"stated\" for the ply material the sentence states by its constants (a material step before it)",
-    "layup": "the layup as the sentence writes it, such as [45/-45/0/90]s",
+    "material": "the material, by id from those listed, or \"stated\" for the ply material the sentence states by its constants (a material step before it); a ply the sentence calls woven (a plain weave, a fabric, PW) is the listed woven material of the fibre and resin it writes, never the tape of them",
+    "layup": "the layup as the sentence writes it, such as [45/-45/0/90]s, or a count of plies at one angle as written (such as \"10 plies of the fabric, all at 0/90\": a woven ply's 0/90 is its warp and fill, one ply at its warp angle)",
     "value": "the ply thickness as the sentence writes it, or null for the library's ply",
     "unit": "the unit written beside the ply thickness, or null",
     "quantities": "the layup's total thickness when the sentence gives it so, as [{\"what\": \"total_thickness\", \"text\": ...}] copied as written (such as \"3.2 mm thick in total\"), its plies each the total over their count; [] otherwise",
@@ -581,7 +584,7 @@
    "takes": {
     "edges": "the edge groups, by id",
     "walls": "the walls whose edges in those groups are held, or null for all of them",
-    "holds": "clamped, pinned or simply supported, as the sentence says"
+    "holds": "clamped, pinned or simply supported, as the sentence says, in these words or the supports library's: an edge that rests or sits on a support, or is latched, is simply supported; one gripped, fixed or built in is clamped; one hinged is pinned"
    },
    "input": null,
    "route": null,
@@ -607,7 +610,7 @@
     "edges": "the edge groups, by id",
     "walls": "the walls whose edges in those groups carry it, or null for all of them",
     "value": "the force as the sentence writes it",
-    "unit": "the unit written beside it",
+    "unit": "the unit written beside it; a load the sentence gives per unit of width (such as \"150 N per mm of width\") keeps its per-length unit (N/mm), and the software multiplies it by the edges' length",
     "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z"
    },
    "input": null,
@@ -661,7 +664,7 @@
     "walls": "the walls, by id, or [\"all\"]",
     "value": "the pressure as the sentence writes it, with a minus sign for suction",
     "unit": "the unit written beside it",
-    "side": "side_a or side_b, the side it pushes on",
+    "side": "side_a or side_b, the side it pushes on; where the sentence names it only in words the walls do not settle (\"inside\" on a flat cover) and the walls' stack is symmetric, side_a: the side changes no stress or strength ratio of a symmetric stack, only the sign of the displacement and which face it names, and the line names the face",
     "distribution": "sine when the sentence says the pressure varies as a sine over the walls, the value written at their middle and nothing on their sides (flat walls in one plane); uniform otherwise"
    },
    "input": null,
@@ -685,7 +688,7 @@
    ],
    "words": "The failure criterion of the strength ratios; with none stated the solve takes maximum stress.",
    "takes": {
-    "criterion": "max_stress or tsai_hill, as the sentence names it"
+    "criterion": "max_stress, tsai_hill or tsai_wu, as the sentence names it; Tsai-Wu takes its interaction term f12* as the sentence writes it (such as \"take the interaction term as -0.5\"), and is asked back when it gives none"
    },
    "input": null,
    "route": null,
@@ -754,14 +757,40 @@
    "doors": [
     "part_planner"
    ],
-   "words": "Read how far one point of a wall moves when the part is solved: its displacement along x, y and z, given beside the largest displacement. One step for each point the sentence asks about.",
+   "words": "Read one point of a wall when the part is solved: how far it moves along x, y and z, and every ply's stress through the thickness there (along and across its fibres and in shear, in the wall's 0 and 90 degree directions, and the transverse shear), and the stresses at each height through the thickness the sentence asks about (a face, the mid-plane, a share of the thickness h, or a length). One step for each point the sentence asks about; each value asked of it is an answer after the solve.",
    "takes": {
     "walls": "the one wall the point is on, by id",
-    "at": "the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool"
+    "at": "the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool",
+    "edges": "when the sentence names the point only by an end or an edge of the wall (\"the loaded end of the web\", \"the free edge of the flange\"), the one edge group holding that edge, with at []: the point is read at the middle of the wall's edge there; null otherwise",
+    "quantities": "each height through the thickness the sentence asks the stresses at, as {\"what\": \"height\", \"text\": copied exactly as written, such as \"z = +h/4\", \"the top surface (z = +h/2)\", \"the mid-plane (z = 0)\" or \"z = 0.5 mm\"}; [] when it asks none"
    },
    "input": null,
    "route": null,
    "carries": "probe",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.bond_walls",
+   "name": "bond_walls",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Bond two walls face to face, such as a doubler on a skin, a flange on a web or one strap lapped on another: the wall bonded on moves with the wall under it wherever it lies over it. Through the adhesive layer the sentence gives (its thickness, shear modulus and Poisson's ratio, and its shear and peel strengths when written), or tied directly when the sentence names no adhesive. It takes the place of a bond between the same two walls.",
+   "takes": {
+    "walls": "the two walls, by id: the wall bonded to first, then the wall bonded on it (the skin, then the doubler)",
+    "quantities": "each value of the adhesive the sentence writes, by what it is, copied exactly as written with its label and unit: adhesive_thickness (such as \"0.2 mm thick\"), shear_modulus (such as \"shear modulus 800 MPa\"), poisson_ratio (such as \"Poisson's ratio 0.35\"), shear_strength, peel_strength, and adhesive_name (its name as written, without its values); leave out what it does not write, and [] for any other tool"
+   },
+   "input": null,
+   "route": null,
+   "carries": "bond_walls",
    "service": null,
    "generated": false,
    "words_for": {},
@@ -778,11 +807,77 @@
    "doors": [
     "part_planner"
    ],
-   "words": "Solve the part as the changes before it leave it, the static check: the largest displacement, how far each point read moves, each wall's lowest strength ratio and the supports' reactions. The software checks the setup first.",
+   "words": "Solve the part as the changes before it leave it, the static check: the largest displacement, how far each point read moves and its plies' stresses, each wall's lowest strength ratio and the supports' reactions. The software checks the setup first.",
    "takes": {},
    "input": null,
    "route": null,
    "carries": "solve",
+   "service": "static_check",
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.study",
+   "name": "study",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Solve the part as the changes before it leave it on three meshes, each finer everywhere by 1.5, when the sentence asks how far its values can be trusted, whether the mesh is fine enough, or for a mesh or convergence study: the finest mesh's answer, and for each value (the lowest strength ratio, the largest displacement and every value read at a point) whether it settled and the error estimated left in it, with what the model itself leaves out beside the mesh. It stands in place of the solve. The software checks the setup first.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "study",
+   "service": "static_check",
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.cases",
+   "name": "cases",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Solve the part as the changes before it leave it once for each of the values the sentence lists of one quantity, as cases: a layup's total thickness on the walls named, or the size of the one force or pressure it names; each case's lowest strength ratio, largest displacement and every value read at a point, side by side. It stands in place of the solve. The software checks the setup of every case first.",
+   "takes": {
+    "walls": "for total thicknesses, the walls whose layup is made thicker or thinner, by id, or [\"all\"]; null for a load",
+    "quantities": "the values listed, as [{\"what\": \"total_thickness\" or \"load_size\", \"text\": ...}], copied as written with their unit (such as \"2, 4, 8 and 16 mm thick\" or \"1, 2 and 5 kN\"), or total thicknesses listed as ratios of one stated size as the ratios' words with {\"what\": \"ratio_size\", \"text\": ...} for that size (such as \"a/h = 4, 10 and 20\" with \"a = 100 mm\"), each worked out by the software and shown; the force or pressure step whose sizes are listed gives one listed size written with its unit beside it, and each case sets its own"
+   },
+   "input": null,
+   "route": null,
+   "carries": "cases",
+   "service": "static_check",
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.buckling",
+   "name": "buckling",
+   "group": "part",
+   "kind": "starts_run",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "Solve the part as the changes before it leave it, then find the lowest factors on its loads that buckle it, when the sentence asks whether or where the part buckles, its buckling load or its buckling factor: the lowest factor (the loads times it buckle the part) and where each mode moves most, with the static answer beside it. A compression the sentence asks the buckling of is stated as a force or pressure step before it, at the size the sentence writes. It stands in place of the solve. The software checks the setup first.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "buckling",
    "service": "static_check",
    "generated": false,
    "words_for": {},
@@ -2842,6 +2937,80 @@
    }
   },
   {
+   "id": "repair.hold",
+   "name": "hold",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Say how the panel is held under its load: gripped at its two ends, as in a test machine, free to bend between them (a strip only), or flat on its back face, as on its structure. With the grips, the length free between them is the panel's length; held flat again, its gauge goes with the grips.",
+   "takes": {
+    "choice": "ends (gripped at its two ends) or flat (on its back face)",
+    "value": "the length free between the grips as the sentence writes it, or null",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "describe",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.gauge",
+   "name": "gauge",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Read the strain over a gauge centred on the repair of a strip gripped at its ends, as its test reads it (an extensometer's or a strain gauge's length): with it the solve reads the strain over the gauge and the modulus a test reads.",
+   "takes": {
+    "value": "the gauge's length as the sentence writes it",
+    "unit": "the unit written beside it, or null",
+    "choice": "the face it reads: back (the laminate's own face) or front (the repair's side), or null when the sentence names none"
+   },
+   "input": null,
+   "route": null,
+   "carries": "describe",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "repair.weave",
+   "name": "weave",
+   "group": "repair",
+   "kind": "changes",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "repair_planner"
+   ],
+   "words": "Say how the fibres of the laminate's, the patch's or the cover plies' material run: a unidirectional tape or a woven fabric. A library material's record says its own, and a weave against it is refused; a typed ply's weave changes which fracture energies it states.",
+   "takes": {
+    "table": "parent (the laminate), patch or cover",
+    "choice": "tape or woven"
+   },
+   "input": null,
+   "route": null,
+   "carries": "describe",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
    "id": "repair.sweep",
    "name": "sweep",
    "group": "repair",
@@ -3420,7 +3589,7 @@
    "doors": [
     "mcp"
    ],
-   "words": "The sections of Anisotropy's pages a question about a bonded repair finds: the theory of the stepped lap and of the solved slice, and the page Bonded repairs, written in our own words, each section ending with its sources. For why, how or what a thing is: why the shear stress peaks at the ends of a step, why a longer step stops helping, peel stress, why the elastic limit is not the strength, what a sweep's pick means. A section explains; its numbers are not the repair's.",
+   "words": "The sections of Anisotropy's pages a question about a bonded repair finds: the theory of the stepped lap and of the solved slice, and the page Bonded repairs, written in our own words, each section ending with its sources. For why, how or what a thing is: why the shear stress peaks at the ends of a step, why a longer step stops helping, peel stress, why the elastic limit is not the strength, what a sweep's pick means; and Anisotropy's repair and joint knowledge: each kind of repair and bonded joint, how the load crosses it, how the repair states it, its usual mistake. A section explains; its numbers are not the repair's.",
    "takes": {},
    "input": {
     "properties": {
@@ -3759,6 +3928,49 @@
    "takes_for": {}
   },
   {
+   "id": "materials.search_references",
+   "name": "search_references",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate",
+    "wing",
+    "repair",
+    "part",
+    "joint"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "One search of everything Anisotropy has written, for any project: the theory and reference pages of every subject, the library's materials described in words, our own worked examples, published finite element examples set up in our form, what each support and load means and how a part's setup states it, each kind of bonded repair and joint, and the named airfoils we hold, each result ending with its source. For why, how, what a thing is, a rule, a method, a test or a basis, which library material suits a use, how a like problem was worked, which support or load fits a part, which repair or joint fits and its usual mistake, or whether an airfoil is held. A material is described, never valued: its values come from material_values by its id. A result explains; its numbers are never the project's.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "The engineer's question, in their words"
+     }
+    },
+    "required": [
+     "question"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/theory-sections",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
    "id": "materials.laminate_response",
    "name": "laminate_response",
    "group": "materials",
@@ -3842,7 +4054,9 @@
     "repair",
     "part"
    ],
-   "doors": [],
+   "doors": [
+    "mcp"
+   ],
    "words": "Solve a laminate problem stated with each value in the unit it was written in (the ply material from the library or by its constants, the angles from the bottom face up, the ply thickness, the six resultants per unit width and a temperature change when given): everything it determines in the units asked for, the stack described, the strength ratio by each criterion and the answer in words made from those numbers.",
    "takes": {},
    "input": {
@@ -3875,7 +4089,7 @@
      },
      "loads": {
       "type": "object",
-      "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\", \"Mx\", \"My\", \"Mxy\"}, each {\"value\": the number, \"unit\": the unit it was written in}"
+      "description": "The six resultants per unit width, every one given, zeros too: {\"Nx\", \"Ny\", \"Nxy\", \"Mx\", \"My\", \"Mxy\"}, each {\"value\": the number, \"unit\": the unit it was written in}. Nx, Ny and Nxy are forces per width, in N/m, N/mm, kN/m, kN/mm, lb/in, kip/in; Mx, My and Mxy are moments per width, in N*m/m, N*mm/mm, kN*m/m, lb*in/in, kip*in/in (a zero moment too: N alone is no moment's unit)"
      },
      "f12_star": {
       "type": "number",
@@ -4142,6 +4356,117 @@
       "from": "repair"
      }
     }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.search_repair_designs",
+   "name": "search_repair_designs",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "repair"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Search for better repairs within set bounds: the written rules of one suggestion (longer steps, one more step, a longer overlap, a thicker bondline up to 0.25 mm) applied round after round to the best repairs found, at most 40 worked by hand in at most 3 rounds, and the 3 best offered in rank (with a load, those still elastic at it first, the smallest across first), each with its changes in sentences, its first limit and its width; or none with the reason. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "repair": {
+      "description": "The repair file (.toml) on this machine, by its full path, or example for Anisotropy's example of a flush stepped repair, or example-external for its example of a patch bonded on top",
+      "type": "string"
+     }
+    },
+    "required": [
+     "repair"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/repairs/search",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.search_wing_designs",
+   "name": "search_wing_designs",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "wing"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Search for better wings within set bounds: pairs of plies at the angle the governing check needs, on the part it names, over a stretch from the root, applied round after round to the best wings found (each round reads its own governing check), at most 40 worked by the hand calculation in at most 3 rounds, and the 3 best offered in rank (a failing wing: those that pass first, the lightest first; a passing wing: the most margin per unit of mass), each with its ply changes in sentences, the mass and margin it adds; or none with the reason. Several seconds. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "wing": {
+      "description": "The wing file (.toml) on this machine, by its full path, or example for Anisotropy's example wing",
+      "type": "string"
+     }
+    },
+    "required": [
+     "wing"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/wings/search",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "materials.search_setup_designs",
+   "name": "search_setup_designs",
+   "group": "materials",
+   "kind": "reads",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "Search for better coupons or plates within set bounds: the written rules of one suggestion (plies added at the angle that carries the load, a weak ply turned, the part made 25 % wider) applied round after round to the best setups found, each judged by a preview solve, at most 40 in at most 3 rounds, and the 3 best offered in rank (a setup that fails at its load: those that hold first, the lightest first; one that holds: the most R per unit of mass added), each with its changes in lines, its R and the mass it adds; or none with the reason. A try is a preview solve, so a search takes from half a minute to minutes: it starts a search and answers it when done, or its id to ask again with. Nothing is applied.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "setup": {
+      "type": "object",
+      "description": "The model as the workspace keeps it: {\"form\": the coupon form's rows by key, each as text (\"length\": \"250\", \"ply_1\": \"0\", ..., one row a ply; a blank size is left to the standard and the software), \"plate\": {\"supports\": [...], \"loads\": [...], \"regions\": [...]}}; a coupon's lists are empty, and a setup_after from preview_shape_change is passed back as it came"
+     },
+     "search": {
+      "type": "string",
+      "description": "The id of a search started before, to ask for it again; leave setup out then"
+     }
+    },
+    "required": []
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/workspace/searches",
+    "body": null
    },
    "carries": null,
    "service": null,
@@ -4469,6 +4794,267 @@
    "input": null,
    "route": null,
    "carries": "hole",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "start.use_design",
+   "name": "use_design",
+   "group": "start",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "start"
+   ],
+   "words": "A design of the library drawn at the engineer's sizes, when one of the designs shown is the part the sentence describes: design, its id as shown; sizes, one entry for each of the design's named sizes that the sentence gives: name (the design's own name of the size), value as written, unit (the unit of length the sentence writes beside it; null for a count or an angle) and quote, the sentence's own words for that size. A size the sentence does not give is left out: it stays as the design has it and is shown to the engineer as a proposal. Used alone, in place of panel and hole.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "design",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "start.change_size",
+   "name": "change_size",
+   "group": "start",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "start"
+   ],
+   "words": "One named size of the part changed, when the part shown has named sizes (a design of the library, or the engineer's own part rebuilt from its file) and the sentence asks for another size of it: name (the part's own name of the size), value as written, unit (the unit of length the sentence writes beside it; null for a count or an angle) and how: to, when the value is the new size (\"make the chord 500 mm\", \"four holes instead of three\"); more or less, when the value is how much the size grows or shrinks (\"10 mm wider\", \"move it 20 mm further back\"). The part is drawn again at the new size and its setup is carried over to it.",
+   "takes": {},
+   "input": null,
+   "route": null,
+   "carries": "size",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "design.find_designs",
+   "name": "find_designs",
+   "group": "design",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The library's designs closest to a part: from the engineer's words (what they call the part and what they say it is) and, for a part read from a STEP file, from what our reader read (its kind, its walls and holes, and their sizes). Each design found comes with why, how close (0 to 1), what it is, and its named sizes with their values (lengths in mm, counts as whole numbers, angles in degrees). A design is a starting point to propose, marked as proposed, never applied: each of its sizes is an example until the engineer states or confirms it. None found means no design is close: say so, and build the part from its own description.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "words": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "The engineer's words about the part, as they wrote them"
+     },
+     "part_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "The part_id read_part gave a part read from a STEP file, to compare its map; leave it out for a part only described in words"
+     }
+    },
+    "required": [
+     "words"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/designs/find",
+    "body": null
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "verification.propose_rule",
+   "name": "propose_rule",
+   "group": "verification",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [],
+   "words": "The pass rule for a target the engineer states for a part's result (a test's value, a hand calculation's, a reference's): which value of the result each target means and where, the target and its tolerance as stated, and the lines the engineer confirms before anything is compared; a tolerance not stated is proposed and said to be; nothing in the model changes.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "ask": {
+      "type": "string",
+      "description": "The engineer's sentence, with the target"
+     },
+     "job_id": {
+      "type": "string",
+      "description": "The id of a done solve of the part, yours"
+     },
+     "part_map": {
+      "type": "object",
+      "description": "The part map that solve was given, unchanged"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup that solve was given, unchanged"
+     }
+    },
+    "required": [
+     "ask",
+     "job_id",
+     "part_map",
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-verifications",
+    "body": {
+     "ask": {
+      "from": "ask"
+     },
+     "job_id": {
+      "from": "job_id"
+     },
+     "part_map": {
+      "from": "part_map"
+     },
+     "setup": {
+      "from": "setup"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "verification.check_round",
+   "name": "check_round",
+   "group": "verification",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [],
+   "words": "One round of a confirmed pass rule on a part's result: each line compared, the causes of a gap checked in a fixed order (units, direction, where the value is read, material, layup, supports, loads, mesh, the kind of model, a second solver), and the one question or step the round offers, or that the rule is matched or cannot be matched; nothing in the model changes.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "rule": {
+      "type": "object",
+      "description": "The pass rule as it was proposed, confirmed"
+     },
+     "job_id": {
+      "type": "string",
+      "description": "The id of a done solve of the part, yours"
+     },
+     "part_map": {
+      "type": "object",
+      "description": "The part map that solve was given, unchanged"
+     },
+     "setup": {
+      "type": "object",
+      "description": "The setup that solve was given, unchanged"
+     },
+     "earlier": {
+      "type": "array",
+      "description": "The rounds before this one, in order"
+     }
+    },
+    "required": [
+     "rule",
+     "job_id",
+     "part_map",
+     "setup"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-verifications/rounds",
+    "body": {
+     "rule": {
+      "from": "rule"
+     },
+     "job_id": {
+      "from": "job_id"
+     },
+     "part_map": {
+      "from": "part_map"
+     },
+     "setup": {
+      "from": "setup"
+     },
+     "earlier": {
+      "from": "earlier"
+     }
+    }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "memory.find_past_jobs",
+   "name": "find_past_jobs",
+   "group": "memory",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The engineer's own past jobs most like a part: jobs of theirs that an engineer closed as verified, found from the engineer's words and, for a part read from a STEP file, from what our reader read (its kind, its walls by role, their sizes and its holes). Each job found comes with why, how close (0 to 1), its layups, supports and loads as they were closed, what limited that part (the wall, ply and failure mode), and who closed it and when. A past job is a starting point to propose, marked as proposed and named as that past job, never applied: this part has its own sizes and loads and is solved itself. It gives no strength ratio or displacement, and none of a past job is ever stated as this part's answer. None found means the engineer has no closed job close to this one: say so, and set the part up from its own description.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "words": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "The engineer's words about the part and the job, as they wrote them"
+     },
+     "part_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "The part_id read_part gave a part read from a STEP file, to compare its map; leave it out for a part only described in words"
+     }
+    },
+    "required": [
+     "words"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/past-jobs/find",
+    "body": null
+   },
+   "carries": null,
    "service": null,
    "generated": false,
    "words_for": {},

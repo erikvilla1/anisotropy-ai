@@ -184,3 +184,73 @@ def test_the_real_tool_refuses_a_hole_that_leaves_the_panel_and_a_description_of
     assert body["state"] == "refused" and "does not lie inside the panel" in body["problem"] and body["file_base64"] is None
     body = client.post(PART_DRAWINGS, json={"description": {**DESCRIPTION, "layup": "[0/90]s"}}).json()
     assert body["state"] == "refused" and "states layup, which a drawn part does not have" in body["problem"]
+
+
+@needs_gmsh
+def test_a_part_of_building_moves_is_drawn_with_its_features_and_judged_by_its_map(real_tool, monkeypatch):  # noqa: F811
+    live, folder = real_tool
+    monkeypatch.setattr(app.state, "live", live, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    described = {"schema": "anisotropy.drawn-part.v2", "sizes": {"slot_mm": 40},
+                 "moves": [{"id": "plate", "move": "sheet", "outline": {"is": "rectangle", "length_mm": 200, "width_mm": 120}},
+                           {"id": "slot", "move": "cutout", "in": "plate", "at_mm": [60, 100],
+                            "shape": {"is": "slot", "length_mm": {"size": "slot_mm"}, "width_mm": 10, "angle_degrees": 90}},
+                           {"id": "notch", "move": "cutout", "in": "plate", "at_mm": [120, 100],
+                            "shape": {"is": "rectangle", "width_mm": 30, "height_mm": 20}}]}
+    answer = client.post(PART_DRAWINGS, json={"description": described})
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["state"] == "drawn" and body["description"] == described
+    assert body["features"]["slot"]["is"] == "hole" and body["features"]["notch"]["is"] == "notch"
+    assert body["shape"] is not None and "situations" in body["shape"]
+    brought_in = client.post(PART_MAPS, json={"file_base64": body["file_base64"]}).json()
+    assert brought_in["map"] == body["map"]
+    refused = client.post(PART_DRAWINGS, json={"description": {**described, "sizes": {"slot_mm": 400}}}).json()
+    assert refused["state"] == "refused" and "slot" in refused["problem"] and refused["features"] is None
+    assert not any((folder / "live").iterdir())
+
+
+@needs_gmsh
+def test_a_lap_joint_is_drawn_again_at_the_gap_its_bond_asks_for_with_its_setup_carried(real_tool, monkeypatch):  # noqa: F811
+    """The page's own redraw (ADR-0206 amendment 26): the library's single lap joint drawn at its own gap, set up with layups and a
+    bond, then drawn again at the gap the setup's check asks for: the setup is carried, the design answers every size as drawn, and
+    the setup is ready on the new part."""
+    from pathlib import Path
+
+    from anisotropy_api.main import PART_REDRAWINGS
+
+    live, folder = real_tool
+    monkeypatch.setattr(app.state, "live", live, raising=False)
+    monkeypatch.setattr(app.state, "settings", None, raising=False)
+    recipe = json.loads((Path(__file__).parents[2] / "library" / "designs" / "single-lap-joint.json").read_text(encoding="utf-8"))["recipe"]
+    drawn = client.post(PART_DRAWINGS, json={"description": recipe}).json()
+    assert drawn["state"] == "drawn", drawn
+    lower, upper = sorted(drawn["map"]["walls"], key=lambda wall: wall["centre_mm"][2])
+    ply = {"material": "im7-8552", "thickness_mm": 0.125}
+    plies = [{**ply, "angle_degrees": angle} for angle in (0, 90, 90, 0)]
+    setup = {"schema": "anisotropy.part-setup.v1",
+             "regions": [{"id": "R1", "walls": [lower["id"]], "zero_degrees": [0, 1, 0], "plies": plies},
+                         {"id": "R2", "walls": [upper["id"]], "zero_degrees": [0, 1, 0], "plies": plies}],
+             "supports": [{"id": "S1", "holds": "clamped", "on": [{"wall": lower["id"], "edge": min(lower["edges"], key=lambda e: e["centre_mm"][1])["id"]}]}],
+             "loads": [{"id": "L1", "is": "edge force", "force_N": [0, 500, 0],
+                        "on": [{"wall": upper["id"], "edge": max(upper["edges"], key=lambda e: e["centre_mm"][1])["id"]}]}],
+             "connections": [{"id": "J1", "is": "bonded", "walls": [lower["id"], upper["id"]],
+                              "adhesive": {"thickness_mm": 0.2, "shear_modulus_mpa": 800.0, "poisson_ratio": 0.35}}]}
+    first = client.post(PART_SETUPS, json={"part_map": drawn["map"], "setup": setup}).json()
+    (bond,) = first["check"]["connections"]
+    assert first["state"] != "ready" and bond["gap_mm"] == pytest.approx(2.2) and bond["bonded_gap_mm"] == pytest.approx(0.7)
+    ask = {"description": recipe, "sizes": {"bond_gap_mm": 0.7}, "design": "single-lap-joint", "part_map": drawn["map"], "setup": setup}
+    again = client.post(PART_REDRAWINGS, json=ask)
+    assert again.status_code == 200, again.text
+    body = again.json()
+    assert body["state"] == "drawn" and body["not_found"] == [], body.get("problem")
+    assert body["design"] == {"id": "single-lap-joint", "sizes": {**recipe["sizes"], "bond_gap_mm": 0.7}}
+    assert body["description"]["sizes"]["bond_gap_mm"] == 0.7
+    ready = client.post(PART_SETUPS, json={"part_map": body["map"], "setup": body["setup"]}).json()
+    assert ready["state"] == "ready", ready
+    # a size the description does not hold, and a size that draws no part
+    assert client.post(PART_REDRAWINGS, json={**ask, "sizes": {"gap_mm": 1.0}}).status_code == 422
+    assert client.post(PART_REDRAWINGS, json={**ask, "sizes": {}}).status_code == 422
+    none = client.post(PART_REDRAWINGS, json={**ask, "sizes": {"bond_gap_mm": 0.0}}).json()
+    assert none["state"] == "refused" and "gap" in none["problem"]
+    assert not any((folder / "live").iterdir())

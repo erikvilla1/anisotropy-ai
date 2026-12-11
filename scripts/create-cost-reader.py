@@ -7,7 +7,8 @@
 It connects with the owner's address (DATABASE_URL_UNPOOLED, else DATABASE_URL, as the migrations do), creates the role
 `cost_reader` with a new random password, or gives it a new one if it exists (the old one stops working), and lets it read the three
 views `model_costs_by_person`, `model_costs_by_feature` and `model_costs_by_day`, and the guards' weekly counts
-`assistant_guards_by_feature` (ADR-0139), and nothing else: not the `model_calls` table itself, not the runs, jobs or projects, and no
+`assistant_guards_by_feature` (ADR-0139), and the times of the calls and of the requests worked as stages, `model_call_times` and
+`agent_request_times` (ADR-0120 amendment 4), and nothing else: not the `model_calls` table itself, not the runs, jobs or projects, and no
 writing (its sessions are read-only too). The role is made in SQL, not in Neon's console, because a role made there joins
 `neon_superuser` and can read and write every table.
 
@@ -29,7 +30,8 @@ from sqlalchemy.exc import DBAPIError
 
 from anisotropy_api.settings import database_url_for_migrations
 
-VIEWS = ("model_costs_by_person", "model_costs_by_feature", "model_costs_by_day", "assistant_guards_by_feature")
+VIEWS = ("model_costs_by_person", "model_costs_by_feature", "model_costs_by_day", "assistant_guards_by_feature", "model_call_times",
+         "agent_request_times")
 ROLE = "cost_reader"
 NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 

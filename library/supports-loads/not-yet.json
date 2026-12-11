@@ -1,0 +1,94 @@
+{
+ "schema": "anisotropy.support-load-gaps.v1",
+ "says": "What a part's setup cannot state yet. No entry of the library promises these.",
+ "gaps": [
+  {
+   "id": "hydrostatic-pressure",
+   "name": "A pressure that grows with depth",
+   "words": [
+    "hydrostatic",
+    "fluid pressure",
+    "pressure varying with depth",
+    "tank wall",
+    "water pressure"
+   ],
+   "says": "A pressure that changes linearly across a wall, as a fluid's does with depth, cannot be stated yet: a pressure is uniform, or a double half-sine on flat walls.",
+   "instead": "Split the wall at depths in the drawing and put a uniform pressure on each band at its middle depth, or state the deepest value as an upper bound."
+  },
+  {
+   "id": "thermal-load",
+   "name": "Thermal loads",
+   "words": [
+    "temperature",
+    "thermal",
+    "thermal stress",
+    "curing stress",
+    "residual stress",
+    "heat",
+    "thermal expansion",
+    "temperature change on a part"
+   ],
+   "says": "A temperature change cannot be stated on a part yet: no thermal load, no curing stress.",
+   "instead": "A coupon or plate laminate check can include a temperature change; a part's answer is for its mechanical loads."
+  },
+  {
+   "id": "contact",
+   "name": "Contact",
+   "words": [
+    "contact",
+    "touching",
+    "frictional contact",
+    "gap",
+    "lift off",
+    "separation",
+    "two parts touching"
+   ],
+   "says": "Contact between parts or faces cannot be stated: nothing in a part's setup lets a face touch, slide or lift off another.",
+   "instead": "Walls bonded face to face are joined for good (a connection); parts that only touch are each held where they touch, with the hold's direction chosen so it only pushes."
+  },
+  {
+   "id": "bolt-preload",
+   "name": "Bolt preload",
+   "words": [
+    "preload",
+    "bolt torque",
+    "clamp-up",
+    "pretension",
+    "torqued bolt"
+   ],
+   "says": "A bolt's preload (clamp-up) cannot be stated yet.",
+   "instead": "The bolt's bearing load is an edge force on a piece of its hole; a clamped-up joint that does not slip is held at its holes."
+  },
+  {
+   "id": "elastic-foundation",
+   "name": "An elastic foundation or spring support",
+   "words": [
+    "elastic foundation",
+    "spring",
+    "Winkler",
+    "elastic support",
+    "flexible support",
+    "spring stiffness"
+   ],
+   "says": "A support of a given stiffness (a spring, an elastic foundation) cannot be stated: a support holds a freedom fully or not at all.",
+   "instead": "Bound the answer between the free and the fully held cases, or draw the supporting structure as walls of the part."
+  },
+  {
+   "id": "area-support",
+   "name": "A support over an area of a face",
+   "words": [
+    "area support",
+    "support on a face",
+    "patch support",
+    "face fixed",
+    "bonded pad"
+   ],
+   "says": "A support on an area inside a face cannot be stated yet: a support holds edges, holes and pieces of them.",
+   "instead": "Hold the edges of the area if it is drawn as its own wall, or the nearest edge pieces."
+  }
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

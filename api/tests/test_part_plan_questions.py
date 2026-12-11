@@ -17,7 +17,7 @@ from anisotropy_api import part_planner as pp
 from anisotropy_api.main import app
 
 from part_check import PAGES, checker, empty, page_setup, part_map
-from test_part_planner import MATERIAL_ASK, MATERIAL_PLAN, REPAIR_VALUES, plan, step
+from test_part_planner import MATERIAL_ASK, MATERIAL_PLAN, REPAIR_VALUES, TAPE, plan, step
 from test_planner import scripted
 
 BANK = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions" / "part-agent.json"
@@ -33,7 +33,23 @@ ADHESIVE = "bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, wit
 FLUSH = f"{HOLE} with a flush repair of 4 steps 12.5 mm long"
 POINT = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N, tell "
          "me how far the point (200, 0, 0) mm moves and solve")
+HEIGHTS = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, solve, and give the stresses "
+           "at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane")
 OFF_PLANE = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm"
+
+LISTED_ASK = ("Lay up all walls with [0/90]2s of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, Xt 1800, Xc 1100, Yt 55, Yc 190, "
+              "S 85 MPa, 1.2 mm thick in total; clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N and solve")
+LISTED_PLAN = plan(step("material", "of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, Xt 1800, Xc 1100, Yt 55, Yc 190, S 85 MPa",
+                        quantities=[*TAPE, *({"what": what, "text": text} for what, text in (("F1t", "Xt 1800"), ("F1c", "Xc 1100"),
+                                                                                              ("F2t", "Yt 55"), ("F2c", "Yc 190"), ("F6", "S 85 MPa")))]),
+                   *MATERIAL_PLAN["steps"][1:], service=MATERIAL_PLAN["service"])
+BOND_LAYUP = "Lay up IM7/8552 [0/90]2s on the base and [0/90]s on the doubler"
+BOND_END = "clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve"
+BOND_LAYUPS = (step("layup", "Lay up IM7/8552 [0/90]2s on the base", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+               step("layup", "[0/90]s on the doubler", walls=["W2"], material="im7-8552", layup="[0/90]s"))
+BOND_PULL = (step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("solve", "solve"))
 
 # What a good model answers for each question of the bank (none where the server answers before any model is asked).
 SHEAR_ASK = ("Clamp the ends at x = 0 and x = 200 and lay the panel up [0/45/-45/90]s of a tape with E1 = 138 GPa, E2 = 9.0 GPa, "
@@ -81,6 +97,8 @@ ANSWERS: dict[str, dict | None] = {
                          value="50", unit="N", direction="+z")),
     # a ply material stated by its constants (ADR-0171 amendment 4): each value copied with its label, the layup of it after
     MATERIAL_ASK: MATERIAL_PLAN,
+    # a list of strengths that writes one unit after its last value gives each of them that unit (ADR-0171 amendment 13)
+    LISTED_ASK: LISTED_PLAN,
     "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls": plan(
         question="What are the tape's G12 and nu12, and what layup and thickness should the walls have?",
         unread=[{"quote": "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls", "reason": "no_value"}]),
@@ -126,6 +144,35 @@ ANSWERS: dict[str, dict | None] = {
     # a question back names the end by where the file puts it (ADR-0171 amendment 2): 200 here is the sentence's too, mm the file's
     "clamp the end at x = 0 and put 200 N down on the end at x = 200":
         plan(question="Which way is down for the 200 N on the end at x = 200 mm: -y or -z?", service=None),
+    # a point's stresses at heights through the thickness (ADR-0198 amendment 4): each height copied as written, read by the server
+    HEIGHTS: plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                  step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                  step("probe", "give the stresses at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane",
+                       walls=["W1"], at=["100 mm", "40 mm", "0 mm"],
+                       quantities=[{"what": "height", "text": "the top surface (z = +h/2)"}, {"what": "height", "text": "z = +h/4"},
+                                   {"what": "height", "text": "the mid-plane"}]),
+                  step("solve", "solve"),
+                  step("answer", "give the stresses at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane",
+                       question="What are the stresses at the point (100, 40, 0) mm at those heights?")),
+    # how far the values can be trusted (ADR-0189 amendment 2): a study in place of the solve, then the answer
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, solve and tell me how far I can trust "
+    "the values": plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                       step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                       step("study", "solve and tell me how far I can trust the values"),
+                       step("answer", "tell me how far I can trust the values", question="How far can I trust the values?")),
+    # the same part at several listed total thicknesses (ADR-0171 amendment 7): one cases step in place of the solve
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, and solve it at total thicknesses "
+    "of 1, 2 and 4 mm": plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                             step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                             step("cases", "solve it at total thicknesses of 1, 2 and 4 mm", walls=["all"],
+                                  quantities=[{"what": "total_thickness", "text": "total thicknesses of 1, 2 and 4 mm"}])),
+    # total thicknesses listed as ratios of a stated size (ADR-0171 amendment 8, ADR-0207): each worked out by code
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, and solve it for a/h = 50, 100 and "
+    "200, where a = 200 mm and h is the total thickness": plan(
+        PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+        step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+        step("cases", "solve it for a/h = 50, 100 and 200, where a = 200 mm and h is the total thickness", walls=["all"],
+             quantities=[{"what": "total_thickness", "text": "a/h = 50, 100 and 200"}, {"what": "ratio_size", "text": "a = 200 mm"}])),
     # a simple support is its own hold, never a pin (ADR-0169 amendment 8)
     "Lay up IM7/8552 [0/90]2s on all walls, simply support the ends at x = 0 and x = 200, press the panel with 2 kPa on its side A and solve":
         plan(PANEL_LAYUP, step("hold", "simply support the ends at x = 0 and x = 200", edges=["end-x-low", "end-x-high"], holds="simply supported"),
@@ -161,6 +208,75 @@ ANSWERS: dict[str, dict | None] = {
                   quantities=[{"what": "total_thickness", "text": "1.2 mm thick in total"}]),
              step("pressure", "press side A with 2 kPa", walls=["W1"], value="2", unit="kPa", side="side_a"),
              step("solve", "solve")),
+    # two walls bonded face to face (ADR-0171 amendment 9): the adhesive's values copied with their labels, the wall bonded to first
+    f"{BOND_LAYUP}, bond the doubler to the base with an adhesive 0.2 mm thick of shear modulus 800 MPa and Poisson's ratio 0.35, {BOND_END}":
+        plan(*BOND_LAYUPS, step("bond_walls", "bond the doubler to the base with an adhesive 0.2 mm thick of shear modulus 800 MPa and "
+                                "Poisson's ratio 0.35", walls=["W1", "W2"],
+                                quantities=[{"what": "adhesive_thickness", "text": "0.2 mm thick"},
+                                            {"what": "shear_modulus", "text": "shear modulus 800 MPa"},
+                                            {"what": "poisson_ratio", "text": "Poisson's ratio 0.35"}]), *BOND_PULL),
+    f"{BOND_LAYUP}, glue the doubler on with a film adhesive: bond line 0.2 mm, G = 800 MPa, nu = 0.35, shear strength 40 MPa and peel "
+    f"strength 30 MPa; {BOND_END} and tell me the largest shear stress in the adhesive":
+        plan(*BOND_LAYUPS, step("bond_walls", "glue the doubler on with a film adhesive: bond line 0.2 mm, G = 800 MPa, nu = 0.35, shear "
+                                "strength 40 MPa and peel strength 30 MPa", walls=["W1", "W2"],
+                                quantities=[{"what": "adhesive_thickness", "text": "bond line 0.2 mm"}, {"what": "shear_modulus", "text": "G = 800 MPa"},
+                                            {"what": "poisson_ratio", "text": "nu = 0.35"}, {"what": "shear_strength", "text": "shear strength 40 MPa"},
+                                            {"what": "peel_strength", "text": "peel strength 30 MPa"}]),
+             *BOND_PULL, step("answer", "tell me the largest shear stress in the adhesive",
+                              question="What is the largest shear stress in the adhesive?")),
+    "bond the doubler to the base with a film adhesive 0.2 mm thick of shear modulus 800 MPa":
+        plan(step("bond_walls", "bond the doubler to the base with a film adhesive 0.2 mm thick of shear modulus 800 MPa", walls=["W1", "W2"],
+                  quantities=[{"what": "adhesive_thickness", "text": "0.2 mm thick"}, {"what": "shear_modulus", "text": "shear modulus 800 MPa"}]),
+             service=None),
+    "bond the doubler to the base with adhesive: 0.2 mm, 800 MPa, 0.35":
+        plan(step("bond_walls", "bond the doubler to the base with adhesive: 0.2 mm, 800 MPa, 0.35", walls=["W1", "W2"]), service=None),
+    f"{BOND_LAYUP}, bond the doubler to the base, {BOND_END}":
+        plan(*BOND_LAYUPS, step("bond_walls", "bond the doubler to the base", walls=["W1", "W2"]), *BOND_PULL),
+    f"{BOND_LAYUP}, bond the doubler to the base with an adhesive 0.008 in thick, shear modulus 116 ksi, Poisson's ratio 0.35, {BOND_END}":
+        plan(*BOND_LAYUPS, step("bond_walls", "bond the doubler to the base with an adhesive 0.008 in thick, shear modulus 116 ksi, Poisson's "
+                                "ratio 0.35", walls=["W1", "W2"],
+                                quantities=[{"what": "adhesive_thickness", "text": "0.008 in thick"},
+                                            {"what": "shear_modulus", "text": "shear modulus 116 ksi"},
+                                            {"what": "poisson_ratio", "text": "Poisson's ratio 0.35"}]), *BOND_PULL),
+    # the practice loop's general gaps (2026-12-11): a support in the supports library's words, a pressure in bar, a load per width,
+    # Tsai-Wu with its interaction term, a counted stack of a woven ply
+    "Lay up IM7/8552 [0/90]2s on the panel, its two long edges rest on frames, press side A with 0.3 bar and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the panel", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "its two long edges rest on frames", edges=["end-y-low", "end-y-high"], holds="simply supported"),
+             step("pressure", "press side A with 0.3 bar", walls=["W1"], value="0.3", unit="bar", side="side_a"),
+             step("solve", "solve")),
+    "Lay up IM7/8552 [0/90]2s, clamp the end at x = 0, pull the end at x = 200 with 30 N per mm of width, judge the plies by Tsai-Wu with "
+    "the interaction term taken as -0.5, and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 200 with 30 N per mm of width", edges=["end-x-high"], value="30", unit="N/mm",
+                  direction="+x"),
+             step("criterion", "judge the plies by Tsai-Wu with the interaction term taken as -0.5", criterion="tsai_wu"),
+             step("solve", "solve")),
+    "judge the plies by Tsai-Wu": plan(step("criterion", "judge the plies by Tsai-Wu", criterion="tsai_wu"), service=None),
+    "Lay up the panel with 8 plies of the T650/5320-1 plain weave, all at 0/90, clamp the end at x = 0, pull the end at x = 200 with 2 kN "
+    "and solve":
+        plan(step("layup", "Lay up the panel with 8 plies of the T650/5320-1 plain weave, all at 0/90", walls=["W1"],
+                  material="t650-5320-1-pw", layup="8 plies of the T650/5320-1 plain weave, all at 0/90"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("solve", "solve")),
+    # buckling asked in words (ADR-0171 amendment 11): a buckling step in place of the solve, and the answer read from it
+    "Lay up IM7/8552 [0/90]2s, clamp the end at x = 0, push the end at x = 200 with 2 kN and find the load it buckles at":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "push the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="-x"),
+             step("buckling", "find the load it buckles at"),
+             step("answer", "find the load it buckles at", question="At what load does it buckle?")),
+    # a point named by a wall's end (ADR-0171 amendment 12): read at the middle of that edge
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, press the skin with 5 kPa on side A, solve and tell me how far the "
+    "free end of the stiffener moves":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("pressure", "press the skin with 5 kPa on side A", walls=["W1"], value="5", unit="kPa", side="side_a"),
+             step("probe", "how far the free end of the stiffener moves", walls=["W2"], edges=["end-x-high"]),
+             step("solve", "solve"),
+             step("answer", "tell me how far the free end of the stiffener moves", question="How far does the free end of the stiffener move?")),
 }
 
 
@@ -170,7 +286,8 @@ def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_
     for q in QUESTIONS:  # every other question is answered from our pages, with the sections it finds, and goes to no planner
         if q["route"] != "plan":
             assert q["route"] == "part-reference" and q["answer"]["kind"] == "reference" and q["sections"] and "live" not in q, q["ask"]
-    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface"}
+    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface", "doubler-on-plate-surfaces",
+                                           "stiffened-skin-surfaces"}
     for q in QUESTIONS:  # a setup named is one a plan's approval left on that same part
         if "setup" in q:
             page = json.loads((PAGES / f"{q['setup']}.json").read_text(encoding="utf-8"))
@@ -196,6 +313,8 @@ def test_each_question_is_planned_as_its_bank_says(question, monkeypatch):
         assert tool not in tools
     drawn = {wall for s in made.steps for wall in s.get("regions") or []}
     assert set(want.get("regions", [])) <= drawn
+    if made.state == "question":
+        assert made.question.rstrip().endswith("?"), "a question back ends on its question (plan-faults.ts)"
     words = f"{made.reason or ''}\n{made.question or ''}".lower()
     assert [w for w in want.get("says", []) if w.lower() not in words] == []
     if answer is None:

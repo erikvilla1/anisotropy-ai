@@ -24,7 +24,7 @@ from anisotropy_api.settings import (DATABASE_VARIABLE, ORCHESTRATOR_COST_CAP_DE
                                      RECORDING_VARIABLE, load_settings)
 
 from access_tokens import EMAIL
-from conftest import needs_test_database
+from conftest import needs_test_database, instructions
 from schema_limits import assert_within_limits
 from test_planner import PLATE, calls, project, scripted
 from test_planner_kinds import args, kinds_api, plan, wing_step  # noqa: F401  (kinds_api is a fixture)
@@ -366,7 +366,7 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert [(s["n"], s["agents"], s["approval"], s["state"]) for s in body["stages"]] == [(1, ["optimization"], "none", "planned"), (2, ["layup", "fea"], "engineer", "planned")]
     [first] = model.asked
     spec = specialists.orchestrator()
-    assert first["system"] == spec.instructions("stages") and first["output_config"]["format"]["schema"] == orchestrator.stages_schema("wing")
+    assert instructions(first) == spec.instructions("stages") and first["output_config"]["format"]["schema"] == orchestrator.stages_schema("wing")
     shown = first["messages"][0]["content"]
     assert capped()["title"] not in shown and EMAIL not in shown and pid not in shown and "spar_caps" not in shown  # R-11: nothing of the project
     [call] = calls(staged.engine)
@@ -401,8 +401,8 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
     assert the_plan["steps"] == kinds.check_wing_plan(WING_PLAN, sentence, capped()).steps
     assert two["step_agents"] == {"1": "Layup", "2": "FEA", "3": "FEA"}, "each step is shown under the agent that owns its tool"
     _, chose, wrote = model.asked
-    assert chose["system"] == spec.instructions("next") and CHANGE in chose["messages"][0]["content"]
-    assert wrote["system"] == kinds.WING.instructions and json.loads(wrote["messages"][0]["content"])["sentence"] == sentence
+    assert instructions(chose) == spec.instructions("next") and CHANGE in chose["messages"][0]["content"]
+    assert instructions(wrote) == kinds.WING.instructions and json.loads(wrote["messages"][0]["content"])["sentence"] == sentence
     [plan_row] = rows(staged.engine, "agent_plans", rid)
     assert (str(plan_row["id"]), str(plan_row["parent_id"]), plan_row["planner"]) == (the_plan["id"], two["id"], "wing")
     features = sorted((c.feature, str(c.trace_id)) for c in calls(staged.engine))
@@ -529,7 +529,7 @@ def test_the_answer_to_a_stages_question_reaches_the_planner_that_asked(staged, 
     asks_back = {**plan(), "question": "Which part do you mean?"}
     answered = plan(wing_step("add_plies", "Add 2 0° plies from the root to 25 % span", part="spar_caps", angle="0", count="2", **{"from": "root", "to": "25"}),
                     wing_step("check", "check it with the finite element model"))
-    model = scripted(monkeypatch, one, asks_back, one, answered, one)
+    model = scripted(monkeypatch, one, asks_back, answered, one)  # the answer lists nothing again (amendment 17)
     client = staged.client
     pid = project(client, {"wing": capped()}, kind="wing")
     first = client.post(f"/v1/projects/{pid}/requests", json={"ask": sentence}).json()
@@ -539,13 +539,79 @@ def test_the_answer_to_a_stages_question_reaches_the_planner_that_asked(staged, 
 
     again = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{sentence.rstrip('.')}. the spar caps"}).json()
     assert again["state"] == "staged" and again["stages"][0]["words"] == [*words, "the spar caps"], "the answer, which the list left out"
+    assert again["calls"] == 0 and len(model.asked) == 2, "the stages are picked up, not listed again"
     planned = client.post(f"/v1/projects/{pid}/requests/{again['id']}/advance").json()
     assert planned["state"] == "waiting" and planned["stages"][0]["plan"]["state"] == "proposed", planned
-    assert "the spar caps." in model.asked[3]["messages"][0]["content"], "the planner that asked is given the answer"
+    assert "the spar caps." in model.asked[2]["messages"][0]["content"], "the planner that asked is given the answer"
 
     # a sentence that continues the first one after its question was answered carries nothing: the latest request asked nothing
     other = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{sentence.rstrip('.')}. the spar caps. and the skins"}).json()
     assert other["stages"][0]["words"] == words, "the earlier question was answered: its request did not end with a question"
+
+
+def test_an_answer_picks_up_the_stages_of_the_request_that_asked():
+    """Amendment 17: the stages before the one that asked are kept as they ended, the one that asked starts again as listed with the
+    answer after its words, the ones after it as listed; nothing is picked up when there is no answer or no working stage asked."""
+    def earlier():
+        return [{"n": 1, "id": "a", "agents": ["optimization"], "shown": ["Optimization"], "does": "Find the change", "words": ["Raise the margin"],
+                 "from_result": False, "only_reads": True, "approval": "none", "state": "done", "plan": None, "run": "r1", "facts": {"found": 1},
+                 "note": None},
+                {"n": 2, "id": "b", "agents": ["layup"], "shown": ["Layup"], "does": "Make the change", "words": [CHANGE], "from_result": True,
+                 "only_reads": False, "approval": "engineer", "state": "planned", "plan": "p2", "run": None, "facts": None,
+                 "note": "Which caps?", "again": ["the plan stopped"], "replaced": ["p1"], "changes": ["only the root"]},
+                {"n": 3, "id": "c", "agents": ["fea"], "shown": ["FEA"], "does": "Check it", "words": ["check it"], "from_result": True,
+                 "only_reads": False, "approval": "engineer", "state": "planned", "plan": None, "run": None, "facts": None, "note": None}]
+
+    one, two, three = orchestrator.resume(earlier(), "both")
+    assert one == earlier()[0], "a stage that ended stands as it ended"
+    assert two["words"] == [CHANGE, "both"] and two["answered"] == "both" and two["id"] != "b"
+    assert {k: two[k] for k in ("state", "plan", "run", "facts", "note")} == {"state": "planned", "plan": None, "run": None, "facts": None, "note": None}
+    assert not {"again", "replaced", "changes"} & set(two), "the stage starts again as it was listed"
+    assert three["words"] == ["check it"] and "answered" not in three and three["id"] != "c"
+    assert orchestrator.resume(earlier(), "the SPAR caps")[1]["words"] == [CHANGE], "an answer a stage already quotes is not added"
+    assert orchestrator.resume(earlier(), None) is None
+    waiting = earlier()
+    waiting[1]["state"] = "waiting"
+    assert orchestrator.resume(waiting, "both") is None, "a stage whose plan waits for approval asked nothing"
+    unplanned = earlier()
+    unplanned[1]["plan"] = None
+    assert orchestrator.resume(unplanned, "both") is None, "the orchestrator's own question: the sentence is listed afresh"
+
+
+@needs_test_database
+def test_an_answer_to_a_later_stage_keeps_the_stages_before_it_and_plans_the_one_that_asked_at_once(staged, monkeypatch):
+    """Amendment 17: the second stage's plan asked after the first stage had read; the answer neither lists the stages again nor works
+    the first stage again, and the stage that asked is planned with the answer, not chosen again from what the first one found."""
+    asks_back = {**plan(), "question": "Which spar caps do you mean?"}
+    model = scripted(monkeypatch, GOOD, GO, asks_back, WING_PLAN)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    asked = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+    assert (asked["state"], asked["stages"][0]["state"], len(model.asked)) == ("question", "done", 3), asked
+
+    again = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{ASK.rstrip('.')}. both"}).json()
+    assert again["state"] == "staged" and again["calls"] == 0 and len(model.asked) == 3, "nothing is listed again"
+    first, second = again["stages"]
+    assert {k: first[k] for k in ("id", "state", "run", "facts")} == {k: asked["stages"][0][k] for k in ("id", "state", "run", "facts")}
+    assert second["words"] == [*asked["stages"][1]["words"], "both"] and second["state"] == "planned" and second["plan"] is None
+    planned = client.post(f"/v1/projects/{pid}/requests/{again['id']}/advance").json()
+    assert planned["state"] == "waiting" and planned["stages"][1]["plan"]["state"] == "proposed" and len(model.asked) == 4, planned
+    assert "both." in model.asked[3]["messages"][0]["content"], "planned at once, with the answer"
+
+
+@needs_test_database
+def test_the_same_answer_on_another_project_is_listed_afresh(staged, monkeypatch):
+    model = scripted(monkeypatch, GOOD, GO, {**plan(), "question": "Which spar caps do you mean?"}, GOOD)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    assert client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()["state"] == "question"
+    elsewhere = project(client, {"wing": capped()}, kind="wing")
+    other = client.post(f"/v1/projects/{elsewhere}/requests", json={"ask": f"{ASK.rstrip('.')}. both"}).json()
+    assert other["calls"] == 1 and len(model.asked) == 4 and [s["state"] for s in other["stages"]] == ["planned", "planned"], other
 
 
 @needs_test_database
@@ -565,20 +631,87 @@ def test_a_request_past_its_cost_cap_or_its_calls_asks_the_model_no_more(staged,
 @needs_test_database
 def test_a_stage_whose_plan_is_refused_stops_the_request_and_a_stop_quotes_the_fact(staged, monkeypatch):
     wrong = plan(wing_step("add_plies", CHANGE, part="spar_caps", angle="0", count="4"))
-    model = scripted(monkeypatch, GOOD, GO, wrong, wrong, GOOD, {"action": "stop", "quotes": [], "because": CHANGE})
+    # refused by its planner's two answers, the stage goes back once more with why (amendment 16), and then the request stops
+    model = scripted(monkeypatch, GOOD, GO, wrong, wrong, wrong, wrong, GOOD, {"action": "stop", "quotes": [], "because": CHANGE})
     client = staged.client
     pid = project(client, {"wing": capped()}, kind="wing")
     rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
     client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
     stopped = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
     assert stopped["state"] == "stopped" and stopped["stages"][1]["state"] == "failed" and stopped["stages"][1]["plan"]["state"] == "refused"
-    assert stopped["reason"] == stopped["stages"][1]["note"] == stopped["stages"][1]["plan"]["reason"] and len(model.asked) == 4
+    assert stopped["reason"] == stopped["stages"][1]["note"] == stopped["stages"][1]["plan"]["reason"] and len(model.asked) == 6
+    assert stopped["stages"][1]["again"] == [stopped["reason"]] and len(stopped["stages"][1]["replaced"]) == 1
+    given = json.loads(model.asked[4]["messages"][0]["content"])["refused"]
+    assert given["plan"] is None and given["reasons"] == [stopped["reason"]], "the planner is first shown why its plan was refused"
     assert client.get(f"/v1/projects/{pid}").json()["content"]["wing"] == capped()
 
     second = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
     client.post(f"/v1/projects/{pid}/requests/{second}/advance")
     ended_ = client.post(f"/v1/projects/{pid}/requests/{second}/advance").json()
     assert (ended_["state"], ended_["reason"]) == ("stopped", CHANGE) and ended_["stages"][1]["state"] == "skipped" and ended_["stages"][1]["plan"] is None
+
+
+@needs_test_database
+def test_a_plan_that_stops_at_a_step_goes_back_to_its_planner_once_with_the_step_and_why_and_a_second_stop_ends_the_request(staged, monkeypatch):
+    """ADR-0191 amendment 16."""
+    model = scripted(monkeypatch, GOOD, GO, WING_PLAN, WING_PLAN)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    rid = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
+    client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
+    waited = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()["stages"][1]
+    first = waited["plan"]
+    why = "The finite element check stopped: the mesh could not be made"
+
+    def stop(the_plan: dict) -> dict:
+        assert client.post(f"/v1/projects/{pid}/plans/{the_plan['id']}/approve", json={"base": the_plan["base"]}).status_code == 200
+        assert client.post(f"/v1/projects/{pid}/plans/{the_plan['id']}/steps/2", json={"state": "failed", "note": why}).status_code == 200
+        return client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
+
+    again = stop(first)
+    two = again["stages"][1]
+    assert again["state"] == "waiting" and two["state"] == "waiting" and two["plan"]["state"] == "proposed" and two["plan"]["id"] != first["id"]
+    assert two["again"] == [why] and two["replaced"] == [first["id"]] and two["words"] == waited["words"], "it carries the words it was planned with"
+    assert len(model.asked) == 4, "the planner is asked once more, and the stage's words are not chosen again"
+    given = json.loads(model.asked[3]["messages"][0]["content"])["refused"]
+    assert given["reasons"] == [f"step 2 failed when it was applied: {why}",
+                                "step 1 was applied before it and the model stands as changed: plan what is still to do"]
+    assert [(s["tool"], s["state"]) for s in given["plan"]] == [("add_plies", "done"), ("check", "failed"), ("answer", "skipped")]
+    assert {str(c.trace_id) for c in calls(staged.engine)} == {rid}, "the call counts in the request"
+    # nothing runs until the engineer approves the plan that took its place; when that one stops too, the request stops
+    ended_ = stop(two["plan"])
+    assert (ended_["state"], ended_["reason"]) == ("stopped", why) and ended_["stages"][1]["state"] == "failed" and len(model.asked) == 4
+    assert ended_["stages"][1]["again"] == [why]
+
+
+@needs_test_database
+def test_a_list_that_leaves_a_stated_quantity_in_no_stage_is_asked_again_with_what_it_left_out_and_refused_when_it_still_does(staged, monkeypatch):
+    """ADR-0191 amendment 16, on a made-up statement: a number with a unit and a layup in brackets are looked for; a bare number is not."""
+    said = ("Make the skin [0/45/-45/90]2s, pull the tip with 350 N in 3 steps and check it with the finite element model. "
+            "Keep the deflection under 12 mm.")
+    short = listed(stage(["layup", "fea"], "Lay up the skin and check it", ["check it with the finite element model"]))
+    whole = listed(stage(["layup", "fea"], "Lay up the skin, load the tip and check it",
+                         ["Make the skin [0/45/-45/90]2s", "pull the tip with 350 N", "check it with the finite element model",
+                          "Keep the deflection under 12 mm"]))
+    model = scripted(monkeypatch, short, whole, short, short)
+    client = staged.client
+    pid = project(client, {"wing": capped()}, kind="wing")
+    body = client.post(f"/v1/projects/{pid}/requests", json={"ask": said}).json()
+    assert body["state"] == "staged" and len(body["stages"][0]["words"]) == 4 and len(model.asked) == 2
+    told = json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"]
+    assert len(told) == 1 and told[0].startswith("the stages leave out [0/45/-45/90]2s, 350 N, 12 mm: "), "named as written, in order; not the 3"
+    refused = client.post(f"/v1/projects/{pid}/requests", json={"ask": said}).json()
+    assert refused["state"] == "refused" and refused["stages"] == [] and "[0/45/-45/90]2s, 350 N, 12 mm" in refused["reason"]
+
+
+def test_what_a_list_leaves_out_counts_the_answer_carried_and_not_a_size_of_the_part_held():
+    said = "Hold the 2000 mm wing at its root and pull the tip with 40 lbf. 0.25 mm"
+    stages = [{"words": ["Hold the 2000 mm wing at its root"]}, {"words": ["and the tip"]}]
+    assert orchestrator.left_out(said, stages) == ["40 lbf", "0.25 mm"]
+    assert orchestrator.left_out(said, stages, answer="0.25 mm") == ["40 lbf"]
+    assert orchestrator.left_out(said, [{"words": ["pull the tip with 40 lbf"]}], "0.25 mm", [Decimal(2000)]) == []
+    kept = orchestrator.Checked(stages=[{"words": []}])
+    assert orchestrator.check_carried(kept, "Tell me what governs in step 2.").ok, "a sentence that states no quantity leaves none out"
 
 
 @needs_test_database
@@ -735,12 +868,15 @@ def test_a_number_the_statement_writes_and_no_stage_or_step_holds_is_listed_besi
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
     words = [step["quote"] for step in WING_PLAN["steps"]]
     said = f"{WING_ASK} The wing is 2000 mm long. Then pull the tip with 37.5 kN."
-    scripted(monkeypatch, listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve", words)), WING_PLAN)
+    # (a list whose stages leave a quantity out is asked again, ADR-0191 amendment 16: the stage carries the second load, and its plan
+    # takes no step from it and lists it nowhere)
+    scripted(monkeypatch, listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve",
+                                       [*words, "Then pull the tip with 37.5 kN"])), WING_PLAN)
     client = parts_api.client
     held = {"part_map": part_map("product-wing"), "setup": empty()}
     asked = client.post("/v1/part-requests", json={"ask": said, **held})
     assert asked.status_code == 200, asked.text
-    assert asked.json()["not_placed"] == ["37.5 kN"], "no stage carries the second load; the 2000 mm is the part's own length"
+    assert asked.json()["not_placed"] == [], "the stage still to be planned carries the second load; the 2000 mm is the part's own length"
     moved = client.post(f"/v1/part-requests/{asked.json()['id']}/advance", json=held)
     assert moved.status_code == 200 and moved.json()["stages"][0]["plan"]["state"] == "proposed", moved.text
     assert moved.json()["not_placed"] == ["37.5 kN"]
@@ -763,7 +899,7 @@ def test_a_parts_sentence_is_worked_as_stages_on_the_map_and_setup_the_page_send
     rid = body["id"]
     assert (body["state"], body["kind"], body["project"], len(body["stages"])) == ("staged", "part", None, 1)
     shown = json.loads(model.asked[0]["messages"][0]["content"])
-    assert [a["name"] for a in shown["agents"]] == ["fea", "layup", "repair"] and shown["project"] == "part"
+    assert [a["name"] for a in shown["agents"]] == ["composite", "fea", "layup", "repair", "verification"] and shown["project"] == "part"
     assert "Lower skin" not in json.dumps(shown) and "walls" not in shown, "nothing of the part is shown to list the stages"
     [run] = [r for r in rows(parts_api.engine, "runs", rid) if r["endpoint"] == at]
     assert set(run["inputs"]) == {"ask", "bytes", "sha256"}, "the run keeps the size and the digest of the map and the setup, never them"
@@ -881,7 +1017,27 @@ def test_with_the_setting_on_a_parts_stage_is_planned_by_its_agents_alone_and_wi
         assert ("repair" in enum) is (not on)
         [row] = rows(parts_api.engine, "agent_plans", rid)
         assert (row["planner"], row["planner_version"]) == ("part", part_planner.SPECIALIST.version)
-        assert sorted(row["agents"]) == (["fea", "layup"] if on else ["fea", "layup", "repair"]), "the agents whose words were placed"
+        assert sorted(row["agents"]) == (["fea", "layup"] if on else ["composite", "fea", "layup", "repair"]), "the agents whose words were placed"
+
+
+@needs_test_database
+def test_a_plate_starts_on_the_one_model_only_where_the_deployment_says_on_and_stages_are_worked(staged, monkeypatch):
+    from anisotropy_api.settings import PLATES_ON_MODEL_VARIABLE
+    base = {"ANISOTROPY_RUN_RECORDS": "on", "DATABASE_URL": "postgresql://u:p@localhost/x"}
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on"}).plates_on_model is False
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on", PLATES_ON_MODEL_VARIABLE: " On "}).plates_on_model is True
+    with pytest.raises(RuntimeError, match="must be 'on' or 'off'"):
+        load_settings({**base, ORCHESTRATOR_VARIABLE: "on", PLATES_ON_MODEL_VARIABLE: "yes"})
+    with pytest.raises(RuntimeError, match=f"set {ORCHESTRATOR_VARIABLE}=on"):
+        load_settings({**base, PLATES_ON_MODEL_VARIABLE: "on"})
+    scripted(monkeypatch, GOOD)  # a model reads, so stages are worked
+    client = staged.client
+    assert client.get("/v1/workspace/assistant").json() | {"model": None} == {
+        "proposes": True, "provider": "anthropic", "model": None, "checked": True, "stages": True, "plates_on_model": False}
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, plates_on_model=True))
+    assert client.get("/v1/workspace/assistant").json()["plates_on_model"] is True
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=False))
+    assert client.get("/v1/workspace/assistant").json()["plates_on_model"] is False, "no stages, no start on the one model"
 
 
 def test_agents_plan_alone_only_where_the_deployment_says_on_and_the_orchestrator_is_on():
@@ -905,7 +1061,7 @@ def test_before_a_part_is_held_the_cad_agent_is_offered_first_and_its_stage_is_f
     held, before = orchestrator.stages_view(PANEL, "part"), orchestrator.stages_view(PANEL, "part", part_held=False)
     assert [a["name"] for a in before["agents"]] == ["cad", *[a["name"] for a in held["agents"]]]
     cad = before["agents"][0]
-    assert [t["name"] for t in cad["tools"]] == ["panel", "hole"] and cad["only_reads"] is False and "template" not in cad["does"]
+    assert [t["name"] for t in cad["tools"]] == ["panel", "hole", "use_design"] and cad["only_reads"] is False and "template" not in cad["does"]
     assert before["no_part_yet"] == orchestrator.NO_PART_YET and "no_part_yet" not in held
     assert {k: v for k, v in before.items() if k not in ("agents", "no_part_yet")} == {k: v for k, v in held.items() if k != "agents"}
     assert "cad" in orchestrator.stages_schema("part", False)["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"]
@@ -946,7 +1102,9 @@ def test_a_statement_with_no_part_is_staged_with_the_shape_first_drawn_on_the_en
     # the statement states the shape and, in the words the part's planner is scripted for, the rest
     ask = f"{PANEL} {WING_ASK}"
     shape = stage(["cad"], SHAPE_LINE, ["panel 320 mm long and 48 mm wide", "8 mm diameter hole at its centre"])
-    rest = stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve", [step["quote"] for step in WING_PLAN["steps"]])
+    # (every quantity of the statement stands in a stage, amendment 16: the shape's own layup and load go with the work on the part)
+    rest = stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve",
+                 [*(step["quote"] for step in WING_PLAN["steps"]), "layup [45/0/-45/90]s of IM7/8552 plies 0.125 mm thick", "pulled with 12 kN at the other"])
     model = scripted(monkeypatch, listed(shape, rest), PANEL_GOOD, WING_PLAN)
     client = parts_api.client
     at = "/v1/part-requests"
@@ -1092,3 +1250,130 @@ def test_a_joints_routes_do_not_exist_with_the_switch_off(joints_api):  # noqa: 
                      client.post(f"{at}/{uuid.uuid4()}/advance", json={"joint": held()})):
         assert answered.status_code == 404 and answered.json() == {"detail": "Not Found"}
 
+
+
+@needs_test_database
+def test_a_shape_stage_stated_as_a_library_design_is_planned_from_the_librarys_find_and_drawn_from_its_description(parts_api, monkeypatch, tmp_path):  # noqa: F811
+    # ADR-0215: the CAD stage's plan is the design at the statement's sizes; its one step is the CAD agent's and holds what is drawn
+    from anisotropy_api.schemas import PartDrawingResponse
+    from part_check import part_map
+    from test_part_start import RIB, RIB_GOOD
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    monkeypatch.setattr("anisotropy_api.main._part_drawer", lambda request: (lambda description: None))
+    drawn: list[dict] = []
+
+    def draw(actor, request, response, problem):
+        drawn.append(problem.description)
+        return PartDrawingResponse(run_id=None, state="drawn", description=problem.description, file_base64="SVNP", bytes=3, sha256="0" * 64,
+                                   map=part_map("product-wing"), drawing=None, seconds=0.1)
+
+    monkeypatch.setattr("anisotropy_api.main.draw_a_part", draw)
+    shape = stage(["cad"], "Start from the library's wing rib", ["wing rib with a 450 mm chord", "three lightening holes of 1 in diameter"])
+    rest = stage(["layup", "fea"], "Lay it up, hold the front spar, load the rear spar", ["8 plies of IM7/8552", "200 N on the rear spar"])
+    model = scripted(monkeypatch, listed(shape, rest), RIB_GOOD)
+    client, at = parts_api.client, "/v1/part-requests"
+    rid = client.post(at, json={"ask": RIB}).json()["id"]
+    moved = client.post(f"{at}/{rid}/advance", json={})
+    assert moved.status_code == 200, moved.text
+    one = moved.json()["stages"][0]
+    assert [s["tool"] for s in one["plan"]["steps"]] == ["use_design"] and set(one["step_agents"].values()) == {"CAD"}
+    shown = json.loads(model.asked[1]["messages"][0]["content"])
+    assert shown["designs"][0]["design"] == "flat-wing-rib" and "use_design" in shown["tools"]
+    change = one["plan"]["steps"][0]["change"]
+    assert change["design"]["id"] == "flat-wing-rib" and change["description"]["schema"] == "anisotropy.drawn-part.v2"
+    answer = client.post(f"{at}/{rid}/stages/1/draw")
+    assert answer.status_code == 200 and answer.json()["state"] == "drawn", answer.text
+    assert drawn == [change["description"]]
+
+
+def test_a_held_part_that_is_a_library_design_is_offered_the_cad_agent_with_the_one_step_that_changes_a_size():
+    # ADR-0215: `sized` goes with a part held; without it every view, schema and check is as it was
+    from test_part_start import PANEL
+    sentence = "Make the chord 500 mm and solve it again."
+    held, sized = orchestrator.stages_view(PANEL, "part"), orchestrator.stages_view(PANEL, "part", sized=True)
+    assert [a["name"] for a in sized["agents"]] == ["cad", *[a["name"] for a in held["agents"]]]
+    assert [t["name"] for t in sized["agents"][0]["tools"]] == ["change_size"] and sized["part_is_a_design"] == orchestrator.PART_IS_A_DESIGN
+    assert {k: v for k, v in sized.items() if k not in ("agents", "part_is_a_design")} == {k: v for k, v in held.items() if k != "agents"}
+    assert "change_size" not in json.dumps(orchestrator.stages_view(PANEL, "part", part_held=False)), "a part not yet drawn has no size to change"
+    assert "cad" in orchestrator.stages_schema("part", sized=True)["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"]
+    for call in (lambda: orchestrator.offer("part", part_held=False, sized=True), lambda: orchestrator.offer("wing", sized=True),
+                 lambda: orchestrator.check_stages({}, sentence, "part", False, True)):
+        with pytest.raises(ValueError, match="sized goes with part_held"):
+            call()
+    cad = stage(["cad"], "Change the chord", ["Make the chord 500 mm"])
+    solve = stage(["fea"], "Solve the part again", ["solve it again"])
+    good = orchestrator.check_stages(listed(cad, solve), sentence, "part", True, True)
+    assert good.ok and [s["agents"] for s in good.stages] == [["cad"], ["fea"]], good.reasons
+    assert good.stages[0]["approval"] == "engineer"
+    both = orchestrator.check_stages(listed(stage(["cad", "fea"], "Change the chord and solve", ["Make the chord 500 mm"])), sentence, "part", True, True)
+    assert both.reasons == ["stage 1 puts cad with other agents: a change of the part's sizes is a stage of its own, and the part is drawn again before the next"]
+    assert not orchestrator.check_stages(listed(cad, solve), sentence, "part").ok, "with no design named the cad agent is not on offer"
+
+
+@needs_test_database
+def test_a_sentence_on_a_part_that_is_a_library_design_changes_its_named_sizes_and_the_part_is_drawn_again_with_its_setup(parts_api, monkeypatch):  # noqa: F811
+    # ADR-0215: the design comes with the part; the CAD agent's stage is planned on it, and its drawing carries the setup over
+    from anisotropy_api import design_library
+    from types import SimpleNamespace
+
+    from anisotropy_api.schemas import PartDrawingResponse
+    from part_check import empty, part_map
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    monkeypatch.setattr("anisotropy_api.main._part_drawer", lambda request: (lambda description: None))
+    rib = design_library.design("flat-wing-rib")
+    held = {"part_map": part_map("product-wing"), "setup": empty()}
+    design = {"id": rib["id"], "sizes": rib["recipe"]["sizes"], "description": rib["recipe"]}
+    sentence = "Make the chord 500 mm and solve it again."
+    cad = stage(["cad"], "Change the chord", ["Make the chord 500 mm"])
+    solve = stage(["fea"], "Solve the part again", ["solve it again"])
+    resize = {"steps": [{"tool": "change_size", "args": {"name": "chord_mm", "value": "500", "unit": "mm", "how": "to"}, "quote": "Make the chord 500 mm"}],
+              "question": None, "unread": []}
+    model = scripted(monkeypatch, listed(cad, solve), resize)
+    client, at = parts_api.client, "/v1/part-requests"
+
+    assert client.post(at, json={"ask": sentence, "design": design}).status_code == 422, "a design is of a part held"
+    asked = client.post(at, json={"ask": sentence, **held, "design": design})
+    assert asked.status_code == 200, asked.text
+    rid = asked.json()["id"]
+    assert [s["agents"] for s in asked.json()["stages"]] == [["cad"], ["fea"]]
+    shown = json.loads(model.asked[0]["messages"][0]["content"])
+    assert [t["name"] for t in shown["agents"][0]["tools"]] == ["change_size"] and "part_is_a_design" in shown
+
+    # the stage is planned on the design as the part has it; without the design the part has no named size to change
+    assert client.post(f"{at}/{rid}/advance", json=held).status_code == 422
+    moved = client.post(f"{at}/{rid}/advance", json={**held, "design": design})
+    assert moved.status_code == 200, moved.text
+    one = moved.json()["stages"][0]
+    assert [s["tool"] for s in one["plan"]["steps"]] == ["change_size"] and one["plan"]["state"] == "proposed"
+    seen = json.loads(model.asked[1]["messages"][0]["content"])
+    assert seen["part"]["design"] == "flat-wing-rib" and seen["part"]["sizes"][0]["value"] == 450 and list(seen["tools"]) == ["change_size"]
+    change = one["plan"]["steps"][0]["change"]
+    assert (change["was"], change["becomes"], change["sizes"]) == (450, 500, {"chord_mm": 500}) and change["from"] == rib["recipe"]
+
+    # drawn again on the engineer's word, with the setup the page holds: the tool is sent the description the part was drawn from
+    sent: list[dict] = []
+
+    def resized(content):
+        sent.append(json.loads(content))
+        return SimpleNamespace(state="drawn", seconds=0.2, head={"description": change["description"], "file_base64": "SVNP", "bytes": 3, "sha256": "0" * 64,
+                                                                   "map": part_map("product-wing"), "drawing": None, "features": {}, "setup": empty(),
+                                                                   "not_found": [{"in": "supports", "id": "S1", "was": "hole H1", "says": "The hole is no longer there."}]})
+    monkeypatch.setattr(app.state.live, "resize_part", resized)
+    assert client.post(f"{at}/{rid}/stages/1/draw", json={}).status_code == 422, "the setup is carried: it is sent"
+    answer = client.post(f"{at}/{rid}/stages/1/draw", json=held)
+    assert answer.status_code == 200 and answer.json()["state"] == "drawn", answer.text
+    body = answer.json()
+    assert sent == [{"description": rib["recipe"], "sizes": {"chord_mm": 500}, "setup": empty()}]
+    assert body["design"] == {"id": "flat-wing-rib", "sizes": change["description"]["sizes"]} and body["setup"] == empty()
+    assert body["not_found"] == [{"in": "supports", "id": "S1", "was": "hole H1", "says": "The hole is no longer there."}]
+    assert client.post(f"{at}/{rid}/stages/1/draw", json=held).status_code == 409, "a part is drawn again once"
+
+    # something set up on a file that is not the design's own drawing is not carried: said, and nothing is drawn
+    from anisotropy_api import main
+    other = json.loads(json.dumps(part_map("product-wing")))
+    other["walls"][0]["centre_mm"][0] += 5
+    monkeypatch.setattr(main, "draw_a_part", lambda actor, request, response, problem: PartDrawingResponse(run_id=None, state="drawn", map=other, seconds=0.1))
+    busy = {**empty(), "supports": [{"id": "S1"}]}
+    refused = main._resize_a_part("browser", SimpleNamespace(app=app, state=SimpleNamespace()), None, change, busy, part_map("product-wing"))
+    assert refused.state == "refused" and refused.problem == main.SETUP_NOT_CARRIED and len(sent) == 1
+    assert main._same_names(part_map("product-wing"), part_map("product-wing")) and not main._same_names(part_map("product-wing"), other)

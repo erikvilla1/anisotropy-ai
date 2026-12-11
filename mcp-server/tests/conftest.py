@@ -22,6 +22,39 @@ STUDIO = REPO / "tests" / "fixtures" / "studio"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 WING = REPO / "tests" / "fixtures" / "wing"  # the engine's answers for the wing (ADR-0128), written by scripts/wing-choices.py
 REPAIR = REPO / "tests" / "fixtures" / "repair"  # the engine's and the solver's answers for the repair (ADR-0136), written by scripts/repair-choices.py
+
+
+def repair_case(name: str) -> Path:
+    """A case of the Repair agent's exam (ADR-0208): Anisotropy's example flush repair with one trap set, as a file on this machine."""
+    return REPAIR / "exam" / f"{name}.toml"
+
+
+OPTIMIZATION = REPO / "tests" / "fixtures" / "optimization"  # the Optimization agent's exam (ADR-0209), by scripts/make-optimization-exam-fixtures.py
+
+
+def search_case(toml: str) -> str | None:
+    """The case of the Optimization agent's exam a repair or wing file is, by its text, or None: the stand-in answers its search with
+    the API's answer to that case."""
+    examples = REPO / "engine" / "examples"
+    files = {"repair-example": examples / "example-patch-repair.toml", "repair-external": examples / "example-external-patch-repair.toml",
+             "repair-past-limit": REPAIR / "exam" / "past-limit.toml", "repair-no-strength": REPAIR / "exam" / "no-strength.toml",
+             "wing-example": examples / "example-wing.toml", "wing-fails": OPTIMIZATION / "wing-fails.toml",
+             "wing-far-short": OPTIMIZATION / "wing-far-short.toml"}
+    return next((name for name, path in files.items() if path.read_text(encoding="utf-8") == toml), None)
+
+
+SETUP_SEARCH_CASES = ("coupon-forced", "coupon-travel", "plate-held", "coupon-far-short")  # tests/fixtures/optimization/<case>-setup-search.json
+
+
+def optimization_case(name: str) -> Path:
+    """A wing of the Optimization agent's exam (ADR-0209), as a file on this machine."""
+    return OPTIMIZATION / f"{name}.toml"
+
+
+def exam_case(toml: str) -> str | None:
+    """The exam case a repair file is, by its text, or None: the stand-in answers it with the API's answer to that case
+    (`scripts/make-repair-exam-fixtures.py`)."""
+    return next((path.stem for path in sorted((REPAIR / "exam").glob("*.toml")) if path.read_text(encoding="utf-8") == toml), None)
 REPAIR_SWEEP = {"quantity": "step_length", "start": 3, "end": 25, "unit": "mm", "load": 230, "load_unit": "N/mm"}  # the sweep the fixture holds
 SUGGESTION = REPO / "tests" / "fixtures" / "suggestion"  # the API's answers for one suggestion after a result (ADR-0152), held by api/tests/test_suggestions.py
 SECTIONS = [{"id": "engine:5-failure", "document": "Laminate theory", "title": "5. Failure", "text": "Tsai-Hill combines the stresses of a ply."}]
@@ -30,8 +63,9 @@ PLANNER = REPO / "tests" / "fixtures" / "planner"  # the plans' approvals, with 
 # The parts the stand-in reads (ADR-0177): the fea test library's public skin panel and the product's own example wing
 # (fea/tests/part_library.py), never a customer's part. A test writes one as a file with its name in it, and the stand-in answers that
 # file with the part's map as the API read the real one; the real file is read by `test_part_tools.py`'s test with the real API.
+CAD_EXAM = ("hole-near-edge", "holes-close", "hole-wide", "unit-slip")  # the CAD agent's exam (ADR-0208 amendment 1), maps of their own
 STEP_FILES = {name: f"ISO-10303-21;\n/* the stand-in's {name} */\nEND-ISO-10303-21;\n".encode("ascii")
-              for name in ("skin-panel-surface", "product-wing")}
+              for name in ("skin-panel-surface", "product-wing", *(f"cad-{case}" for case in CAD_EXAM))}
 PANEL_DESIGN = {"target_strength_ratio": 12, "most_plies": 16, "material": "im7-8552", "ply_thickness_mm": 0.18288, "angles_degrees": None,
                 "regions": None, "dataset": None}  # the panel's design the part page's fixtures hold (api/tests/test_part_designs_api.py)
 
@@ -69,13 +103,29 @@ def fixture(name: str, folder: Path = STUDIO) -> dict:
 
 
 @cache
+def design_answers() -> list[dict]:
+    """The design library's find as the API answers the bank's questions (`tests/fixtures/design-library/find.json`, ADR-0214)."""
+    return json.loads((REPO / "tests" / "fixtures" / "design-library" / "find.json").read_text(encoding="utf-8"))["answers"]
+
+
+@cache
+def past_job_answers() -> list[dict]:
+    """The find of similar past jobs as the API answers the bank's questions for an engineer whose closed jobs are made up
+    (`tests/fixtures/past-jobs/find.json`, ADR-0222 amendment 3)."""
+    return json.loads((REPO / "tests" / "fixtures" / "past-jobs" / "find.json").read_text(encoding="utf-8"))["answers"]
+
+
+@cache
 def parts() -> dict[str, dict]:
     """What the stand-in answers for each part (ADR-0177), every answer the API's own: the map as `POST /v1/part-maps` read the real file,
     the setup the part page holds on it and the API's check of that setup, and each run's polls from its start to its end. For the
     panel, `fixtures/part-answers.json` adds the API's answers to a setup with no load, to a refused design and to an unknown job,
     written by `test_part_tools.py` from a running API, and its mesh study's polls are the API's real study (ADR-0189,
     `part-study-*.json`, written by api/tests/test_part_designs_api.py), as its solve with a probe at its middle is (ADR-0198,
-    `part-probe-*.json` of the setup in `skin-panel-probed.json`)."""
+    `part-probe-*.json` of the setup in `skin-panel-probed.json`), and its solve as solid layers (ADR-0201, `part-solid-*.json` of
+    the setup in `skin-panel-solid.json`), and its natural frequencies (ADR-0202, `part-modes-*.json` of the setup in
+    `skin-panel-modes.json`), and its buckling with its free end pressed (ADR-0202 amendment 1, `part-buckling-*.json` of the setup in
+    `skin-panel-buckling.json`)."""
     panel, wing = fixture("skin-panel-surface.json", PART_PAGE), fixture("product-wing.json", PART_PAGE)
     repaired = fixture("part-approve-repair-wing.json", PLANNER)
     recorded = fixture("part-answers.json", FIXTURES)
@@ -85,13 +135,29 @@ def parts() -> dict[str, dict]:
                                "study": [fixture("part-study-running.json", PART_PAGE), fixture("part-study-done.json", PART_PAGE)],
                                "probed": fixture("skin-panel-probed.json", PART_PAGE)["setup"],
                                "probe": [fixture("part-probe-running.json", PART_PAGE), fixture("part-probe-done.json", PART_PAGE)],
+                               "solid_setup": fixture("skin-panel-solid.json", PART_PAGE)["setup"],
+                               "solid": [fixture("part-solid-running.json", PART_PAGE), fixture("part-solid-done.json", PART_PAGE)],
+                               "modes_setup": fixture("skin-panel-modes.json", PART_PAGE)["setup"],
+                               "modes": [fixture("part-modes-running.json", PART_PAGE), fixture("part-modes-done.json", PART_PAGE)],
+                               "buckling_setup": fixture("skin-panel-buckling.json", PART_PAGE)["setup"],
+                               "buckling": [fixture("part-buckling-running.json", PART_PAGE), fixture("part-buckling-done.json", PART_PAGE)],
                                "design_asked": PANEL_DESIGN, "recorded": recorded},
         "product-wing": {"read": wing["read"], "setup": repaired["setup"],
                          "check": {"run_id": None, "state": repaired["check"]["state"], "problem": None, "check": repaired["check"]["check"],
                                    "seconds": None},
                          "repair": fixture("part-repair-wing-running.json", PART_PAGE)["polls"],
                          "repair_asked": next(step["repair"] for step in repaired["plan"]["steps"] if step.get("repair"))},
+        # the CAD agent's exam: the panel's map with one trap of its shape, as POST /v1/part-maps answers it (scripts/make-cad-exam-fixtures.py)
+        **{f"cad-{case}": {"read": fixture(f"{case}-read.json", REPO / "tests" / "fixtures" / "cad" / "exam"), "setup": None}
+           for case in CAD_EXAM},
     }
+
+
+@cache
+def laminate_answers() -> list[dict]:
+    """The API's answers to every laminate the banks put to solve_laminate, each beside its body (ADR-0210;
+    tests/fixtures/laminate-exam/answers.json, written by scripts/make-laminate-exam-fixtures.py)."""
+    return json.loads((REPO / "tests" / "fixtures" / "laminate-exam" / "answers.json").read_text(encoding="utf-8"))
 
 
 @cache
@@ -109,7 +175,9 @@ def setup_of(question: dict) -> dict | None:
         return None
     if name.startswith("exam-"):
         return exams()[name]["setup"]
-    return parts()[question["part"]]["probed" if name.endswith("-probed") else "setup"]
+    return parts()[question["part"]]["probed" if name.endswith("-probed") else "solid_setup" if name.endswith("-solid") else
+                                      "modes_setup" if name.endswith("-modes") else "buckling_setup" if name.endswith("-buckling") else
+                                      "setup"]
 
 
 def part_of(body: dict) -> tuple[str, dict] | None:
@@ -140,6 +208,7 @@ class FakeApi:
         self.refuse: tuple[int, object] | None = None
         self.no_solver = False  # the repair's slice cannot be solved
         self.jobs: dict[str, list[dict]] = {}  # a part's run by its id: the polls left, the last one kept
+        self.search_polls = 0  # how many times a coupon's or a plate's search answers running before it is done
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
@@ -156,6 +225,10 @@ class FakeApi:
         if path == "/v1/materials/im7-8552":
             dataset = request.url.params.get("dataset")  # the API's own answer for the primary dataset (api/tests/test_library_api.py keeps it so)
             return httpx.Response(200, json={**fixture("material-im7-8552.json", FIXTURES), **({"dataset_asked": dataset} if dataset else {})})
+        if path == "/v1/laminates/solve":  # the API's own answer for the same laminate (scripts/make-laminate-exam-fixtures.py, ADR-0210)
+            found = next((kept["answer"] for kept in laminate_answers() if kept["request"] == body), None)
+            return httpx.Response(200, json=found) if found is not None else httpx.Response(
+                422, json={"detail": "no laminate of the stand-in's: write it with scripts/make-laminate-exam-fixtures.py"})
         if path.startswith("/v1/materials/"):
             return httpx.Response(404, json={"detail": f"unknown library material {path.rsplit('/', 1)[1]!r}"})
         if path == "/v1/coupon-tests":
@@ -197,6 +270,20 @@ class FakeApi:
                 if sent == plain_changes(asked, "preview_shape_change"):
                     return httpx.Response(200, json=answer)
             return httpx.Response(422, json={"detail": "not in this stand-in"})
+        if path == "/v1/designs/find":  # the library's find (ADR-0214): the API's own answers to the bank's questions, written by
+            # api/tests/test_design_find.py from the real find; a part's map is the stand-in's own map of the part asked
+            found = [a for a in design_answers() if a["words"] == body.get("words") and (a["part"] is None) == (body.get("part_map") is None)
+                     and (a["part"] is None or body["part_map"] == parts()[a["part"]]["read"]["map"])]
+            if not found:
+                return httpx.Response(422, json={"detail": "not in this stand-in"})
+            return httpx.Response(200, json={"run_id": None, "designs": found[0]["designs"]})
+        if path == "/v1/past-jobs/find":  # the find of past jobs (ADR-0222 amendment 3): the API's own answers to the bank's questions
+            # over made-up closed jobs, written by api/tests/test_past_jobs.py from the real find; a part's map is the stand-in's own
+            found = [a for a in past_job_answers() if a["words"] == body.get("words") and (a["part"] is None) == (body.get("part_map") is None)
+                     and (a["part"] is None or body["part_map"] == parts()[a["part"]]["read"]["map"])]
+            if not found:
+                return httpx.Response(422, json={"detail": "not in this stand-in"})
+            return httpx.Response(200, json={"run_id": None, "jobs": found[0]["jobs"]})
         if path.startswith("/v1/part-"):
             return self.part(request.method, path, body)
         if path == "/v1/workspace/theory-sections" and body.get("about") == "part":
@@ -209,9 +296,19 @@ class FakeApi:
                 return httpx.Response(200, json={"run_id": None, "sections": wing_sections(body["question"], body.get("limit", 2))})
             if body.get("about") == "repair":  # the repair's questions: the API's own search of the repair's pages
                 return httpx.Response(200, json={"run_id": None, "sections": repair_sections(body["question"], body.get("limit", 2))})
+            if body.get("about") == "all":  # the one shelf (ADR-0211): every page, the library's materials in words and our worked examples
+                return httpx.Response(200, json={"run_id": None, "sections": sections_of(body["question"], body.get("limit", 3), theory().shelf_sections())})
             return httpx.Response(200, json={"run_id": None, "sections": self.sections})
-        if path == "/v1/repairs/analyze":  # the example's answer by its kind, whatever repair file is sent
+        if path == "/v1/repairs/analyze":  # a case of the Repair agent's exam by its file (ADR-0208), else the example's answer by its kind
+            case = exam_case(body["toml"])
+            if case is not None:
+                return httpx.Response(200, json=fixture(f"{case}-answer.json", REPAIR / "exam"))
             return httpx.Response(200, json=fixture("external-answer.json" if 'kind = "external"' in body["toml"] else "example-answer.json", REPAIR))
+        if path in ("/v1/repairs/search", "/v1/wings/search"):  # a case of the Optimization agent's exam by its file (ADR-0209)
+            case = search_case(body["toml"])
+            if case is None or case.startswith("wing") != (path == "/v1/wings/search"):
+                return httpx.Response(422, json={"detail": "not in this stand-in"})
+            return httpx.Response(200, json=fixture(f"{case}-search.json", OPTIMIZATION))
         if path == "/v1/repairs/solve":
             if self.no_solver:
                 return httpx.Response(503, json={"detail": "The slice cannot be solved right now. Try again in a minute."})
@@ -253,7 +350,8 @@ class FakeApi:
                     return httpx.Response(200, json=preview["answer"])
             return httpx.Response(422, json={"detail": "not in this stand-in"})
         if path == "/v1/wings/analyze":  # the example wing's answer, whatever wing file is sent
-            return httpx.Response(200, json=fixture("example-answer.json", WING))
+            # with the Layup agent's situations and skills the API adds (ADR-0210 amendment 1; scripts/make-laminate-exam-fixtures.py)
+            return httpx.Response(200, json={**fixture("example-answer.json", WING), **fixture("wing-skills.json", REPO / "tests" / "fixtures" / "laminate-exam")})
         if path == "/v1/wings/changes":  # two 0° plies on the skin, root to 40 %; caps the example does not have are refused as the engine refuses them
             change = body["change"]
             if change["part"] == "spar_caps" and "[spar_caps]" not in body["toml"]:
@@ -281,7 +379,28 @@ class FakeApi:
             form = body["content"].get("form") or {}
             kind = "plate" if form.get("test") == "plate" else "forced" if form.get("control") == "force" else "example"
             return httpx.Response(200, json=held[kind]["answer"])
+        if path == "/v1/workspace/searches" or path.startswith("/v1/workspace/searches/"):
+            return self.setup_search(path, body)
         return httpx.Response(404, json={"detail": "Not Found"})
+
+    def setup_search(self, path: str, body: dict | None) -> httpx.Response:
+        """A coupon's or a plate's search (ADR-0209 amendment 2): a case of the Optimization agent's exam by its setup, else the case of its
+        kind (a plate, a coupon under a force, one under a set travel), as the suggestion's stand-in answers; running `search_polls` times."""
+        if body is not None:
+            content = body["content"]
+            case = next((name for name in SETUP_SEARCH_CASES if fixture(f"{name}-setup-search.json", OPTIMIZATION)["content"] == content), None)
+            if case is None:
+                form = content.get("form") or {}
+                case = "plate-held" if form.get("test") == "plate" else "coupon-forced" if form.get("control") == "force" else "coupon-travel"
+        else:
+            case = path.rsplit("/", 1)[1].removeprefix("exam-")
+            if case not in SETUP_SEARCH_CASES:
+                return httpx.Response(404, json={"detail": "No search of yours by that id is held here any more. Start it again."})
+        job = {**fixture(f"{case}-setup-search.json", OPTIMIZATION)["job"], "search": f"exam-{case}"}
+        if self.search_polls > 0:
+            self.search_polls -= 1
+            job = {**job, "state": "running", "answer": None, "worked": 4, "rounds": 1}
+        return httpx.Response(202 if body is not None else 200, json=job)
 
     def part(self, method: str, path: str, body: dict | None) -> httpx.Response:
         """The part routes (ADR-0167 to ADR-0176), answered as the API answered them for the public panel and wing."""
@@ -313,7 +432,10 @@ class FakeApi:
         if name == "skin-panel-surface" and body["setup"] == {**part["setup"], "loads": []}:
             return httpx.Response(422, json=part["recorded"]["solve_bare"])
         probed = path == "/v1/part-solves" and "probed" in part and body["setup"] == part["probed"]
-        if body["setup"] != part["setup"] and not probed:
+        solid = path == "/v1/part-solves" and "solid_setup" in part and body["setup"] == part["solid_setup"]
+        modes = path == "/v1/part-solves" and "modes_setup" in part and body["setup"] == part["modes_setup"]
+        buckles = path == "/v1/part-solves" and "buckling_setup" in part and body["setup"] == part["buckling_setup"]
+        if body["setup"] != part["setup"] and not probed and not solid and not modes and not buckles:
             return not_held
         runs = {"/v1/part-solves": ("solves", "solve", None), "/v1/part-designs": ("designs", "design", "design"),
                 "/v1/part-repairs": ("repairs", "repair", "repair")}
@@ -322,6 +444,12 @@ class FakeApi:
             held = "study"
         elif probed:  # the panel solved with a probe at its middle (ADR-0198)
             held = "probe"
+        elif solid:  # the panel solved as solid layers (ADR-0201)
+            held = "solid"
+        elif modes:  # the panel's natural frequencies (ADR-0202)
+            held = "modes"
+        elif buckles:  # the panel pressed at its free end, its buckling factors (ADR-0202 amendment 1)
+            held = "buckling"
         if asked is not None and stated(body.get(asked)) != stated(part.get(f"{held}_asked")):
             if name == "skin-panel-surface" and asked == "design" and stated(body["design"]) == stated({**PANEL_DESIGN, "most_plies": 99}):
                 return httpx.Response(422, json=part["recorded"]["design_refused"])

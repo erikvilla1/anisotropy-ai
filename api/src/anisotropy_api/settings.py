@@ -18,6 +18,8 @@ from urllib.parse import urlsplit
 from dotenv import find_dotenv, load_dotenv
 from sqlalchemy.engine import make_url
 
+from . import memory_measure
+
 RECORDING_VARIABLE = "ANISOTROPY_RUN_RECORDS"
 DATABASE_VARIABLE = "DATABASE_URL"
 # A hosted PostgreSQL (Neon, ADR-0056) hands out two addresses: the pooled one for the application and an unpooled one for
@@ -68,6 +70,10 @@ ALL_TESTS_VARIABLE = "ANISOTROPY_ALL_TESTS"
 # The uploads from Abaqus (ADR-0094 part 6, step 5). An upload is its owner's alone; the founders also see every upload, and who they
 # are is named here by signed-in email, comma-separated. An email exists only behind Cloudflare Access, so the variable needs it.
 FOUNDER_EMAILS_VARIABLE = "ANISOTROPY_FOUNDER_EMAILS"
+# Who closes a job as verified (ADR-0222): the team's reviewing engineers, named by signed-in email, comma-separated, beside the
+# founders, who always may. Only a job one of them closed is ever found as memory. An email exists only behind Cloudflare Access, so the
+# variable needs it; no agent and no other sign-in closes a job, whatever a request says.
+REVIEWER_EMAILS_VARIABLE = "ANISOTROPY_REVIEWER_EMAILS"
 # The connector on a user's machine cannot sign in to Cloudflare Access. `on`: the one route it sends to, POST /v1/connector/uploads,
 # is let through without Access's token and checked by the upload token alone; the Access application needs a bypass policy for that
 # path, or the request never arrives. Unset or `off`: that route needs Access's token like every other, so only a signed-in browser
@@ -83,6 +89,15 @@ ORCHESTRATOR_COST_CAP_VARIABLE = "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD"
 # words and the tools of that stage's agents only; unset, blank or `off`, every stage is planned with the part planner whole, as before.
 # It changes what the model is shown, so it is set only after the part's questions were asked of the real model with it on.
 AGENTS_PLAN_VARIABLE = "ANISOTROPY_AGENTS_PLAN"
+# Fast mode (ADR-0225): the features, by their names in `model_costs.FEATURES` separated by commas, whose calls ask the model for fast
+# mode, its output written up to 2.5 times faster at twice the price; unset or blank, none. A name not a feature, or a model with no fast
+# price, is refused at startup. It changes what a call costs and how fast it answers, never what the model is shown.
+FAST_FEATURES_VARIABLE = "ANISOTROPY_FAST_FEATURES"
+# The engineer's own closed jobs shown to a part's planner beside a sentence (ADR-0222 amendment 5): `on` shows the closest ones;
+# unset, blank or `off`, none is shown and every request is the one it was. It changes what the model is shown, and it is refused at
+# startup unless the repository's measure says memory helps (`memory_measure.measured`, "No gain, no memory") and run records are on.
+PAST_JOBS_AT_START_VARIABLE = "ANISOTROPY_PAST_JOBS_AT_START"
+PLATES_ON_MODEL_VARIABLE = "ANISOTROPY_PLATES_ON_MODEL"  # a plate typed in the start box starts as a part on the one model (ADR-0206 amendment 16)
 ORCHESTRATOR_COST_CAP_DEFAULT = Decimal("0.30")
 ORCHESTRATOR_COST_CAP_MOST = Decimal("5")
 EMAIL = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
@@ -96,6 +111,7 @@ class AssistantSettings:
 
     provider: str | None
     model: str | None
+    fast: tuple[str, ...] = ()  # the features whose calls ask for fast mode (ADR-0225)
 
     @property
     def on(self) -> bool:
@@ -155,10 +171,13 @@ class Settings:
     live_workers: int = LIVE_WORKERS_DEFAULT  # warm live-solve workers (ADR-0086); 0: a fresh process per live solve
     all_tests: bool = False  # every test offered (ADR-0089); False: the unnotched tension coupon only
     founder_emails: frozenset[str] = frozenset()  # who also sees every upload from Abaqus (ADR-0094 part 6); lower case
+    reviewer_emails: frozenset[str] = frozenset()  # the team's engineers who, beside the founders, close a job as verified (ADR-0222); lower case
     connector_uploads: bool = False  # behind Access, the connector's route is checked by the upload token alone (ADR-0094 step 5)
     orchestrator: bool = False  # a request worked as stages of agents is offered (ADR-0191); False: its routes answer 404
     orchestrator_cost_cap_usd: Decimal = ORCHESTRATOR_COST_CAP_DEFAULT  # the most one request's calls to the model may cost
     agents_plan: bool = False  # a working stage of a part's request is planned by its agents alone (ADR-0206 amendment 11)
+    plates_on_model: bool = False  # a plate stated in the start box starts as a part on the one model (ADR-0206 amendment 16)
+    past_jobs_at_start: bool = False  # a part's planner is shown the engineer's own closed jobs beside a sentence (ADR-0222 amendment 5)
 
 
 def environment() -> Mapping[str, str]:
@@ -193,9 +212,12 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
                     job_role=job_role(environ, records_on=switch == "on", storage_on=storage_settings(environ).on),
                     live_workers=live_workers(environ), all_tests=all_tests(environ),
                     founder_emails=founder_emails(environ, access_on=access_settings(environ).on),
+                    reviewer_emails=reviewer_emails(environ, access_on=access_settings(environ).on),
                     connector_uploads=connector_uploads(environ, access_on=access_settings(environ).on),
                     orchestrator=orchestrator(environ, records_on=switch == "on"), orchestrator_cost_cap_usd=orchestrator_cost_cap(environ),
-                    agents_plan=agents_plan(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")))
+                    agents_plan=agents_plan(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
+                    plates_on_model=plates_on_model(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
+                    past_jobs_at_start=past_jobs_at_start(environ, records_on=switch == "on"))
 
 
 def orchestrator(environ: Mapping[str, str], *, records_on: bool) -> bool:
@@ -210,6 +232,41 @@ def orchestrator(environ: Mapping[str, str], *, records_on: bool) -> bool:
         raise RuntimeError(f"{ORCHESTRATOR_VARIABLE} keeps each request in the agent_requests table, which needs run records on; "
                            f"unset it, or set {RECORDING_VARIABLE}=on with {DATABASE_VARIABLE}")
     return raw == "on"
+
+
+def past_jobs_at_start(environ: Mapping[str, str], *, records_on: bool) -> bool:
+    """Whether a part's planner is shown the engineer's own closed jobs beside a sentence (ADR-0222 amendment 5): `on`; unset, blank
+    or `off` shows none. Any other word is refused at startup, and so is `on` with run records off (closed jobs are rows) or before
+    the repository's measure says memory helps (`memory_measure.measured`): the switch cannot be turned on ahead of the measure."""
+    raw = environ.get(PAST_JOBS_AT_START_VARIABLE, "").strip().lower()
+    if not raw:
+        return False
+    if raw not in {"on", "off"}:
+        raise RuntimeError(f"{PAST_JOBS_AT_START_VARIABLE} must be 'on' or 'off', not {raw!r}; unset it to show a planner no past job")
+    if raw == "off":
+        return False
+    if not records_on:
+        raise RuntimeError(f"{PAST_JOBS_AT_START_VARIABLE} reads the closed jobs kept as rows, which needs run records on; "
+                           f"unset it, or set {RECORDING_VARIABLE}=on with {DATABASE_VARIABLE}")
+    helps, why = memory_measure.measured()
+    if not helps:
+        raise RuntimeError(f"{PAST_JOBS_AT_START_VARIABLE} cannot be on: {why}. Unset it; it is turned on only once "
+                           "library/memory-measure.json shows that memory helps and makes nothing worse")
+    return True
+
+
+def plates_on_model(environ: Mapping[str, str], *, orchestrator_on: bool) -> bool:
+    """Whether a plate stated with its sizes in the start box starts as a part on the one model, drawn by the CAD agent's stage and set
+    up by the stages after it (ADR-0206 amendment 16): `on`; unset, blank or `off` sends it for a first draft on the plate's own page as
+    before. Any other word is refused at startup, and so is `on` without the orchestrator, whose stages work the statement (ADR-0003)."""
+    raw = environ.get(PLATES_ON_MODEL_VARIABLE, "").strip().lower()
+    if not raw:
+        return False
+    if raw not in {"on", "off"}:
+        raise RuntimeError(f"{PLATES_ON_MODEL_VARIABLE} must be 'on' or 'off', not {raw!r}; unset it to keep a plate on its own page")
+    if raw == "on" and not orchestrator_on:
+        raise RuntimeError(f"{PLATES_ON_MODEL_VARIABLE} starts a plate as stages of agents; unset it, or set {ORCHESTRATOR_VARIABLE}=on")
+    return True if raw == "on" else False
 
 
 def agents_plan(environ: Mapping[str, str], *, orchestrator_on: bool) -> bool:
@@ -242,20 +299,30 @@ def orchestrator_cost_cap(environ: Mapping[str, str]) -> Decimal:
     return cap
 
 
-def founder_emails(environ: Mapping[str, str], *, access_on: bool) -> frozenset[str]:
-    """The founders' signed-in emails, lower case, or none when unset. Each must be an email; and since only Cloudflare Access gives a
-    request an email, the list without Access is refused rather than ignored (ADR-0003)."""
-    raw = environ.get(FOUNDER_EMAILS_VARIABLE, "").strip()
+def _named_emails(environ: Mapping[str, str], variable: str, names: str, *, access_on: bool) -> frozenset[str]:
+    raw = environ.get(variable, "").strip()
     if not raw:
         return frozenset()
     emails = [part.strip().lower() for part in raw.split(",")]
     wrong = [email for email in emails if not EMAIL.match(email)]
     if wrong:
-        raise RuntimeError(f"{FOUNDER_EMAILS_VARIABLE} must list emails separated by commas; not one: {', '.join(repr(email) for email in wrong)}")
+        raise RuntimeError(f"{variable} must list emails separated by commas; not one: {', '.join(repr(email) for email in wrong)}")
     if not access_on:
-        raise RuntimeError(f"{FOUNDER_EMAILS_VARIABLE} names who sees every upload by signed-in email, which only Cloudflare Access gives; set "
+        raise RuntimeError(f"{variable} names {names} by signed-in email, which only Cloudflare Access gives; set "
                            f"{ACCESS_TEAM_DOMAIN_VARIABLE} and {ACCESS_AUDIENCE_VARIABLE}, or unset it")
     return frozenset(emails)
+
+
+def founder_emails(environ: Mapping[str, str], *, access_on: bool) -> frozenset[str]:
+    """The founders' signed-in emails, lower case, or none when unset. Each must be an email; and since only Cloudflare Access gives a
+    request an email, the list without Access is refused rather than ignored (ADR-0003)."""
+    return _named_emails(environ, FOUNDER_EMAILS_VARIABLE, "who sees every upload", access_on=access_on)
+
+
+def reviewer_emails(environ: Mapping[str, str], *, access_on: bool) -> frozenset[str]:
+    """The signed-in emails of the team's engineers who close a job as verified (ADR-0222), lower case, or none when unset; read and
+    refused as the founders' are."""
+    return _named_emails(environ, REVIEWER_EMAILS_VARIABLE, "who closes a job as verified", access_on=access_on)
 
 
 def connector_uploads(environ: Mapping[str, str], *, access_on: bool) -> bool:
@@ -443,7 +510,26 @@ def assistant_settings(environ: Mapping[str, str]) -> AssistantSettings:
     if not any(environ.get(name, "").strip() for name in CREDENTIAL_VARIABLES):
         raise RuntimeError(f"{ASSISTANT_PROVIDER_VARIABLE}={provider} needs a credential: set {' or '.join(CREDENTIAL_VARIABLES)}, or unset "
                            f"{ASSISTANT_PROVIDER_VARIABLE} to run with the template writer only")
-    return AssistantSettings(provider, model)
+    return AssistantSettings(provider, model, fast_features(environ, model))
+
+
+def fast_features(environ: Mapping[str, str], model: str) -> tuple[str, ...]:
+    """The features whose calls ask for fast mode (ADR-0225), as the deployment names them; none when unset or blank. A name that is
+    not a feature, or a model the fast price list does not hold, is refused at startup, never read as none."""
+    from .model_costs import FAST_PRICES, FEATURES
+
+    raw = environ.get(FAST_FEATURES_VARIABLE, "").strip()
+    if not raw:
+        return ()
+    names = tuple(dict.fromkeys(name.strip() for name in raw.split(",") if name.strip()))
+    unknown = [name for name in names if name not in FEATURES]
+    if unknown:
+        raise RuntimeError(f"{FAST_FEATURES_VARIABLE} names {', '.join(unknown)}, which is not a feature; name features of "
+                           f"{', '.join(FEATURES)}, separated by commas, or unset it")
+    if model not in FAST_PRICES:
+        raise RuntimeError(f"{FAST_FEATURES_VARIABLE} asks {model} for fast mode, which has no fast price here ({', '.join(FAST_PRICES)}); "
+                           "unset it")
+    return names
 
 
 def database_url_for_migrations(environ: Mapping[str, str] | None = None) -> str:

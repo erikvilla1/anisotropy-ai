@@ -1,0 +1,101 @@
+{
+ "schema": "anisotropy.repair-joint.v1",
+ "id": "bond-lets-go",
+ "is": "check",
+ "name": "Following the bond until it lets go",
+ "means": "Raising the load step by step while the bond softens where it is most loaded, until it can hold no more: the load at which the patch or the lap parts.",
+ "carries": "The softened bond passes load on to its neighbours, so the load keeps rising after the first softening, until the softened zone reaches across the step or overlap.",
+ "states": {
+  "adhesive": {
+   "shear_modulus": 900,
+   "thickness": 0.15,
+   "shear_strength": 35,
+   "poisson": 0.35,
+   "peel_strength": 40,
+   "peel_energy": 0.6,
+   "shear_energy": 2.5
+  }
+ },
+ "words": [
+  "debond",
+  "bond failure load",
+  "disbond",
+  "cohesive failure",
+  "patch comes off",
+  "unzip"
+ ],
+ "example": {
+  "says": "Follow the bond of a three-step repair until it lets go.",
+  "setup": {
+   "units": "mm-MPa",
+   "parent": {
+    "library": "as4-8552",
+    "ply_thickness": 0.19,
+    "layup": [
+     45,
+     0,
+     -45,
+     90,
+     0,
+     45,
+     0,
+     -45,
+     -45,
+     0,
+     45,
+     0,
+     90,
+     -45,
+     0,
+     45
+    ],
+    "nu23": 0.4
+   },
+   "adhesive": {
+    "shear_modulus": 900,
+    "thickness": 0.15,
+    "shear_strength": 35,
+    "poisson": 0.35,
+    "peel_strength": 40,
+    "peel_energy": 0.6,
+    "shear_energy": 2.5
+   },
+   "panel": {
+    "length": 260,
+    "width": 220
+   },
+   "applied": {
+    "load": 150
+   },
+   "damage": {
+    "diameter": 20
+   },
+   "steps": {
+    "count": 3,
+    "length": 10
+   }
+  }
+ },
+ "mistake": "Expecting it from the hand calculation. It needs the solve and the adhesive's strengths and fracture energies.",
+ "related": [
+  "adhesive-fracture-energy",
+  "elastic-limit-load",
+  "failure-modes"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ },
+ "when": "When the question is how much the repair or joint holds, not where it first yields.",
+ "instead": [
+  {
+   "entry": "elastic-limit-load",
+   "when": "a quick comparison is enough"
+  },
+  {
+   "entry": "failure-modes",
+   "when": "the laminate may break before the bond"
+  }
+ ],
+ "check": "The bond's parting load, where it started, whether the plies would break first, and how far the load moved on a finer mesh."
+}

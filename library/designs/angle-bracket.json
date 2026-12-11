@@ -1,0 +1,187 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "angle-bracket",
+ "name": "Angle bracket",
+ "called": [
+  "bracket",
+  "angle bracket",
+  "l bracket",
+  "l-bracket",
+  "angle clip",
+  "cleat",
+  "mounting bracket"
+ ],
+ "kind": "angle",
+ "words": "An angle bracket: a flat base with a row of bolt holes and one flange standing up along its back edge. Also called an L bracket, an angle clip, a cleat or a mounting bracket; used to fasten one part square to another.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "base_w_mm",
+   "role": "the base's width, along the back edge (x)",
+   "value": 80,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "base_d_mm",
+   "role": "the base's depth, from the front edge to the back edge (y)",
+   "value": 60,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "flange_h_mm",
+   "role": "the flange's height, from the base's mid-surface",
+   "value": 50,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "flange_angle_degrees",
+   "role": "the flange's turn from the base's plane",
+   "value": 90,
+   "unit": "degrees",
+   "came_from": "rule"
+  },
+  {
+   "name": "bolt_d_mm",
+   "role": "the diameter of each bolt hole",
+   "value": 6.5,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "bolt_count",
+   "role": "how many bolt holes, in one row along the back edge",
+   "value": 2,
+   "unit": "count",
+   "came_from": "rule"
+  },
+  {
+   "name": "bolt_pitch_mm",
+   "role": "the spacing between bolt holes, centre to centre",
+   "value": 40,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "bolt_back_mm",
+   "role": "the bolt row's distance from the back edge",
+   "value": 20,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "base_w_mm": 80,
+   "base_d_mm": 60,
+   "flange_h_mm": 50,
+   "flange_angle_degrees": 90,
+   "bolt_d_mm": 6.5,
+   "bolt_count": 2,
+   "bolt_pitch_mm": 40,
+   "bolt_back_mm": 20
+  },
+  "moves": [
+   {
+    "id": "base",
+    "move": "sheet",
+    "outline": {
+     "is": "rectangle",
+     "length_mm": {
+      "size": "base_d_mm"
+     },
+     "width_mm": {
+      "size": "base_w_mm"
+     }
+    }
+   },
+   {
+    "id": "bolts",
+    "move": "cutout",
+    "in": "base",
+    "shape": {
+     "is": "round",
+     "diameter_mm": {
+      "size": "bolt_d_mm"
+     }
+    },
+    "at_mm": [
+     {
+      "size": "base_w_mm",
+      "times": 0.5,
+      "plus": {
+       "size": "bolt_pitch_mm",
+       "times": -0.5
+      }
+     },
+     {
+      "size": "base_d_mm",
+      "plus": {
+       "size": "bolt_back_mm",
+       "times": -1
+      }
+     }
+    ],
+    "repeat": {
+     "count": {
+      "size": "bolt_count"
+     },
+     "step_mm": [
+      {
+       "size": "bolt_pitch_mm"
+      },
+      0
+     ]
+    }
+   },
+   {
+    "id": "flange",
+    "move": "flange",
+    "on": {
+     "wall": "base",
+     "edge_at_mm": [
+      {
+       "size": "base_w_mm",
+       "times": 0.5
+      },
+      {
+       "size": "base_d_mm"
+      },
+      0
+     ]
+    },
+    "height_mm": {
+     "size": "flange_h_mm"
+    },
+    "angle_degrees": {
+     "size": "flange_angle_degrees"
+    },
+    "side": "a"
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "angle",
+  "walls": [
+   [
+    80,
+    60
+   ],
+   [
+    80,
+    50
+   ]
+  ],
+  "holes": 2,
+  "fills": [
+   1.0,
+   1.0
+  ]
+ }
+}
