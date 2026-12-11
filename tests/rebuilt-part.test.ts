@@ -1,0 +1,52 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { REBUILT_DESIGN, REBUILT_NAME, sizeRole, sizeUnit } from "../lib/rebuilt-part";
+import { designRows, designWords, sizeSources } from "../lib/one-tree";
+import { readPartMatch } from "../lib/studio-api";
+
+// A part rebuilt from its own file as named sizes (ADR-0226): the page says each size from its name in the API's own words
+// (tests/fixtures/rebuilt-size-words.json holds both to one list), shows the sizes as the agent's proposal until taken, and reads the
+// match's source and notes.
+const words = JSON.parse(readFileSync("tests/fixtures/rebuilt-size-words.json", "utf8")) as {
+  design: string; name: string; sizes: { name: string; beside?: string[]; role: string; unit: string }[];
+};
+
+test("each size of a rebuilt part is said from its name and the part's other names in the API's words", () => {
+  assert.equal(REBUILT_DESIGN, words.design);
+  assert.equal(REBUILT_NAME, words.name);
+  for (const size of words.sizes) {
+    assert.equal(sizeRole(size.name, [size.name, ...(size.beside ?? [])]), size.role, size.name);
+    assert.equal(sizeUnit(size.name), size.unit, size.name);
+  }
+});
+
+const rebuilt = {
+  design: REBUILT_DESIGN, name: REBUILT_NAME, kind: "plate", source: "file",
+  notes: ["The file's wall is 3 mm thick. The sizes are its mid-surface's: the layup gives the thickness."],
+  drawn: { schema: "anisotropy.drawn-part.v2", sizes: { width_mm: 80, hole_count: 3 }, moves: [] },
+  sizes: [{ name: "width_mm", role: "the part's width, across it (x)", value: 80, unit: "mm", measured: true },
+    { name: "hole_count", role: "how many holes in a row", value: 3, unit: "count", measured: true }],
+};
+
+test("the match says where it came from: a library design's, or the part rebuilt from its file with its notes", () => {
+  const match = readPartMatch({ state: "matched", match: rebuilt })!;
+  assert.equal(match.source, "file");
+  assert.deepEqual(match.notes, rebuilt.notes);
+  const library = readPartMatch({ state: "matched", match: { ...rebuilt, source: undefined, notes: undefined, design: "lightened-plate" } })!;
+  assert.deepEqual([library.source, library.notes], ["library", []]);
+  assert.equal(readPartMatch({ state: "none", match: null, why_not: ["Its outline has curved edges"] }), null);
+});
+
+test("a rebuilt part's sizes are the agent's proposal until taken, then the file's, and the words say how near its drawing lay", () => {
+  const proposed = { name: REBUILT_NAME, proposed: true, sizes: rebuilt.sizes, from: "file" as const, notes: rebuilt.notes };
+  assert.equal(designWords(proposed), "No design of the library is this part, so the CAD agent rebuilt it from your file as 2 named sizes and drew it "
+    + "again: the drawing is your part to within 0.01 mm. The file's wall is 3 mm thick. The sizes are its mid-surface's: the layup gives the thickness.");
+  assert.deepEqual(designRows(proposed).map((r) => [r.id, r.label, r.value, r.source, r.proposed]), [
+    ["design", "This part is", REBUILT_NAME, "agent", true],
+    ["width_mm", "The part's width, across it (x)", "80 mm", "agent", true],
+    ["hole_count", "How many holes in a row", "3", "agent", true]]);
+  const taken = { ...proposed, proposed: false };
+  assert.match(designWords(taken), /^This part is your file, rebuilt as 2 named sizes\. Name a size and its new value to change it/);
+  assert.deepEqual(designRows(taken, sizeSources(taken)).map((r) => [r.source, r.proposed]), [["agent", false], ["file", false], ["file", false]]);
+});

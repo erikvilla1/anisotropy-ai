@@ -784,9 +784,11 @@ def match_design(description: Any, part_map: Any, step_path: Any, *, tolerance_m
     `measured`, `kept` and `motion`; `changeable`, true only when the redrawn part is the same part, with the `description` at the
     fitted sizes that draws it; and `why_not`, the sentences that say why it does not fit or cannot be changed."""
     from .part_map import PartMapRefused
-    from .part_recipe import RecipeRefused, draw_recipe, read_recipe, same_part, with_sizes
+    from .part_recipe import RecipeRefused, as_mid_surface, draw_recipe, read_recipe, same_part, with_sizes
     from .wing_shape import ShapeError
 
+    if isinstance(part_map, dict):  # a solid file's flat walls are read at their mid-surface, where a description draws its sheets
+        part_map = as_mid_surface(part_map)
     none = {"fits": False, "sizes": None, "measured": [], "kept": [], "motion": None, "changeable": False, "description": None}
     try:
         recipe = read_recipe(description)

@@ -1529,6 +1529,30 @@ def same_part(map_a: dict[str, Any], map_b: dict[str, Any], tolerance_mm: float,
     return not differences, differences
 
 
+def as_mid_surface(part_map: dict[str, Any]) -> dict[str, Any]:
+    """A map as its walls' mid-surfaces read it (ADR-0226): each flat solid wall of one thickness with its holes' centres moved from
+    the face they were measured on to its mid-surface, and a body made of such walls alone said to be surfaces. A description draws
+    a sheet at its mid-surface, and the layup gives its thickness: this is the map that drawing is compared with, by a part's rebuild
+    (`part_rebuild`) and by its match to a design (`part_fit.match_design`). A wall that is not flat or not of one thickness, and its
+    body, are left as they are."""
+    out = copy.deepcopy(part_map)
+    moved: set[str] = set()
+    for wall in out.get("walls") or []:
+        if wall.get("drawn_as") != "solid" or (wall.get("shape") or {}).get("is") != "flat" or wall.get("constant_thickness") is not True:
+            continue
+        normal = np.asarray(wall["normal"], dtype=float)
+        centre = np.asarray(wall["centre_mm"], dtype=float)
+        for hole in wall.get("holes") or []:
+            at = np.asarray(hole["centre_mm"], dtype=float)
+            hole["centre_mm"] = [round(float(v), 6) + 0.0 for v in at - float((at - centre) @ normal) * normal]
+        wall["drawn_as"] = "mid-surface"
+        moved.add(wall["id"])
+    for body in out.get("bodies") or []:
+        if body.get("is") == "walls" and body.get("walls") and set(body["walls"]) <= moved:
+            body["is"] = "surfaces"
+    return out
+
+
 def _where(point: Any) -> str:
     return "[" + ", ".join(f"{float(v):.6g}" for v in point) + "] mm"
 

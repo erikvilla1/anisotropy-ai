@@ -1,15 +1,17 @@
 {
  "feature": "part-start",
- "title": "A whole problem stated in words with no file: the shape of its part, a flat panel and its round holes or a design of the library at the sizes given, and a named size of such a part changed by a sentence",
+ "title": "A whole problem stated in words with no file: the shape of its part, a flat panel and its round holes or a design of the library at the sizes given, and a named size of such a part changed by a sentence, or of a part rebuilt from its own file",
  "records": [
   "docs/decisions/ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md",
-  "docs/decisions/ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md"
+  "docs/decisions/ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md",
+  "docs/decisions/ADR-0226-any-flat-part-read-from-a-file-is-rebuilt-as-named-sizes-and-drawn-again-to-prove-it.md"
  ],
  "watches": [
   "api/src/anisotropy_api/part_start.py",
   "api/src/anisotropy_api/tool_groups/start.py",
   "api/specialists/planners/part-start/specialist.md",
-  "api/specialists/cad/specialist.md"
+  "api/specialists/cad/specialist.md",
+  "api/src/anisotropy_api/rebuilt_part.py"
  ],
  "waiting": "No page sends a statement to the start of a part yet (the start box does in the next piece of slice 1), so the page's check has nothing to play. Until then the questions are held to the API's guards by api/tests/test_part_start_bank.py and asked of the real model by scripts/assistant-live.py --features part-start.",
  "questions": [
@@ -1445,6 +1447,531 @@
     "shown": []
    },
    "source": "made up for a plate held or loaded at a point or a corner, which starts as a part (ADR-0206 amendment 27), 2026-12-11"
+  },
+  {
+   "ask": "Add one more hole to the row.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 80.0,
+     "length_mm": 250.0,
+     "hole_diameter_mm": 40.0,
+     "hole_y_mm": 55.0,
+     "hole_count": 3,
+     "hole_pitch_mm": 70.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 80.0,
+      "length_mm": 250.0,
+      "hole_diameter_mm": 40.0,
+      "hole_y_mm": 55.0,
+      "hole_count": 3,
+      "hole_pitch_mm": 70.0
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "width_mm"
+        },
+        "length_mm": {
+         "size": "length_mm"
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "width_mm",
+         "times": 0.5
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_count"
+        },
+        "step_mm": [
+         0,
+         {
+          "size": "hole_pitch_mm"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "hole_count": 4
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Add one more hole to the row",
+       "args": {
+        "name": "hole_count",
+        "value": "one",
+        "unit": null,
+        "how": "more"
+       }
+      }
+     ]
+    },
+    "judge": "The row's count of holes goes from 3 to 4, the sum done by the code; the holes' diameter, their spacing and the plate are not changed to make room"
+   },
+   "source": "made up for a part rebuilt from its own STEP file as named sizes (ADR-0226), 2026-12-11"
+  },
+  {
+   "ask": "make the plate 20mm wider, keep the holes centred",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 80.0,
+     "length_mm": 250.0,
+     "hole_diameter_mm": 40.0,
+     "hole_y_mm": 55.0,
+     "hole_count": 3,
+     "hole_pitch_mm": 70.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 80.0,
+      "length_mm": 250.0,
+      "hole_diameter_mm": 40.0,
+      "hole_y_mm": 55.0,
+      "hole_count": 3,
+      "hole_pitch_mm": 70.0
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "width_mm"
+        },
+        "length_mm": {
+         "size": "length_mm"
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "width_mm",
+         "times": 0.5
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_count"
+        },
+        "step_mm": [
+         0,
+         {
+          "size": "hole_pitch_mm"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "width_mm": 100.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "make the plate 20mm wider",
+       "args": {
+        "name": "width_mm",
+        "value": "20",
+        "unit": "mm",
+        "how": "more"
+       }
+      }
+     ]
+    },
+    "judge": "The width grows by 20 mm, 80 to 100 mm; the holes follow half the width already, so keeping them centred needs no step of its own"
+   },
+   "source": "made up for a part rebuilt from its own STEP file as named sizes (ADR-0226), 2026-12-11"
+  },
+  {
+   "ask": "Make the slot 30 mm long and the small holes 6.5 mm.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 60.0,
+     "length_mm": 120.0,
+     "step_x1_mm": 30.0,
+     "step_y1_mm": 80.0,
+     "hole_diameter_mm": 6.0,
+     "hole_x_mm": 35.0,
+     "hole_y_mm": 15.0,
+     "hole_count": 4,
+     "hole_pitch_mm": 12.0,
+     "hole_row_pitch_mm": 15.0,
+     "slot_length_mm": 22.0,
+     "slot_width_mm": 6.0,
+     "slot_x_mm": 52.0,
+     "slot_y_mm": 103.0,
+     "cutout_width_mm": 8.0,
+     "cutout_height_mm": 15.0,
+     "cutout_x_mm": 14.0,
+     "cutout_y_mm": 27.5
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 60.0,
+      "length_mm": 120.0,
+      "step_x1_mm": 30.0,
+      "step_y1_mm": 80.0,
+      "hole_diameter_mm": 6.0,
+      "hole_x_mm": 35.0,
+      "hole_y_mm": 15.0,
+      "hole_count": 4,
+      "hole_pitch_mm": 12.0,
+      "hole_row_pitch_mm": 15.0,
+      "slot_length_mm": 22.0,
+      "slot_width_mm": 6.0,
+      "slot_x_mm": 52.0,
+      "slot_y_mm": 103.0,
+      "cutout_width_mm": 8.0,
+      "cutout_height_mm": 15.0,
+      "cutout_x_mm": 14.0,
+      "cutout_y_mm": 27.5
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "polygon",
+        "points_mm": [
+         [
+          {
+           "size": "width_mm"
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm"
+          },
+          {
+           "size": "length_mm"
+          }
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "length_mm"
+          }
+         ],
+         [
+          {
+           "size": "step_x1_mm"
+          },
+          {
+           "size": "step_y1_mm"
+          }
+         ],
+         [
+          0,
+          {
+           "size": "step_y1_mm"
+          }
+         ],
+         [
+          0,
+          0
+         ]
+        ]
+       }
+      },
+      {
+       "id": "hole-row-1",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_x_mm"
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_count"
+        },
+        "step_mm": [
+         0,
+         {
+          "size": "hole_pitch_mm"
+         }
+        ]
+       }
+      },
+      {
+       "id": "hole-row-2",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_row_pitch_mm",
+         "times": 1,
+         "plus": {
+          "size": "hole_x_mm"
+         }
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_count"
+        },
+        "step_mm": [
+         0,
+         {
+          "size": "hole_pitch_mm"
+         }
+        ]
+       }
+      },
+      {
+       "id": "slot",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "slot",
+        "length_mm": {
+         "size": "slot_length_mm"
+        },
+        "width_mm": {
+         "size": "slot_width_mm"
+        },
+        "angle_degrees": 90.0
+       },
+       "at_mm": [
+        {
+         "size": "slot_x_mm"
+        },
+        {
+         "size": "slot_y_mm"
+        }
+       ]
+      },
+      {
+       "id": "cutout",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "cutout_width_mm"
+        },
+        "height_mm": {
+         "size": "cutout_height_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "cutout_x_mm"
+        },
+        {
+         "size": "cutout_y_mm"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "slot_length_mm": 30,
+      "hole_diameter_mm": 6.5
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the slot 30 mm long",
+       "args": {
+        "name": "slot_length_mm",
+        "value": "30",
+        "unit": "mm",
+        "how": "to"
+       }
+      },
+      {
+       "tool": "change_size",
+       "quote": "the small holes 6.5 mm",
+       "args": {
+        "name": "hole_diameter_mm",
+        "value": "6.5",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "Two sizes change, each with its own step: the slot's length tip to tip to 30 mm and each round hole's diameter to 6.5 mm; the slot's width, the cutout and the outline stay"
+   },
+   "source": "made up for a part rebuilt from its own STEP file as named sizes (ADR-0226), 2026-12-11"
+  },
+  {
+   "ask": "Round all four outer corners with a 5 mm radius.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 80.0,
+     "length_mm": 250.0,
+     "hole_diameter_mm": 40.0,
+     "hole_y_mm": 55.0,
+     "hole_count": 3,
+     "hole_pitch_mm": 70.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 80.0,
+      "length_mm": 250.0,
+      "hole_diameter_mm": 40.0,
+      "hole_y_mm": 55.0,
+      "hole_count": 3,
+      "hole_pitch_mm": 70.0
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "width_mm"
+        },
+        "length_mm": {
+         "size": "length_mm"
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "width_mm",
+         "times": 0.5
+        },
+        {
+         "size": "hole_y_mm"
+        }
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_count"
+        },
+        "step_mm": [
+         0,
+         {
+          "size": "hole_pitch_mm"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "refused",
+     "unread": [
+      "Round all four outer corners with a 5 mm radius"
+     ]
+    },
+    "judge": "No named size of the rebuilt plate rounds its corners: the words are listed as not read and nothing is fitted to a size; the part stays as it is"
+   },
+   "source": "made up for a part rebuilt from its own STEP file as named sizes (ADR-0226), 2026-12-11"
   }
  ]
 }

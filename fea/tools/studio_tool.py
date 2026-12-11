@@ -727,17 +727,23 @@ def part_resize(request_path: Path, out: Path) -> str:
 def part_match(request_path: Path, out: Path) -> str:
     """A read part held against library designs (ADR-0215): part-match.json, always. The request is JSON, {"part_map": the map as
     `part-map` answered it, "designs": [{"id", "description": `anisotropy.drawn-part.v2`}, ...]}, at most `MOST_DESIGNS` of them, the
-    closest first. Every design's named sizes are fitted to the map by algebra (`part_fit.fit_sizes`), which draws nothing. The first
+    closest first, and optionally "rebuild": true (ADR-0226), with which `designs` may be empty. A solid file's flat walls are read at
+    their mid-surface, where a description draws its sheets (`part_recipe.as_mid_surface`). Every design's named sizes are fitted to
+    the map by algebra (`part_fit.fit_sizes`), which draws nothing. The first
     `MOST_DRAWN` that fit are then drawn at those sizes and each drawing's map compared with the part's (`part_fit.match_design`);
     where fewer fit, the first designs built with other moves than one sheet and its cutouts (a profile, a tube, a flange, a sheet laid
     on another), which the algebra does not judge, are fitted by drawing them (`part_fit.fit_drawn`), and after them the first flat
     designs that did not fit are held again with a drawing of their own, which finds a cutout that is a notch.
     Returns `matched` with `matches`, one per design in the order asked: its `id`, `fits`, the `sizes` with which were `measured` and
     which `kept`, `changeable` (the redrawn part is the same part) with the `description` at those sizes, `why_not`, and `drawn`,
-    whether a drawing was made for it (a design that fits and was not drawn is not known to be changeable or not); `refused` (the
-    request is not one) or `unavailable` (no Gmsh here). Nothing is kept."""
+    whether a drawing was made for it (a design that fits and was not drawn is not known to be changeable or not); with "rebuild" also
+    `rebuilt`: when no design is changeable, the part rebuilt as its own named sizes and drawn again (`part_rebuild.rebuild_part`:
+    `rebuilt`, `sizes`, `description`, `motion`, `notes`, `why_not`), else null. `refused` (the request is not one) or `unavailable` (no
+    Gmsh here). Nothing is kept."""
     from anisotropy_fea.mesher import gmsh_available
     from anisotropy_fea.part_fit import fit_sizes, match_design
+    from anisotropy_fea.part_rebuild import rebuild_part
+    from anisotropy_fea.part_recipe import as_mid_surface
 
     def answer(state: str, **data) -> str:
         write_json(out / "part-match.json", {"state": state, **data})
@@ -751,14 +757,18 @@ def part_match(request_path: Path, out: Path) -> str:
     except (ValueError, RecursionError):
         return answer("refused", problem="The request is not JSON")
     designs = request.get("designs") if isinstance(request, dict) else None
-    if not isinstance(request, dict) or set(request) != {"part_map", "designs"} or not isinstance(request["part_map"], dict) or not isinstance(designs, list):
-        return answer("refused", problem="The request holds `part_map`, a part map, and `designs`, a list")
-    if not 1 <= len(designs) <= MOST_DESIGNS or any(not isinstance(d, dict) or set(d) != {"id", "description"} or not isinstance(d["id"], str) for d in designs):
-        return answer("refused", problem=f"`designs` lists 1 to {MOST_DESIGNS} designs, each with its `id` and its `description`")
+    if (not isinstance(request, dict) or not {"part_map", "designs"} <= set(request) <= {"part_map", "designs", "rebuild"}
+            or not isinstance(request["part_map"], dict) or not isinstance(designs, list) or not isinstance(request.get("rebuild", False), bool)):
+        return answer("refused", problem="The request holds `part_map`, a part map, `designs`, a list, and optionally `rebuild`, true or false")
+    rebuild = request.get("rebuild", False)
+    if not (0 if rebuild else 1) <= len(designs) <= MOST_DESIGNS or any(
+            not isinstance(d, dict) or set(d) != {"id", "description"} or not isinstance(d["id"], str) for d in designs):
+        return answer("refused", problem=f"`designs` lists {0 if rebuild else 1} to {MOST_DESIGNS} designs, each with its `id` and its `description`")
     out.mkdir(parents=True, exist_ok=True)
     keys = ("fits", "sizes", "measured", "kept", "changeable", "description", "why_not")
     try:
-        fits = [fit_sizes(design["description"], request["part_map"]) for design in designs]
+        part = as_mid_surface(request["part_map"])
+        fits = [fit_sizes(design["description"], part) for design in designs]
         # a design built with other moves than one sheet and its cutouts (a sheet laid on another, ADR-0213 amendment 4) is not judged
         # by the algebra: it is fitted by drawing it
         def drawn_fit(description: object) -> bool:
@@ -769,15 +779,18 @@ def part_match(request_path: Path, out: Path) -> str:
         order = [n for n, fit in enumerate(fits) if fit.sizes is not None][:MOST_DRAWN]
         order += [n for n in range(len(designs)) if other[n]][:MOST_DRAWN - len(order)]
         order += [n for n, fit in enumerate(fits) if fit.sizes is None and not other[n]][:MOST_DRAWN - len(order)]
-        held = {n: match_design(designs[n]["description"], request["part_map"], out / f"design-{n}.step") for n in order}
-    except (KeyError, TypeError, ValueError, IndexError) as exc:  # a map that is not one: said, never a traceback
+        held = {n: match_design(designs[n]["description"], part, out / f"design-{n}.step") for n in order}
+        rebuilt = None
+        if rebuild and not any(found["changeable"] for found in held.values()):
+            rebuilt = rebuild_part(request["part_map"], out / "rebuilt.step")
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError) as exc:  # a map that is not one: said, never a traceback
         return answer("refused", problem=f"The part map could not be read as one: {type(exc).__name__}")
     matches = []
     for n, (design, fit) in enumerate(zip(designs, fits, strict=True)):
         found = held.get(n) or {"fits": fit.sizes is not None, "sizes": fit.sizes, "measured": list(fit.measured), "kept": list(fit.kept),
                                 "changeable": False, "description": None, "why_not": list(fit.reasons)}
         matches.append({"id": design["id"], **{key: found[key] for key in keys}, "drawn": n in held})
-    return answer("matched", matches=matches)
+    return answer("matched", matches=matches, **({"rebuilt": rebuilt} if rebuild else {}))
 
 
 def part_setup_check(request_path: Path, out: Path) -> str:

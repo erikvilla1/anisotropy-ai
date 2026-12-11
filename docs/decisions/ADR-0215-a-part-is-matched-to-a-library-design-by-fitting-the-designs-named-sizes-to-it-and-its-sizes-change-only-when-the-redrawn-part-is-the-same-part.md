@@ -1,6 +1,6 @@
 # ADR-0215: A part is matched to a library design by fitting the design's named sizes to it, and its sizes change only when the redrawn part is the same part
 
-- Status: Proposed; a design built with any moves is fitted by drawing it since amendment 1
+- Status: Proposed; a design built with any moves is fitted by drawing it since amendment 1; a solid file is matched at its mid-surface and a part no design is rebuilt from its file (ADR-0226) since amendment 2
 - Date: 2026-12-10
 - Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes" and "everything should be on and i approve the plan", on the design library build plan) | Drafted by: Claude Code
 - Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_fit.py`, `fea/tests/test_part_fit.py`, `api/src/anisotropy_api/schemas.py` (`model_problem`), `lib/studio-api.ts` (`readKeptModel`)
@@ -175,4 +175,21 @@ turned and moved anywhere (12 cases); the bracket with three bolts at another pi
 each answered with why not. `api/tests/test_part_match_api.py`: four of them through the real tool and the route. One fit took
 0.3 to 3 seconds on the build machine (the bracket, with its angle, the longest). No evidence yet on files written by another CAD
 program.
+
+## Amendment 2, 2026-12-11 (a solid file is matched at its mid-surface; a part no design is, rebuilt from its file, ADR-0226; within the plan the founder asked to deploy)
+
+**Context.** A description draws its sheets at their mid-surface; a CAD program usually writes a plate as a solid, whose holes the
+reader states on a face and whose body is a solid. `same_part` then found "1 solid bodies against 0" and every hole half a thickness
+away: a solid file of a library design was never matched. And a file that is no design got no sizes at all.
+
+**Options.** (1) Draw each design as a solid of the file's thickness: the thickness is the layup's, not the shape's. (2) Compare the
+file read at its mid-surface (`part_recipe.as_mid_surface`): chosen. For a file no design is: say "none" (as before), or rebuild it as
+its own named sizes (ADR-0226): chosen.
+
+**Decision.** `match_design` and `studio_tool.py part-match` read the part's map at its mid-surface. `POST /v1/part-matches` asks the
+tool to rebuild a part no design held is; the match then says `source` `file`, its design `rebuilt-from-your-file`, and `change_size`
+works on it as on a library design (ADR-0226).
+
+**Evidence.** `test_a_solid_file_of_a_library_design_is_matched_to_it_at_its_mid_surface` (fea/tests/test_part_rebuild.py): the
+lightened plate as a 3 mm solid is matched and changeable; it was not before.
 

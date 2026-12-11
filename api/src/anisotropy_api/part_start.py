@@ -49,7 +49,7 @@ DRAWN_PART = "anisotropy.drawn-part.v1"  # `anisotropy_fea.drawn_part.SCHEMA`; t
 SPECIALIST = specialists.load("part-start")
 DESIGN_TOOL = "use_design"  # shown only with designs the library found close to the statement (ADR-0215)
 OFFERED = SPECIALIST.tools_offered("part")
-RESIZE_TOOL = "change_size"  # shown only for a part that is already a design of the library, alone (ADR-0215)
+RESIZE_TOOL = "change_size"  # shown only for a part that has named sizes (a library design, ADR-0215, or rebuilt from its file, ADR-0226), alone
 TOOLS = tuple(name for name in OFFERED if name not in (DESIGN_TOOL, RESIZE_TOOL))  # what every statement is shown: the shape stated by its own sizes
 WITH_DESIGNS = (*TOOLS, DESIGN_TOOL)  # what a statement the library holds designs close to is shown
 TOOL_WORDS: dict[str, str] = {name: words for name, (words, _) in tool_list.step_words("start", OFFERED, "part").items()}
@@ -434,11 +434,12 @@ def make_start(assistant: Any, statement: str, calls: list, draw: Drawer | None 
 
 
 # ------------------------------------------------------------------------------- a named size of a drawn design changed (ADR-0215)
-RESIZE_RULE = ("The part is already drawn: it is the design of our library shown under part, at the sizes shown. State only what the "
+RESIZE_RULE = ("The part is already drawn: it is the part shown under part, at the sizes shown, either a design of our library or "
+               "the engineer's own part rebuilt from its file as named sizes. State only what the "
                "sentence asks to change of its shape, one change_size step for each size changed, with the sentence's own words for "
                "it as the quote. A size the sentence does not ask to change gets no step. What the sentence asks of the material, "
                "the plies, the supports, the loads or the runs is not yours and needs no step and no mention. A change of the shape "
-               "that no named size of the design makes (another outline, a feature the design does not have) is listed under unread "
+               "that no named size of the part makes (another outline, a feature the part does not have) is listed under unread "
                "as not offered, never fitted to a size.")
 HOWS = ("to", "more", "less")
 RESIZE_ARGS = ("name", "value", "unit", "how")
@@ -467,8 +468,9 @@ def resize_schema() -> dict[str, Any]:
 
 
 def part_shown(design: dict[str, Any], sizes: dict[str, Any]) -> dict[str, Any]:
-    """A part that is a library design as the model is shown it: the design (what `design_library.design` answers) with each named size
-    at the value the part has (`sizes`, the model's own)."""
+    """A part that is a library design as the model is shown it: the design (what `design_library.design` answers, or for a part
+    rebuilt from its own file what `rebuilt_part.rebuilt_design` answers, ADR-0226) with each named size at the value the part has
+    (`sizes`, the model's own)."""
     return {"design": design["id"], "name": design["name"], "is": design["words"],
             "sizes": [{"name": size["name"], "is": size["role"], "value": sizes[size["name"]], "unit": size["unit"]} for size in design["sizes"]]}
 
@@ -568,7 +570,8 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
 
 
 def make_resize(assistant: Any, sentence: str, calls: list, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None) -> Planned:
-    """The size changes a sentence asks of a part that is a library design: one call to the model and one more try with the reasons."""
+    """The size changes a sentence asks of a part that has named sizes (a library design, or rebuilt from its own file): one call to
+    the model and one more try with the reasons."""
     return plan_with(assistant, calls, view=lambda refused: resize_view(sentence, part, refused), schema=resize_schema(),
                      check=lambda raw: check_resize(raw, sentence, part, description, draw), system=SPECIALIST.instructions)
 
