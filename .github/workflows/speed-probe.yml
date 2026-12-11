@@ -20,6 +20,10 @@ on:
         description: "The engineer's sentence (empty: a made-up flat panel with its ply data, support, load and questions)"
         default: ""
         required: false
+      lean:
+        description: "Also time the planner's request with only the arguments each step takes, at standard speed (yes or no)"
+        default: "no"
+        required: true
 
 permissions:
   contents: read
@@ -41,15 +45,16 @@ jobs:
           RUNS: ${{ inputs.runs }}
           BUDGET: ${{ inputs.budget }}
           SENTENCE: ${{ inputs.sentence }}
+          LEAN: ${{ inputs.lean }}
         run: |
           [[ "$RUNS" =~ ^[1-5]$ ]] || { echo "::error::Runs is a whole number from 1 to 5"; exit 2; }
           [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 1) }' \
             || { echo "::error::The budget is a number of dollars above 0 and at most 1"; exit 2; }
-          if [ -n "$SENTENCE" ]; then
-            uv run --project api python scripts/speed-probe.py --runs "$RUNS" --budget "$BUDGET" --sentence "$SENTENCE"
-          else
-            uv run --project api python scripts/speed-probe.py --runs "$RUNS" --budget "$BUDGET"
-          fi
+          [[ "$LEAN" == yes || "$LEAN" == no ]] || { echo "::error::Lean is yes or no"; exit 2; }
+          extra=()
+          if [ "$LEAN" = yes ]; then extra+=(--lean); fi
+          if [ -n "$SENTENCE" ]; then extra+=(--sentence "$SENTENCE"); fi
+          uv run --project api python scripts/speed-probe.py --runs "$RUNS" --budget "$BUDGET" "${extra[@]}"
       - name: What the run cost, kept in the cost table (ADR-0120 amendment 3)
         if: always()
         env:
