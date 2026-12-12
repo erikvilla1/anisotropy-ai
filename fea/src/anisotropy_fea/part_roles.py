@@ -7,7 +7,8 @@ that map the way an engineer reads a drawing and adds two things to it:
   a plate, a panel, a tube's wall or a shell. The role comes from the shape: which way the wall runs against the part's own length, what it stands on, what
   stands on it, and how it meets the rest. A name the file gives the wall is then checked against it (`name_agrees`): a name says
   what someone called a part, the shape says what it does, and where they disagree the map says so instead of choosing;
-- the part's kind: a plate, a tube, an angle, a bent strip, a stiffened panel, a box beam or a closed box, a wing, an I beam or a
+- the part's kind: a plate, a tube, an angle, a bent strip (a channel, a Z or a hat said by which way it turns, amendment 15), a
+  stiffened panel, a box beam or a closed box, a wing, an I beam or a
   bent tube (amendment 10), a pinned joint, parts that touch, or walls joined some other way. Each kind says in a sentence what was found (`says`), the facts that decided it
   (`why`), and what the shape cannot tell and someone must be asked (`open`): which end of a wing is its root, for example.
 
@@ -33,9 +34,10 @@ _NAME_WORDS = {
     "spar": {"spar", "web"}, "web": {"spar", "stiffener", "web"}, "rib": {"rib", "end wall"}, "bulkhead": {"rib", "end wall"},
     "frame": {"rib", "end wall"}, "stiffener": {"stiffener"}, "stringer": {"stiffener"}, "tube": {"tube wall", "bend"},
     "pipe": {"tube wall", "bend"}, "elbow": {"bend"}, "leg": {"leg"}, "flange": {"leg", "stiffener", "box wall", "flange"},
-    "lug": {"lug", "plate"},
+    "lug": {"lug", "plate"}, "crown": {"crown"},
 }
 H_FLANGE = 0.9  # an I beam whose flanges are at least this share of its depth wide is an H beam (a wide-flange I beam)
+WHOLE_LENGTH = 0.01  # a beam's walls are as long as each other to within this share of the part's length (amendment 14)
 
 
 def describe(mapped: dict) -> None:
@@ -215,7 +217,8 @@ def _wing(reading: _Reading) -> dict | None:
 def _beam(reading: _Reading) -> dict | None:
     """A web standing between two flanges, every wall flat and along the part's length: an I or H beam (ADR-0167 amendment 10). Each
     flange is one wall the web stands on, or two pieces in one plane either side of the web, joined smoothly, each at a corner with
-    the web, as a surface model drawn for meshing draws it."""
+    the web, as a surface model drawn for meshing draws it. The web runs its flanges' whole length (amendment 14): a web stopping
+    short of a wall it stands on is a stiffener running out on a skin, not a beam."""
     walls = reading.walls
     if reading.length is None or len(walls) < 3 or any(w["shape"]["is"] != "flat" or w["normal"] is None or not reading.runs_along(w)
                                                        for w in walls.values()):
@@ -238,6 +241,8 @@ def _beam(reading: _Reading) -> dict | None:
         centre = np.asarray(walls[web]["centre_mm"], dtype=float)
         if reading.joined(web) != flanges[0] | flanges[1] or any(reading.joined(p) - g != {web} for g in flanges for p in g):
             continue
+        if any(abs(walls[p]["size_mm"][0] - walls[web]["size_mm"][0]) > WHOLE_LENGTH * reading.length_mm for g in flanges for p in g):
+            continue  # the web stops short of a flange's ends, or a flange of the web's (amendment 14)
         sides = [sorted(np.sign(round(float((np.asarray(walls[p]["centre_mm"]) - centre) @ normal), 6)) for p in g) for g in flanges]
         whole = [len(g) == 1 and g <= reading.stands_on[web] for g in flanges]
         split = [len(g) == 2 and g <= reading.corners[web] and side == [-1.0, 1.0] for g, side in zip(flanges, sides, strict=True)]
@@ -478,18 +483,105 @@ def _strip(reading: _Reading) -> dict | None:
     for w in bends:
         reading.roles[w] = ("bend", "curved one way, joining two straight parts smoothly")
     first, last = walls[ends[0]], walls[ends[1]]
+    chain, before = [ends[0]], None  # the walls in the order they run, from one end to the other
+    while len(chain) < len(walls):
+        before, chain = chain[-1], chain + [next(n for n in sorted(links[chain[-1]]) if n != before)]
+    straight = [walls[w] for w in chain if walls[w]["shape"]["is"] == "flat"]
+    way = _section_way(straight)
+    bent = ", joined by bends" if bends else ""
     if first["normal"] is not None and last["normal"] is not None:
         turned = math.degrees(math.acos(min(1.0, abs(float(np.dot(first["normal"], last["normal"]))))))
+        if turned <= TURNED_BACK_DEGREES and way is not None:  # a channel, a Z or a hat: which way each part turns (amendment 15)
+            named = _turned_back(straight, way, bent)
+            if named is not None:
+                says, why, roles = named
+                for w, role in zip((w for w in chain if walls[w]["shape"]["is"] == "flat"), roles, strict=True):
+                    reading.roles[w] = role
+                return _kind("bent strip", says, [f"its end parts {ends[0]} and {ends[1]} face the same way", why],
+                             _layup_open(*walls.values()))
         if turned <= TURNED_BACK_DEGREES:
             says = f"a strip turned back on itself (a U or a J): {_count(len(flats), 'straight part')} and {_count(len(bends), 'bend')}"
             return _kind("bent strip", says, [f"its end parts {ends[0]} and {ends[1]} face the same way"], _layup_open(*walls.values()))
         if len(flats) == 2:
-            says = (f"an angle: two legs, {_n(first['size_mm'][0])} and {_n(last['size_mm'][0])} mm long, their planes "
-                    f"{_n(turned)} degrees apart" + (", joined by a bend" if bends else ""))
+            if way is not None:  # its legs across its section and its length along it (amendment 15)
+                (one, _, long_one), (two, _, long_two) = (_across(w, way) for w in straight)
+                says = (f"an angle {_n(max(long_one, long_two))} mm long along {_axis_name(way)}: two legs {_n(one)} and {_n(two)} mm "
+                        f"wide, their planes {_n(turned)} degrees apart{bent.replace('bends', 'a bend')}")
+            else:
+                says = (f"an angle: two legs, {_n(first['size_mm'][0])} and {_n(last['size_mm'][0])} mm long, their planes "
+                        f"{_n(turned)} degrees apart" + (", joined by a bend" if bends else ""))
             return _kind("angle", says, [f"two flat legs {ends[0]} and {ends[1]}, joined " + ("by a bend" if bends else "at a corner")],
                          _layup_open(*walls.values()))
     says = f"a bent strip: {_count(len(flats), 'straight part')} and {_count(len(bends), 'bend')}"
     return _kind("bent strip", says, ["walls joined one after another"], _layup_open(*walls.values()))
+
+
+def _section_way(straight: list[dict]) -> np.ndarray | None:
+    """The way flat walls joined one after another all run along, a section swept along a length (amendment 15): the line two of
+    them meet along, every one's facing square to it; None where they share none."""
+    normals = [np.asarray(w["normal"], dtype=float) for w in straight if w["normal"] is not None]
+    if len(normals) < 2 or len(normals) != len(straight):
+        return None
+    way = next((np.cross(a, b) for a in normals for b in normals if _angle(a, b) > PARALLEL_DEGREES), None)
+    if way is None:
+        return None
+    way = way / np.linalg.norm(way)
+    return way if all(_angle(n, way) >= 90 - PARALLEL_DEGREES for n in normals) else None
+
+
+def _across(wall: dict, way: np.ndarray) -> tuple[float, float, float]:
+    """A flat wall of a section swept along `way`: its width across the section, and its length along `way`, from its size along
+    and across it, and its place across the section (its centre's, square to `way`)."""
+    long, wide = wall["size_mm"]
+    along = _angle(wall["along"], way) <= 45
+    return (wide if along else long), float(np.asarray(wall["centre_mm"], dtype=float) @ way), (long if along else wide)
+
+
+def _turns(straight: list[dict], way: np.ndarray) -> list[int]:
+    """Which way the section turns from each flat wall to the next, about `way`: +1 one way, -1 the other. Each wall is its segment
+    across the section, from its centre half its width each way; the ends of two walls nearest each other are where they join."""
+    segments = []
+    for wall in straight:
+        width = _across(wall, way)[0]
+        normal = np.asarray(wall["normal"], dtype=float)
+        u = np.cross(way, normal)
+        u = u / np.linalg.norm(u)
+        centre = np.asarray(wall["centre_mm"], dtype=float)
+        segments.append((centre - u * width / 2, centre + u * width / 2))
+    signs = []
+    for (a0, a1), (b0, b1) in zip(segments, segments[1:], strict=False):
+        _, i, j = min((float(np.linalg.norm(p - q)), i, j) for i, p in enumerate((a0, a1)) for j, q in enumerate((b0, b1)))
+        into = (a1 - a0) if i == 1 else (a0 - a1)  # along the first toward where they join
+        out = (b1 - b0) if j == 0 else (b0 - b1)  # along the second away from it
+        signs.append(1 if float(way @ np.cross(into, out)) > 0 else -1)
+    return signs
+
+
+def _turned_back(straight: list[dict], way: np.ndarray, bent: str) -> tuple[str, str, list[tuple[str, str]]] | None:
+    """A strip whose end parts face the same way, by which way it turns at each corner (amendment 15): three parts turning one way
+    are a channel (a U, a C or a J), turning opposite ways a Z, each a web between two flanges; five parts turning out, in, in, out
+    are a hat, a crown on two webs with a flange (its brim) either side. Answers the words, why, and each flat part's role in order;
+    None for any other."""
+    turns = _turns(straight, way)
+    widths = [_across(w, way)[0] for w in straight]
+    long = max(_across(w, way)[2] for w in straight)
+    pair = lambda a, b: f"{_n(a)} mm" if _n(a) == _n(b) else f"{_n(a)} and {_n(b)} mm"  # noqa: E731
+    run = f"{_n(long)} mm long along {_axis_name(way)}"
+    flange = ("flange", "flat, at an end of the section, turning off the web")
+    web = ("web", "flat, between the section's two flanges")
+    if len(straight) == 3 and turns[0] == turns[1]:
+        return (f"a channel (a U, a C or a J) {run}: a web {_n(widths[1])} mm deep, its flanges {pair(widths[0], widths[2])} wide "
+                f"turning the same way from it{bent}", "its end parts turn the same way from the part between them", [flange, web, flange])
+    if len(straight) == 3:
+        return (f"a Z section {run}: a web {_n(widths[1])} mm deep, its flanges {pair(widths[0], widths[2])} wide turning opposite "
+                f"ways from it{bent}", "its end parts turn opposite ways from the part between them", [flange, web, flange])
+    if len(straight) == 5 and turns[0] == turns[3] == -turns[1] and turns[1] == turns[2]:
+        side = ("web", "flat, one of the hat's two sides, between its crown and a brim")
+        brim = ("flange", "flat, a brim of the hat at an end of the section, turning out from a side")
+        return (f"a hat section {run}: a crown {_n(widths[2])} mm wide on two sides {pair(widths[1], widths[3])} high, a brim "
+                f"{pair(widths[0], widths[4])} wide either side{bent}", "it turns out, in, in and out: a crown on two sides with a brim "
+                "either side", [brim, side, ("crown", "flat, the hat's top between its two sides"), side, brim])
+    return None
 
 
 def _pinned(reading: _Reading) -> dict | None:

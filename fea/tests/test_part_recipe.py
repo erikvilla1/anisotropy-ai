@@ -69,6 +69,11 @@ def branched(section, *branches, length=400, along="y", ident="section"):
     return {**profile(section, length, along, ident), "branches_mm": list(branches)}
 
 
+def runs_out(section, *branches, along, length=400):
+    """A profile whose branches run along part of its length (ADR-0226 amendment 21): `along` one [from, to] or None a branch."""
+    return {**branched(section, *branches, length=length), "branches_along_mm": along}
+
+
 def tube(section, length=800, along="z", ident="tube"):
     return {"id": ident, "move": "tube", "section": section, "length_mm": length, "along": along}
 
@@ -246,6 +251,20 @@ ROUND = {"is": "round", "diameter_mm": 10}
      "its branch 2 and its section meet where another branch already stands"),
     (part(branched([[0, 0], [100, 0]], [[50, 0], [50, 30]], [[50, 0], [50, -30]])),
      "segment 1 of its branch 1 and segment 1 of its branch 2 meet at their ends"),
+    # a branch along part of the length (amendment 21): one entry a branch, from 0 to the length, only where the wall under it runs
+    (part(profile([[0, 0], [100, 0]]) | {"branches_along_mm": [[0, 100]]}), "states where its branches run along its length, and it has no"),
+    (part(runs_out([[0, 0], [100, 0]], [[50, 0], [50, 30]], along=[[0, 100], None])), "as a list of 1, one for each branch"),
+    (part(runs_out([[0, 0], [100, 0]], [[50, 0], [50, 30]], along=[[-10, 300]])),
+     "branch 1 runs along its length from -10 mm to 300 mm; a branch runs from 0 or more to the profile's length, 400 mm"),
+    (part(runs_out([[0, 0], [100, 0]], [[50, 0], [50, 30]], along=[[300, 300]])), "from 300 mm to 300 mm; a branch runs"),
+    (part(runs_out([[0, 0], [100, 0]], [[50, 0], [50, 30]], [[30, 30], [70, 30]], along=[[50, 300], [100, 200]])),
+     "The profile section's branch 1 runs along its length from 50 mm to 300 mm, past an end of its branch 2, which it stands on "
+     "(from 100 mm to 200 mm): a branch stands only where the wall under it runs"),
+    (part(runs_out([[0, 0], [50, 0], [100, 0]], [[50, 0], [50, 30]], along=[[50, 300]])),
+     "branch 1 stands where its section runs straight on, drawn in two pieces there, and runs along another part of its length "
+     "(from 50 mm to 300 mm, where that runs from 0 mm to 400 mm), which is not drawn yet"),
+    (part(runs_out([[0, 0], [100, 0]], [[50, -30], [50, 30]], along=[[50, 300]])),
+     "section passes through its branch 1 and runs along another part of its length"),
     (part(tube({"is": "hexagon"})), "not round or a rectangle"),
     (part(tube({"is": "round", "diameter_mm": 0})), "the smallest size drawn"),
     (part(rectangle(), {"id": "lip", "move": "extrude"}), "not a sheet, a cutout, a flange, a profile or a tube"),
@@ -619,16 +638,30 @@ def test_the_c_channel_recipe_redraws_the_products_example_file_within_a_microme
 
 
 @needs_gmsh
-@pytest.mark.parametrize("section, walls, kind", [
-    ([[40, 0], [0, 0], [0, 30]], 2, "angle"),
-    ([[-15, 0], [0, 0], [0, 30], [15, 30]], 3, "bent strip"),  # a Z
-    ([[-25, 0], [-10, 0], [-10, 25], [10, 25], [10, 0], [25, 0]], 5, "bent strip"),  # a hat
+@pytest.mark.parametrize("section, walls, kind, says", [
+    ([[40, 0], [0, 0], [0, 30]], 2, "angle", "an angle 500 mm long along y: two legs 40 and 30 mm wide, their planes 90 degrees apart"),
+    ([[-15, 0], [0, 0], [0, 30], [15, 30]], 3, "bent strip",
+     "a Z section 500 mm long along y: a web 30 mm deep, its flanges 15 mm wide turning opposite ways from it"),
+    ([[30, 0], [0, 0], [0, 60], [10, 60]], 3, "bent strip",
+     "a channel (a U, a C or a J) 500 mm long along y: a web 60 mm deep, its flanges 30 and 10 mm wide turning the same way from it"),
+    ([[-25, 0], [-10, 0], [-10, 25], [10, 25], [10, 0], [25, 0]], 5, "bent strip",
+     "a hat section 500 mm long along y: a crown 20 mm wide on two sides 25 mm high, a brim 15 mm wide either side"),
 ])
-def test_profiles_are_read_back_as_their_walls_joined_at_each_turn(tmp_path, section, walls, kind):
+def test_profiles_are_read_back_as_their_walls_joined_at_each_turn(tmp_path, section, walls, kind, says):
+    # ADR-0167 amendment 15: a strip whose end parts face the same way is a channel, a Z or a hat by which way each corner turns, and
+    # an angle's legs are said across its section, its length along it
     drawn = draw_recipe(read_recipe(part(profile(section, 500, along="y"))), tmp_path / "profile.step")
     assert drawn.part_map["kind"]["is"] == kind and len(drawn.part_map["walls"]) == walls
+    assert drawn.part_map["kind"]["says"] == says
     assert len(drawn.part_map["wall_joins"]) == walls - 1 and all(j["is"] == "corner" for j in drawn.part_map["wall_joins"])
     assert all(w["size_mm"][0] == pytest.approx(500) and w["along"] == pytest.approx([0, 1, 0]) for w in drawn.part_map["walls"])
+
+
+@needs_gmsh
+def test_an_angle_cleat_longer_than_its_legs_says_its_legs_across_its_section(tmp_path):
+    # ADR-0167 amendment 15: a cleat 40 x 50 in section and 150 long has legs 40 and 50 mm wide, not "150 and 150 mm long"
+    drawn = draw_recipe(read_recipe(part(profile([[40, 0], [0, 0], [0, 50]], 150, along="y"))), tmp_path / "cleat.step")
+    assert drawn.part_map["kind"]["says"] == "an angle 150 mm long along y: two legs 50 and 40 mm wide, their planes 90 degrees apart"
 
 
 @needs_gmsh
@@ -709,6 +742,39 @@ def test_a_cross_is_drawn_as_the_file_draws_it_its_skin_and_blade_whole_or_in_pi
     wall = {k: drawn.features[f"section.{k}"]["wall"] for k in range(1, len(section) + len(branch) - 1)}
     found = {(j["is"], j["angle_degrees"], frozenset((j["wall"], j["with"])), j["stem"]) for j in drawn.part_map["wall_joins"]}
     assert found == {(kind, angle, frozenset((wall[a], wall[b])), wall[b] if kind == "tee" else None) for kind, angle, (a, b) in joins}
+
+
+@needs_gmsh
+@pytest.mark.parametrize(("branches", "along", "areas", "tees", "kind"), [
+    # a blade on the middle of a skin, stopping short of both its ends
+    ([[[100, 0], [100, 40]]], [[50, 300]], [80000, 10000], [250], "stiffened panel"),
+    # one end flush with the skin's
+    ([[[100, 0], [100, 40]]], [[0, 300]], [80000, 12000], [300], "stiffened panel"),
+    # a T stiffener running out, its blade and its cap along one part of the length: no I beam, its web shorter than a flange
+    ([[[100, 0], [100, 40]], [[80, 40], [120, 40]]], [[50, 300], [50, 300]], [80000, 10000, 10000], [250, 250], "walls"),
+    # two blades, one along the whole length and one running out at one end
+    ([[[60, 0], [60, 40]], [[140, 0], [140, 40]]], [None, [100, 400]], [80000, 16000, 12000], [400, 300], "stiffened panel"),
+])
+def test_a_branch_along_part_of_the_length_is_drawn_standing_where_its_wall_runs(tmp_path, branches, along, areas, tees, kind):
+    # ADR-0226 amendment 21: a branch runs from and to places along the length, a stiffener running out short of its skin's ends; the
+    # reader reads it standing on its skin along that part (ADR-0167 amendment 9), and a web shorter than a flange is no beam
+    # (amendment 14)
+    drawn = draw_recipe(read_recipe(part(runs_out([[0, 0], [200, 0]], *branches, along=along))), tmp_path / "runs-out.step")
+    area = {w["id"]: w["area_mm2"] for w in drawn.part_map["walls"]}
+    assert [area[drawn.features[f"section.{k}"]["wall"]] for k in range(1, len(areas) + 1)] == pytest.approx(areas)
+    assert sorted(j["length_mm"] for j in drawn.part_map["wall_joins"] if j["is"] == "tee") == pytest.approx(sorted(tees))
+    assert drawn.part_map["kind"]["is"] == kind
+
+
+@needs_gmsh
+def test_a_cutout_in_a_wall_running_out_is_placed_along_the_part_from_where_its_sweep_starts(tmp_path):
+    # amendment 21: a wall's own axes start where the part's sweep starts, whichever part of the length the wall runs
+    blade = part(runs_out([[0, 0], [200, 0]], [[100, 0], [100, 40]], along=[[50, 300]]), cutout("h", [175, 20], "section.2", **ROUND))
+    drawn = draw_recipe(read_recipe(blade), tmp_path / "holed.step")
+    assert drawn.features["h"]["centre_mm"] == pytest.approx([100, 175, 20], abs=1e-6)
+    with pytest.raises(RecipeRefused, match="lies outside it"):
+        draw_recipe(read_recipe(part(runs_out([[0, 0], [200, 0]], [[100, 0], [100, 40]], along=[[50, 300]]),
+                                     cutout("h", [25, 20], "section.2", **ROUND))), tmp_path / "off.step")
 
 
 @needs_gmsh

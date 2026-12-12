@@ -1,0 +1,683 @@
+{
+ "schema": "anisotropy.part-map.v1",
+ "name": "Z stringer",
+ "bodies": [
+  {
+   "id": "B1",
+   "name": "Web",
+   "volume_mm3": null,
+   "area_mm2": 15000.0,
+   "centre_mm": [
+    150.0,
+    0.0,
+    25.0
+   ],
+   "box_mm": [
+    [
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     300.0,
+     0.0,
+     50.0
+    ]
+   ],
+   "walls": [
+    "W1"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  },
+  {
+   "id": "B2",
+   "name": "Lower flange",
+   "volume_mm3": null,
+   "area_mm2": 7500.0,
+   "centre_mm": [
+    150.0,
+    -12.5,
+    0.0
+   ],
+   "box_mm": [
+    [
+     0.0,
+     -25.0,
+     0.0
+    ],
+    [
+     300.0,
+     0.0,
+     0.0
+    ]
+   ],
+   "walls": [
+    "W2"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  },
+  {
+   "id": "B3",
+   "name": "Upper flange",
+   "volume_mm3": null,
+   "area_mm2": 7500.0,
+   "centre_mm": [
+    150.0,
+    12.5,
+    50.0
+   ],
+   "box_mm": [
+    [
+     0.0,
+     0.0,
+     50.0
+    ],
+    [
+     300.0,
+     25.0,
+     50.0
+    ]
+   ],
+   "walls": [
+    "W3"
+   ],
+   "faces": 1,
+   "faces_not_read": [],
+   "is": "surfaces"
+  }
+ ],
+ "walls": [
+  {
+   "id": "W1",
+   "body": "B1",
+   "name": "Web",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 15000.0,
+   "size_mm": [
+    300.0,
+    50.0
+   ],
+   "along": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "centre_mm": [
+    150.0,
+    0.0,
+    25.0
+   ],
+   "normal": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "side_a": {
+    "faces": [
+     2
+    ],
+    "is": "upward",
+    "along_normal": false
+   },
+   "side_b": {
+    "faces": [
+     2
+    ],
+    "along_normal": true
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      5
+     ],
+     "length_mm": 300.0,
+     "centre_mm": [
+      150.0,
+      0.0,
+      0.0
+     ],
+     "meets": [
+      "W2"
+     ]
+    },
+    {
+     "id": "E2",
+     "curves": [
+      6
+     ],
+     "length_mm": 50.0,
+     "centre_mm": [
+      300.0,
+      0.0,
+      25.0
+     ],
+     "meets": []
+    },
+    {
+     "id": "E3",
+     "curves": [
+      7
+     ],
+     "length_mm": 300.0,
+     "centre_mm": [
+      150.0,
+      0.0,
+      50.0
+     ],
+     "meets": [
+      "W3"
+     ]
+    },
+    {
+     "id": "E4",
+     "curves": [
+      8
+     ],
+     "length_mm": 50.0,
+     "centre_mm": [
+      0.0,
+      0.0,
+      25.0
+     ],
+     "meets": []
+    }
+   ],
+   "holes": [],
+   "loops": [
+    {
+     "is": "outline",
+     "pieces": [
+      {
+       "is": "line",
+       "edge": "E4",
+       "from_mm": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "to_mm": [
+        0.0,
+        0.0,
+        50.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E3",
+       "from_mm": [
+        0.0,
+        0.0,
+        50.0
+       ],
+       "to_mm": [
+        300.0,
+        0.0,
+        50.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E2",
+       "from_mm": [
+        300.0,
+        0.0,
+        50.0
+       ],
+       "to_mm": [
+        300.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E1",
+       "from_mm": [
+        300.0,
+        0.0,
+        0.0
+       ],
+       "to_mm": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   ],
+   "joins": [
+    "W2",
+    "W3"
+   ],
+   "role": {
+    "is": "web",
+    "why": "flat, between the section's two flanges",
+    "name_agrees": true
+   }
+  },
+  {
+   "id": "W2",
+   "body": "B2",
+   "name": "Lower flange",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 7500.0,
+   "size_mm": [
+    300.0,
+    25.0
+   ],
+   "along": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "centre_mm": [
+    150.0,
+    -12.5,
+    0.0
+   ],
+   "normal": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "side_a": {
+    "faces": [
+     1
+    ],
+    "is": "upward",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     1
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      1
+     ],
+     "length_mm": 300.0,
+     "centre_mm": [
+      150.0,
+      -25.0,
+      0.0
+     ],
+     "meets": []
+    },
+    {
+     "id": "E2",
+     "curves": [
+      2
+     ],
+     "length_mm": 25.0,
+     "centre_mm": [
+      300.0,
+      -12.5,
+      0.0
+     ],
+     "meets": []
+    },
+    {
+     "id": "E3",
+     "curves": [
+      3
+     ],
+     "length_mm": 300.0,
+     "centre_mm": [
+      150.0,
+      0.0,
+      0.0
+     ],
+     "meets": [
+      "W1"
+     ]
+    },
+    {
+     "id": "E4",
+     "curves": [
+      4
+     ],
+     "length_mm": 25.0,
+     "centre_mm": [
+      0.0,
+      -12.5,
+      0.0
+     ],
+     "meets": []
+    }
+   ],
+   "holes": [],
+   "loops": [
+    {
+     "is": "outline",
+     "pieces": [
+      {
+       "is": "line",
+       "edge": "E1",
+       "from_mm": [
+        0.0,
+        -25.0,
+        0.0
+       ],
+       "to_mm": [
+        300.0,
+        -25.0,
+        0.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E2",
+       "from_mm": [
+        300.0,
+        -25.0,
+        0.0
+       ],
+       "to_mm": [
+        300.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E3",
+       "from_mm": [
+        300.0,
+        0.0,
+        0.0
+       ],
+       "to_mm": [
+        0.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E4",
+       "from_mm": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "to_mm": [
+        0.0,
+        -25.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   ],
+   "joins": [
+    "W1"
+   ],
+   "role": {
+    "is": "flange",
+    "why": "flat, at an end of the section, turning off the web",
+    "name_agrees": true
+   }
+  },
+  {
+   "id": "W3",
+   "body": "B3",
+   "name": "Upper flange",
+   "drawn_as": "mid-surface",
+   "thickness_mm": null,
+   "thickness_range_mm": null,
+   "constant_thickness": null,
+   "shape": {
+    "is": "flat"
+   },
+   "area_mm2": 7500.0,
+   "size_mm": [
+    300.0,
+    25.0
+   ],
+   "along": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "centre_mm": [
+    150.0,
+    12.5,
+    50.0
+   ],
+   "normal": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "side_a": {
+    "faces": [
+     3
+    ],
+    "is": "upward",
+    "along_normal": true
+   },
+   "side_b": {
+    "faces": [
+     3
+    ],
+    "along_normal": false
+   },
+   "edges": [
+    {
+     "id": "E1",
+     "curves": [
+      9
+     ],
+     "length_mm": 300.0,
+     "centre_mm": [
+      150.0,
+      0.0,
+      50.0
+     ],
+     "meets": [
+      "W1"
+     ]
+    },
+    {
+     "id": "E2",
+     "curves": [
+      10
+     ],
+     "length_mm": 25.0,
+     "centre_mm": [
+      300.0,
+      12.5,
+      50.0
+     ],
+     "meets": []
+    },
+    {
+     "id": "E3",
+     "curves": [
+      11
+     ],
+     "length_mm": 300.0,
+     "centre_mm": [
+      150.0,
+      25.0,
+      50.0
+     ],
+     "meets": []
+    },
+    {
+     "id": "E4",
+     "curves": [
+      12
+     ],
+     "length_mm": 25.0,
+     "centre_mm": [
+      0.0,
+      12.5,
+      50.0
+     ],
+     "meets": []
+    }
+   ],
+   "holes": [],
+   "loops": [
+    {
+     "is": "outline",
+     "pieces": [
+      {
+       "is": "line",
+       "edge": "E1",
+       "from_mm": [
+        0.0,
+        0.0,
+        50.0
+       ],
+       "to_mm": [
+        300.0,
+        0.0,
+        50.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E2",
+       "from_mm": [
+        300.0,
+        0.0,
+        50.0
+       ],
+       "to_mm": [
+        300.0,
+        25.0,
+        50.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E3",
+       "from_mm": [
+        300.0,
+        25.0,
+        50.0
+       ],
+       "to_mm": [
+        0.0,
+        25.0,
+        50.0
+       ]
+      },
+      {
+       "is": "line",
+       "edge": "E4",
+       "from_mm": [
+        0.0,
+        25.0,
+        50.0
+       ],
+       "to_mm": [
+        0.0,
+        0.0,
+        50.0
+       ]
+      }
+     ]
+    }
+   ],
+   "joins": [
+    "W1"
+   ],
+   "role": {
+    "is": "flange",
+    "why": "flat, at an end of the section, turning off the web",
+    "name_agrees": true
+   }
+  }
+ ],
+ "wall_joins": [
+  {
+   "wall": "W1",
+   "with": "W2",
+   "angle_degrees": 90.0,
+   "is": "corner",
+   "length_mm": 300.0,
+   "stitched": false,
+   "stem": null
+  },
+  {
+   "wall": "W1",
+   "with": "W3",
+   "angle_degrees": 90.0,
+   "is": "corner",
+   "length_mm": 300.0,
+   "stitched": false,
+   "stem": null
+  }
+ ],
+ "body_joins": [],
+ "limits": {
+  "slender": 5.0,
+  "taper_degrees": 10.0,
+  "smooth_degrees": 1.0
+ },
+ "axes": [
+  {
+   "direction": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "size_mm": 300.0
+  },
+  {
+   "direction": [
+    0.0,
+    0.40008444,
+    0.916478282
+   ],
+   "size_mm": 65.828136
+  },
+  {
+   "direction": [
+    0.0,
+    0.916478282,
+    -0.40008444
+   ],
+   "size_mm": 25.819692
+  }
+ ],
+ "kind": {
+  "is": "bent strip",
+  "says": "a Z section 300 mm long along x: a web 50 mm deep, its flanges 25 mm wide turning opposite ways from it",
+  "why": [
+   "its end parts W2 and W3 face the same way",
+   "its end parts turn opposite ways from the part between them"
+  ],
+  "open": [
+   "the material and layup of W1, W2 and W3 (a surface carries none)"
+  ]
+ },
+ "file_unit": "millimetres",
+ "unit_checked": false,
+ "names_read": true
+}

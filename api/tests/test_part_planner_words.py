@@ -6,7 +6,7 @@ made-up panel, 200 by 80 mm (`skin-panel-surface`), never on a practice problem.
 from __future__ import annotations
 
 import pytest
-from test_part_planner import checked, plan, step
+from test_part_planner import checked, offer, plan, step
 
 from anisotropy_api import part_planner as pp
 
@@ -113,3 +113,27 @@ def test_a_ply_called_woven_names_the_woven_material_of_its_fibre_and_resin_not_
     out = checked(plan(step("layup", ask, walls=["all"], material="as4-8552", layup="[0/45]2s", value="0.19", unit="mm"),
                        service=None), ask)
     assert out.ok, "a tape named with no word of a weave stays the tape"
+
+
+def test_a_flat_panels_long_edges_are_named_edges_and_its_short_ones_ends():
+    """ADR-0171 amendment 14. The panel 200 by 80 mm: the groups across its length are its ends, the groups across its width its long
+    edges, so "its two long edges rest on frames" is not planned as "the end at y = 0 mm and the end at y = 80 mm"."""
+    groups = offer("skin-panel-surface").groups
+    assert groups["end-x-low"].words == "the end at x = 0 mm" and groups["end-x-high"].words == "the end at x = 200 mm"
+    assert groups["end-y-low"].words == "the edge at y = 0 mm" and groups["end-y-high"].words == "the edge at y = 80 mm"
+    words = "its two long edges rest on frames"
+    out = checked(plan(step("hold", words, edges=["end-y-low", "end-y-high"], holds="simply supported"), service=None), words)
+    assert out.ok, out.reasons
+    assert "the edge at y = 0 mm and the edge at y = 80 mm" in out.steps[0]["line"]
+
+
+def test_a_count_of_plies_is_said_once_in_its_line_with_the_angle_each_ply_lies_at():
+    """ADR-0171 amendment 14. A layup the sentence writes as a count is not copied after the material's name, where it read "with T650
+    PW / 5320-1 eight plies of the T650/5320-1 plain weave fabric, all at 0/90: 8 plies of ..."."""
+    ask = "lay the panel up with eight plies of the T650/5320-1 plain weave fabric, all at 0/90"
+    out = checked(plan(step("layup", ask, walls=["all"], material="t650-5320-1-pw", layup="eight plies of the T650/5320-1 plain weave "
+                            "fabric, all at 0/90"), service=None), ask)
+    assert out.ok, out.reasons
+    line = out.steps[0]["line"]
+    assert "plain weave" not in line and line.count("plies") == 1, line
+    assert ": 8 plies of " in line and "each at 0 degrees (a woven ply, its warp at 0 degrees), from side A" in line
