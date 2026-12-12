@@ -1592,15 +1592,15 @@ SECTION = "section"  # the id of the profile move a part of one section is rebui
 def _stands_in(part_map: Any) -> bool:
     """Whether the part is rebuilt as a section swept along its length (`_section`): a wall of it stands on another inside it, a tee
     (a web on a skin, a blade on a panel); two flat walls run on from each other in one plane (amendment 17), as a surface model drawn
-    for meshing draws a flange in two pieces where its web stands; or its walls, every one flat, close round on themselves at corners
-    (amendment 18: a box beam, a cell)."""
+    for meshing draws a flange in two pieces where its web stands; two flat walls pass through each other (amendment 20, a blade
+    drawn through a skin); or its walls, every one flat, close round on themselves at corners (amendment 18: a box beam, a cell)."""
     joins = part_map.get("wall_joins") if isinstance(part_map, dict) else None
     if not isinstance(joins, list):
         return False
     flat = {str(w.get("id")) for w in part_map.get("walls") or [] if isinstance(w, dict) and (w.get("shape") or {}).get("is") == "flat"}
-    if any(isinstance(j, dict) and (j.get("is") == "tee" or j.get("is") == "smooth" and {str(j.get("wall")), str(j.get("with"))} <= flat)
-           for j in joins):
-        return True
+    if any(isinstance(j, dict) and (j.get("is") == "tee" or j.get("is") in ("smooth", "crossing")
+                                    and {str(j.get("wall")), str(j.get("with"))} <= flat) for j in joins):
+        return True  # a crossing too (amendment 20): a blade drawn through a skin
     # flat walls closing round on themselves at corners (amendment 18): a box beam, a cell of a section
     root = {ident: ident for ident in flat}
 
@@ -1637,9 +1637,14 @@ def _splits(joins: list[tuple[str, str, str, str | None]], corners: dict[str, np
     """Each wall drawn in two pieces running on from each other in one plane (a smooth join of two flat walls), with the one wall
     that stands where they meet, joined at a corner to each (amendment 17): as (the wall standing, one piece, the other). The pieces
     run on in one polyline of the section and the wall standing is a branch whose end stands there, as an I beam drawn for meshing
-    has its flanges in two pieces each side of its web. Two pieces with no wall standing between them, or more than one, are not
-    rebuilt."""
+    has its flanges in two pieces each side of its web. Two walls standing there, one on each face, that themselves run on from each
+    other through it (amendment 20: a cross, a skin with a blade on each face in line) are each answered, and so are the skin's pieces
+    standing between theirs: each pair runs on in one polyline, the two crossing where each runs straight on. Two pieces each standing
+    on one face of a whole wall where they meet are no split either: they run on in one polyline through the wall's segment, each
+    piece a tee on it. Two pieces with no wall standing between them, or more walls than these, are not rebuilt."""
     corner = {frozenset((a, b)) for a, b, kind, _ in joins if kind == "corner"}
+    smooth = {frozenset((a, b)) for a, b, kind, _ in joins if kind == "smooth"}
+    tee = {frozenset((a, b)) for a, b, kind, _ in joins if kind == "tee"}
     found: list[tuple[str, str, str]] = []
     for a, b, kind, _ in joins:
         if kind != "smooth":
@@ -1651,11 +1656,14 @@ def _splits(joins: list[tuple[str, str, str, str | None]], corners: dict[str, np
         on_it = [w for w, c in corners.items() if w not in (a, b)
                  and sum(min(float(np.linalg.norm(p - q)) for q in c) <= SAME_MM for p in line) == 2]
         standing = [w for w in on_it if {frozenset((w, a)), frozenset((w, b))} <= corner]
+        if not on_it and any({frozenset((w, a)), frozenset((w, b))} <= tee for w in corners if w not in (a, b)):
+            continue  # two pieces standing on the two faces of a whole wall where they meet (amendment 20): one polyline through it
         if not standing:
             raise _NotRead(f"Its walls {a} and {b} {_JOIN_WORDS['smooth']} with no wall standing where they meet, which is not rebuilt yet")
-        if len(on_it) > 1:
+        crossing = len(on_it) == 2 and len(standing) == 2 and frozenset(standing) in smooth  # a blade on each face, in line (am. 20)
+        if len(on_it) > 1 and not crossing:
             raise _NotRead(f"More than one wall stands where its walls {a} and {b} run on from each other, which is not rebuilt yet")
-        found.append((standing[0], a, b))
+        found += [(stem, a, b) for stem in standing]
     return found
 
 
@@ -1725,7 +1733,7 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
         if a not in by_id or b not in by_id:
             raise _NotRead("The part map's joins name walls it does not hold")
         kind = join.get("is")
-        if kind not in ("corner", "tee", "smooth"):
+        if kind not in ("corner", "tee", "smooth", "crossing"):
             raise _NotRead(f"Its walls {a} and {b} {_JOIN_WORDS.get(kind, f'meet as a {kind}')}, which is not rebuilt yet")
         joins.append((a, b, str(kind), str(join.get("stem")) if kind == "tee" else None))
     splits = _splits(joins, corners)
@@ -1869,7 +1877,7 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
         chains.append(chain)
     linked: dict[int, set[int]] = {n: set() for n in range(len(lines))}
     for a, b, kind, _ in joins:
-        if kind == "tee":
+        if kind in ("tee", "crossing"):  # one standing on the other, or passing through it (amendment 20)
             linked[line_of[a]].add(line_of[b])
             linked[line_of[b]].add(line_of[a])
     for stem, piece, _ in splits:
