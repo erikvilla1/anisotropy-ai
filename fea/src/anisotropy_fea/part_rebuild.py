@@ -14,7 +14,8 @@ a rectangle along a straight side of the wall it stands on (amendment 4), the wh
 same walls joined by round bends, drawn as a solid of one thickness (read at its mid-surfaces) or as surfaces, rebuilt as the part
 drawn sharp with each bend's radius a size (amendment 5); a flange's holes placed in its own axes (amendment 6); and walls of a file of
 surfaces standing on each other (a tee), each a rectangle as long as the others, as one section swept along the part (`_section`,
-amendment 15), with holes in its walls placed in each wall's own axes (amendment 16), a wall drawn in two pieces where another
+amendment 15), a wall stopping short of the part's ends standing where the wall under it runs (amendment 21: a stiffener running
+out), with holes in its walls placed in each wall's own axes (amendment 16), a wall drawn in two pieces where another
 stands (amendment 17) and flat walls closing round a cell at corners (amendment 18: a box beam, a box with a web inside it); and the
 same walls drawn as a solid, meeting sharp (machined, extruded or welded: a T, an I, an angle, a box, amendment 19), read at their
 mid-surfaces as a surface model drawn sharp meets (`_carried`, `part_recipe.as_mid_surface`). A solid whose walls meet both at bends
@@ -1695,8 +1696,10 @@ def _ring(start: str, near: dict[str, list[str]], ends: dict[str, list[np.ndarra
 
 def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     """A part whose walls stand on each other (a tee) rebuilt as one section swept straight along its length (amendment 15): every wall
-    flat, a rectangle with no hole, square to the section, as long as the others and its ends in line with theirs (an I or T beam, a
-    panel with blades, a wing box whose skins run past its spars). The section is the walls' segments in it: the segments joined at
+    flat, a rectangle square to the section, two of its sides along the part (an I or T beam, a panel with blades, a wing box whose
+    skins run past its spars). A wall may start or end short of the part's ends (amendment 21: a stiffener running out on a skin): its
+    polyline runs along part of the length, `branches_along_mm`, each place where a wall starts or ends a size along y as places
+    across and up are (`step_y1_mm`, ...); the walls of one polyline run alike, and the first runs the whole length. The section is the walls' segments in it: the segments joined at
     corners are one polyline, and each polyline stands on another, or another on it, where a tee joins them. Two walls running on
     from each other in one plane with one wall standing where they meet are one polyline through that point, and the wall standing
     a branch whose end stands there (amendment 17, `_splits`: an I beam drawn for meshing, its flanges in two pieces at its web). Walls
@@ -1739,26 +1742,29 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     splits = _splits(joins, corners)
     taken = {frozenset((stem, piece)) for stem, *pieces in splits for piece in pieces}
 
-    # the length: a way every wall runs along, each as long as the others, their ends in line
+    # the length: a way every wall runs along, two sides of each along it; the part's length from where the first wall starts to where
+    # the last ends. A wall may start or end short of the part's ends (amendment 21, a stiffener running out); where both ways would
+    # do (walls in one plane), the way they all start and end alike, then the longer
     first = corners[next(iter(by_id))]
-    found: list[tuple[float, np.ndarray, float]] = []
+    found: list[tuple[bool, float, np.ndarray]] = []
     for side in (first[1] - first[0], first[2] - first[1]):
         y = _way(side)
         y = y if float(y[int(np.argmax(np.abs(y)))]) > 0 else -y
         spans = []
         for ident, c in corners.items():
             normal = _vector(by_id[ident].get("normal"), "A wall's facing")
-            if abs(float(normal @ y)) > math.sin(math.radians(TANGENT_DEGREES)):
+            along = sum(1 for k in range(4) if abs(float(_way(c[(k + 1) % 4] - c[k]) @ y)) >= math.cos(math.radians(TANGENT_DEGREES)))
+            if abs(float(normal @ y)) > math.sin(math.radians(TANGENT_DEGREES)) or along != 2:
                 break
             spans.append((float((c @ y).min()), float((c @ y).max())))
         else:
             low, high = np.asarray(spans).T
-            if float(np.ptp(low)) <= SAME_MM and float(np.ptp(high)) <= SAME_MM:
-                found.append((float(high.mean() - low.mean()), y, float(low.mean())))
+            found.append((float(np.ptp(low)) <= SAME_MM and float(np.ptp(high)) <= SAME_MM, float(high.max() - low.min()), y))
     if not found:
-        raise _NotRead("Its walls are not one section swept along one length (each as long as the others, square to the section, their "
-                       "ends in line), and a part whose walls stand on each other is rebuilt as such a section today")
-    length, y, y0 = max(found, key=lambda f: f[0])
+        raise _NotRead("Its walls are not one section swept along one length (each square to the section, two sides of each along "
+                       "the part), and a part whose walls stand on each other is rebuilt as such a section today")
+    _, length, y = max(found, key=lambda f: (f[0], f[1]))
+    whole = {ident: float(np.ptp(c @ y)) >= length - SAME_MM for ident, c in corners.items()}
 
     stems = {ident: 0 for ident in by_id}
     for a, b, kind, stem in joins:
@@ -1793,7 +1799,7 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     aligned = {ident: sum(1 for other in by_id if other != ident and (abs(float(facing[ident] @ facing[other])) <= square
                                                                       or abs(float(facing[ident] @ facing[other])) >= 1 - square))
                for ident in by_id}  # the walls square or parallel to it: a ring's base is a wall the others line up with (amendment 18)
-    rank = {ident: (-stems[ident], -aligned[ident], -round(width_of[ident] / SAME_MM)) for ident in by_id}
+    rank = {ident: (not whole[ident], -stems[ident], -aligned[ident], -round(width_of[ident] / SAME_MM)) for ident in by_id}
     tied = sorted((i for i in by_id if rank[i] == min(rank.values())), key=lambda i: (int(i[1:]) if i[1:].isdigit() else 0, i))
     choices = []
     for n, ident in enumerate(tied):
@@ -1892,6 +1898,20 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     if len(order) != len(lines):
         raise _NotRead("Its walls are not all joined into one part, and a part is rebuilt from walls joined to each other")
 
+    # where each polyline runs along the part (amendment 21): its walls from one place to another, alike; the first the whole length
+    runs: list[tuple[float, float]] = []
+    for chain in chains:
+        spans = [(float((corners[i] @ y).min()) - y0, float((corners[i] @ y).max()) - y0) for i in chain]
+        apart = next((i for i, span in zip(chain[1:], spans[1:], strict=True) if max(abs(span[0] - spans[0][0]),
+                                                                                    abs(span[1] - spans[0][1])) > SAME_MM), None)
+        if apart is not None:
+            raise _NotRead(f"Its walls {chain[0]} and {apart} are joined in its section and run along different lengths of the part, "
+                           "which is not rebuilt yet")
+        runs.append(spans[0])
+    if runs[order[0]][0] > SAME_MM or runs[order[0]][1] < length - SAME_MM:
+        raise _NotRead(f"Its walls {', '.join(chains[order[0]])}, which the others stand on, stop short of the part's ends, and the "
+                       "section a part is rebuilt from runs its whole length today")
+
     # the sizes: each place across (x) and up (z) a size it shares with the places in line with it
     sizes = _Sizes()
     width, height = (float(v) for v in every.max(axis=0) - low)
@@ -1915,6 +1935,20 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
             steps.append((value, name))
             known.append((value, sizes.size(name, value)))
 
+    # along the part (amendment 21): where a wall starts or ends short of its ends, a size shared as across and up
+    named[2] = [(0.0, 0), (length, {"size": "length_mm"})]
+    steps = []
+    for value in _levels([v for run in runs for v in run]):
+        if SAME_MM < value < length - SAME_MM:
+            mirror = next((name for v, name in steps if abs(length - v - value) <= SAME_MM), None)
+            if abs(value - length / 2) <= SAME_MM:
+                named[2].append((value, {"size": "length_mm", "times": 0.5}))
+            elif mirror is not None:
+                named[2].append((value, {"size": "length_mm", "plus": {"size": mirror, "times": -1}}))
+            else:
+                steps.append((value, f"step_y{len(steps) + 1}_mm"))
+                named[2].append((value, sizes.size(steps[-1][1], value)))
+
     def at(k: int, value: float) -> Any:
         return copy.deepcopy(min(named[k], key=lambda level: abs(level[0] - value))[1])
 
@@ -1922,6 +1956,9 @@ def _section(part_map: dict[str, Any]) -> tuple[dict[str, Any], _Frame]:
     move: dict[str, Any] = {"id": SECTION, "move": "profile", "section_mm": section[0]}
     if len(section) > 1:
         move["branches_mm"] = section[1:]
+    if any(runs[n][0] > SAME_MM or runs[n][1] < length - SAME_MM for n in order):  # a branch along part of the length (amendment 21)
+        move["branches_along_mm"] = [None if runs[n][0] <= SAME_MM and runs[n][1] >= length - SAME_MM else
+                                     [at(2, runs[n][0]), at(2, runs[n][1])] for n in order[1:]]
     move.update({"length_mm": {"size": "length_mm"}, "along": "y"})
     frame = _Frame(x=x, y=y, z=z, origin=np.asarray([float(low[0]), y0]), depth=float(low[1]))
 

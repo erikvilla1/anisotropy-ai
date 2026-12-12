@@ -31,7 +31,9 @@ The grammar (ADR-0226):
   amendment 18; a section names `height_mm`): the section's `width_mm` across it (x) and `height_mm` (z, from its bottom to its top;
   z from the wall most walls stand on toward them, or square to a closed box's widest side), the part's `length_mm` along
   it (y), and each other place where a wall of the section stands or turns `step_x<k>_mm` (across) or `step_z<k>_mm` (up), the k-th
-  from the side where x or z is least; a place as far in from the far side is that size taken back from the width or height;
+  from the side where x or z is least; a place as far in from the far side is that size taken back from the width or height; where
+  a wall starts or ends short of the part's ends (a stiffener running out, amendment 21) `step_y<k>_mm` (along), the k-th from its
+  end where y is least, a place as far in from the other end that size taken back from the length;
 - the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
   number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
   and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
@@ -62,8 +64,9 @@ WORDS = ("A flat part read from the engineer's own STEP file and rebuilt as name
          "channel, a Z or a hat section), a tab set in from its sheet's edge and relieved beside its ends as a CAD program draws it "
          "(square or round-ended reliefs), "
          "or walls standing on each other or closing round a cell as one section swept along the part's length (an I or T beam, a "
-         "panel with blades, a wing box whose skins run past its spars, a box beam with or without webs inside it: each place where a "
-         "wall of the section stands or turns a size of it, holes in its walls placed along the part and across their wall), "
+         "panel with blades, a wing box whose skins run past its spars, a box beam with or without webs inside it, a stiffener "
+         "running out short of its skin's ends: each place where a wall of the section stands or turns, or starts or ends along the "
+         "part, a size of it, holes in its walls placed along the part and across their wall), "
          "each joined sharp or by a bend, a bend's radius taken at "
          "the middle of the wall's thickness and its walls' sizes reaching where they would meet drawn sharp, a flange's holes placed "
          "along it from the end of the edge it stands on and up it from that edge. Drawn again at these sizes it is the file's part "
@@ -92,7 +95,7 @@ _BASE = {"width_mm": "the base wall's width, across it (x)", "length_mm": "the b
 _SECTION = {"width_mm": "the width of the part's section, across it (x)",  # a section swept along the part (amendment 15)
             "height_mm": ("the height of the part's section (z), from its bottom to its top: z points from the wall most of its walls "
                           "stand on toward them, or square to a closed box's widest side"),
-            "length_mm": "the part's length, along it (y), which every wall of its section runs"}
+            "length_mm": "the part's length, along it (y), end to end"}
 _SECTION_STEPS = {"x": ("across it (x)", "its side where x is least", "in from its other side"),
                   "z": ("up it (z)", "its bottom", "down from its top")}
 _FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|"
@@ -149,6 +152,10 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
         if name in _SECTION:
             return _SECTION[name]
         step = _STEP.fullmatch(name)
+        if step and step.group(1) == "y":  # where a wall starts or ends short of the part's ends (amendment 21)
+            return (f"where a wall of the section starts or ends along the part (y), short of its ends (a stiffener running out): the "
+                    f"{_ordinal(int(step.group(2)))} such place from its end where y is least (a place as far in from its other end "
+                    "moves with it)")
         if step and step.group(1) in _SECTION_STEPS:
             way, start, mirror = _SECTION_STEPS[step.group(1)]
             return (f"where a wall of the section stands or turns, {way}: the {_ordinal(int(step.group(2)))} such place from {start} "
