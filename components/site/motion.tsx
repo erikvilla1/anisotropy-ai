@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 
 /** The page's one motion rule (ADR-0228): an element marked `data-reveal` rises in once, when it first comes into the window
  * (app/site.css draws the move; `--i` on the element staggers it after its neighbours). Until this runs nothing is hidden, so
  * a page without a script, or one whose script failed, shows everything; `an-js` on the page's root is what arms the rule.
  * Renders nothing. */
 export function SiteMotion() {
-  useEffect(() => {
+  // A layout effect, so the rule is armed before the page is first measured and drawn. Armed after that (a passive effect),
+  // every element under the page's root had its style worked out a second time, and whatever next read the page's layout
+  // paid for it: about a third of the main thread's time when the page comes in by a link (Chromium's trace, 2026-12-12).
+  useLayoutEffect(() => {
     const root = document.querySelector<HTMLElement>(".an-site");
     if (!root) return;
     const marked = Array.from(root.querySelectorAll<HTMLElement>("[data-reveal]"));

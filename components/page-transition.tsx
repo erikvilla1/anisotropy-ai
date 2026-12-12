@@ -165,6 +165,7 @@ export function PageTransition() {
   useLayoutEffect(() => {
     leavingFor.current = null;
     asked.current = null;
+    let firstPicture = 0;
     if (veil.landing > 0) {
       firstLoad.current = false;
       const restored = traversed.current === withoutSlash(pathname);
@@ -173,8 +174,16 @@ export function PageTransition() {
         intro.current = prepareIntro();
         intro.current?.play();
       }
+      // The lift is held (`data-held`, app/globals.css) until the page is about to be drawn for the first time, and let go
+      // there. The router measures the page in the same update that brings it in, and a browser that starts an
+      // animation's clock at that moment had the lift well under way before a page that takes long to lay out was first
+      // drawn: WebKit read the public page 0.23 s to 0.29 s into the lift (tests/browser/intro.spec.ts, 2026-12-12).
+      // A tab that draws nothing (in the background) is rested by the timer below, held or not.
+      const held = element.current;
+      if (veil.phase === "lift" && held) firstPicture = window.requestAnimationFrame(() => held.removeAttribute("data-held"));
     }
     return () => {
+      window.cancelAnimationFrame(firstPicture);
       intro.current?.finish();
       intro.current = null;
     };
@@ -259,6 +268,8 @@ export function PageTransition() {
       className={`page-transition is-${veil.phase}`}
       // A page that came in without a reload lifts more slowly than one that was loaded (app/globals.css).
       data-arrival={veil.landing > 0 ? "" : undefined}
+      // Held at black until the page's first picture: the layout effect above takes the mark off the element itself.
+      data-held={veil.landing > 0 && veil.phase === "lift" ? "" : undefined}
       aria-hidden="true"
       // The fade to black has ended: the link's page is asked for. A lift has ended (the stylesheet's own, on a first load no
       // script took over, included): the veil rests.

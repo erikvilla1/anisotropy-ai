@@ -53,6 +53,8 @@ For the old pages: `/about`, `/services` and its five pages and `/industries` we
 - Header and footer: `components/site-shell.tsx`, drawn by `app/site.css`. The pages kept from before get the same header on a solid ground. The workspace's own header is unchanged.
 - Removed: `app/about`, `app/services`, `app/industries`, the early-access styles and form, `worker/early-access.ts` and its route, `/early-access/join` in `wrangler.jsonc`.
 - Differences from the plan: the home page's old parts (`components/home/`, `components/services/`, `lib/services.ts`, `lib/about-content.ts` and their styles) are no longer mounted but are not deleted in this change, to keep it reviewable. The `RESEND_API_KEY` secret is no longer read and has to be deleted by hand. Making `/` itself public is a Cloudflare change and is not done (docs/walkthroughs/public-site.md).
+- The page veil (ADR-0070, `components/page-transition.tsx`) changes in two places, found by the browser suite. The public page under its other address is one page, so setting the address shown to `/` brings no veil. And the lift of any page that comes in by a link is held at black until that page's first picture (`data-held`): the router measures the page in the update that brings it in, and WebKit had the lift 0.23 s to 0.29 s on before the public page was first drawn.
+- A page loaded at a place (`/#team`) is brought there and held there while it settles, until the visitor moves it (`components/site/arrive-at-place.tsx`). The hero's WebGL picture is set up after the page's first picture, and the reveal rule is armed before the page is first measured (`components/site/motion.tsx`).
 
 ## Why (evidence)
 
