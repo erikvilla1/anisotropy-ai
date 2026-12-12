@@ -10,6 +10,7 @@ small variations the manual's examples show.
 
 from __future__ import annotations
 
+import io
 import math
 import os
 import re
@@ -360,6 +361,27 @@ class DatResults:
         return self.find("global coordinates", set_name, time)
 
 
+PLAIN = re.compile(r"[-+0-9.Ee\s]*")  # the characters of numbers and the space between them: no tag, no word
+
+
+def _plain_rows(rows: list[str], id_count: int) -> np.ndarray | None:
+    """A block's rows as one table, (rows, numbers), where every row is numbers alone and all hold the same count of them, more than
+    the ids; None otherwise, and `parse_dat` reads the block row by row, which names the line it refuses. The numbers are the ones
+    `float` reads from the same text: a printed file of millions of rows is read in seconds, not most of a minute."""
+    if not rows:
+        return None
+    text = "\n".join(rows)
+    if PLAIN.fullmatch(text) is None:
+        return None
+    try:
+        table = np.loadtxt(io.StringIO(text), dtype=float, comments=None, ndmin=2)
+    except ValueError:  # rows of different counts, or a token that is no number
+        return None
+    if table.shape[0] != len(rows) or table.shape[1] < id_count + 1:
+        return None
+    return table
+
+
 def parse_dat(text: str) -> DatResults:
     """Every printed block: header, then numeric rows until a blank line. Malformed rows are refused by line number."""
     lines = text.splitlines()
@@ -380,6 +402,16 @@ def parse_dat(text: str) -> DatResults:
             i += 1
         ids, values, tags = [], [], []
         id_count = 2 if components[:2] == ("elem", "integ.pnt.") else (0 if name.startswith("total") else 1)
+        first = i
+        while i < len(lines) and lines[i].strip():
+            i += 1
+        table = _plain_rows(lines[first:i], id_count)
+        if table is not None:  # every row numbers alone, the same count in each: read at once, the same block as row by row
+            blocks.append(DatBlock(quantity=name, components=components, set_name=set_name, time=time_value,
+                                   ids=table[:, :id_count].astype(int), values=np.ascontiguousarray(table[:, id_count:]),
+                                   header=header, tags=("",) * table.shape[0]))
+            continue
+        i = first
         while i < len(lines) and lines[i].strip():
             tokens = lines[i].split()
             numeric = [t for t in tokens if NUMBER.match(t)]

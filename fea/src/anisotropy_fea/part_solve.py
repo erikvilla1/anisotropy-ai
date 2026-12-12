@@ -157,6 +157,7 @@ from .mesh import _shear_of, _shear_profile
 from .part_setup import FREEDOMS, HOLDS, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms, read_fracture_energies, read_law
 from .part_mesh_quality import mesh_quality
 from .part_rigid import held_check, held_whole
+from .stopwatch import timed
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
     ANGLE_STEP_DEG,
@@ -609,7 +610,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     began = time.perf_counter()
     stage("mesh")
     if model is None:
-        model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole, across)
+        with timed("geometry_mesh_s"):
+            model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole, across)
     if most_elements is not None:
         count, plies = int(model.mesh.elements.shape[0]), np.array([len(region.plies) for region in stated.regions])[model.region_of]
         most = most_elements_for(most_elements, plies)
@@ -652,7 +654,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     forces = applied_forces(model, stated)
     probes = probe_places(model, stated)
     path_places(model, stated)  # a path that misses its wall is refused before the solve runs
-    deck = write_deck(model, stated, forces, plane=plane)
+    with timed("calculix_deck_s"):
+        deck = write_deck(model, stated, forces, plane=plane)
     owned = workdir is None
     folder = Path(tempfile.mkdtemp(prefix="part-")) if owned else Path(workdir)
     folder.mkdir(parents=True, exist_ok=True)
@@ -660,11 +663,13 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         (folder / "part.inp").write_text(deck, encoding="utf-8")
         stage("solve")
         try:
-            run = run_calculix(folder / "part.inp", ccx=ccx, workdir=folder, timeout_s=SOLVER_TIMEOUT_S, threads=SOLVER_THREADS)
+            with timed("calculix_run_s"):
+                run = run_calculix(folder / "part.inp", ccx=ccx, workdir=folder, timeout_s=SOLVER_TIMEOUT_S, threads=SOLVER_THREADS)
         except CalculixError as exc:
             raise solver_refusal(exc) from exc
         stage("read")
-        answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map, probes, plane=plane)
+        with timed("calculix_read_s"):
+            answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map, probes, plane=plane)
     finally:
         if owned:
             shutil.rmtree(folder, ignore_errors=True)

@@ -647,7 +647,8 @@ test("the four result questions are answered from the result: where it fails fir
   assert.equal(stress.heading, "The largest stress is not in this result yet");
   assert.match(stress.more[0], /nearest its strength on W2 \(Lower skin\), ply 4 \(90°\): strength ratio 16\.9/);
   // a question of yes or no keeps its verdict, and the ratio's own question its heading
-  assert.match(partPlanAnswer("does it fail?", result, map).heading ?? "", /^Yes: the lowest strength ratio is 16\.9/);
+  // asked whether it fails, a ratio above 1 is No (ADR-0172 amendment 12: it was Yes, read as the answer to whether it holds)
+  assert.equal(partPlanAnswer("does it fail?", result, map).heading, "No: the lowest strength ratio is 16.9, on W2 (Lower skin).");
   assert.match(partPlanAnswer("which wall has the lowest strength ratio?", result, map).heading ?? "", /has the lowest strength ratio, 16\.9\.$/);
   for (const a of [where, criterion, wu, load, stress]) {
     assert.ok((a.heading ?? "").length <= 60, a.heading ?? "");
@@ -772,4 +773,31 @@ test("a part plan's buckling step is read with its analysis, and no other step c
   const plan = readPlanOutput({ ...raw, steps });
   assert.equal(plan.steps.find((s) => s.tool === "solve")?.analysis, "buckling");
   assert.ok(plan.steps.filter((s) => s.tool !== "solve").every((s) => s.analysis === undefined));
+});
+
+test("a ratio asked by a criterion's name is the ratio, and a stated factor of safety gives the margin and the verdict at it (ADR-0172 amendment 12)", () => {
+  const map = mapOf(WING);
+  const result = resultOf(WING); // its lowest strength ratio is 16.9 by maximum stress, on W2
+  // "by maximum stress" names the criterion: the answer is the ratio and names it, not the largest stress
+  assert.equal(partPlanAnswer("What is the lowest strength ratio by maximum stress?", result, map).heading,
+    "W2 (Lower skin) has the lowest strength ratio, 16.9.");
+  assert.equal(partPlanAnswer("lowest strength ratio using the max stress criterion", result, map).heading, "Maximum stress: strength ratio 16.9, on W2");
+  assert.equal(partPlanAnswer("what is the maximum stress?", result, map).heading, "The largest stress is not in this result yet"); // a stress still is
+  // a least ratio or a factor of safety asked: Yes or No against it, with the margin of safety, ratio / factor - 1
+  const least = partPlanAnswer("Is the lowest strength ratio by maximum stress at least 1.5?", result, map);
+  assert.equal(least.heading, "Yes: the lowest strength ratio, 16.9, is at least 1.5");
+  assert.equal(least.more[0], "Margin of safety at a factor of safety of 1.5: 16.9 / 1.5 - 1 = 10.3, by maximum stress.");
+  assert.match(partPlanAnswer("is the lowest ratio at least 20?", result, map).heading ?? "", /^No: the lowest strength ratio, 16\.9, is below 20$/);
+  // asked whether a ply fails, at a stated factor of safety: No above it, Yes below it, with the margin
+  const fails = partPlanAnswer("Does any ply fail by maximum stress with a factor of safety of 1.5?", result, map);
+  assert.equal(fails.heading, "No: no ply fails at a factor of safety of 1.5");
+  assert.equal(fails.more[0], "Margin of safety at a factor of safety of 1.5: 16.9 / 1.5 - 1 = 10.3, by maximum stress.");
+  const high = partPlanAnswer("does any ply fail with a safety factor of 20?", result, map);
+  assert.equal(high.heading, "Yes: a ply fails at a factor of safety of 20");
+  assert.match(high.more[0], /= −0\.154, by maximum stress: negative/);
+  assert.match(partPlanAnswer("does it hold with FoS = 20?", result, map).heading ?? "", /^No: it does not hold at a factor of safety of 20$/);
+  // the load answer gives the margin at the factor stated, and says none is worked out only where none is stated
+  assert.ok(partPlanAnswer("what is the margin of safety with a factor of safety of 1.5?", result, map).more
+    .includes("Margin of safety at a factor of safety of 1.5: 16.9 / 1.5 - 1 = 10.3, by maximum stress."));
+  assert.ok(partPlanAnswer("what is the margin?", result, map).more.includes("No margin of safety is worked out here: no factor of safety is stated."));
 });

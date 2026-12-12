@@ -102,6 +102,21 @@ def test_a_pull_across_the_edges_does_work_in_the_slide_so_the_panel_is_still_re
         solve(path, mapped, setup(["W1"], CROSS_PLY, supports, pressed() + pull), element_size_mm=10.0)
 
 
+def test_the_free_motions_of_many_held_rows_are_those_the_whole_decomposition_gives_to_the_last_bit():
+    """`free_motions` forms only the six right vectors once six rows or more are held: the basis is the one the whole decomposition,
+    with its square of left vectors as large as the rows, gives, bit for bit, whether the rows stop every motion or leave some."""
+    rng = np.random.default_rng(7)
+    for count, leaves in ((1, 5), (3, 3), (5, 1), (6, 0), (6, 3), (7, 3), (400, 0), (400, 3), (3000, 1)):
+        rows = rng.standard_normal((count, 6))
+        if leaves and count >= 6:
+            rows[:, 6 - leaves:] = rows[:, :leaves]  # the last columns repeat the first: that many motions are left free
+        _, values, vt = np.linalg.svd(rows)
+        whole = vt[int((values > 1e-9 * values[0]).sum()):].T
+        free = free_motions(rows)
+        assert free.shape == (6, leaves) and free.tobytes() == whole.tobytes(), (count, leaves)
+    assert free_motions(np.zeros((0, 6))).tolist() == np.eye(6).tolist()
+
+
 @needs_gmsh
 def test_the_holds_stop_exactly_the_free_motions_and_only_where_no_load_works_in_them(panel):
     """Without a solve: the slide across the edges is the one free motion; held at the point chosen, none is left; a part's natural
