@@ -7163,6 +7163,315 @@
     "judge": "The box's length, length_mm = 800 mm, becomes 1.2 m (1200 mm); its section (the width, the depth and where the inner web stands) stays"
    },
    "source": "made up for a customer's box beam with a web inside it, its four walls closing round the box at corners and the web standing on its floor and lid, rebuilt as one closed section swept along its length (ADR-0226 amendment 18), 2026-12-11"
+  },
+  {
+   "ask": "Make the stiffener stop 50 mm from each end.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 100.0,
+     "height_mm": 30.0,
+     "length_mm": 400.0,
+     "step_y1_mm": 100.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 100.0,
+      "height_mm": 30.0,
+      "length_mm": 400.0,
+      "step_y1_mm": 100.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "branches_along_mm": [
+        [
+         {
+          "size": "step_y1_mm"
+         },
+         {
+          "size": "length_mm",
+          "plus": {
+           "size": "step_y1_mm",
+           "times": -1
+          }
+         }
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "step_y1_mm": 50.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the stiffener stop 50 mm from each end",
+       "args": {
+        "name": "step_y1_mm",
+        "value": "50",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The stiffener starts step_y1_mm = 100 mm in from the skin's end where y is least and stops as far in from the other end: it becomes 50 mm, and the far end moves with it, so the stiffener runs 300 mm; the skin's width, the stiffener's height and the length stay"
+   },
+   "source": "made up for a customer's skin with a blade standing on its middle that stops 100 mm short of each end (a stiffener running out), rebuilt as one section swept along its length with its branch along part of it (ADR-0226 amendment 21), 2026-12-12"
+  },
+  {
+   "ask": "stiffener 40mm tall",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 100.0,
+     "height_mm": 30.0,
+     "length_mm": 400.0,
+     "step_y1_mm": 100.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 100.0,
+      "height_mm": 30.0,
+      "length_mm": 400.0,
+      "step_y1_mm": 100.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "branches_along_mm": [
+        [
+         {
+          "size": "step_y1_mm"
+         },
+         {
+          "size": "length_mm",
+          "plus": {
+           "size": "step_y1_mm",
+           "times": -1
+          }
+         }
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "height_mm": 40.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "stiffener 40mm tall",
+       "args": {
+        "name": "height_mm",
+        "value": "40",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The stiffener's height is the height of the section, height_mm = 30 mm from the skin: it becomes 40 mm; where it starts and stops along the skin, the skin's width and the length stay"
+   },
+   "source": "made up for a customer's skin with a blade standing on its middle that stops 100 mm short of each end (a stiffener running out), rebuilt as one section swept along its length with its branch along part of it (ADR-0226 amendment 21), 2026-12-12"
+  },
+  {
+   "ask": "could the blade run out 80 mm from the ends instead",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "width_mm": 100.0,
+     "height_mm": 30.0,
+     "length_mm": 400.0,
+     "step_y1_mm": 100.0
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "width_mm": 100.0,
+      "height_mm": 30.0,
+      "length_mm": 400.0,
+      "step_y1_mm": 100.0
+     },
+     "moves": [
+      {
+       "id": "section",
+       "move": "profile",
+       "section_mm": [
+        [
+         0,
+         0
+        ],
+        [
+         {
+          "size": "width_mm"
+         },
+         0
+        ]
+       ],
+       "branches_mm": [
+        [
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          0
+         ],
+         [
+          {
+           "size": "width_mm",
+           "times": 0.5
+          },
+          {
+           "size": "height_mm"
+          }
+         ]
+        ]
+       ],
+       "branches_along_mm": [
+        [
+         {
+          "size": "step_y1_mm"
+         },
+         {
+          "size": "length_mm",
+          "plus": {
+           "size": "step_y1_mm",
+           "times": -1
+          }
+         }
+        ]
+       ],
+       "length_mm": {
+        "size": "length_mm"
+       },
+       "along": "y"
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "step_y1_mm": 80.0
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "could the blade run out 80 mm from the ends instead",
+       "args": {
+        "name": "step_y1_mm",
+        "value": "80",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The blade runs out step_y1_mm = 100 mm from each end of the skin (one size, the far end as far in from the other end): it becomes 80 mm; the skin, the blade's height and the length stay"
+   },
+   "source": "made up for a customer's skin with a blade standing on its middle that stops 100 mm short of each end (a stiffener running out), rebuilt as one section swept along its length with its branch along part of it (ADR-0226 amendment 21), 2026-12-12"
   }
  ]
 }

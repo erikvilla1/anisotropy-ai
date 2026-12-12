@@ -72,7 +72,11 @@ from anisotropy_api.rebuilt_part import is_rebuilt_name, rebuilt_design, size_ro
     ("length_mm", ["flange_length_mm"], "the base wall's length, along it (y)"),
     # one section swept along the part, its walls standing on each other (ADR-0226 amendment 15): the part's sizes name its height
     ("width_mm", ["height_mm", "length_mm"], "the width of the part's section, across it (x)"),
-    ("length_mm", ["height_mm"], "the part's length, along it (y), which every wall of its section runs"),
+    ("length_mm", ["height_mm"], "the part's length, along it (y), end to end"),
+    # where a wall starts or ends short of the part's ends (amendment 21): along y, from its end where y is least
+    ("step_y2_mm", ["height_mm"], "where a wall of the section starts or ends along the part (y), short of its ends (a stiffener running "
+                                  "out): the 2nd such place from its end where y is least (a place as far in from its other end moves "
+                                  "with it)"),
     ("step_x2_mm", ["height_mm"], "where a wall of the section stands or turns, across it (x): the 2nd such place from its side where x "
                                   "is least (a place as far in from its other side moves with it)"),
     ("step_z1_mm", ["height_mm"], "where a wall of the section stands or turns, up it (z): the 1st such place from its bottom (a place "

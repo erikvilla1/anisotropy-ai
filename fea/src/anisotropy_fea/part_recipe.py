@@ -80,8 +80,13 @@ recipe and the model record keeps as `drawn`:
     and leaving it at more than `TEE_DEGREES` (a tee: an I or T beam, a panel with blades, a wing box whose skins run past its spars).
     A polyline runs straight on only at a point where an end of one other polyline stands, leaving the line at more than
     `TEE_DEGREES` (amendment 17, a split: an I beam drawn for meshing, each flange two walls in one plane each side of the web), each
-    piece joined to it at a corner. Polylines meet nowhere else; only the section closes, a branch never (a box's inner web is a
-    branch with both ends on it). The walls a tee joins are not cut where they meet, as a customer's surface model draws them.
+    piece joined to it at a corner. Two polylines may cross (amendment 20: a blade through a skin), each whole or running straight
+    on where the other crosses it. Polylines meet nowhere else; only the section closes, a branch never (a box's inner web is a
+    branch with both ends on it). The walls a tee joins are not cut where they meet, as a customer's surface model draws them. With
+    `branches_along_mm` (amendment 21), one entry a branch, null or [from, to], a branch runs along part of the length only, from
+    and to places along it from where the sweep starts (a stiffener running out short of its skin's ends); it stands only where the
+    wall under it runs, and polylines drawn in pieces where it stands or passing through it run alike. Its walls' own axes still
+    start where the part's sweep starts.
   - `tube` (amendment 1): a closed `section` swept the same way, centred on the axis: `round` {diameter_mm}, one curved wall, or
     `rectangle` {width_mm along u, height_mm along v}, four flat walls (`id.1` at -v/2 first, then round the section toward +u).
   Walls meet only where a move joins them (a flange's edge, a section's turn): walls that touch or cross anywhere else are refused.
@@ -267,6 +272,8 @@ class Swept:
     section: tuple[tuple[float, float], ...] = ()  # the profile's polyline, or the rectangle tube's corners
     diameter_mm: float = 0.0  # a round tube's
     branches: tuple[tuple[tuple[float, float], ...], ...] = ()  # a profile's further polylines, each standing on one before it
+    # where each branch runs along the length (ADR-0226 amendment 21): from and to, or None along the whole of it
+    spans: tuple[tuple[float, float] | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -853,7 +860,7 @@ def _segment_gap(p: np.ndarray, q: np.ndarray, r: np.ndarray, s: np.ndarray) -> 
 
 
 def _tees(polylines: list[np.ndarray], what: str, straight: list[list[int]] | None = None
-          ) -> tuple[list[tuple[int, int, float]], list[tuple[int, int, int]], set[int]]:
+          ) -> tuple[list[tuple[int, int, float]], list[tuple[int, int, int]], set[int], list[tuple[int, int, str, float]]]:
     """Where a profile's polylines meet (ADR-0226 amendments 15, 17 and 20): the tees, each as (the stem segment, the segment it
     stands on, the angle between their walls' planes, 0 to 90 degrees, as the reader gives a tee's), and the splits, each as (the stem
     segment, the two segments it stands between), segments counted through the polylines in order; and the straight points the splits
@@ -982,7 +989,7 @@ def _met(segments: list[tuple[int, int, np.ndarray, np.ndarray]], i: int, j: int
 
 def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
     what = f"The profile {ident}"
-    found = _keys(move, what, ("id", "move", "section_mm", "length_mm", "along"), ("branches_mm",))
+    found = _keys(move, what, ("id", "move", "section_mm", "length_mm", "along"), ("branches_mm", "branches_along_mm"))
     section = reader.points(found["section_mm"], f"{what}'s section", ident, "section_mm", fewest=2, axes="uv")
     straight = [_polyline(np.asarray(section, dtype=float), f"{what}'s section", closes=True)]
     branches: list[tuple[tuple[float, float], ...]] = []
@@ -995,13 +1002,64 @@ def _profile(move: dict, ident: str, reader: _Reader) -> Swept:
             straight.append(_polyline(np.asarray(branch, dtype=float), f"{what}'s branch {n}"))
             branches.append(branch)
     lines = [np.asarray(line, dtype=float) for line in (section, *branches)]
+    length = reader.size(found["length_mm"], f"{what}'s length", ident, "length_mm")
+    spans = _spans(found.get("branches_along_mm"), len(branches), length, what, ident, reader) if "branches_along_mm" in found else []
     # the straight points something stands at, each by the piece after it: its number less the polyline's first is the point
-    _, _, held, _ = _tees(lines, what, straight) if branches else ([], [], set(), [])
+    tees, splits, held, joined = _tees(lines, what, straight) if branches else ([], [], set(), [])
     for n, points in enumerate(straight):
         start = sum(len(other) - 1 for other in lines[:n])
         _straight_on(points, {k - start for k in held}, f"{what}'s section" if n == 0 else f"{what}'s branch {n}")
-    return Swept(ident, "profile", _along(found["along"], what),
-                 reader.size(found["length_mm"], f"{what}'s length", ident, "length_mm"), section, branches=tuple(branches))
+    if any(span is not None for span in spans):
+        _spans_met(lines, [(0.0, length)] + [span or (0.0, length) for span in spans], tees, splits, joined, what)
+    return Swept(ident, "profile", _along(found["along"], what), length, section, branches=tuple(branches),
+                 spans=tuple(spans) if any(span is not None for span in spans) else ())
+
+
+def _spans(raw: Any, count: int, length: float, what: str, ident: str, reader: _Reader) -> list[tuple[float, float] | None]:
+    """Where each branch of a profile runs along its length (ADR-0226 amendment 21): `branches_along_mm`, one entry a branch, null
+    where it runs the whole length, else [from, to] along it from where the sweep starts (a stiffener running out short of its skin's
+    ends). A run from 0 to the length is the whole length."""
+    if not count:
+        raise RecipeRefused(f"{what} states where its branches run along its length, and it has no branches")
+    if not isinstance(raw, list) or len(raw) != count:
+        raise RecipeRefused(f"{what} states where its branches run along its length as a list of {count}, one for each branch: null "
+                            "where it runs the whole length, else [from, to] along it")
+    spans: list[tuple[float, float] | None] = []
+    for n, run in enumerate(raw, start=1):
+        if run is None:
+            spans.append(None)
+            continue
+        if not isinstance(run, list) or len(run) != 2:
+            raise RecipeRefused(f"{what}'s branch {n} is not stated along its length as null (the whole length) or [from, to]")
+        start, end = (reader.place(v, f"{what}'s branch {n}'s {'start' if k == 0 else 'end'} along its length", ident,
+                                   f"branches_along_mm.{n - 1}.{k}") for k, v in enumerate(run))
+        if start < -1e-9 or end > length + 1e-9 or end - start < SMALLEST_MM:
+            raise RecipeRefused(f"{what}'s branch {n} runs along its length from {_mm(start)} to {_mm(end)}; a branch runs from 0 or "
+                                f"more to the profile's length, {_mm(length)}, or less, toward it")
+        spans.append(None if start <= 1e-9 and end >= length - 1e-9 else (start, end))
+    return spans
+
+
+def _spans_met(lines: list[np.ndarray], runs: list[tuple[float, float]], tees: list[tuple[int, int, float]],
+               splits: list[tuple[int, int, int]], joined: list[tuple[int, int, str, float]], what: str) -> None:
+    """A branch along part of the length (ADR-0226 amendment 21) stands only where the wall under it runs, from end to end of it: a
+    tee's stem runs within its wall's run; and walls drawn in pieces where a branch stands, or passing through each other, run alike."""
+    first = [sum(len(line) - 1 for line in lines[:n]) for n in range(len(lines))]
+    line_of = lambda segment: max(n for n in range(len(lines)) if first[n] <= segment)  # noqa: E731
+    names = ["its section"] + [f"its branch {n}" for n in range(1, len(lines))]
+    said = lambda n: f"from {_mm(runs[n][0])} to {_mm(runs[n][1])}"  # noqa: E731
+    for stem, base, _ in tees:
+        n, m = line_of(stem), line_of(base)
+        if runs[n][0] < runs[m][0] - 1e-9 or runs[n][1] > runs[m][1] + 1e-9:
+            raise RecipeRefused(f"{what}'s {names[n][4:]} runs along its length {said(n)}, past an end of {names[m]}, which it stands on "
+                                f"({said(m)}): a branch stands only where the wall under it runs")
+    pairs = [(stem, one, "stands where {} runs straight on, drawn in two pieces there,") for stem, one, _ in splits]
+    pairs += [(one, two, "passes through {}") for one, two, _, _ in joined]
+    for a, b, words in pairs:
+        n, m = line_of(a), line_of(b)
+        if abs(runs[n][0] - runs[m][0]) > 1e-9 or abs(runs[n][1] - runs[m][1]) > 1e-9:
+            raise RecipeRefused(f"{what}'s {names[n][4:]} {words.format(names[m])} and runs along another part of its length ({said(n)}, "
+                                f"where that runs {said(m)}), which is not drawn yet")
 
 
 def _segments(profile: Swept) -> int:
@@ -2062,7 +2120,6 @@ def _swept_walls(gmsh, swept: Swept) -> tuple[list[_Wall], list[_Join]]:
     """A profile's walls, one a segment, or a tube's: each with its arithmetic area, and the joins between them."""
     occ = gmsh.model.occ
     u, v, axis = (np.asarray(e, dtype=float) for e in FRAMES[swept.along])
-    way = swept.length_mm * axis
     if swept.diameter_mm:
         geometry = ("tube", axis, u, swept.diameter_mm / 2, swept.length_mm)
         return [_Wall(swept.id, "tube", False, math.pi * swept.diameter_mm * swept.length_mm, _wall_surface(occ, geometry), geometry)], []
@@ -2070,6 +2127,8 @@ def _swept_walls(gmsh, swept: Swept) -> tuple[list[_Wall], list[_Join]]:
     lines = [swept.section, *swept.branches]
     walls, joins = [], []
     for n, line in enumerate(lines):
+        run = swept.spans[n - 1] if n and swept.spans and swept.spans[n - 1] is not None else (0.0, swept.length_mm)
+        shift = run[0] * axis  # a branch along part of the length (amendment 21) starts there, its own axes still from the part's start
         points = [a * u + b * v for a, b in line]
         ring = closed or n == 0 and _closes(line)  # a tube, or a profile's section closed round a cell (amendment 18)
         if ring and not closed:
@@ -2078,9 +2137,9 @@ def _swept_walls(gmsh, swept: Swept) -> tuple[list[_Wall], list[_Join]]:
         first = len(walls)
         for k in range(count):
             start, end = points[k], points[(k + 1) % len(points)]
-            geometry = _quad(start, end, way)
+            geometry = _quad(start + shift, end + shift, (run[1] - run[0]) * axis)
             normal = _side_a(np.cross(end - start, axis) / float(np.linalg.norm(end - start)))
-            walls.append(_Wall(f"{swept.id}.{len(walls) + 1}", swept.move, True, float(np.linalg.norm(end - start)) * swept.length_mm,
+            walls.append(_Wall(f"{swept.id}.{len(walls) + 1}", swept.move, True, float(np.linalg.norm(end - start)) * (run[1] - run[0]),
                                _wall_surface(occ, geometry), geometry, normal=normal, run=f"{swept.id}#{n}" if swept.branches else None,
                                axes=None if closed else _profile_axes(start, end, axis)))
         for k in range(count if ring else count - 1):
