@@ -1,4 +1,6 @@
-import type { Page, Request } from "@playwright/test";
+import { createServer, request as ask, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Page } from "@playwright/test";
 import { SEEN_KEY } from "../../lib/site-opening";
 
 /** Makes every page this tab opens a page of a tab that has seen the home page's opening, so the page is there at once: for
@@ -21,19 +23,40 @@ export function openWhileClosed(path: string): boolean {
     || path.startsWith("/cdn-cgi/") || path === "/login" || path === "/favicon.ico";
 }
 
-/** Puts the hosted site's redirect rule in front of the page, as it stands until the site is opened in Cloudflare
- * (ADR-0145, ADR-0228): every request to the site (`baseURL`) for a path the rule does not leave alone is answered with a
- * 302 to /early-access. Returns the requests it sent back, by method and path. */
-export async function closedSite(page: Page, baseURL: string): Promise<string[]> {
+/** The hosted site as it stands until it is opened in Cloudflare (ADR-0145, ADR-0228), on an address of its own on this
+ * machine: every request for a path the redirect rule does not leave alone is answered with a 302 to /early-access, and every
+ * other request is handed to the built site (`baseURL`) and its answer handed back. A server of its own, as in
+ * site-check-session.spec.ts, because a redirect has to be a real one: WebKit refuses a 302 made up by `page.route`
+ * (2026-12-12, "Cannot fulfill with redirect status"). `sentBack` lists the requests the rule sent back, by method and path. */
+export type ClosedSite = { origin: string; sentBack: string[]; close: () => Promise<void> };
+
+export async function closedSite(baseURL: string): Promise<ClosedSite> {
+  const site = new URL(baseURL);
   const sentBack: string[] = [];
-  const origin = new URL(baseURL).origin;
-  await page.route(
-    (url) => url.origin === origin && !openWhileClosed(url.pathname),
-    async (route) => {
-      const request: Request = route.request();
-      sentBack.push(`${request.method()} ${new URL(request.url()).pathname}`);
-      await route.fulfill({ status: 302, headers: { Location: `${origin}/early-access` } });
-    },
-  );
-  return sentBack;
+  let origin = "";
+  const server: Server = createServer((request, answer) => {
+    const path = new URL(request.url ?? "/", "http://site").pathname;
+    if (!openWhileClosed(path)) {
+      sentBack.push(`${request.method} ${path}`);
+      answer.writeHead(302, { Location: `${origin}/early-access` }).end();
+      return;
+    }
+    const passed = ask({ hostname: site.hostname, port: site.port, path: request.url, method: request.method, headers: { ...request.headers, host: site.host } }, (from) => {
+      answer.writeHead(from.statusCode ?? 502, from.headers);
+      from.pipe(answer);
+    });
+    passed.on("error", () => {
+      if (!answer.headersSent) answer.writeHead(502);
+      answer.end();
+    });
+    request.pipe(passed);
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const close = () =>
+    new Promise<void>((done) => {
+      server.close(() => done());
+      server.closeAllConnections();
+    });
+  return { origin, sentBack, close };
 }

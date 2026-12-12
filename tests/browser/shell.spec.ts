@@ -28,7 +28,8 @@ const bar = (page: Page) =>
   header(page).evaluate((element) => {
     const box = element.getBoundingClientRect();
     const style = getComputedStyle(element);
-    return { top: Math.round(box.top), bottom: Math.round(box.bottom), position: style.position, ground: style.backgroundColor, state: (element as HTMLElement).dataset.scroll ?? "top" };
+    // "+ 0": a top a hair above the window's edge rounds to -0, which is not 0 to a strict comparison (WebKit, 2026-12-12)
+    return { top: Math.round(box.top) + 0, bottom: Math.round(box.bottom) + 0, position: style.position, ground: style.backgroundColor, state: (element as HTMLElement).dataset.scroll ?? "top" };
   });
 const pageY = (page: Page) => page.evaluate(() => Math.round(window.scrollY));
 /** The bar has slid into the window, or out of it. In is read with its state: just after a script has scrolled the page down,

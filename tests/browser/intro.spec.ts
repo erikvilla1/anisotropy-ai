@@ -173,17 +173,22 @@ test("a link fades its page to black, then goes, and the page that comes in fade
 
 test("the public page has no veil on its own load: it opens with its opening, at its own address and at the one the closed site used", async ({ page, baseURL }) => {
   await record(page);
-  for (const path of ["/", "/early-access"]) {
-    // the second address is the page for as long as the hosted site's rule holds the first one back; open, it passes on to it
-    if (path === "/early-access") await closedSite(page, baseURL!);
-    await page.goto(path);
-    // held back, the page stays where it was sent and only the address shown becomes the site's own (ADR-0228)
-    await expect.poll(() => new URL(page.url()).pathname, { message: path }).toBe("/");
-    await expect(page.locator("#top h1")).toBeVisible();
-    await page.waitForTimeout(700);
-    const seen = await frames(page);
-    expect(seen.length, path).toBeGreaterThan(0);
-    expect(seen.every((frame) => frame.phase === "is-idle" && frame.opacity === 0 && frame.copies === 0 && frame.running === 0), path).toBe(true);
+  // The second address is the page for as long as the hosted site's rule holds the first one back (the site with the rule
+  // on stands at an address of its own, tests/browser/site.ts); open, it passes on to the first.
+  const closed = await closedSite(baseURL!);
+  try {
+    for (const address of ["/", `${closed.origin}/early-access`]) {
+      await page.goto(address);
+      // held back, the page stays where it was sent and only the address shown becomes the site's own (ADR-0228)
+      await expect.poll(() => new URL(page.url()).pathname, { message: address }).toBe("/");
+      await expect(page.locator("#top h1")).toBeVisible();
+      await page.waitForTimeout(700);
+      const seen = await frames(page);
+      expect(seen.length, address).toBeGreaterThan(0);
+      expect(seen.every((frame) => frame.phase === "is-idle" && frame.opacity === 0 && frame.copies === 0 && frame.running === 0), address).toBe(true);
+    }
+  } finally {
+    await closed.close();
   }
 });
 

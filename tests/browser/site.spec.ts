@@ -3,7 +3,7 @@ import { contact, hero, industries, problem, repair, sections, services } from "
 import { primaryNav } from "../../lib/site-nav";
 import { team } from "../../lib/team";
 import { pageErrors } from "./page-errors";
-import { closedSite, openWhileClosed, seenOpening } from "./site";
+import { closedSite, openWhileClosed, seenOpening, type ClosedSite } from "./site";
 
 // The public site (ADR-0228): one page that says who Anisotropy is, what it takes on and for whom, with the team's way in
 // to the internal software and no list to join. Runs against the built site. What the drawings draw is not read here.
@@ -314,13 +314,20 @@ test("the old contact address lands on the home page's contact section", async (
 });
 
 test.describe("the address the closed site sent visitors to", () => {
-  test("while the hosted site's redirect rule is still on, /early-access is the whole site: the same page, every picture loaded, and its links work", async ({ page, baseURL }) => {
+  // The hosted site with its redirect rule still on, at an address of its own (tests/browser/site.ts).
+  let closed: ClosedSite;
+  test.beforeEach(async ({ baseURL }) => {
+    closed = await closedSite(baseURL!);
+  });
+  test.afterEach(() => closed.close());
+
+  test("while the hosted site's redirect rule is still on, /early-access is the whole site: the same page, every picture loaded, and its links work", async ({ page }) => {
     await seenOpening(page);
     const errors = problems(page);
-    const sentBack = await closedSite(page, baseURL!);
+    const { sentBack } = closed;
     const failed: string[] = [];
     page.on("requestfailed", (request) => failed.push(`${request.method()} ${new URL(request.url()).pathname}`));
-    await page.goto("/early-access");
+    await page.goto(`${closed.origin}/early-access`);
     await expect(page.locator("#top h1")).toContainText(hero.title[1]);
     // The page asked whether the home page's own address is open, was sent back, and stayed: it never asked for the home
     // page itself. Only the address shown became the site's own, so a visitor reads anisotropy.dev and not /early-access.
@@ -344,8 +351,18 @@ test.describe("the address the closed site sent visitors to", () => {
     expect(await pictures.evaluateAll((all) => all.map((image) => new URL((image as HTMLImageElement).src).pathname).filter((path) => !path.startsWith("/_next/static/media/")))).toEqual([]);
     const drawn = await page.evaluate(() => performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname));
     expect(drawn.filter((path) => /\.(png|jpe?g|webp|avif|svg|woff2?|css|js|mp4|webm)$/.test(path) && !["/_next/", "/assets/brand/", "/favicon.ico"].some((open) => path.startsWith(open)))).toEqual([]);
-    // the one request that came to nothing is the page's own question, answered by a redirect it does not follow
-    expect(failed.filter((request) => request !== "HEAD /")).toEqual([]);
+    // The one request that came to nothing is the page's own question, answered by a redirect it does not follow. A browser
+    // names it by the address asked or by the address the redirect names (Playwright's Chromium in CI, 2026-12-12); either
+    // way nothing was fetched from it, and the rule's own count above holds that "/" was asked for and nothing else.
+    // A loop's file is not counted here: the browser itself calls its fetch off when the loop leaves the window while it is
+    // still coming (net::ERR_ABORTED, 3 of 48 loads on a busy machine, 2026-12-12). The loops are asked for by themselves below.
+    const question = ["HEAD /", "HEAD /early-access"];
+    expect(failed.filter((request) => !question.includes(request) && !/^GET \/_next\/static\/media\/[^/]+\.mp4$/.test(request))).toEqual([]);
+    // every loop is one of the build's own files, and the closed site hands each one over
+    const loops = await page.locator("main#main video").evaluateAll((all) => all.map((video) => new URL((video as HTMLVideoElement).src).pathname));
+    expect(loops).toHaveLength(industries.length + 1);
+    expect(loops.filter((path) => !/^\/_next\/static\/media\/[^/]+\.mp4$/.test(path))).toEqual([]);
+    expect(await page.evaluate((paths) => Promise.all(paths.map((path) => fetch(path, { method: "HEAD" }).then((answer) => answer.status))), loops)).toEqual(loops.map(() => 200));
     // A header link is a place on this page, so the address the rule holds back is not asked for: the page goes to the section.
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Services", exact: true }).click();
@@ -370,11 +387,11 @@ test.describe("the address the closed site sent visitors to", () => {
     expect(errors).toEqual([]);
   });
 
-  test("behind the rule it fits a phone from top to foot, and the folded menu's links are places on it", async ({ page, baseURL }) => {
+  test("behind the rule it fits a phone from top to foot, and the folded menu's links are places on it", async ({ page }) => {
     await seenOpening(page);
-    const sentBack = await closedSite(page, baseURL!);
+    const { sentBack } = closed;
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/early-access");
+    await page.goto(`${closed.origin}/early-access`);
     await expect(page.locator("#top h1")).toBeVisible();
     await scrollThrough(page);
     const seen = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, window: window.innerWidth }));

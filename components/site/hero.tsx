@@ -39,54 +39,70 @@ export function Hero() {
   useEffect(() => {
     const element = canvas.current, box = figure.current;
     if (!element || !box) return;
-    const picture = createMicrograph(element);
-    if (!picture) {
-      box.dataset.gl = "none";
-      return;
-    }
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let frame = 0, drawnAt = -PICTURE_MS, last = performance.now(), seen = true, shownBeat = 0;
-    const state = live.current;
-    const tick = (now: number) => {
-      frame = requestAnimationFrame(tick);
-      if (!seen || now - drawnAt < PICTURE_MS) return;
-      const step = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      drawnAt = now;
-      // A held beat plays through once and rests near its end; otherwise the clock runs through the four.
-      if (state.held >= 0 && now < state.heldUntil) {
-        const into = Math.min(0.86, (state.clock % BEAT_SECONDS) / BEAT_SECONDS + step / BEAT_SECONDS);
-        state.clock = state.held * BEAT_SECONDS + into * BEAT_SECONDS;
-      } else {
-        state.held = -1;
-        state.clock = (state.clock + step) % (BEAT_SECONDS * 4);
+    let end = () => {};
+    const start = () => {
+      const picture = createMicrograph(element);
+      if (!picture) {
+        box.dataset.gl = "none";
+        return;
       }
-      const stage = state.clock / BEAT_SECONDS;
-      const at = Math.floor(stage) % 4;
-      if (at !== shownBeat) {
-        shownBeat = at;
-        setBeat(at);
-      }
-      picture.draw(now / 1000, stage, state.probe);
-    };
-    const onResize = () => {
-      picture.resize();
+      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let frame = 0, drawnAt = -PICTURE_MS, last = performance.now(), seen = true, shownBeat = 0;
+      const state = live.current;
+      const tick = (now: number) => {
+        frame = requestAnimationFrame(tick);
+        if (!seen || now - drawnAt < PICTURE_MS) return;
+        const step = Math.min(0.1, (now - last) / 1000);
+        last = now;
+        drawnAt = now;
+        // A held beat plays through once and rests near its end; otherwise the clock runs through the four.
+        if (state.held >= 0 && now < state.heldUntil) {
+          const into = Math.min(0.86, (state.clock % BEAT_SECONDS) / BEAT_SECONDS + step / BEAT_SECONDS);
+          state.clock = state.held * BEAT_SECONDS + into * BEAT_SECONDS;
+        } else {
+          state.held = -1;
+          state.clock = (state.clock + step) % (BEAT_SECONDS * 4);
+        }
+        const stage = state.clock / BEAT_SECONDS;
+        const at = Math.floor(stage) % 4;
+        if (at !== shownBeat) {
+          shownBeat = at;
+          setBeat(at);
+        }
+        picture.draw(now / 1000, stage, state.probe);
+      };
+      const onResize = () => {
+        picture.resize();
+        if (still) picture.draw(0, 0.62, -1);
+      };
+      // Nothing is drawn while the strip is out of the window or the tab is hidden.
+      const watch = new IntersectionObserver(([entry]) => {
+        seen = entry.isIntersecting;
+        last = performance.now();
+      });
+      watch.observe(box);
+      window.addEventListener("resize", onResize);
       if (still) picture.draw(0, 0.62, -1);
+      else frame = requestAnimationFrame(tick);
+      end = () => {
+        cancelAnimationFrame(frame);
+        watch.disconnect();
+        window.removeEventListener("resize", onResize);
+        picture.dispose();
+      };
     };
-    // Nothing is drawn while the strip is out of the window or the tab is hidden.
-    const watch = new IntersectionObserver(([entry]) => {
-      seen = entry.isIntersecting;
-      last = performance.now();
+    // The picture is set up once the page has been drawn a first time, so that making the WebGL context and its program,
+    // which measures the page first, never stands between the page and its first picture. (In WebKit's run of
+    // tests/browser/intro.spec.ts on 2026-12-12 a page coming out of the veil was first read about 0.3 s into the lift.
+    // That this work was the cause is likely and was not measured in WebKit.) The strip is black until then.
+    let timer = 0;
+    const first = requestAnimationFrame(() => {
+      timer = window.setTimeout(start, 0);
     });
-    watch.observe(box);
-    window.addEventListener("resize", onResize);
-    if (still) picture.draw(0, 0.62, -1);
-    else frame = requestAnimationFrame(tick);
     return () => {
-      cancelAnimationFrame(frame);
-      watch.disconnect();
-      window.removeEventListener("resize", onResize);
-      picture.dispose();
+      cancelAnimationFrame(first);
+      window.clearTimeout(timer);
+      end();
     };
   }, []);
 

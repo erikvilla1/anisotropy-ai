@@ -45,8 +45,11 @@ test("the team's cards show the five portraits in the lead's order, each drawn i
   await expect(cards.locator("h3 + p")).toHaveText(["Co-Founder, CEO", "Co-Founder, AI Lead", "Fabrication & Test Lead", "Simulation & Validation Lead", "Software & Growth Engineer"]);
   expect(await cards.locator("h3").evaluateAll((names) => names.map((name) => name.textContent?.trim()))).toEqual(team.map((person) => person.name));
   // Five in a row on a wide window, inside the page's margins.
-  const row = await cards.evaluateAll((all) => all.map((card) => { const box = card.getBoundingClientRect(); return [Math.round(box.top), Math.round(box.left), Math.round(box.right)]; }));
-  expect(new Set(row.map(([top]) => top)).size).toBe(1);
+  // The cards rise in one after another as the section comes into view (app/site.css, [data-reveal]), so the row is read
+  // once they have all come to rest: until then a card still on its way up stands lower than its neighbours.
+  const boxes = () => cards.evaluateAll((all) => all.map((card) => { const box = card.getBoundingClientRect(); return [Math.round(box.top), Math.round(box.left), Math.round(box.right)]; }));
+  await expect.poll(async () => new Set((await boxes()).map(([top]) => top)).size).toBe(1);
+  const row = await boxes();
   expect(row[0][1]).toBeGreaterThan(0);
   expect(row[4][2]).toBeLessThan(1440);
   // Every frame holds a portrait that has loaded, from the build's own files (the folder the hosted site's sign-in lets
@@ -85,8 +88,10 @@ test("on a phone the portraits stand two to a row and none is cut by the screen'
   await page.goto("/");
   const cards = page.locator("#team .an-person");
   await cards.first().scrollIntoViewIfNeeded();
-  const boxes = await cards.evaluateAll((all) => all.map((card) => { const box = card.getBoundingClientRect(); return { top: Math.round(box.top), left: box.left, right: box.right }; }));
-  expect(boxes.filter((box) => box.top === boxes[0].top)).toHaveLength(2);
+  // The first row is read once its two cards have come to rest: they rise in one after the other (app/site.css, [data-reveal]).
+  const read = () => cards.evaluateAll((all) => all.map((card) => { const box = card.getBoundingClientRect(); return { top: Math.round(box.top), left: box.left, right: box.right }; }));
+  await expect.poll(async () => { const all = await read(); return all.filter((box) => box.top === all[0].top).length; }).toBe(2);
+  const boxes = await read();
   for (const box of boxes) {
     expect(box.left).toBeGreaterThanOrEqual(0);
     expect(box.right).toBeLessThanOrEqual(390);

@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { Hero } from "@/components/site/hero";
 import { Opening } from "@/components/site/opening";
+import { ArriveAtPlace } from "@/components/site/arrive-at-place";
 import { SiteMotion } from "@/components/site/motion";
 import { LayupRail } from "@/components/site/layup-rail";
 import { RepairSequence } from "@/components/site/repair-sequence";
@@ -139,6 +140,7 @@ export function SiteHome() {
     <main id="main" className="an-site">
       <Opening />
       <SiteMotion />
+      <ArriveAtPlace />
       <LayupRail />
       <Hero />
 
