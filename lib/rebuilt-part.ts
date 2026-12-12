@@ -38,7 +38,7 @@ const BASE: Record<string, string> = { width_mm: "the base wall's width, across 
 const SECTION: Record<string, string> = {
   width_mm: "the width of the part's section, across it (x)",
   height_mm: "the height of the part's section (z), from its bottom to its top: z points from the wall most of its walls stand on toward them, or square to a closed box's widest side",
-  length_mm: "the part's length, along it (y), which every wall of its section runs",
+  length_mm: "the part's length, along it (y), end to end",
 };
 const SECTION_STEPS: Record<string, [string, string, string]> = {
   x: ["across it (x)", "its side where x is least", "in from its other side"],
@@ -76,6 +76,9 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
   if (isSection(held)) {
     if (name in SECTION) return SECTION[name];
     const step = STEP.exec(name);
+    if (step && step[1] === "y") {  // where a wall starts or ends short of the part's ends (ADR-0226 amendment 21)
+      return `where a wall of the section starts or ends along the part (y), short of its ends (a stiffener running out): the ${ordinal(Number(step[2]))} such place from its end where y is least (a place as far in from its other end moves with it)`;
+    }
     if (step && step[1] in SECTION_STEPS) {
       const [way, start, mirror] = SECTION_STEPS[step[1]];
       return `where a wall of the section stands or turns, ${way}: the ${ordinal(Number(step[2]))} such place from ${start} (a place as far ${mirror} moves with it)`;
