@@ -25,6 +25,9 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
   for a service not available yet is answered in the catalog's words, with no more try.
 - `root_of`: when the sentence says the root or the tip of a wing whose map leaves open which end that is, the plan asks, naming both
   ends in the server's words, and the model is not called.
+- `tip_asked` (amendment 15): a sentence asking how far the tip or the free end moves, with no step reading a point, has a probe added
+  before the solve at the middle of the free end's longest edge, the end no support holds across from one held whole; with no such
+  one end, or two walls' edges there equally long, none is added and the answer is the largest displacement.
 - `change_part_setup`: the plan's changes made in order on a copy of a setup, a pure function, for the plan and for its approval.
 - A step's line is the engineer's to read, in plain words: the setup's ids a change makes or takes the place of (R1, S1, L1) are kept in
   its change (`effect`), never in its line, which says only that it replaces what was there before. Walls a name of the sentence names
@@ -294,6 +297,13 @@ VERTICAL = re.compile(r"\bvertical(?:ly)?\b")
 PULL = re.compile(r"\b(?:pull\w*|tension|tensile|stretch\w*)\b")
 PUSH = re.compile(r"\b(?:push\w*|compress\w*)\b")
 ROOT_WORDS = re.compile(r"\b(root|tip)s?\b")
+# How far the tip moves, asked in words (ADR-0171 amendment 15): the tip or the free end named as the place that moves ("the tip
+# deflection", "the displacement at the free end", "how far does the tip move", "how much will the free end deflect"); a largest
+# deflection asked beside a load at the tip is not one
+_TIP = r"(?:the\s+|its\s+)?(?:tip|free[\s-]+end)"
+TIP_MOVES = re.compile(rf"\b(?:tip|free[\s-]+end)(?:'s)?\s+(?:will\s+|would\s+)?(?:deflect|displace|move|sag|drop|rotat)\w*"
+                       rf"|\b(?:deflection|displacement|movement|sag|drop)s?\s+(?:at|of)\s+{_TIP}\b"
+                       rf"|\bhow\s+far\s+(?:does\s+|do\s+|will\s+|would\s+)?{_TIP}\b")
 # A design's target and its most plies, only as the sentence writes them (ADR-0174): a number after the words strength ratio, or just
 # before them, and a whole number of plies with at most, no more than, up to or a maximum beside it. A safety factor, a margin or a
 # reserve factor is not read as a strength ratio: it is asked back.
@@ -453,6 +463,7 @@ class EdgeGroup:
     walls: list[str]
     lies_in: list[str] = field(default_factory=list)
     end: tuple[int, str, float] | None = None
+    mirrors: str | None = None  # the end across the part from it, when the part's shape is its own mirror image between them
 
 
 @dataclass
@@ -690,6 +701,35 @@ def _box(part_map: dict[str, Any], edges: list[Edge]) -> tuple[list[float], list
     return [min(low[k] for low in lows) for k in range(3)], [max(high[k] for high in highs) for k in range(3)]
 
 
+def _mirrored(part_map: dict[str, Any], edges: list[Edge], k: int, twice_middle: float, tol: float) -> bool:
+    """Whether the part is its own mirror image across the plane halfway between its two ends along axis k: each edge's middle
+    reflected there is the middle of an edge as long, and each hole's centre the centre of a hole of the same kind and size. Then the
+    two ends are alike, and either may be the one the words name."""
+    holes = []
+    for wall in part_map.get("walls") or []:
+        for hole in (wall.get("holes") or []) if isinstance(wall, dict) else []:
+            centre = _vec(hole.get("centre_mm")) if isinstance(hole, dict) else None
+            if centre is None:
+                return False
+            holes.append((centre, (hole.get("is"), hole.get("diameter_mm"), hole.get("size_mm"))))
+    places = [(edge.centre_mm, edge.length_mm) for edge in edges] + holes
+    if any(centre is None for centre, _ in places):
+        return False
+    slack = 10 * tol
+
+    def same(a, b) -> bool:
+        return (abs(a - b) <= slack if isinstance(a, (int, float)) and isinstance(b, (int, float))
+                else all(same(x, y) for x, y in zip(a, b, strict=True)) if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple))
+                and len(a) == len(b) else a == b)
+
+    for centre, size in places:
+        image = list(centre)
+        image[k] = twice_middle - image[k]
+        if not any(same(size, other_size) and same(image, list(other)) for other, other_size in places):
+            return False
+    return True
+
+
 def _edge_groups(part_map: dict[str, Any], walls: dict[str, Wall], span: int | None) -> tuple[dict[str, EdgeGroup], dict]:
     """The edge groups (see the module) and each edge's canonical edge: the first one, in the map's order, along the same seam (two
     surfaces' edges with the same middle and length). A solid's edges are each their own: two walls of a solid share a side face, each
@@ -739,6 +779,11 @@ def _edge_groups(part_map: dict[str, Any], walls: dict[str, Wall], span: int | N
                 lies_in = [w for w in owners if all(e.centre_mm is not None and abs(e.centre_mm[k] - extreme) <= slack for e in walls[w].edges)]
                 words = f"the {kind} at {axis} = {_mm(coord)} mm" + (", an end of the span" if span == k else "")
                 groups[f"end-{axis}-{side}"] = EdgeGroup(f"end-{axis}-{side}", words, at, owners, lies_in, (k, side, coord))
+        if span is None:  # a wing's root and tip are told apart by `root_of`, never taken as alike
+            for k, axis in enumerate(AXES):
+                low, high = groups.get(f"end-{axis}-low"), groups.get(f"end-{axis}-high")
+                if low is not None and high is not None and _mirrored(part_map, edges, k, box[0][k] + box[1][k], tol):
+                    low.mirrors, high.mirrors = high.id, low.id
     seen = [frozenset(canonical[e.key] for e in group.edges) for group in groups.values()]
     for wall in walls.values():
         free = [edge for edge in wall.edges if edge.free]
@@ -1027,6 +1072,8 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
         entry = {"id": group.id, "is": group.words, "walls": group.walls, "edges": len(kept), "length_mm": round(sum(e.length_mm for e in kept), 1)}
         if group.lies_in:
             entry["lying_in_it"] = group.lies_in
+        if group.mirrors:
+            entry["alike"] = group.mirrors
         groups.append(entry)
     view: dict[str, Any] = {
         "sentence": sentence,
@@ -1550,6 +1597,66 @@ def _probe_on_edge(args: dict[str, Any], wall: str, sentence: str, offer: Offer,
     out.line = (f"Read the middle of {_walls_words([wall], sentence, offer)}'s edge at {offer.groups[group].words} "
                 f"({', '.join(_mm(v) for v in point)} mm): how far it moves and every ply's stress through the thickness there")
     return out
+
+
+def tip_asked(sentence: str) -> str | None:
+    """The words of the sentence asking how far the tip or the free end moves, as it writes them; None when none do."""
+    found = TIP_MOVES.search(sentence.lower())
+    return sentence[found.start():found.end()] if found else None
+
+
+def _tip_of(sentence: str, offer: Offer) -> list[str] | None:
+    """The walls the sentence says the tip is of: those a name or an id names right after it ("the free end of the stiffener") or as
+    its owner just before it ("the web's tip"); None when it names none there."""
+    found = TIP_MOVES.search(sentence.lower())
+    if found is None:
+        return None
+    after = re.match(r"\s+of\s+(?:the\s+|its\s+)?([^,.;:?!]{1,50})", sentence[found.end():])
+    before = re.search(r"([^,.;:?!]{1,40}?)(?:'s|’s)\s+(?:\w+\s+)?$", sentence[:found.start()])
+    walls: list[str] = []
+    for words in [m.group(1) for m in (after, before) if m is not None]:
+        walls += [w for named in names_in(words, offer) for w in named["walls"]]
+        walls += [w for w in offer.walls if re.search(rf"(?<![a-z0-9]){w.lower()}(?![a-z0-9])", words.lower())]
+    return [w for w in offer.walls if w in walls] or None
+
+
+def _tip_probe(sentence: str, setup: dict[str, Any], offer: Offer, index: int) -> tuple | None:
+    """A probe at the tip, when the sentence asks how far the tip or the free end moves and no step reads a point (ADR-0171 amendment
+    15): the middle of the free end's longest edge, of the walls the sentence says the tip is of when it names any. The free end is the
+    one end of the part no support holds across from an end whose every edge a support holds (a cantilever's); with no such end, or
+    more than one, or two walls' edges there equally long, there is no probe, and the answer is the largest displacement as before. A
+    wing's tip is asked about as its root is (`root_of`), so its walls are never read here."""
+    quote = tip_asked(sentence)
+    if quote is None or "probe" not in tools_on_offer(offer) or offer.span is not None or _quote_reason(quote, sentence):
+        return None
+    held = {offer.canonical.get((p.get("wall"), p.get("edge")), (p.get("wall"), p.get("edge")))
+            for s in setup.get("supports") or [] if isinstance(s, dict) for p in s.get("on") or [] if isinstance(p, dict)}
+
+    def held_edges(group: EdgeGroup) -> int:
+        return sum(1 for e in group.edges if offer.canonical.get(e.key, e.key) in held)
+
+    free = []
+    for group in offer.groups.values():
+        if group.end is None or held_edges(group):
+            continue
+        axis, side, _ = group.end
+        other = offer.groups.get(f"end-{AXES[axis]}-{'low' if side == 'high' else 'high'}")
+        if other is not None and held_edges(other) == len(other.edges):
+            free.append(group)
+    if len(free) != 1:
+        return None
+    end = free[0]
+    named = _tip_of(sentence, offer)
+    edges = sorted((e for e in end.edges if e.centre_mm is not None and (named is None or e.wall in named)), key=lambda e: -e.length_mm)
+    if not edges or (len(edges) > 1 and edges[1].length_mm >= edges[0].length_mm - 1e-6 * edges[0].length_mm):
+        return None
+    if sum(1 for e in end.edges if e.wall == edges[0].wall) != 1:
+        return None
+    typed = _probe_on_edge({"edges": [end.id]}, edges[0].wall, sentence, offer, Typed())
+    if typed.reasons:
+        return None
+    typed.line = f"The tip, the end no support holds: {typed.line[0].lower()}{typed.line[1:]}"
+    return index, "probe", typed, quote, None
 
 
 def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence: str, offer: Offer, out: Typed) -> Typed:
@@ -3534,6 +3641,17 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     except ChangeRefused as exc:
         out.reasons.append(f"step {changes[exc.index - 1][0]}: {exc.reason}")
         return out
+    if solved_at is not None and run_tool in ("solve", "study", "cases") and not any(entry[1] == "probe" for entry in planned):
+        tip = _tip_probe(sentence, setup, offer, solved_at)
+        if tip is not None:  # the tip the sentence asks how far it moves, read where the solve reads it (ADR-0171 amendment 15)
+            at = next(n for n, entry in enumerate(planned) if entry[1] == run_tool)
+            planned.insert(at, tip)
+            changes = [(index, typed.change) for index, _, typed, _, _ in planned if typed is not None]
+            try:
+                setup, effects = change_part_setup(offer.setup, [change for _, change in changes])
+            except ChangeRefused as exc:
+                out.reasons.append(f"step {changes[exc.index - 1][0]}: {exc.reason}")
+                return out
     try:
         check = checker(offer.nameless_map, setup)
     except CheckRefused as exc:
