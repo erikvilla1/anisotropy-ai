@@ -61,6 +61,9 @@ POINT_CLEAR = 2.0  # the largest displacement is read more than this many of the
 # elements that hold the force's point and those round them on the coarsest mesh, where its displacement is the mesh's
 ROUGH_ORDER = 1.0  # an estimate made at an order the series shows below this is said to be rough: the rule's order is then its guess
 STUDY_MOST = part_hole_study.STUDY_MOST  # the study's ceiling where the solve states none: the hosted job's
+TIE_AT_REST = 1e-9  # the corners' check solves the finest mesh again only where `facet_shell.tie_share` passes this: the most, as a
+# share in the energy norm, a firmer penalty could move the answer. Round-off: flat parts measured 3e-20 to 9e-19, a folded channel
+# 3e-3 to 6e-3 (ADR-0182 amendment 18), so nothing lies near it
 QUANTITY = "part largest displacement"  # what the series is in `hole_study.FORMAL_ORDERS`, the one table of the orders a study settles at
 
 
@@ -183,30 +186,51 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
     check = study_check(chosen, found, series, limit, most, bool(refused), capped, answered, time.perf_counter() - began)
     if len(chosen) >= 2 and chosen[0]["size_mm"] > chosen[-1]["size_mm"]:
         finest, tighter = chosen[-1]["size_mm"], (chosen[0]["size_mm"] / chosen[-1]["size_mm"]) ** 2
+        with timed("corner_check_s"):  # what the check costs where it solves nothing again: the bound alone
+            share = tie_share_of(answered, tighter)
         corners = corner_check(entries[finest], points, float(found.get("clear_mm") or 0.0), tighter, lambda: run(
-            step_path, part_map, setup, None, workdir, ccx, None, None, model=answered.model, drilling=facet_shell.DRILLING * tighter))
+            step_path, part_map, setup, None, workdir, ccx, None, None, model=answered.model, drilling=facet_shell.DRILLING * tighter),
+            share=share)
         joined(check, corners)
     answered.answer["checks"] = [c for c in answered.answer["checks"] if c.get("name") != DISPLACEMENT_CHECK] + [check]
     return answered
 
 
-def corner_check(made: dict, points: list[np.ndarray], clear_mm: float, tighter: float, again: Callable[[], Solved]) -> dict:
+def tie_share_of(answered: Solved, tighter: float) -> float | None:
+    """`facet_shell.tie_share` of the answer's own solution for the penalty `tighter` times larger: the most, in the energy norm, the
+    corners' solve could move it by; None where the solve kept no solution of our shell's (a stand-in's)."""
+    solution = getattr(answered, "facet", None)
+    return None if solution is None else facet_shell.tie_share(solution, facet_shell.DRILLING * tighter)
+
+
+def corner_check(made: dict, points: list[np.ndarray], clear_mm: float, tighter: float, again: Callable[[], Solved],
+                 share: float | None = None) -> dict:
     """Whether the series judged one model on its meshes (ADR-0182 amendments 10 and 11, fea/docs/theory.md Section 20.11). Our
     shell ties a wall's rotation about its normal, which at a fold is the other wall's bending rotation, to the wall's own rotation in
     its plane: beside a fold by a grip that holds as the elements shrink (`facet_shell.FOLD_GRIP`), elsewhere by a penalty per unit
     area (`facet_shell.DRILLING`), which loosens a joint as they shrink. The finest mesh (`made`, its entry in the series) is solved
     again by `again` with the penalty `tighter` times larger, the square of the first judged size over the finest, which ties any joint
     the penalty holds as firmly as on the first; the share its largest displacement, read where the study reads it, moves by. A part
-    whose joints are all folds hardly moves; one that moves by more than `hole_study.SETTLED` mixed the mesh with the joint."""
+    whose joints are all folds hardly moves; one that moves by more than `hole_study.SETTLED` mixed the mesh with the joint.
+
+    Where the penalty holds nothing in the answer itself, the mesh is not solved again (ADR-0182 amendment 18): `share`
+    (`tie_share_of`) bounds, in the energy norm, how far the firmer penalty could move the solution, and at `TIE_AT_REST` or under,
+    round-off, the second solve would return the first. A flat part bent out of its plane is one: it has no joint. The check then
+    passes with `moved` 0 and `solved_again` False, and says so."""
     started = time.perf_counter()
     largest, _ = largest_away(made, points, clear_mm)
+    if share is not None and share <= TIE_AT_REST:
+        return {"passed": True, "moved": 0.0, "tighter": round(float(tighter), 6), "largest_mm": round(largest, 6),
+                "held_mm": round(largest, 6), "mark": hole_study.SETTLED, "seconds": round(time.perf_counter() - started, 2),
+                "solved_again": False, "tie_share": float(share)}
     with timed("corner_check_s"):
         solved = again()
     held, _ = largest_away({"moved": np.linalg.norm(solved.displacements, axis=1) / MM, "nodes": made["nodes"]}, points, clear_mm)
     moved = abs(held - largest) / max(abs(largest), 1e-300)
     return {"passed": bool(moved <= hole_study.SETTLED), "moved": float(moved), "tighter": round(float(tighter), 6),
             "largest_mm": round(largest, 6), "held_mm": round(held, 6), "mark": hole_study.SETTLED,
-            "seconds": round(time.perf_counter() - started, 2)}
+            "seconds": round(time.perf_counter() - started, 2), "solved_again": True,
+            **({} if share is None else {"tie_share": float(share)})}
 
 
 def joined(check: dict, corners: dict) -> None:
@@ -215,6 +239,11 @@ def joined(check: dict, corners: dict) -> None:
     part's corners are modelled, saying what the meshes read but not the estimate, which is kept beside it as the series gave it. The
     corners' check says its own sentence in either case."""
     check["corners"] = corners
+    if corners.get("solved_again") is False:  # nothing for a firmer joint to move: said as it is, with no solve to report
+        corners["says"] = ("no joint between walls is held by the tie that loosens as the elements shrink: in this answer the tie carries "
+                           "nothing, so holding it as firmly as on the first mesh moves no displacement, and the finest mesh was not "
+                           "solved again")
+        return
     by = "less than 0.01 %" if corners["moved"] < 1e-4 else f"{100 * corners['moved']:.2g} %"
     said = f"solved again with each joint between walls held as firmly as on the first mesh, its largest displacement moves by {by}"
     corners["says"] = f"{said}, {'within' if corners['passed'] else 'past'} the {100 * hole_study.SETTLED:g} %"

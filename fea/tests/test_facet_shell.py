@@ -506,6 +506,41 @@ def twisted_beam(along: int, across: int, t: float, load: str, drilling: float |
     return float(np.mean(solved.displacement[tip, :3] @ force)), solved
 
 
+def test_a_firmer_tie_moves_a_solution_by_no_more_than_its_share_bounds_and_a_flat_plate_not_at_all():
+    """`tie_share` (Section 20.11): with no solve, the most a firmer drilling tie can move a solution, in the energy norm. On a
+    strip kinked by 5 degrees at its middle, a joint the fold finder does not see, clamped at one end and pushed across and out of
+    its plane at the other, the tie works: solved again with the tie five times firmer the strip moves by less than the bound. On a
+    flat plate bent by a pressure the tie holds nothing, the bound is round-off, and the plate solved again is the same plate."""
+    firmer = 5.0 * facet_shell.DRILLING
+
+    def kinked(drilling):
+        rise = math.tan(math.radians(5.0))
+        nodes, elements, index = grid(16, 4, lambda a, b: (0.2 * a, 0.05 * b, rise * abs(0.2 * a - 0.1)))
+        shell = FacetShell(nodes, elements, np.zeros(len(elements), dtype=int), (isotropic(70e9, 0.3, 2e-3),), np.array([1.0, 0.0, 0.0]),
+                           drilling=drilling)
+        tip = [index(16, j) for j in range(5)]
+        forces = np.zeros((len(nodes), DOFS))
+        forces[tip, 1], forces[tip, 2] = 10.0 / len(tip), 3.0 / len(tip)
+        return solve_facet(shell, {(index(0, j), d): 0.0 for j in range(5) for d in range(DOFS)}, forces)
+
+    base, again = kinked(None), kinked(firmer)
+    assert not facet_shell.fold_elements(base.shell).any(), "a kink under the fold finder's 20 degrees"
+    K = facet_shell.assemble_facet(base.shell)
+    u, du = base.displacement.ravel(), (again.displacement - base.displacement).ravel()
+    moved = math.sqrt(float(du @ (K @ du)) / float(u @ (K @ u)))
+    bound = facet_shell.tie_share(base, firmer)
+    assert 1e-3 < moved <= bound * (1 + 1e-9) and bound < 0.01, (moved, bound)
+    assert facet_shell.tie_share(base, facet_shell.DRILLING) == 0.0, "the tie as solved gains nothing"
+
+    nodes, elements, index = grid(8, 6, lambda a, b: (0.3 * a, 0.2 * b, 0.0))
+    held = {(index(i, j), d): 0.0 for i in range(9) for j in range(7) if i in (0, 8) or j in (0, 6) for d in range(DOFS)}
+    plates = [solve_facet(FacetShell(nodes, elements, np.zeros(len(elements), dtype=int), (laminate([0, 45, -45, 90, 90, -45, 45, 0], 0.125e-3),),
+                                     np.array([1.0, 0.0, 0.0]), drilling=drilling), held, pressure=np.full(len(elements), 2.0e3))
+              for drilling in (None, firmer)]
+    assert facet_shell.tie_share(plates[0], firmer) < 1e-12
+    assert np.abs(plates[1].displacement - plates[0].displacement).max() < 1e-9 * np.abs(plates[0].displacement).max()
+
+
 def stored_twice(solved) -> float:
     """Twice the strain energy of a solution, the sum of its elements' stretching, bending and shear at their centres times their area."""
     corners = solved.shell.nodes[solved.shell.elements]
