@@ -597,6 +597,29 @@ test("a result whose mesh is too coarse beside a hole says so on the card and in
   expect(errors).toEqual([]);
 });
 
+test("a solve's answer shows while its second solver's check still runs, with a line that says so and no files yet (ADR-0170 amendment 3)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  // the skin panel's solve as recorded, held at its last stage: the job gives the answer it has, with no second solver's check yet
+  const last = PANEL.polls.at(-1) as { result: PartResult };
+  const early = { ...last.result, checks: last.result.checks.filter((c) => c.name !== "twin"), standing: undefined };
+  const polls = [...PANEL.polls.slice(0, -1), { ...PANEL.polls[1], state: "running", stage: "twin", result: null, early }];
+  const asked = await api(page, PANEL, [planner("part-plan-answered")], planner("part-approve-answered"), polls);
+  await drop(page, "skin-panel.stp");
+  await expect(page.getByTestId("part-model")).toHaveAttribute("data-walls", "1");
+  await say(page, "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve and tell me which wall has the lowest strength ratio");
+  await page.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("part-second-running")).toHaveText("A second solver is still checking this answer.", { timeout: 30_000 });
+  await expect(page.getByTestId("part-card-answer")).toContainText("9.44");
+  await expect(page.getByTestId("part-balance")).toHaveAttribute("data-passed", "true");
+  await expect(page.getByTestId("part-second")).toHaveCount(0);
+  // the run is not done: its step still runs, no answer is given from it, and no model file is offered
+  const job = String(PANEL.polls[0].job_id);
+  expect(asked.steps.map((s) => `${s.n} ${s.body.state} ${s.body.job ?? "-"}`)).toEqual([`5 running ${job}`]);
+  await expect(page.getByTestId("plan-answer")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("a solve the API refuses as too large says its sentence in the chat, reports the solve failed with its job, and skips the answer", async ({ page }) => {
   const approval = planner("part-approve-answered");
   const refusal = "This part is too large to solve here: within the 30,000 elements of 8 plies a solve here takes, the element size would be 41 mm, "

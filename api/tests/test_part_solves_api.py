@@ -85,6 +85,13 @@ answer = {"schema": "anisotropy.part-result.v1", "state": "solved",
           "checks": [{"name": "equilibrium", "passed": True, "says": "balanced"}], "seconds": 0.9, "seen": seen}
 if then == "STANDING":  # the answer's own checks read into one standing, as the real job adds it (ADR-0186 amendment 1)
     answer["standing"] = {"schema": "anisotropy.part-standing.v1", "trusted": False, "situations": ["peak-at-singular-point", "unsettled"]}
+if then == "EARLY":  # the answer told before the second solver's check ends, as the real job tells it (ADR-0170 amendment 3), then held
+    (out / "part-result-early.json").write_text(json.dumps(answer))
+    progress.write_text(json.dumps({"stage": "twin", "done": stages, "stages": [*stages, "twin"], "coupon": None, "attempt": None,
+                                    "outputs": {"part_result_early": str((out / "part-result-early.json").resolve())}}))
+    while not pathlib.Path(__file__).with_name("release").exists():
+        time.sleep(0.02)
+    answer["checks"].append({"name": "twin", "passed": True, "says": "a second solver agrees"})
 (out / "part-result.json").write_text(json.dumps(answer))
 outputs = {"part_result": str((out / "part-result.json").resolve())}
 if then == "FILES":  # the model as the two files the real tool writes beside its part-result (ADR-0180)
@@ -407,6 +414,31 @@ def test_a_person_sees_only_their_own_solves(behind_access):
 
 # ------------------------------------------------------------------------------------------- through the job queue (ADR-0056)
 
+def early_answer(job_id) -> dict:
+    """The solve's status once it gives its answer early."""
+    deadline = time.monotonic() + 30
+    while True:
+        status = client.get(f"{SOLVES}/{job_id}").json()
+        if status.get("early") is not None:
+            return status
+        assert status["state"] in ("queued", "running") and time.monotonic() < deadline, status
+        time.sleep(0.02)
+
+
+def test_a_running_solve_gives_its_answer_before_its_second_solvers_check_ends_and_the_result_only_once_done(here):
+    """ADR-0170 amendment 3: while the job's last stage runs, its status carries the answer as the solve left it; the result stays
+    empty until the job is done, and then the early answer is gone from the status."""
+    _, tmp_path = here
+    started = client.post(SOLVES, json=sent(then="EARLY")).json()
+    assert "early" not in started
+    status = early_answer(started["job_id"])
+    assert status["state"] == "running" and status["stage"] == "twin" and status["result"] is None
+    assert status["early"]["walls"][0]["lowest_strength_ratio"] == 37.62 and [c["name"] for c in status["early"]["checks"]] == ["equilibrium"]
+    (tmp_path / "release").touch()
+    done = ended(started["job_id"])
+    assert done["state"] == "done" and "early" not in done and [c["name"] for c in done["result"]["checks"]] == ["equilibrium", "twin"]
+
+
 @pytest.fixture
 def queue(tmp_path, monkeypatch, empty_runs, checker, stand_in):
     """The API's container (`queue`, with the hosted tier's per-person limit) and one solver container sharing one store and the test
@@ -461,6 +493,26 @@ def test_through_the_queue_the_file_waits_in_the_store_never_the_row_and_is_gone
                             "faults_fixed": solver_faults.fixed_here()}
     kept = json.dumps([run.inputs, run.response, run.error])
     assert "part.step" not in kept and "request.json" not in kept and "ISO-10303" not in kept and "anisotropy.part-map.v1" not in kept
+
+
+@needs_test_database
+def test_through_the_queue_the_early_answer_is_read_from_the_store_while_the_solver_runs_and_is_gone_from_it_once_the_run_ends(queue, tmp_path, monkeypatch):
+    front, solver, store, table = queue
+    monkeypatch.setattr(coupon_jobs, "LOOK_S", 0.05)
+    job_id = uuid.UUID(client.post(SOLVES, json=sent(then="EARLY")).json()["job_id"])
+    job = solver.take(job_id)
+    status = early_answer(job_id)  # the API's container has no file of the job: the row lists the early answer, the store holds it
+    assert status["state"] == "running" and status["stage"] == "twin" and status["result"] is None
+    assert status["early"]["displacement"]["largest_mm"] == 4.552
+    assert input_key(str(job_id), coupon_jobs.PART_EARLY) in store.objects and fetch_job(table, job_id).stored == {
+        coupon_jobs.PART_EARLY_KEY: input_key(str(job_id), coupon_jobs.PART_EARLY)}
+    (tmp_path / "release").touch()
+    finished(table, job)
+    assert set(store.objects) == {job_output_key(str(job_id), "part-result.json")}, "the early answer went with the inputs"
+    done = client.get(f"{SOLVES}/{job_id}").json()
+    assert done["state"] == "done" and "early" not in done and done["result"]["checks"][-1]["name"] == "twin"
+    row = fetch_job(table, job_id)
+    assert coupon_jobs.PART_EARLY_KEY not in row.stored and coupon_jobs.PART_EARLY_KEY not in row.outputs
 
 
 @needs_test_database

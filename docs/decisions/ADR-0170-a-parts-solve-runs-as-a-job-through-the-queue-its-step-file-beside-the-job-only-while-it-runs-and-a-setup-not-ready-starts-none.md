@@ -165,3 +165,21 @@ The time is the job tool's, from the check to the answer read. The memory is the
 - `cd fea && uv run pytest -q tests/test_calculix.py tests/test_part_rigid.py tests/test_part_job.py`: 46 passed. New tests hold the table reading to the row by row reading on a real file and a made one (signs, exponents, the smallest and largest numbers), the decomposition to the whole one for 1 to 3,000 rows, and the pieces a job files.
 - UNVERIFIED: the hosted solvers (2 cores); a job's pieces read back from the hosted jobs table.
 
+## Amendment 3, 2026-12-12 (a running solve gives its answer before its second solver's check ends)
+
+**Context.** A part our shell answers is checked by a second solver on the same mesh as the job's last stage (ADR-0182 amendment 4). The answer is complete before that check starts: the job already wrote the part-result then, so that a job stopped during the check leaves it. But the status gave a result only once the job was done, so the page showed nothing until the check ended. On five part jobs timed on 2026-12-12 (amendment 2, then ADR-0182 amendments 18 and 19) the check is 6 to 97 s of jobs of 9 to 167 s: about half to 70 % of each. The founder asked for faster solves and chose this change on a card ("All three changes", 2026-12-11).
+
+**Options.**
+1. End the job at the answer and run the second solver's check as a job of its own. Rejected: one answer would live in two jobs, and the receipt, the per-person limit and the files all hang on the one job.
+2. Show a result in `result` while the job runs. Rejected: every reader of `result` (the plan's steps, the agents' tools, the verification, the kept solve) takes it as the done job's answer, checked and with its standing.
+3. A field of its own, `early`, read only while the job runs. Chosen.
+
+**Decision.** Before its second solver's check starts, the job writes the answer as it stands to a file of its own (`part-result-early.json`, never written again) and lists it in its progress under `part_result_early`; its outcome never lists it. `GET /v1/part-solves/{id}` answers `early`, that file's part-result, while the job is `running` and the file is listed; `result` stays empty until the job is `done`, and `early` is then gone. The early answer holds the numbers the result will hold and has no second solver's check and no standing yet. Through the queue the solver files it in the store beside the job's inputs as soon as the tool lists it, and it is removed with them at every end of a run (`forget_inputs`: done, refused, stopped, swept or left by a process that stopped). The part's page shows the early answer in its results card with the line "A second solver is still checking this answer."; the plan's step stays running, no answer is given in the chat from it, and the model files and the values by element come once the job is done, as before. Nothing an agent's tool reads changes: `part_job` gives `result` once done.
+
+**Evidence.**
+- `fea/tests/test_part_job.py`: the early file equals the final part-result without its second solver's check and its standing; the progress lists it and the outcome does not.
+- `api/tests/test_part_solves_api.py`: a running solve gives `early` and no `result`, a done one `result` and no `early`; through the queue the API's container reads it from the store while the solver runs, and once the run ends the store holds the part-result alone. 25 passed with a test database.
+- `tests/part-page.test.ts` and `tests/browser/part.spec.ts`: the reader takes `early` only from a running solve and only when it is a part-result; the page shows the card with the line, no second solver's line, no answer in the chat and the step still running.
+- Times: with the early answer, the five parts' answers are on the page after about 3, 2, 29, 21 and 68 s of jobs of 9, 11, 104, 42 and 167 s (each job's stages before `twin`, from its filed timings).
+- UNVERIFIED: not yet seen on the hosted site; the page asks the job every few seconds, so the answer shows within one look of the solver filing it.
+

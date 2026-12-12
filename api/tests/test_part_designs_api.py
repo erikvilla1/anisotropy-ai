@@ -538,7 +538,10 @@ def test_a_public_panel_solved_with_a_probe_reads_its_plies_through_the_thicknes
     across = status["result"]["paths"][0]
     assert across["id"] == "A1" and len(across["points"]) == 9 and across["off_wall"] == 0
     assert across["points"][4]["N_N_per_mm"][0] == pytest.approx(probe["resultants"]["N_N_per_mm"][0], rel=1e-6)  # the probe's point
-    running = [poll for poll in polls if poll["state"] == "running"][-1]
+    # the page's fixture of a running solve is one that has no answer yet; once the solve has it, a running poll carries it (ADR-0170 amendment 3)
+    running = [poll for poll in polls if poll["state"] == "running" and "early" not in poll][-1]
+    assert all(poll["state"] == "running" and poll["result"] is None and poll["early"]["schema"] == "anisotropy.part-result.v1"
+               for poll in polls if "early" in poll)
     probed = {"about": "The skin panel as its page holds it, with a probe at its middle and a path across it there: the setup the MCP server's stand-in solves "
                        "into part-probe-running.json and part-probe-done.json (ADR-0198)", "read": {"map": page["read"]["map"]},
               "setup": {**page["setup"], "probes": PANEL_PROBE, "paths": PANEL_PATH}}
@@ -598,7 +601,10 @@ def test_a_public_panel_solved_as_solid_layers_reads_the_stresses_between_its_pl
     between = result["walls"][0]["interlaminar"]
     assert between["tau_xz"]["largest"]["beside"] is not None and between["tau_xz"]["largest_away"] is not None
     assert any(c["name"] == "bricks through the plies" for c in result["checks"])
-    running = [poll for poll in polls if poll["state"] == "running"][-1]
+    # the page's fixture of a running solve is one that has no answer yet; once the solve has it, a running poll carries it (ADR-0170 amendment 3)
+    running = [poll for poll in polls if poll["state"] == "running" and "early" not in poll][-1]
+    assert all(poll["state"] == "running" and poll["result"] is None and poll["early"]["schema"] == "anisotropy.part-result.v1"
+               for poll in polls if "early" in poll)
     solid = {"about": "The skin panel as its page holds it, its walls solved as solid layers with a probe at its middle: the setup the MCP server's "
                       "stand-in solves into part-solid-running.json and part-solid-done.json (ADR-0201)", "read": {"map": page["read"]["map"]},
              "setup": {**page["setup"], "probes": PANEL_PROBE, "elements": "solid"}}
@@ -666,7 +672,10 @@ def test_a_public_panels_natural_frequencies_are_found_with_its_clamp_held_and_i
     assert hz == sorted(hz) and hz[0] > 0
     assert result["standing"]["opening"].startswith("Lowest natural frequency")
     assert {c["name"]: c["passed"] for c in result["checks"]}["mass"]
-    running = [poll for poll in polls if poll["state"] == "running"][-1]
+    # the page's fixture of a running solve is one that has no answer yet; once the solve has it, a running poll carries it (ADR-0170 amendment 3)
+    running = [poll for poll in polls if poll["state"] == "running" and "early" not in poll][-1]
+    assert all(poll["state"] == "running" and poll["result"] is None and poll["early"]["schema"] == "anisotropy.part-result.v1"
+               for poll in polls if "early" in poll)
     modes = {"about": "The skin panel as its page holds it, clamped at one end with its load taken off, its six lowest natural frequencies "
                       "asked for: the setup the MCP server's stand-in solves into part-modes-running.json and part-modes-done.json (ADR-0202)",
              "read": {"map": page["read"]["map"]}, "setup": {**page["setup"], **MODES}}
@@ -704,7 +713,10 @@ def test_a_public_panel_pressed_at_its_free_end_buckles_at_a_factor_of_its_load_
     verdicts = {c["name"]: c["verdict"] for c in result["standing"]["checks"]}
     assert verdicts["buckling"] == "fail" and result["standing"]["trusted"] is False
     assert f"Lowest buckling factor {factors[0]:.4g}" in result["standing"]["opening"]
-    running = [poll for poll in polls if poll["state"] == "running"][-1]
+    # the page's fixture of a running solve is one that has no answer yet; once the solve has it, a running poll carries it (ADR-0170 amendment 3)
+    running = [poll for poll in polls if poll["state"] == "running" and "early" not in poll][-1]
+    assert all(poll["state"] == "running" and poll["result"] is None and poll["early"]["schema"] == "anisotropy.part-result.v1"
+               for poll in polls if "early" in poll)
     buckling = {"about": "The skin panel as its page holds it, clamped at one end, its free end pressed with 2 kN instead of pulled, its "
                          "four lowest buckling factors asked for: the setup the MCP server's stand-in solves into part-buckling-running.json "
                          "and part-buckling-done.json (ADR-0202 amendment 1)",
