@@ -137,7 +137,7 @@ def not_placed(statement: str, spans: Iterable[str], lengths_mm: Iterable[Decima
     said = _plain(statement)
     held = _held(said, spans)
     # the markers are read where the statement keeps its lines, then found again in its plain form by their order
-    markers = _markers(statement, said)
+    markers = list_markers(statement, said)
     sizes = list(lengths_mm)
     stated = list(values)
     left: list[str] = []
@@ -159,7 +159,7 @@ def not_placed(statement: str, spans: Iterable[str], lengths_mm: Iterable[Decima
     return left
 
 
-def _markers(statement: str, said: str) -> set[int]:
+def list_markers(statement: str, said: str) -> set[int]:
     """Where in the plain statement (`_plain`) each list marker's number starts: the markers as the statement writes them, with its
     lines, matched in order to the same digits followed by "." or ")" in the plain text."""
     wanted: list[str] = []
