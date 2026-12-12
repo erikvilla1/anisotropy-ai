@@ -4789,7 +4789,7 @@
    "doors": [
     "start"
    ],
-   "words": "One round hole through the panel: diameter as written, with diameter_unit; then where it is: centred true when the sentence says the centre or the middle of the panel, or across (how far its centre is across the width from one long edge) and along (how far along the length from one end), each as written, with across_unit and along_unit. Where the sentence does not say where the hole is, centred is false and across and along are null.",
+   "words": "One round hole through the panel: diameter as written, with diameter_unit (a fraction of an inch as written, \"1/4\"); then where it is: centred true when the sentence says the centre or the middle of the panel, or across (how far its centre is across the width from one long edge) and along (how far along the length from one end), each as written, with across_unit and along_unit; across is middle, with no unit, for a hole on the centreline that runs along the length, and along is middle for one at mid-length. Where the sentence does not say where the hole is, centred is false and across and along are null.",
    "takes": {},
    "input": null,
    "route": null,

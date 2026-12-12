@@ -162,3 +162,52 @@ def test_the_value_is_the_exact_quotient_whatever_the_numbers():
         assert Decimal(got.text) == got.value if got.exact else abs(Decimal(got.text) - got.value) <= abs(got.value) * Decimal("1e-11")
         back = derive("ratio", {"ratio": f"a/h = {r}", "size": f"a = {a} mm"}, sentence, quoted=lambda q, s: q in s)
         assert back == got
+
+
+# ------------------------------------------------------------------ amendment 1: a multiple, a count's whole, plies counted in a layup
+def test_a_ratio_written_as_a_multiple_is_the_size_before_the_number_over_the_size_after_times():
+    sentence = "A strip whose length is 40 times its thickness, with a thickness of 2 mm."
+    got = derive("ratio", {"ratio": "length is 40 times its thickness", "size": "a thickness of 2 mm"}, sentence)
+    assert (got.name, got.text, got.line) == ("length", "80", "length = 40 × 2 mm = 80 mm")
+    other = "Take span = 20 × the depth, with depth = 12 mm."
+    assert derive("ratio", {"ratio": "span = 20 × the depth", "size": "depth = 12 mm"}, other).line == "span = 20 × 12 mm = 240 mm"
+    back = "A length of 300 mm, 15 times that of the width."
+    with pytest.raises(NotDerived) as asked:  # "that" names no size: which is 15 times the width is the engineer's to say
+        derive("ratio", {"ratio": "15 times that of the width", "size": "A length of 300 mm"}, back)
+    assert asked.value.ask and "does not say which size is 15 times the width" in asked.value.why
+    words = "A strip 40 times as long as it is thick, 1.5 mm thick, and a web twice as deep."
+    assert derive("ratio", {"ratio": "40 times as long as it is thick", "size": "1.5 mm thick"}, words).line == (
+        "length = 40 × 1.5 mm = 60 mm"), "each size named by its word: long is a length, thick a thickness"
+    plain = "A plate 300 × 200 mm, 50 mm wide."
+    with pytest.raises(NotDerived) as two:  # a "×" between two sizes is no multiple
+        derive("ratio", {"ratio": "300 × 200 mm", "size": "50 mm wide"}, plain)
+    assert not two.value.ask and "writes 2 numbers" in two.value.why
+
+
+def test_a_count_of_equal_parts_and_the_size_of_each_give_their_whole():
+    sentence = "Sixteen plies, each 0.125 mm, make the laminate; four bays of 150 mm make the span."
+    got = derive("whole", {"count": "Sixteen plies", "each": "each 0.125 mm"}, sentence, name="thickness")
+    assert (got.name, got.value, got.unit, got.text, got.line) == ("thickness", Decimal(2), "mm", "2", "thickness = Sixteen × 0.125 mm = 2 mm")
+    assert derive("whole", {"count": "four bays", "each": "150 mm"}, sentence, name="span").line == "span = four × 150 mm = 600 mm"
+    with pytest.raises(NotDerived) as wrong:
+        derive("whole", {"count": "0.125 mm", "each": "each 0.125 mm"}, sentence, name="thickness")
+    assert "is a size, not a count" in wrong.value.why
+
+
+def test_a_count_of_plies_is_read_from_the_layup_as_written_with_its_mirror_counted():
+    sentence = "Plies from the top: 0, 45, -45, 90, 90, -45, 45, 0, each 0.2 mm. A 2 mm laminate [0/90]2s."
+    got = derive("whole", {"count": "0, 45, -45, 90, 90, -45, 45, 0", "each": "each 0.2 mm"}, sentence, name="thickness")
+    assert (got.text, got.line) == ("1.6", "thickness = 8 × 0.2 mm = 1.6 mm, 8 plies counted in 0, 45, -45, 90, 90, -45, 45, 0")
+    shared = derive("share", {"total": "A 2 mm laminate", "count": "[0/90]2s"}, sentence, name="ply thickness")
+    assert shared.line == "ply thickness = 2 mm / 8 = 0.25 mm, 8 plies counted in [0/90]2s"
+    one = "Plies [90], each 0.2 mm, and 16 plies of 0.2 mm."
+    assert derive("whole", {"count": "[90]", "each": "each 0.2 mm"}, one, name="thickness").text == "0.2", "a bracket makes one ply a layup"
+    assert derive("whole", {"count": "16 plies", "each": "0.2 mm"}, one, name="thickness").text == "3.2", "a number alone is a count, never a ply at 16"
+
+
+def test_a_value_named_in_several_words_is_named_by_its_last_word_too():
+    sentence = "Twelve plies, each 0.25 mm thick; the strip is 30 times the thickness long, so its length is 30 times its thickness."
+    first = derive("whole", {"count": "Twelve plies", "each": "each 0.25 mm"}, sentence, name="laminate thickness")
+    got = derive("ratio", {"ratio": "its length is 30 times its thickness", "size": "@laminate thickness"}, sentence,
+                 known={"laminate thickness": first})
+    assert got.line == "length = 30 × 3 mm = 90 mm"
