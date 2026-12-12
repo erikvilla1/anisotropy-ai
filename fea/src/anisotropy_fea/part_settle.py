@@ -22,6 +22,13 @@ or, before three are, the three ending at the finest that fits, going coarser. T
 it (a rough estimate where the series closes at an order below 1), or, where it cannot estimate one, says the displacement is not
 known from this mesh.
 
+The series starts coarser (ADR-0182 amendment 19): the rule needs three meshes, not three finer than the answer's, and two coarser
+ones cost a fraction of the answer's own solve where two finer cost several times it. So the part is first solved at `RATIO` and
+`RATIO` squared times the answer's size, and where the displacement has settled on those three and the answer is `steady` (its mesh
+check, its standing's singular points, its walls' lowest strength ratios against the mesh before), the answer is the mesh the part
+was first solved on. Otherwise the series goes on finer as above, and from the size it always ended on the displacement alone
+decides, so the worst case is the series above with two cheap solves before it.
+
 Our shell ties each wall's rotation about its normal to its rotation in its plane; where walls meet, that rotation is the other
 wall's bending rotation. Beside a fold the tie keeps its grip as the elements shrink (`facet_shell.FOLD_GRIP`, ADR-0182 amendment
 11); elsewhere it is a penalty per unit area (`facet_shell.DRILLING`), which would loosen a joint the fold finder did not see, one
@@ -47,8 +54,9 @@ import numpy as np
 
 from . import facet_shell, hole_study, part_hole_study
 from .part_shell import ELEMENT as OUR_ELEMENT
+from .part_standing import standing_of
 from .stopwatch import timed
-from .part_solve import GROWN_SPARE, HOLE_CHECK, MM, PartSolveRefused, PartTooLarge, Solved, _and, expected_elements, most_elements_for, \
+from .part_solve import GROWN_SPARE, HOLE_CHECK, MESH_CHECK, MM, PartSolveRefused, PartTooLarge, Solved, _and, expected_elements, most_elements_for, \
     narrow_elements, solve
 
 RATIO = hole_study.RATIO  # each step of the series: the element size over this, the rows across a narrow wall times it, to whole rows
@@ -61,6 +69,10 @@ POINT_CLEAR = 2.0  # the largest displacement is read more than this many of the
 # elements that hold the force's point and those round them on the coarsest mesh, where its displacement is the mesh's
 ROUGH_ORDER = 1.0  # an estimate made at an order the series shows below this is said to be rough: the rule's order is then its guess
 STUDY_MOST = part_hole_study.STUDY_MOST  # the study's ceiling where the solve states none: the hosted job's
+COARSER = 2  # the series starts this many steps coarser than the answer's size (ADR-0182 amendment 19): with the answer's they are the
+# three the rule needs, for about 0.64 of the answer's own solve, where two finer ones cost about 7 times it
+MOST_EARLY = 3  # from this many meshes at the answer's size or finer, the displacement's estimate alone ends the series, as it always
+# did; before that it must also be `steady`
 TIE_AT_REST = 1e-9  # the corners' check solves the finest mesh again only where `facet_shell.tie_share` passes this: the most, as a
 # share in the energy norm, a firmer penalty could move the answer. Round-off: flat parts measured 3e-20 to 9e-19, a folded channel
 # 3e-3 to 6e-3 (ADR-0182 amendment 18), so nothing lies near it
@@ -85,9 +97,11 @@ def sized(size_mm: float) -> float:
 
 def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None, workdir: Path | str | None = None,
            ccx: str | None = None, most_elements: int | None = None, on_stage: Callable[[str], None] | None = None,
-           solve_at: Callable[..., Solved] | None = None) -> Solved:
+           solve_at: Callable[..., Solved] | None = None, coarser_first: bool = True) -> Solved:
     """The part solved and its holes settled (`part_hole_study.settle`, the same arguments) and, where our shell answered it, solved
-    again with its whole mesh refined until the displacement settles (see the module). Returns the finest solve of the series the
+    again on a series of whole meshes until the displacement settles (see the module). With `coarser_first` the series starts
+    `COARSER` steps coarser than the answer's size and may end before the size the study used to end on (`steady`, ADR-0182
+    amendment 19); without it the series starts at the answer's size, as before that amendment. Returns the finest solve of the series the
     estimate is made on, with the check of its displacement (`DISPLACEMENT_CHECK`): the meshes judged (each size, rows, elements, the
     largest displacement and the probes' displacements), each quantity's estimate, whether it settled, whether at the ceiling. `solve_at`
     stands in for `part_solve.solve` (a test's)."""
@@ -142,6 +156,21 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
         return entries[size]
 
     series: list[dict] = []
+    if coarser_first:  # the meshes coarser than the answer's, the coarsest first: each a fraction of the answer's cost (amendment 19)
+        for step in range(1, COARSER + 1):
+            larger = sized(size0 * RATIO**step)
+            started = time.perf_counter()
+            try:
+                solved[larger] = run(step_path, part_map, setup, larger, workdir, ccx, most_elements, None, round_a_hole=round_a_hole,
+                                     size_rule=rule, across=rows_at(larger, size0, rows0))
+            except PartSolveRefused:  # a part too small or too narrow to mesh coarser: the series starts where it can
+                break
+            series.insert(0, {**entry(larger), "seconds": round(time.perf_counter() - started, 2)})
+            entries[larger] = series[0]
+        del grown[1:]  # what a mesh holds over its estimate is learnt from the answer's size down, as before: the ceiling's own question
+    coarser = len(series)
+    earliest = size0 / RATIO ** (MOST_EARLY - 1) * (1 + 1e-5)  # at this size and finer (a size is kept to six figures, `sized`) the
+    # displacement alone decides, as it did
     size = size0
     limit, capped = False, False
     while True:
@@ -150,9 +179,10 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
             limit = bool(too_large) and not refused
             break
         series.append(made)
-        if len(series) >= 3 and judged(series[-3:], points)["settled"]:
+        if len(series) >= 3 and judged(series[-3:], points)["settled"] and (
+                made["size_mm"] <= earliest or steady(solved[series[-2]["size_mm"]], solved[made["size_mm"]], part_map, setup)):
             break
-        if len(series) >= MOST_MESHES:
+        if len(series) - coarser >= MOST_MESHES:
             capped = True
             break
         if not fits(size / RATIO):
@@ -183,7 +213,8 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
     answered = solved[chosen[-1]["size_mm"]]
     if answered is not first:
         carry_holes(first, answered)
-    check = study_check(chosen, found, series, limit, most, bool(refused), capped, answered, time.perf_counter() - began)
+    check = study_check(chosen, found, series, limit, most, bool(refused), capped, answered, time.perf_counter() - began,
+                        coarser=chosen[-1]["size_mm"] >= size0 * (1 - 1e-9) and chosen[0]["size_mm"] > size0 * (1 + 1e-9))
     if len(chosen) >= 2 and chosen[0]["size_mm"] > chosen[-1]["size_mm"]:
         finest, tighter = chosen[-1]["size_mm"], (chosen[0]["size_mm"] / chosen[-1]["size_mm"]) ** 2
         with timed("corner_check_s"):  # what the check costs where it solves nothing again: the bound alone
@@ -194,6 +225,29 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
         joined(check, corners)
     answered.answer["checks"] = [c for c in answered.answer["checks"] if c.get("name") != DISPLACEMENT_CHECK] + [check]
     return answered
+
+
+def steady(before: Solved, last: Solved, part_map: dict, setup: dict) -> bool:
+    """Whether a series may end on `last` before the size the study used to end on (ADR-0182 amendment 19): its mesh is fine enough
+    beside the part's small features (the mesh check, which a finer mesh could pass where this one does not); no wall's lowest strength
+    ratio lies within the standing's reach of a singular point (`part_standing`, a reach in elements, so a finer mesh can clear it; a
+    standing that cannot be read is not steady); and every wall's lowest strength ratio is within `hole_study.SETTLED` of the one the
+    mesh before it read. The displacement's own estimate is the caller's. This settles no strength ratio: it only keeps the study from
+    ending early on a mesh whose stresses still move or cannot be trusted where a finer one's could, and there it goes on to the meshes
+    it always solved."""
+    if any(check.get("name") == MESH_CHECK and not check.get("passed") for check in last.answer.get("checks") or []):
+        return False
+    standing = standing_of(last.answer, part_map, setup)
+    if standing is None or any(check["name"] == "singular point" and check["verdict"] == "warn" for check in standing["checks"]):
+        return False
+    earlier = {wall["id"]: wall.get("lowest_strength_ratio") for wall in before.answer["walls"]}
+    for wall in last.answer["walls"]:
+        now, then = wall.get("lowest_strength_ratio"), earlier.get(wall["id"])
+        if (now is None) != (then is None):
+            return False
+        if now is not None and abs(now - then) > hole_study.SETTLED * abs(now):
+            return False
+    return True
 
 
 def tie_share_of(answered: Solved, tighter: float) -> float | None:
@@ -346,8 +400,9 @@ def carry_holes(first: Solved, answered: Solved) -> None:
 
 
 def study_check(chosen: list[dict], found: dict, series: list[dict], limit: bool, most: int, refused: bool, capped: bool,
-                answered: Solved, seconds: float) -> dict:
-    """The check of the part's displacement as the study leaves it, in the part-result's words."""
+                answered: Solved, seconds: float, coarser: bool = False) -> dict:
+    """The check of the part's displacement as the study leaves it, in the part-result's words. `coarser`: the three judged end on the
+    answer's own size, the two before it coarser (ADR-0182 amendment 19), which the sentence says as it is."""
     settled = bool(found["settled"]) and len(chosen) == 3
     clear = found.get("clear_mm")
     away = f" more than {clear:.3g} mm from a point force" if clear else ""
@@ -367,8 +422,9 @@ def study_check(chosen: list[dict], found: dict, series: list[dict], limit: bool
     elif settled:
         how = ("the element size and the rows across narrow walls together" if any(e["rows"] for e in chosen)
                else f"its elements {RATIO:g} times smaller at each step")
-        says = (f"refined whole, {how}, until the displacement settled: {of}, and {estimated}, under the "
-                f"{100 * hole_study.SETTLED:g} % taken as settled")
+        opened = (f"solved on two coarser meshes as well, {how.replace('smaller', 'larger')}, and the displacement had settled" if coarser
+                  else f"refined whole, {how}, until the displacement settled")
+        says = f"{opened}: {of}, and {estimated}, under the {100 * hole_study.SETTLED:g} % taken as settled"
     else:
         why = (f"refined whole as far as {most:,} elements allow" if limit and not refused
                else "refined whole until the part could not be meshed finer" if refused
@@ -393,4 +449,4 @@ def study_check(chosen: list[dict], found: dict, series: list[dict], limit: bool
                            for q in found["quantities"]],
             "left": left, "order": order, "rough": bool(rough), "clear_mm": clear, "largest_away_mm": found.get("scale_mm"),
             "at_mm": found.get("at_mm"), "mark": hole_study.SETTLED, "ratio": RATIO, "most": most, "at_the_limit": limit,
-            "capped": capped, "seconds": round(seconds, 1)}
+            "capped": capped, "seconds": round(seconds, 1), "coarser": bool(coarser)}
