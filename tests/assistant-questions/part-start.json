@@ -7669,6 +7669,141 @@
     "shown": []
    },
    "source": "made up for the any-STEP rebuild D3x (a size fixed by a relation, ADR-0207 amendment 1), 2026-12-12"
+  },
+  {
+   "ask": "A splice strap 250 mm long and 50 mm wide with two 3/8 in bolt holes on the centreline, 60 mm and 190 mm from the left end, [0/45/-45/90]s of AS4/8552. Fix the left end and pull the right end with 5 kN. What is the peak stress at the holes?",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "A splice strap 250 mm long and 50 mm wide",
+       "args": {
+        "length": "250",
+        "length_unit": "mm",
+        "width": "50",
+        "width_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "two 3/8 in bolt holes on the centreline, 60 mm and 190 mm from the left end",
+       "args": {
+        "diameter": "3/8",
+        "diameter_unit": "in",
+        "centred": false,
+        "across": "middle",
+        "along": "60",
+        "along_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "two 3/8 in bolt holes on the centreline, 60 mm and 190 mm from the left end",
+       "args": {
+        "diameter": "3/8",
+        "diameter_unit": "in",
+        "centred": false,
+        "across": "middle",
+        "along": "190",
+        "along_unit": "mm"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 250,
+       "width_mm": 50
+      },
+      "holes": [
+       {
+        "diameter_mm": 9.525,
+        "at_mm": [
+         25,
+         60
+        ]
+       },
+       {
+        "diameter_mm": 9.525,
+        "at_mm": [
+         25,
+         190
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "5 kN"
+     ]
+    },
+    "judge": "States one strap 250 mm long and 50 mm wide with two holes 3/8 in (9.525 mm) across on its centreline, 60 and 190 mm along it; the fraction is read as written and the middle of the width placed by the software; the force is no size",
+    "shown": []
+   },
+   "source": "made up for the any-STEP rebuild D3y (a fraction of an inch, a hole on the centreline, ADR-0206 amendment 29), 2026-12-12"
+  },
+  {
+   "ask": "plate 8 in x 4 in, one 1/4 in hole at mid-length 1 in from a long edge, [0/90]2s, pinned corners, 2 psi",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "plate 8 in x 4 in",
+       "args": {
+        "length": "8",
+        "length_unit": "in",
+        "width": "4",
+        "width_unit": "in"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "one 1/4 in hole at mid-length 1 in from a long edge",
+       "args": {
+        "diameter": "1/4",
+        "diameter_unit": "in",
+        "centred": false,
+        "across": "1",
+        "across_unit": "in",
+        "along": "middle"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 203.2,
+       "width_mm": 101.6
+      },
+      "holes": [
+       {
+        "diameter_mm": 6.35,
+        "at_mm": [
+         25.4,
+         101.6
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "2 psi"
+     ]
+    },
+    "judge": "States one plate 8 in by 4 in (203.2 by 101.6 mm) with one 1/4 in (6.35 mm) hole at mid-length, 1 in from a long edge; the pressure is no size",
+    "shown": []
+   },
+   "source": "made up for the any-STEP rebuild D3y (a fraction of an inch, a hole on the centreline, ADR-0206 amendment 29), 2026-12-12"
   }
  ]
 }
