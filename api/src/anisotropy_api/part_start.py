@@ -41,7 +41,7 @@ from typing import Any
 from anisotropy_engine.shape_standing import drawn_standing
 
 from . import specialists, tool_list
-from .planner import Checked, Planned, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with, said_back
+from .planner import Checked, Planned, _decimal, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with, said_back
 from .planner_kinds import _count, _number, _step
 from .proposals import UNREAD_REASONS, _plain, numbers_written, unit_named
 
@@ -49,7 +49,7 @@ DRAWN_PART = "anisotropy.drawn-part.v1"  # `anisotropy_fea.drawn_part.SCHEMA`; t
 SPECIALIST = specialists.load("part-start")
 DESIGN_TOOL = "use_design"  # shown only with designs the library found close to the statement (ADR-0215)
 OFFERED = SPECIALIST.tools_offered("part")
-RESIZE_TOOL = "change_size"  # shown only for a part that is already a design of the library, alone (ADR-0215)
+RESIZE_TOOL = "change_size"  # shown only for a part that has named sizes (a library design, ADR-0215, or rebuilt from its file, ADR-0226), alone
 TOOLS = tuple(name for name in OFFERED if name not in (DESIGN_TOOL, RESIZE_TOOL))  # what every statement is shown: the shape stated by its own sizes
 WITH_DESIGNS = (*TOOLS, DESIGN_TOOL)  # what a statement the library holds designs close to is shown
 TOOL_WORDS: dict[str, str] = {name: words for name, (words, _) in tool_list.step_words("start", OFFERED, "part").items()}
@@ -286,7 +286,7 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
                 out.reasons.append(f"the part cannot be drawn at these sizes: {refusal.rstrip('.')}")
                 return out
             description, scaled_with = follows
-    words = {"mm": " mm", "degrees": " degrees", "count": ""}
+    words = {"mm": " mm", "degrees": " degrees", "count": "", "percent": " %"}
     given = [f"{about[name]['is']} {value:g}{words.get(about[name]['unit'], '')}" for name, (value, _) in said.items()]
     line = f"Start from the library's {shown['name']}" + (f", with {'; '.join(given)}" if given else "")
     if proposed and scaled_with:
@@ -434,12 +434,15 @@ def make_start(assistant: Any, statement: str, calls: list, draw: Drawer | None 
 
 
 # ------------------------------------------------------------------------------- a named size of a drawn design changed (ADR-0215)
-RESIZE_RULE = ("The part is already drawn: it is the design of our library shown under part, at the sizes shown. State only what the "
+RESIZE_RULE = ("The part is already drawn: it is the part shown under part, at the sizes shown, either a design of our library or "
+               "the engineer's own part rebuilt from its file as named sizes. State only what the "
                "sentence asks to change of its shape, one change_size step for each size changed, with the sentence's own words for "
                "it as the quote. A size the sentence does not ask to change gets no step. What the sentence asks of the material, "
                "the plies, the supports, the loads or the runs is not yours and needs no step and no mention. A change of the shape "
-               "that no named size of the design makes (another outline, a feature the design does not have) is listed under unread "
-               "as not offered, never fitted to a size.")
+               "that no named size of the part makes (another outline, a feature the part does not have) is listed under unread "
+               "as not offered, never fitted to a size. A NACA four-digit airfoil the sentence names by its digits stands for three "
+               "sizes, each in percent of the chord: its camber, where its camber is largest and its thickness (NACA 4415: 4, 40 and "
+               "15); a step changes each of them that differs from the part's, quoting the digits.")
 HOWS = ("to", "more", "less")
 RESIZE_ARGS = ("name", "value", "unit", "how")
 
@@ -467,17 +470,62 @@ def resize_schema() -> dict[str, Any]:
 
 
 def part_shown(design: dict[str, Any], sizes: dict[str, Any]) -> dict[str, Any]:
-    """A part that is a library design as the model is shown it: the design (what `design_library.design` answers) with each named size
-    at the value the part has (`sizes`, the model's own)."""
+    """A part that is a library design as the model is shown it: the design (what `design_library.design` answers, or for a part
+    rebuilt from its own file what `rebuilt_part.rebuilt_design` answers, ADR-0226) with each named size at the value the part has
+    (`sizes`, the model's own)."""
     return {"design": design["id"], "name": design["name"], "is": design["words"],
             "sizes": [{"name": size["name"], "is": size["role"], "value": sizes[size["name"]], "unit": size["unit"]} for size in design["sizes"]]}
+
+
+NACA_DIGITS = re.compile(r"\bNACA[\s-]*(\d)(\d)(\d\d)\b", re.IGNORECASE)  # a four-digit designation as a sentence writes it
+NACA_SHARES = {"camber_percent": lambda m: Decimal(m[1]), "camber_position_percent": lambda m: 10 * Decimal(m[2]),
+               "thickness_percent": lambda m: Decimal(m[3])}
+
+
+def naca_share(name: str, quote: str) -> Decimal | None:
+    """The value a NACA four-digit designation the quote writes gives a size of the airfoil it names (ADR-0226 amendment 14): its
+    first digit the camber in percent of the chord, its second where the camber is largest in tenths of it, its last two the
+    thickness; None where the size is none of those or the quote writes no designation, or more than one."""
+    found = NACA_DIGITS.findall(quote)
+    if name not in NACA_SHARES or len(found) != 1:
+        return None
+    return NACA_SHARES[name]((None, *found[0]))
 
 
 def _whole(value: Decimal) -> bool:
     return value == value.to_integral_value()
 
 
-def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None) -> Checked:
+def size_said(size: dict[str, Any]) -> str:
+    """A named size as a sentence names it: its role as the design states it ("the diameter of each lightening hole"), and a count as
+    the number of what it counts ("the number of lightening holes", where the role is "how many lightening holes")."""
+    role = str(size["is"])
+    return f"the number of {role.removeprefix('how many ')}" if size["unit"] == "count" and role.startswith("how many ") else role
+
+
+def opening(text: str) -> str:
+    """Words that open a sentence: the first letter a capital."""
+    return text[:1].upper() + text[1:]
+
+
+def held_back(changed: dict[str, int | float], part: dict[str, Any], may_change: dict[str, Any] | None) -> str | None:
+    """The question asked back, in the server's words, when a size change goes where the engineer does not let it (ADR-0224 amendment
+    1): a size marked fixed, or a value outside the range it may take. None when every change keeps to what may change."""
+    about = {size["name"]: size for size in part["sizes"]}
+    units = {"mm": " mm", "degrees": "°", "count": ""}
+    for name, value in changed.items():
+        limit = (may_change or {}).get(name)
+        role, unit = opening(size_said(about[name])), units.get(about[name]["unit"], "")
+        if limit is False:
+            return f"{role} is fixed on this part, so it is not changed. May it change?"
+        if isinstance(limit, dict) and not limit["from"] <= value <= limit["to"]:
+            return (f"{role} may change from {float(limit['from']):g} to {float(limit['to']):g}{unit} on this part, and {value:g}{unit} "
+                    "is outside that. Change it all the same, or keep it within the range?")
+    return None
+
+
+def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None,
+                 may_change: dict[str, Any] | None = None) -> Checked:
     """The size changes held to the rule before they are kept: each names a size of the design, once; its value is a number the
     sentence writes, a length with the unit its quote writes; the new size is the value (`to`) or the part's size grown or shrunk by
     it, a sum done here and never by the model; a count stays a whole number of 1 or more and a length above zero; and the part can be
@@ -527,6 +575,11 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
             value = None if why else Decimal(count)
         elif unit == "degrees":
             value, why = _number(args.get("value"), sentence, f"the size {name}", named=True)
+        elif unit == "percent":  # a share of the chord (ADR-0226 amendment 14), written, or given by the NACA digits the quote writes
+            value, why = _number(args.get("value"), sentence, f"the size {name}", named=True)
+            given = naca_share(name, quote)
+            if why and given is not None and _decimal(str(args.get("value")).strip().rstrip("%").strip()) == given:
+                value, why = given, None
         else:
             value, _, why = _length(args.get("value"), args.get("unit"), sentence, name, quote)
             why = f"the size {name}: {why}" if why else None
@@ -538,14 +591,20 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
             out.reasons.append(f"the size {name} would be {new}, not a whole number of 1 or more")
         elif unit == "mm" and new <= 0:
             out.reasons.append(f"the size {name} would be {new} mm, not a size")
+        elif unit == "percent" and not 0 <= new <= 100:
+            out.reasons.append(f"the size {name} would be {_mm(new)} %, not a share from 0 to 100 %")
         elif new == was:
-            out.reasons.append(f"the size {name} is {was} already: a step changes a size")
+            out.reasons.append(f"the size {name} is {_mm(was)} already: a step changes a size")
         else:
             changed[name] = (_mm(new), quote)
     if out.reasons:
         return out
     if not changed:
         out.reasons.append(no_step_reason(out.unread))
+        return out
+    asked = held_back({name: value for name, (value, _) in changed.items()}, part, may_change)
+    if asked is not None:  # what the engineer lets change holds: asked back, never changed past it
+        out.question = asked
         return out
     new_description = json.loads(json.dumps(description))
     for name, (value, _) in changed.items():
@@ -555,7 +614,7 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
         if refusal:
             out.reasons.append(f"the part cannot be drawn at these sizes: {refusal.rstrip('.')}")
             return out
-    words = {"mm": " mm", "degrees": " degrees", "count": ""}
+    words = {"mm": " mm", "degrees": " degrees", "count": "", "percent": " %"}
     sizes = {name: value for name, (value, _) in changed.items()}
     for n, (name, (value, quote)) in enumerate(changed.items(), start=1):
         unit = words.get(about[name]["unit"], "")
@@ -567,10 +626,13 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
     return out
 
 
-def make_resize(assistant: Any, sentence: str, calls: list, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None) -> Planned:
-    """The size changes a sentence asks of a part that is a library design: one call to the model and one more try with the reasons."""
+def make_resize(assistant: Any, sentence: str, calls: list, part: dict[str, Any], description: dict[str, Any], draw: Drawer | None = None,
+                may_change: dict[str, Any] | None = None) -> Planned:
+    """The size changes a sentence asks of a part that has named sizes (a library design, or rebuilt from its own file): one call to
+    the model and one more try with the reasons. `may_change`, what the engineer lets change (ADR-0224 amendment 1), is held by code
+    alone: the model is shown the part as before."""
     return plan_with(assistant, calls, view=lambda refused: resize_view(sentence, part, refused), schema=resize_schema(),
-                     check=lambda raw: check_resize(raw, sentence, part, description, draw), system=SPECIALIST.instructions)
+                     check=lambda raw: check_resize(raw, sentence, part, description, draw, may_change), system=SPECIALIST.instructions)
 
 
 def resize_digest(description: dict[str, Any]) -> str:

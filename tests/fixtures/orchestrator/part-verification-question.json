@@ -1,0 +1,1263 @@
+{
+ "staged": {
+  "id": "2dd5f48e-a422-4974-a1fe-fb4efa794ec9",
+  "kind": "part",
+  "project": null,
+  "ask": "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %.",
+  "state": "staged",
+  "stages": [
+   {
+    "n": 1,
+    "id": "4ace0170-c8d4-41b5-a797-f402271ee5e0",
+    "agents": [
+     "verification"
+    ],
+    "shown": [
+     "Verification"
+    ],
+    "does": "Hold the result against the value stated",
+    "words": [
+     "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %."
+    ],
+    "from_result": false,
+    "only_reads": true,
+    "approval": "engineer",
+    "state": "planned",
+    "plan": null,
+    "step_agents": {},
+    "run": null,
+    "facts": null,
+    "note": null,
+    "changes": [],
+    "replaced": [],
+    "again": [],
+    "verification": null
+   }
+  ],
+  "question": null,
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "calls": 1,
+  "most_calls": 12,
+  "most_stages": 6,
+  "requests_left": 30,
+  "created_at": "2026-12-11T04:40:17.253988+00:00",
+  "withheld": false,
+  "run_id": "141dbe3c-1b53-4371-9248-eea49448bc77",
+  "not_placed": []
+ },
+ "proposed": {
+  "id": "2dd5f48e-a422-4974-a1fe-fb4efa794ec9",
+  "kind": "part",
+  "project": null,
+  "ask": "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %.",
+  "state": "waiting",
+  "stages": [
+   {
+    "n": 1,
+    "id": "4ace0170-c8d4-41b5-a797-f402271ee5e0",
+    "agents": [
+     "verification"
+    ],
+    "shown": [
+     "Verification"
+    ],
+    "does": "Hold the result against the value stated",
+    "words": [
+     "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %."
+    ],
+    "from_result": false,
+    "only_reads": true,
+    "approval": "engineer",
+    "state": "waiting",
+    "plan": null,
+    "step_agents": {},
+    "run": null,
+    "facts": {
+     "tool": "verification",
+     "state": "rule proposed",
+     "round": null,
+     "lines": [
+      "The movement of P1 (at (30, 240, 0) mm on W1) reads within 5 % of 5.83 mm, a test's value: between 5.538 and 6.122 mm.",
+      "The article's load, as you state it: 0.5 lbf, which is 2.224 N."
+     ],
+     "answer": [],
+     "question": null
+    },
+    "note": null,
+    "changes": [],
+    "replaced": [],
+    "again": [],
+    "verification": {
+     "job": "958b528a-8892-47c6-bd3e-878457fc3d9c",
+     "rule": {
+      "schema": "anisotropy.pass-rule.v1",
+      "ask": "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %.",
+      "targets": [
+       {
+        "quantity": "displacement_size",
+        "at": "P1",
+        "ply": null,
+        "face": null,
+        "value": "5.83 mm",
+        "tolerance": "within 5 %",
+        "source": "test",
+        "quote": "the test measured 5.83 mm of deflection at the tip P1"
+       }
+      ],
+      "article": [
+       {
+        "kind": "load",
+        "quote": "a tip load of 0.5 lbf"
+       }
+      ],
+      "lines": [
+       "The movement of P1 (at (30, 240, 0) mm on W1) reads within 5 % of 5.83 mm, a test's value: between 5.538 and 6.122 mm."
+      ],
+      "article_lines": [
+       "The article's load, as you state it: 0.5 lbf, which is 2.224 N."
+      ],
+      "passes_when": "the line holds",
+      "not_read": [],
+      "digest": "7b8da92f2bd19d94"
+     },
+     "question": null,
+     "rounds": [],
+     "skills": [],
+     "plans": []
+    }
+   }
+  ],
+  "question": null,
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "calls": 2,
+  "most_calls": 12,
+  "most_stages": 6,
+  "requests_left": 30,
+  "created_at": "2026-12-11T04:40:17.253988+00:00",
+  "withheld": false,
+  "run_id": "743fe88a-e698-477f-ac25-4643568af4d5",
+  "not_placed": []
+ },
+ "asked": {
+  "id": "2dd5f48e-a422-4974-a1fe-fb4efa794ec9",
+  "kind": "part",
+  "project": null,
+  "ask": "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %.",
+  "state": "waiting",
+  "stages": [
+   {
+    "n": 1,
+    "id": "4ace0170-c8d4-41b5-a797-f402271ee5e0",
+    "agents": [
+     "verification"
+    ],
+    "shown": [
+     "Verification"
+    ],
+    "does": "Hold the result against the value stated",
+    "words": [
+     "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %."
+    ],
+    "from_result": false,
+    "only_reads": true,
+    "approval": "engineer",
+    "state": "waiting",
+    "plan": null,
+    "step_agents": {},
+    "run": null,
+    "facts": {
+     "tool": "verification",
+     "state": "ask",
+     "round": 1,
+     "lines": [
+      "The movement of P1 (at (30, 240, 0) mm on W1) reads within 5 % of 5.83 mm, a test's value: between 5.538 and 6.122 mm.",
+      "The article's load, as you state it: 0.5 lbf, which is 2.224 N."
+     ],
+     "answer": [
+      "Not matched yet: the line does not hold.",
+      "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+      "Units: for the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit. It would explain all of the gap, if a unit slipped.",
+      "Loads: your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+      "One question: Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?"
+     ],
+     "question": null
+    },
+    "note": null,
+    "changes": [],
+    "replaced": [],
+    "again": [],
+    "verification": {
+     "job": "958b528a-8892-47c6-bd3e-878457fc3d9c",
+     "rule": {
+      "ask": "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %.",
+      "lines": [
+       "The movement of P1 (at (30, 240, 0) mm on W1) reads within 5 % of 5.83 mm, a test's value: between 5.538 and 6.122 mm."
+      ],
+      "digest": "7b8da92f2bd19d94",
+      "schema": "anisotropy.pass-rule.v1",
+      "article": [
+       {
+        "kind": "load",
+        "quote": "a tip load of 0.5 lbf"
+       }
+      ],
+      "targets": [
+       {
+        "at": "P1",
+        "ply": null,
+        "face": null,
+        "quote": "the test measured 5.83 mm of deflection at the tip P1",
+        "value": "5.83 mm",
+        "source": "test",
+        "quantity": "displacement_size",
+        "tolerance": "within 5 %"
+       }
+      ],
+      "not_read": [],
+      "passes_when": "the line holds",
+      "article_lines": [
+       "The article's load, as you state it: 0.5 lbf, which is 2.224 N."
+      ]
+     },
+     "plans": [],
+     "rounds": [
+      {
+       "schema": "anisotropy.verification-round.v1",
+       "n": 1,
+       "of": 3,
+       "rule": "7b8da92f2bd19d94",
+       "state": "ask",
+       "compared": [
+        {
+         "n": 1,
+         "what": "The movement of P1 (at (30, 240, 0) mm on W1)",
+         "target": "5.83 mm",
+         "within": "5 %",
+         "known": true,
+         "ours": "1.311 mm",
+         "ours_value": 1.310779,
+         "difference": "-4.519 mm",
+         "percent": -77.517,
+         "inside": false,
+         "moved": null,
+         "why": null,
+         "says": "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %."
+        }
+       ],
+       "checks": [
+        {
+         "name": "units",
+         "verdict": "suspect",
+         "says": "For the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit.",
+         "explains": "all of the gap, if a unit slipped",
+         "fix": {
+          "key": "units",
+          "kind": "ask",
+          "says": "Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?",
+          "agent": null,
+          "tool": null,
+          "words": null
+         }
+        },
+        {
+         "name": "direction",
+         "verdict": "clear",
+         "says": "No gap is a matter of sign or of which direction a movement is counted in.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "reading",
+         "verdict": "clear",
+         "says": "Each value is read at the place its target names: the movement of P1 (at (30, 240, 0) mm on W1).",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "material",
+         "verdict": "clear",
+         "says": "Every ply is a material of the library, with its source's values: im7-8552.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "layup",
+         "verdict": "to confirm",
+         "says": "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [0/90/0/90/90/0/90/0] from side A, 0 degrees along (0, 1, 0).",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "supports",
+         "verdict": "clear",
+         "says": "The supports hold the part against every rigid motion: S1 clamped.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "loads",
+         "verdict": "suspect",
+         "says": "Your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+         "explains": null,
+         "fix": {
+          "key": "loads.stated",
+          "kind": "ask",
+          "says": "Which load was the target measured under: the one your sentence states or the model's?",
+          "agent": null,
+          "tool": null,
+          "words": null
+         }
+        },
+        {
+         "name": "mesh",
+         "verdict": "clear",
+         "says": "On the meshes solved, the movement of P1 (at (30, 240, 0) mm on W1) has settled, with 7.6e-04 % estimated left.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "element",
+         "verdict": "clear",
+         "says": "A shell and a linear answer fit the part: every wall is at least 10 times as wide as its laminate is thick; the largest displacement, 1.31 mm on W1, is small enough for a linear answer.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "second solver",
+         "verdict": "not run",
+         "says": "No second solver was run for this answer.",
+         "explains": null,
+         "fix": null
+        }
+       ],
+       "fix": {
+        "key": "units",
+        "kind": "ask",
+        "says": "Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?",
+        "agent": null,
+        "tool": null,
+        "words": null
+       },
+       "situations": [
+        "unit-factor",
+        "load-differs"
+       ],
+       "answer": [
+        "Not matched yet: the line does not hold.",
+        "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+        "Units: for the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit. It would explain all of the gap, if a unit slipped.",
+        "Loads: your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+        "One question: Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?"
+       ]
+      }
+     ],
+     "skills": [
+      {
+       "name": "unit-slip",
+       "when": "the gap between a value and its target is the size a slip of units leaves",
+       "says": "A gap that is a unit's factor (an inch to a millimetre, a pound-force to a newton, a ksi to a megapascal, a power of ten) is most often a unit: of the target, or of a size, a thickness or a load in the model. It is a question, never a correction: convert nothing and change nothing until the engineer says which unit was meant, because the same factor can be a real difference. Say: \"<ours> is <factor> times <the target>, the ratio of <the units>. Is the target, or a size or a load of the model, in another unit than you meant?\""
+      },
+      {
+       "name": "article-and-model",
+       "when": "the sentence states a load or a support of the article that the model does not hold, or the supports leave the part free",
+       "says": "A target belongs to an article: what was built, how it was held, what it carried. A model can only match it when it is that article. Where the engineer's own words state a load the model does not hold, or name more places held than the model holds, the first question is which of the two is right. Ask it; never change a load or add a support to reach the number, and never choose between the sentence and the model yourself. Say: \"Your sentence states <what it says of the article>, and the model holds <what the model holds>. Which is right?\""
+      }
+     ],
+     "question": null
+    }
+   }
+  ],
+  "question": null,
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "calls": 2,
+  "most_calls": 12,
+  "most_stages": 6,
+  "requests_left": 30,
+  "created_at": "2026-12-11T04:40:17.253988+00:00",
+  "withheld": false,
+  "run_id": "f881529f-ec5a-4dc5-8ed4-de0e2563f470",
+  "not_placed": []
+ },
+ "further": {
+  "id": "2dd5f48e-a422-4974-a1fe-fb4efa794ec9",
+  "kind": "part",
+  "project": null,
+  "ask": "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %.",
+  "state": "waiting",
+  "stages": [
+   {
+    "n": 1,
+    "id": "4ace0170-c8d4-41b5-a797-f402271ee5e0",
+    "agents": [
+     "verification"
+    ],
+    "shown": [
+     "Verification"
+    ],
+    "does": "Hold the result against the value stated",
+    "words": [
+     "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %."
+    ],
+    "from_result": false,
+    "only_reads": true,
+    "approval": "engineer",
+    "state": "waiting",
+    "plan": null,
+    "step_agents": {},
+    "run": null,
+    "facts": {
+     "tool": "verification",
+     "state": "ask",
+     "round": 2,
+     "lines": [
+      "The movement of P1 (at (30, 240, 0) mm on W1) reads within 5 % of 5.83 mm, a test's value: between 5.538 and 6.122 mm.",
+      "The article's load, as you state it: 0.5 lbf, which is 2.224 N."
+     ],
+     "answer": [
+      "Not matched yet: the line does not hold.",
+      "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+      "Units: for the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit. It would explain all of the gap, if a unit slipped.",
+      "Loads: your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+      "One question: Which load was the target measured under: the one your sentence states or the model's?"
+     ],
+     "question": null
+    },
+    "note": null,
+    "changes": [],
+    "replaced": [],
+    "again": [],
+    "verification": {
+     "job": "958b528a-8892-47c6-bd3e-878457fc3d9c",
+     "rule": {
+      "ask": "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %.",
+      "lines": [
+       "The movement of P1 (at (30, 240, 0) mm on W1) reads within 5 % of 5.83 mm, a test's value: between 5.538 and 6.122 mm."
+      ],
+      "digest": "7b8da92f2bd19d94",
+      "schema": "anisotropy.pass-rule.v1",
+      "article": [
+       {
+        "kind": "load",
+        "quote": "a tip load of 0.5 lbf"
+       }
+      ],
+      "targets": [
+       {
+        "at": "P1",
+        "ply": null,
+        "face": null,
+        "quote": "the test measured 5.83 mm of deflection at the tip P1",
+        "value": "5.83 mm",
+        "source": "test",
+        "quantity": "displacement_size",
+        "tolerance": "within 5 %"
+       }
+      ],
+      "not_read": [],
+      "passes_when": "the line holds",
+      "article_lines": [
+       "The article's load, as you state it: 0.5 lbf, which is 2.224 N."
+      ]
+     },
+     "plans": [],
+     "rounds": [
+      {
+       "n": 1,
+       "of": 3,
+       "fix": {
+        "key": "units",
+        "kind": "ask",
+        "says": "Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?",
+        "tool": null,
+        "agent": null,
+        "words": null
+       },
+       "rule": "7b8da92f2bd19d94",
+       "state": "ask",
+       "answer": [
+        "Not matched yet: the line does not hold.",
+        "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+        "Units: for the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit. It would explain all of the gap, if a unit slipped.",
+        "Loads: your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+        "One question: Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?"
+       ],
+       "checks": [
+        {
+         "fix": {
+          "key": "units",
+          "kind": "ask",
+          "says": "Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?",
+          "tool": null,
+          "agent": null,
+          "words": null
+         },
+         "name": "units",
+         "says": "For the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit.",
+         "verdict": "suspect",
+         "explains": "all of the gap, if a unit slipped"
+        },
+        {
+         "fix": null,
+         "name": "direction",
+         "says": "No gap is a matter of sign or of which direction a movement is counted in.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "reading",
+         "says": "Each value is read at the place its target names: the movement of P1 (at (30, 240, 0) mm on W1).",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "material",
+         "says": "Every ply is a material of the library, with its source's values: im7-8552.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "layup",
+         "says": "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [0/90/0/90/90/0/90/0] from side A, 0 degrees along (0, 1, 0).",
+         "verdict": "to confirm",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "supports",
+         "says": "The supports hold the part against every rigid motion: S1 clamped.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": {
+          "key": "loads.stated",
+          "kind": "ask",
+          "says": "Which load was the target measured under: the one your sentence states or the model's?",
+          "tool": null,
+          "agent": null,
+          "words": null
+         },
+         "name": "loads",
+         "says": "Your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+         "verdict": "suspect",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "mesh",
+         "says": "On the meshes solved, the movement of P1 (at (30, 240, 0) mm on W1) has settled, with 7.6e-04 % estimated left.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "element",
+         "says": "A shell and a linear answer fit the part: every wall is at least 10 times as wide as its laminate is thick; the largest displacement, 1.31 mm on W1, is small enough for a linear answer.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "second solver",
+         "says": "No second solver was run for this answer.",
+         "verdict": "not run",
+         "explains": null
+        }
+       ],
+       "schema": "anisotropy.verification-round.v1",
+       "compared": [
+        {
+         "n": 1,
+         "why": null,
+         "ours": "1.311 mm",
+         "says": "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+         "what": "The movement of P1 (at (30, 240, 0) mm on W1)",
+         "known": true,
+         "moved": null,
+         "inside": false,
+         "target": "5.83 mm",
+         "within": "5 %",
+         "percent": -77.517,
+         "difference": "-4.519 mm",
+         "ours_value": 1.310779
+        }
+       ],
+       "situations": [
+        "unit-factor",
+        "load-differs"
+       ]
+      },
+      {
+       "schema": "anisotropy.verification-round.v1",
+       "n": 2,
+       "of": 3,
+       "rule": "7b8da92f2bd19d94",
+       "state": "ask",
+       "compared": [
+        {
+         "n": 1,
+         "what": "The movement of P1 (at (30, 240, 0) mm on W1)",
+         "target": "5.83 mm",
+         "within": "5 %",
+         "known": true,
+         "ours": "1.311 mm",
+         "ours_value": 1.310779,
+         "difference": "-4.519 mm",
+         "percent": -77.517,
+         "inside": false,
+         "moved": "same",
+         "why": null,
+         "says": "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %."
+        }
+       ],
+       "checks": [
+        {
+         "name": "units",
+         "verdict": "suspect",
+         "says": "For the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit.",
+         "explains": "all of the gap, if a unit slipped",
+         "fix": {
+          "key": "units",
+          "kind": "ask",
+          "says": "Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?",
+          "agent": null,
+          "tool": null,
+          "words": null
+         }
+        },
+        {
+         "name": "direction",
+         "verdict": "clear",
+         "says": "No gap is a matter of sign or of which direction a movement is counted in.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "reading",
+         "verdict": "clear",
+         "says": "Each value is read at the place its target names: the movement of P1 (at (30, 240, 0) mm on W1).",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "material",
+         "verdict": "clear",
+         "says": "Every ply is a material of the library, with its source's values: im7-8552.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "layup",
+         "verdict": "to confirm",
+         "says": "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [0/90/0/90/90/0/90/0] from side A, 0 degrees along (0, 1, 0).",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "supports",
+         "verdict": "clear",
+         "says": "The supports hold the part against every rigid motion: S1 clamped.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "loads",
+         "verdict": "suspect",
+         "says": "Your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+         "explains": null,
+         "fix": {
+          "key": "loads.stated",
+          "kind": "ask",
+          "says": "Which load was the target measured under: the one your sentence states or the model's?",
+          "agent": null,
+          "tool": null,
+          "words": null
+         }
+        },
+        {
+         "name": "mesh",
+         "verdict": "clear",
+         "says": "On the meshes solved, the movement of P1 (at (30, 240, 0) mm on W1) has settled, with 7.6e-04 % estimated left.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "element",
+         "verdict": "clear",
+         "says": "A shell and a linear answer fit the part: every wall is at least 10 times as wide as its laminate is thick; the largest displacement, 1.31 mm on W1, is small enough for a linear answer.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "second solver",
+         "verdict": "not run",
+         "says": "No second solver was run for this answer.",
+         "explains": null,
+         "fix": null
+        }
+       ],
+       "fix": {
+        "key": "loads.stated",
+        "kind": "ask",
+        "says": "Which load was the target measured under: the one your sentence states or the model's?",
+        "agent": null,
+        "tool": null,
+        "words": null
+       },
+       "situations": [
+        "unit-factor",
+        "load-differs"
+       ],
+       "answer": [
+        "Not matched yet: the line does not hold.",
+        "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+        "Units: for the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit. It would explain all of the gap, if a unit slipped.",
+        "Loads: your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+        "One question: Which load was the target measured under: the one your sentence states or the model's?"
+       ]
+      }
+     ],
+     "skills": [
+      {
+       "name": "unit-slip",
+       "when": "the gap between a value and its target is the size a slip of units leaves",
+       "says": "A gap that is a unit's factor (an inch to a millimetre, a pound-force to a newton, a ksi to a megapascal, a power of ten) is most often a unit: of the target, or of a size, a thickness or a load in the model. It is a question, never a correction: convert nothing and change nothing until the engineer says which unit was meant, because the same factor can be a real difference. Say: \"<ours> is <factor> times <the target>, the ratio of <the units>. Is the target, or a size or a load of the model, in another unit than you meant?\""
+      },
+      {
+       "name": "article-and-model",
+       "when": "the sentence states a load or a support of the article that the model does not hold, or the supports leave the part free",
+       "says": "A target belongs to an article: what was built, how it was held, what it carried. A model can only match it when it is that article. Where the engineer's own words state a load the model does not hold, or name more places held than the model holds, the first question is which of the two is right. Ask it; never change a load or add a support to reach the number, and never choose between the sentence and the model yourself. Say: \"Your sentence states <what it says of the article>, and the model holds <what the model holds>. Which is right?\""
+      }
+     ],
+     "question": null
+    }
+   }
+  ],
+  "question": null,
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "calls": 2,
+  "most_calls": 12,
+  "most_stages": 6,
+  "requests_left": 30,
+  "created_at": "2026-12-11T04:40:17.253988+00:00",
+  "withheld": false,
+  "run_id": "bce8521b-ac35-48ea-8119-2e8bcd1c74c3",
+  "not_placed": []
+ },
+ "ended": {
+  "id": "2dd5f48e-a422-4974-a1fe-fb4efa794ec9",
+  "kind": "part",
+  "project": null,
+  "ask": "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %.",
+  "state": "done",
+  "stages": [
+   {
+    "n": 1,
+    "id": "4ace0170-c8d4-41b5-a797-f402271ee5e0",
+    "agents": [
+     "verification"
+    ],
+    "shown": [
+     "Verification"
+    ],
+    "does": "Hold the result against the value stated",
+    "words": [
+     "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %."
+    ],
+    "from_result": false,
+    "only_reads": true,
+    "approval": "engineer",
+    "state": "done",
+    "plan": null,
+    "step_agents": {},
+    "run": null,
+    "facts": {
+     "tool": "verification",
+     "state": "round limit",
+     "round": 3,
+     "lines": [
+      "The movement of P1 (at (30, 240, 0) mm on W1) reads within 5 % of 5.83 mm, a test's value: between 5.538 and 6.122 mm.",
+      "The article's load, as you state it: 0.5 lbf, which is 2.224 N."
+     ],
+     "answer": [
+      "Not matched after 3 rounds, the most one verification takes.",
+      "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+      "Units: for the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit. It would explain all of the gap, if a unit slipped.",
+      "Loads: your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+      "Checked, with nothing found: direction, reading, material, supports, mesh, element.",
+      "Not checked here: second solver.",
+      "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [0/90/0/90/90/0/90/0] from side A, 0 degrees along (0, 1, 0).",
+      "Supports, for you to hold against the article: the supports hold the part against every rigid motion: S1 clamped."
+     ],
+     "question": null
+    },
+    "note": null,
+    "changes": [],
+    "replaced": [],
+    "again": [],
+    "verification": {
+     "job": "958b528a-8892-47c6-bd3e-878457fc3d9c",
+     "rule": {
+      "ask": "Under a tip load of 0.5 lbf the test measured 5.83 mm of deflection at the tip P1. Match it within 5 %.",
+      "lines": [
+       "The movement of P1 (at (30, 240, 0) mm on W1) reads within 5 % of 5.83 mm, a test's value: between 5.538 and 6.122 mm."
+      ],
+      "digest": "7b8da92f2bd19d94",
+      "schema": "anisotropy.pass-rule.v1",
+      "article": [
+       {
+        "kind": "load",
+        "quote": "a tip load of 0.5 lbf"
+       }
+      ],
+      "targets": [
+       {
+        "at": "P1",
+        "ply": null,
+        "face": null,
+        "quote": "the test measured 5.83 mm of deflection at the tip P1",
+        "value": "5.83 mm",
+        "source": "test",
+        "quantity": "displacement_size",
+        "tolerance": "within 5 %"
+       }
+      ],
+      "not_read": [],
+      "passes_when": "the line holds",
+      "article_lines": [
+       "The article's load, as you state it: 0.5 lbf, which is 2.224 N."
+      ]
+     },
+     "plans": [],
+     "rounds": [
+      {
+       "n": 1,
+       "of": 3,
+       "fix": {
+        "key": "units",
+        "kind": "ask",
+        "says": "Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?",
+        "tool": null,
+        "agent": null,
+        "words": null
+       },
+       "rule": "7b8da92f2bd19d94",
+       "state": "ask",
+       "answer": [
+        "Not matched yet: the line does not hold.",
+        "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+        "Units: for the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit. It would explain all of the gap, if a unit slipped.",
+        "Loads: your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+        "One question: Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?"
+       ],
+       "checks": [
+        {
+         "fix": {
+          "key": "units",
+          "kind": "ask",
+          "says": "Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?",
+          "tool": null,
+          "agent": null,
+          "words": null
+         },
+         "name": "units",
+         "says": "For the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit.",
+         "verdict": "suspect",
+         "explains": "all of the gap, if a unit slipped"
+        },
+        {
+         "fix": null,
+         "name": "direction",
+         "says": "No gap is a matter of sign or of which direction a movement is counted in.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "reading",
+         "says": "Each value is read at the place its target names: the movement of P1 (at (30, 240, 0) mm on W1).",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "material",
+         "says": "Every ply is a material of the library, with its source's values: im7-8552.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "layup",
+         "says": "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [0/90/0/90/90/0/90/0] from side A, 0 degrees along (0, 1, 0).",
+         "verdict": "to confirm",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "supports",
+         "says": "The supports hold the part against every rigid motion: S1 clamped.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": {
+          "key": "loads.stated",
+          "kind": "ask",
+          "says": "Which load was the target measured under: the one your sentence states or the model's?",
+          "tool": null,
+          "agent": null,
+          "words": null
+         },
+         "name": "loads",
+         "says": "Your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+         "verdict": "suspect",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "mesh",
+         "says": "On the meshes solved, the movement of P1 (at (30, 240, 0) mm on W1) has settled, with 7.6e-04 % estimated left.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "element",
+         "says": "A shell and a linear answer fit the part: every wall is at least 10 times as wide as its laminate is thick; the largest displacement, 1.31 mm on W1, is small enough for a linear answer.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "second solver",
+         "says": "No second solver was run for this answer.",
+         "verdict": "not run",
+         "explains": null
+        }
+       ],
+       "schema": "anisotropy.verification-round.v1",
+       "compared": [
+        {
+         "n": 1,
+         "why": null,
+         "ours": "1.311 mm",
+         "says": "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+         "what": "The movement of P1 (at (30, 240, 0) mm on W1)",
+         "known": true,
+         "moved": null,
+         "inside": false,
+         "target": "5.83 mm",
+         "within": "5 %",
+         "percent": -77.517,
+         "difference": "-4.519 mm",
+         "ours_value": 1.310779
+        }
+       ],
+       "situations": [
+        "unit-factor",
+        "load-differs"
+       ]
+      },
+      {
+       "n": 2,
+       "of": 3,
+       "fix": {
+        "key": "loads.stated",
+        "kind": "ask",
+        "says": "Which load was the target measured under: the one your sentence states or the model's?",
+        "tool": null,
+        "agent": null,
+        "words": null
+       },
+       "rule": "7b8da92f2bd19d94",
+       "state": "ask",
+       "answer": [
+        "Not matched yet: the line does not hold.",
+        "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+        "Units: for the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit. It would explain all of the gap, if a unit slipped.",
+        "Loads: your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+        "One question: Which load was the target measured under: the one your sentence states or the model's?"
+       ],
+       "checks": [
+        {
+         "fix": {
+          "key": "units",
+          "kind": "ask",
+          "says": "Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?",
+          "tool": null,
+          "agent": null,
+          "words": null
+         },
+         "name": "units",
+         "says": "For the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit.",
+         "verdict": "suspect",
+         "explains": "all of the gap, if a unit slipped"
+        },
+        {
+         "fix": null,
+         "name": "direction",
+         "says": "No gap is a matter of sign or of which direction a movement is counted in.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "reading",
+         "says": "Each value is read at the place its target names: the movement of P1 (at (30, 240, 0) mm on W1).",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "material",
+         "says": "Every ply is a material of the library, with its source's values: im7-8552.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "layup",
+         "says": "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [0/90/0/90/90/0/90/0] from side A, 0 degrees along (0, 1, 0).",
+         "verdict": "to confirm",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "supports",
+         "says": "The supports hold the part against every rigid motion: S1 clamped.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": {
+          "key": "loads.stated",
+          "kind": "ask",
+          "says": "Which load was the target measured under: the one your sentence states or the model's?",
+          "tool": null,
+          "agent": null,
+          "words": null
+         },
+         "name": "loads",
+         "says": "Your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+         "verdict": "suspect",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "mesh",
+         "says": "On the meshes solved, the movement of P1 (at (30, 240, 0) mm on W1) has settled, with 7.6e-04 % estimated left.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "element",
+         "says": "A shell and a linear answer fit the part: every wall is at least 10 times as wide as its laminate is thick; the largest displacement, 1.31 mm on W1, is small enough for a linear answer.",
+         "verdict": "clear",
+         "explains": null
+        },
+        {
+         "fix": null,
+         "name": "second solver",
+         "says": "No second solver was run for this answer.",
+         "verdict": "not run",
+         "explains": null
+        }
+       ],
+       "schema": "anisotropy.verification-round.v1",
+       "compared": [
+        {
+         "n": 1,
+         "why": null,
+         "ours": "1.311 mm",
+         "says": "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+         "what": "The movement of P1 (at (30, 240, 0) mm on W1)",
+         "known": true,
+         "moved": "same",
+         "inside": false,
+         "target": "5.83 mm",
+         "within": "5 %",
+         "percent": -77.517,
+         "difference": "-4.519 mm",
+         "ours_value": 1.310779
+        }
+       ],
+       "situations": [
+        "unit-factor",
+        "load-differs"
+       ]
+      },
+      {
+       "schema": "anisotropy.verification-round.v1",
+       "n": 3,
+       "of": 3,
+       "rule": "7b8da92f2bd19d94",
+       "state": "round limit",
+       "compared": [
+        {
+         "n": 1,
+         "what": "The movement of P1 (at (30, 240, 0) mm on W1)",
+         "target": "5.83 mm",
+         "within": "5 %",
+         "known": true,
+         "ours": "1.311 mm",
+         "ours_value": 1.310779,
+         "difference": "-4.519 mm",
+         "percent": -77.517,
+         "inside": false,
+         "moved": "same",
+         "why": null,
+         "says": "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %."
+        }
+       ],
+       "checks": [
+        {
+         "name": "units",
+         "verdict": "suspect",
+         "says": "For the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit.",
+         "explains": "all of the gap, if a unit slipped",
+         "fix": {
+          "key": "units",
+          "kind": "ask",
+          "says": "Is the target, or a size, a thickness or a load of the model, stated in another unit than you meant?",
+          "agent": null,
+          "tool": null,
+          "words": null
+         }
+        },
+        {
+         "name": "direction",
+         "verdict": "clear",
+         "says": "No gap is a matter of sign or of which direction a movement is counted in.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "reading",
+         "verdict": "clear",
+         "says": "Each value is read at the place its target names: the movement of P1 (at (30, 240, 0) mm on W1).",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "material",
+         "verdict": "clear",
+         "says": "Every ply is a material of the library, with its source's values: im7-8552.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "layup",
+         "verdict": "to confirm",
+         "says": "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [0/90/0/90/90/0/90/0] from side A, 0 degrees along (0, 1, 0).",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "supports",
+         "verdict": "clear",
+         "says": "The supports hold the part against every rigid motion: S1 clamped.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "loads",
+         "verdict": "suspect",
+         "says": "Your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+         "explains": null,
+         "fix": {
+          "key": "loads.stated",
+          "kind": "ask",
+          "says": "Which load was the target measured under: the one your sentence states or the model's?",
+          "agent": null,
+          "tool": null,
+          "words": null
+         }
+        },
+        {
+         "name": "mesh",
+         "verdict": "clear",
+         "says": "On the meshes solved, the movement of P1 (at (30, 240, 0) mm on W1) has settled, with 7.6e-04 % estimated left.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "element",
+         "verdict": "clear",
+         "says": "A shell and a linear answer fit the part: every wall is at least 10 times as wide as its laminate is thick; the largest displacement, 1.31 mm on W1, is small enough for a linear answer.",
+         "explains": null,
+         "fix": null
+        },
+        {
+         "name": "second solver",
+         "verdict": "not run",
+         "says": "No second solver was run for this answer.",
+         "explains": null,
+         "fix": null
+        }
+       ],
+       "fix": null,
+       "situations": [
+        "unit-factor",
+        "load-differs",
+        "round-limit"
+       ],
+       "answer": [
+        "Not matched after 3 rounds, the most one verification takes.",
+        "The movement of P1 (at (30, 240, 0) mm on W1): ours 1.311 mm, the target 5.83 mm, -77.5 %: outside 5 %.",
+        "Units: for the movement of P1 (at (30, 240, 0) mm on W1), the target is 4.448 times our value, the ratio of a pound-force to a newton. A gap of that size is most often a unit. It would explain all of the gap, if a unit slipped.",
+        "Loads: your sentence states a load of 0.5 lbf, which is 2.224 N, and the model's forces are L1 0.5 N.",
+        "Checked, with nothing found: direction, reading, material, supports, mesh, element.",
+        "Not checked here: second solver.",
+        "The stack as the model holds it, for you to hold against the article: R1 on W1: 8 plies, 1.463 mm in all, [0/90/0/90/90/0/90/0] from side A, 0 degrees along (0, 1, 0).",
+        "Supports, for you to hold against the article: the supports hold the part against every rigid motion: S1 clamped."
+       ]
+      }
+     ],
+     "skills": [
+      {
+       "name": "unit-slip",
+       "when": "the gap between a value and its target is the size a slip of units leaves",
+       "says": "A gap that is a unit's factor (an inch to a millimetre, a pound-force to a newton, a ksi to a megapascal, a power of ten) is most often a unit: of the target, or of a size, a thickness or a load in the model. It is a question, never a correction: convert nothing and change nothing until the engineer says which unit was meant, because the same factor can be a real difference. Say: \"<ours> is <factor> times <the target>, the ratio of <the units>. Is the target, or a size or a load of the model, in another unit than you meant?\""
+      },
+      {
+       "name": "article-and-model",
+       "when": "the sentence states a load or a support of the article that the model does not hold, or the supports leave the part free",
+       "says": "A target belongs to an article: what was built, how it was held, what it carried. A model can only match it when it is that article. Where the engineer's own words state a load the model does not hold, or name more places held than the model holds, the first question is which of the two is right. Ask it; never change a load or add a support to reach the number, and never choose between the sentence and the model yourself. Say: \"Your sentence states <what it says of the article>, and the model holds <what the model holds>. Which is right?\""
+      },
+      {
+       "name": "cannot-match-is-an-answer",
+       "when": "no check of the model points to a step that can be defended, the rounds are used up, or our two solvers differ",
+       "says": "Cannot match is a complete answer. Give the gap that remains on each line, the checks that found nothing, the checks that could not be run, and what only the engineer can hold against the article: the material's values, the stack and its 0 degree direction, how it was held and what it carried. Never change a material's values, a load, a support, the layup or the target to close the gap, and never offer a change because it would move the result toward the target: a step needs a reason that would hold if the target were unknown. Where our two solvers differ on the same model, part of the gap may be the solve's own, and that is said. Say: \"Cannot match: <the gap on each line>. Checked: <what found nothing>. For you to confirm: <what only the article shows>.\""
+      }
+     ],
+     "question": null
+    }
+   }
+  ],
+  "question": null,
+  "reason": null,
+  "writer": "anthropic",
+  "model": "claude-opus-5-5",
+  "calls": 2,
+  "most_calls": 12,
+  "most_stages": 6,
+  "requests_left": 30,
+  "created_at": "2026-12-11T04:40:17.253988+00:00",
+  "withheld": false,
+  "run_id": "59981130-e8a6-491d-9770-b3725605be71",
+  "not_placed": []
+ }
+}

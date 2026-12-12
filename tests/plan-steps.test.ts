@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { planCase, planCount, planDrawing, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
+import { planCase, planCount, planDrawing, planPastJobs, stepsToReport, stepViews, type PlanProgress } from "../lib/plan-steps";
 import { readPlanApproval, readPlanOutput, type JobStatus } from "../lib/studio-api";
 import type { QaReading } from "../lib/plan-qa";
 
@@ -87,4 +87,20 @@ test("a plan of one case of several says which, and names the cases done and the
   assert.equal(planCase({ cases: [], case: null }), null);
   assert.equal(planCase({ cases: [cases[0]], case: cases[0] }), null, "one case is none");
   assert.equal(planCase({ cases, case: "d. [0]s" }), null, "a case not among the cases");
+});
+
+test("a plan says which past jobs it was read beside, by name and day closed, and a plan shown none says nothing (ADR-0222 amendment 7)", () => {
+  const vent = { job: "1f0c", name: "Vent cover", closed: "2026-12-01" }, hatch = { job: "2a9d", name: "Hatch panel", closed: "2026-11-30" };
+  assert.equal(planPastJobs({ past_jobs: [] }), null);
+  assert.equal(planPastJobs({ past_jobs: [vent] }),
+    "Read beside your past job Vent cover (closed 1 December 2026). No value is taken from them.");
+  assert.equal(planPastJobs({ past_jobs: [vent, hatch] }),
+    "Read beside your past jobs Vent cover (closed 1 December 2026) and Hatch panel (closed 30 November 2026). No value is taken from them.");
+  // a job with no name or a day that does not read is still named as one, never left out: the engineer is told every job shown
+  assert.match(planPastJobs({ past_jobs: [{ job: "3b", name: null, closed: "soon" }, vent, hatch] }) ?? "",
+    /^Read beside your past jobs a job with no name, Vent cover \(closed 1 December 2026\) and Hatch panel \(closed 30 November 2026\)\./);
+  // the plan as the service answers it: an entry that names no job is not one, and a plan from before the field reads as shown none
+  const read = readPlanOutput({ ...proposed, past_jobs: [vent, { name: "no job" }, "x", { job: "4c", name: 7, closed: null }] });
+  assert.deepEqual(read.past_jobs, [vent, { job: "4c", name: null, closed: null }]);
+  assert.deepEqual(readPlanOutput(proposed).past_jobs, []);
 });

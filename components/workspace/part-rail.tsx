@@ -3,9 +3,11 @@
 import { useMemo } from "react";
 import { partTree } from "@/lib/one-tree";
 import { DRAWN_FILE_NAME } from "@/lib/part-start";
+import { REBUILT_WITHIN_MM } from "@/lib/rebuilt-part";
 import { ModelTree, type TreeNames } from "./one-tree";
 import { usePart } from "./part-context";
 import { PartFilePicker, PartForget } from "./part-stage";
+import { SizeLimitsCard } from "./part-size-limits";
 
 /** The names the part's tests knew the tree's lists and rows by before it was the one tree. */
 const NAMES: TreeNames = { geometry: { list: "part-tree-walls", row: "data-wall" }, materials: { list: "part-tree-materials", row: "data-material" },
@@ -31,11 +33,13 @@ export function PartRail() {
     // a design the library proposes waits for the engineer's word (ADR-0215): taken, the model names it; left, it names none
     design: libraryDesign?.proposed ? (
       <div className="part-design-offer" data-testid="part-design-offer">
-        <p className="studio-hint">The CAD agent matched your file to a design of the library and read these sizes off it.</p>
+        <p className="studio-hint">{libraryDesign.from === "file"
+          ? `The CAD agent rebuilt your file as named sizes and drew it again: it is your part to within ${REBUILT_WITHIN_MM} mm.`
+          : "The CAD agent matched your file to a design of the library and read these sizes off it."}</p>
         <div className="studio-buttons">
           <button type="button" className="studio-text-button" onClick={takeDesign} data-testid="part-design-take">Use these named sizes</button>
-          <button type="button" className="studio-text-button" onClick={leaveDesign} data-testid="part-design-leave">Not this design</button>
+          <button type="button" className="studio-text-button" onClick={leaveDesign} data-testid="part-design-leave">{libraryDesign.from === "file" ? "Not now" : "Not this design"}</button>
         </div>
       </div>
-    ) : null }} />;
+    ) : <SizeLimitsCard /> }} />;
 }

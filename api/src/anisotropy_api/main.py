@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 from decimal import Decimal
 from importlib.metadata import version
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated, Any, NamedTuple, TypeVar
 from urllib.parse import unquote
 
@@ -102,16 +103,18 @@ from .schemas import (
 )
 from .records import delete_project, fetch_projectless_request, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
-from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, RepairAdvanceIn, RepairStageChangeIn
-from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, specialists, tool_list
+from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
+from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
 from . import report as report_agent
 from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
 from . import report_document
 from .schemas import RepairShapeChangesOutput, RepairShapeChangesRequest
-from . import airfoil_library, case_records, design_find, design_library
+from . import airfoil_library, case_records, design_find, design_library, past_jobs, rebuilt_part, solver_faults
+from .schemas import PastJobFound, PastJobsFindRequest, PastJobsFindResponse
 from .records import DesignTaken
 from .schemas import CaseOutput, CaseWithdrawal
+from .schemas import PART_STUDY_SAMPLES
 from .schemas import DesignFindRecorded, DesignFindRequest, DesignFindResponse, LibraryDesign, LibraryDesignListed, LibraryFound
 
 RUN_ID_HEADER = "X-Anisotropy-Run-Id"
@@ -142,6 +145,7 @@ IMPORTED_SHAPES = "/v1/imported-shapes"  # a flat panel brought in as a STEP fil
 PART_MAPS = "/v1/part-maps"  # any part brought in as a STEP file, read into a part map, answered and not kept (ADR-0167); no chat reaches it yet
 PART_SETUPS = "/v1/part-setups"  # a part's setup checked against its part map, answered and not kept (ADR-0168); no chat reaches it yet
 DESIGNS = "/v1/designs"  # the design library (ADR-0214): ours to every signed-in person, a customer's to its owner alone
+PAST_JOBS = "/v1/past-jobs"  # the requester's own closed jobs, found by likeness (ADR-0222 amendment 3)
 PART_DRAWINGS = "/v1/part-drawings"  # a part stated in sizes drawn as a STEP file and read into its part map, answered and not kept (ADR-0206; building moves, ADR-0213)
 PART_MATCHES = "/v1/part-matches"  # a read part held against the design library: the design it is and its named sizes, answered and not kept (ADR-0215)
 PART_PLATES = "/v1/part-plates"  # a part's model as the plate the plate engine takes, or why it is none, answered and not kept (ADR-0206 amendment 13)
@@ -156,6 +160,7 @@ SETUP_BUSY = "The setup check is busy, or a file or a setup of yours is being re
 STEP_NOT_READ = "The file could not be read here"  # a 503 of that address, whatever stopped the tool: the cause is in the log
 PART_NOT_DRAWN = "The part could not be drawn here"  # a 503 of /v1/part-drawings, whatever stopped the tool: the cause is in the log
 STEP_WORDS_LIMIT = 600  # the most characters of a refusal passed on: the reader's own are under 300
+MOST_REBUILT_REASONS = 8  # the most sentences passed on of why a part was not rebuilt from its file, or of what its rebuild leaves (ADR-0226)
 UPLOADS = "/v1/abaqus-uploads"  # the uploads from Abaqus, each its owner's alone (ADR-0094 part 6)
 UPLOAD_TOKENS = "/v1/upload-tokens"  # what the connector sends with
 PAIRING_CODES = "/v1/pairing-codes"  # a one-time code that a signed-in page hands to the user's machine (ADR-0094 amendment 1)
@@ -199,10 +204,11 @@ def job_recorder(app: FastAPI):
 
 def _part_solve_record(job: Job, outcome: dict) -> dict:
     """What a done part's solve's run record answers (ADR-0170): its state, the counts of walls and regions its setup's check found and of
-    the elements its mesh held, and the seconds its tool took, as the tool counted them."""
+    the elements its mesh held, and the seconds its tool took, as the tool counted them; and the solver faults the build that solved
+    it had fixed (ADR-0222 amendment 4), by which a job closed on it is told from one solved before a later fix."""
     summary = outcome.get("summary") if isinstance(outcome.get("summary"), dict) else {}
     return {"state": "done", "walls": job.inputs.get("walls"), "regions": job.inputs.get("regions"), "elements": summary.get("elements"),
-            "seconds": outcome.get("seconds"), "job_id": str(job.id)}
+            "seconds": outcome.get("seconds"), "job_id": str(job.id), "faults_fixed": solver_faults.fixed_here()}
 
 
 def _part_design_record(job: Job, outcome: dict) -> dict:
@@ -275,7 +281,7 @@ async def lifespan(app: FastAPI):
     # a plan's run is settled from its job's own outcome as the job ends, whoever is looking, and at each start (ADR-0144 amendment 2)
     app.state.coupon_jobs.on_end = lambda job_id=None, state=None: settle_runs(app, job_id, state)
     settle_runs(app)
-    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model)  # the template unless a provider is named (ADR-0052)
+    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model, settings.assistant.fast)  # the template unless a provider is named (ADR-0052)
     if settings.assistant.model is not None and settings.assistant.model not in CHECKED_MODELS:  # said, not refused (ADR-0121 amendment 8)
         print(f"the assistant's model {settings.assistant.model} is not one the Assistant check has been run with (CHECKED_MODELS)", flush=True)
     # our kernel's answer to every edit (ADR-0086): warm workers, started on the first live request
@@ -1191,20 +1197,24 @@ def _nothing_set_up(setup: dict[str, Any]) -> bool:
 
 
 def _resize_a_part(actor: str, request: Request, response: Response, change: dict[str, Any], setup: dict[str, Any],
-                   part_map: dict[str, Any]) -> PartDrawingResponse:
+                   part_map: dict[str, Any], held: dict[str, Any] | None = None) -> PartDrawingResponse:
     """A part drawn again at other named sizes with its setup carried over (ADR-0215; `studio_tool.py part-resize`, ADR-0213
     amendment 2). `change` is a `change_size` step's: `from`, the description the part was drawn from, `sizes`, the sizes changed, and
     `design`, the design with every size as it becomes. Answered as a drawing is, with the setup carried, everything that could not
     be carried and the design; `refused` in the tool's words. Recorded as a drawing's run. The setup is carried from the drawing the
     description makes: a part whose own file is another reading of it (a customer's file, matched) with something set up on it is
-    refused with why, since the ids its setup names are not the drawing's (`_same_names`)."""
-    if not _nothing_set_up(setup):
+    refused with why, since the ids its setup names are not the drawing's (`_same_names`), unless `held` gives the motion that lays
+    that file in the description's axes: the setup is then carried from the file onto the drawing by the proof's own pairing (ADR-0226
+    amendment 1), and `change`'s sizes may be none, the part moved onto its own drawing alone."""
+    if held is None and not _nothing_set_up(setup):
         before = draw_a_part(actor, request, Response(), PartDrawingRequest(description=change["from"]))
         if before.state != "drawn" or before.map is None or not _same_names(part_map, before.map):
             return PartDrawingResponse(run_id=None, state="refused", problem=SETUP_NOT_CARRIED, seconds=0.0)
     try:
-        data = json.dumps({"description": change["from"], "sizes": change["sizes"], "setup": setup}, ensure_ascii=False, allow_nan=False,
-                          separators=(",", ":")).encode("utf-8")
+        asked = {"description": change["from"], "sizes": change["sizes"], "setup": setup}
+        if held is not None:
+            asked["held"] = {"part_map": part_map, "motion": held}
+        data = json.dumps(asked, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="The setup holds a number that is not finite") from exc
     if len(data) > PART_SETUP_LIMIT_BYTES:
@@ -1270,7 +1280,8 @@ def draw_a_part_again(actor: Actor, request: Request, response: Response,
     sizes = {**own, **problem.sizes}
     change = {"from": problem.description, "sizes": dict(problem.sizes), "design": {"id": problem.design, "sizes": sizes},
               "description": {**problem.description, "sizes": sizes}}
-    return _resize_a_part(actor, request, response, change, problem.setup, problem.part_map)
+    held = None if problem.motion is None else problem.motion.model_dump()
+    return _resize_a_part(actor, request, response, change, problem.setup, problem.part_map, held=held)
 
 
 @app.post(PART_DRAWINGS, response_model=PartDrawingResponse)
@@ -1501,7 +1512,9 @@ def match_a_part(actor: Actor, request: Request, response: Response,
     is held against the designs the requester may see (ADR-0214), the closest by `find_designs` first: the fea package, in
     a process of its own, fits each design's named sizes to the map (a flat sheet's by algebra, any other design's by drawing it),
     draws the first that fit at those sizes and compares each drawing's map with the part's (`studio_tool.py part-match`). Answered `matched` with the first design whose drawing is this
-    part, its named sizes as the part has them and the description that draws it; or `none`. No model is called and nothing is kept:
+    part, its named sizes as the part has them and the description that draws it. When none is, the part is rebuilt from its own file
+    as named sizes and drawn again (ADR-0226): `matched` with that rebuild (`source` file, its design `rebuilt_part.REBUILT_DESIGN`, every
+    size read off the file), or `none` with `why_not`, why it was not. No model is called and nothing is kept:
     the answer is a proposal the page shows for the engineer to accept. The run record holds the request's size and SHA-256, the
     state, the design matched and how many were held. 413 and 422 as for `/v1/part-setups`, 429 when the readers stay busy, 503 when
     none can run or Gmsh is not installed."""
@@ -1521,14 +1534,12 @@ def match_a_part(actor: Actor, request: Request, response: Response,
     found = sorted(found, key=lambda design: rank.get(design["id"], len(rank)))  # a stable sort: the library's order among the rest
     held = found[:MOST_MATCHED]  # designs of any moves: one of several walls is fitted by drawing it (`part_fit.fit_drawn`)
     try:
-        data = json.dumps({"part_map": problem.part_map, "designs": [{"id": design["id"], "description": design["recipe"]} for design in held]},
-                          ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        # with no design of the library the part is, it is rebuilt as its own named sizes (ADR-0226): asked always, done only then
+        data = json.dumps({"part_map": problem.part_map, "designs": [{"id": design["id"], "description": design["recipe"]} for design in held],
+                           "rebuild": True}, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="The part map holds a number that is not finite") from exc
     receipt = PartSetupReceipt(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
-    if not held:
-        run_id = _record(request, actor, receipt, response={"state": "none", "held": 0, "seconds": 0.0})
-        return PartMatchResponse(run_id=None if run_id is None else str(run_id), state="none", seconds=0.0)
     live: LiveSolver = request.app.state.live
     try:
         with live.one_read_of(_email(request)):
@@ -1565,15 +1576,70 @@ def match_a_part(actor: Actor, request: Request, response: Response,
         if any(not isinstance(sizes.get(size["name"]), (int, float)) for size in design["sizes"]):
             continue
         measured = set(entry.get("measured") or [])
-        match = {"design": design["id"], "name": design["name"], "kind": design["kind"], "drawn": drawn,
+        match = {"design": design["id"], "name": design["name"], "kind": design["kind"], "drawn": drawn, "motion": _motion(entry.get("motion")),
                  "sizes": [{"name": size["name"], "role": size["role"], "value": float(sizes[size["name"]]), "unit": size["unit"],
                             "measured": size["name"] in measured} for size in design["sizes"]]}
         break
+    why_not: list[str] = []
+    if match is None:
+        match, why_not = _rebuilt_match(answered.head.get("rebuilt"), problem.part_map)
     state = "none" if match is None else "matched"
-    run_id = _record(request, actor, receipt, response={"state": state, "design": None if match is None else match["design"], "held": len(held), "seconds": seconds})
+    run_id = _record(request, actor, receipt, response={"state": state, "design": None if match is None else match["design"], "held": len(held),
+                                                         "seconds": seconds})
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
-    return PartMatchResponse(run_id=None if run_id is None else str(run_id), state=state, match=match, held=len(held), seconds=seconds)
+    return PartMatchResponse(run_id=None if run_id is None else str(run_id), state=state, match=match, held=len(held), seconds=seconds, why_not=why_not)
+
+
+def _rebuilt_match(rebuilt: Any, part_map: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    """A part no library design is, rebuilt from its own file (ADR-0226) as the fea package answered it: a match whose design is the
+    part itself (`rebuilt_part.REBUILT_DESIGN`), every size read off the file and said in words from its name; or None, with the
+    sentences that say why the part was not rebuilt. A size whose name the grammar does not hold is no match: it could not be said."""
+    if not isinstance(rebuilt, dict):
+        return None, []
+    reasons = [str(r).strip()[:STEP_WORDS_LIMIT] for r in rebuilt.get("why_not") or [] if isinstance(r, str) and r.strip()][:MOST_REBUILT_REASONS]
+    sizes, drawn = rebuilt.get("sizes"), rebuilt.get("description")
+    if rebuilt.get("rebuilt") is not True or not isinstance(sizes, list) or not isinstance(drawn, dict):
+        return None, reasons
+    names = [size.get("name") for size in sizes if isinstance(size, dict)]
+    values = {size.get("name"): size.get("value") for size in sizes if isinstance(size, dict)}
+    design = rebuilt_part.rebuilt_design(names)
+    if (design is None or len(names) != len(sizes) or set(names) != set(drawn.get("sizes") or {})
+            or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values.values())):
+        return None, ["The part's rebuilt sizes could not be read"]
+    kind = part_map.get("kind")
+    kind = kind.get("is") if isinstance(kind, dict) else kind
+    notes = [str(n).strip()[:STEP_WORDS_LIMIT] for n in rebuilt.get("notes") or [] if isinstance(n, str) and n.strip()][:MOST_REBUILT_REASONS]
+    shelf = _shelf_words(drawn)
+    if shelf and len(notes) < MOST_REBUILT_REASONS:
+        notes.append(shelf)
+    return {"design": rebuilt_part.REBUILT_DESIGN, "name": rebuilt_part.NAME, "kind": kind if isinstance(kind, str) and kind else "plate",
+            "drawn": drawn, "source": "file", "notes": notes, "motion": _motion(rebuilt.get("motion")),
+            "sizes": [{"name": size["name"], "role": size["role"], "value": float(values[size["name"]]), "unit": size["unit"], "measured": True}
+                      for size in design["sizes"]]}, []
+
+
+def _shelf_words(drawn: dict[str, Any]) -> str | None:
+    """What the airfoil shelf says of a rebuilt part's outline when it is a NACA airfoil the shelf holds (ADR-0218, ADR-0226 amendment
+    3): the outline named by its digits is the shelf's entry of that name. The public shelf only: a rebuild asks no database."""
+    digits = rebuilt_part.naca_digits(drawn)  # its digits, or the three numbers they stand for (ADR-0226 amendment 14)
+    if digits is None:
+        return None
+    entry = airfoil_library.by_name(f"NACA {digits}")
+    return entry["means"] if entry and isinstance(entry.get("means"), str) else None
+
+
+def _motion(found: Any) -> dict[str, Any] | None:
+    """The motion that lays a part's file in its description's axes (ADR-0226 amendment 1) as the fea package answered it, or None
+    when it is not a 3 x 3 rotation and a shift of finite numbers: the part then stays its own file when its sizes are taken."""
+    if not isinstance(found, dict):
+        return None
+    rotation, shift = found.get("rotation"), found.get("shift_mm")
+    numbers = lambda row: isinstance(row, list) and len(row) == 3 and all(  # noqa: E731
+        isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in row)
+    if not isinstance(rotation, list) or len(rotation) != 3 or not all(numbers(row) for row in rotation) or not numbers(shift):
+        return None
+    return {"rotation": [[float(v) for v in row] for row in rotation], "shift_mm": [float(v) for v in shift]}
 
 
 async def _read_part_reading(request: Request) -> PartReadingRequest:
@@ -1643,6 +1709,9 @@ PART_SOLVE_NOT_STARTED = "The solve could not be started right now. Try again in
 PART_MODEL_KEYS = {"abaqus": "abaqus_model", "ansys": "ansys_model"}  # the part job's model files among its outputs (ADR-0180)
 PART_MODEL_NAMES = {"abaqus": "part-abaqus.inp", "ansys": "part-ansys.cdb"}  # as `anisotropy_fea.part_files` names them
 PART_MODEL_GONE = "This solve kept no model file. Solve the part again to get one."
+PART_FIELD_KEY = "result_field"  # the part job's result field among its outputs (anisotropy_fea.part_field.OUTPUT_KEY, ADR-0223)
+PART_SAMPLE_FIELD_KEY = "result_field_sample_{n}"  # a study's sample's field (anisotropy_fea.part_size_study.FIELD_KEY, ADR-0224)
+PART_FIELD_GONE = "This solve kept no values by element. Solve the part again to see them."
 PART_SOLVE_TOO_LARGE = (f"A part's solve takes a STEP file of at most {STEP_LIMIT_BYTES} bytes, and its part map with its setup of at most "
                         f"{PART_SETUP_LIMIT_BYTES} bytes")
 NO_SUCH_RESULTS = "These results are no longer available. Run the analysis again from your project."  # as for any job not the requester's
@@ -1921,6 +1990,28 @@ def part_solve_model(job_id: uuid.UUID, request: Request, program: ModelProgram)
         print(f"part solve {job_id}: no {program} model file: {exc}", flush=True)
         raise HTTPException(status_code=404, detail=PART_MODEL_GONE) from exc
     return Response(content, media_type="text/plain", headers={"Content-Disposition": f'attachment; filename="{PART_MODEL_NAMES[program]}"'})
+
+
+@app.get(PART_SOLVES + "/{job_id}/field", response_model=None,
+         responses={200: {"content": {"application/json": {}}, "description": "The result field"}})
+def part_solve_field(job_id: uuid.UUID, request: Request,
+                     sample: Annotated[int | None, Query(ge=1, le=PART_STUDY_SAMPLES)] = None) -> Response:
+    """A done solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh
+    its answer came from, as the job wrote it beside its part-result (`anisotropy_fea.part_field`, `anisotropy.part-field.v1`), for the
+    page to colour the part element by element. `sample`, for a study of a size, is the field of that sample, counted from 1 in the
+    study's order (ADR-0224). Read from the job's folder or the store; nothing is solved and no model is asked. 409 while the solve has
+    not ended done, 404 when it kept no field (a solve of before ADR-0223, one whose field could not be written, or a sample that was
+    not solved); the cause goes to the log."""
+    jobs = _coupon_jobs(request)
+    job = _part_solve_job(request, jobs, job_id)
+    if job.state != "done":
+        raise HTTPException(status_code=409, detail="The values by element are written once the solve is done.")
+    try:
+        content = jobs.output_file(job, PART_FIELD_KEY if sample is None else PART_SAMPLE_FIELD_KEY.format(n=sample)).read_bytes()
+    except (KeyError, OSError, PermissionError) as exc:
+        print(f"part solve {job_id}: no result field{'' if sample is None else f' of sample {sample}'}: {exc}", flush=True)
+        raise HTTPException(status_code=404, detail=PART_FIELD_GONE) from exc
+    return Response(content, media_type="application/json", headers={"Cache-Control": "private, max-age=3600"})
 
 
 # ----------------------------------------------------------------------------- a part's layup design, as a job (ADR-0174)
@@ -2827,10 +2918,13 @@ def _settle_run(request: Request, engine, plan):
 
 
 def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str, project_id: uuid.UUID | None, base: str,
-                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist) -> PlanOutput:
+                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist,
+                   past_jobs: list[dict[str, Any]] | None = None) -> PlanOutput:
     """One planned request of any kind, kept as a row: `capped` with no call past the day's planned requests (every kind counted together),
     else the plan `make` makes with the request's writer. When a model was asked (a call is in `calls`), the row names the planner
-    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4). The answer says how many are left today."""
+    `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4), and the asker's closed jobs `make` showed
+    it beside the sentence (`past_jobs`, ADR-0222 amendment 7), by project, name and day closed, for the plan's card to name. The answer
+    says how many are left today."""
     email = _email(request)
     left = _plans_left(request, engine, email)
     if left is not None and left <= 0:
@@ -2840,13 +2934,14 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
         made = make(_assistant(request, actor))
     now = dt.datetime.now(dt.timezone.utc)
     words = specialist.record() if calls else {}  # a model was asked: the words it was given, by planner, agents and versions
+    beside = [{"job": job["job"], "name": job.get("name"), "closed": job.get("closed")} for job in past_jobs or []] if calls else []
     trace = _trace(request)
     if trace is not None:  # a stage's plan names the request it is part of and its stage (ADR-0191)
         words = {**words, "trace_id": trace.trace_id, "parent_id": trace.parent_id}
     try:
         kept = add_plan(engine, kind=kind, project_id=project_id, user_email=email, actor=actor, ask=ask, state=made.state, steps=made.steps,
                         base=base, question=made.question, unread=made.unread, reason=made.reason, writer=made.writer, model=made.model,
-                        cases=list(made.cases), case_words=made.case, created_at=now, updated_at=now, **words)
+                        cases=list(made.cases), case_words=made.case, past_jobs=beside, created_at=now, updated_at=now, **words)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     counted = planner.counted(made.state, made.writer)
@@ -4471,7 +4566,7 @@ def _not_placed(request: Request, kept, stages: list[StageOutput]) -> list[str] 
         if not isinstance(part_map, dict):
             return None
         lengths = account.part_lengths(part_map)
-    held = [{"words": s.words, "plan": None if s.plan is None else {
+    held = [{"words": s.words, "plan": None if s.plan is None or s.verification is not None else {
         "state": s.plan.state, "steps": [{"quote": step.quote, "line": step.line, "question": step.question, "change": step.change} for step in s.plan.steps],
         "unread": [{"quote": u.quote} for u in s.plan.unread]}} for s in stages]
     return account.not_placed(kept.ask, account.request_spans(held), lengths, account.request_values(held))
@@ -4482,7 +4577,8 @@ def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
     try:
         for stage in kept.stages:
             plan = fetch_any_plan(engine, uuid.UUID(stage["plan"])) if stage.get("plan") else None
-            stages.append(StageOutput(**{**stage, "plan": None if plan is None else _plan_output(request, engine, plan),
+            shown = {key: value for key, value in stage.items() if key != "answered"}  # how a stage was picked up is the server's (amendment 17)
+            stages.append(StageOutput(**{**shown, "plan": None if plan is None else _plan_output(request, engine, plan),
                                          "step_agents": {} if plan is None else _step_agents(kept.kind, plan)}))
         made, _ = trace_calls(engine, kept.id)
     except SQLAlchemyError as exc:
@@ -4526,14 +4622,14 @@ def work_a_request(project_id: uuid.UUID, problem: AgentRequestIn, actor: Actor,
         if left is not None and left <= 0:
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
-            made = orchestrator.make_stages(_assistant(request, actor), problem.ask, kind, calls,
-                                            answer=_stage_answer(request, engine, actor, kind, problem.ask))
+            made = _stages_for(request, engine, actor, kind, problem.ask, row.id,
+                               lambda answer: orchestrator.make_stages(_assistant(request, actor), problem.ask, kind, calls, answer=answer))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
             kept = add_request(engine, id=request_id, project_id=row.id, kind=kind, user_email=_email(request), actor=actor, ask=problem.ask,
                                state=made.state, stages=made.stages, question=made.question, reason=made.reason, writer=made.writer,
-                               model=made.model, orchestrator_version=specialists.orchestrator().version if calls else None,
+                               model=made.model, orchestrator_version=made.version or (specialists.orchestrator().version if calls else None),
                                cost_cap_usd=getattr(settings, "orchestrator_cost_cap_usd", orchestrator.COST_CAP_DEFAULT),
                                created_at=now, updated_at=now)
         except SQLAlchemyError as exc:
@@ -4589,7 +4685,13 @@ def _report_facts(request: Request, actor: str, kept, content: dict[str, Any], s
 STAGE_READERS: dict[str, Callable[[Request, str, Any, dict[str, Any], dict[str, Any]], tuple[dict[str, Any], str | None]]] = {
     "materials.suggest_wing_change": lambda request, actor, kept, content, stage: _wing_suggestion_facts(request, actor, content),
     "report.write_report": _report_facts,
+    # the Verification agent's stage is worked by its own branch (`_advance_verification`): it waits for the engineer between its steps
+    "verification.propose_rule": lambda request, actor, kept, content, stage: _verification_is_not_read_here(),
 }
+
+
+def _verification_is_not_read_here() -> tuple[dict[str, Any], str | None]:
+    raise RuntimeError("a verification stage is worked by its own branch, never read at once")
 
 
 def _fail(stage: dict[str, Any], note: str | None) -> dict[str, Any]:
@@ -4601,6 +4703,8 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
              content: dict[str, Any], plan_stage: Callable[[str], PlanOutput]) -> dict[str, Any]:
     """One step of a request, on a copy of its stages: the fields of the request that change beside them (`_advance_request`).
     `content` is what a stage that only reads is read from, and `plan_stage` plans a working stage's sentence as a plan of its kind."""
+    if orchestrator.confirms(stage):  # the Verification agent's: it reads, and waits for the engineer between its steps
+        return _advance_verification(request, actor, engine, kept, stages, stage, calls, content)
     if stage["state"] == "waiting":  # its plan is the engineer's to approve and the page's to carry: read how it stands
         plan = fetch_any_plan(engine, uuid.UUID(stage["plan"]))
         if plan is None:
@@ -4611,7 +4715,9 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
         elif plan.state == "stopped":
             stage["facts"] = orchestrator.plan_facts(plan.state, plan.steps)
             note = next((s.get("note") for s in plan.steps if s.get("state") == "failed" and s.get("note")), STAGE_STOPPED)
-            if not orchestrator.plan_again(stage, plan.steps, note):  # given back to its planner once, with the step and why (am. 16)
+            if orchestrator.answers_alone_failed(plan.steps):  # the run ended: an answer not read is shown, never planned again (am. 18)
+                stage["state"] = "done"
+            elif not orchestrator.plan_again(stage, plan.steps, note):  # given back to its planner once, with the step and why (am. 16)
                 return _fail(stage, note)
         if stage["state"] != "planned":
             return {"state": orchestrator.state_of(stages)}
@@ -4637,7 +4743,8 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
     if capped:
         stage.pop("given_back", None)
         return {"state": "capped", "reason": capped}
-    if stage["from_result"] and not stage.get("given_back"):  # a stage planned again carries the words it was planned with
+    # a stage planned again carries the words it was planned with, and so does one picked up again with the answer to its question
+    if stage["from_result"] and not stage.get("given_back") and not stage.get("answered"):
         chosen, reason = orchestrator.make_next(_assistant(request, actor), kept.ask, stages, stage["n"], calls)
         if chosen is None:
             return {"state": "unavailable", "reason": reason}
@@ -4676,6 +4783,182 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
     if plan.state == "refused":
         return _fail(stage, plan.reason)
     return {"state": plan.state, "reason": plan.reason}  # unavailable or capped: nothing was planned
+
+
+VERIFICATION_NO_SOLVE = ("There is no solved result of this part to hold against the target: solve the part first, then ask again.")
+VERIFICATION_STEP_NOT_RUN = "The step this round offered did not run, so the verification stopped at it"
+VERIFICATION_NOT_HERE = "This stage is not a verification that waits for you."
+
+
+def _verification_solve(request: Request, engine, stages: list[dict[str, Any]], stage: dict[str, Any], content: dict[str, Any]) -> str | None:
+    """The solve a verification stage reads when it starts: the one the page names with the step, else the solve of the latest plan an
+    earlier stage of this request carried. None when there is neither."""
+    if content.get("job_id"):
+        return str(content["job_id"])
+    jobs = _coupon_jobs(request)
+    for earlier in reversed([s for s in stages if s["n"] < stage["n"] and s.get("plan")]):
+        plan = fetch_any_plan(engine, uuid.UUID(earlier["plan"]))
+        if plan is None or not plan.job_id:
+            continue
+        try:
+            _part_solve_job(request, jobs, uuid.UUID(plan.job_id))
+        except (HTTPException, ValueError):  # a design's or a repair's job, or one that is gone: not a solve to read
+            continue
+        return str(plan.job_id)
+    return None
+
+
+def _verification_read(request: Request, content: dict[str, Any], job_id: str) -> dict[str, Any]:
+    """The part-result of the solve a verification stage reads, held to the map and the setup the page sent with the step
+    (`_solved_for_verification`: 404, 409 and 422 in its words). 422 when the step came without them."""
+    if not isinstance(content.get("part_map"), dict) or not isinstance(content.get("setup"), dict):
+        raise HTTPException(status_code=422, detail=PART_NOT_SENT)
+    return _solved_for_verification(request, SimpleNamespace(job_id=job_id, part_map=content["part_map"], setup=content["setup"]))[0]
+
+
+def _verification_capped(engine, kept, calls: list[ModelCall]) -> str | None:
+    made, cost = trace_calls(engine, kept.id)
+    spent = cost + sum((call.cost_usd for call in calls if call.cost_usd is not None), Decimal(0))
+    return orchestrator.capped_reason(made + len(calls), spent, kept.cost_cap_usd)
+
+
+def _verification_propose(request: Request, actor: str, engine, kept, stages: list[dict[str, Any]], stage: dict[str, Any],
+                          calls: list[ModelCall], content: dict[str, Any]) -> dict[str, Any]:
+    """A verification stage's pass rule proposed from the words it carries, on the solve it reads: the rule kept in the stage, which
+    then waits for the engineer; a question kept there the same way, answered through the stage's change; `unavailable` and a cap as
+    a plan's. A reading code refuses twice fails the stage with why."""
+    held = dict(stage.get("verification") or {})
+    job_id = held.get("job") or _verification_solve(request, engine, stages, stage, content)
+    if job_id is None:
+        return _fail(stage, VERIFICATION_NO_SOLVE)
+    result = _verification_read(request, content, job_id)
+    capped = _verification_capped(engine, kept, calls)
+    if capped:
+        return {"state": "capped", "reason": capped}
+    found = verification_agent.propose(_assistant(request, actor), orchestrator.sentence_of(stage["words"])[:verification_agent.MAX_ASK],
+                                       result, calls)
+    if found.state == "unavailable":
+        return {"state": "unavailable", "reason": found.reason}
+    if found.state == "refused":
+        return _fail(stage, found.reason)
+    held.update(job=job_id, rule=found.rule, question=found.question, rounds=[], skills=[], plans=list(held.get("plans") or []))
+    stage.update(state="waiting", verification=held, facts=orchestrator.verification_facts(held), note=found.question, plan=None)
+    return {"state": "waiting"}
+
+
+def _verification_round(request: Request, actor: str, engine, kept, stages: list[dict[str, Any]], stage: dict[str, Any],
+                        calls: list[ModelCall], content: dict[str, Any], job_id: str) -> dict[str, Any]:
+    """One round of a verification stage's confirmed rule, on the solve named: worked by code alone (`verification.work_round`) and
+    kept in the stage. A round that ends the verification ends the stage with its answer; a question stays in the stage for the
+    engineer to answer by going on; a step is planned by the part's planner as a plan of the stage, which the engineer approves and
+    the page carries like any other (422 in the rule's or the solve's words; a step past the request's caps is not planned)."""
+    held = dict(stage["verification"])
+    result = _verification_read(request, content, job_id)
+    try:
+        worked = verification_agent.work_round(held["rule"], result, content["setup"], content["part_map"], list(held.get("rounds") or []))
+    except verification_agent.RuleRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    held.update(job=job_id, rounds=[*(held.get("rounds") or []), worked],
+                skills=specialists.skills_for(verification_agent.AGENT, worked["situations"]))
+    stage.update(verification=held, facts=orchestrator.verification_facts(held), plan=None, note=None)
+    if worked["state"] in verification_agent.ENDED:
+        stage["state"] = "done"
+        return {"state": orchestrator.state_of(stages)}
+    fix = worked.get("fix") or {}
+    if worked["state"] == "fix" and fix.get("words") and callable(content.get("plan_step")):
+        if _verification_capped(engine, kept, calls):  # the step is not planned past the caps: the round's finding stands, to go on from
+            stage["note"] = orchestrator.CAPPED_COST
+            return {"state": "waiting"}
+        plan = content["plan_step"](fix["words"], calls)
+        if plan.state == "proposed":
+            stage["plan"] = str(plan.id)
+        else:  # the planner could not state the step: said, and the engineer may go on without it
+            stage["note"] = " ".join(part for part in (VERIFICATION_STEP_NOT_RUN + ".", plan.question or plan.reason) if part)
+    return {"state": "waiting"}
+
+
+def _advance_verification(request: Request, actor: str, engine, kept, stages: list[dict[str, Any]], stage: dict[str, Any],
+                          calls: list[ModelCall], content: dict[str, Any]) -> dict[str, Any]:
+    """One step of a Verification agent's stage (ADR-0221 amendment 1). Not started: its pass rule is proposed and the stage waits. A
+    stage that waits on the engineer (the rule to confirm, a question, a step's plan to approve) stays as it is: the engineer's word
+    comes by the stage's own routes. A step's plan that the page carried to its end gives the solve the next round reads; one that
+    stopped ends the verification there, with why."""
+    if stage["state"] == "planned":
+        return _verification_propose(request, actor, engine, kept, stages, stage, calls, content)
+    if not stage.get("plan"):
+        return {"state": "waiting"}
+    plan = fetch_any_plan(engine, uuid.UUID(stage["plan"]))
+    if plan is None:
+        return _fail(stage, STAGE_PLAN_GONE)
+    if plan.state == "done" and plan.job_id:
+        held = dict(stage["verification"])
+        held["plans"] = [*(held.get("plans") or []), str(plan.id)]
+        stage["verification"] = held
+        return _verification_round(request, actor, engine, kept, stages, stage, calls, content, str(plan.job_id))
+    if plan.state in ("done", "stopped", "refused"):
+        note = next((s.get("note") for s in plan.steps if s.get("state") == "failed" and s.get("note")), None)
+        return _fail(stage, f"{VERIFICATION_STEP_NOT_RUN}: {note}" if note else f"{VERIFICATION_STEP_NOT_RUN}.")
+    return {"state": "waiting"}
+
+
+def _verification_word(request: Request, response: Response, actor: str, engine, kept, n: int, endpoint: str, content: dict[str, Any],
+                       change: str | None = None) -> AgentRequestOutput:
+    """The engineer's word at a verification stage that waits, kept and recorded as a step of the request. With `change`, the rule is
+    proposed again from the stage's words and the engineer's (before any round; 409 after one). Without, the stage goes on
+    (`orchestrator.round_asked`): the rule is confirmed and its first round worked, or the next round is worked after a question, or
+    after a step the engineer leaves out, whose plan can then no longer be approved. 409 when the stage is not one that waits so."""
+    before = [dict(stage) for stage in kept.stages]
+    stages = [dict(stage) for stage in kept.stages]
+    stage = orchestrator.current(stages)
+    if kept.state != "waiting" or stage is None or stage["n"] != n or stage["state"] != "waiting" or not orchestrator.confirms(stage):
+        raise HTTPException(status_code=409, detail=VERIFICATION_NOT_HERE)
+    held = dict(stage.get("verification") or {})
+    try:
+        plan = fetch_any_plan(engine, uuid.UUID(stage["plan"])) if stage.get("plan") else None
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    request.state.trace = Trace(kept.id, uuid.UUID(stage["id"]))
+    calls: list[ModelCall] = []
+    if change is not None:
+        if held.get("rounds"):
+            raise HTTPException(status_code=409, detail=orchestrator.STAGE_COMPARED)
+        if not change.strip():
+            raise HTTPException(status_code=422, detail="Say what to change in this stage.")
+    else:
+        asked, why_not = orchestrator.round_asked(held, None if plan is None else plan.state)
+        if asked is None:
+            raise HTTPException(status_code=409, detail=why_not)
+
+    def compute() -> AgentRequestOutput:
+        if change is not None:
+            stage.update(words=[*stage["words"], change.strip()], changes=[*stage.get("changes", []), change.strip()], state="planned")
+            fields = _verification_propose(request, actor, engine, kept, stages, stage, calls, content)
+            if stage["state"] != "waiting":  # refused, or no model: the stage is as it was, and the engineer is told why
+                raise HTTPException(status_code=422, detail=" ".join(part for part in (CHANGE_NOT_PLANNED, stage.get("note") or fields.get("reason")) if part))
+        else:
+            if asked == "decline":
+                stage.update(replaced=[*stage.get("replaced", []), str(plan.id)], plan=None)
+            fields = _verification_round(request, actor, engine, kept, stages, stage, calls, content, str(content.get("job_id") or held["job"]))
+
+        def edit(live: list[dict[str, Any]]) -> dict[str, Any]:
+            if live != before:
+                raise _Moved
+            live[:] = stages
+            return fields
+
+        try:
+            edited = edit_request(engine, kept.id, edit, dt.datetime.now(dt.timezone.utc))
+        except _Moved as exc:
+            raise HTTPException(status_code=409, detail=REQUEST_MOVED) from exc
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        if edited is None:
+            raise HTTPException(status_code=404, detail=f"No request {kept.id} of yours")
+        shown = _request_output(request, engine, edited)
+        return shown.model_copy(update={"calls": shown.calls + len(calls)})
+
+    return _deliver(request, response, actor, AdvanceReceipt(request=str(kept.id), stage=n), compute, calls=calls, endpoint=endpoint,
+                    recorded=_request_summary)
 
 
 class _Moved(Exception):
@@ -4844,15 +5127,30 @@ def _plan_repair_stage(request: Request, actor: str, engine, repair: dict[str, A
 ANSWER_WITHIN = dt.timedelta(hours=2)  # how long after a stage's question a sentence that continues its own is read as the answer
 
 
-def _stage_answer(request: Request, engine, actor: str, kind: str, ask: str) -> str | None:
-    """The part of this sentence that answers a stage's question back (ADR-0191 amendment 14): the asker's latest request of this kind
-    ended with a stage's plan asking, and this sentence is that one with words after it, as each page sends an answer. None otherwise,
-    and when the earlier requests cannot be read: the stages are then listed as for any sentence."""
+def _stage_answer(request: Request, engine, actor: str, kind: str, ask: str) -> tuple[str | None, Any]:
+    """The part of this sentence that answers a stage's question back (ADR-0191 amendment 14), and the request that asked it: the
+    asker's latest request of this kind ended with a stage's plan asking, and this sentence is that one with words after it, as each
+    page sends an answer. (None, None) otherwise, and when the earlier requests cannot be read: the stages are then listed as for any
+    sentence."""
     try:
         earlier = stage_question(engine, kind, _email(request), actor, dt.datetime.now(dt.timezone.utc) - ANSWER_WITHIN)
     except SQLAlchemyError:
-        return None
-    return None if earlier is None else orchestrator.answer_of(earlier, ask)
+        return None, None
+    answer = None if earlier is None else orchestrator.answer_of(earlier.ask, ask)
+    return (answer, earlier) if answer else (None, None)
+
+
+def _stages_for(request: Request, engine, actor: str, kind: str, ask: str, project_id: uuid.UUID | None,
+                make: Callable[[str | None], orchestrator.Staged]) -> orchestrator.Staged:
+    """A sentence's stages: when it answers the question a stage of the asker's latest request asked, on the same project (or none),
+    that request's stages picked up again with the answer, with no call to the model (amendment 17); otherwise the stages the model
+    lists (`make`, given the answer when there is one, amendment 14)."""
+    answer, earlier = _stage_answer(request, engine, actor, kind, ask)
+    if earlier is not None and earlier.project_id == project_id:
+        stages = orchestrator.resume(earlier.stages, answer)
+        if stages is not None:
+            return orchestrator.Staged("staged", stages=stages, writer=earlier.writer, model=earlier.model, version=earlier.orchestrator_version)
+    return make(answer)
 
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
@@ -4872,15 +5170,15 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
             made = orchestrator.Staged("capped", reason=planner.PLAN_LIMIT_REASON)
         else:
             part_map = getattr(request.state, "part_map", None)  # a length that is a size of the part held is the part's own
-            made = orchestrator.make_stages(_assistant(request, actor), ask, kind, calls, part_held,
-                                            answer=_stage_answer(request, engine, actor, kind, ask), sized=sized,
-                                            sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None)
+            made = _stages_for(request, engine, actor, kind, ask, project_id, lambda answer: orchestrator.make_stages(
+                _assistant(request, actor), ask, kind, calls, part_held, answer=answer, sized=sized,
+                sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
             kept = add_request(engine, id=request_id, project_id=project_id, kind=kind, user_email=_email(request), actor=actor, ask=ask,
                                state=made.state, stages=made.stages, question=made.question, reason=made.reason, writer=made.writer,
-                               model=made.model, orchestrator_version=specialists.orchestrator().version if calls else None,
+                               model=made.model, orchestrator_version=made.version or (specialists.orchestrator().version if calls else None),
                                cost_cap_usd=getattr(settings, "orchestrator_cost_cap_usd", orchestrator.COST_CAP_DEFAULT),
                                created_at=now, updated_at=now)
         except SQLAlchemyError as exc:
@@ -6222,6 +6520,20 @@ def _requesters_part_plan(request: Request, actor: str, plan_id: uuid.UUID):
     return engine, plan
 
 
+
+def _past_jobs_at_start(request: Request, actor: str, sentence: str, part_map: dict[str, Any]) -> list[dict[str, Any]]:
+    """The requester's own closed jobs a part's planner is shown beside a sentence (ADR-0222 amendment 5, `past_jobs.jobs_at_start`):
+    none unless the deployment's switch is on, which it can be only once memory was measured to help (`settings.past_jobs_at_start`).
+    Memory is a help and never a need: where the rows cannot be read, the sentence is planned with none."""
+    if not getattr(getattr(request.app.state, "settings", None), "past_jobs_at_start", False):
+        return []
+    try:
+        return past_jobs.jobs_at_start(sentence, part_map, engine=_designs_engine(request), actor=actor, user_email=_email(request))
+    except SQLAlchemyError as exc:
+        print(f"past jobs not read for a part's plan: {type(exc).__name__}", flush=True)
+        return []
+
+
 @app.post(PART_PLANS, response_model=PlanOutput)
 def plan_a_part(actor: Actor, request: Request, response: Response,
                 problem: Annotated[PartPlanRequest, Depends(_read_part_plan)]) -> PlanOutput:
@@ -6240,6 +6552,7 @@ def plan_a_part(actor: Actor, request: Request, response: Response,
     data = _map_and_setup(problem.part_map, problem.setup)
     receipt = PartPlanReceipt(ask=problem.ask, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
     calls: list[ModelCall] = []
+    shown: list[dict[str, Any]] = []  # the engineer's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 5)
 
     def compute() -> PlanOutput:
         checker = _part_checker(request)
@@ -6248,12 +6561,17 @@ def plan_a_part(actor: Actor, request: Request, response: Response,
             offer = part_planner.read_offer(problem.part_map, problem.setup)
         except (part_planner.CheckRefused, part_planner.PartPlanRefused) as exc:
             raise HTTPException(status_code=422, detail=f"{str(exc).rstrip('.')}.") from exc
+        shown.extend(_past_jobs_at_start(request, actor, problem.ask, problem.part_map))
         return _plan_and_keep(request, actor, engine, problem.ask, kind="part", project_id=None,
                               base=part_planner.part_digest(problem.part_map, problem.setup),
-                              make=lambda assistant: part_planner.make_part_plan(assistant, problem.ask, offer, checker, calls), calls=calls,
-                              specialist=part_planner.SPECIALIST)
+                              make=lambda assistant: part_planner.make_part_plan(assistant, problem.ask, offer, checker, calls, None, shown),
+                              calls=calls, specialist=part_planner.SPECIALIST, past_jobs=shown)
 
-    return _deliver(request, response, actor, receipt, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_PLANS)
+    def recorded(body: PlanOutput) -> dict[str, Any]:  # the plan as answered, and which past jobs its planner was shown, by id
+        kept = body.model_dump(mode="json", exclude={"run_id"})
+        return {**kept, "past_jobs_shown": [job.job for job in body.past_jobs]} if body.past_jobs else kept
+
+    return _deliver(request, response, actor, receipt, compute, llm_of=_plan_llm, calls=calls, endpoint=PART_PLANS, recorded=recorded)
 
 
 @app.get(PART_PLANS + "/{plan_id}", response_model=PlanOutput)
@@ -6377,6 +6695,10 @@ async def _read_part_advance(request: Request) -> PartAdvanceIn:
     return await _read_with_a_map(request, PartAdvanceIn, "A step of a part's request with its part map and setup")
 
 
+async def _read_part_stage_round(request: Request) -> PartStageRoundIn:
+    return await _read_with_a_map(request, PartStageRoundIn, "A step of a part's request with its part map and setup")
+
+
 async def _read_part_stage_change(request: Request) -> PartStageChangeIn:
     return await _read_with_a_map(request, PartStageChangeIn, "A change of a part's stage with its part map and setup")
 
@@ -6398,9 +6720,10 @@ def _plan_part_stage(request: Request, actor: str, engine, part_map: dict[str, A
     (ADR-0206 amendment 11), by those agents alone: their words and their tools, and the plan's row names them as the ones placed."""
     def plan(sentence: str, calls: list[ModelCall]) -> PlanOutput:
         checker, offer = _read_part(request, part_map, setup)
+        shown = _past_jobs_at_start(request, actor, sentence, part_map)  # the engineer's own closed jobs (ADR-0222 amendment 5)
         return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
-                              make=lambda assistant: part_planner.make_part_plan(assistant, sentence, offer, checker, calls, agents), calls=calls,
-                              specialist=part_planner.stage_specialist(agents))
+                              make=lambda assistant: part_planner.make_part_plan(assistant, sentence, offer, checker, calls, agents, shown),
+                              calls=calls, specialist=part_planner.stage_specialist(agents), past_jobs=shown)
 
     return plan
 
@@ -6409,15 +6732,19 @@ DESIGN_NOT_SENT = "This part names no design of the library, so it has no named 
 
 
 def _sized_part(request: Request, actor: str, held: Any) -> tuple[dict[str, Any], dict[str, Any]]:
-    """A held part as the library design it is (ADR-0215): what the planner of sizes is shown (`part_start.part_shown`) and the
-    description that draws the part. 422 when no design was sent with the part, the requester's library holds no such design, or the
-    sizes sent are not that design's."""
+    """A held part as the library design it is (ADR-0215), or as the part rebuilt from its own file (ADR-0226): what the planner of
+    sizes is shown (`part_start.part_shown`) and the description that draws the part. 422 when no design was sent with the part, the
+    requester's library holds no such design, or the sizes sent are not that design's (a rebuilt part's: not the description's, or not
+    names a rebuilt part's sizes have)."""
     if held is None:
         raise HTTPException(status_code=422, detail=DESIGN_NOT_SENT)
-    try:
-        design = design_library.design(held.id, engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
-    except SQLAlchemyError as exc:
-        raise _database_error(exc) from exc
+    if held.id == rebuilt_part.REBUILT_DESIGN:  # the part rebuilt from its own file (ADR-0226): its sizes are said from their names
+        design = rebuilt_part.rebuilt_design(list(held.description.get("sizes") or {}))
+    else:
+        try:
+            design = design_library.design(held.id, engine=_designs_engine(request), actor=actor, user_email=getattr(request.state, "user_email", None))
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
     names = None if design is None else {size["name"] for size in design["sizes"]}
     if design is None or set(held.sizes) != names or set(held.description.get("sizes") or {}) != names:
         raise HTTPException(status_code=422, detail=DESIGN_NOT_SENT)
@@ -6448,10 +6775,12 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         statement = " ".join([kept.ask, *stage.get("changes", []), *([change.strip()] if change and change.strip() else [])])
         part, description = _sized_part(request, actor, problem.design)
         draw = _part_drawer(request)
+        limits = problem.design.may_change if problem.design else None
 
         def sizes(_sentence: str, calls: list[ModelCall]) -> PlanOutput:
             return _plan_and_keep(request, actor, engine, statement, kind="draft", project_id=None, base=part_start.resize_digest(description),
-                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw),
+                                  make=lambda assistant: part_start.make_resize(assistant, statement, calls, part, description, draw,
+                                                                                limits),
                                   calls=calls, specialist=part_start.SPECIALIST)
 
         return sizes
@@ -6471,6 +6800,23 @@ def _plan_stage_of_a_part(request: Request, actor: str, engine, kept, problem: P
         return shape
     if problem.part_map is None or problem.setup is None:
         raise HTTPException(status_code=422, detail=PART_NOT_SENT)
+    if stage is not None and orchestrator.is_study_stage(stage):
+        # a study of a named size (ADR-0224 amendment 1): planned in the Optimization agent's own call on the design as the part has it,
+        # the setup the page holds and what the engineer lets change; kept as a part's plan whose solve carries the study
+        part, description = _sized_part(request, actor, problem.design)
+        part_map, setup, limits = problem.part_map, problem.setup, problem.design.may_change if problem.design else None
+
+        def study(sentence: str, calls: list[ModelCall]) -> PlanOutput:
+            checker, _ = _read_part(request, part_map, setup)
+            try:
+                check = checker(part_planner.nameless(part_map), setup)
+            except part_planner.CheckRefused as exc:
+                raise HTTPException(status_code=422, detail=f"The setup cannot be checked: {exc}") from exc
+            return _plan_and_keep(request, actor, engine, sentence, kind="part", project_id=None, base=part_planner.part_digest(part_map, setup),
+                                  make=lambda assistant: size_study.make_study(assistant, sentence, calls, part, description, setup, check, limits),
+                                  calls=calls, specialist=size_study.WORDS)  # type: ignore[arg-type]
+
+        return study
     alone = stage is not None and bool(getattr(getattr(request.app.state, "settings", None), "agents_plan", False))
     return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup, list(stage["agents"]) if alone else None)
 
@@ -6525,17 +6871,51 @@ def advance_a_part_request(request_id: uuid.UUID, actor: Actor, request: Request
             kept = edit_request(engine, kept.id, lambda stages: {"project_id": model_id}, dt.datetime.now(dt.timezone.utc)) or kept
         except SQLAlchemyError as exc:
             raise _database_error(exc) from exc
-    return _advance_request(request, response, actor, engine, kept, None, PART_REQUESTS + "/{request_id}/advance", {},
-                            _plan_stage_of_a_part(request, actor, engine, kept, problem))
+    return _advance_request(request, response, actor, engine, kept, None, PART_REQUESTS + "/{request_id}/advance",
+                            _part_stage_content(request, actor, engine, problem), _plan_stage_of_a_part(request, actor, engine, kept, problem))
+
+
+def _part_stage_content(request: Request, actor: str, engine, problem: PartAdvanceIn) -> dict[str, Any]:
+    """What a part's stage that only reads is read from (ADR-0221 amendment 1): the map and the setup sent with the step, the solve
+    the page names, and what plans a step a verification's round offers: the part's planner on that map and setup, by the FEA agent
+    alone where stages are planned by their agents (`agents_plan`)."""
+    def plan_step(sentence: str, calls: list[ModelCall]) -> PlanOutput:
+        alone = bool(getattr(getattr(request.app.state, "settings", None), "agents_plan", False))
+        return _plan_part_stage(request, actor, engine, problem.part_map, problem.setup, ["fea"] if alone else None)(sentence, calls)
+
+    return {"part_map": problem.part_map, "setup": problem.setup, "job_id": problem.job_id, "plan_step": plan_step}
+
+
+@app.post(PART_REQUESTS + "/{request_id}/stages/{n}/round", response_model=AgentRequestOutput)
+def go_on_at_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Request, response: Response,
+                          problem: Annotated[PartStageRoundIn, Depends(_read_part_stage_round)]) -> AgentRequestOutput:
+    """The engineer's word to go on at a Verification agent's stage that waits (ADR-0221 amendment 1), with the map and the setup the
+    solve it reads was given. The first is the yes to the pass rule the stage proposed: the rule is compared with the result and its
+    first round worked, by code alone. After a round that asked a question, it is the answer "check further": the next round is
+    worked on the same solve (or on `job_id`, a solve made since). After a round that offered a step whose plan is not approved, it
+    leaves the step out: that plan can no longer be approved, and the next round is worked without it. A round that ends the
+    verification (matched, cannot match, the round limit) ends the stage with its answer. 409 when the stage is not a verification
+    that waits, has no rule yet, or its step is approved and running; 422 in the rule's or the solve's words. Recorded as a step of
+    the request."""
+    _orchestrator_on(request)
+    engine, kept = _requesters_repair_request(request, actor, request_id, "part")
+    return _verification_word(request, response, actor, engine, kept, n, PART_REQUESTS + "/{request_id}/stages/{n}/round",
+                              _part_stage_content(request, actor, engine, problem))
 
 
 @app.post(PART_REQUESTS + "/{request_id}/stages/{n}/change", response_model=AgentRequestOutput)
 def change_a_part_stage(request_id: uuid.UUID, n: int, actor: Actor, request: Request, response: Response,
                         problem: Annotated[PartStageChangeIn, Depends(_read_part_stage_change)]) -> AgentRequestOutput:
     """A part's stage that waits for approval planned again with the engineer's change (`change_a_stage`), on the map and the setup
-    the page holds now."""
+    the page holds now. On a Verification agent's stage (ADR-0221 amendment 1) the change is the engineer's answer to its question
+    or what to change in the pass rule: the rule is proposed again from the stage's words and the change, before any round (409 once
+    a round was worked)."""
     _orchestrator_on(request)
     engine, kept = _requesters_repair_request(request, actor, request_id, "part")
+    at = orchestrator.current([dict(s) for s in kept.stages])
+    if at is not None and at["n"] == n and orchestrator.confirms(at):
+        return _verification_word(request, response, actor, engine, kept, n, PART_REQUESTS + "/{request_id}/stages/{n}/change",
+                                  _part_stage_content(request, actor, engine, problem), change=problem.change)
     return _change_stage(request, response, actor, engine, kept, n, problem.change, PART_REQUESTS + "/{request_id}/stages/{n}/change",
                          _plan_stage_of_a_part(request, actor, engine, kept, problem, problem.change))
 
@@ -6884,6 +7264,32 @@ def find_library_designs(asked: DesignFindRequest, actor: Actor, request: Reques
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return DesignFindResponse(run_id=None if run_id is None else str(run_id), designs=[LibraryFound(**item) for item in found])
+
+
+@app.post(PAST_JOBS + "/find", response_model=PastJobsFindResponse)
+def find_similar_past_jobs(asked: PastJobsFindRequest, actor: Actor, request: Request, response: Response) -> PastJobsFindResponse:
+    """The requester's own closed jobs most like the engineer's words, a part map our reader made, or both (ADR-0222 amendment 3),
+    best first, each with why, its setup as a starting point, what governed it in words and where the memory came from. Only a job
+    an engineer closed as verified is read, and only its owner's (the signed-in email behind Access, the actor locally). No value of a
+    past result is answered. None found is an answer: there is then no memory to start from. No model is called and nothing is
+    computed (`past_jobs`). Recorded with its actor (ADR-0026) as the words and the map's kind and wall count, never its sizes, and
+    the jobs found."""
+    if asked.words is None and asked.part_map is None:
+        raise HTTPException(status_code=422, detail="Give the engineer's words, a part map our reader made, or both")
+    try:
+        found = past_jobs.find_past_jobs(asked.words, asked.part_map, engine=_designs_engine(request), actor=actor,
+                                         user_email=getattr(request.state, "user_email", None), limit=asked.limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    kind = asked.part_map.get("kind") if asked.part_map is not None else None
+    recorded = DesignFindRecorded(words=asked.words, part_kind=kind.get("is") if isinstance(kind, dict) else None,
+                                  part_walls=None if asked.part_map is None else len(asked.part_map["walls"]), limit=asked.limit)
+    run_id = _record(request, actor, recorded, response={"jobs": [item["job"] for item in found]})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return PastJobsFindResponse(run_id=None if run_id is None else str(run_id), jobs=[PastJobFound(**item) for item in found])
 
 
 @app.get(DESIGNS + "/{design_id}", response_model=LibraryDesign)

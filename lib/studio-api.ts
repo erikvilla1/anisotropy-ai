@@ -2,6 +2,7 @@
  * The studio's calls to the API (ADR-0051, ADR-0050 amendment 1). Every answer's shape is checked at runtime before it is shown:
  * the browser draws what the fea package wrote and computes nothing (ADR-0001).
  */
+import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
 import type { JointAnswer, JointReport, JointTable } from "./joint";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
@@ -230,6 +231,9 @@ export type Fields = {
     hole_edge?: { value: number; element: number; label: string; xy: number[] } | null;
     /** present when the plate was solved with nonlinear geometry (ADR-0142) */
     followed?: Followed | null;
+    /** A bending coupon read on its centre line at the loading nose, as a flexure test reports it (ADR-0089 amendment 10): where (`place`, in
+     * words, at `x`, `y`) and the deflection there, signed (negative is down, against z). Only the keys the page reads; absent otherwise. */
+    flexure?: { place: string; x: number; y: number; deflection: number } | null;
     /** A plate's largest displacement out of its plane against its thickness, `ratio` the one over the other, and whether that is past
      * where a linear solve holds (about half the thickness); absent on a model solved in
      * its plane and on a result solved before it (ADR-0142). */
@@ -1218,8 +1222,9 @@ export type Proposal = { key: string; label: string; value: string; unit: string
   over_plies?: number | null;
   /** Ply angles written counted from x, turned into the page's count from y, along the length (ADR-0088 amendment 9). */
   from_axis?: "x" | null };
-/** Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1); the page writes the sentence. */
-export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back"] as const;
+/** Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1); the page writes the sentence. The
+ * last, `not_read`, is the server's own (ADR-0144 amendment 12): a step's value or unit it could not read as written, left out. */
+export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read"] as const;
 /** The reason a reader gives when the person's calls to the model today reached the day's cap (ADR-0139), as the API writes it
  * (`DAILY_LIMIT_REASON` in api/src/anisotropy_api/assistant.py): the page then reads with its own patterns until midnight UTC. */
 export const DAILY_LIMIT_REASON = "the day's limit of free-text readings for this sign-in is reached";
@@ -1463,7 +1468,11 @@ export type Plan = {
   /** a sentence of several cases, planned one case at a time (ADR-0144 amendment 5): the words of each, in the sentence's order, and the
    * one this plan sets up; [] and null for a sentence of one case */
   cases: string[]; case: string | null;
+  /** the engineer's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 7), for the card to name; [] for none */
+  past_jobs: PlanPastJob[];
 };
+/** A past job a plan was read beside: its project, its name and the day it was closed (`YYYY-MM-DD`), as the service kept them. */
+export type PlanPastJob = { job: string; name: string | null; closed: string | null };
 /** A run an approval carried (ADR-0144, step 5): the step's number, its tool, and what that tool's own route answers. On a wing:
  * `analyze` (as `/v1/wings/analyze`) and `check` (as `/v1/wings/checks`, queued). On a repair: `sweep` (as `/v1/repairs/sweeps`),
  * `solve` (`{headline, report}`, and after the sweep's pick its `check`) and `bond` (`{headline, report}`); a repair's `plies` is a job
@@ -1508,6 +1517,8 @@ export function readPlanOutput(payload: unknown): Plan {
     version: payload.version ?? null, requests_left: wholeNumber(payload.requests_left) ? payload.requests_left : null,
     created_at: isText(payload.created_at) ? payload.created_at : "", approved_at: textOr(payload.approved_at),
     cases: Array.isArray(payload.cases) ? payload.cases.filter(isText) : [], case: textOr(payload.case),
+    past_jobs: (Array.isArray(payload.past_jobs) ? payload.past_jobs : []).filter((j): j is Record<string, unknown> => isObject(j) && isText(j.job) && !!j.job)
+      .map((j) => ({ job: j.job as string, name: textOr(j.name), closed: textOr(j.closed) })),
   };
 }
 
@@ -1615,7 +1626,7 @@ export async function drawPart(apiBase: string, description: Record<string, unkn
 /** A part drawn from a description drawn again at other named sizes, its setup carried over (`POST /v1/part-redrawings`, ADR-0206
  * amendment 26): asked by a rule of the page's own, never by a plan. Answered as a `change_size` step's drawing is. */
 export async function redrawPart(apiBase: string, ask: { description: Record<string, unknown>; sizes: Record<string, number>; design: string;
-  part_map: PartMap; setup: PartSetup }, signal?: AbortSignal): Promise<PartDrawn> {
+  part_map: PartMap; setup: PartSetup; motion?: PartMotion }, signal?: AbortSignal): Promise<PartDrawn> {
   return readPartDrawn(await call(`${base(apiBase)}/v1/part-redrawings`, { method: "POST", headers, body: JSON.stringify(ask), signal }, "drawing the part again"));
 }
 
@@ -1775,8 +1786,12 @@ export type PartModelLimit = { kind: "theory limit" | "second solver"; says: str
 export type PartMeshStudy = { meshes: { element_size_mm: number; elements: number }[]; numbers: PartStudied[]; read?: PartStudied[];
   model?: PartModelLimit[]; settled: boolean; says: string };
 /** What a part solved once for each value listed of one quantity asks (ADR-0171 amendment 7), as the plan's solve step carries it: a
- * total thickness in mm on the walls named, or the size of one load by its id (N for a force, kPa for a pressure). */
-export type PartSweep = { what: "total_thickness" | "load"; walls?: string[]; load?: string; values: number[] };
+ * total thickness in mm on the walls named, or the size of one load by its id (N for a force, kPa for a pressure). Or a study of one
+ * of the model's named sizes (ADR-0224): the part drawn again from its description at each value and solved, each held to the rules
+ * (`lib/part-size-study.ts`). */
+export type PartSweep = { what: "total_thickness" | "load"; walls?: string[]; load?: string; values: number[] }
+  | { what: "size"; size: string; description: Record<string, unknown>; values: number[];
+    rules?: { least_strength_ratio?: number; least_buckling_factor?: number; least_web_mm?: number } };
 /** One case's numbers, to set beside the others: the lowest strength ratio and where, the largest displacement, the values read at
  * points. */
 export type PartCaseNumbers = { lowest_strength_ratio: number | null; wall: string | null; ply: number | null; criterion: string | null;
@@ -1823,6 +1838,9 @@ export type PartResult = {
   mesh_study?: PartMeshStudy;
   /** every case's numbers, where the part was solved once for each value listed (ADR-0171 amendment 7); the rest is the first case's */
   cases?: PartCases;
+  /** a study of one of the model's named sizes (ADR-0224): every sample's numbers, the rules and the pick; the rest is the answer of the
+   * sample it names as shown, whole. Read through `readSizeStudy` (`lib/part-size-study.ts`) */
+  size_study?: unknown;
   /** what the solve found (ADR-0202): absent or "static" for the answer to the loads alone */
   analysis?: string;
   /** a buckling solve's factors on the loads (ADR-0202 amendment 1), the lowest first; the rest of the result is its static answer */
@@ -2068,8 +2086,9 @@ export type KeptModel = { id: string; name: string; partMap: PartMap; setup: Par
   /** the library design the part is, with its named sizes as this part has them (ADR-0215), or null */
   design: ModelDesign | null };
 /** A library design named on a model: its id and its named sizes. The sizes can be changed only while the model holds the
- * description that draws the part (`drawn`); a part matched by its file alone shows them as read. */
-export type ModelDesign = { id: string; sizes: Record<string, number> };
+ * description that draws the part (`drawn`); a part matched by its file alone shows them as read. `may_change`: what the engineer
+ * lets change of the sizes (ADR-0224 amendment 1), absent until they say. */
+export type ModelDesign = { id: string; sizes: Record<string, number>; may_change?: SizeLimits };
 export type KeptSolve = { job: string; setup: PartSetup };
 
 const SOURCES = ["said", "file", "agent", "rule"];
@@ -2099,7 +2118,8 @@ export function readModelDesign(value: unknown): ModelDesign | null {
     if (typeof size !== "number" || !Number.isFinite(size) || !SIZE_ENDINGS.some((ending) => name.endsWith(ending))) return null;
     sizes[name] = size;
   }
-  return { id: value.id, sizes };
+  const limits = value.may_change === undefined ? null : readSizeLimits(value.may_change, sizes); // marks that do not read are not taken in part
+  return limits ? { id: value.id, sizes, may_change: limits } : { id: value.id, sizes };
 }
 
 /** The model as the page holds it, kept under its id: created the first time, replaced after. The file's receipt stays the server's. */
@@ -2135,7 +2155,9 @@ export async function deleteModel(apiBase: string, id: string, signal?: AbortSig
  * it; `changed_since` whether the model has changed since it was closed. */
 export type CaseRecord = { status: "open" | "closed" | "withdrawn"; may_close: boolean; ready: boolean; not_ready: string | null;
   closed_by: string | null; closed_at: string | null; withdrawn_by: string | null; withdrawn_at: string | null; withdrawn_why: string | null;
-  changed_since: boolean | null; remembered: boolean };
+  changed_since: boolean | null; remembered: boolean;
+  /** The solver faults fixed since the job's solve that pull it back out of memory (ADR-0222 amendment 4): each one's id and what was wrong. */
+  pulled_back: { fault: string; what: string }[] };
 
 export function readCase(payload: unknown): CaseRecord {
   if (!isObject(payload) || (payload.status !== "open" && payload.status !== "closed" && payload.status !== "withdrawn") || typeof payload.may_close !== "boolean") {
@@ -2143,7 +2165,8 @@ export function readCase(payload: unknown): CaseRecord {
   }
   return { status: payload.status, may_close: payload.may_close, ready: payload.ready === true, not_ready: text(payload.not_ready),
     closed_by: text(payload.closed_by), closed_at: text(payload.closed_at), withdrawn_by: text(payload.withdrawn_by), withdrawn_at: text(payload.withdrawn_at),
-    withdrawn_why: text(payload.withdrawn_why), changed_since: typeof payload.changed_since === "boolean" ? payload.changed_since : null, remembered: payload.remembered === true };
+    withdrawn_why: text(payload.withdrawn_why), changed_since: typeof payload.changed_since === "boolean" ? payload.changed_since : null, remembered: payload.remembered === true,
+    pulled_back: (Array.isArray(payload.pulled_back) ? payload.pulled_back : []).flatMap((f) => (isObject(f) && typeof f.fault === "string" && typeof f.what === "string" ? [{ fault: f.fault, what: f.what }] : [])) };
 }
 
 const caseOf = (apiBase: string, id: string) => `${base(apiBase)}${PROJECTS}/${encodeURIComponent(id)}/case`;
@@ -2269,6 +2292,15 @@ export async function partModelFile(apiBase: string, job: string, program: Model
   return { name: `${stem || "part"}${MODEL_FILE_ENDINGS[program]}`, text };
 }
 
+/** A done part solve's result field (ADR-0223): each element's strength used, each node's displacement and mode 1's shape on the mesh the
+ * answer came from, as its job wrote them beside the part-result; `readField` (`lib/part-field.ts`) reads it for the 3D view. `sample`,
+ * for a study of a size, is that sample's field, counted from 1 in the study's order (ADR-0224). */
+export async function partSolveField(apiBase: string, job: string, signal?: AbortSignal, sample?: number): Promise<unknown> {
+  const which = sample === undefined ? "" : `?sample=${encodeURIComponent(String(sample))}`;
+  return call(`${base(apiBase)}/v1/part-solves/${encodeURIComponent(job)}/field${which}`, { method: "GET", headers, signal }, "the values by element",
+    "This solve kept no values by element. Solve the part again to see them.");
+}
+
 /** A part's model as the plate the plate engine takes (`POST /v1/part-plates`, ADR-0206 amendment 13): the plate's values for the same
  * problem, or the reasons it is no plate, the setup's problems when it is not ready, or why it could not be read. */
 export type PartPlate = { state: "plate" | "no plate" | "incomplete" | "refused"; values: StudioValues | null; reasons: string[]; left_out: string[]; problems: string[] };
@@ -2313,10 +2345,27 @@ export async function partAsJoint(apiBase: string, partMap: PartMap, setup: Part
 
 /** One named size of a matched design as the part has it; `measured` says the file's shape gave the value. */
 export type PartMatchSize = { name: string; role: string; value: number; unit: string; measured: boolean };
-/** The library design a read part is: its id, name and kind, its named sizes as the part has them, and the description that draws it. */
-export type PartMatch = { design: string; name: string; kind: string; sizes: PartMatchSize[]; drawn: Record<string, unknown> };
+/** The library design a read part is: its id, name and kind, its named sizes as the part has them, and the description that draws it.
+ * `source` is `file` for a part no design is, rebuilt from its own file as named sizes (ADR-0226), with `notes` (what the rebuild
+ * leaves to the setup: a solid file's thickness). */
+/** How a part's own file lies in its description's axes (ADR-0226 amendment 1): a place there is `rotation` times the file's plus `shift_mm`. */
+export type PartMotion = { rotation: number[][]; shift_mm: number[] };
 
-/** `/v1/part-matches` read: the match, or null when the part is no design of the library or the answer does not read. */
+export type PartMatch = {
+  design: string; name: string; kind: string; sizes: PartMatchSize[]; drawn: Record<string, unknown>; source?: "library" | "file"; notes?: string[];
+  motion?: PartMotion | null;
+};
+
+const three = (row: unknown): row is number[] => Array.isArray(row) && row.length === 3 && row.every((v) => typeof v === "number" && Number.isFinite(v));
+
+/** A motion as the API answers it, or null when it is not a 3 x 3 rotation and a shift. */
+export function readPartMotion(found: unknown): PartMotion | null {
+  if (!isObject(found) || !Array.isArray(found.rotation) || found.rotation.length !== 3 || !found.rotation.every(three) || !three(found.shift_mm)) return null;
+  return { rotation: found.rotation.map((row) => [...row]), shift_mm: [...found.shift_mm] };
+}
+
+/** `/v1/part-matches` read: the match (a design of the library, or the part rebuilt from its own file), or null when the part is
+ * neither or the answer does not read. */
 export function readPartMatch(payload: unknown): PartMatch | null {
   if (!isObject(payload) || payload.state !== "matched" || !isObject(payload.match)) return null;
   const m = payload.match;
@@ -2327,7 +2376,9 @@ export function readPartMatch(payload: unknown): PartMatch | null {
       || typeof size.unit !== "string" || typeof size.measured !== "boolean") return null;
     sizes.push({ name: size.name, role: size.role, value: size.value, unit: size.unit, measured: size.measured });
   }
-  return { design: m.design, name: m.name, kind: m.kind, sizes, drawn: m.drawn };
+  const notes = Array.isArray(m.notes) ? m.notes.filter((n): n is string => typeof n === "string") : [];
+  return { design: m.design, name: m.name, kind: m.kind, sizes, drawn: m.drawn, source: m.source === "file" ? "file" : "library", notes,
+    motion: readPartMotion(m.motion) };
 }
 
 /** The library design a read part is, with its named sizes, or null: no model is asked, the part's map is held against the library. */

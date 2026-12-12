@@ -611,7 +611,7 @@ export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
   if (lowest.not_known) {
     const elsewhere = notKnown(result)?.elsewhere ?? null;
     const other = elsewhere ? ` Elsewhere the lowest is ${ratioText(elsewhere.lowest_strength_ratio)}, on ${wallName(map.walls.find((w) => w.id === elsewhere.id), elsewhere.id)}.` : "";
-    return { lead: "Not known from this model.", text: "Lowest strength ratio ", value: ratioText(r),
+    return { lead: "Not known from this model.", text: `Lowest strength ratio by ${criterionWords(lowest.criterion)} `, value: ratioText(r),
       after: `, on ${where}, ${SINGULAR_PLACES[lowest.not_known.is].place}: the stress there has no finite value.${other}`, tone: "none" };
   }
   // An answer its own checks do not stand behind (ADR-0186 amendment 1): below 1 a ply still fails, but 1 or more is not known to hold.
@@ -803,7 +803,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const heading = holes ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the stress at the holes of ${wallList(holes.walls)} is not known from it.`
       : r < 1 ? `No: the lowest strength ratio is ${ratioText(r)}, on ${where}, below 1.`
       : coarse ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the strength ratio of ${wallList(coarse.walls)} can read high.`
-      : spot ? `Not known from this model: the lowest strength ratio, ${ratioText(r)}, is on ${where}, ${spot}, where the stress has no finite value.`
+      : spot ? `Not known from this model: the lowest strength ratio by ${criterion}, ${ratioText(r)}, is on ${where}, ${spot}, where the stress has no finite value.`
       : standing && !standing.trusted ? `Not known yet: the lowest strength ratio is ${ratioText(r)}, on ${where}, but its own checks do not stand behind it yet.`
       : `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.`;
     return { state: "done", heading, more: [...checked, ratioLine, ...more], note: FIRST_PLY, mark };

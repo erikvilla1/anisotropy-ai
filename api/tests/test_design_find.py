@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from anisotropy_api import design_find, meaning
+from anisotropy_api import design_find, design_library, meaning
 from anisotropy_api.design_find import find_designs, named_at
 from anisotropy_api.main import app
 from anisotropy_api.records import DesignRow, DesignSizeRow, ProjectRow, Run
@@ -67,7 +67,8 @@ def test_the_part_named_first_leads_though_another_is_named_after_it():
 @needs_meaning
 def test_words_that_name_no_design_find_none_and_meaning_alone_finds_only_what_is_very_close():
     assert find_designs("do you have a design for a drone motor arm?") == []
-    assert find_designs("an I-beam 2 m long") == []
+    assert find_designs("a cylindrical pressure vessel") == []
+    assert ids(find_designs("an I-beam 2 m long")) == ["i-beam"]  # named since the I beam joined the library (ADR-0214 amendment 5)
     assert ids(find_designs("make me a wing rib")) == ["flat-wing-rib"]
 
 
@@ -105,6 +106,30 @@ def test_a_part_map_finds_designs_of_its_kind_and_count_of_walls_alone_with_its_
     assert same["design"] == "c-channel" and same["score"] == 1.0 and "its named sizes change them" not in same["why"][1]
     assert find_designs(part_map=channel_map([[500, 20]], kind="wing")) == []
     assert ids(find_designs(part_map=channel_map([[200, 80]], kind="plate", holes=3)))[0] == "lightened-plate"
+
+
+def flat_wall(size: list[float], area: float, holes: list[float] = ()) -> dict:
+    return {"id": "W1", "size_mm": size, "area_mm2": area, "shape": {"is": "flat"},
+            "holes": [{"is": "round", "diameter_mm": d} for d in holes]}
+
+
+def test_a_walls_outline_fill_is_its_shape_whatever_its_sizes_its_holes_filled_in():
+    assert design_library.wall_fill(flat_wall([400, 200], 80_000)) == 1.0
+    assert design_library.wall_fill(flat_wall([800, 400], 240_000)) == 0.75  # an L, at twice the L plate's sizes
+    assert design_library.wall_fill(flat_wall([250, 150], 37_500 - 3 * 3.14159265 * 30 ** 2, [60, 60, 60])) == 1.0
+    assert design_library.wall_fill({**flat_wall([75, 400], 30_000), "shape": {"is": "curved one way"}}) is None
+    assert design_library.wall_fill({"id": "W1", "size_mm": [400, 200], "shape": {"is": "flat"}, "holes": []}) is None  # no area read
+    assert design_library.wall_fill({**flat_wall([400, 200], 70_000), "holes": [{"is": "slot"}]}) is None  # a hole of no diameter
+
+
+def test_a_part_whose_outline_is_another_shape_is_not_offered_the_design_whatever_its_sizes():
+    plate = {"kind": {"is": "plate"}}
+    rectangle = design_find.find_designs(part_map={**plate, "walls": [flat_wall([600, 300], 180_000)]})
+    assert "l-shaped-plate" not in ids(rectangle) and "flat-wing-rib" not in ids(rectangle) and "lightened-plate" in ids(rectangle)
+    l_shaped = design_find.find_designs(part_map={**plate, "walls": [flat_wall([600, 300], 135_000)]})
+    assert ids(l_shaped)[0] == "l-shaped-plate" and "lightened-plate" not in ids(l_shaped)  # a rib's outline fills about as much
+    unread = design_find.find_designs(part_map={**plate, "walls": [{"id": "W1", "size_mm": [600, 300], "holes": []}]})
+    assert "l-shaped-plate" in ids(unread)  # a map that gives no area is compared by its sizes alone, as before
 
 
 def test_words_and_a_map_together_are_the_mean_of_both_and_the_map_decides_the_kind():

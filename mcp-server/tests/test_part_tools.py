@@ -450,3 +450,31 @@ def test_find_designs_sends_the_words_and_a_held_parts_map_and_never_the_file(ca
     assert len(sent) == 3  # a part not held is refused here, before the API
     assert none["designs"] == [] and "No design is close" in none["how_to_answer"]
     assert "No part 'p99' is held" in missing
+
+
+def test_find_past_jobs_sends_the_words_and_a_held_parts_map_and_answers_no_value_of_a_past_result(call, fake, tmp_path):
+    """The find of the engineer's own closed jobs (ADR-0222 amendment 3): the words alone, or with a part read in this session, whose map
+    is sent and never its file; each job found says who closed it and when, and comes as a starting point with no value of its result;
+    none found tells the client's model to say so and set the part up from its own description."""
+    path = step(tmp_path)
+    read, = call(("read_part", {"step_path": path}))
+    plate, held, none, missing = call(("find_past_jobs", {"words": "Have I solved a web plate with lightening holes before?"}),
+                                      ("find_past_jobs", {"words": "have I closed a job on a part like this one?", "part_id": read["part_id"]}),
+                                      ("find_past_jobs", {"words": "Is there a past job like a gearbox housing casting for a lathe?"}),
+                                      ("find_past_jobs", {"words": "x", "part_id": "p99"}))
+    first = plate["jobs"][0]
+    assert first["name"] == "Floor web plate" and first["came_from"]["closed_by"] and first["came_from"]["closed_at"]
+    assert first["start"]["supports"][0]["holds"] == "clamped" and first["governed"]["mode"] == "in-plane shear"
+    assert "marked as proposed" in plate["how_to_answer"] and "never stated or estimated" in plate["how_to_answer"]
+    assert "No past job of yours is close" not in plate["how_to_answer"]
+    # gate 2: what limited the past part comes in words; no value of its result comes at all
+    told = json.dumps([plate, held])
+    assert not any(f'"{key}"' in json.dumps([job["governed"] for job in plate["jobs"] + held["jobs"]]) for key in ("lowest_strength_ratio", "at_mm"))
+    assert '"lowest_strength_ratio"' not in told and '"largest_mm"' not in told and '"displacement":' not in told
+    assert [job["name"] for job in held["jobs"]] == ["Floor web plate", "Long doubler strip"] and held["jobs"][0]["part"]["kind"] == "plate"
+    sent = [body for _, route, body, _ in fake.calls if route == "/v1/past-jobs/find"]
+    assert sent[0] == {"words": "Have I solved a web plate with lightening holes before?"}
+    assert sent[1] == {"words": "have I closed a job on a part like this one?", "part_map": read["map"]}
+    assert len(sent) == 3  # a part not held is refused here, before the API
+    assert none["jobs"] == [] and "No past job of yours is close" in none["how_to_answer"]
+    assert "No part 'p99' is held" in missing

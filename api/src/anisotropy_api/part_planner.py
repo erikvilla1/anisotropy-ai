@@ -136,6 +136,9 @@ LINES = {"check": "Check the setup before the solve",
 # (ADR-0171 amendment 1).
 SOLVE_BASIS = ("Checked by the {criterion} criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: "
                "no buckling, large displacement or mesh study")
+# a study's basis: the same, the mesh study being what it is (ADR-0171 amendment 12)
+STUDY_BASIS = ("Checked by the {criterion} criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: "
+               "no buckling or large displacement")
 # What a buckling solve rests on (ADR-0171 amendment 11): linear buckling of the part as drawn, which a real part's imperfections lower.
 BUCKLING_BASIS = ("Linear buckling of the part as drawn, with the loads' own stresses before it: no imperfection or large displacement, "
                   "so a real part can buckle at a lower load; a factor below 1 means the loads stated already buckle it")
@@ -994,8 +997,25 @@ def _part_words(sentence: str, offer: Offer) -> dict[str, Any]:
     return part
 
 
-def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None) -> dict[str, Any]:
-    """What the model is shown (see the module). With `refused`, the plan it gave before and why the server refused it."""
+# What the model is told with the engineer's own closed jobs beside a sentence (ADR-0222 amendment 5). It is words in the view, not in
+# the planner's file: a request with no past job is the request it always was, byte for byte. The checks below hold what it says
+# whatever the model does: a step's value is the sentence's or the step is refused, and a question back writes no number of a job.
+PAST_JOBS_RULE = ("These are jobs this engineer closed as verified on parts like this one: for each, what was asked and how it was set "
+                  "up. They only show how words like these were read before. Plan this sentence alone: every layup, material, "
+                  "support, load, criterion and value of a step is one this sentence writes, never one a past job had. Where the "
+                  "sentence says other than a past job, the sentence is right. Where it leaves out something a past job had, leave "
+                  "it out too: the software asks the engineer for what is missing. Write nothing of a past job in a step or a question.")
+PAST_JOB_KEYS = ("name", "closed", "part", "asked", "set_up", "analysis")
+
+
+def past_jobs_shown(past_jobs: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """The past jobs as the model is shown them: what `past_jobs.start_example` words, without the job's id."""
+    return [{key: job.get(key) for key in PAST_JOB_KEYS} for job in past_jobs or [] if isinstance(job, dict)]
+
+
+def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None, past_jobs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """What the model is shown (see the module). With `refused`, the plan it gave before and why the server refused it. With
+    `past_jobs` (ADR-0222 amendment 5), the engineer's own closed jobs on parts like this one and the rule on them."""
     groups = []
     for group in offer.groups.values():
         kept = _one_per_seam(group.edges, offer)
@@ -1015,6 +1035,9 @@ def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None
         "setup": _setup_view(offer.setup),
         "tools": [{"name": name, "does": TOOL_WORDS[name][0], "takes": dict(TOOL_WORDS[name][1])} for name in tools_on_offer(offer)],
     }
+    shown = past_jobs_shown(past_jobs)
+    if shown:
+        view["past_jobs"], view["past_jobs_rule"] = shown, PAST_JOBS_RULE
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}
     return view
@@ -1498,6 +1521,32 @@ def coordinate(value: Any, sentence: str) -> tuple[Decimal | None, str, list[str
     return number * LENGTH_UNITS[named], f"{_written(number)} {named}", []
 
 
+def _probe_on_edge(args: dict[str, Any], wall: str, sentence: str, offer: Offer, out: Typed) -> Typed:
+    """A probe at a place the sentence names in words, by a wall's end or edge ("how far the loaded end of the web moves", ADR-0171
+    amendment 12): the middle of the one edge of that wall in the edge group named, as the map gives it. Heights are not read there:
+    an edge's middle is a place to read how far it moves."""
+    edges, _, _, reasons = _edges(args.get("edges"), [wall], offer)
+    if reasons:
+        out.reasons += reasons
+        return out
+    if len(edges) != 1 or edges[0].centre_mm is None:
+        out.reasons.append(f"{wall} has {len(edges)} edges in {' or '.join(offer.groups[g].words for g in args['edges'] if g in offer.groups)}: "
+                           "a probe at an edge's middle names a group holding one edge of its wall, or gives its point as x, y and z")
+        return out
+    if any(isinstance(q, dict) and q.get("what") == "height" for q in args.get("quantities") or []):
+        out.reasons.append("a probe read at an edge's middle reads how far it moves: a height through the thickness is asked at a point "
+                           "given as x, y and z")
+        return out
+    edge = edges[0]
+    point = [float(v) for v in edge.centre_mm]
+    group = next(g for g in args["edges"] if g in offer.groups)
+    out.walls = [wall]
+    out.change = {"action": "probe", "wall": wall, "at_mm": point}
+    out.line = (f"Read the middle of {_walls_words([wall], sentence, offer)}'s edge at {offer.groups[group].words} "
+                f"({', '.join(_mm(v) for v in point)} mm): how far it moves and every ply's stress through the thickness there")
+    return out
+
+
 def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence: str, offer: Offer, out: Typed) -> Typed:
     """A point force or a probe: one wall, and a point whose three coordinates are each the sentence's (`coordinate`); a point force's
     force read as an edge force's is, its direction held to the sentence's words."""
@@ -1505,8 +1554,11 @@ def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence
     if walls is None or len(walls) != 1:
         out.reasons.append(f"{what} names the one wall its point is on")
     at = args.get("at")
+    if tool == "probe" and at in (None, []) and args.get("edges") not in (None, []) and walls is not None and len(walls) == 1:
+        return _probe_on_edge(args, walls[0], sentence, offer, out)  # a point the sentence names by a wall's end or edge (amendment 12)
     if not isinstance(at, list) or len(at) != 3:
-        out.reasons.append(f"{what} gives its point as three values, x, y and z, each with its unit")
+        out.reasons.append(f"{what} gives its point as three values, x, y and z, each with its unit"
+                           + (", or the edge group whose edge of its wall it is read at the middle of" if tool == "probe" else ""))
         return out
     mm, words = [], []
     for axis, value in zip(AXES, at, strict=True):
@@ -1733,9 +1785,43 @@ def _copied(raw: Any, sentence: str, whats: tuple[str, ...], step: str) -> tuple
 _VALUE = re.compile(r"\s*(?:=|:|is|of|equal\s+to|equals)?\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?)")
 
 
-def _labelled(what: str, text: str) -> tuple[Decimal | None, str, str]:
+MATERIAL_MODULI = ("E1", "E2", "G12", "G13", "G23")
+_LIST_GAP = re.compile(r"\s*(?:[,;]\s*(?:and\s+)?|and\s+)")  # between two values of a list: ", ", "; ", ", and ", " and "
+
+
+def _run_unit(plain: str, end: int, kind: tuple[str, ...]) -> str:
+    """The stress unit a value of a material, its number ending at `end`, is written in: the one right after it, else the one after the
+    last value of the list it starts, each value of that list a label of the same kind (`kind`: the strengths, or the moduli) and a
+    number with no unit; "" when there is none."""
+    while True:
+        own = UNIT_AFTER.match(plain, end)
+        if own and unit_named(own.group(1)) in STRESS_UNITS:
+            return unit_named(own.group(1))
+        gap = _LIST_GAP.match(plain, end)
+        label = next((m for m in (MATERIAL_LABELS[w].match(plain, gap.end()) for w in kind) if m), None) if gap else None
+        value = _VALUE.match(plain, label.end()) if label else None
+        if value is None:
+            return ""
+        end = value.end()
+
+
+def _list_unit(what: str, number: Decimal, sentence: str) -> str:
+    """The unit the sentence gives a strength or a modulus copied with none (ADR-0171 amendment 13): a list of values of one kind may
+    write one unit after its last value, as engineers do ("Xt 2100, Xc 1300, Yt 60, Yc 210, S 90 MPa"), and every value of that list is
+    in it. "" when the sentence writes that label and number in no such list, or in two places with different units."""
+    kind = MATERIAL_STRENGTHS if what in MATERIAL_STRENGTHS else MATERIAL_MODULI if what in MATERIAL_MODULI else ()
+    if not kind:
+        return ""
+    plain = _plain(sentence)
+    units = {_run_unit(plain, value.end(), kind) for label in MATERIAL_LABELS[what].finditer(plain)
+             if (value := _VALUE.match(plain, label.end())) is not None and Decimal(value.group(1)) == number}
+    return units.pop() if len(units) == 1 else ""
+
+
+def _labelled(what: str, text: str, sentence: str = "") -> tuple[Decimal | None, str, str]:
     """One value of a material as copied: the label that says what it is, then its number and unit, nothing after; the number, the unit
-    as written ("" for none) and why not ("" when it is one)."""
+    as written ("" for none) and why not ("" when it is one). A strength or a modulus copied with no unit takes the one the sentence
+    writes after the last value of its list (`_list_unit`)."""
     plain = _plain(text)
     label = MATERIAL_LABELS[what].search(plain)
     if label is None:
@@ -1757,6 +1843,8 @@ def _labelled(what: str, text: str) -> tuple[Decimal | None, str, str]:
             unit, end = unit_named(after.group(1)), after.end()
     if numbers_written(plain[end:]):
         return None, "", f"its copy of {MATERIAL_WORDS[what]} holds more than one value: copy one label and its value"
+    if not unit and sentence:
+        unit = _list_unit(what, number, sentence)
     return number, unit, ""
 
 
@@ -1780,7 +1868,7 @@ def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
     words = []
     shear = [what for what in MATERIAL_SHEAR if what in given]
     for what in (*MATERIAL_NEEDS, *shear, *strengths, *(["density"] if "density" in given else [])):
-        number, unit, reason = _labelled(what, given[what])
+        number, unit, reason = _labelled(what, given[what], sentence)
         if reason:
             out.reasons.append(reason)
             continue
@@ -3267,7 +3355,7 @@ def study_line(check: dict[str, Any], probed: bool = False) -> str:
     """The study's line (ADR-0189 amendment 2): the solve on three meshes and how far each value settled, then the solve's basis."""
     criterion = str(check.get("criterion") or "max_stress")
     words = CRITERION_WORDS.get(criterion, criterion.replace("_", " "))
-    return f"{LINES['study'].format(read=' and every value read at a point' if probed else '')}. {SOLVE_BASIS.format(criterion=words)}"
+    return f"{LINES['study'].format(read=' and every value read at a point' if probed else '')}. {STUDY_BASIS.format(criterion=words)}"
 
 
 def solve_line(check: dict[str, Any], changed: bool = True, probed: bool = False) -> str:
@@ -3316,6 +3404,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         return Checked(reasons=[words], said=words, final=True)
     # a question back may name the ends on offer by where the file puts them ("the end at x = 0 mm or the end at x = 400 mm?"), and any
     # number the view showed by the word it names it by ("the hole of 16 mm", ADR-0139 amendment 1)
+    # The view read here is the one with no past job in it (ADR-0222 amendment 5): a number only a past job wrote is not one the
+    # question may write, so a question back can carry nothing of a past job's setup.
     out, steps = _opened(raw, sentence, " ".join(group.words for group in offer.groups.values()), shown_numbers(part_view(sentence, offer)))
     material_asked = material_question(sentence, offer)
     if material_asked is not None:  # in the server's words, whatever the model planned or asked (ADR-0171 amendment 5)
@@ -3567,17 +3657,19 @@ def stage_specialist(agents: list[str] | tuple[str, ...] | None) -> specialists.
 
 
 def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker, calls: list,
-                   agents: list[str] | tuple[str, ...] | None = None) -> Planned:
+                   agents: list[str] | tuple[str, ...] | None = None, past_jobs: list[dict[str, Any]] | None = None) -> Planned:
     """The plan for a sentence on a part: the root asked back in the server's words when the sentence says the root or the tip and the
     part does not show which end it is (no model is asked), else `planner.plan_with` this module's view, schema and checks. With
-    `agents`, a stage's, the model is given the words of those agents alone and their tools, and a step of another's tool is refused."""
+    `agents`, a stage's, the model is given the words of those agents alone and their tools, and a step of another's tool is refused.
+    With `past_jobs` (ADR-0222 amendment 5), the model is also shown the engineer's own closed jobs on parts like this one; the checks
+    are the same, and they read the sentence alone: nothing a past job had passes them unless the sentence writes it too."""
     specialist = stage_specialist(agents)
     if specialist is not SPECIALIST:
         offer = dataclasses.replace(offer, stage_tools=specialist.tools_offered("part"))
     root = root_of(sentence, offer)
     if root is not None and root[0] == "open":
         return Planned("question", question=root_question(offer), writer="template")
-    return plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused), schema=part_schema(offer),
+    return plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused, past_jobs), schema=part_schema(offer),
                      check=lambda raw: check_part_plan(raw, sentence, offer, checker), system=specialist.instructions)
 
 

@@ -15,7 +15,7 @@ import json
 import math
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -197,7 +197,14 @@ ANSWER_SYSTEM = (
     "answer; list in 'sections' the ids of those your answer rests on, and the page names them. Set 'covered' to true only when those "
     "sections hold the reason or the meaning asked for. When they do not, set it to false, say what the fact sheet shows about the "
     "matter and that the theory pages do not explain it yet, and give no reason of your own. When the question is not about this "
-    "result or its theory, set 'covered' to false and say in one sentence what can be asked here. Do not use markdown." + VOICE + VERDICT
+    "result or its theory, set 'covered' to false and say in one sentence what can be asked here. "
+    # where a value stands, as the sheet counts it (ADR-0102 amendment 9): an answer named one interface when another was asked, whose
+    # digits only matched because that laminate was mirror-symmetric; its example is made up
+    "The sheet counts plies from the bottom face: ply 1 is the bottom ply and the highest number the top ply, and z is measured up "
+    "from the mid-plane, so a negative z is below it. Name an interface by the two plies either side of it and its z, as the sheet "
+    "prints them, and take the one the question names (for example, on four plies the lowest interface lies between plies 1 and 2, "
+    "below the mid-plane). Give every value with its sign as the sheet prints it; where the sheet gives a value at two places with "
+    "opposite signs, give both, each with its place. Do not use markdown." + VOICE + VERDICT
 )
 
 
@@ -465,10 +472,11 @@ class ClaudeAssistant:
 
     name = PROVIDER_ANTHROPIC
 
-    def __init__(self, model: str, client: Any | None = None, client_factory: Callable[[], Any] | None = None):
+    def __init__(self, model: str, client: Any | None = None, client_factory: Callable[[], Any] | None = None, fast: Iterable[str] = ()):
         self.model = model
         self._client = client
         self._factory = client_factory
+        self.fast = frozenset(fast)  # the features whose calls ask for fast mode (ADR-0225); none unless the deployment names them
 
     @property
     def client(self) -> Any:
@@ -480,6 +488,11 @@ class ClaudeAssistant:
 
                 self._client = anthropic.Anthropic()
         return self._client
+
+    def _once(self) -> Any:
+        """The client asking once, without the SDK's own waits and retries after a rate limit, where the client can say so."""
+        with_options = getattr(self.client, "with_options", None)
+        return with_options(max_retries=0) if callable(with_options) else self.client
 
     @staticmethod
     def marked(system: str) -> list[dict[str, Any]]:
@@ -498,12 +511,17 @@ class ClaudeAssistant:
         output_config: dict[str, Any] = {"effort": EFFORT}
         if schema is not None:
             output_config["format"] = {"type": "json_schema", "schema": schema}
+        request = dict(model=self.model, max_tokens=max_tokens, system=self.marked(system), output_config=output_config,
+                       betas=[FALLBACK_BETA], fallbacks="default", messages=[{"role": "user", "content": user}])
         started = time.monotonic()
         try:
-            response = self.client.beta.messages.create(
-                model=self.model, max_tokens=max_tokens, system=self.marked(system), output_config=output_config,
-                betas=[FALLBACK_BETA], fallbacks="default", messages=[{"role": "user", "content": user}],
-            )
+            if feature in self.fast:
+                try:  # fast mode has a rate limit of its own: past it, the call is asked at standard speed at once (ADR-0225)
+                    response = self._once().beta.messages.create(**request, speed="fast")
+                except anthropic.RateLimitError:
+                    response = self.client.beta.messages.create(**request)
+            else:
+                response = self.client.beta.messages.create(**request)
         except anthropic.AuthenticationError as exc:
             return None, f"the model's credential was refused: {exc.message}", None
         except anthropic.RateLimitError:
@@ -625,10 +643,10 @@ class ClaudeAssistant:
         return self._read("choose_tools", TOOL_CHOICE_SYSTEM, view, tool_choice_schema(names), TOOL_CHOICE_MAX_TOKENS)
 
 
-def assistant_for(provider: str | None, model: str | None) -> Assistant:
-    """The writer the settings name: the template when the assistant is off."""
+def assistant_for(provider: str | None, model: str | None, fast: Iterable[str] = ()) -> Assistant:
+    """The writer the settings name: the template when the assistant is off; `fast`, the features whose calls ask for fast mode."""
     if provider is None:
         return TemplateAssistant()
     if provider == PROVIDER_ANTHROPIC:
-        return ClaudeAssistant(model or "")
+        return ClaudeAssistant(model or "", fast=fast)
     raise ValueError(f"unknown assistant provider {provider!r}")

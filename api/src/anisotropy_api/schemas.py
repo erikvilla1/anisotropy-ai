@@ -1125,7 +1125,7 @@ class UnreadPart(Contract):
     """Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1). The words are the engineer's own."""
 
     quote: str
-    reason: Literal["not_offered", "no_value", "refers_back"]
+    reason: Literal["not_offered", "no_value", "refers_back", "not_read"]
 
 
 class ProposalResponse(Contract):
@@ -1363,6 +1363,24 @@ MODEL_SOURCES = ("said", "file", "agent", "rule")
 MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2)
 
 
+def size_limits_problem(may_change: Any, sizes: Any) -> str | None:
+    """Why what an engineer lets change of a design's named sizes (ADR-0224 amendment 1) is not one, or None: an object of the
+    design's own size names, each false (fixed) or the range it may take, `from` below `to`, each a finite number. A size left out is
+    not marked: it may take any value."""
+    if not isinstance(may_change, dict):
+        return "`may_change` is an object of named sizes"
+    for name, limit in may_change.items():
+        if not isinstance(sizes, dict) or name not in sizes:
+            return f"`may_change` names {str(name)[:64]!r}, which is no named size of the design"
+        if limit is False:
+            continue
+        if not (isinstance(limit, dict) and set(limit) == {"from", "to"} and all(
+                isinstance(limit[k], (int, float)) and not isinstance(limit[k], bool) and math.isfinite(limit[k]) for k in ("from", "to"))
+                and limit["from"] < limit["to"]):
+            return f"`may_change` gives {name} false (fixed) or the range it may take, `from` below `to`"
+    return None
+
+
 def model_problem(content: dict[str, Any]) -> None:
     """A model project's content (ADR-0206 amendment 6): under `model`, the one general model as the page holds it, a part map
     (ADR-0167), the setup on it (ADR-0168) and where each thing of the setup came from, by its id. The map and the setup are checked
@@ -1390,12 +1408,16 @@ def model_problem(content: dict[str, Any]) -> None:
         raise ValueError("a model's `drawn` is the description its part was drawn from, or null")
     design = model.get("design")
     if design is not None and not (
-            isinstance(design, dict) and set(design) == {"id", "sizes"} and isinstance(design["id"], str) and 0 < len(design["id"]) <= 200
+            isinstance(design, dict) and set(design) - {"may_change"} == {"id", "sizes"} and isinstance(design["id"], str) and 0 < len(design["id"]) <= 200
             and isinstance(design["sizes"], dict) and all(
                 isinstance(name, str) and name.endswith(MODEL_SIZE_ENDINGS) and isinstance(value, (int, float)) and not isinstance(value, bool)
                 and math.isfinite(value) for name, value in design["sizes"].items())):
         raise ValueError("a model's `design` is the library design its part is, its `id` and its named `sizes` (each a number, named "
                          f"with an ending of {', '.join(MODEL_SIZE_ENDINGS)}), or null (ADR-0215)")
+    if design is not None and "may_change" in design:
+        limits = size_limits_problem(design["may_change"], design["sizes"])
+        if limits:
+            raise ValueError(f"a model's design: {limits} (ADR-0224 amendment 1)")
     solve = model.get("solve")
     if solve is not None and not (isinstance(solve, dict) and set(solve) == {"job", "setup"} and isinstance(solve["job"], str) and isinstance(solve["setup"], dict)):
         raise ValueError("a model's `solve` is its last done solve, the `job` and the `setup` it was solved on, or null (ADR-0206 amendment 8)")
@@ -1509,7 +1531,9 @@ class CaseOutput(Contract):
     """A model project's case (ADR-0222), to its owner alone: `open` until an engineer named to do so closes the job as verified, then
     `closed`, or `withdrawn` once it is taken back out of memory. Only a closed job is found as memory. Who closed it and when, the
     solve it was closed on and the versions that made it; whether the model has changed since it was closed; whether it is remembered
-    (`remembered`: closed, with its case record) and whether its design is on the owner's shelf now (`design_kept`); the case record
+    (`remembered`: closed, with its case record, and not pulled back) and whether its design is on the owner's shelf now
+    (`design_kept`); the solver faults fixed since its solve that pull it back out of memory until it is solved and closed again or
+    withdrawn (`pulled_back`, ADR-0222 amendment 4: each fault's id, the day it was found and what was wrong); the case record
     while it is closed (`record`, `anisotropy.case-record.v1`: what was asked, the part, the layups, supports and loads, what governed
     and the checks, as the model and the closed solve's answer state them); whether it can be closed as it stands (`ready`, else
     `not_ready` says why in a sentence) and whether this sign-in may close it (`may_close`)."""
@@ -1530,6 +1554,7 @@ class CaseOutput(Contract):
     remembered: bool
     design_kept: bool = False
     record: dict[str, Any] | None = None
+    pulled_back: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class CaseWithdrawal(Contract):
@@ -1867,17 +1892,34 @@ class PartSetupResponse(Contract):
     seconds: float
 
 
+class PartMotion(Contract):
+    """How a part's own file lies in its description's axes (ADR-0226 amendment 1): a place in the description is `rotation` times
+    the place in the file plus `shift_mm`."""
+
+    rotation: Matrix3
+    shift_mm: Vector3
+
+
 class PartRedrawRequest(Contract):
     """A part drawn from a description, to be drawn again at other named sizes with its setup carried over (ADR-0206 amendment 26):
     `description`, the `anisotropy.drawn-part.v2` it was drawn from; `sizes`, the named sizes that change, each of the description's
     own; `design`, the id of the library design the model names; `part_map` and `setup`, the part and its setup as the page holds
-    them."""
+    them. With `motion` the part the page holds is its own file, which the description draws laid by that motion (a file matched to
+    a design, or rebuilt from itself: ADR-0226 amendment 1): its setup is carried onto the drawing, and `sizes` may be empty, the
+    part moved onto its own drawing alone."""
 
     description: dict[str, Any]
-    sizes: dict[str, float] = Field(min_length=1, max_length=8)
+    sizes: dict[str, float] = Field(max_length=8)
     design: str = Field(min_length=1, max_length=120)
     part_map: dict[str, Any]
     setup: dict[str, Any]
+    motion: PartMotion | None = None
+
+    @model_validator(mode="after")
+    def _sizes_or_a_motion(self) -> Self:
+        if not self.sizes and self.motion is None:
+            raise ValueError("A part drawn again changes one named size or more, or is moved onto its own drawing with the motion that lays its file there")
+        return self
 
 
 class PartMatchRequest(Contract):
@@ -1899,19 +1941,26 @@ class PartMatchSize(Contract):
 
 class PartMatch(Contract):
     """The library design a read part is (ADR-0215): the design's `design` id, `name` and `kind`, its named `sizes` as this part has
-    them, and `drawn`, the design's description at those sizes, which draws this part: its sizes can be changed."""
+    them, and `drawn`, the design's description at those sizes, which draws this part: its sizes can be changed. `source` is `library`;
+    `file` when no design of the library is the part and it was rebuilt from its own file as named sizes (ADR-0226), its `design` then
+    `rebuilt_part.REBUILT_DESIGN` and `notes` what the rebuild leaves to the setup (a solid file's thickness). `motion` lays the file
+    in the description's axes, where taking the sizes moves the part (ADR-0226 amendment 1)."""
 
     design: str
     name: str
     kind: str
     sizes: list[PartMatchSize]
     drawn: dict[str, Any]
+    source: Literal["library", "file"] = "library"
+    notes: list[str] = []
+    motion: PartMotion | None = None
 
 
 class PartMatchResponse(Contract):
     """A read part held against the design library (ADR-0215). `state` is `matched`, with `match`: the part is that design at the
-    sizes given, shown as a proposal for the engineer to accept; `none`: no design of the library, drawn at sizes fitted to the part,
-    is this part; or `refused`, with `problem`. `held` counts the designs it was held against. Nothing is kept."""
+    sizes given, shown as a proposal for the engineer to accept (the part rebuilt from its own file when no design is it, ADR-0226);
+    `none`: no design of the library, drawn at sizes fitted to the part, is this part, and it could not be rebuilt (`why_not`, a
+    sentence each); or `refused`, with `problem`. `held` counts the designs it was held against. Nothing is kept."""
 
     run_id: str | None
     state: Literal["matched", "none", "refused"]
@@ -1919,6 +1968,7 @@ class PartMatchResponse(Contract):
     held: int = 0
     problem: str | None = None
     seconds: float
+    why_not: list[str] = []
 
 
 class PartPlateResponse(Contract):
@@ -2005,15 +2055,34 @@ class PartJobRequest(Contract):
         return self._file
 
 
-class PartSweep(Contract):
-    """A part solved once for each of listed values of one quantity, as cases (ADR-0171 amendment 7), as
-    `anisotropy_fea.part_cases.read_sweep` reads it: a total thickness in mm on the walls named, or a load's size (N for a force, kPa
-    for a pressure) by the load's id; two to eight values, each above 0, none twice."""
+class PartStudyRules(Contract):
+    """What a study of a size holds each sample to (ADR-0224), as `anisotropy_fea.part_size_study.judge` reads it: the lowest strength
+    ratio, the lowest buckling factor and the narrowest web round its holes in mm a sample must reach to pass; each above 0, any left
+    out not judged."""
 
-    what: Literal["total_thickness", "load"]
+    least_strength_ratio: Annotated[FiniteFloat, Field(gt=0)] | None = None
+    least_buckling_factor: Annotated[FiniteFloat, Field(gt=0)] | None = None
+    least_web_mm: Annotated[FiniteFloat, Field(gt=0)] | None = None
+
+
+PART_SWEEP_CASES = 8  # the cases one sweep of a thickness or a load solves (anisotropy_fea.part_cases.MOST_CASES)
+PART_STUDY_SAMPLES = 10  # the samples one study of a size draws and solves (anisotropy_fea.part_size_study.MOST_SAMPLES)
+
+
+class PartSweep(Contract):
+    """A part solved once for each of listed values of one quantity. As cases (ADR-0171 amendment 7), as
+    `anisotropy_fea.part_cases.read_sweep` reads it: a total thickness in mm on the walls named, or a load's size (N for a force, kPa
+    for a pressure) by the load's id; two to eight values, each above 0, none twice. Or as a study of a size (ADR-0224), as
+    `anisotropy_fea.part_size_study.read_study` reads it: `size`, a named size of `description`, the `anisotropy.drawn-part.v2` the part
+    was drawn from, the part drawn again and solved at each of two to ten values, none twice, and held to `rules`."""
+
+    what: Literal["total_thickness", "load", "size"]
     walls: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(default=None, max_length=200)
     load: Annotated[str, Field(min_length=1, max_length=64)] | None = None
-    values: list[Annotated[FiniteFloat, Field(gt=0)]] = Field(min_length=2, max_length=8)
+    size: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    description: dict[str, Any] | None = None
+    rules: PartStudyRules | None = None
+    values: list[FiniteFloat] = Field(min_length=2, max_length=PART_STUDY_SAMPLES)
 
     @model_validator(mode="after")
     def names_what_it_changes(self) -> Self:
@@ -2021,6 +2090,14 @@ class PartSweep(Contract):
             raise ValueError("a sweep of a total thickness names its walls")
         if self.what == "load" and not self.load:
             raise ValueError("a sweep of a load names the load, by its id")
+        if self.what == "size" and (not self.size or self.description is None):
+            raise ValueError("a study of a size names the size and carries the description the part was drawn from")
+        if self.what == "size" and (self.walls is not None or self.load is not None):
+            raise ValueError("a study of a size changes the size alone: it names no walls and no load")
+        if self.what != "size" and (self.size is not None or self.description is not None or self.rules is not None):
+            raise ValueError("only a study of a size names a size, a description and rules")
+        if self.what != "size" and (len(self.values) > PART_SWEEP_CASES or any(v <= 0 for v in self.values)):
+            raise ValueError(f"a sweep of a thickness or a load lists up to {PART_SWEEP_CASES} values, each above 0")
         if len(set(self.values)) != len(self.values):
             raise ValueError("a sweep lists each value once")
         return self
@@ -2029,7 +2106,8 @@ class PartSweep(Contract):
 class PartSolveRequest(PartJobRequest):
     """A part's solve started as a job (ADR-0170): what every job on a part is sent, and `mesh_study`: true solves the part on three
     meshes, each finer everywhere by 1.5, and answers with the study (ADR-0189), or `sweep`: the part solved once for each value listed,
-    the cases' numbers in its answer (ADR-0171 amendment 7); not both. A design or a repair is not sent either."""
+    the cases' numbers in its answer (ADR-0171 amendment 7), or drawn again at each value of a size and solved, the study beside its
+    answer (ADR-0224); not both. A design or a repair is not sent either."""
 
     mesh_study: bool = False
     sweep: PartSweep | None = None
@@ -2275,6 +2353,22 @@ CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload
                             "remove_rib", "move_rib", "layup", "criterion"})
 
 
+class PlanPastJob(Contract):
+    """A past job a plan's planner was shown beside the sentence (ADR-0222 amendment 7): the asker's own job closed as verified, by its
+    project, its name and the day it was closed. The plan's card names it; nothing of its setup or its result is here."""
+
+    job: str
+    name: str | None
+    closed: str | None
+
+    @classmethod
+    def read(cls, kept: Any) -> "list[PlanPastJob]":
+        """The rows a plan's row keeps, read leniently: an entry that is not a past job's is left out, never an error on a plan's read."""
+        text = lambda value: value if isinstance(value, str) and value.strip() else None  # noqa: E731
+        return [cls(job=entry["job"], name=text(entry.get("name")), closed=text(entry.get("closed")))
+                for entry in kept or [] if isinstance(entry, dict) and text(entry.get("job"))]
+
+
 class PlanOutput(Contract):
     """A plan as the page reads it (`plan-proposed.json`, `plan-question.json`, `wing-plan-proposed.json`, `repair-plan-proposed.json`):
     what it plans on (`kind`: a coupon, a plate, a wing, a repair, a first `draft` of a part from one sentence, ADR-0163, or a `part`
@@ -2309,6 +2403,16 @@ class PlanOutput(Contract):
     # a sentence of several cases (ADR-0144 amendment 5): the words of each, in order, and the one this plan sets up; [] and null for one
     cases: list[str] = []
     case: str | None = None
+    # the asker's own closed jobs the planner was shown beside the sentence (ADR-0222 amendment 7), for the card to name. A plan shown
+    # none is answered without the key, so every plan made while memory at the start is off is answered as it always was.
+    past_jobs: list[PlanPastJob] = []
+
+    @model_serializer(mode="wrap")
+    def _names_past_jobs_only_when_shown(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        answered = handler(self)
+        if not answered.get("past_jobs"):
+            answered.pop("past_jobs", None)
+        return answered
 
     @classmethod
     def of(cls, row, version=None, requests_left: int | None = None) -> "PlanOutput":
@@ -2319,7 +2423,8 @@ class PlanOutput(Contract):
                    unread=[UnreadPart(**part) for part in row.unread], reason=row.reason, writer=row.writer, model=row.model, job=row.job_id,
                    version=None if version is None else ModelVersionOutput.of(version), requests_left=requests_left,
                    created_at=row.created_at.isoformat(), approved_at=None if row.approved_at is None else row.approved_at.isoformat(),
-                   withheld=row.state == "refused", cases=list(getattr(row, "cases", None) or []), case=getattr(row, "case_words", None))
+                   withheld=row.state == "refused", cases=list(getattr(row, "cases", None) or []), case=getattr(row, "case_words", None),
+                   past_jobs=PlanPastJob.read(getattr(row, "past_jobs", None)))
 
 
 class ApproveRequest(Contract):
@@ -2488,6 +2593,17 @@ class PartDesignHeld(Contract):
     id: Annotated[str, Field(min_length=1, max_length=200)]
     sizes: dict[str, float]
     description: dict[str, Any]
+    # what the engineer lets change of the sizes (ADR-0224 amendment 1): each size false (fixed) or the range it may take; a size left
+    # out may take any value
+    may_change: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def limits(self) -> Self:
+        if self.may_change is not None:
+            problem = size_limits_problem(self.may_change, self.sizes)
+            if problem:
+                raise ValueError(problem)
+        return self
 
 
 class PartRequestIn(PlanRequest):
@@ -2520,6 +2636,9 @@ class PartAdvanceIn(Contract):
     # the kept model the drawn part became (ADR-0206 amendment 10): a request asked before its part is named on it once, from here on
     project: uuid.UUID | None = None
     design: PartDesignHeld | None = None
+    # the part's latest done solve, as the page holds it (ADR-0221 amendment 1): what a Verification stage reads when no earlier
+    # stage of the request solved the part
+    job_id: Annotated[str | None, Field(pattern=r"^[0-9a-fA-F-]{32,36}$")] = None
 
     @model_validator(mode="after")
     def held(self) -> Self:
@@ -2537,6 +2656,12 @@ class PartStageDrawIn(Contract):
 
     setup: dict[str, Any] | None = None
     part_map: dict[str, Any] | None = None
+
+
+class PartStageRoundIn(PartAdvanceIn):
+    """The engineer's word to go on at a Verification stage that waits (ADR-0221 amendment 1): the yes to the pass rule it proposed,
+    which works the first round; after a round's question, to check further; after a step a round offered and the engineer does not
+    want, to go on without it. With the map and the setup the solve read was given."""
 
 
 class PartStageChangeIn(PartAdvanceIn):
@@ -3317,6 +3442,10 @@ class StageOutput(Contract):
     replaced: list[str] = []
     # why the stage was planned again, when its plan was refused or stopped at a step (amendment 16): its plans before are in `replaced`
     again: list[str] = []
+    # a Verification stage's own (ADR-0221 amendment 1): the solve it reads (`job`), the pass rule as proposed (`rule`), the question
+    # asked back in its place, the rounds worked in order (`rounds`), the skills for what the last round found, and the plans of the
+    # steps its rounds offered that were carried (`plans`)
+    verification: dict[str, Any] | None = None
 
 
 class AgentRequestOutput(Contract):
@@ -3423,6 +3552,39 @@ class LibraryFound(Contract):
     yours: bool
     named: str | None = None  # the name the words call it by ("wing rib"), or None when found by meaning or by the map alone
     sizes: list[dict[str, Any]]
+
+
+class PastJobsFindRequest(Contract):
+    """What `POST /v1/past-jobs/find` is asked (ADR-0222 amendment 3): the engineer's words, a part map our reader made, or both."""
+
+    words: str | None = Field(default=None, min_length=1, max_length=4000)
+    part_map: dict[str, Any] | None = None
+    limit: int = Field(default=3, ge=1, le=5)
+
+
+class PastJobFound(Contract):
+    """One past job a find answered (ADR-0222 amendment 3): the requester's own job an engineer closed as verified. What it is and
+    why it was found; `start`, its layups, supports, loads and analysis as closed, a starting point to propose for a part that is
+    then solved itself; `governed`, what limited it in words (the wall, ply, angle, mode and criterion) and `checks` by name; and
+    `came_from`, who closed it and when and which versions solved it. No value of its result is given: a past answer answers no other part."""
+
+    job: str
+    name: str | None
+    score: float
+    why: list[str]
+    part: dict[str, Any]
+    asked: list[str]
+    start: dict[str, Any]
+    governed: dict[str, Any] | None
+    checks: list[dict[str, Any]]
+    came_from: dict[str, Any]
+
+
+class PastJobsFindResponse(Contract):
+    """The past jobs found, best first; none when the requester has no closed job close to it, and there is then no memory to start from."""
+
+    run_id: str | None
+    jobs: list[PastJobFound]
 
 
 class DesignFindResponse(Contract):

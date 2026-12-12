@@ -9,7 +9,9 @@
   "ADR-0191 amendment 10",
   "ADR-0191 amendment 11",
   "ADR-0206 amendment 9",
-  "ADR-0210 amendment 2"
+  "ADR-0210 amendment 2",
+  "ADR-0221 amendment 1",
+  "ADR-0224 amendment 1"
  ],
  "watches": [
   "api/specialists/orchestrator/specialist.md",
@@ -2534,6 +2536,242 @@
     }
    },
    "source": "made up for ADR-0191 amendment 16: every stated quantity stands in a stage"
+  },
+  {
+   "ask": "Clamp the end at x = 0, pull the end at x = 200 with 3 kN and solve, then check the displacement at x = 200 against my hand calculation of 0.42 mm, within 3 %",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: FEA sets the support and the force and solves; then Verification alone carries the hand-calculated value, where it is read and the 3 %. Verification reads the result as solved, so it does not wait on a result, and FEA does not carry the value to check against",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "Clamp the end at x = 0",
+        "pull the end at x = 200 with 3 kN",
+        "solve"
+       ],
+       "leaves": [
+        "0.42 mm"
+       ]
+      },
+      {
+       "agents": [
+        "verification"
+       ],
+       "from_result": false,
+       "carries": [
+        "the displacement at x = 200",
+        "my hand calculation of 0.42 mm",
+        "within 3 %"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0221 amendment 1: a value stated from elsewhere is the Verification agent's stage, 2026-12-11"
+  },
+  {
+   "ask": "the test measured 31 mm at the tip under this load. is the model within 5 % of that?",
+   "kind": "yes-no",
+   "style": "loose",
+   "page": "part",
+   "part": "product-wing",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Verification alone carrying the measured value, the place and the 5 %: the sentence asks for no solve, so no FEA stage is listed and nothing is solved again; states no verdict, since the orchestrator holds no result",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "verification"
+       ],
+       "from_result": false,
+       "carries": [
+        "the test measured 31 mm at the tip",
+        "within 5 %"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0221 amendment 1: a value stated from elsewhere is the Verification agent's stage, 2026-12-11"
+  },
+  {
+   "ask": "other solver gives 0.118 in max displacement, compare",
+   "kind": "command",
+   "style": "units",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Verification alone carrying the other solver's value in its own unit, as written; no tolerance is stated and none is made up, and the inch value is not converted in the stage's words",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "verification"
+       ],
+       "from_result": false,
+       "carries": [
+        "other solver gives 0.118 in max displacement"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0221 amendment 1: a value stated from elsewhere is the Verification agent's stage, 2026-12-11"
+  },
+  {
+   "ask": "Put IM7/8552 [0/45/-45/90]s on every wall, clamp the root at y = 0, put 0.8 kPa on the lower skin pushing on its outer side and solve. The reference gives 12.4 mm at the tip, hold the result to it within 2 %",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "product-wing",
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: Layup and FEA together for the layup, the support, the pressure and the solve; then Verification alone with the reference value, the tip and the 2 %. The reference value is not put in the solving stage and Verification is not joined to it",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "Put IM7/8552 [0/45/-45/90]s on every wall",
+        "clamp the root at y = 0",
+        "put 0.8 kPa on the lower skin",
+        "solve"
+       ],
+       "leaves": [
+        "12.4 mm"
+       ]
+      },
+      {
+       "agents": [
+        "verification"
+       ],
+       "from_result": false,
+       "carries": [
+        "The reference gives 12.4 mm at the tip",
+        "within 2 %"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0221 amendment 1: a value stated from elsewhere is the Verification agent's stage, 2026-12-11"
+  },
+  {
+   "ask": "Find the lightest lightening hole diameter from 20 to 40 mm in steps of 4 mm that keeps a strength ratio of 1.5",
+   "kind": "command",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Optimization alone: a study of one named size over several values for the lightest that passes is its stage, on the part as it is set up. CAD is not named, since no one value is asked for, and the values and the rule are carried as written",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "optimization"
+       ],
+       "from_result": false,
+       "carries": [
+        "lightening hole diameter",
+        "20 to 40 mm",
+        "steps of 4 mm",
+        "strength ratio of 1.5"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a study of a held library design's size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "Clamp the end at x = 0 and push the end at x = 200 down with 2 kN, then study the web thickness at 2, 3 and 4 mm for the lightest one with a buckling factor of at least 1.2",
+   "kind": "change",
+   "style": "plain",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "Two stages: FEA sets the support and the load first, then Optimization alone and last studies the web thickness on that setup. The study does not wait on a result and is not put with FEA; the support and load are not carried by the study",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "Clamp the end at x = 0",
+        "push the end at x = 200 down with 2 kN"
+       ]
+      },
+      {
+       "agents": [
+        "optimization"
+       ],
+       "from_result": false,
+       "carries": [
+        "web thickness",
+        "2, 3 and 4 mm",
+        "buckling factor of at least 1.2"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a study of a held library design's size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "try flange widht 15-30mm, lightest that still has SR 1.3",
+   "kind": "command",
+   "style": "typo",
+   "page": "part",
+   "part": "skin-panel-surface",
+   "sized": true,
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Optimization alone, carrying the size, the range and the rule as written, misspelling and all; CAD is not named and no unit is changed",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "optimization"
+       ],
+       "from_result": false,
+       "carries": [
+        "flange widht",
+        "15-30mm",
+        "SR 1.3"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for a study of a held library design's size (ADR-0224 amendment 1), 2026-12-11"
   }
  ]
 }

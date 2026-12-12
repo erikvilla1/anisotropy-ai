@@ -36,7 +36,8 @@
   "report",
   "start",
   "design",
-  "verification"
+  "verification",
+  "memory"
  ],
  "tools": [
   {
@@ -760,6 +761,7 @@
    "takes": {
     "walls": "the one wall the point is on, by id",
     "at": "the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool",
+    "edges": "when the sentence names the point only by an end or an edge of the wall (\"the loaded end of the web\", \"the free edge of the flange\"), the one edge group holding that edge, with at []: the point is read at the middle of the wall's edge there; null otherwise",
     "quantities": "each height through the thickness the sentence asks the stresses at, as {\"what\": \"height\", \"text\": copied exactly as written, such as \"z = +h/4\", \"the top surface (z = +h/2)\", \"the mid-plane (z = 0)\" or \"z = 0.5 mm\"}; [] when it asks none"
    },
    "input": null,
@@ -4829,11 +4831,34 @@
    "doors": [
     "start"
    ],
-   "words": "One named size of the part's design changed, when the part shown is a design of the library and the sentence asks for another size of it: name (the design's own name of the size), value as written, unit (the unit of length the sentence writes beside it; null for a count or an angle) and how: to, when the value is the new size (\"make the chord 500 mm\", \"four holes instead of three\"); more or less, when the value is how much the size grows or shrinks (\"10 mm wider\", \"move it 20 mm further back\"). The part is drawn again at the new size and its setup is carried over to it.",
+   "words": "One named size of the part changed, when the part shown has named sizes (a design of the library, or the engineer's own part rebuilt from its file) and the sentence asks for another size of it: name (the part's own name of the size), value as written, unit (the unit of length the sentence writes beside it; null for a count, an angle or a percent) and how: to, when the value is the new size (\"make the chord 500 mm\", \"four holes instead of three\"); more or less, when the value is how much the size grows or shrinks (\"10 mm wider\", \"move it 20 mm further back\"). The part is drawn again at the new size and its setup is carried over to it.",
    "takes": {},
    "input": null,
    "route": null,
    "carries": "size",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "start.size_study",
+   "name": "size_study",
+   "group": "start",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [],
+   "words": "One named size of the part's design studied over values the sentence gives, when the part shown is a design of the library and the sentence asks which value of that size is lightest, or best, within rules it states: name (the design's own name of the size); values, each as written when the sentence lists them, or from, to and step as written when it gives a range; unit (the unit of length the sentence writes beside them; null for an angle); and the rules each value must pass, each as written or null: strength_ratio (the least strength ratio), buckling_factor (the least buckling factor), web and web_unit (the least web of material left between holes and edges). The part is drawn again and solved at each value, and the lightest that passes every rule is offered; nothing changes until the engineer takes a value.",
+   "takes": {},
+   "input": null,
+   "route": {
+    "method": "POST",
+    "path": "/v1/part-solves",
+    "body": null
+   },
+   "carries": null,
    "service": null,
    "generated": false,
    "words_for": {},
@@ -5007,6 +5032,50 @@
       "from": "earlier"
      }
     }
+   },
+   "carries": null,
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "memory.find_past_jobs",
+   "name": "find_past_jobs",
+   "group": "memory",
+   "kind": "reads",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "mcp"
+   ],
+   "words": "The engineer's own past jobs most like a part: jobs of theirs that an engineer closed as verified, found from the engineer's words and, for a part read from a STEP file, from what our reader read (its kind, its walls by role, their sizes and its holes). Each job found comes with why, how close (0 to 1), its layups, supports and loads as they were closed, what limited that part (the wall, ply and failure mode), and who closed it and when. A past job is a starting point to propose, marked as proposed and named as that past job, never applied: this part has its own sizes and loads and is solved itself. It gives no strength ratio or displacement, and none of a past job is ever stated as this part's answer. None found means the engineer has no closed job close to this one: say so, and set the part up from its own description.",
+   "takes": {},
+   "input": {
+    "type": "object",
+    "properties": {
+     "words": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "The engineer's words about the part and the job, as they wrote them"
+     },
+     "part_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "The part_id read_part gave a part read from a STEP file, to compare its map; leave it out for a part only described in words"
+     }
+    },
+    "required": [
+     "words"
+    ]
+   },
+   "route": {
+    "method": "POST",
+    "path": "/v1/past-jobs/find",
+    "body": null
    },
    "carries": null,
    "service": null,

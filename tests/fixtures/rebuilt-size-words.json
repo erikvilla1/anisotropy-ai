@@ -1,0 +1,691 @@
+{
+ "about": "What each size of a part rebuilt from its own file is, said from its name and the part's other names (`beside`) (ADR-0226): the API's words (api/src/anisotropy_api/rebuilt_part.py) and the page's (lib/rebuilt-part.ts) are both held to these.",
+ "design": "rebuilt-from-your-file",
+ "name": "Your part, rebuilt from its file",
+ "sizes": [
+  {
+   "name": "width_mm",
+   "role": "the part's width, across it (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "length_mm",
+   "role": "the part's length, along it (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "diameter_mm",
+   "role": "the part's diameter",
+   "unit": "mm"
+  },
+  {
+   "name": "step_x1_mm",
+   "role": "where the outline steps, across the part (x): the 1st step from the corner",
+   "unit": "mm"
+  },
+  {
+   "name": "step_y2_mm",
+   "role": "where the outline steps, along the part (y): the 2nd step from the corner",
+   "unit": "mm"
+  },
+  {
+   "name": "step_x11_mm",
+   "role": "where the outline steps, across the part (x): the 11th step from the corner",
+   "unit": "mm"
+  },
+  {
+   "name": "step_y23_mm",
+   "role": "where the outline steps, along the part (y): the 23rd step from the corner",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_diameter_mm",
+   "role": "the diameter of the hole",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_x_mm",
+   "role": "where the hole's centre is, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_y_mm",
+   "role": "where the hole's centre is, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_count",
+   "role": "how many holes in a row",
+   "unit": "count"
+  },
+  {
+   "name": "hole_pitch_mm",
+   "role": "the spacing of the holes, centre to centre",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_pitch_x_mm",
+   "role": "the spacing of the holes, centre to centre, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_pitch_y_mm",
+   "role": "the spacing of the holes, centre to centre, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_row_pitch_mm",
+   "role": "the spacing between the rows of holes",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_row_pitch_x_mm",
+   "role": "the spacing between the rows of holes, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_row_pitch_y_mm",
+   "role": "the spacing between the rows of holes, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_a_diameter_mm",
+   "role": "the diameter of hole A",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_b_2_x_mm",
+   "role": "where hole B2's centre is, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_3_y_mm",
+   "role": "where hole 3's centre is, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_length_mm",
+   "role": "the length of the slot, tip to tip",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_width_mm",
+   "role": "the width of the slot",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_b_x_mm",
+   "role": "where slot B's centre is, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_count",
+   "role": "how many slots in a row",
+   "unit": "count"
+  },
+  {
+   "name": "cutout_width_mm",
+   "role": "the width of the cutout, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_height_mm",
+   "role": "the height of the cutout, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_c_1_pitch_mm",
+   "role": "the spacing of the cutouts C1, centre to centre",
+   "unit": "mm"
+  },
+  {
+   "name": "spar_gap_mm",
+   "role": "spar gap",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_depth_mm",
+   "role": "hole depth",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_angle_degrees",
+   "role": "the angle the flange is bent from the wall it stands on (90 stands square)",
+   "unit": "degrees"
+  },
+  {
+   "name": "tabs",
+   "role": "tabs",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_diameter_mm",
+   "beside": [
+    "hole_count"
+   ],
+   "role": "the diameter of each hole",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_x_mm",
+   "beside": [
+    "hole_count"
+   ],
+   "role": "where the first hole's centre is, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_b_2_x_mm",
+   "beside": [
+    "hole_b_2_count"
+   ],
+   "role": "where the first hole B2's centre is, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_b_2_y_mm",
+   "beside": [
+    "hole_b_count"
+   ],
+   "role": "where hole B2's centre is, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_a_length_mm",
+   "beside": [
+    "slot_a_count"
+   ],
+   "role": "the length of each slot A, tip to tip",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_width_mm",
+   "beside": [
+    "cutout_count"
+   ],
+   "role": "the width of each cutout, across the part (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "corner_radius_mm",
+   "role": "the radius of the part's rounded corners",
+   "unit": "mm"
+  },
+  {
+   "name": "inside_corner_radius_mm",
+   "role": "the radius of the part's rounded inside corners",
+   "unit": "mm"
+  },
+  {
+   "name": "corner_a_radius_mm",
+   "beside": [
+    "corner_b_radius_mm"
+   ],
+   "role": "the radius of the part's rounded corners A, the 1st radius met going round the outline from its corner nearest x = 0, y = 0",
+   "unit": "mm"
+  },
+  {
+   "name": "corner_b_radius_mm",
+   "beside": [
+    "corner_a_radius_mm"
+   ],
+   "role": "the radius of the part's rounded corners B, the 2nd radius met going round the outline from its corner nearest x = 0, y = 0",
+   "unit": "mm"
+  },
+  {
+   "name": "inside_corner_c_radius_mm",
+   "role": "the radius of the part's rounded inside corners C, the 3rd radius met going round the outline from its corner nearest x = 0, y = 0",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_corner_radius_mm",
+   "role": "the radius of the rounded corners of the cutout",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_b_corner_radius_mm",
+   "role": "the radius of the rounded corners of cutout B",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_corner_radius_mm",
+   "beside": [
+    "cutout_count"
+   ],
+   "role": "the radius of the rounded corners of each cutout",
+   "unit": "mm"
+  },
+  {
+   "name": "chord_mm",
+   "beside": [
+    "hole_a_diameter_mm"
+   ],
+   "role": "the chord of the part's airfoil outline, from its nose to its trailing edge (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "camber_percent",
+   "role": "the largest camber of the part's NACA four-digit airfoil, in percent of its chord (its first digit)",
+   "unit": "percent"
+  },
+  {
+   "name": "camber_position_percent",
+   "role": "where along the chord the airfoil's camber is largest, in percent of the chord from its nose (its second digit, in tenths)",
+   "unit": "percent"
+  },
+  {
+   "name": "thickness_percent",
+   "role": "the airfoil's largest thickness, in percent of its chord (its last two digits)",
+   "unit": "percent"
+  },
+  {
+   "name": "hole_a_x_mm",
+   "beside": [
+    "chord_mm",
+    "hole_a_count"
+   ],
+   "role": "where the first hole A's centre is, along the chord from the nose (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_x_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "where the hole's centre is, along the chord from the nose (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_y_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "where the hole's centre is, from the chord line toward the upper surface (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_a_pitch_x_mm",
+   "beside": [
+    "chord_mm",
+    "hole_a_count"
+   ],
+   "role": "the spacing of the holes A, centre to centre, along the chord (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_width_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "the width of the cutout, along the chord (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_height_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "the height of the cutout, across the chord (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_height_mm",
+   "role": "the height of the flange, from the side it stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_height_mm",
+   "role": "the height of each of the flanges, from the side each stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_angle_degrees",
+   "role": "the angle each of the flanges is bent from the wall it stands on (90 stands square)",
+   "unit": "degrees"
+  },
+  {
+   "name": "flange_b_height_mm",
+   "beside": [
+    "flange_a_height_mm"
+   ],
+   "role": "the height of flange B, from the side it stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_a_angle_degrees",
+   "beside": [
+    "flange_b_angle_degrees"
+   ],
+   "role": "the angle each of the flanges A is bent from the wall it stands on (90 stands square)",
+   "unit": "degrees"
+  },
+  {
+   "name": "width_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the base wall's width, across it (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "length_mm",
+   "beside": [
+    "flanges_height_mm"
+   ],
+   "role": "the base wall's length, along it (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "bend_radius_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the radius of the bends, at the middle of the wall's thickness (half the thickness more than inside each bend)",
+   "unit": "mm"
+  },
+  {
+   "name": "bend_a_radius_mm",
+   "beside": [
+    "bend_b_radius_mm"
+   ],
+   "role": "the radius of bends A, at the middle of the wall's thickness (half the thickness more than inside each bend): the 1st radius met building the flanges out from the base wall",
+   "unit": "mm"
+  },
+  {
+   "name": "bend_b_radius_mm",
+   "beside": [
+    "bend_a_radius_mm"
+   ],
+   "role": "the radius of bends B, at the middle of the wall's thickness (half the thickness more than inside each bend): the 2nd radius met building the flanges out from the base wall",
+   "unit": "mm"
+  },
+  {
+   "name": "tab_inset_mm",
+   "beside": [
+    "flange_height_mm",
+    "flange_length_mm"
+   ],
+   "role": "how far a tab stands in from the edge of the sheet beside it, where the walls meet drawn sharp (half the thickness where its outside face is flush with that edge)",
+   "unit": "mm"
+  },
+  {
+   "name": "tab_inset_b_mm",
+   "beside": [
+    "tab_inset_a_mm"
+   ],
+   "role": "how far tabs B stand in from the edge of the sheet beside them, where the walls meet drawn sharp: the 2nd inset met building the flanges out from the base wall",
+   "unit": "mm"
+  },
+  {
+   "name": "relief_width_mm",
+   "beside": [
+    "relief_depth_mm"
+   ],
+   "role": "the width of the bend reliefs beside a tab's ends, along the side it stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "relief_depth_mm",
+   "beside": [
+    "relief_width_mm"
+   ],
+   "role": "the depth of the bend reliefs beside a tab's ends, into the sheet from where the walls meet drawn sharp to their deepest point",
+   "unit": "mm"
+  },
+  {
+   "name": "relief_a_depth_mm",
+   "beside": [
+    "relief_b_depth_mm"
+   ],
+   "role": "the depth of bend reliefs A beside a tab's ends, into the sheet from where the walls meet drawn sharp to their deepest point: the 1st relief met building the flanges out from the base wall",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_2_along_mm",
+   "beside": [
+    "hole_2_count",
+    "flange_height_mm"
+   ],
+   "role": "where the first hole 2's centre is along its flange, from the end of the edge the flange stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_a_up_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "where hole A's centre is up its flange, from the edge the flange stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_2_pitch_along_mm",
+   "beside": [
+    "hole_2_count"
+   ],
+   "role": "the spacing of the holes 2, centre to centre, along their flange's edge",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_b_1_pitch_up_mm",
+   "beside": [
+    "slot_b_1_count"
+   ],
+   "role": "the spacing of the slots B1, centre to centre, up their flange",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_row_pitch_along_mm",
+   "beside": [
+    "cutout_count"
+   ],
+   "role": "the spacing between the rows of cutouts, along their flange's edge",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_row_pitch_up_mm",
+   "beside": [
+    "cutout_count"
+   ],
+   "role": "the spacing between the rows of cutouts, up their flange",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_width_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the width of the cutout: across the base wall (x), or along the edge in a flange",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_height_mm",
+   "beside": [
+    "flanges_a_height_mm"
+   ],
+   "role": "the height of the cutout: along the base wall (y), or up from the edge in a flange",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_length_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "the length of the flange along the side it stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_length_mm",
+   "beside": [
+    "flanges_height_mm"
+   ],
+   "role": "the length of each of the flanges along the side each stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_b_length_mm",
+   "beside": [
+    "flanges_b_height_mm"
+   ],
+   "role": "the length of each of the flanges B along the side each stands on (a tab, along part of it)",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_along_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "where the middle of the flange is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flange_a_along_mm",
+   "beside": [
+    "flange_a_height_mm"
+   ],
+   "role": "where the middle of flange A is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_along_mm",
+   "beside": [
+    "flanges_height_mm"
+   ],
+   "role": "where the middle of a flange is along the side it stands on, from the end of that side",
+   "unit": "mm"
+  },
+  {
+   "name": "flanges_a_along_2_mm",
+   "beside": [
+    "flanges_a_height_mm"
+   ],
+   "role": "where the middle of a flange A is along the side it stands on, from the end of that side (the 2nd such place)",
+   "unit": "mm"
+  },
+  {
+   "name": "width_mm",
+   "beside": [
+    "flange_length_mm"
+   ],
+   "role": "the base wall's width, across it (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "width_mm",
+   "beside": [
+    "height_mm",
+    "length_mm"
+   ],
+   "role": "the width of the part's section, across it (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "height_mm",
+   "beside": [
+    "width_mm",
+    "length_mm"
+   ],
+   "role": "the height of the part's section (z), from its bottom to its top: z points from the wall most of its walls stand on toward them, or square to a closed box's widest side",
+   "unit": "mm"
+  },
+  {
+   "name": "length_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the part's length, along it (y), which every wall of its section runs",
+   "unit": "mm"
+  },
+  {
+   "name": "step_x1_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where a wall of the section stands or turns, across it (x): the 1st such place from its side where x is least (a place as far in from its other side moves with it)",
+   "unit": "mm"
+  },
+  {
+   "name": "step_z2_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where a wall of the section stands or turns, up it (z): the 2nd such place from its bottom (a place as far down from its top moves with it)",
+   "unit": "mm"
+  },
+  {
+   "name": "height_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "height",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_1_along_mm",
+   "beside": [
+    "height_mm",
+    "hole_1_count"
+   ],
+   "role": "where the first hole 1's centre is along the part (y), from its end where y is least",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_across_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where the hole's centre is across its wall of the section, from the wall's lower edge (from its edge where x is least, where the wall lies flat)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_1_pitch_mm",
+   "beside": [
+    "height_mm",
+    "hole_1_count"
+   ],
+   "role": "the spacing of the holes 1, centre to centre",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_width_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the width of the cutout, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_height_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the height of the cutout, across its wall of the section",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_width_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the width of the slot",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_pitch_across_mm",
+   "beside": [
+    "height_mm",
+    "hole_count"
+   ],
+   "role": "the spacing of the holes, centre to centre, across their wall",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_b_row_pitch_along_mm",
+   "beside": [
+    "height_mm",
+    "hole_b_count"
+   ],
+   "role": "the spacing between the rows of holes B, along the part (y)",
+   "unit": "mm"
+  }
+ ]
+}

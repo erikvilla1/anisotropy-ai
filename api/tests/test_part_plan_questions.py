@@ -17,7 +17,7 @@ from anisotropy_api import part_planner as pp
 from anisotropy_api.main import app
 
 from part_check import PAGES, checker, empty, page_setup, part_map
-from test_part_planner import MATERIAL_ASK, MATERIAL_PLAN, REPAIR_VALUES, plan, step
+from test_part_planner import MATERIAL_ASK, MATERIAL_PLAN, REPAIR_VALUES, TAPE, plan, step
 from test_planner import scripted
 
 BANK = Path(__file__).resolve().parents[2] / "tests" / "assistant-questions" / "part-agent.json"
@@ -37,6 +37,12 @@ HEIGHTS = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull 
            "at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane")
 OFF_PLANE = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm"
 
+LISTED_ASK = ("Lay up all walls with [0/90]2s of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, Xt 1800, Xc 1100, Yt 55, Yc 190, "
+              "S 85 MPa, 1.2 mm thick in total; clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N and solve")
+LISTED_PLAN = plan(step("material", "of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, Xt 1800, Xc 1100, Yt 55, Yc 190, S 85 MPa",
+                        quantities=[*TAPE, *({"what": what, "text": text} for what, text in (("F1t", "Xt 1800"), ("F1c", "Xc 1100"),
+                                                                                              ("F2t", "Yt 55"), ("F2c", "Yc 190"), ("F6", "S 85 MPa")))]),
+                   *MATERIAL_PLAN["steps"][1:], service=MATERIAL_PLAN["service"])
 BOND_LAYUP = "Lay up IM7/8552 [0/90]2s on the base and [0/90]s on the doubler"
 BOND_END = "clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve"
 BOND_LAYUPS = (step("layup", "Lay up IM7/8552 [0/90]2s on the base", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
@@ -91,6 +97,8 @@ ANSWERS: dict[str, dict | None] = {
                          value="50", unit="N", direction="+z")),
     # a ply material stated by its constants (ADR-0171 amendment 4): each value copied with its label, the layup of it after
     MATERIAL_ASK: MATERIAL_PLAN,
+    # a list of strengths that writes one unit after its last value gives each of them that unit (ADR-0171 amendment 13)
+    LISTED_ASK: LISTED_PLAN,
     "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls": plan(
         question="What are the tape's G12 and nu12, and what layup and thickness should the walls have?",
         unread=[{"quote": "use a tape with E1 = 150 GPa and E2 = 9 GPa on all the walls", "reason": "no_value"}]),
@@ -260,6 +268,41 @@ ANSWERS: dict[str, dict | None] = {
              step("force", "push the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="-x"),
              step("buckling", "find the load it buckles at"),
              step("answer", "find the load it buckles at", question="At what load does it buckle?")),
+    # a point named by a wall's end (ADR-0171 amendment 12): read at the middle of that edge
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, press the skin with 5 kPa on side A, solve and tell me how far the "
+    "free end of the stiffener moves":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("pressure", "press the skin with 5 kPa on side A", walls=["W1"], value="5", unit="kPa", side="side_a"),
+             step("probe", "how far the free end of the stiffener moves", walls=["W2"], edges=["end-x-high"]),
+             step("solve", "solve"),
+             step("answer", "tell me how far the free end of the stiffener moves", question="How far does the free end of the stiffener move?")),
+    # an I beam's walls named by what they do (ADR-0167 amendment 10): the web, and the flanges each drawn in two pieces
+    "Lay up IM7/8552 [0/90]2s on the web and [0]4 on the flanges, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the web", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("layup", "[0]4 on the flanges", walls=["W2", "W3", "W4", "W5"], material="im7-8552", layup="[0]4"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("solve", "solve")),
+    "IM7/8552 [0/90]2s on all walls, clamp x = 0, push the web's free end down with 200 N and solve":
+        plan(step("layup", "IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "push the web's free end down with 200 N", walls=["W1"], edges=["end-x-high"], value="200", unit="N",
+                  direction="-z"),
+             step("solve", "solve")),
+    # a box beam's walls named by what they do (ADR-0167 amendment 11): its skins, and its webs named spars by the file
+    "Lay up IM7/8552 [45/-45]2s on the spars and [0/45/-45/90]s on the skins, clamp the end at x = 0, put 1 kN up on the end at x = 400 "
+    "and solve":
+        plan(step("layup", "Lay up IM7/8552 [45/-45]2s on the spars", walls=["W3", "W4"], material="im7-8552", layup="[45/-45]2s"),
+             step("layup", "[0/45/-45/90]s on the skins", walls=["W1", "W2"], material="im7-8552", layup="[0/45/-45/90]s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "put 1 kN up on the end at x = 400", edges=["end-x-high"], value="1", unit="kN", direction="+z"),
+             step("solve", "solve")),
+    "IM7/8552 [0/90]2s everywhere, fix x = 0, press the upper skin with 10 kPa on side A, solve":
+        plan(step("layup", "IM7/8552 [0/90]2s everywhere", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "fix x = 0", edges=["end-x-low"], holds="clamped"),
+             step("pressure", "press the upper skin with 10 kPa on side A", walls=["W2"], value="10", unit="kPa", side="side_a"),
+             step("solve", "solve")),
 }
 
 
@@ -269,7 +312,8 @@ def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_
     for q in QUESTIONS:  # every other question is answered from our pages, with the sections it finds, and goes to no planner
         if q["route"] != "plan":
             assert q["route"] == "part-reference" and q["answer"]["kind"] == "reference" and q["sections"] and "live" not in q, q["ask"]
-    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface", "doubler-on-plate-surfaces"}
+    assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface", "doubler-on-plate-surfaces",
+                                           "stiffened-skin-surfaces", "i-beam-surfaces", "wing-box-surfaces"}
     for q in QUESTIONS:  # a setup named is one a plan's approval left on that same part
         if "setup" in q:
             page = json.loads((PAGES / f"{q['setup']}.json").read_text(encoding="utf-8"))

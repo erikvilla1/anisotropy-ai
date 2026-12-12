@@ -51,6 +51,8 @@ project it plans for, its tools in the order the model is shown them, the agents
   Its questions: `tests/assistant-questions/verification.json`, each asked on a made-up part with a planted fault
   (`tests/fixtures/verification/`) and graded by `scripts/verification_bank.py`; a change to its words runs
   `scripts/assistant-live.py --features verification` before it merges.
+  In a part's request the orchestrator gives it a stage of its own (ADR-0221 amendment 1): the stage's words are the sentence's
+  quotes for the value, the place and the tolerance, the rule waits for the engineer's yes, and each round is kept in the stage.
 
 ## The orchestrator: `orchestrator/`
 

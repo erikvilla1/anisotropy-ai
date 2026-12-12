@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
@@ -10,7 +10,8 @@ import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRo
 import { NOT_THE_STRENGTH } from "@/lib/repair";
 import { LapTable } from "./repair-details";
 import { shown } from "@/lib/wing";
-import type { PartDesign, PartMap, PartResult, PartSetup } from "@/lib/studio-api";
+import { partSolveField, StudioError, type PartDesign, type PartMap, type PartResult, type PartSetup } from "@/lib/studio-api";
+import { displays, leftOutWords, readField, type PartField } from "@/lib/part-field";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { CardVerdictLine } from "./card-verdict";
 import { usePart } from "./part-context";
@@ -19,6 +20,8 @@ import { PartModelFiles } from "./part-model-files";
 import { PlateOffer, PlateResults, usePlateRun } from "./part-plate";
 import { JointOffer, JointWorked, useJointWork } from "./part-joint";
 import { CaseControl } from "./part-case";
+import { SizeStudyCard, SizeStudyDetails, SizeStudyOffer, useSizeRole, useSizeStudy } from "./part-size-study";
+import { valueWords } from "@/lib/part-size-study";
 
 const css = (rgb: readonly [number, number, number]) => `rgb(${rgb.join(",")})`;
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -106,9 +109,38 @@ function DropZone() {
   );
 }
 
-/** The walls' key: each role in its tone before a solve, or the strength used once solved, the wing's legend. */
-function Legend({ map, result }: { map: PartMap; result: PartResult | null }) {
+/** A done solve's values by element and node (ADR-0223), read once the solve is the one shown; null before, for a design's or a repair's
+ * result, and for a solve that kept none (one of before the field, or one whose field could not be written): the walls then keep one
+ * colour each. */
+function useResultField(apiBaseUrl: string, job: string | null, sample: number | null = null): PartField | null {
+  const [read, setRead] = useState<{ job: string; sample: number | null; field: PartField } | null>(null);
+  useEffect(() => {
+    if (!job) return;
+    const abort = new AbortController();
+    partSolveField(apiBaseUrl, job, abort.signal, sample ?? undefined)
+      .then((payload) => setRead({ job, sample, field: readField(payload) }))
+      .catch((error: unknown) => { // a solve that kept none (404) is drawn as before; any other miss is said on the console only
+        if (!abort.signal.aborted && !(error instanceof StudioError && error.status === 404)) console.warn("the solve's values by element were not drawn:", error);
+      });
+    return () => abort.abort();
+  }, [apiBaseUrl, job, sample]);
+  return read && read.job === job && read.sample === sample ? read.field : null;
+}
+
+/** The walls' key: each role in its tone before a solve, or the strength used once solved, the wing's legend; with the solve's values by
+ * element drawn, what they show and what was left out of them, the bands' legend being over the view. */
+function Legend({ map, result, field }: { map: PartMap; result: PartResult | null; field: PartField | null }) {
   const tones = roleTones(map);
+  if (result && field) {
+    return (
+      <div className="studio-legend cv-legend part-field-key" data-testid="part-legend" data-shows="field">
+        <div className="cv-legend-head"><span className="cv-legend-title">By element</span>
+          <span className="cv-legend-sub">{(field.elements.length / 4).toLocaleString("en-US")} elements</span></div>
+        <div className="cv-legend-note">{displays(field).filter((d) => d.id !== "plain").map((d) => d.label).join(", ")}: pick one from Display over the part.</div>
+        {leftOutWords(field).map((line) => <div key={line} className="cv-legend-note" data-testid="part-field-left-out">{line}</div>)}
+      </div>
+    );
+  }
   if (result) {
     return (
       <div className="studio-legend cv-legend wing-used-legend" data-testid="part-legend" data-shows="used">
@@ -136,7 +168,7 @@ function Legend({ map, result }: { map: PartMap; result: PartResult | null }) {
  * pointed at or picked named over the model; the part's kind under its name, or the verdict once solved; the walls' key; and the
  * answer in short with the full tables under Details. Every number is the result's as the fea package answered it. */
 export function PartStage() {
-  const { map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, shownResult } = usePart();
+  const { apiBaseUrl, map, drawing, solve, setup, solvedSetup, touched, design, applied, kept, repair, shownResult } = usePart();
   const slots = useCanvasSlots();
   const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
@@ -151,6 +183,26 @@ export function PartStage() {
   // where it fails first, marked once solved (ADR-0172 amendment 8); a repair's site takes its place while a repair is shown
   const spot = useMemo(() => (result && !repaired ? partSpot(result) : null), [result, repaired]);
   const peak = useMemo(() => (result && !repaired ? partPeakSpot(result) : null), [result, repaired]);
+  // a study of a size (ADR-0224): the size picked, at first the one the answer is of; its values by element are drawn in place of the answer's
+  const study = useSizeStudy();
+  const role = useSizeRole(study);
+  const [pick, setPick] = useState<{ job: string; n: number } | null>(null);
+  const sampled = study && solve ? (pick?.job === solve.job_id ? pick.n : study.shown + 1) : null;
+  const pickedSample = study && sampled !== null ? study.samples[sampled - 1] : null;
+  const onPick = (n: number) => { if (solve) setPick({ job: solve.job_id, n }); };
+  // a study's overview, its table and its chart, opens under the model as the study's answer first shows (ADR-0227), as the rib mock has
+  // it; once per solve, so the engineer's own closing stands. A narrow screen keeps the model in sight: there the details cover it
+  const wide = useWide();
+  const overviewed = useRef<string | null>(null);
+  const setDetails = slots?.setDetails;
+  useEffect(() => {
+    if (!study || !solve || !setDetails || overviewed.current === solve.job_id) return;
+    overviewed.current = solve.job_id;
+    if (window.matchMedia("(min-width: 900px)").matches) setDetails(true);
+  }, [study, solve, setDetails]);
+  // each element's values, from the solve's own field, while the solve's result is the one shown (ADR-0223); a study's picked size's own
+  const field = useResultField(apiBaseUrl, solve?.state === "done" && result !== null && result === solve.result && !repaired && !designed
+    && (!pickedSample || pickedSample.field !== null) ? solve.job_id : null, study ? sampled : null);
   const stale = solve?.state === "done" ? result !== null && solvedSetup !== null && solvedAs(JSON.parse(solvedSetup) as PartSetup) !== solvedAs(setup)
     : designed && applied === design?.job_id ? JSON.stringify(designed.setup) !== JSON.stringify(setup) : false;
   const colours = useMemo(() => {
@@ -161,6 +213,10 @@ export function PartStage() {
     return out;
   }, [map, result]);
   if (!map) return <DropZone />;
+  // a study's picked size and its numbers: on a wide screen the parameters panel over the model's top right corner, as the rib mock has
+  // it (ADR-0227), beside the overview under the model; on a narrow one the answer in the results sheet
+  const studyCard = study && sampled !== null
+    ? <SizeStudyCard study={study} picked={sampled} onPick={onPick} details={slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null} /> : null;
   const words = result ? resultWords(result, map) : null;
   const standing = result ? standingWords(result) : null;
   const shownWall = picked ?? pointed;
@@ -181,6 +237,7 @@ export function PartStage() {
     <div className="part-stage" data-testid="part-stage" data-shows={result ? "result" : "roles"}>
       {drawing ? (
         <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.id ?? null} picked={picked?.id ?? null} ring={ring} spot={spot} peak={peak}
+          field={field} shows={study && pickedSample ? `Shown: ${role ?? study.size} at ${valueWords(pickedSample.value, study.unit)}` : undefined} wallName={(id) => { const w = map.walls.find((x) => x.id === id); return w?.name ? `${id} (${w.name})` : id; }}
           onPoint={(id, at) => setPointed(id && at ? { id, at } : null)} onPick={(id, at) => setPicked(id && at ? { id, at } : null)} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
       <Slot name="project">
@@ -192,18 +249,19 @@ export function PartStage() {
       </Slot>
       <Slot name="view">
         <div className="cv-model-words part-card-views" data-testid="part-card-views">
-          <Legend map={map} result={result} />
+          <Legend map={map} result={result} field={field} />
           {repaired ? (
             <p className="cv-legend-note part-ring-note" data-testid="part-ring-note"><span className="part-ring-swatch" aria-hidden="true" />
               The repair, {shown(repaired.repair.width_mm)} mm across, on {repaired.wall.id}{repaired.wall.name ? ` (${repaired.wall.name})` : ""}</p>
           ) : null}
-          <p className="cv-legend-note wing-model-hint">Drag to turn the part, scroll to zoom. Point at a wall for what it is.</p>
+          <p className="cv-legend-note wing-model-hint">{field ? "Drag to turn the part, scroll to zoom. Point at an element for its values; click it for its wall."
+            : "Drag to turn the part, scroll to zoom. Point at a wall for what it is."}</p>
         </div>
       </Slot>
       <Slot name="answer">
         {repaired ? <RepairCard repair={repaired} map={map} />
           : designed ? <DesignCard design={designed} map={map} choice={design && applied === design.job_id ? "applied" : design && kept === design.job_id ? "kept" : null} />
-          : words ? (
+          : study && sampled !== null ? (wide ? null : studyCard) : words ? (
           <section className="cv-answer-short part-answer" data-testid="part-card-answer">
             <dl className="part-answer-rows">
               {words.buckling ? (
@@ -257,17 +315,20 @@ export function PartStage() {
         )}
         <PlateOffer plate={plate} onStarted={() => slots?.setDetails(true)} />
         <JointOffer joint={joint} onWorked={() => slots?.setDetails(true)} />
+        {repaired || designed ? null : <SizeStudyOffer />}
         {/* the engineer's sign-off (ADR-0222): shown to a sign-in that may close jobs, and to nobody else */}
-        {repaired || designed ? null : <CaseControl />}
+        {/* a study's answer is of a size the model is not drawn at: the size is taken, and solved, before the job is signed off */}
+        {repaired || designed || study ? null : <CaseControl />}
       </Slot>
       {plate.job ? <Slot name="details"><PlateResults plate={plate} /></Slot> : null}
       {joint.answer ? <Slot name="details"><JointWorked joint={joint} /></Slot> : null}
       {repaired ? <Slot name="details"><RepairDetails repair={repaired} map={map} /></Slot> : null}
       {designed ? <Slot name="details"><DesignDetails design={designed} map={map} /></Slot> : null}
+      {study && sampled !== null && !designed && !repaired ? <Slot name="details"><SizeStudyDetails study={study} picked={sampled} onPick={onPick} /></Slot> : null}
       {words && result && !designed && !repaired ? (
         <Slot name="details">
           <section className="studio-panel" data-testid="part-details">
-            <p className="cv-eyebrow">Part · static, linear{words.buckling ? ", then linear buckling" : ""}</p>
+            <p className="cv-eyebrow">Part · static, linear{words.buckling ? ", then linear buckling" : ""}{study ? ` · at ${valueWords(study.samples[study.shown].value, study.unit)}, ${study.best === study.shown ? "the lightest size that passes" : "the first size solved"}` : ""}</p>
             <h2>Largest displacement {words.displacement}</h2>
             <p className="studio-muted" data-testid="part-basis">{words.basis}</p>
             {stale ? <p className="studio-alert" role="status">The setup changed since this solve: these numbers are for the setup as it was.</p> : null}
@@ -351,6 +412,11 @@ export function PartStage() {
           {solve?.state === "done" && result === solve.result ? <PartModelFiles /> : null}
         </Slot>
       ) : null}
+      {studyCard && wide && !designed && !repaired ? (
+        <Slot name="over">
+          <aside className="part-params" aria-label="Parameters" data-testid="part-params"><p className="part-params-head">Parameters</p>{studyCard}</aside>
+        </Slot>
+      ) : null}
       {wall && said ? (
         <Slot name="over">
           <div className="studio-panel studio-readout cv-readout part-wall-readout" data-testid="part-wall" data-wall={wall.id} style={place}>
@@ -368,6 +434,19 @@ export function PartStage() {
       ) : null}
     </div>
   );
+}
+
+/** Whether the window is wide enough for the docked panels (ADR-0227): 900 px and more, as the shell's own rules have it. */
+function useWide(): boolean {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 900px)");
+    const read = () => setWide(query.matches);
+    read();
+    query.addEventListener("change", read);
+    return () => query.removeEventListener("change", read);
+  }, []);
+  return wide;
 }
 
 /** A design done, in the results card's answer column (ADR-0172 amendment 2): the walls' mass before and after, and each designed

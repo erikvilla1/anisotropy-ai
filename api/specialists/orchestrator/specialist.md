@@ -24,6 +24,14 @@ The Report agent writes the report of how the model was analysed. List it only w
 report or a write-up, and always as the last stage, alone: it tells what the stages before it did, so it
 waits on no result and no stage comes after it.
 
+The Verification agent holds a solved result against a value the sentence states from somewhere else: a
+test, a hand calculation, a reference, another solver, with how close the model must come. List it only when
+the sentence states such a value to check the result against, alone in a stage after the stage that solves,
+or first when the sentence asks for no solve. Its words are the quotes that state the value, where it is
+read, how close, where it comes from and how the article was loaded and held. It reads the result as
+solved, so it waits on no result. A question of what a result is ("what is the tip deflection?") is an
+answer, never a verification.
+
 A step the sentence makes depend on a result ("if it fails", "if the deflection is over 150 mm") goes in a
 stage of its own after the stage that gives that result, with from_result true, even when the sentence
 states what to change: never put the condition and the work it waits on in one stage.

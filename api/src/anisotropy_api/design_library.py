@@ -33,6 +33,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
+from . import rebuilt_part
 from .records import CUSTOMER_SOURCE, DESIGN_SOURCES, SIZE_CAME_FROM, DesignRow, DesignSizeRow, fetch_owners_design, owners_designs, write_our_designs
 
 SCHEMA = "anisotropy.design.v1"
@@ -41,8 +42,8 @@ REPO = Path(__file__).resolve().parents[3]
 OURS = REPO / "library" / "designs"
 # The kinds our part reader names a part (`fea/src/anisotropy_fea/part_roles.py`, `_kind`); `api/tests/test_design_library.py` holds
 # the two equal, so a kind the reader cannot name is never a design's.
-KINDS = ("angle", "bent strip", "block", "box beam", "closed box", "curved panel", "parts that touch", "pinned joint", "plate", "shell",
-         "stepped plate", "stiffened panel", "tube", "walls", "wing")
+KINDS = ("I beam", "angle", "bent strip", "bent tube", "block", "box beam", "closed box", "curved panel", "parts that touch", "pinned joint",
+         "plate", "shell", "stepped plate", "stiffened panel", "tube", "walls", "wing")
 OUR_SOURCES = tuple(source for source in DESIGN_SOURCES if source != CUSTOMER_SOURCE)
 # A design drawn from a published example (the CalculiX examples, MIT): its `model` is that example's setup, cited, with the result its
 # deck gives and ours, kept in the file as the setup's proof and never answered (`view` answers the setup and where it is cited from).
@@ -153,8 +154,29 @@ def _recipe(found: Any, sizes: list[dict[str, Any]]) -> dict[str, Any]:
     return recipe
 
 
+FILL_WITHIN = 0.15  # two flat walls whose outlines fill their bounding rectangles this differently are not one shape at other sizes
+
+
+def wall_fill(wall: dict[str, Any]) -> float | None:
+    """How much of its bounding rectangle a flat wall's outline fills, its holes filled in: 1 for a rectangle, 0.75 for an L of
+    `l-shaped-plate`'s proportions, about 0.6 for an airfoil rib. Unchanged when the wall is scaled, so it tells an outline's shape
+    whatever its sizes; None for a curved wall, or when the map does not give the wall's area or a hole's diameter."""
+    try:
+        if (wall.get("shape") or {}).get("is") != "flat":
+            return None
+        a, b = (float(v) for v in wall["size_mm"])
+        holes = wall.get("holes") or []
+        area = float(wall["area_mm2"]) + sum(math.pi * float(hole["diameter_mm"]) ** 2 / 4 for hole in holes)
+    except (TypeError, KeyError, ValueError, AttributeError):
+        return None
+    return round(area / (a * b), 2) if a > 0 and b > 0 and math.isfinite(area) else None
+
+
 def _reads_as(found: Any, kind: str) -> dict[str, Any]:
-    reads = _keys(found, "reads_as", ("kind", "walls", "holes"))
+    if isinstance(found, dict) and "fills" in found:  # each wall's outline fill, as `wall_fill` reads it, in the walls' order
+        reads = _keys(found, "reads_as", ("kind", "walls", "holes", "fills"))
+    else:
+        reads = _keys(found, "reads_as", ("kind", "walls", "holes"))
     if reads["kind"] != kind:
         raise DesignRefused(f"the design is a {kind} but its drawing reads as a {reads['kind']}")
     walls = reads["walls"]
@@ -164,7 +186,42 @@ def _reads_as(found: Any, kind: str) -> dict[str, Any]:
     holes = reads["holes"]
     if isinstance(holes, bool) or not isinstance(holes, int) or holes < 0:
         raise DesignRefused("reads_as holes is not a count of holes")
-    return {"kind": kind, "walls": sizes, "holes": holes}
+    if "fills" not in reads:
+        return {"kind": kind, "walls": sizes, "holes": holes}
+    fills = reads["fills"]
+    if not isinstance(fills, list) or len(fills) != len(sizes) or not all(
+            fill is None or (not isinstance(fill, bool) and isinstance(fill, (int, float)) and 0 < fill <= 1.5) for fill in fills):
+        raise DesignRefused("reads_as fills are not one outline fill (or null) for each wall")
+    return {"kind": kind, "walls": sizes, "holes": holes, "fills": fills}
+
+
+def _values(found: Any, what: str) -> dict[str, float]:
+    if not isinstance(found, dict) or not found:
+        raise DesignRefused(f"{what} are not named numbers")
+    for name, value in found.items():
+        if not isinstance(name, str) or not VALUE_NAME.fullmatch(name):
+            raise DesignRefused(f"{what} name a value {name!r} that is not lower-case words joined by underscores")
+        _finite(value, f"{what}' {name}")
+    return found
+
+
+def _example_model(found: Any) -> dict[str, Any]:
+    """A published example's model (`EXAMPLE_SOURCE`), read strictly: its setup (a part setup, `SETUP_SCHEMA`, whose places are the
+    recipe's drawing's: a test checks it with the part's own setup check), the file and step of the example it is cited from, the
+    solver and values the example's deck gives (`theirs`), and ours with what solved them."""
+    model = _keys(found, "the example's model", EXAMPLE_MODEL_KEYS)
+    if not isinstance(model["setup"], dict) or model["setup"].get("schema") != SETUP_SCHEMA:
+        raise DesignRefused(f"the example's setup is not a part setup ({SETUP_SCHEMA})")
+    _text(model["cites"], "what the example's model cites", 600)
+    theirs = _keys(model["theirs"], "the example's own result", ("solver", "values"))
+    _text(theirs["solver"], "the solver of the example's own result", 200)
+    _values(theirs["values"], "the example's own values")
+    mine = _keys(model["ours"], "our result", ("values", "solved_by"))
+    _values(mine["values"], "our values")
+    _text(mine["solved_by"], "what solved our result", 300)
+    if missing := sorted(set(mine["values"]) - set(theirs["values"])):
+        raise DesignRefused(f"our values name {', '.join(missing)}, which the example's own values do not")
+    return model
 
 
 def _values(found: Any, what: str) -> dict[str, float]:
@@ -330,7 +387,7 @@ def _map_reads(part_map: dict[str, Any], kind: str) -> dict[str, Any] | None:
         return None
     if not sizes or not all(math.isfinite(v) for pair in sizes for v in pair):
         return None
-    return {"kind": kind, "walls": sizes, "holes": holes}
+    return {"kind": kind, "walls": sizes, "holes": holes, "fills": [wall_fill(wall) for wall in walls]}
 
 
 def _started_from(model: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, str]]:
@@ -359,10 +416,12 @@ def kept_design(project_id: uuid.UUID, name: str, model: Any) -> dict[str, Any] 
         return None
     base, came = _started_from(model)
     roles = {size["name"]: size["role"] for size in base["sizes"]} if base is not None else {}
+    stated = model.get("design")
+    rebuilt = isinstance(stated, dict) and stated.get("id") == rebuilt_part.REBUILT_DESIGN  # its sizes said from their names (ADR-0226)
     drawn = model.get("drawn")
     recipe = drawn if isinstance(drawn, dict) and drawn.get("schema") == RECIPE_SCHEMA and isinstance(drawn.get("sizes"), dict) else None
     sizes = [] if recipe is None else [
-        {"name": size, "role": roles.get(size, size.rsplit("_", 1)[0].replace("_", " ")), "value": value,
+        {"name": size, "role": roles.get(size, rebuilt_part.size_role(size, recipe["sizes"]) if rebuilt else size.rsplit("_", 1)[0].replace("_", " ")), "value": value,
          "unit": next((unit for ending, unit in UNIT_OF.items() if isinstance(size, str) and size.endswith(ending)), None),
          "came_from": came.get(size, "agent")} for size, value in recipe["sizes"].items()]
     title = name.strip()[:120] if isinstance(name, str) and name.strip() else f"Your {kind}"

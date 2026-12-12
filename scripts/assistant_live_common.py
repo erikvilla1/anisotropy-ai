@@ -83,6 +83,7 @@ class Store:
     def __init__(self, folder: Path):
         self.folder = folder / "answers"
         self.folder.mkdir(parents=True, exist_ok=True)
+        self.times = folder / "times"  # how long each answer sent one at a time took, beside it: a batch's answers have none
         self.used: set[str] = set()  # every request this run needed
         self.sent: set[str] = set()  # those it sent to the model
 
@@ -92,6 +93,24 @@ class Store:
 
     def put(self, key: str, answer: dict[str, Any]) -> None:
         (self.folder / f"{key}.json").write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
+
+    def timed(self, key: str, seconds: float) -> None:
+        """The seconds the API took to answer a request sent alone, retries included, as a page would wait for it."""
+        self.times.mkdir(parents=True, exist_ok=True)
+        (self.times / f"{key}.json").write_text(json.dumps({"seconds": round(seconds, 3)}), encoding="utf-8")
+
+    def time_of(self, key: str) -> float | None:
+        path = self.times / f"{key}.json"
+        return float(json.loads(path.read_text(encoding="utf-8"))["seconds"]) if path.exists() else None
+
+    def timed_calls(self) -> list[tuple[int, float]]:
+        """Every timed answer kept, as (its output tokens, its seconds): what a batch's answers are estimated from."""
+        points = []
+        for path in sorted(self.times.glob("*.json")) if self.times.exists() else []:
+            answer = self.get(path.stem)
+            if answer is not None:
+                points.append((int((answer.get("usage") or {}).get("output_tokens") or 0), float(json.loads(path.read_text(encoding="utf-8"))["seconds"])))
+        return points
 
 
 class Spend:
@@ -233,13 +252,16 @@ def _send(client: Any, missing: dict[str, dict[str, Any]], store: Store, spend: 
             return
 
     def one(key: str, params: dict[str, Any]) -> None:
+        started = time.monotonic()
         try:
             message = client.messages.create(**for_sending(params))
         except anthropic.APIStatusError as exc:
             log(f"A request was refused ({exc.status_code}: {exc.message}); it is asked again next run.")
             return
+        seconds = time.monotonic() - started
         spend.add(params["model"], message.usage.model_dump(mode="json"), batch=False)
         store.put(key, kept(message))
+        store.timed(key, seconds)
 
     if len(missing) == 1:
         one(*next(iter(missing.items())))

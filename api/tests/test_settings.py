@@ -103,6 +103,20 @@ def test_a_named_provider_needs_its_model_and_a_credential():
     assert settings.assistant.on and settings.assistant.provider == "anthropic" and settings.assistant.model == "claude-opus-5-5"
 
 
+def test_fast_mode_is_asked_only_for_the_features_a_deployment_names_and_a_wrong_name_is_refused():
+    """ADR-0225: unset, no call asks for fast mode; named, only those features' calls; a name not a feature, or a model with no fast
+    price, stops the start."""
+    from anisotropy_api.settings import FAST_FEATURES_VARIABLE
+
+    on = {**OFF, ASSISTANT_PROVIDER_VARIABLE: "anthropic", ASSISTANT_MODEL_VARIABLE: "claude-opus-5-5", "ANTHROPIC_API_KEY": "k"}
+    assert load_settings(on).assistant.fast == () and load_settings({**on, FAST_FEATURES_VARIABLE: " "}).assistant.fast == ()
+    assert load_settings({**on, FAST_FEATURES_VARIABLE: "plan_stages, plan_steps,plan_stages"}).assistant.fast == ("plan_stages", "plan_steps")
+    with pytest.raises(RuntimeError, match="names planning, which is not a feature"):
+        load_settings({**on, FAST_FEATURES_VARIABLE: "planning"})
+    with pytest.raises(RuntimeError, match="asks claude-sonnet-5-5 for fast mode, which has no fast price"):
+        load_settings({**on, ASSISTANT_MODEL_VARIABLE: "claude-sonnet-5-5", FAST_FEATURES_VARIABLE: "plan_steps"})
+
+
 # ------------------------------------------------------------------------------------- Cloudflare Access and the origins (ADR-0056)
 
 def test_access_is_off_unless_both_variables_are_set():

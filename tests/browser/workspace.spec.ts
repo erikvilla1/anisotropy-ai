@@ -72,14 +72,19 @@ test("a model kept on the server is listed with the projects, what it holds coun
   await Promise.all([page.waitForURL(new RegExp(`/workspace/part/?\\?project=${id}$`)), row.getByRole("button", { name: "Open" }).click()]);
 });
 
-test("the workspace opens on the start box, three tiles and the projects, the server's among them, and FEA opens blank in three columns (ADR-0062, ADR-0124)", async ({ page }) => {
+test("the workspace opens on the start box, the three sections as small links and the projects, the server's among them, and FEA opens blank in three columns (ADR-0062, ADR-0124, ADR-0227)", async ({ page }) => {
   const store: Record<string, Record<string, unknown>> = {};
   await quietApi(page, store);
   await page.goto("/workspace");
   const tiles = page.getByTestId("workspace-tiles");
   await expect(tiles.locator("[data-workspace]")).toHaveCount(3);
-  await expect(tiles.locator("[data-workspace] h3")).toHaveText(["FEA", "CAD", "Laminate"]); // the founder's order; each section's one name
-  await expect(tiles.locator("[data-workspace=cad]")).toContainText("Make the part from a template"); // built, no longer planned (ADR-0149)
+  await expect(tiles.locator("[data-workspace]")).toHaveText(["FEA", "CAD", "Laminate"]); // the founder's order; each section's one name
+  await expect(tiles.locator("[data-workspace=cad]")).toHaveAttribute("title", /^Make the part from a template/); // built, no longer planned (ADR-0149)
+  await expect(tiles.locator("[data-workspace=cad]")).not.toHaveAttribute("data-planned", "true");
+  // the approved start screen (ADR-0227): a strip to bring a file, and the agents who work on a project
+  await expect(page.getByTestId("workspace-file")).toContainText("Bring a file");
+  await expect(page.getByTestId("workspace-part")).toHaveText("STEP part");
+  await expect(page.getByTestId("workspace-agents").locator("li")).toHaveText(["CAD", "Composite", "Layup", "FEA", "Optimization", "Repair", "Verification", "Report"]);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("What do you want to work on?");
   await expect(page.getByRole("textbox", { name: "What do you want to work on?" })).toBeVisible();
   await expect(page.getByTestId("projects-source")).toHaveText("Saved to your account and in this browser.");
@@ -847,7 +852,7 @@ test.describe("the planner (ADR-0144)", () => {
     await expect(page.getByTestId("plan-card").last()).toHaveAttribute("data-state", "edited");
   });
 
-  test("a plan with two answers asks each once, in the plan's order, and shows each with its own words (ADR-0144 amendment 2)", async ({ page }) => {
+  test("a plan with two answers asks both at once, each once, and shows each with its own words (ADR-0144 amendments 2 and 15)", async ({ page }) => {
     test.setTimeout(240_000); // the whole run of a plate is played, on a machine other suites share
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
@@ -898,7 +903,7 @@ test.describe("the planner (ADR-0144)", () => {
       }
       if (path === `/v1/coupon-jobs/${JOB}/files/fields`) return json(stored("fields", "studio-plate"));
       if (path === `/v1/coupon-jobs/${JOB}/files/explanation`) return json(stored("explanation", "studio-plate"));
-      if (path === "/v1/workspace/result-answers") { // each answer step's own question; slow enough that two asked at once would be seen
+      if (path === "/v1/workspace/result-answers") { // each answer step's own question; slow enough that the two are seen asked at once
         const question = (request.postDataJSON() as { question: string }).question;
         answered.push(question);
         answering += 1;
@@ -934,14 +939,14 @@ test.describe("the planner (ADR-0144)", () => {
     await card.getByTestId("plan-approve").click();
     await expect(card).toHaveAttribute("data-state", "approved", { timeout: 30_000 });
 
-    // the run ends, the QA reads it, and the answers are given one after the other, each under its own step
+    // the run ends, the QA reads it, and the answers are given together, each under its own step
     await expect(card.locator("[data-tool=run]")).toHaveAttribute("data-state", "done", { timeout: 120_000 });
     await expect(card.getByTestId("plan-heading")).toHaveText("Plan done · 7 of 7 steps", { timeout: 60_000 });
     expect(await card.locator("[data-tool=answer]").evaluateAll((steps) => steps.map((step) => step.getAttribute("data-state")))).toEqual(["done", "done"]);
     await expect(card.getByTestId("plan-answer-heading")).toHaveText(["Yes, it holds at 2 kN.", "The largest deflection is 0.4 mm."]);
     expect(await card.getByTestId("plan-answer").evaluateAll((blocks) => blocks.map((block) => block.getAttribute("data-step")))).toEqual(["6", "7"]);
-    expect(answered).toEqual(["Does it hold at 2 kN?", SECOND]); // each asked once, the first before the second
-    expect(together).toBe(1); // never two at once
+    expect([...answered].sort()).toEqual(["Does it hold at 2 kN?", SECOND].sort()); // each asked once
+    expect(together).toBe(2); // both at once: neither waits on the other
     await expect.poll(() => reported.map((r) => `${r.n} ${r.state}`).sort()).toEqual(["5 done", "6 done", "6 running", "7 done", "7 running"]);
     expect(reported.find((r) => r.n === 6 && r.state === "done")?.note).toBe("Yes, it holds at 2 kN.");
     expect(reported.find((r) => r.n === 7 && r.state === "done")?.note).toBe("The largest deflection is 0.4 mm."); // its own words, not the first answer's
