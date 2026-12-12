@@ -11,16 +11,22 @@ import { closedSite, openWhileClosed, seenOpening, type ClosedSite } from "./sit
 const IDS = sections.map((section) => section.id);
 /** Where a section's top is in the window. */
 const topOf = (page: Page, id: string) => page.locator(`#${id}`).evaluate((section) => Math.round(section.getBoundingClientRect().top));
-/** The section's top has come up to the window's top, under the header at the most; the page's last section may be stopped
- * short of it by the page's foot. */
-const arrivedAt = (page: Page, id: string) =>
-  expect
+/** The page has come to rest with the section's top at the window's top, under the header at the most; the page's last
+ * section may be stopped short of it by the page's foot. At rest: the page is where it was at the look before, at least
+ * 100 ms earlier. A link's scroll is a smooth one, and a page read as arrived while it was still on its way took the next
+ * move of the wheel into that scroll and left the header out of the window (seen once in CI, 2026-12-12). */
+const arrivedAt = (page: Page, id: string) => {
+  let before = Number.NaN;
+  return expect
     .poll(async () => {
       const top = await topOf(page, id);
-      const atFoot = await page.evaluate(() => Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 1);
-      return (top >= -2 && top <= 120) || (atFoot && top >= 0);
+      const now = await page.evaluate(() => ({ y: window.scrollY, atFoot: Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 1 }));
+      const atRest = now.y === before;
+      before = now.y;
+      return atRest && ((top >= -2 && top <= 120) || (now.atFoot && top >= 0));
     }, { message: `the page at #${id}` })
     .toBe(true);
+};
 /** Everything the page logs as an error, and every error its scripts throw. */
 function problems(page: Page): string[] {
   const found: string[] = [];
