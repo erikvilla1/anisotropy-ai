@@ -175,3 +175,13 @@ def test_a_temperature_change_needs_a_dataset_with_expansion_coefficients():
         solve_case(thermal)
     ok = {**thermal, "material": {"library": "as4-3501"}, "laminate": {"layup": [0], "ply_thickness": 0.25}}
     assert solve_case(ok).delta_T == -100.0
+
+
+def test_a_dataset_with_some_strengths_and_not_all_says_which_it_gives_and_what_it_reports_near_the_missing_one():
+    from anisotropy_engine.library import partial_strengths
+
+    held, near = partial_strengths("as4-8552s-pw")
+    assert sorted(held) == ["F1c", "F1t", "F2c", "F2t"] and all(value.unit == "Pa" and value.value > 1e8 for value in held.values())
+    assert list(near) == ["F6"] and near["F6"] == [{"label": "Shear strength · 0.2% offset", "value": 8.11, "unit": "ksi"}]
+    assert library_material("as4-8552s-pw").lamina.strengths is None, "its ply still has all five or none"
+    assert partial_strengths("im7-8552") == ({}, {}), "a dataset with all five has nothing partial"

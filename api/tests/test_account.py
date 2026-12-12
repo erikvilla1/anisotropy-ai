@@ -80,3 +80,16 @@ def test_a_value_a_step_states_is_placed_though_no_quote_holds_it_as_written_or_
     assert account.not_placed(said, [], (), values) == ["0.04 in", "20"], "0.4 in is in the line; 0.04 in was held by the quote alone"
     assert account.not_placed("pull it 12 kN", [], (), account.step_values([{"line": "Force: 12.5 kN", "change": None, "question": None}])) == ["12 kN"]
     assert account.request_values([{"words": [], "plan": None}]) == []
+
+
+def test_a_number_written_as_approximate_is_placed_by_a_steps_value_of_its_quantity_within_a_tenth():
+    """ADR-0206 amendment 3, as amended: a total thickness asked back as a layup, whose plies sum near it."""
+    said = "The panel is about 6 mm thick and carries 2 kPa. 32 plies of 0.18 mm"
+    layup = {"quote": "32 plies of 0.18 mm", "line": "Lay up", "change": {"action": "layup", "thickness_mm": 0.18, "angles": [0.0] * 32}}
+    load = {"quote": "carries 2 kPa", "line": "A pressure", "change": {}}
+    spans = [layup["quote"], load["quote"]]
+    assert account.not_placed(said, spans, values=account.step_values([layup, load])) == []
+    assert account.not_placed(said.replace("about ", ""), spans, values=account.step_values([layup, load])) == ["6 mm"], "an exact number is not"
+    thin = {**layup, "change": {**layup["change"], "angles": [0.0] * 20}}
+    assert account.not_placed(said, spans, values=account.step_values([thin, load])) == ["6 mm"], "3.6 mm is not about 6 mm"
+    assert account.not_placed("roughly 0.25 in thick. 32 plies of 0.18 mm", [layup["quote"]], values=account.step_values([layup])) == [], "in any unit"

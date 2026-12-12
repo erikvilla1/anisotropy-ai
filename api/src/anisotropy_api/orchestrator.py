@@ -227,13 +227,22 @@ def _does_reason(does: Any, sentence: str) -> str | None:
     return None
 
 
-def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool = True, sized: bool = False) -> Checked:
+def plain_line(shown: list[str]) -> str:
+    """The line code writes for a stage whose own line cannot be kept (amendment 19): who works, and on what, with no number and no
+    verdict. The stage's words carry the work; the line only names it on the card."""
+    who = shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
+    return f"{who} {'works' if len(shown) == 1 else 'work'} on this part of your sentence"
+
+
+def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool = True, sized: bool = False,
+                 plain_lines: bool = False) -> Checked:
     """The model's list read by code (the header's rules): a question alone, or one to `MAX_STAGES` stages, each of agents on offer, an
     agent that only reads alone in its stage, the words quotes of the sentence, the line with no number of its own and no verdict, no
     stage waiting on a result that no earlier stage gives, and no two working stages in a row with no result between them. Whether a
     stage only reads, and so needs no approval, is read from its agents here, never from the model. Before a part is held, the first
     stage is the CAD agent's alone and no other holds it: the part it states is drawn between it and the next, which is why the next
-    working stage is not one stage with it."""
+    working stage is not one stage with it. With `plain_lines`, a stage's line that fails its rules is replaced by `plain_line` and
+    is no reason to refuse the list: the model's second list is read so (`make_stages`)."""
     found = Checked()
     offered = {a["name"]: a for a in offer(kind, part_held, sized)}
     question = raw.get("question")
@@ -299,7 +308,9 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
                                  else f"stage {n} names cad, whose one stage is the first: the part is drawn once")
             continue
         does = _does_reason(entry.get("does"), sentence)
-        if does:
+        if does and plain_lines:
+            entry = {**entry, "does": plain_line([offered[a]["shown_as"] for a in agents])}
+        elif does:
             found.reasons.append(f"stage {n}: {does}")
         if len(words) > MAX_QUOTES:
             found.reasons.append(f"stage {n} carries {len(words)} quotes; a stage carries {MAX_QUOTES} at most")
@@ -400,7 +411,8 @@ class Staged:
 
 
 def _twice(assistant: Any, calls: list, view: Callable[[dict[str, Any] | None], dict[str, Any]], schema: dict[str, Any], system: str,
-           check: Callable[[dict[str, Any]], Any], key: str) -> tuple[Any | None, Any, str | None]:
+           check: Callable[[dict[str, Any]], Any], key: str, check_again: Callable[[dict[str, Any]], Any] | None = None
+           ) -> tuple[Any | None, Any, str | None]:
     """One call, and one more with the reasons when its answer fails the checks (as a plan's, `planner.plan_with`). The reading, what
     the checks made of it, and why there is none. Every call made is added to `calls`."""
     reading = _billed(calls, assistant.stages(view(None), schema, system))
@@ -411,7 +423,7 @@ def _twice(assistant: Any, calls: list, view: Callable[[dict[str, Any] | None], 
         again = _billed(calls, assistant.stages(view({key: reading.raw, "reasons": checked.reasons}), schema, system))
         if again.raw is None:
             return reading, checked, None
-        reading, checked = again, check(again.raw)
+        reading, checked = again, (check_again or check)(again.raw)
     return reading, checked, None
 
 
@@ -481,10 +493,12 @@ def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held
     the sentence in no stage is refused like any other fault of a list, so the model is asked once more with what it left out
     (`check_carried`, amendment 16); `sizes_mm` are the held part's own lengths."""
     system = specialists.orchestrator().instructions("stages")
+    def check(raw: dict[str, Any], plain_lines: bool = False) -> Checked:
+        return check_carried(check_stages(raw, sentence, kind, part_held, sized, plain_lines), sentence, answer, sizes_mm)
+
+    # the second list's lines are put right by code where they fail (amendment 19): a line is the card's label, never the work
     reading, checked, reason = _twice(assistant, calls, lambda refused: stages_view(sentence, kind, refused, part_held, sized),
-                                      stages_schema(kind, part_held, sized), system,
-                                      lambda raw: check_carried(check_stages(raw, sentence, kind, part_held, sized), sentence, answer,
-                                                                sizes_mm), "list")
+                                      stages_schema(kind, part_held, sized), system, check, "list", lambda raw: check(raw, True))
     if reading is None:
         return Staged("unavailable", reason=reason)
     if not checked.ok:

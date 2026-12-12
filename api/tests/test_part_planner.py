@@ -1931,3 +1931,64 @@ def test_a_support_on_the_wall_bonded_on_is_refused_in_the_checks_words():
     out = bonded(*BOND_LAYUPS, step("bond_walls", BOND_QUOTE, walls=["W1", "W2"], quantities=BOND_VALUES),
                  step("hold", "clamp the doubler's edges", edges=["end-z-high"], walls=["W2"], holds="clamped"), sentence=sentence)
     assert any("bonded on in J1" in r and r.startswith("step 4") for r in out.reasons), out.reasons
+
+
+# ------------------------------------------------- a library material that gives some strengths and not all (ADR-0171 amendment 14)
+
+PARTLY = "as4-8552s-pw"  # the library's own record: four strengths, and its shear strength only at 0.2 % offset
+PARTLY_SAYS = "Lay [0/90]2s of AS4 PW / 8552S on every wall, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve"
+
+
+def partly(sentence: str, *more):
+    return checked(plan(step("layup", "Lay [0/90]2s of AS4 PW / 8552S on every wall", walls=["all"], material=PARTLY, layup="[0/90]2s"),
+                        step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                        step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                        *more, step("solve", "solve")), sentence)
+
+
+def test_the_library_says_which_strengths_a_material_gives_when_not_all_and_what_its_source_reports_near_the_missing_one():
+    held, near = pp.library_partial(PARTLY)
+    assert sorted(held) == ["F1c", "F1t", "F2c", "F2t"] and all(value > 100 for value in held.values()), "in MPa"
+    assert list(near) == ["F6"] and "0.2% offset" in near["F6"][0] and "ksi" in near["F6"][0]
+    assert pp.library_partial("im7-8552") is None, "a material with all five is the library's ply as it is"
+
+
+def test_a_layup_of_it_with_no_strength_asked_is_laid_up_and_its_line_says_its_plies_get_no_ratio():
+    out = partly(PARTLY_SAYS + ".")
+    assert out.ok and out.question is None
+    assert out.steps[0]["change"]["material"] == PARTLY and out.steps[0]["line"].endswith("the library gives it no F6, so its plies get no strength ratio")
+
+
+@pytest.mark.parametrize("asks", ["Does any ply fail?", "What is the lowest strength ratio?", "What is the margin of safety?"])
+def test_a_strength_answer_asked_of_it_is_asked_back_for_the_missing_strength_in_the_servers_words(asks):
+    out = partly(f"{PARTLY_SAYS}. {asks}")
+    assert out.ok and out.steps == [] or all(s["tool"] != "layup" for s in out.steps)
+    assert out.question.startswith("The library gives AS4 PW / 8552S F1t, F1c, F2t and F2c and no in-plane shear strength F6")
+    assert "0.2% offset" in out.question and out.question.endswith("?")
+
+
+@pytest.mark.parametrize("stated, mpa", [("F6 = 12 ksi", 82.737088), ("Its in-plane shear strength is 80 MPa", 80.0)])
+def test_the_missing_strength_stated_completes_the_librarys_set_as_a_material_of_the_setups_own_and_the_setup_is_ready(stated, mpa):
+    # (a material step that copies the strength alone, as a model may write one, is no fault: the layup reads it from the sentence)
+    alone = step("material", stated, quantities=[{"what": "F6", "text": stated}])
+    for more in ((), (alone,)):
+        out = partly(f"{PARTLY_SAYS}. Does any ply fail? {stated}", *more)
+        assert out.ok and out.question is None, (out.reasons, out.question)
+        change = out.steps[0]["change"]
+        own = change["completed"]
+        assert change["material"] == pp.STATED and own["strengths_MPa"]["F6"] == pytest.approx(mpa, rel=1e-6)
+        assert own["strengths_MPa"]["F1t"] == pytest.approx(pp.library_partial(PARTLY)[0]["F1t"]) and own["name"] == "AS4 PW / 8552S with F6 as stated"
+        assert PARTLY in own["source"] and "as the sentence states" in out.steps[0]["line"]
+        setup, effects = pp.change_part_setup(empty(), pp.changes_of(out.steps))
+        assert [m["name"] for m in setup["materials"]] == [own["name"]] and effects[0]["made"][0] == "M1"
+        assert {p["material"] for p in setup["regions"][0]["plies"]} == {"M1"}
+        assert checker(part_map("skin-panel-surface"), setup)["state"] == "ready"
+        again, _ = pp.change_part_setup(setup, pp.changes_of(out.steps))
+        assert len(again["materials"]) == 1, "stated again, it takes the place of the one of the same name"
+
+
+def test_an_adhesives_shear_strength_is_not_the_plys_and_a_strength_given_twice_is_refused():
+    assert pp.stated_strengths("The adhesive shear strength is 30 MPa", ["F6"]) == ({}, [])
+    found, why = pp.stated_strengths("F6 = 80 MPa, and later the shear strength is 90 MPa", ["F6"])
+    assert found == {} and why == ["the sentence gives F6 more than once: 80 MPa and 90 MPa"]
+    assert pp.stated_strengths("the shear strength matters here", ["F6"]) == ({}, [])
