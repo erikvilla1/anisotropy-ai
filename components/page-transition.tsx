@@ -96,8 +96,13 @@ export function PageTransition() {
   // update of the screen as the page itself: there is no frame of the new page without it. The element is a new one for each
   // such page (its key), so the lift starts again from black even when the last one had not ended.
   if (veil.pathname !== pathname) {
-    const plain = isAppPath(pathname) || reducedMotion() || focusRingShown();
-    setVeil({ pathname, phase: plain ? "idle" : "lift", landing: veil.landing + 1 });
+    // The public page under its other address is the same page (ADR-0228): /early-access sets the address shown to "/"
+    // without loading anything (components/site/pass-to-home.tsx), so no page has come in and the veil stays as it is.
+    if (isPublicPath(veil.pathname) && isPublicPath(pathname)) setVeil({ ...veil, pathname });
+    else {
+      const plain = isAppPath(pathname) || reducedMotion() || focusRingShown();
+      setVeil({ pathname, phase: plain ? "idle" : "lift", landing: veil.landing + 1 });
+    }
   }
   const element = useRef<HTMLDivElement>(null);
   const intro = useRef<IntroRun | null>(null);

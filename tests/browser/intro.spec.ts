@@ -177,7 +177,8 @@ test("the public page has no veil on its own load: it opens with its opening, at
     // the second address is the page for as long as the hosted site's rule holds the first one back; open, it passes on to it
     if (path === "/early-access") await closedSite(page, baseURL!);
     await page.goto(path);
-    expect(new URL(page.url()).pathname, path).toBe(path);
+    // held back, the page stays where it was sent and only the address shown becomes the site's own (ADR-0228)
+    await expect.poll(() => new URL(page.url()).pathname, { message: path }).toBe("/");
     await expect(page.locator("#top h1")).toBeVisible();
     await page.waitForTimeout(700);
     const seen = await frames(page);
