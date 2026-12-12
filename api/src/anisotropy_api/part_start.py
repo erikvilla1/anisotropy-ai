@@ -41,7 +41,7 @@ from typing import Any
 from anisotropy_engine.shape_standing import drawn_standing
 
 from . import specialists, tool_list
-from .planner import Checked, Planned, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with, said_back
+from .planner import Checked, Planned, _decimal, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with, said_back
 from .planner_kinds import _count, _number, _step
 from .proposals import UNREAD_REASONS, _plain, numbers_written, unit_named
 
@@ -286,7 +286,7 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
                 out.reasons.append(f"the part cannot be drawn at these sizes: {refusal.rstrip('.')}")
                 return out
             description, scaled_with = follows
-    words = {"mm": " mm", "degrees": " degrees", "count": ""}
+    words = {"mm": " mm", "degrees": " degrees", "count": "", "percent": " %"}
     given = [f"{about[name]['is']} {value:g}{words.get(about[name]['unit'], '')}" for name, (value, _) in said.items()]
     line = f"Start from the library's {shown['name']}" + (f", with {'; '.join(given)}" if given else "")
     if proposed and scaled_with:
@@ -440,7 +440,9 @@ RESIZE_RULE = ("The part is already drawn: it is the part shown under part, at t
                "it as the quote. A size the sentence does not ask to change gets no step. What the sentence asks of the material, "
                "the plies, the supports, the loads or the runs is not yours and needs no step and no mention. A change of the shape "
                "that no named size of the part makes (another outline, a feature the part does not have) is listed under unread "
-               "as not offered, never fitted to a size.")
+               "as not offered, never fitted to a size. A NACA four-digit airfoil the sentence names by its digits stands for three "
+               "sizes, each in percent of the chord: its camber, where its camber is largest and its thickness (NACA 4415: 4, 40 and "
+               "15); a step changes each of them that differs from the part's, quoting the digits.")
 HOWS = ("to", "more", "less")
 RESIZE_ARGS = ("name", "value", "unit", "how")
 
@@ -473,6 +475,21 @@ def part_shown(design: dict[str, Any], sizes: dict[str, Any]) -> dict[str, Any]:
     (`sizes`, the model's own)."""
     return {"design": design["id"], "name": design["name"], "is": design["words"],
             "sizes": [{"name": size["name"], "is": size["role"], "value": sizes[size["name"]], "unit": size["unit"]} for size in design["sizes"]]}
+
+
+NACA_DIGITS = re.compile(r"\bNACA[\s-]*(\d)(\d)(\d\d)\b", re.IGNORECASE)  # a four-digit designation as a sentence writes it
+NACA_SHARES = {"camber_percent": lambda m: Decimal(m[1]), "camber_position_percent": lambda m: 10 * Decimal(m[2]),
+               "thickness_percent": lambda m: Decimal(m[3])}
+
+
+def naca_share(name: str, quote: str) -> Decimal | None:
+    """The value a NACA four-digit designation the quote writes gives a size of the airfoil it names (ADR-0226 amendment 14): its
+    first digit the camber in percent of the chord, its second where the camber is largest in tenths of it, its last two the
+    thickness; None where the size is none of those or the quote writes no designation, or more than one."""
+    found = NACA_DIGITS.findall(quote)
+    if name not in NACA_SHARES or len(found) != 1:
+        return None
+    return NACA_SHARES[name]((None, *found[0]))
 
 
 def _whole(value: Decimal) -> bool:
@@ -558,6 +575,11 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
             value = None if why else Decimal(count)
         elif unit == "degrees":
             value, why = _number(args.get("value"), sentence, f"the size {name}", named=True)
+        elif unit == "percent":  # a share of the chord (ADR-0226 amendment 14), written, or given by the NACA digits the quote writes
+            value, why = _number(args.get("value"), sentence, f"the size {name}", named=True)
+            given = naca_share(name, quote)
+            if why and given is not None and _decimal(str(args.get("value")).strip().rstrip("%").strip()) == given:
+                value, why = given, None
         else:
             value, _, why = _length(args.get("value"), args.get("unit"), sentence, name, quote)
             why = f"the size {name}: {why}" if why else None
@@ -569,8 +591,10 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
             out.reasons.append(f"the size {name} would be {new}, not a whole number of 1 or more")
         elif unit == "mm" and new <= 0:
             out.reasons.append(f"the size {name} would be {new} mm, not a size")
+        elif unit == "percent" and not 0 <= new <= 100:
+            out.reasons.append(f"the size {name} would be {_mm(new)} %, not a share from 0 to 100 %")
         elif new == was:
-            out.reasons.append(f"the size {name} is {was} already: a step changes a size")
+            out.reasons.append(f"the size {name} is {_mm(was)} already: a step changes a size")
         else:
             changed[name] = (_mm(new), quote)
     if out.reasons:
@@ -590,7 +614,7 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
         if refusal:
             out.reasons.append(f"the part cannot be drawn at these sizes: {refusal.rstrip('.')}")
             return out
-    words = {"mm": " mm", "degrees": " degrees", "count": ""}
+    words = {"mm": " mm", "degrees": " degrees", "count": "", "percent": " %"}
     sizes = {name: value for name, (value, _) in changed.items()}
     for n, (name, (value, quote)) in enumerate(changed.items(), start=1):
         unit = words.get(about[name]["unit"], "")

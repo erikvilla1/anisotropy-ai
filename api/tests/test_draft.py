@@ -296,3 +296,46 @@ def test_a_draft_names_no_project_and_the_older_kinds_keep_their_rule(planning):
         with pytest.raises(IntegrityError) as refused, planning.engine.begin() as connection:
             connection.execute(insert, {"id": str(uuid.uuid4()), "kind": kind, "project": project, "base": "0" * 64})
         assert "agent_plans_project_by_kind" in str(refused.value) or "agent_plans_kind_known" in str(refused.value)
+
+
+# ------------------------------------------------------------------------------------------------- what is no size (amendment 3)
+
+STATED = """I have a flat rectangular plate, 300 mm by 200 mm, simply supported on all four edges.
+
+**Layup.** Six plies, listed bottom to top (a [0/45/90/90/45/0] stack, 0 parallel to the 300 mm edge), each 0.15 mm thick.
+
+**Ply material** (direction 1 is the fibre, direction 2 is transverse): E1 = 140 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3.
+
+**Load.** A uniform pressure of 20 kPa on the top face.
+
+Please report:
+1. the largest deflection at x = 150 mm;
+2. the largest stress in the fibre direction."""
+STATED_SIZES = (step("set", "300 mm by 200 mm", size="length", value="300", unit="mm"),
+                step("set", "300 mm by 200 mm", size="width", value="200", unit="mm"))
+STATED_FEA = ["simply supported on all four edges", "each 0.15 mm thick", "E1 = 140 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3",
+              "A uniform pressure of 20 kPa on the top face", "the largest deflection", "the largest stress in the fibre direction"]
+
+
+def test_a_number_that_is_no_size_goes_to_fea_in_the_sentences_own_words_and_the_draft_is_kept():
+    """A made-up problem stated as engineers write it: a layup in brackets with its zero direction, the ply axes named by number, the
+    same size written twice and a numbered list of what to report. The model's spans of FEA's leave out the layup's sentence and the
+    axes; the code carries each piece as the sentence writes it, so nothing is dropped and the draft is not refused (ADR-0163
+    amendment 3)."""
+    out = check(drafted("plate", *STATED_SIZES, fea=STATED_FEA), STATED)
+    assert out.ok, out.reasons
+    words = out.steps[-1]["change"]["words"]
+    assert "(a [0/45/90/90/45/0] stack, 0 parallel to the 300 mm edge)" in words and "(direction 1 is the fibre, direction 2 is transverse)" in words
+    assert words.count("each 0.15 mm thick") == 1  # the model's span inside a carried piece is said once
+    assert "x = 150 mm" in words  # a place on the plate, not a size of it
+    assert words.index("simply supported") < words.index("[0/45/90/90/45/0]") < words.index("E1 = 140 GPa")  # in the sentence's order
+    assert [s["tool"] for s in out.steps] == ["template", "set", "set", "fea"]
+
+
+def test_a_lists_markers_are_no_numbers_and_a_size_no_step_drafts_is_still_asked_for():
+    assert draft.left_out("Please report:\n1. the deflection;\n2. the stress.", ["the deflection", "the stress"]) == []
+    assert draft.left_out("set the load: 5. Then run it", ["Then run it"]) == ["5"]  # a list counts up from 1
+    # a length no step drafts is a size: drafted or asked about, never carried to FEA in its place (amendment 1)
+    out = check(drafted("plate", step("set", "300 mm", size="length", value="300", unit="mm"), fea=STATED_FEA), STATED)
+    assert out.reasons == ["“200 mm” is in no step and in none of FEA's words: a size the sentence gives is drafted, or asked about"]
+    assert draft.carried_to_fea("a coupon 300 mm long, [0/90]s", [], ["300 mm long"]) == ([], ["a coupon 300 mm long, [0/90]s"])

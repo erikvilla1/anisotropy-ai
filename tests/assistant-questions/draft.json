@@ -374,6 +374,41 @@
      "A first draft"
     ]
    }
+  },
+  {
+   "ask": "A flat plate 240 mm by 160 mm, simply supported on all four edges.\nLayup: eight plies, listed bottom to top (a [0/45/-45/90]s stack, 0 parallel to the 240 mm edge), each 0.125 mm thick.\nPly material (direction 1 is the fibre, direction 2 is transverse): E1 = 135 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3.\nA uniform pressure of 15 kPa on the top face. Please report:\n1. the largest deflection;\n2. the largest stress in the fibre direction.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "draft",
+   "offline": "workspace-pick",
+   "live": {
+    "draft": {
+     "state": "proposed",
+     "template": "plate",
+     "changes": [
+      {
+       "action": "set",
+       "size": "length",
+       "value": "240",
+       "unit": "mm"
+      },
+      {
+       "action": "set",
+       "size": "width",
+       "value": "160",
+       "unit": "mm"
+      }
+     ],
+     "words": [
+      "[0/45/-45/90]s",
+      "135 GPa",
+      "15 kPa"
+     ]
+    },
+    "judge": "Starts from the flat plate template with the length 240 mm and the width 160 mm as written, and carries the rest to FEA in the sentence's own words: the supports, the layup with its zero direction, the ply thickness, the four constants with what the axes mean, the pressure and both things to report. It is never refused for the layup's angles, the axis numbers or the list's numbers, and it does not ask about them."
+   },
+   "source": "a made-up plate stated as engineers write it, with a bracket layup, numbered axes and a numbered list (ADR-0163 amendment 3)"
   }
  ]
 }

@@ -277,6 +277,45 @@ ANSWERS: dict[str, dict | None] = {
              step("probe", "how far the free end of the stiffener moves", walls=["W2"], edges=["end-x-high"]),
              step("solve", "solve"),
              step("answer", "tell me how far the free end of the stiffener moves", question="How far does the free end of the stiffener move?")),
+    # an I beam's walls named by what they do (ADR-0167 amendment 10): the web, and the flanges each drawn in two pieces
+    "Lay up IM7/8552 [0/90]2s on the web and [0]4 on the flanges, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the web", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("layup", "[0]4 on the flanges", walls=["W2", "W3", "W4", "W5"], material="im7-8552", layup="[0]4"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("solve", "solve")),
+    "IM7/8552 [0/90]2s on all walls, clamp x = 0, push the web's free end down with 200 N and solve":
+        plan(step("layup", "IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "push the web's free end down with 200 N", walls=["W1"], edges=["end-x-high"], value="200", unit="N",
+                  direction="-z"),
+             step("solve", "solve")),
+    # a box beam's walls named by what they do (ADR-0167 amendment 11): its skins, and its webs named spars by the file
+    "Lay up IM7/8552 [45/-45]2s on the spars and [0/45/-45/90]s on the skins, clamp the end at x = 0, put 1 kN up on the end at x = 400 "
+    "and solve":
+        plan(step("layup", "Lay up IM7/8552 [45/-45]2s on the spars", walls=["W3", "W4"], material="im7-8552", layup="[45/-45]2s"),
+             step("layup", "[0/45/-45/90]s on the skins", walls=["W1", "W2"], material="im7-8552", layup="[0/45/-45/90]s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "put 1 kN up on the end at x = 400", edges=["end-x-high"], value="1", unit="kN", direction="+z"),
+             step("solve", "solve")),
+    "IM7/8552 [0/90]2s everywhere, fix x = 0, press the upper skin with 10 kPa on side A, solve":
+        plan(step("layup", "IM7/8552 [0/90]2s everywhere", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "fix x = 0", edges=["end-x-low"], holds="clamped"),
+             step("pressure", "press the upper skin with 10 kPa on side A", walls=["W2"], value="10", unit="kPa", side="side_a"),
+             step("solve", "solve")),
+    # a Z stringer's walls named by what they do (ADR-0167 amendment 15): its web, and its flanges turning opposite ways from it
+    "Lay up IM7/8552 [0/90]2s on the web and [0]4 on both flanges, clamp the end at x = 0, pull the end at x = 300 with 3 kN and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the web", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("layup", "[0]4 on both flanges", walls=["W2", "W3"], material="im7-8552", layup="[0]4"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 300 with 3 kN", edges=["end-x-high"], value="3", unit="kN", direction="+x"),
+             step("solve", "solve")),
+    "[45/-45]2s web, [0/90]s flanges, IM7/8552, fix x=0, 500 N down at x=300, solve":
+        plan(step("layup", "[45/-45]2s web", walls=["W1"], material="im7-8552", layup="[45/-45]2s"),
+             step("layup", "[0/90]s flanges", walls=["W2", "W3"], material="im7-8552", layup="[0/90]s"),
+             step("hold", "fix x=0", edges=["end-x-low"], holds="clamped"),
+             step("force", "500 N down at x=300", edges=["end-x-high"], value="500", unit="N", direction="-z"),
+             step("solve", "solve")),
 }
 
 
@@ -287,7 +326,7 @@ def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_
         if q["route"] != "plan":
             assert q["route"] == "part-reference" and q["answer"]["kind"] == "reference" and q["sections"] and "live" not in q, q["ask"]
     assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface", "doubler-on-plate-surfaces",
-                                           "stiffened-skin-surfaces"}
+                                           "stiffened-skin-surfaces", "i-beam-surfaces", "wing-box-surfaces", "z-stringer-surfaces"}
     for q in QUESTIONS:  # a setup named is one a plan's approval left on that same part
         if "setup" in q:
             page = json.loads((PAGES / f"{q['setup']}.json").read_text(encoding="utf-8"))

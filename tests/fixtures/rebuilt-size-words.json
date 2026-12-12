@@ -264,6 +264,21 @@
    "unit": "mm"
   },
   {
+   "name": "camber_percent",
+   "role": "the largest camber of the part's NACA four-digit airfoil, in percent of its chord (its first digit)",
+   "unit": "percent"
+  },
+  {
+   "name": "camber_position_percent",
+   "role": "where along the chord the airfoil's camber is largest, in percent of the chord from its nose (its second digit, in tenths)",
+   "unit": "percent"
+  },
+  {
+   "name": "thickness_percent",
+   "role": "the airfoil's largest thickness, in percent of its chord (its last two digits)",
+   "unit": "percent"
+  },
+  {
    "name": "hole_a_x_mm",
    "beside": [
     "chord_mm",
@@ -382,6 +397,47 @@
     "bend_a_radius_mm"
    ],
    "role": "the radius of bends B, at the middle of the wall's thickness (half the thickness more than inside each bend): the 2nd radius met building the flanges out from the base wall",
+   "unit": "mm"
+  },
+  {
+   "name": "tab_inset_mm",
+   "beside": [
+    "flange_height_mm",
+    "flange_length_mm"
+   ],
+   "role": "how far a tab stands in from the edge of the sheet beside it, where the walls meet drawn sharp (half the thickness where its outside face is flush with that edge)",
+   "unit": "mm"
+  },
+  {
+   "name": "tab_inset_b_mm",
+   "beside": [
+    "tab_inset_a_mm"
+   ],
+   "role": "how far tabs B stand in from the edge of the sheet beside them, where the walls meet drawn sharp: the 2nd inset met building the flanges out from the base wall",
+   "unit": "mm"
+  },
+  {
+   "name": "relief_width_mm",
+   "beside": [
+    "relief_depth_mm"
+   ],
+   "role": "the width of the bend reliefs beside a tab's ends, along the side it stands on",
+   "unit": "mm"
+  },
+  {
+   "name": "relief_depth_mm",
+   "beside": [
+    "relief_width_mm"
+   ],
+   "role": "the depth of the bend reliefs beside a tab's ends, into the sheet from where the walls meet drawn sharp to their deepest point",
+   "unit": "mm"
+  },
+  {
+   "name": "relief_a_depth_mm",
+   "beside": [
+    "relief_b_depth_mm"
+   ],
+   "role": "the depth of bend reliefs A beside a tab's ends, into the sheet from where the walls meet drawn sharp to their deepest point: the 1st relief met building the flanges out from the base wall",
    "unit": "mm"
   },
   {
@@ -511,6 +567,132 @@
     "flange_length_mm"
    ],
    "role": "the base wall's width, across it (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "width_mm",
+   "beside": [
+    "height_mm",
+    "length_mm"
+   ],
+   "role": "the width of the part's section, across it (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "height_mm",
+   "beside": [
+    "width_mm",
+    "length_mm"
+   ],
+   "role": "the height of the part's section (z), from its bottom to its top: z points from the wall most of its walls stand on toward them, or square to a closed box's widest side",
+   "unit": "mm"
+  },
+  {
+   "name": "length_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the part's length, along it (y), end to end",
+   "unit": "mm"
+  },
+  {
+   "name": "step_x1_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where a wall of the section stands or turns, across it (x): the 1st such place from its side where x is least (a place as far in from its other side moves with it)",
+   "unit": "mm"
+  },
+  {
+   "name": "step_z2_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where a wall of the section stands or turns, up it (z): the 2nd such place from its bottom (a place as far down from its top moves with it)",
+   "unit": "mm"
+  },
+  {
+   "name": "step_y1_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where a wall of the section starts or ends along the part (y), short of its ends (a stiffener running out): the 1st such place from its end where y is least (a place as far in from its other end moves with it)",
+   "unit": "mm"
+  },
+  {
+   "name": "height_mm",
+   "beside": [
+    "flange_height_mm"
+   ],
+   "role": "height",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_1_along_mm",
+   "beside": [
+    "height_mm",
+    "hole_1_count"
+   ],
+   "role": "where the first hole 1's centre is along the part (y), from its end where y is least",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_across_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where the hole's centre is across its wall of the section, from the wall's lower edge (from its edge where x is least, where the wall lies flat)",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_1_pitch_mm",
+   "beside": [
+    "height_mm",
+    "hole_1_count"
+   ],
+   "role": "the spacing of the holes 1, centre to centre",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_width_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the width of the cutout, along the part (y)",
+   "unit": "mm"
+  },
+  {
+   "name": "cutout_height_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the height of the cutout, across its wall of the section",
+   "unit": "mm"
+  },
+  {
+   "name": "slot_width_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "the width of the slot",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_pitch_across_mm",
+   "beside": [
+    "height_mm",
+    "hole_count"
+   ],
+   "role": "the spacing of the holes, centre to centre, across their wall",
+   "unit": "mm"
+  },
+  {
+   "name": "hole_b_row_pitch_along_mm",
+   "beside": [
+    "height_mm",
+    "hole_b_count"
+   ],
+   "role": "the spacing between the rows of holes B, along the part (y)",
    "unit": "mm"
   }
  ]

@@ -8,7 +8,7 @@ import { resultOffer } from "@/lib/result-question";
 import { answersDue, planCase, planCount, planDrawing, planPastJobs, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
 import { factsOf, readAt, whyLines } from "@/lib/result-why";
-import { answerStat, statHeading } from "@/lib/studio-answer";
+import { plannedAnswer } from "@/lib/studio-answer";
 import { printed } from "@/lib/studio-colors";
 import { customerText } from "@/lib/studio-copy";
 import { unreadLines } from "@/lib/proposals";
@@ -98,6 +98,8 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
   const due = (stage === "approved" ? answersDue(views) : []).join(","); // a string, so the effect runs when the steps due change
   useEffect(() => {
     if (!results || !due) return;
+    // the fact sheet arrives after the fields (ADR-0056 amendment 11): a run that writes one is waited for, so no answer is given up on
+    if (!run.explanation && job && "explanation" in job.outputs) return;
     const now = due.split(",").map(Number);
     for (const answerStep of plan.steps) {
       if (answerStep.tool !== "answer" || !now.includes(answerStep.n) || asked.current.has(answerStep.n)) continue;
@@ -106,10 +108,10 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
       const given = (answer: PlanAnswerShown) => onFlow((f) => ({ ...f, answers: { ...f.answers, [n]: answer } }));
       given({ state: "running", heading: null, more: [], note: null });
       const facts = factsOf(run.explanation);
-      const stat = answerStat(results, printed);
-      const fallback = () => (stat ? { state: "done" as const, heading: statHeading(stat), more: [], note: stat.facts }
-        : { state: "failed" as const, heading: "No answer to read in this result", more: [], note: null });
       const question = answerStep.question ?? plan.ask;
+      // no answer in words: the run's own reading of the question where it asks for the reaction, a displacement or the modulus, else
+      // the verdict beside its number as before (ADR-0144 amendment 16)
+      const fallback = () => plannedAnswer(question, results, printed);
       const inWords = () => (facts && apiBaseUrl ? answerResult(apiBaseUrl, question, facts) : Promise.reject(new Error("no fact sheet")))
         .then((answer) => {
           const lines = whyLines(answer, false, readAt(facts));
@@ -128,7 +130,7 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
         })
         .catch(() => inWords());
     }
-  }, [due, plan.steps, results, run.explanation, apiBaseUrl, plan.ask, flow.job, onFlow]);
+  }, [due, plan.steps, results, run.explanation, job, apiBaseUrl, plan.ask, flow.job, onFlow]);
 
   // a plan of one case of several: once every step has ended with its run solved, the next case is planned, once (ADR-0144 amendment 5)
   const ranAll = stage === "approved" && planCount(views).ended && views.some((v) => v.tool === "run" && v.state === "done");
