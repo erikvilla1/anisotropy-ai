@@ -497,3 +497,85 @@ def test_a_part_that_cannot_be_drawn_at_the_new_size_is_refused_in_the_drawers_w
     other = {"steps": [], "question": None, "unread": [{"quote": "a flange around the edge", "reason": "not_offered"}]}
     refused = part_start.check_resize(other, "Add a flange around the edge.", RIB_PART, RIB_DESIGN["recipe"])
     assert refused.reasons == ["no step on offer does what the sentence asks"] and refused.unread == [{"quote": "a flange around the edge", "reason": "not_offered"}]
+
+
+# ------------------------------------------------------------------- a size fixed by a relation of values written (ADR-0207 amendment 1)
+STRIP = ("A cantilever strip whose length is 30 times its thickness, 25 mm wide, plies [0/90]3s each 0.2 mm, with a hole at its "
+         "centre whose diameter is 4 times the thickness. Clamp one end and hang 10 N on the other.")
+
+
+def worked(name, relation, *inputs):
+    return {"name": name, "relation": relation, "inputs": list(inputs)}
+
+
+THICKNESS = worked("thickness", "whole", "[0/90]3s", "each 0.2 mm")
+LENGTH = worked(None, "ratio", "length is 30 times its thickness", "@thickness")
+DIAMETER = worked(None, "ratio", "diameter is 4 times the thickness", "@thickness")
+STRIP_PANEL = step("panel", "strip whose length is 30 times its thickness, 25 mm wide", length="@length", width="25", width_unit="mm")
+STRIP_HOLE = step("hole", "a hole at its centre whose diameter is 4 times the thickness", diameter="@diameter", centred=True)
+
+
+def strip(*steps, derived=(THICKNESS, LENGTH, DIAMETER)):
+    return {**started(*steps), "derived": list(derived)}
+
+
+def test_a_size_fixed_by_a_relation_is_worked_out_by_code_and_each_step_shows_the_working_of_its_own_sizes():
+    checked = part_start.check_start(strip(STRIP_PANEL, STRIP_HOLE), STRIP)
+    assert checked.ok and checked.question is None, checked.reasons
+    panel, hole, carry = checked.steps
+    assert panel["change"]["description"] == {"schema": "anisotropy.drawn-part.v1", "panel": {"length_mm": 72, "width_mm": 25},
+                                              "holes": [{"diameter_mm": 9.6, "at_mm": [12.5, 36]}]}
+    thickness = "thickness = 12 × 0.2 mm = 2.4 mm, 12 plies counted in [0/90]3s"
+    assert panel["line"] == f"Draw a flat panel 72 mm long and 25 mm wide ({thickness}; length = 30 × 2.4 mm = 72 mm)"
+    assert hole["line"] == f"With a round hole 9.6 mm across, at its centre ({thickness}; diameter = 4 × 2.4 mm = 9.6 mm)"
+    assert panel["derived"] == f"{thickness}; length = 30 × 2.4 mm = 72 mm"
+    assert hole["derived"] == f"{thickness}; diameter = 4 × 2.4 mm = 9.6 mm"
+    # every quote a worked value was read from is placed with the shape; the force is not
+    assert carry["change"]["placed"] == ["strip whose length is 30 times its thickness, 25 mm wide",
+                                         "a hole at its centre whose diameter is 4 times the thickness", "[0/90]3s", "each 0.2 mm",
+                                         "length is 30 times its thickness", "diameter is 4 times the thickness"]
+    plain = part_start.check_start(started(step("panel", "25 mm wide", length="25", length_unit="mm", width="25", width_unit="mm")), STRIP)
+    assert plain.ok and "derived" not in plain.steps[0], "a step whose sizes are written takes no working"
+
+
+@pytest.mark.parametrize("raw, says", [
+    (strip(STRIP_PANEL, derived=()), "its length @length names no value worked out under derived"),
+    (strip(step("panel", "strip whose length is 30 times its thickness, 25 mm wide", length="@length", length_unit="in", width="25",
+                width_unit="mm"), derived=(THICKNESS, LENGTH)), "its length @length is worked out in mm: give its unit as null"),
+    (strip(STRIP_PANEL, derived=(THICKNESS, LENGTH, DIAMETER)), "diameter is worked out under derived and no size of the shape takes it"),
+    (strip(STRIP_PANEL, derived=(THICKNESS, worked("thickness", "whole", "[0/90]3s", "each 0.2 mm"), LENGTH)),
+     "value 2 under derived is named thickness, as an earlier one is"),
+    (strip(STRIP_PANEL, derived=(LENGTH, THICKNESS)), "value 1 under derived: the size names @thickness, and no line of that name is shown before it"),
+    (strip(STRIP_PANEL, derived=(THICKNESS, worked(None, "ratio", "length is 30 times its thickness", "each 0.2 mm"))),
+     "the words do not say whether 0.2 mm is length or thickness of length/thickness = 30: say which: state nothing and ask the engineer"),
+    (strip(STRIP_PANEL, derived=(worked("thickness", "whole", "[0/90]3s", "each 0.25 mm"), LENGTH)), "the each's quote is not words of the sentence"),
+    (strip(STRIP_PANEL, derived=(worked("thickness", "sum", "[0/90]3s", "each 0.2 mm"), LENGTH)), "'sum' is not a relation the values are derived by"),
+    (strip(step("panel", "strip whose length is 30 times its thickness, 25 mm wide", length="@load", width="25", width_unit="mm"),
+           derived=(worked("load", "percent", "10 N", "10 N"),)), "the percentage's quote writes 10 with no % after it"),
+    ({**strip(STRIP_PANEL), "derived": "thickness = 2.4 mm"}, "derived lists the values worked out"),
+])
+def test_a_worked_value_that_is_not_the_statements_own_or_that_no_size_takes_is_refused_with_the_reason(raw, says):
+    checked = part_start.check_start(raw, STRIP)
+    assert not checked.ok and not checked.steps
+    assert any(says in reason for reason in checked.reasons), checked.reasons
+
+
+def test_a_worked_value_of_another_unit_is_no_size_and_a_design_takes_only_written_sizes():
+    sentence = "A strip 300 mm long, 5 % of the length wide, loaded with 40 kN, 25 % of it at the tip."
+    kn = {**started(step("panel", "A strip 300 mm long, 5 % of the length wide", length="300", length_unit="mm", width="@tip")),
+          "derived": [worked("tip", "percent", "25 %", "40 kN")]}
+    assert part_start.check_start(kn, sentence).reasons == ["the panel step: its width @tip is worked out in kN, which is no unit of length "
+                                                            "(mm, cm, m or in)"]
+    rib = {**RIB_GOOD, "derived": [worked("pitch", "share", "450 mm chord", "three lightening holes")]}
+    assert part_start.check_start(rib, RIB, None, SHOWN, RECIPES).reasons[0].startswith("a design takes the sizes the statement writes")
+
+
+def test_the_schema_holds_the_values_worked_out_beside_the_steps_within_what_structured_outputs_take():
+    from schema_limits import MOST_OPTIONAL, MOST_UNIONS, optional, unions
+    for designs in (False, True):
+        schema = part_start.start_schema(designs)
+        assert schema["required"] == ["derived", "steps", "question", "unread"]
+        item = schema["properties"]["derived"]["items"]
+        assert item["properties"]["relation"]["enum"] == ["ratio", "share", "whole", "percent"] and item["required"] == ["name", "relation", "inputs"]
+        assert len(unions(schema)) <= MOST_UNIONS and len(optional(schema)) <= MOST_OPTIONAL
+    assert "whole: a count of equal parts" in part_start.SPECIALIST.instructions and "'@length'" in part_start.SPECIALIST.instructions
