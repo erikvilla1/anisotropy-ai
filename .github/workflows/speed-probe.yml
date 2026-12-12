@@ -45,6 +45,7 @@ jobs:
           [[ "$RUNS" =~ ^[1-5]$ ]] || { echo "::error::Runs is a whole number from 1 to 5"; exit 2; }
           [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 1) }' \
             || { echo "::error::The budget is a number of dollars above 0 and at most 1"; exit 2; }
+          uv run --project api python scripts/stages-why.py --runs "$RUNS" --budget "$BUDGET"; exit 0
           if [ -n "$SENTENCE" ]; then
             uv run --project api python scripts/speed-probe.py --runs "$RUNS" --budget "$BUDGET" --sentence "$SENTENCE"
           else
