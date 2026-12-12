@@ -56,6 +56,7 @@ from anisotropy_engine.response import ply_surface_arrays
 from .membrane import GAUSS_POINTS, GAUSS_WEIGHTS, SINGULAR_PIVOT_RATIO, shape_derivatives, shape_functions
 from .mesh import KernelError
 from .shell import factor_stiffness, first_inverted, jacobians_all, shell_rows_all
+from .stopwatch import timed
 
 DOFS = 6  # u_x, u_y, u_z, theta_x, theta_y, theta_z per node, in the global axes: Abaqus dofs 1 to 6
 PLATE = 5  # the flat shell's dofs, u, v, w, theta_x, theta_y in the element's axes
@@ -675,7 +676,8 @@ def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, in
     attached[shell.elements.ravel()] = True
     if not attached.all():
         raise KernelError(f"node {int(np.flatnonzero(~attached)[0])} belongs to no element")
-    K_all = assemble_facet(shell)
+    with timed("assemble_s"):
+        K_all = assemble_facet(shell)
     if glued:
         K_all = K_all + assemble_glue(n, glued)
     size = DOFS * n
@@ -699,7 +701,8 @@ def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, in
         scale = 1.0 / np.sqrt(diagonal)
         scaled = (K_ff.multiply(scale[:, None]).multiply(scale[None, :])).tocsc()
         try:
-            factor = factor_stiffness(scaled)
+            with timed("equation_solve_s"):
+                factor = factor_stiffness(scaled)
         except RuntimeError as exc:
             raise KernelError(f"the stiffness matrix is singular ({exc}); a wall can move as a rigid body. Hold it somewhere") from None
         pivots = np.abs(factor.U.diagonal())
@@ -719,7 +722,8 @@ def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, in
         u[fixed] = values
         if free.size:
             rhs = load[free] - (K_fixed @ values if fixed.size else 0.0)
-            u_free = scale * factor.solve(scale * rhs)
+            with timed("equation_solve_s"):
+                u_free = scale * factor.solve(scale * rhs)
             if not np.all(np.isfinite(u_free)):
                 raise KernelError("the solve produced non-finite displacements; the stiffness matrix is singular or badly scaled")
             u[free] = u_free

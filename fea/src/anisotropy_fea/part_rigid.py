@@ -66,7 +66,9 @@ def free_motions(rows: np.ndarray) -> np.ndarray:
     """An orthonormal basis, its columns (6, k), of the motions the rows do not stop."""
     if rows.shape[0] == 0:
         return np.eye(6)
-    _, values, vt = np.linalg.svd(rows)
+    # six or more rows: the six right vectors are all of them, and the rows' own square of left vectors, as many as the held
+    # freedoms squared (thousands on a fine mesh's clamped edges), is never read, so it is not formed
+    _, values, vt = np.linalg.svd(rows, full_matrices=rows.shape[0] < 6)
     rank = int((values > FREE * values[0]).sum())
     return vt[rank:].T
 

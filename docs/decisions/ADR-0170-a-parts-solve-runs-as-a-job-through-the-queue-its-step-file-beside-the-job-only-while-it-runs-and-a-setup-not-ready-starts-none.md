@@ -142,3 +142,26 @@ The time is the job tool's, from the check to the answer read. The memory is the
 **Decision.** A part's solve is started with `coupon_jobs.part_solve_environment()`: the names of `live.STEP_ENVIRONMENT` this process holds, `PYTHONIOENCODING`, and `PART_SOLVE_ENVIRONMENT`, which holds `ANISOTROPY_CCX` (where CalculiX is) and `ANISOTROPY_SOLVER_MEMORY_GIB` (the machine's memory). Nothing else. `CouponJobs._env_of` gives it to a part's solve both where it runs here (`_run`) and on a solver of the queue (`_solve_wing`); every other job keeps `_tool_env`. A name is added to `PART_SOLVE_ENVIRONMENT` only when the solve cannot run without it, and never one whose value is a key or an address with a password in it. CalculiX's own thread settings are set by the solve itself (`calculix.solver_environment`).
 
 **Evidence.** `cd api && uv run pytest -q tests/test_part_solves_api.py` with a test database: 17 passed, the real tools' test among them (Gmsh and CalculiX run with the allowlisted environment). Two new tests start a solve here and through the queue with a database address, a model key, the store's keys, a proxy with a password and a service token in the API's environment, and hold what the solve was given to the allowlist. Without the fix both fail ("DATABASE_URL" reached the solve).
+
+## Amendment 2, 2026-12-12 (a job files what its seconds were spent on, and two pieces of a solve are read faster with the same numbers)
+
+**Context.** The founder asked (2026-12-11) for a record of what takes long in a solve: geometry, mesh, solver, reading results, files. A job files its stages' seconds (`check_s`, `mesh_s`, `solve_s`, `read_s`, `refine_s`, `twin_s`), but `refine_s` holds several solves and `twin_s` holds the second solver's run, the reading of what it printed and the files written after it. Five part jobs of the public practice set were timed in a cloud container (4 cores, main a8cda08): 67 to 188 s each. On a clamped panel of 16 plies under a pressure (finest mesh 21,684 elements): the first answer 1.7 s; two finer meshes 48 s; the corners' check, one more solve of the finest mesh, 22 s; CalculiX's run 62 s; reading the 278 MB it printed 40 s, of which `calculix.parse_dat` 26 s; the files 3 s. A profile of that job showed 15 s inside `part_rigid.free_motions`, whose singular value decomposition formed a square of left vectors as large as the held freedoms and read none of it.
+
+**Options.**
+1. More stages (`files`, `corners`). Rejected: the page lists a job's stages, so a new one changes what a customer sees, and a stage still cannot say which of several solves' seconds went on the mesh and which on the equations.
+2. A profiler on hosted jobs. Rejected: a sampling profiler does not count the seconds spent waiting on CalculiX, and a tracing one slows what it measures.
+3. Named pieces timed around the calls themselves and filed with the stages' seconds. Chosen.
+4. Read CalculiX's `.frd` file in place of its printed `.dat`. Not taken here: it would change which numbers the second solver's check reads (the `.frd` holds nodal values, the `.dat` each integration point's).
+
+**Decision.**
+- `anisotropy_fea.stopwatch`: `timed(piece)` adds a block's seconds to one of `PIECES` (`geometry_mesh_s`, `assemble_s`, `equation_solve_s`, `read_answer_s`, `corner_check_s`, `calculix_deck_s`, `calculix_run_s`, `calculix_read_s`, `twin_compare_s`, `standing_s`, `model_files_s`, `result_field_s`), with `time.perf_counter`. A piece opened inside another is the outer one's, so no second is counted twice. `part_job` files the pieces in its progress' `timings` beside the stages', which the job's row keeps (`jobs.timings`). Every name ends `_s`: the page's steps leave such names out (`lib/studio-copy.ts`, `stepSeconds`), so nothing a customer sees changes.
+- `calculix.parse_dat` reads a block whose rows are numbers alone, the same count in each, as one table (`_plain_rows`, NumPy's reader); any other block row by row as before, with the same refusals. The blocks are the same to the last bit.
+- `part_rigid.free_motions` forms only the six right vectors once six rows or more are held. The basis is the same to the last bit.
+- Nothing a solve computes changes: no mesh, no setting, no check.
+
+**Evidence.**
+- The same two jobs before and after (`python -m anisotropy_fea.part_job`, the practice keys' cantilever panel and clamped panel): `part-result.json` equal apart from its `seconds` fields; `part-abaqus.inp`, `part-ansys.cdb` and `part-field.json` byte for byte the same; 66.7 s to 60.6 s and 188 s to 162 s (one run each; CalculiX's own run varied between 62 and 75 s on the larger).
+- `parse_dat` on that job's 278 MB file, old and new in one process: 2,842,393 rows in 3 blocks, every array equal as bytes, 25.9 s to 3.7 s.
+- `cd fea && uv run pytest -q tests/test_calculix.py tests/test_part_rigid.py tests/test_part_job.py`: 46 passed. New tests hold the table reading to the row by row reading on a real file and a made one (signs, exponents, the smallest and largest numbers), the decomposition to the whole one for 1 to 3,000 rows, and the pieces a job files.
+- UNVERIFIED: the hosted solvers (2 cores); a job's pieces read back from the hosted jobs table.
+
