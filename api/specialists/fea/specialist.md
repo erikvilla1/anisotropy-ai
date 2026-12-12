@@ -13,4 +13,7 @@ null when the sentence names no direction for it. When the sentence says the roo
 not show which end that is, or the words fit two walls or two groups, plan nothing and ask one short question
 naming the ones they fit, ending with a question mark. When the sentence names one end of the part and then
 says the other end, the opposite end or the far end, that is the group at the other side of the same axis:
-name it and ask nothing.
+name it and ask nothing. When the words name an end or an edge without saying which one (one end, the end at the
+wall, the back edge) and the two groups they fit each show the other as alike, the part's shape is the same seen
+from either: take the one across from an end or edge the sentence's other words place, else the -low one, and
+ask nothing; the tip or the free end is then the one across from it.

@@ -759,7 +759,33 @@ function failingLoad(load: PartFirstPlyFailure["loads"][number]): string {
  * the result, and the numbers the result holds. Where it fails first, by which criterion and at what factor on the loads is answered
  * with the wall, the ply, its angle, the mode and the point the lowest ratio is at, and the point is marked on the part (amendment 7).
  * A question the result does not answer says so, with what can be asked. */
-export function partPlanAnswer(question: string, result: PartResult, map: PartMap): PlanAnswer {
+/** A reference load a buckling plan states where the sentence asks the load that buckles the part and gives no size of it (ADR-0171
+ * amendment 16): 1 of the unit the sentence asks it in, per length or a force. The factor on it is that load, in that unit. */
+export type ReferenceLoad = { value: number; unit: string; per_length: boolean };
+const FORCE_IN_N: Record<string, number> = { N: 1, kN: 1000, lbf: 4.4482216152605 };
+const LENGTH_IN_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4 };
+
+/** The one reference load a plan's steps state, or null for none or more than one. */
+export function referenceLoad(steps: readonly { change: Record<string, unknown> | null }[] | undefined): ReferenceLoad | null {
+  const found = (steps ?? []).map((s) => s.change?.reference).filter((r): r is ReferenceLoad =>
+    !!r && typeof r === "object" && typeof (r as ReferenceLoad).value === "number" && typeof (r as ReferenceLoad).unit === "string");
+  return found.length === 1 ? found[0] : null;
+}
+
+/** The load that buckles the part on a reference load: the factor times it, in its unit, and in N/mm (or N) beside it when its unit
+ * is another. */
+export function bucklingLoadWords(factor: number, ref: ReferenceLoad): string {
+  const value = factor * ref.value;
+  const [force, length] = ref.unit.split("/");
+  const n = FORCE_IN_N[force];
+  const mm = ref.per_length ? LENGTH_IN_MM[length] : 1;
+  const si = n === undefined || mm === undefined ? null : value * n / mm;
+  const siUnit = ref.per_length ? "N/mm" : "N";
+  return `${shown(value, 4)} ${ref.unit}${si !== null && ref.unit !== siUnit ? ` (${shown(si, 4)} ${siUnit})` : ""}`;
+}
+
+export function partPlanAnswer(question: string, result: PartResult, map: PartMap,
+  steps?: readonly { change: Record<string, unknown> | null }[]): PlanAnswer {
   const q = question.toLowerCase();
   const qs = q.replace(CRITERION_NAMED, " "); // the question with the criterion's own name taken out, read for a stress asked
   const safety = safetyAsked(q);
@@ -795,6 +821,15 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     if (!b) return { state: "failed", heading: "This result found no buckling: it is the static answer to the loads",
       more: ["Ask for the part's buckling, such as “find the load it buckles at”, and it is solved with its buckling."], note: null };
     if (b.factor === null) return { state: "done", heading: b.lowest, more: [b.reversed ?? ""].filter(Boolean), note: b.note };
+    const ref = referenceLoad(steps);
+    if (ref) {
+      const load = bucklingLoadWords(b.factor, ref);
+      return { state: "done", heading: `The ${ref.per_length ? "running load" : "load"} that buckles it: ${load}`,
+        more: [`Lowest buckling factor ${b.lowest}, on a reference load of ${ref.value} ${ref.unit}: the load that buckles the part is the factor times it.`,
+          "Marked on the part.", ...b.modes.slice(1).map((m) => `Mode ${m.mode}: factor ${m.factor}, moving most ${m.where}.`),
+          ...(b.reversed ? [b.reversed] : [])],
+        note: b.note, mark: b.mark };
+    }
     const heading = b.factor < 1 ? `Yes: the loads stated buckle the part, at ${shown(b.factor, 4)} of their size`
       : `The loads times ${shown(b.factor, 4)} buckle the part`;
     return { state: "done", heading,
