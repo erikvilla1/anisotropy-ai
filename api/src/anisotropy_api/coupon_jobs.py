@@ -97,6 +97,9 @@ SILENT_AFTER = dt.timedelta(minutes=2)  # a running job whose solver has written
 QUEUED_AFTER = dt.timedelta(hours=1)  # a job queued this long was lost by the queue or ran out of retries
 SWEEP_EVERY_S = 10.0  # a process looks for lost jobs at most this often, on the requests that read jobs
 SYNC_EVERY_S = 30.0  # the API's container brings its coupons level with the store at most this often, for the list, values and check
+PART_EARLY_KEY = "part_result_early"  # a part's answer before its second solver's check ends (`anisotropy_fea.part_job.EARLY_KEY`,
+# ADR-0170 amendment 3): the one file of a job with no coupon that is read while the job runs
+PART_EARLY = "part-result-early.json"  # its name in the store, beside the job's inputs and removed with them as the run ends
 LIVE_KEYS = ("checklist", "preview", "fields", "explanation", "kernel_summary", "record")  # the files a browser reads while the job still runs:
 # the result's, which the tool reports before it draws and builds the package (ADR-0064)
 DOCUMENT_SOURCE = "document_source"  # the report as LaTeX with its figures, kept by a run that wrote no PDF (fea/tools/run_coupon.py, ADR-0064 amendment 3)
@@ -115,6 +118,7 @@ PART_INPUT = "input"  # the folder of a part's solve that holds what it solves, 
 PART_STEP = "part.step"  # the STEP file as the solve's tool reads it: never the name the file was sent with, which is not asked for
 PART_REQUEST = "request.json"  # its part map and setup, and the element size, naming the STEP file beside it (anisotropy_fea.part_job)
 PART_INPUTS = (PART_REQUEST, PART_STEP)
+PART_FORGOTTEN = (*PART_INPUTS, PART_EARLY)  # what goes from the store as a part's run ends: its inputs and its early answer
 PART_DESIGN = "part_design"  # the kind of a part's layup design (ADR-0174): a part's job like its solve, its design beside the map and setup
 PART_REPAIR = "part_repair"  # the kind of a repair on a wall of a part (ADR-0176): a part's job like its solve, its repair beside the map and setup
 PART_KINDS = (PART_SOLVE, PART_DESIGN, PART_REPAIR)  # the jobs that open someone else's STEP file, from files beside their rows
@@ -409,6 +413,7 @@ class Job:
     # are all in the store; the row says these, so a file the row lists can be read (`_live_files`, ADR-0056 amendment 11)
     filed: dict = field(default_factory=lambda: {"outputs": {}, "result": None})
     report: str | None = None  # the report asked for after the run (ADR-0064 amendment 3): "writing", "failed", or None
+    ending: bool = False  # the run has ended and its early answer is being removed: nothing more of it is filed (`_live_files`)
 
     def answer(self) -> dict | None:
         """The answer in a few values once the job is done (ADR-0109); None before, and for a job that kept none."""
@@ -859,7 +864,7 @@ class CouponJobs:
         if job.folder is not None:
             shutil.rmtree(job.folder / PART_INPUT, ignore_errors=True)
         if self.store is not None:
-            self._forget_stored(job.id, PART_INPUTS)
+            self._forget_stored(job.id, PART_FORGOTTEN)
 
     def forget_ended(self, ended: list[tuple[uuid.UUID, dict]]) -> None:
         """The same for jobs whose rows were stopped with no run to end them (ADR-0170), by id and inputs: swept as stale
@@ -876,7 +881,7 @@ class CouponJobs:
             for folder in folders:
                 shutil.rmtree(folder, ignore_errors=True)
             if self.store is not None:
-                self._forget_stored(job_id, PART_INPUTS)
+                self._forget_stored(job_id, PART_FORGOTTEN)
 
     def _tool_args(self, job: Job) -> list[str]:
         """A tool job's command line for a job whose folder exists: its description written there first, or, for a part's solve, the
@@ -935,7 +940,10 @@ class CouponJobs:
     def _finish(self, job: Job, outcome: dict, before_row: Callable[[], None] | None = None, **row) -> None:
         """An ended job: its files to the store when there is one, its receipt, its status here and its row (with `row`'s extra columns).
         `before_row` runs right before the row's write: a solver ends its heartbeat there, and the write carries the last sign of life.
-        A part's solve's STEP file and request go first: the run has ended (ADR-0170)."""
+        A part's solve's STEP file and request go first: the run has ended (ADR-0170); its early answer with them (amendment 3)."""
+        with self.lock:
+            job.ending = True
+            job.stored.pop(PART_EARLY_KEY, None)
         self.forget_inputs(job)
         state = outcome["status"] if outcome.get("status") in STATES[1:] else "stopped"
         if state in ("done", "stopped") and self.store is not None and outcome.get("coupon") and outcome.get("attempt"):
@@ -1407,8 +1415,8 @@ class CouponJobs:
                 print(f"coupon job {job.id}: a heartbeat took {took:.1f} s", flush=True)
 
     def _live_files(self, job: Job, stop: threading.Event) -> None:
-        """Every LOOK_S while the job runs: the files a browser reads while it runs (LIVE_KEYS) into the store as the tool reports
-        them, and again when the tool has written one anew (the fields get CalculiX's numbers, then the mesh study), apart from the
+        """Every LOOK_S while the job runs: the files a browser reads while it runs (LIVE_KEYS, and a part's early answer,
+        PART_EARLY_KEY) into the store as the tool reports them, and again when the tool has written one anew (the fields get CalculiX's numbers, then the mesh study), apart from the
         heartbeat (ADR-0056 amendment 5). What the tool had reported at a look, the result's line with it, is kept as filed once
         that look's files are all in the store: the heartbeat says no more than that, so the page never asks for a file the store
         does not hold yet, nor reads the result's line before the fields that go with it (ADR-0056 amendment 11). A failed upload is
@@ -1419,6 +1427,26 @@ class CouponJobs:
                 progress = job.progress() or {}
                 coupon, attempt = progress.get("coupon"), progress.get("attempt")
                 outputs = dict(progress.get("outputs") or {})
+                early = repository_path(outputs[PART_EARLY_KEY]) if outputs.get(PART_EARLY_KEY) else None
+                if early is None or coupon or not self._servable(job, early):
+                    outputs.pop(PART_EARLY_KEY, None)
+                else:  # a part's answer before its second solver's check ends (ADR-0170 amendment 3), beside the job's inputs,
+                    # where every end of a run removes it (`forget_inputs`); written once, so filed once. A run that ends while it
+                    # is filed has it removed here: `_finish` may have looked before it was there
+                    object_key = input_key(str(job.id), PART_EARLY)
+                    with self.lock:
+                        ending = job.ending
+                    if not ending and PART_EARLY_KEY not in marks:
+                        self.store.put(object_key, early, content_type(early))
+                        with self.lock:
+                            ending = job.ending
+                            if not ending:
+                                job.stored[PART_EARLY_KEY] = object_key
+                                marks[PART_EARLY_KEY] = (0, 0)
+                        if ending:
+                            self.store.delete(object_key)
+                    if ending:
+                        outputs.pop(PART_EARLY_KEY, None)
                 for key in LIVE_KEYS:
                     path = repository_path(outputs[key]) if outputs.get(key) else None
                     if path is None or not (coupon and attempt) or not self._servable(job, path):

@@ -65,7 +65,7 @@ from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
 from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECKS, OWNERS_FEA, CheckTimedOut, CouponJobs, Job, JobBusy, JobLimited, JobNotDone, JobRefused, NoDocument, NotOffered, RecordingFailed,
-                          SolverBusy, UnknownCoupon, PART_DESIGN, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
+                          SolverBusy, UnknownCoupon, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
                       fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
@@ -1703,6 +1703,7 @@ def read_part_model(actor: Actor, request: Request, response: Response,
 PART_SOLVE_STATES = {"queued": "queued", "running": "running", "done": "done", "refused": "failed", "stopped": "stopped"}  # the jobs
 # table's states as a part's solve is answered in them: a run its tool refused has `failed`, with the sentence that says why
 PART_RESULT = "part_result"  # the key the solve's tool lists its part-result under (anisotropy_fea.part_job.OUTPUT_KEY)
+PART_RESULT_EARLY = PART_EARLY_KEY  # the key its progress lists the answer under before its second solver's check ends (EARLY_KEY)
 PART_SOLVE_STOPPED = "The solve stopped before it finished. Try again in a minute; if it keeps stopping, contact us."
 PART_SOLVE_UNREAD = "The solve's result could not be read right now. Try again in a minute."
 PART_SOLVE_NOT_STARTED = "The solve could not be started right now. Try again in a minute."
@@ -1818,9 +1819,16 @@ def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unre
     (the disk or the store)."""
     with jobs.lock:
         state, outcome, progress = job.state, dict(job.outcome or {}), dict(job.progress() or {})
-    message, result, problem = None, None, None
+    message, result, problem, early = None, None, None, None
     if state == "queued":
         message = progress.get("message")
+    elif state == "running" and PART_RESULT_EARLY in (progress.get("outputs") or {}):  # the answer before its second solver's check
+        # ends (ADR-0170 amendment 3); a file not there yet, or not whole, is no early answer, and the next look asks again
+        try:
+            found = json.loads(jobs.output_file(job, PART_RESULT_EARLY).read_text(encoding="utf-8"))
+            early = found if isinstance(found, dict) else None
+        except (KeyError, OSError, ValueError, PermissionError):
+            early = None
     elif state == "refused":
         message = problem = outcome.get("message")  # the tool's own sentence: what the request, the setup or the part does not allow
     elif state == "stopped":
@@ -1839,7 +1847,8 @@ def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unre
     return output(job_id=str(job.id), state=PART_SOLVE_STATES.get(state, "stopped"), started_at=job.started_at.isoformat(),
                   finished_at=None if job.finished_at is None else job.finished_at.isoformat(), stage=progress.get("stage"),
                   stages_done=list(progress.get("done") or []), stages=list(progress.get("stages") or []), message=message,
-                  run_id=None if job.run_id is None else str(job.run_id), result=result if isinstance(result, dict) else None, problem=problem)
+                  run_id=None if job.run_id is None else str(job.run_id), result=result if isinstance(result, dict) else None, problem=problem,
+                  **({} if early is None else {"early": early}))
 
 
 def _part_solve_output(jobs: CouponJobs, job: Job) -> PartSolveOutput:
