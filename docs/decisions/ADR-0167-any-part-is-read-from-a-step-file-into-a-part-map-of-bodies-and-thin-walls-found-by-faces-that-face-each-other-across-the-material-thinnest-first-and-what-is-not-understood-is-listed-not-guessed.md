@@ -322,3 +322,21 @@ either (its blades stand between skins on one side of them); `_strip` reads no c
 **Evidence.** `fea/tests/test_part_map.py`: the cross reads four walls of kind "walls"; the finned tube reads a curved wall and a
 flat one, kind "walls", no bend. Every part of the reader's library keeps its kind and roles; no kept map changed (part map,
 reading, rebuild and fit tests: 315 passed). No bank question's part changes kind.
+
+## Amendment 14, 2026-12-12 (a web shorter than its flanges is no beam; within the plan the founder asked to deploy, ADR-0226 amendment 21)
+
+**Context.** Drawing stiffeners that run out for ADR-0226 amendment 21 found that a T stiffener (a blade and a cap on it) standing on
+part of a skin's length reads as "an H beam 400 mm long: a web 40 mm deep between two flanges 40 and 200 mm wide". The beam rule
+(`_beam`, amendment 10) asked that the web stands between two flanges and that every wall runs along the part, not that the web runs
+their length; the web here is 250 mm long on a 400 mm skin.
+
+**Options.** (1) A new kind for a stiffener with a cap on a skin: whether a T on a skin is a stiffened panel or an I beam of unequal
+flanges is a question of what it carries, not of shape, and it is left as read for whole-length parts. (2) **Chosen:** let the rule
+check the fact its name states: a beam's web runs its flanges' whole length, each flange's length within `WHOLE_LENGTH` (1 % of
+the part's length) of the web's. A part that fails falls through to the rules after it; this one reads "walls" and asks what the part is.
+
+**Decision.** `part_roles._beam` skips a web whose length differs from a flange's by more than 1 % of the part's length.
+
+**Evidence.** `fea/tests/test_part_recipe.py`: the T stiffener running out reads kind "walls"; a blade running out, flush with an end
+or beside a whole one reads "stiffened panel". The library's I beams and the solid I beam keep their kind (part map, reading, rebuild
+and fit tests).
