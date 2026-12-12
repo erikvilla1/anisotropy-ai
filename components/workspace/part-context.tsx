@@ -194,7 +194,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
             if (n !== opened.current) return;
             const about = new Map((names?.sizes ?? []).map((s) => [s.name, s]));
             setNamed({ design: library.id, name: names?.name ?? library.id, kind: "", drawn, sizes: Object.entries(library.sizes).map(([name, value]) => ({
-              name, value, role: about.get(name)?.role ?? name, unit: about.get(name)?.unit ?? (name.endsWith("_count") ? "count" : name.endsWith("_degrees") ? "degrees" : "mm"), measured: false })) });
+              name, value, role: about.get(name)?.role ?? name, unit: about.get(name)?.unit ?? sizeUnit(name), measured: false })) });
           };
           if (library.id === REBUILT_DESIGN) {
             // the part rebuilt from its own file (ADR-0226) is no design of the library: its sizes are said from their names

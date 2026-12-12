@@ -451,6 +451,38 @@
        "unit": "mm"
       }
      ]
+    },
+    {
+     "design": "t-stiffener",
+     "name": "T-section stiffener",
+     "kind": "stiffened panel",
+     "words": "A T-section stiffener: a flat flange with a web standing on its middle, square to it. Also called a tee section, a T-stringer or a tee stiffener; bonded or fastened to a skin by its flange to stiffen it.",
+     "why": [
+      "The words are close in meaning to what this design is, though they do not name it."
+     ],
+     "score": 0.339,
+     "yours": false,
+     "named": null,
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the stiffener's length, along x",
+       "value": 500.0,
+       "unit": "mm"
+      },
+      {
+       "name": "web_mm",
+       "role": "the web's height, from the flange's mid-surface (z)",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "flange_mm",
+       "role": "the flange's width, across the stiffener (y), the web at its middle",
+       "value": 40.0,
+       "unit": "mm"
+      }
+     ]
     }
    ]
   },
@@ -699,6 +731,152 @@
        "name": "edge_mm",
        "role": "the edge length: the plate is four of it wide and two tall, its cut-out corner two wide and one tall",
        "value": 100.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "is there a starting design for an I-beam 2 m long?",
+   "part": null,
+   "designs": [
+    {
+     "design": "i-beam",
+     "name": "I beam",
+     "kind": "I beam",
+     "words": "An I beam: a flat web standing between two equal flanges, square to them, at their middles. Also called an I-section, an H beam where its flanges are about as wide as it is deep, or a wide-flange or universal beam; used as a beam, a spar or a floor beam.",
+     "why": [
+      "The words name it: \"i-beam\"."
+     ],
+     "score": 0.744,
+     "yours": false,
+     "named": "i-beam",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the beam's length, along x",
+       "value": 800.0,
+       "unit": "mm"
+      },
+      {
+       "name": "web_mm",
+       "role": "the web's depth, between the two flanges' mid-surfaces (z)",
+       "value": 100.0,
+       "unit": "mm"
+      },
+      {
+       "name": "flange_mm",
+       "role": "each flange's width, across the beam (y), the web at its middle",
+       "value": 60.0,
+       "unit": "mm"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "words": "T-section stringer, 600 long",
+   "part": null,
+   "designs": [
+    {
+     "design": "t-stiffener",
+     "name": "T-section stiffener",
+     "kind": "stiffened panel",
+     "words": "A T-section stiffener: a flat flange with a web standing on its middle, square to it. Also called a tee section, a T-stringer or a tee stiffener; bonded or fastened to a skin by its flange to stiffen it.",
+     "why": [
+      "The words name it: \"t-section\"."
+     ],
+     "score": 0.673,
+     "yours": false,
+     "named": "t-section",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the stiffener's length, along x",
+       "value": 500.0,
+       "unit": "mm"
+      },
+      {
+       "name": "web_mm",
+       "role": "the web's height, from the flange's mid-surface (z)",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "flange_mm",
+       "role": "the flange's width, across the stiffener (y), the web at its middle",
+       "value": 40.0,
+       "unit": "mm"
+      }
+     ]
+    },
+    {
+     "design": "hat-stringer",
+     "name": "Hat-section stringer",
+     "kind": "bent strip",
+     "words": "A hat-section stringer: a crown on two webs, each web on a foot that lies flat on the skin. Also called a hat stiffener, an omega stringer or a top-hat section; used to stiffen a skin panel along its length.",
+     "why": [
+      "The words name it: \"stringer\", after the part named first."
+     ],
+     "score": 0.555,
+     "yours": false,
+     "named": "stringer",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the stringer's length, along x",
+       "value": 500.0,
+       "unit": "mm"
+      },
+      {
+       "name": "crown_mm",
+       "role": "the crown's width, between the webs' mid-surfaces",
+       "value": 20.0,
+       "unit": "mm"
+      },
+      {
+       "name": "height_mm",
+       "role": "the height from the feet's mid-surface to the crown's",
+       "value": 25.0,
+       "unit": "mm"
+      },
+      {
+       "name": "foot_mm",
+       "role": "each foot's width, from its web's mid-surface",
+       "value": 15.0,
+       "unit": "mm"
+      }
+     ]
+    },
+    {
+     "design": "z-stiffener",
+     "name": "Z-section stiffener",
+     "kind": "bent strip",
+     "words": "A Z-section stiffener: a web with one flange at each edge, turned opposite ways. Also called a Z-stringer, a zed section or a Z-frame; used to stiffen a skin or as a frame.",
+     "why": [
+      "The words name it: \"stringer\", after the part named first."
+     ],
+     "score": 0.449,
+     "yours": false,
+     "named": "stringer",
+     "sizes": [
+      {
+       "name": "length_mm",
+       "role": "the stiffener's length, along x",
+       "value": 500.0,
+       "unit": "mm"
+      },
+      {
+       "name": "web_mm",
+       "role": "the web's height, between the flanges' mid-surfaces",
+       "value": 30.0,
+       "unit": "mm"
+      },
+      {
+       "name": "flange_mm",
+       "role": "each flange's width, from the web's mid-surface",
+       "value": 15.0,
        "unit": "mm"
       }
      ]

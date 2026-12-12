@@ -119,8 +119,8 @@ LINES = {"check": "Check the setup before the solve",
          "check design": "Check the setup before the design",
          "check repair": "Check the setup before the repair",
          "solve": "Solve the part: the largest displacement, each wall's lowest strength ratio and the supports' reactions",
-         "solve probes": "Solve the part: the largest displacement, how far each point read moves and its plies' stresses, each wall's "
-                         "lowest strength ratio and the supports' reactions",
+         "solve probes": "Solve the part: how far each point read moves and its plies' stresses, then the largest displacement, each "
+                         "wall's lowest strength ratio and the supports' reactions",
          # a plan that changes nothing before its solve says so: the setup the page holds is solved as it stands (ADR-0171 amendment 1)
          "solve as it stands": "Solve the part as it is set up, changing nothing: the largest displacement, each wall's lowest strength "
                                "ratio and the supports' reactions",
@@ -130,7 +130,7 @@ LINES = {"check": "Check the setup before the solve",
                   "strength ratio, the largest displacement{read}, each with the error estimated left, and what the model leaves out "
                   "beside the mesh",
          "buckling": "Solve the part, then find the {modes} lowest factors on its loads that buckle it, each with where its shape moves "
-                     "most: the lowest buckling factor (the loads times it buckle the part) and the static answer beside it"}
+                     "most: the lowest buckling factor (the part buckles under its loads times that factor) and the static answer beside it"}
 # What the solve rests on and what it does not establish, after its line, in the results card's own words (`resultWords` in
 # lib/part-page.ts) and what ADR-0169 leaves out: two short sentences of basis, the criterion the setup the plan leaves is checked by
 # (ADR-0171 amendment 1).
@@ -720,10 +720,15 @@ def _edge_groups(part_map: dict[str, Any], walls: dict[str, Wall], span: int | N
 
     groups: dict[str, EdgeGroup] = {}
     if box is not None:
+        extents = [box[1][k] - box[0][k] for k in range(3)]
+        flat = any(extent <= tol for extent in extents)
         for k, axis in enumerate(AXES):
-            extent = box[1][k] - box[0][k]
+            extent = extents[k]
             if extent <= tol:
                 continue  # the part is flat across this axis: its ends would be all of it
+            # a flat part's ends lie across its length (its longest axis); across its width it has an edge there (ADR-0171 amendment
+            # 14: "the end at y = 80 mm" named a panel's long edge). A part with depth keeps its ends along every axis.
+            kind = "edge" if flat and span is None and extent < max(extents) - tol else "end"
             slack = tol + END_SHARE * extent  # a body's box in the map may stand a little off its faces (the kernel's own tolerance)
             for side, extreme in (("low", box[0][k]), ("high", box[1][k])):
                 at = [edge for edge in edges if edge.centre_mm is not None and abs(edge.centre_mm[k] - extreme) <= slack]
@@ -732,7 +737,7 @@ def _edge_groups(part_map: dict[str, Any], walls: dict[str, Wall], span: int | N
                 coord = sum(edge.centre_mm[k] for edge in at) / len(at)
                 owners = list(dict.fromkeys(edge.wall for edge in at))
                 lies_in = [w for w in owners if all(e.centre_mm is not None and abs(e.centre_mm[k] - extreme) <= slack for e in walls[w].edges)]
-                words = f"the end at {axis} = {_mm(coord)} mm" + (", an end of the span" if span == k else "")
+                words = f"the {kind} at {axis} = {_mm(coord)} mm" + (", an end of the span" if span == k else "")
                 groups[f"end-{axis}-{side}"] = EdgeGroup(f"end-{axis}-{side}", words, at, owners, lies_in, (k, side, coord))
     seen = [frozenset(canonical[e.key] for e in group.edges) for group in groups.values()]
     for wall in walls.values():
@@ -1714,14 +1719,15 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
     if reason:
         out.reasons.append(reason)
     written = args.get("layup")
-    angles = None
+    angles, counted, woven = None, None, False
     if not isinstance(written, str) or not written.strip():
         out.reasons.append("a layup step copies the layup as the sentence writes it")
     elif _squash(written) not in _squash(sentence):
         out.reasons.append("its layup is not written in the sentence")
     else:
         angles = read_layup(written)
-        counted, why = (None, "") if angles is not None else counted_layup(written, isinstance(material, str) and woven_material(material))
+        woven = isinstance(material, str) and woven_material(material)
+        counted, why = (None, "") if angles is not None else counted_layup(written, woven)
         if angles is None and counted is not None:
             angles = counted
         elif angles is None:
@@ -1757,8 +1763,14 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
         return out
     out.change = {"action": "layup", "material": material, "thickness_mm": float(thickness), "angles": angles, "regions": regions}
     name = f"the stated material, {own_name}," if material == STATED else offer.materials[material]["name"]
-    out.line = (f"Lay up {_walls_words(walls, sentence, offer)} with {name} {written.strip()}: {len(angles)} plies of {words} from side A, "
-                f"{zero_words}")
+    if counted is not None:  # a count the sentence writes in words is not repeated after the name (ADR-0171 amendment 14)
+        angle = _written(Decimal(repr(angles[0])))
+        warp = f" (a woven ply, its warp at {angle} degrees)" if woven else ""
+        out.line = (f"Lay up {_walls_words(walls, sentence, offer)} with {name}: {len(angles)} plies of {words}, each at {angle} "
+                    f"degrees{warp}, from side A, {zero_words}")
+    else:
+        out.line = (f"Lay up {_walls_words(walls, sentence, offer)} with {name} {written.strip()}: {len(angles)} plies of {words} from "
+                    f"side A, {zero_words}")
     return out
 
 
