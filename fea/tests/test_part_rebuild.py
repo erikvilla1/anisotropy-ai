@@ -13,7 +13,7 @@ import pytest
 
 from anisotropy_fea import part_map, part_recipe
 from anisotropy_fea.part_fit import match_design
-from anisotropy_fea.part_rebuild import SAME_PART_MM, prove, rebuild, rebuild_part, size_unit
+from anisotropy_fea.part_rebuild import SAME_MM, SAME_PART_MM, prove, rebuild, rebuild_part, size_unit
 
 gmsh = pytest.importorskip("gmsh")
 
@@ -281,6 +281,15 @@ def drawn_file(tmp_path, name, recipe, turned=TURNED, flip=False, thickness=None
     return part_map.read_part_map(path)
 
 
+def naca_sizes(digits):
+    """The three numbers a NACA four-digit airfoil's digits stand for, as a rebuild names them (ADR-0226 amendment 14)."""
+    return {"camber_percent": float(digits[0]), "camber_position_percent": 10.0 * int(digits[1]), "thickness_percent": float(digits[2:])}
+
+
+NACA_OUTLINE = {"is": "airfoil", "chord_mm": {"size": "chord_mm"},
+                "naca": {key: {"size": key} for key in ("camber_percent", "camber_position_percent", "thickness_percent")}}
+
+
 def airfoil_sheet(digits, chord, holes=()):
     moves = [{"id": "web", "move": "sheet", "outline": {"is": "airfoil", "naca": digits, "chord_mm": {"size": "chord_mm"}}}]
     moves += [{"id": f"hole-{k}", "move": "cutout", "in": "web", "shape": {"is": "round", "diameter_mm": d}, "at_mm": [x, y]}
@@ -294,12 +303,26 @@ def test_the_library_rib_is_rebuilt_as_its_naca_airfoil_and_chord_with_its_rows_
     found = part_recipe.draw_recipe(part_recipe.read_recipe(rib), tmp_path / "rib.step").part_map
     rebuilt = rebuild(found)
     assert rebuilt.reasons == ()
-    assert rebuilt.description["moves"][0]["outline"] == {"is": "airfoil", "naca": "0012", "chord_mm": {"size": "chord_mm"}}
-    assert rebuilt.description["sizes"] == {"chord_mm": 450.0, "hole_a_diameter_mm": 30.0, "hole_a_x_mm": 160.0, "hole_a_count": 3,
+    assert rebuilt.description["moves"][0]["outline"] == NACA_OUTLINE
+    assert rebuilt.description["sizes"] == {"chord_mm": 450.0, **naca_sizes("0012"), "hole_a_diameter_mm": 30.0, "hole_a_x_mm": 160.0, "hole_a_count": 3,
                                             "hole_a_pitch_mm": 42.5, "hole_b_diameter_mm": 20.0, "hole_b_x_mm": 112.5, "hole_b_count": 2,
                                             "hole_b_pitch_mm": 180.0}
     assert rebuilt.notes == ("Its outline is the NACA 0012 airfoil, 450 mm chord, as the four-digit formula draws it.",)
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_a_rebuilt_ribs_airfoil_changes_by_its_camber_and_thickness_sizes(tmp_path):
+    # ADR-0226 amendment 14: the rib's digits are three named sizes in percent of its chord, so the sizes changed draw the airfoil of
+    # the digits they make, its holes where they were
+    found = drawn_file(tmp_path, "naca2412", airfoil_sheet("2412", 300.0, [(12.0, 90.0, 0.0)]))
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == () and {k: rebuilt.description["sizes"][k] for k in naca_sizes("2412")} == naca_sizes("2412")
+    assert {s["name"]: s["unit"] for s in rebuilt.sizes if s["name"].endswith("_percent")} == dict.fromkeys(naca_sizes("2412"), "percent")
+    changed = part_recipe.with_sizes(part_recipe.read_recipe(rebuilt.description), {"thickness_percent": 15, "camber_percent": 4})
+    assert changed.sheets[0].outline.naca == "4415"
+    drawn = part_recipe.draw_recipe(changed, tmp_path / "4415.step")
+    (web,) = drawn.part_map["walls"]
+    assert len(web["holes"]) == 1 and web["holes"][0]["diameter_mm"] == pytest.approx(12.0)
 
 
 @pytest.mark.parametrize("digits, chord, flip, thickness", [
@@ -315,15 +338,17 @@ def test_an_airfoil_part_is_rebuilt_from_its_nose_wherever_and_whichever_face_up
         found = drawn_file(tmp_path, f"naca{digits}", airfoil_sheet(digits, chord), flip=flip, thickness=thickness, drilled=[hole])
     rebuilt = rebuild(found)
     assert rebuilt.reasons == ()
-    assert rebuilt.description["moves"][0]["outline"]["naca"] == digits
-    assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, "hole_diameter_mm": 12.0, "hole_x_mm": 0.3 * chord}, abs=1e-3)
+    assert rebuilt.description["moves"][0]["outline"] == NACA_OUTLINE
+    assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, **naca_sizes(digits), "hole_diameter_mm": 12.0,
+                                                          "hole_x_mm": 0.3 * chord}, abs=1e-3)
+    assert rebuilt.notes[0].startswith(f"Its outline is the NACA {digits} airfoil")
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
-def textbook_file(tmp_path, digits, chord, points, round_nose, thickness=None, flip=False, hole=None):
+def textbook_file(tmp_path, digits, chord, points, nose, thickness=None, flip=False, hole=None):
     """The map of a NACA rib as a customer's CAD program draws it through the definition's points (`points` a surface at cosine
-    stations, each laid off square to the camber line): one spline round the nose cut there (`round_nose`), or two splines from the
-    nose; the open trailing edge a line. Cut with a round hole (diameter, x, y), or a solid `thickness` thick drilled through, turned
+    stations, each laid off square to the camber line): one spline round the nose (`nose` "one"), the same cut at the nose ("cut"), or
+    two splines from the nose ("two"); the open trailing edge a line. Cut with a round hole (diameter, x, y), or a solid `thickness` thick drilled through, turned
     half a turn about x (`flip`), then turned and shifted anywhere."""
     from anisotropy_engine.wing.airfoil import naca4
 
@@ -334,17 +359,19 @@ def textbook_file(tmp_path, digits, chord, points, round_nose, thickness=None, f
         gmsh.option.setNumber("General.Terminal", 0)
         gmsh.model.add(f"naca{digits}")
         occ = gmsh.model.occ
-        if round_nose:
+        if nose in ("one", "cut"):
             tags = [occ.addPoint(x, y, 0) for x, y in upper[::-1] + lower[1:]]
-            nose, trailing = tags[points - 1], occ.addLine(tags[-1], tags[0])
+            tip, trailing = tags[points - 1], occ.addLine(tags[-1], tags[0])
             spline = occ.addSpline(tags)
-            occ.remove([(0, t) for t in tags[1:-1] if t != nose])
-            _, (halves, aft, *_) = occ.fragment([(1, spline), (1, trailing)], [(0, nose)])
-            curves = [t for _, t in halves] + [aft[0][1]]
+            occ.remove([(0, t) for t in tags[1:-1] if t != tip or nose == "one"])
+            curves = [spline, trailing]
+            if nose == "cut":
+                _, (halves, aft, *_) = occ.fragment([(1, spline), (1, trailing)], [(0, tip)])
+                curves = [t for _, t in halves] + [aft[0][1]]
         else:
-            nose = occ.addPoint(0, 0, 0)
-            top = [nose] + [occ.addPoint(x, y, 0) for x, y in upper[1:]]
-            bottom = [nose] + [occ.addPoint(x, y, 0) for x, y in lower[1:]]
+            tip = occ.addPoint(0, 0, 0)
+            top = [tip] + [occ.addPoint(x, y, 0) for x, y in upper[1:]]
+            bottom = [tip] + [occ.addPoint(x, y, 0) for x, y in lower[1:]]
             curves = [occ.addSpline(top), occ.addLine(top[-1], bottom[-1]), occ.addSpline(bottom)]
             occ.remove([(0, t) for t in top[1:-1] + bottom[1:-1]])
         shapes = [(2, occ.addPlaneSurface([occ.addCurveLoop(curves)]))]
@@ -367,24 +394,49 @@ def textbook_file(tmp_path, digits, chord, points, round_nose, thickness=None, f
     return part_map.read_part_map(path)
 
 
-@pytest.mark.parametrize("digits, chord, points, round_nose, thickness, flip", [
-    ("4415", 1000.0, 81, False, None, False),  # two splines from the nose, through more points than the product draws
-    ("2412", 300.0, 35, True, None, True),  # one spline round the nose, through fewer, the other face up
-    ("6409", 500.0, 101, False, 2.0, True),  # cambered most where its camber is, thin: a solid, drilled, the other face up
+@pytest.mark.parametrize("digits, chord, points, nose, thickness, flip", [
+    ("4415", 1000.0, 81, "two", None, False),  # two splines from the nose, through more points than the product draws
+    ("2412", 300.0, 35, "cut", None, True),  # one spline round the nose cut there, through fewer, the other face up
+    ("6409", 500.0, 101, "two", 2.0, True),  # cambered most where its camber is, thin: a solid, drilled, the other face up
+    ("4415", 1000.0, 81, "one", None, False),  # one spline round the nose, uncut: its 2 edges are our 3 (amendment 9)
+    ("4415", 600.0, 61, "one", 3.0, True),  # the same as a solid, whose edge along the curve is the curve's (ADR-0167 amendment 8)
 ])
-def test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_proved(tmp_path, digits, chord, points, round_nose, thickness,
+def test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_proved(tmp_path, digits, chord, points, nose, thickness,
                                                                                    flip):
     # ADR-0226 amendment 8: the formula's airfoil drawn as its definition draws it is laid on the file's (the middle of its trailing
     # edge on the file's, the chord's length and way by least squares, the chord from the point where its curves meet at the nose)
     from anisotropy_engine.wing.airfoil import naca4
 
     camber = naca4(digits).camber_height(0.3) * chord
-    found = textbook_file(tmp_path, digits, chord, points, round_nose, thickness, flip, hole=(12.0, 0.3 * chord, camber))
+    found = textbook_file(tmp_path, digits, chord, points, nose, thickness, flip, hole=(12.0, 0.3 * chord, camber))
     rebuilt = rebuild(found)
     assert rebuilt.reasons == ()
-    assert rebuilt.description["moves"][0]["outline"] == {"is": "airfoil", "naca": digits, "chord_mm": {"size": "chord_mm"}}
-    assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, "hole_diameter_mm": 12.0, "hole_x_mm": 0.3 * chord,
-                                                          "hole_y_mm": camber}, abs=1e-3)
+    assert rebuilt.description["moves"][0]["outline"] == NACA_OUTLINE
+    assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, **naca_sizes(digits), "hole_diameter_mm": 12.0,
+                                                          "hole_x_mm": 0.3 * chord, "hole_y_mm": camber}, abs=1e-3)
+    # the chord as drawn, from the point at the nose or made round where the file cannot tell (amendment 10), and the hole from it
+    assert (rebuilt.description["sizes"]["chord_mm"], rebuilt.description["sizes"]["hole_x_mm"]) == (chord, round(0.3 * chord, 4))
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+@pytest.mark.parametrize("chord, read", [
+    (450.0, 450.0),  # a whole millimetre: the fit's hair off it (450.0001) is no size of the file's
+    (457.2, 457.2),  # eighteen inches: a tenth, never the whole millimetre beside it, which lies farther from the points
+    (300.004, None),  # four micrometres off round: farther than the file can be off, so the fit's chord stands
+])
+def test_a_fitted_chord_is_made_round_only_where_the_file_cannot_tell_it_from_the_round_one(tmp_path, chord, read):
+    # ADR-0226 amendment 10: a rib drawn as one curve round its nose has no point there, and its chord is the fit's
+    from anisotropy_engine.wing.airfoil import naca4
+
+    camber = naca4("2412").camber_height(0.3) * chord
+    found = textbook_file(tmp_path, "2412", chord, 61, "one", hole=(6.0, 0.3 * chord, camber))
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    sizes = rebuilt.description["sizes"]
+    if read is not None:
+        assert (sizes["chord_mm"], sizes["hole_x_mm"]) == (read, round(0.3 * read, 4))
+    else:
+        assert sizes["chord_mm"] == pytest.approx(chord, abs=SAME_MM) and sizes["chord_mm"] != round(chord, 2)
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
@@ -541,12 +593,9 @@ def overhanging_wall(occ):
     occ.fragment(occ.getEntities(2), [])
 
 
-def test_walls_meeting_along_part_of_a_side_of_each_and_a_welded_solid_say_why(tmp_path):
+def test_walls_meeting_along_part_of_a_side_of_each_say_why(tmp_path):
     assert rebuild(surfaces(tmp_path, "over", overhanging_wall)).reasons == (
         "Its walls meet along part of a side of each, and a flange stands along a whole side of its own today",)
-    found, _ = solid(tmp_path, "welded", welded_l)
-    assert rebuild(found).reasons == ("Its walls W1 and W2 meet at a sharp corner in a solid (a welded or machined part), and a solid of "
-                                      "several walls is rebuilt when they are joined by bends today",)
 
 
 def test_a_wall_on_part_of_a_side_is_a_flange_by_its_length_and_its_middle_along_that_side(tmp_path):
@@ -609,10 +658,11 @@ def test_a_rebuilt_tab_stays_centred_or_at_its_end_when_a_size_changes(tmp_path)
     assert len(walls) == 6 and mids == [25.0, 90.0, 180.0]  # at the start (half its new 50 mm), centred on 180, and on the side x = 180
 
 
-def test_a_solid_tab_bent_with_reliefs_is_rebuilt_its_sheets_outline_round_them(tmp_path):
+def test_a_solid_tab_bent_with_reliefs_is_rebuilt_set_in_from_its_sheets_edge_with_its_reliefs_named(tmp_path):
     # a sheet-metal tab as a CAD program draws it: 2 mm sheet, the tab bent up 4 mm (at the mid-surface) along 80 mm of a 160 mm side,
     # a relief 1 mm wide cut 2 mm past the bend at each end of it, and the sheet beside it reaching the tab's outside face. At the
-    # mid-surface the sheet is the polygon round the reliefs, and the tab a flange on its side between them.
+    # mid-surface the sheet is a 61 x 160 rectangle, the tab standing 1 mm in from its edge (half the thickness), its reliefs 1 mm
+    # wide and 6 mm deep from where the walls meet drawn sharp (ADR-0226 amendment 12).
     prof = bent_profile([(60, 0), (0, 0), (0, 40)], [4.0], 2.0, 80.0)
 
     def build(occ):
@@ -627,9 +677,137 @@ def test_a_solid_tab_bent_with_reliefs_is_rebuilt_its_sheets_outline_round_them(
     found, _ = solid(tmp_path, "tab", build)
     rebuilt = rebuild(found)
     assert rebuilt.reasons == ()
-    assert rebuilt.description["sizes"] == {"width_mm": 61.0, "length_mm": 160.0, "step_x1_mm": 1.0, "step_x2_mm": 7.0, "step_y1_mm": 39.0,
-                                            "step_y2_mm": 40.0, "step_y3_mm": 120.0, "step_y4_mm": 121.0, "flange_height_mm": 40.0,
-                                            "flange_angle_degrees": 90.0, "bend_radius_mm": 4.0}
+    assert rebuilt.description["sizes"] == {"width_mm": 61.0, "length_mm": 160.0, "flange_height_mm": 40.0, "flange_angle_degrees": 90.0,
+                                            "flange_length_mm": 80.0, "bend_radius_mm": 4.0, "tab_inset_mm": 1.0, "relief_width_mm": 1.0,
+                                            "relief_depth_mm": 6.0}
+    assert rebuilt.description["moves"][0]["outline"]["is"] == "rectangle"
+    assert rebuilt.notes[-1] == ("A tab stands 1 mm in from the edge of the sheet beside it, where the walls meet drawn sharp: half the "
+                                 "wall's thickness, its outside face flush with that edge.")
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+    # the reliefs made deeper and the tab longer, the part is drawn again with them
+    changed = {**rebuilt.description["sizes"], "relief_depth_mm": 9.0, "flange_length_mm": 100.0}
+    drawn = part_recipe.draw_recipe(part_recipe.read_recipe({**rebuilt.description, "sizes": changed}), tmp_path / "changed.step")
+    plate = next(w for w in drawn.part_map["walls"] if w["id"] == drawn.features["plate"]["wall"])
+    assert plate["area_mm2"] == pytest.approx(61 * 160 - 100 * 5 - 2 * 1 * 10)
+
+
+@pytest.mark.parametrize("bottom", [6.0, 5.0])
+def test_a_solid_tab_with_round_ended_reliefs_is_rebuilt_with_its_reliefs_obround(tmp_path, bottom):
+    # the same CAD tab, its reliefs 2 mm wide and round-ended (Onshape's obround, Fusion's round): a half circle of radius 1 at the
+    # bottom, `bottom` mm from where the walls meet drawn sharp (ADR-0226 amendment 13); at 5 mm the round starts where the bend
+    # ends, 4 mm in, and the reliefs' straight sides stop there
+    prof = bent_profile([(60, 0), (0, 0), (0, 40)], [4.0], 2.0, 80.0)
+
+    def build(occ):
+        prof(occ)
+        occ.synchronize()
+        tab = occ.getEntities(3)
+        plate = occ.addBox(-1, -40, -1, 61, 160, 2)
+        cuts = [(3, occ.addBox(-2, y, -2, bottom + 1, 2, 4)) for y in (-2, 80)] + [(3, occ.addBox(-2, 0, -2, 6, 80, 4))]
+        cuts += [(3, occ.addCylinder(bottom - 1, y, -2, 0, 0, 4, 1)) for y in (-1, 81)]
+        cut, _ = occ.cut([(3, plate)], cuts)
+        occ.fuse(tab, cut)
+
+    found, _ = solid(tmp_path, "round", build)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == {"width_mm": 61.0, "length_mm": 160.0, "flange_height_mm": 40.0, "flange_angle_degrees": 90.0,
+                                            "flange_length_mm": 80.0, "bend_radius_mm": 4.0, "tab_inset_mm": 1.0, "relief_width_mm": 2.0,
+                                            "relief_depth_mm": bottom}
+    assert rebuilt.description["moves"][1]["relief_shape"] == "obround"
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def cad_tabs(*tabs, shape=None):
+    """A plate with tabs as a CAD program draws them: each (id, length, middle along the far side or None at its end, inset, relief
+    (width, depth) or None, bend radius or None); `shape` the reliefs' shape where it is stated."""
+    moves = [{"id": "plate", "move": "sheet", "outline": {"is": "rectangle", "width_mm": 120, "length_mm": 200}}]
+    for ident, length, along, inset, relief, bend in tabs:
+        move = {"id": ident, "move": "flange", "on": {"wall": "plate", "edge_at_mm": FAR}, "height_mm": 50, "angle_degrees": 90,
+                "side": "a", "length_mm": length, "along_mm": along if along is not None else 120 - length / 2}
+        move |= {"inset_mm": inset} if inset else {}
+        move |= {"relief_width_mm": relief[0], "relief_depth_mm": relief[1]} if relief else {}
+        move |= {"relief_shape": shape} if relief and shape else {}
+        moves.append(move | ({"bend_radius_mm": bend} if bend else {}))
+    return {"schema": "anisotropy.drawn-part.v2", "moves": moves}
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("recipe, sizes", [
+    (cad_tabs(("tab", 40, 45, 1, (1.5, 5), None)), {"tab_inset_mm": 1.0, "relief_width_mm": 1.5, "relief_depth_mm": 5.0}),
+    (cad_tabs(("tab", 40, 45, 1, None, 3)), {"tab_inset_mm": 1.0, "bend_radius_mm": 3.0}),
+    (cad_tabs(("tab", 40, 45, None, (2, 6), 3)), {"relief_width_mm": 2.0, "relief_depth_mm": 6.0, "bend_radius_mm": 3.0}),
+    (cad_tabs(("tab", 40, 45, None, (3, 5), None)), {"relief_width_mm": 3.0, "relief_depth_mm": 5.0}),
+    (cad_tabs(("tab", 40, None, 1, (1.5, 5), 3)), {"tab_inset_mm": 1.0, "relief_width_mm": 1.5, "relief_depth_mm": 5.0}),
+    (cad_tabs(("tab", 40, None, 1, None, 3)), {"tab_inset_mm": 1.0, "flange_length_mm": 40.0}),
+    (cad_tabs(("one", 30, 20, 1, (1, 5), 3), ("two", 30, 80, 2, (1, 6), 3)),
+     {"tab_inset_a_mm": 1.0, "tab_inset_b_mm": 2.0, "relief_a_width_mm": 1.0, "relief_a_depth_mm": 5.0, "relief_b_width_mm": 1.0,
+      "relief_b_depth_mm": 6.0}),
+])
+def test_tabs_set_in_and_relieved_are_rebuilt_by_their_inset_and_reliefs_whichever_face_up_the_file_lies(tmp_path, flip, recipe, sizes):
+    # the sheet's outline is the rectangle each tab is set in from: its insets and reliefs sizes of their own, a letter each where
+    # tabs differ; a tab run to the end of its side is relieved at its other end only, and set in, its corner moves in
+    found = drawn_file(tmp_path, "tabs", recipe, flip=flip)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    got = rebuilt.description["sizes"]
+    assert {k: got[k] for k in sizes} == sizes and (got["width_mm"], got["length_mm"]) == (120.0, 200.0)
+    assert not any(name.startswith("step_") for name in got) and rebuilt.description["moves"][0]["outline"]["is"] == "rectangle"
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("recipe", [
+    cad_tabs(("tab", 40, 45, 1, (2, 6), 3), shape="obround"),
+    cad_tabs(("tab", 40, 45, None, (3, 5), None), shape="obround"),
+    cad_tabs(("tab", 40, None, 1, (2, 6), 3), shape="obround"),
+    cad_tabs(("tab", 40, 45, 1, (2, 4), 3), shape="obround"),  # the round starts where the bend ends
+])
+def test_tabs_with_round_ended_reliefs_are_rebuilt_obround_whichever_face_up_the_file_lies(tmp_path, flip, recipe):
+    found = drawn_file(tmp_path, "round", recipe, flip=flip)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    move = recipe["moves"][1]
+    got = rebuilt.description["sizes"]
+    assert (got["relief_width_mm"], got["relief_depth_mm"]) == (move["relief_width_mm"], move["relief_depth_mm"])
+    assert rebuilt.description["moves"][1]["relief_shape"] == "obround" and not any(name.startswith("step_") for name in got)
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_a_sheet_stepped_unevenly_beside_a_tab_keeps_its_own_corners(tmp_path):
+    # beside one end of the tab the sheet steps out 1 mm, beside the other 2 mm: no one inset says both, so the outline is a polygon
+    # of its own corners, as before amendment 12, and the tab stands on its side between the steps
+    def build(occ):
+        points = [(0, 0), (120, 0), (120, 202), (80, 202), (80, 200), (40, 200), (40, 201), (0, 201)]
+        tags = [occ.addPoint(x, y, 0) for x, y in points]
+        occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(tags[k], tags[(k + 1) % len(tags)]) for k in range(len(tags))])])
+        occ.addRectangle(40, 200, 0, 40, 50)
+        occ.rotate([(2, occ.getEntities(2)[-1][1])], 40, 200, 0, 1, 0, 0, math.pi / 2)
+        occ.fragment(occ.getEntities(2), [])
+
+    found = surfaces(tmp_path, "uneven", build)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    got = rebuilt.description["sizes"]
+    assert rebuilt.description["moves"][0]["outline"]["is"] == "polygon" and not any(n.startswith(("tab_inset", "relief")) for n in got)
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_tabs_read_as_set_in_that_leave_the_part_unread_are_read_again_as_the_outlines_own_corners(tmp_path, monkeypatch):
+    # whatever stops a part read with its tabs set in, it is read again as it was before amendment 12 rather than not at all
+    from anisotropy_fea import part_rebuild
+
+    found = drawn_file(tmp_path, "tab", cad_tabs(("tab", 40, 45, 1, (1.5, 5), 3)))
+    standing = part_rebuild._standing
+
+    def refusing(*args, **kwargs):
+        if len(args) > 5 and args[5]:
+            raise part_rebuild._NotRead("a reading this test refuses")
+        return standing(*args, **kwargs)
+
+    monkeypatch.setattr(part_rebuild, "_standing", refusing)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == () and rebuilt.description["moves"][0]["outline"]["is"] == "polygon"
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
@@ -771,6 +949,474 @@ def test_a_bent_part_drawn_as_surfaces_is_rebuilt_as_the_description_it_was_draw
     assert answer["notes"] == ["Its bends' radius is the radius of the surface drawn, the middle of the wall's thickness."]
 
 
+# --- walls standing on each other: one section swept along a length (ADR-0226 amendment 15) -------------------------------------------
+
+
+def _s(name, times=None, plus=None):
+    ref = {"size": name}
+    if times is not None:
+        ref["times"] = times
+    if plus is not None:
+        ref["plus"] = plus
+    return ref
+
+
+def swept(sizes, main, *branches):
+    """A part of one section swept along x, as another CAD program would draw it: its walls the segments of polylines, each branch
+    standing on one before it."""
+    return {"schema": "anisotropy.drawn-part.v2", "sizes": {**sizes, "long_mm": sizes.get("long_mm", 400)},
+            "moves": [{"id": "beam", "move": "profile", "section_mm": main, "branches_mm": list(branches), "length_mm": _s("long_mm"),
+                       "along": "x"}]}
+
+
+WING_BOX = swept({"w_mm": 300, "h_mm": 60, "in_mm": 30, "long_mm": 800}, [[0, 0], [_s("w_mm"), 0]],
+                 [[_s("in_mm"), 0], [_s("in_mm"), _s("h_mm")]],
+                 [[_s("w_mm", plus=_s("in_mm", -1)), 0], [_s("w_mm", plus=_s("in_mm", -1)), _s("h_mm")]],
+                 [[0, _s("h_mm")], [_s("w_mm"), _s("h_mm")]])
+SECTIONS = [
+    pytest.param(WING_BOX, {"width_mm": 300, "height_mm": 60, "length_mm": 800, "step_x1_mm": 30}, id="wing box, skins past its spars"),
+    pytest.param(swept({"b_mm": 80, "h_mm": 120, "long_mm": 600}, [[0, 0], [_s("b_mm"), 0]],
+                       [[_s("b_mm", 0.5), 0], [_s("b_mm", 0.5), _s("h_mm")]], [[0, _s("h_mm")], [_s("b_mm"), _s("h_mm")]]),
+                 {"width_mm": 80, "height_mm": 120, "length_mm": 600}, id="I beam"),
+    pytest.param(swept({"w_mm": 300, "h_mm": 25, "long_mm": 500, "a_mm": 40, "b_mm": 130, "c_mm": 240}, [[0, 0], [_s("w_mm"), 0]],
+                       *[[[_s(k), 0], [_s(k), _s("h_mm")]] for k in ("a_mm", "b_mm", "c_mm")]),
+                 {"width_mm": 300, "height_mm": 25, "length_mm": 500, "step_x1_mm": 40, "step_x2_mm": 130, "step_x3_mm": 240},
+                 id="panel with three blades"),
+    pytest.param(swept({"w_mm": 100, "h_mm": 30, "lip_mm": 12, "a_mm": 35}, [[0, 0], [_s("w_mm"), 0]],
+                       [[_s("a_mm"), 0], [_s("a_mm"), _s("h_mm")], [_s("a_mm", plus=_s("lip_mm")), _s("h_mm")]]),
+                 {"width_mm": 100, "height_mm": 30, "length_mm": 400, "step_x1_mm": 35, "step_x2_mm": 47}, id="lipped blade"),
+    pytest.param(swept({"w_mm": 100, "h_mm": 30, "a_mm": 35, "lean_mm": 17.3205}, [[0, 0], [_s("w_mm"), 0]],
+                       [[_s("a_mm"), 0], [_s("a_mm", plus=_s("lean_mm")), _s("h_mm")]]),
+                 {"width_mm": 100, "height_mm": 30, "length_mm": 400, "step_x1_mm": 35, "step_x2_mm": 52.3205}, id="leaning blade"),
+    # amendment 17: a wall drawn in two pieces where a wall stands between them, as a surface model drawn for meshing draws it
+    pytest.param(swept({"b_mm": 80, "h_mm": 120, "long_mm": 600}, [[0, 0], [_s("b_mm", 0.5), 0], [_s("b_mm"), 0]],
+                       [[_s("b_mm", 0.5), 0], [_s("b_mm", 0.5), _s("h_mm")]], [[0, _s("h_mm")], [_s("b_mm", 0.5), _s("h_mm")], [_s("b_mm"), _s("h_mm")]]),
+                 {"width_mm": 80, "height_mm": 120, "length_mm": 600}, id="I beam, its flanges in two pieces at its web"),
+    pytest.param(swept({"w_mm": 100, "h_mm": 30, "a_mm": 35, "lean_mm": 17.3205}, [[0, 0], [_s("a_mm"), 0], [_s("w_mm"), 0]],
+                       [[_s("a_mm"), 0], [_s("a_mm", plus=_s("lean_mm")), _s("h_mm")]]),
+                 {"width_mm": 100, "height_mm": 30, "length_mm": 400, "step_x1_mm": 35, "step_x2_mm": 52.3205},
+                 id="leaning blade, its skin in two pieces at it"),
+    pytest.param(swept({"w_mm": 200, "h_mm": 30, "d_mm": 20, "a_mm": 50, "b_mm": 150}, [[0, 0], [_s("w_mm"), 0]],
+                       [[_s("a_mm"), 0], [_s("a_mm"), _s("h_mm")]], [[_s("b_mm"), 0], [_s("b_mm"), _s("d_mm", -1)]]),
+                 {"width_mm": 200, "height_mm": 50, "length_mm": 400, "step_x1_mm": 50, "step_z1_mm": 20}, id="blades on both faces"),
+]
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("recipe, sizes", SECTIONS)
+def test_walls_standing_on_each_other_are_one_section_swept_along_its_length_wherever_the_file_lies(tmp_path, flip, recipe, sizes):
+    # the section's places are sizes from the corner where x and z are least: x across, z from the wall most walls stand on toward
+    # them, y along the length; a place half way across is half the width, a place as far in from the far side as one from the near
+    # side is the width less it; the description is the same whichever way the file was turned
+    found = drawn_file(tmp_path, "beam", recipe, flip=flip)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == pytest.approx(sizes)
+    (move,) = rebuilt.description["moves"]
+    assert (move["id"], move["move"], move["along"], len(move["branches_mm"])) == ("section", "profile", "y", len(recipe["moves"][0]["branches_mm"]))
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_a_rebuilt_wing_box_moves_both_spars_by_their_one_inset_and_its_skins_by_its_height(tmp_path):
+    found = drawn_file(tmp_path, "box", WING_BOX)
+    rebuilt = rebuild(found)
+    (move,) = rebuilt.description["moves"]
+    assert move["branches_mm"][1][0][0] == {"size": "width_mm", "plus": {"size": "step_x1_mm", "times": -1}}  # the rear spar's place
+    changed = {**rebuilt.description["sizes"], "step_x1_mm": 50.0, "height_mm": 70.0}
+    drawn = part_recipe.draw_recipe(part_recipe.read_recipe({**rebuilt.description, "sizes": changed}), tmp_path / "moved.step")
+    centres = {f: drawn.features[f]["centre_mm"] for f in ("section.1", "section.2", "section.3", "section.4")}
+    assert centres == pytest.approx({"section.1": [150, 400, 0], "section.2": [50, 400, 35], "section.3": [250, 400, 35],
+                                     "section.4": [150, 400, 70]})
+
+
+def short_blade(occ):
+    # a 30 mm blade standing on a 100 x 400 skin along half its length
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade = occ.addRectangle(0, 0, 0, 200, 30)
+    occ.rotate([(2, blade)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.rotate([(2, blade)], 0, 0, 0, 0, 0, 1, math.pi / 2)
+    occ.translate([(2, blade)], 50, 100, 0)
+
+
+def holed_blade(occ):
+    # a blade along the whole skin, with a lightening hole
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade = occ.addRectangle(0, 0, 0, 400, 30)
+    occ.cut([(2, blade)], [(2, occ.addDisk(200, 15, 0, 8, 8))])
+    occ.rotate(occ.getEntities(2)[-1:], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.rotate(occ.getEntities(2)[-1:], 0, 0, 0, 0, 0, 1, math.pi / 2)
+    occ.translate(occ.getEntities(2)[-1:], 50, 0, 0)
+
+
+def boxed_web(occ):
+    # a closed box of four walls meeting at corners, a web standing inside it from its floor to its lid
+    for x, y, z, dx, dz in ((0, 0, 0, 100, 0), (0, 0, 40, 100, 0), (0, 0, 0, 0, 40), (100, 0, 0, 0, 40), (50, 0, 0, 0, 40)):
+        tags = [occ.addPoint(*p) for p in ((x, y, z), (x + dx, y, z + dz), (x + dx, 300, z + dz), (x, 300, z))]
+        occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(tags[k], tags[(k + 1) % 4]) for k in range(4)])])
+
+
+def two_boxes(occ):
+    # two closed boxes side by side, a web between them standing inside a wall of each
+    for x, z, dx, dz in ((0, 0, 100, 0), (0, 40, 100, 0), (0, 0, 0, 40), (100, 0, 0, 40), (200, 0, 100, 0), (200, 40, 100, 0),
+                         (200, 0, 0, 40), (300, 0, 0, 40), (100, 20, 100, 0)):
+        tags = [occ.addPoint(*p) for p in ((x, 0, z), (x + dx, 0, z + dz), (x + dx, 300, z + dz), (x, 300, z))]
+        occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(tags[k], tags[(k + 1) % 4]) for k in range(4)])])
+
+
+def solid_tee(occ):
+    occ.fuse([(3, occ.addBox(0, 0, 0, 100, 400, 2))], [(3, occ.addBox(49, 0, 2, 2, 400, 30))])
+
+
+def finned_tube(occ):
+    # a tube 40 mm across, 1.5 mm thick, a fin 3 mm thick standing on it along its length, in one solid
+    tube, _ = occ.cut([(3, occ.addCylinder(0, 0, 0, 300, 0, 0, 20))], [(3, occ.addCylinder(-1, 0, 0, 302, 0, 0, 18.5))])
+    occ.fuse(tube, [(3, occ.addBox(0, -1.5, 19, 300, 3, 40))])
+
+
+def welded_tee(occ):
+    # a 4 mm flange 60 wide, a 2 mm web 30 tall standing on it 11 mm from one side: a machined T, its walls of two thicknesses
+    occ.fuse([(3, occ.addBox(0, 0, 0, 400, 60, 4))], [(3, occ.addBox(0, 10, 4, 400, 2, 30))])
+
+
+def machined_i(occ):
+    # flanges 60 wide and 6 thick, a 4 mm web between them, 100 deep and 500 long
+    occ.fuse([(3, occ.addBox(0, 0, 0, 500, 60, 6))], [(3, occ.addBox(0, 28, 6, 500, 4, 88)), (3, occ.addBox(0, 0, 94, 500, 60, 6))])
+
+
+def extruded_box(occ, web=False):
+    # a box 100 x 40 outside, 3 mm walls, 400 long; with a 3 mm web half way across, two cells
+    inside = [(0, 3, 3, 400, 94, 34)] if not web else [(0, 3, 3, 400, 45.5, 34), (0, 51.5, 3, 400, 45.5, 34)]
+    occ.cut([(3, occ.addBox(0, 0, 0, 400, 100, 40))], [(3, occ.addBox(*box)) for box in inside])
+
+
+def welded_channel(occ):
+    # a floor 80 wide and two walls 43 tall, 3 mm thick, 300 long: a channel welded or machined
+    occ.fuse([(3, occ.addBox(0, 0, 0, 300, 80, 3))], [(3, occ.addBox(0, 0, 3, 300, 3, 40)), (3, occ.addBox(0, 77, 3, 300, 3, 40))])
+
+
+def holed_tee(occ):
+    # solid_tee with an 8 mm hole through its flange, 20 mm from one side and 100 from one end
+    tee, _ = occ.fuse([(3, occ.addBox(0, 0, 0, 400, 60, 3))], [(3, occ.addBox(0, 28.5, 3, 400, 3, 30))])
+    occ.cut(tee, [(3, occ.addCylinder(100, 20, -1, 0, 0, 5, 4))])
+
+
+SHARP = "The sizes are their mid-surfaces', where the walls meet drawn sharp: the layup gives the thickness."
+SOLID_WALLS = [  # amendment 19: each the part drawn sharp at its walls' mid-surfaces, its sizes, and its walls' thickness
+    pytest.param(solid_tee, {"width_mm": 100, "height_mm": 31, "length_mm": 400}, "2", id="tee"),
+    pytest.param(welded_tee, {"width_mm": 60, "height_mm": 32, "length_mm": 400, "step_x1_mm": 11}, "4 and 2", id="tee-off-middle"),
+    pytest.param(machined_i, {"width_mm": 60, "height_mm": 94, "length_mm": 500}, "6 and 4", id="i-beam"),
+    pytest.param(extruded_box, {"width_mm": 97, "height_mm": 37, "length_mm": 400}, "3", id="box"),
+    pytest.param(lambda occ: extruded_box(occ, web=True), {"width_mm": 97, "height_mm": 37, "length_mm": 400}, "3", id="box-with-web"),
+    pytest.param(welded_l, {"width_mm": 59, "length_mm": 80, "flange_height_mm": 39, "flange_angle_degrees": 90}, "2", id="angle"),
+    pytest.param(welded_channel, {"width_mm": 77, "length_mm": 300, "flanges_height_mm": 41.5, "flanges_angle_degrees": 90}, "3",
+                 id="channel"),
+    pytest.param(holed_tee, {"width_mm": 60, "height_mm": 31.5, "length_mm": 400, "hole_diameter_mm": 8, "hole_along_mm": 300,
+                             "hole_across_mm": 20}, "3", id="tee-with-a-hole"),
+]
+
+
+@pytest.mark.parametrize(("build", "sizes", "thick"), SOLID_WALLS)
+def test_a_solid_of_flat_walls_meeting_sharp_is_rebuilt_at_their_mid_surfaces_drawn_sharp(tmp_path, build, sizes, thick):
+    # amendment 19: a machined, extruded or welded part (a T, an I, a box, an angle, a channel), turned and shifted as a file from
+    # anywhere is, rebuilt as the same part drawn as surfaces at its walls' mid-surfaces meeting sharp, and proved against the file
+    found, _ = solid(tmp_path, "solid", build)
+    answer = rebuild_part(found, tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == pytest.approx(sizes)
+    assert answer["notes"] == [f"The file's walls are {thick} mm thick. {SHARP}"]
+
+
+def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
+    assert rebuild(surfaces(tmp_path, "grid", blade_each_way)).reasons == (
+        "Its walls are not one section swept along one length (each square to the section, two sides of each along the part), and a "
+        "part whose walls stand on each other is rebuilt as such a section today",)
+    assert rebuild(surfaces(tmp_path, "cells", two_boxes)).reasons == (
+        "Its walls close round two cells at corners apart from each other, and a section is rebuilt with one closed polyline, its "
+        "branches standing on it, today",)
+    found, _ = solid(tmp_path, "finned", finned_tube)  # amendment 19: a solid's walls meet sharp, one of them not flat
+    assert rebuild(found).reasons == (
+        "Its walls W1 and W2 meet at a sharp corner in a solid, and such a solid is rebuilt where its walls are each flat, of one "
+        "thickness and edged straight, and each two meet once, at a corner or one standing on the other inside its outline",)
+    # amendment 17: a wall in two pieces is one wall of the section only where one wall stands between them
+    assert rebuild(surfaces(tmp_path, "pieces", skin_in_pieces)).reasons == (
+        "Its walls W1 and W2 run on from each other in one plane (one wall drawn in pieces) with no wall standing where they meet, which "
+        "is not rebuilt yet",)
+    # amendment 20: a cross rebuilds, but two blades leaning apart from where a skin's pieces meet are no cross
+    assert rebuild(surfaces(tmp_path, "vee", vee_on_pieces)).reasons == (
+        "More than one wall stands where its walls W1 and W2 run on from each other, which is not rebuilt yet",)
+
+
+def skin_in_pieces(occ):
+    # a skin drawn as two pieces side by side, and a blade standing on one of them away from where they meet
+    occ.addRectangle(0, 0, 0, 50, 400)
+    occ.addRectangle(50, 0, 0, 50, 400)
+    blade = occ.addRectangle(0, 0, 0, 400, 30)
+    occ.rotate([(2, blade)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.rotate([(2, blade)], 0, 0, 0, 0, 0, 1, math.pi / 2)
+    occ.translate([(2, blade)], 75, 0, 0)
+
+
+def crossed_skin(occ):
+    # a skin drawn as two pieces with a blade standing on each face where they meet
+    occ.addRectangle(0, 0, 0, 50, 400)
+    occ.addRectangle(50, 0, 0, 50, 400)
+    for z in (0, -30):
+        blade = occ.addRectangle(0, 0, 0, 400, 30)
+        occ.rotate([(2, blade)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+        occ.rotate([(2, blade)], 0, 0, 0, 0, 0, 1, math.pi / 2)
+        occ.translate([(2, blade)], 50, 0, z)
+
+
+def blade(occ, x, z, height, length=400):
+    """A blade along y from 0, at x, from z up `height`."""
+    made = occ.addRectangle(0, 0, 0, length, height)
+    occ.rotate([(2, made)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.rotate([(2, made)], 0, 0, 0, 0, 0, 1, math.pi / 2)
+    occ.translate([(2, made)], x, 0, z)
+
+
+def vee_on_pieces(occ):
+    # a skin drawn as two pieces with two blades leaning apart from where they meet
+    occ.addRectangle(0, 0, 0, 50, 400)
+    occ.addRectangle(50, 0, 0, 50, 400)
+    for lean in (1, -1):
+        made = occ.addRectangle(0, 0, 0, 400, 30)
+        occ.rotate([(2, made)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+        occ.rotate([(2, made)], 0, 0, 0, 0, 0, 1, math.pi / 2)
+        occ.rotate([(2, made)], 0, 0, 0, 0, 1, 0, lean * math.pi / 4)
+        occ.translate([(2, made)], 50, 0, 0)
+
+
+def whole_skin_crossed(occ):
+    # a whole skin with a blade in two pieces, one standing on each face of it where the other stands
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade(occ, 50, 0, 30)
+    blade(occ, 50, -30, 30)
+
+
+def blade_through(x, below, above):
+    def build(occ):  # a whole blade drawn through a whole skin
+        occ.addRectangle(0, 0, 0, 100, 400)
+        blade(occ, x, -below, below + above)
+    return build
+
+
+def skin_pieces_on_a_blade(occ):
+    # a skin drawn as two pieces, each standing on a whole blade passing between them
+    occ.addRectangle(0, 0, 0, 50, 400)
+    occ.addRectangle(50, 0, 0, 50, 400)
+    blade(occ, 50, -30, 60)
+
+
+HALF_UP, HALF_ACROSS = _s("height_mm", 0.5), _s("width_mm", 0.5)
+
+
+@pytest.mark.parametrize(("build", "sizes", "section", "branch"), [
+    # all four pieces: each pair one polyline, crossing where both run straight on
+    (crossed_skin, {"width_mm": 100, "height_mm": 60, "length_mm": 400},
+     [[0, HALF_UP], [HALF_ACROSS, HALF_UP], [_s("width_mm"), HALF_UP]], [[HALF_ACROSS, 0], [HALF_ACROSS, HALF_UP], [HALF_ACROSS, _s("height_mm")]]),
+    # a whole skin: the blade's two pieces one polyline running straight on through it
+    (whole_skin_crossed, {"width_mm": 100, "height_mm": 60, "length_mm": 400},
+     [[0, HALF_UP], [_s("width_mm"), HALF_UP]], [[HALF_ACROSS, 0], [HALF_ACROSS, HALF_UP], [HALF_ACROSS, _s("height_mm")]]),
+    # the skin's pieces standing on a whole blade: the blade is the wall they stand on, so it is the section's base
+    (skin_pieces_on_a_blade, {"width_mm": 60, "height_mm": 100, "length_mm": 400},
+     [[0, HALF_UP], [_s("width_mm"), HALF_UP]], [[HALF_ACROSS, 0], [HALF_ACROSS, HALF_UP], [HALF_ACROSS, _s("height_mm")]]),
+    # a whole blade through a whole skin, off its middle both ways: two places their own sizes
+    (blade_through(30, 20, 40), {"width_mm": 100, "height_mm": 60, "length_mm": 400, "step_x1_mm": 30, "step_z1_mm": 20},
+     [[0, _s("step_z1_mm")], [_s("width_mm"), _s("step_z1_mm")]], [[_s("step_x1_mm"), 0], [_s("step_x1_mm"), _s("height_mm")]]),
+])
+def test_a_cross_is_rebuilt_as_a_skin_and_a_blade_crossing_it_as_the_file_draws_them(tmp_path, build, sizes, section, branch):
+    # ADR-0226 amendment 20: a blade crossing a skin, each whole or in two pieces where they cross, is the section the description
+    # draws: the skin and the blade each one polyline, running straight on where it is drawn in two pieces; the file's part again
+    found = surfaces(tmp_path, "cross", build)
+    answer = rebuild_part(found, tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == pytest.approx(sizes)
+    (move,) = answer["description"]["moves"]
+    assert (move["section_mm"], move["branches_mm"]) == (section, [branch])
+
+
+def blade_each_way(occ):
+    # a blade along a skin's length and a rib across it, standing apart: no one way every wall runs
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade(occ, 50, 0, 30)
+    rib = occ.addRectangle(0, 0, 0, 40, 30)
+    occ.rotate([(2, rib)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.translate([(2, rib)], 0, 200, 0)
+
+
+def flush_blade(occ):
+    # a blade standing on a skin from one of its ends, stopping 100 mm short of the other
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade(occ, 50, 0, 30, length=300)
+
+
+def tee_running_out(occ):
+    # a T stiffener, a blade 40 tall and a cap 40 wide on it, standing on a 200 x 400 skin from 50 to 300 along it
+    occ.addRectangle(0, 0, 0, 200, 400)
+    blade(occ, 100, 0, 40, length=250)
+    occ.translate([(2, occ.getEntities(2)[-1][1])], 0, 50, 0)
+    occ.addRectangle(80, 50, 40, 40, 250)
+
+
+def machined_run_out(occ):
+    # a 2 mm skin 100 x 400 with a 2 mm blade 30 tall machined on its middle from 100 to 300 along it
+    occ.fuse([(3, occ.addBox(0, 0, 0, 100, 400, 2))], [(3, occ.addBox(49, 100, 2, 2, 200, 30))])
+
+
+def angle_cut_back(occ):
+    # an angle stiffener standing on a skin, its leg along the skin's whole length and its other leg cut back to half of it
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade(occ, 50, 0, 30)
+    occ.addRectangle(50, 0, 30, 20, 200)
+
+
+@pytest.mark.parametrize(("build", "sizes", "along"), [
+    # a blade on the middle of a skin, as far short of each end: one size, the far place that size taken back from the length
+    (short_blade, {"width_mm": 100, "height_mm": 30, "length_mm": 400, "step_y1_mm": 100},
+     [[_s("step_y1_mm"), _s("length_mm", plus=_s("step_y1_mm", -1))]]),
+    # from one end of the skin
+    (flush_blade, {"width_mm": 100, "height_mm": 30, "length_mm": 400, "step_y1_mm": 300}, [[0, _s("step_y1_mm")]]),
+    # a T stiffener running out: its blade and its cap along one part, two places their own sizes
+    (tee_running_out, {"width_mm": 200, "height_mm": 40, "length_mm": 400, "step_x1_mm": 80, "step_y1_mm": 50, "step_y2_mm": 300},
+     [[_s("step_y1_mm"), _s("step_y2_mm")], [_s("step_y1_mm"), _s("step_y2_mm")]]),
+])
+def test_a_wall_stopping_short_of_the_parts_ends_is_rebuilt_where_it_starts_and_ends_along_the_part(tmp_path, build, sizes, along):
+    # ADR-0226 amendment 21: a stiffener running out on a skin, turned and shifted as a file from anywhere is, rebuilt as the section
+    # with its branch along part of the length, each place where a wall starts or ends a size, and proved against the file
+    found = surfaces(tmp_path, "runs-out", build)
+    answer = rebuild_part(found, tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == pytest.approx(sizes)
+    (move,) = answer["description"]["moves"]
+    assert move["branches_along_mm"] == along
+
+
+def test_a_machined_stiffener_running_out_is_rebuilt_at_its_walls_mid_surfaces(tmp_path):
+    # amendments 19 and 21: the solid's blade stops short of the skin's ends; at the mid-surfaces it stands from the skin's
+    found, _ = solid(tmp_path, "machined", machined_run_out)
+    answer = rebuild_part(found, tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == pytest.approx(
+        {"width_mm": 100, "height_mm": 31, "length_mm": 400, "step_y1_mm": 100})
+    assert answer["notes"] == [f"The file's walls are 2 mm thick. {SHARP}"]
+
+
+def test_walls_of_one_polyline_running_along_different_lengths_are_not_rebuilt_yet(tmp_path):
+    # amendment 21: a polyline runs along one part of the length; an angle whose leg is cut back is said, never guessed
+    reasons = rebuild(surfaces(tmp_path, "cut-back", angle_cut_back)).reasons
+    assert len(reasons) == 1 and "run along different lengths of the part, which is not rebuilt yet" in reasons[0], reasons
+
+
+def test_an_i_beam_drawn_for_meshing_with_its_flanges_in_two_pieces_at_its_web_is_rebuilt_as_one_section(tmp_path):
+    # amendment 17: the library's I beam, each flange two walls running on from each other where the web stands, is the I beam the
+    # description draws: each flange one polyline through the web's place, half the width across, the web a branch standing there
+    path = Path(__file__).resolve().parents[2] / "library" / "fe-examples" / "i-beam-loaded-at-its-tip.step"
+    answer = rebuild_part(part_map.read_part_map(path), tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == {"width_mm": 20, "height_mm": 40, "length_mm": 200}
+    half, height = _s("width_mm", 0.5), _s("height_mm")
+    (move,) = answer["description"]["moves"]
+    assert (move["section_mm"], move["branches_mm"]) == ([[0, 0], [half, 0], [_s("width_mm"), 0]],
+                                                         [[[half, 0], [half, height]], [[0, height], [half, height], [_s("width_mm"), height]]])
+
+
+def test_a_blades_lightening_hole_is_a_hole_in_its_wall_placed_along_the_part_and_across_it(tmp_path):
+    # ADR-0226 amendment 16: a blade drawn by another CAD program with a hole through it half way along and half way up: the hole is
+    # a cutout in the blade's wall of the section, each place half the size it is centred on
+    answer = rebuild_part(surfaces(tmp_path, "holed", holed_blade), tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == {"width_mm": 100, "height_mm": 30, "length_mm": 400, "hole_diameter_mm": 16}
+    assert answer["description"]["moves"][1] == {
+        "id": "hole", "move": "cutout", "in": "section.2", "shape": {"is": "round", "diameter_mm": {"size": "hole_diameter_mm"}},
+        "at_mm": [{"size": "length_mm", "times": 0.5}, {"size": "height_mm", "times": 0.5}]}
+
+
+def _holed_wing_box():
+    """`WING_BOX` with three lightening holes in each spar, half way up, the first 100 mm from one end, and an access slot in its upper
+    skin nearer the other end: alike across its section and up it, but not end to end."""
+    half_up = _s("h_mm", 0.5)
+    row = {"count": 3, "step_mm": [150, 0]}
+    holes = [{"id": f"spar-{k}-holes", "move": "cutout", "in": f"beam.{k}", "shape": {"is": "round", "diameter_mm": 30},
+              "at_mm": [100, half_up], "repeat": row} for k in (2, 3)]
+    slot = {"id": "access", "move": "cutout", "in": "beam.4", "shape": {"is": "slot", "length_mm": 120, "width_mm": 50, "angle_degrees": 0},
+            "at_mm": [600, _s("w_mm", 0.5)]}
+    return {**WING_BOX, "moves": [*WING_BOX["moves"], *holes, slot]}
+
+
+def test_a_wing_box_with_holes_in_its_spars_and_skin_is_rebuilt_alike_however_the_file_was_turned(tmp_path):
+    # ADR-0226 amendment 16: a section alike both ways across it and up it is laid in the axes whose holes come first, so the file
+    # turned end for end or upside down gives the same description; it is the file's part, and its holes move with the sizes
+    recipe = _holed_wing_box()
+    turns = [(TURNED, False), (TURNED, True), (((0.0, 0.0, 1.0), 180.0, (5.0, 6.0, 7.0)), False), (((0.0, 1.0, 0.0), 180.0, (0.0, 0.0, 0.0)), True)]
+    found = [drawn_file(tmp_path, f"box-{n}", recipe, turned=turned, flip=flip) for n, (turned, flip) in enumerate(turns)]
+    rebuilt = [rebuild(one) for one in found]
+    assert all(r.reasons == () and r.description == rebuilt[0].description for r in rebuilt)
+    sizes = rebuilt[0].description["sizes"]
+    assert {k: sizes[k] for k in ("width_mm", "height_mm", "length_mm", "step_x1_mm", "hole_diameter_mm", "hole_1_along_mm",
+                                   "hole_1_count", "hole_1_pitch_mm", "hole_2_count", "slot_length_mm", "slot_width_mm")} == {
+        "width_mm": 300, "height_mm": 60, "length_mm": 800, "step_x1_mm": 30, "hole_diameter_mm": 30, "hole_1_along_mm": 100,
+        "hole_1_count": 3, "hole_1_pitch_mm": 150, "hole_2_count": 3, "slot_length_mm": 120, "slot_width_mm": 50}
+    holes = [m for m in rebuilt[0].description["moves"] if m["move"] == "cutout"]
+    assert [m["at_mm"][1] for m in holes if m["shape"]["is"] == "round"] == [_s("height_mm", 0.5)] * 2  # half way up each spar
+    for n, (one, again) in enumerate(zip(found, rebuilt, strict=True)):
+        assert prove(again.description, again.motion, one, tmp_path / f"again-{n}.step") == (True, [])
+    deeper = part_recipe.draw_recipe(part_recipe.read_recipe({**rebuilt[0].description, "sizes": {**sizes, "height_mm": 80.0}}),
+                                     tmp_path / "deeper.step")
+    skin = deeper.features[next(m["in"] for m in holes if m["shape"]["is"] == "slot")]["wall"]
+    assert {round(f["centre_mm"][2], 6) for f in deeper.features.values() if f["is"] == "hole" and f["wall"] != skin} == {40.0}
+
+
+def closed(sizes, main, *branches, cutouts=()):
+    """A part of one section swept along x whose section closes round a cell (ADR-0226 amendment 18), as another CAD program would draw
+    it: a box beam, a box with webs inside it or walls standing on it."""
+    move = {"id": "box", "move": "profile", "section_mm": main, "length_mm": 400, "along": "x"}
+    if branches:
+        move["branches_mm"] = list(branches)
+    return {"schema": "anisotropy.drawn-part.v2", "sizes": sizes, "moves": [move, *cutouts]}
+
+
+BOX = [[0, 0], [300, 0], [300, 60], [0, 60], [0, 0]]
+CELLS = [
+    pytest.param(closed({}, BOX), {"width_mm": 300, "height_mm": 60, "length_mm": 400}, id="box beam"),
+    pytest.param(closed({}, BOX, [[120, 0], [120, 60]]), {"width_mm": 300, "height_mm": 60, "length_mm": 400, "step_x1_mm": 120},
+                 id="two cells, a web inside"),
+    pytest.param(closed({}, [[0, 0], [120, 0], [300, 0], [300, 60], [120, 60], [0, 60], [0, 0]], [[120, 0], [120, 60]]),
+                 {"width_mm": 300, "height_mm": 60, "length_mm": 400, "step_x1_mm": 120}, id="two cells, skins in pieces at the web"),
+    pytest.param(closed({}, [[0, 0], [300, 0], [300, 40], [0, 60], [0, 0]]), {"width_mm": 300, "height_mm": 60, "length_mm": 400,
+                                                                               "step_z1_mm": 20}, id="tapering box"),
+    pytest.param(closed({}, BOX, [[50, 60], [50, 80]]), {"width_mm": 300, "height_mm": 80, "length_mm": 400, "step_x1_mm": 50,
+                                                         "step_z1_mm": 60}, id="box with a blade on it"),
+    pytest.param(closed({}, BOX, cutouts=[{"id": "hole", "move": "cutout", "in": "box.2", "shape": {"is": "round", "diameter_mm": 20},
+                                           "at_mm": [200, 30]}]),
+                 {"width_mm": 300, "height_mm": 60, "length_mm": 400, "hole_diameter_mm": 20}, id="box with a hole in a web"),
+]
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("recipe, sizes", CELLS)
+def test_walls_closing_round_a_cell_are_one_closed_section_wherever_the_file_lies(tmp_path, flip, recipe, sizes):
+    # ADR-0226 amendment 18: walls joined at corners round a cell are the section's one closed polyline, from its corner whose place
+    # comes first; walls standing inside it or on it are its branches; the base a wall the others are square or parallel to, so a
+    # tapering box lies on its square side; the description is the same whichever way the file was turned
+    found = drawn_file(tmp_path, "box", recipe, flip=flip)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    assert rebuilt.description["sizes"] == pytest.approx(sizes)
+    move = rebuilt.description["moves"][0]
+    assert move["section_mm"][0] == move["section_mm"][-1] and len(move.get("branches_mm", [])) == len(recipe["moves"][0].get("branches_mm", []))
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_a_box_with_a_web_inside_drawn_by_another_cad_program_is_a_closed_section_and_a_branch(tmp_path):
+    # amendment 18: a closed box of four walls meeting at corners, a web standing inside it from its floor to its lid, half way across
+    answer = rebuild_part(surfaces(tmp_path, "cell", boxed_web), tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == {"width_mm": 100, "height_mm": 40, "length_mm": 300}
+    (move,) = answer["description"]["moves"]
+    assert move["branches_mm"] == [[[_s("width_mm", 0.5), 0], [_s("width_mm", 0.5), _s("height_mm")]]]
+
+
 def _library():
     return [pytest.param(json.loads(path.read_text(encoding="utf-8")), id=path.stem) for path in sorted(DESIGNS.glob("*.json"))]
 
@@ -783,9 +1429,13 @@ def test_each_design_of_the_library_drawn_as_a_customer_would_send_it_is_rebuilt
     found = part_recipe.draw_recipe(part_recipe.read_recipe(recipe), tmp_path / "theirs.step").part_map
     answer = rebuild_part(found, tmp_path / "again.step")
     moves = [move["move"] for move in recipe["moves"]]
-    if moves.count("sheet") + moves.count("profile") == 1 and set(moves) <= {"sheet", "cutout", "flange", "profile"}:
+    boxed = moves == ["tube"] and recipe["moves"][0]["section"]["is"] == "rectangle"  # a box beam: a closed section (amendment 18)
+    if boxed or moves.count("sheet") + moves.count("profile") == 1 and set(moves) <= {"sheet", "cutout", "flange", "profile"}:
         assert answer["rebuilt"], answer["why_not"]
-        assert len(answer["sizes"]) <= len(recipe["sizes"]) + 3
+        # at most three sizes more than the design names, and three more where the airfoil it names by its digits is named by the
+        # numbers they stand for (ADR-0226 amendment 14)
+        airfoil = any((move.get("outline") or {}).get("is") == "airfoil" for move in recipe["moves"])
+        assert len(answer["sizes"]) <= len(recipe["sizes"]) + 3 + (3 if airfoil else 0)
     else:
         assert not answer["rebuilt"] and answer["description"] is None
         assert answer["why_not"] and ("today" in answer["why_not"][0] or "yet" in answer["why_not"][0])
@@ -801,6 +1451,17 @@ def test_a_solid_file_of_a_library_design_is_matched_to_it_at_its_mid_surface(tm
     assert answer["sizes"] == pytest.approx({name: float(value) for name, value in design["sizes"].items()}, abs=2e-3)
 
 
+def test_a_machined_i_beam_is_matched_to_the_librarys_i_beam_at_its_walls_mid_surfaces(tmp_path):
+    # amendment 19: a solid I beam, flanges 6 mm and web 4 mm thick, its flanges' mid-surfaces 100 apart, matched to the design that
+    # draws its walls at their mid-surfaces meeting sharp
+    design = json.loads((DESIGNS / "i-beam.json").read_text(encoding="utf-8"))["recipe"]
+    found, _ = solid(tmp_path, "machined-i", lambda occ: occ.fuse(
+        [(3, occ.addBox(0, 0, -3, 800, 60, 6))], [(3, occ.addBox(0, 28, 3, 800, 4, 94)), (3, occ.addBox(0, 0, 97, 800, 60, 6))]))
+    answer = match_design(design, found, tmp_path / "ours.step")
+    assert answer["fits"] and answer["changeable"], answer["why_not"]
+    assert answer["sizes"] == pytest.approx({"length_mm": 800, "web_mm": 100, "flange_mm": 60}, abs=2e-3)
+
+
 def test_a_part_of_several_walls_or_a_curved_outline_that_is_no_naca_airfoil_says_why_and_is_never_guessed(tmp_path):
     # an airfoil stated by its points, a cambered plank of a section: curved, and no four-digit airfoil lies within 0.05 % of its chord
     plank = {"schema": "anisotropy.drawn-part.v2", "sizes": {"chord_mm": 400}, "moves": [{"id": "web", "move": "sheet", "outline": {
@@ -811,9 +1472,9 @@ def test_a_part_of_several_walls_or_a_curved_outline_that_is_no_naca_airfoil_say
     (reason,) = rebuild(found).reasons
     assert reason.startswith("Its outline has curved edges that are no NACA four-digit airfoil (the nearest, NACA ") and reason.endswith(
         "mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and NACA four-digit airfoils today")
-    box = json.loads((DESIGNS / "box-spar.json").read_text(encoding="utf-8"))["recipe"]
-    found = part_recipe.draw_recipe(part_recipe.read_recipe(box), tmp_path / "box.step").part_map
-    assert rebuild(found).reasons == ("Its walls close round on themselves (a tube, a box or a ring of walls), which is not rebuilt yet",)
+    tube = json.loads((DESIGNS / "tube-spar.json").read_text(encoding="utf-8"))["recipe"]
+    found = part_recipe.draw_recipe(part_recipe.read_recipe(tube), tmp_path / "tube.step").part_map
+    assert rebuild(found).description is None and rebuild(found).reasons
     assert rebuild({"walls": "none"}).description is None
 
 

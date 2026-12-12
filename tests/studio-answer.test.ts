@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BendStudy, Fields, HoleRing, PlateStudy } from "../lib/studio-api";
-import { answerOf, answerStat, bendNotKnown, bendStudyWords, extremeRows, holeEdgeStat, heldOf, heldSentence, outsideWhere, peaksNote, peakWhere, plateNotKnown, plateStudyWords } from "../lib/studio-answer";
+import { answerOf, answerStat, plannedAnswer, statHeading, bendNotKnown, bendStudyWords, extremeRows, holeEdgeStat, heldOf, heldSentence, outsideWhere, peaksNote, peakWhere, plateNotKnown, plateStudyWords } from "../lib/studio-answer";
 import { firstMeshOf, verificationOf } from "../lib/studio-copy";
+import { printed } from "../lib/studio-colors";
 
 // The answer card reads what the package wrote (ADR-0085); the fixtures are the package's own output (`studio_tool.py fixtures`).
 const fixture = (dir: string) => JSON.parse(readFileSync(join(process.cwd(), "tests", "fixtures", dir, "fields.json"), "utf8")) as Fields;
@@ -375,4 +376,55 @@ test("a run's study of a plate's mesh says in one line that the answer and the l
   // the second solver's line says it solved the first mesh, not the one the answer is on
   assert.equal(firstMeshOf({ plate_study: study(true) }), "(64 elements)");
   assert.equal(firstMeshOf({ plate_study: { ...study(true), mesh: study(true).first } }), null); // it settled where it began
+});
+
+
+// A plan's answer step when its answer in words does not come (ADR-0144 amendment 16). The bending fixture was solved before a bending
+// coupon carried its reading at the loading nose (ADR-0089 amendment 10), so the test gives it one: made up, on its centre line, a little
+// short of the largest displacement as on a strip whose largest lies at a corner of its width. The reading itself is the package's, tested there.
+const bent = () => {
+  const fields = fixture("studio-bending");
+  const d = fields.summary.max_displacement;
+  fields.summary.flexure = { place: "under the loading nose", x: 6.5, y: d.xy[1], deflection: 0.98 * d.components[2] };
+  return fields;
+};
+
+test("a planned question of a bending coupon's deflection is answered by its reading at the loading nose, signed, never 'no answer'", () => {
+  const fields = bent();
+  const nose = fields.summary.flexure!;
+  const answer = plannedAnswer("what is the deflection at the middle of the span?", fields, printed);
+  assert.equal(answer.state, "done");
+  assert.equal(answer.heading, `Deflection under the loading nose: ${printed(nose.deflection)} mm`);
+  assert.ok(nose.deflection < 0 && answer.heading.includes("−"), "the deflection keeps its sign");
+  assert.match(answer.more[0], new RegExp(`^At \\(${printed(nose.x)}, ${printed(nose.y)}\\) mm, out of the plane \\(z\\); negative is down\\.$`));
+  // the largest displacement, elsewhere, is said apart with its own place and sign
+  const d = fields.summary.max_displacement;
+  assert.notEqual(printed(d.value), printed(Math.abs(nose.deflection)));
+  assert.match(answer.more[1], new RegExp(`^Largest displacement ${printed(d.value)} mm, at node \\d+ \\(${d.xy.map(printed).join(", ")}\\) mm, along z: ${printed(d.components[2])} mm\\.$`));
+  assert.equal(answer.note, "Read from the run's stored result.");
+  // with no reading at the nose, the same question is answered by the largest displacement, never by the verdict
+  const plain = plannedAnswer("what is the deflection at the middle of the span?", fixture("studio-bending"), printed);
+  assert.equal(plain.heading, `Largest displacement: ${printed(d.value)} mm`);
+});
+
+test("a planned question of a displacement, a force or the modulus is never answered by the verdict", () => {
+  const fields = fixture("studio-bending"); // a result with a verdict and no reading at a nose (solved before it)
+  const stat = answerStat(fields, printed)!;
+  assert.ok(stat, "this result has a verdict, which answered every question before");
+  const moved = plannedAnswer("what is its largest deflection?", fields, printed);
+  assert.equal(moved.heading, `Largest displacement: ${printed(fields.summary.max_displacement.value)} mm`);
+  assert.match(moved.more[0], /^At node \d+ \(.+\) mm, along z: −/);
+  assert.match(plannedAnswer("what is the reaction force?", fields, printed).heading, /^Reaction: /);
+  const modulus = plannedAnswer("what is the modulus?", fields, printed);
+  assert.deepEqual([modulus.state, modulus.heading], ["failed", "No modulus in this result"]);
+  // a question of failure, or one no reader takes, keeps the verdict beside its number, as before
+  assert.equal(plannedAnswer("does the laminate fail?", fields, printed).heading, statHeading(stat));
+});
+
+test("with no verdict and no reading of the question, a planned answer says there is none", () => {
+  const fields = fixture("studio-bending"); // as a result with no strength gives it: no verdict to read
+  Object.assign(fields.summary, { verdict: null, earliest: null, fpf: {}, fpf_gauge: {}, earliest_gauge: null });
+  assert.equal(answerStat(fields, printed), null);
+  assert.deepEqual(plannedAnswer("which ply carries the most load?", fields, printed),
+    { state: "failed", heading: "No answer to read in this result", more: [], note: null });
 });

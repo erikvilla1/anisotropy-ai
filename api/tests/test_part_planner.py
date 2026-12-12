@@ -427,7 +427,7 @@ def test_a_force_at_a_point_and_a_point_read_are_each_the_sentences_and_the_solv
     assert probe["line"] == "Read the point x = 200 mm, y = 0, z = 0 of W1: how far it moves and every ply's stress through the thickness there"
     assert probe["change"] == {"action": "probe", "wall": "W1", "at_mm": [200.0, 0.0, 0.0],
                                "effect": {"made": ["P1"], "emptied": [], "changed": []}}
-    assert out.steps[-1]["line"].startswith("Solve the part: the largest displacement, how far each point read moves and its plies' stresses, each")
+    assert out.steps[-1]["line"].startswith("Solve the part: how far each point read moves and its plies' stresses, then the largest displacement, each")
     setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
     assert setup["loads"] == [{"id": "L1", "is": "point force", "wall": "W1", "at_mm": [200.0, 80.0, 0.0], "force_N": [0.0, 0.0, 50.0]}]
     assert setup["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [200.0, 0.0, 0.0]}]

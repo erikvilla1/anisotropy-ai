@@ -70,6 +70,18 @@ from anisotropy_api.rebuilt_part import is_rebuilt_name, rebuilt_design, size_ro
     ("flanges_a_along_2_mm", ["flanges_a_height_mm"], "where the middle of a flange A is along the side it stands on, from the end of "
                                                       "that side (the 2nd such place)"),
     ("length_mm", ["flange_length_mm"], "the base wall's length, along it (y)"),
+    # one section swept along the part, its walls standing on each other (ADR-0226 amendment 15): the part's sizes name its height
+    ("width_mm", ["height_mm", "length_mm"], "the width of the part's section, across it (x)"),
+    ("length_mm", ["height_mm"], "the part's length, along it (y), end to end"),
+    # where a wall starts or ends short of the part's ends (amendment 21): along y, from its end where y is least
+    ("step_y2_mm", ["height_mm"], "where a wall of the section starts or ends along the part (y), short of its ends (a stiffener running "
+                                  "out): the 2nd such place from its end where y is least (a place as far in from its other end moves "
+                                  "with it)"),
+    ("step_x2_mm", ["height_mm"], "where a wall of the section stands or turns, across it (x): the 2nd such place from its side where x "
+                                  "is least (a place as far in from its other side moves with it)"),
+    ("step_z1_mm", ["height_mm"], "where a wall of the section stands or turns, up it (z): the 1st such place from its bottom (a place "
+                                  "as far down from its top moves with it)"),
+    ("step_x1_mm", ["height_mm", "flange_height_mm"], "where the outline steps, across the part (x): the 1st step from the corner"),
 ])
 def test_each_size_of_a_rebuilt_part_says_what_it_is_from_its_name_and_the_parts_other_names(name, beside, words):
     # a family is one hole until the part names its count, then each of a row and the first of it

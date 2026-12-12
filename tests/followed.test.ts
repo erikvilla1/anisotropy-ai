@@ -153,7 +153,9 @@ test("a followed plate with a gauge section says the grip edge's failure index, 
   assert.equal(place(coupon), "Read in the gauge section, at least 6.25 mm from each tab line; an earlier failure at a grip edge, R = 1.013, is reported apart: stress there grows with a finer mesh");
   // the two cards print what these functions give, with no wording of their own
   const card = readFileSync("components/studio/plan-card.tsx", "utf8"), chat = readFileSync("components/studio/coupon-chat.tsx", "utf8");
-  assert.ok(card.includes("heading: statHeading(stat)") && !/R = \$\{/.test(card));
+  // the plan card's answer with no words is `plannedAnswer`'s (ADR-0144 amendment 16), which prints the verdict by `statHeading`
+  const answer = readFileSync("lib/studio-answer.ts", "utf8");
+  assert.ok(card.includes("plannedAnswer(question, results, printed)") && !/R = \$\{/.test(card) && answer.includes("heading: statHeading(stat)"));
   assert.ok(chat.includes("{measure.head}") && chat.includes("{measure.of(r)}") && chat.includes("{measure.note}") && !chat.includes("R is the load factor"));
   const listed = readJobAnswer({ basis: "gauge", criterion: "tsai_hill", fails: false, factor: 6.906, ply: 8, angle: 45, face: "top", followed: true })!;
   assert.deepEqual(answerWords(listed, printed), { verdict: "Holds", loading: "the applied load",
