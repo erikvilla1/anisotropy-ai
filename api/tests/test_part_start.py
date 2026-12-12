@@ -579,3 +579,53 @@ def test_the_schema_holds_the_values_worked_out_beside_the_steps_within_what_str
         assert item["properties"]["relation"]["enum"] == ["ratio", "share", "whole", "percent"] and item["required"] == ["name", "relation", "inputs"]
         assert len(unions(schema)) <= MOST_UNIONS and len(optional(schema)) <= MOST_OPTIONAL
     assert "whole: a count of equal parts" in part_start.SPECIALIST.instructions and "'@length'" in part_start.SPECIALIST.instructions
+
+
+# ------------------------------------------------------- a fraction of an inch, and a hole on the centreline (ADR-0206 amendment 29)
+BAR = ("A tension bar 300 mm long and 40 mm wide with three 3/16 in holes on the centreline at 75, 150 and 225 mm from one end, "
+       "and a 1-1/2 in hole 12 mm from one long edge at mid-length. Pull it with 4 kN.")
+ROW = "three 3/16 in holes on the centreline at 75, 150 and 225 mm from one end"
+SIDE = "a 1-1/2 in hole 12 mm from one long edge at mid-length"
+BAR_PANEL = step("panel", "A tension bar 300 mm long and 40 mm wide", length="300", length_unit="mm", width="40", width_unit="mm")
+
+
+def on_line(along):
+    return step("hole", ROW, diameter="3/16", diameter_unit="in", centred=False, across="middle", along=along, along_unit="mm")
+
+
+def test_a_fraction_of_an_inch_is_worked_out_exactly_and_a_hole_on_the_centreline_or_at_mid_length_is_placed_by_code():
+    side = step("hole", SIDE, diameter="1-1/2", diameter_unit="in", centred=False, across="12", across_unit="mm", along="middle")
+    checked = part_start.check_start(started(BAR_PANEL, on_line("75"), on_line("150"), on_line("225"), side), BAR)
+    assert checked.ok, checked.reasons
+    assert checked.steps[0]["change"]["description"]["holes"] == [
+        {"diameter_mm": 4.7625, "at_mm": [20, 75]}, {"diameter_mm": 4.7625, "at_mm": [20, 150]}, {"diameter_mm": 4.7625, "at_mm": [20, 225]},
+        {"diameter_mm": 38.1, "at_mm": [12, 150]}], "3/16 in and 1 1/2 in by the table; the middle is half the width or the length"
+    assert checked.steps[1]["line"] == "With a round hole 3/16 in (4.7625 mm) across, at the middle of the width and 75 mm along the length"
+    assert checked.steps[4]["line"] == "With a round hole 1-1/2 in (38.1 mm) across, 12 mm across the width and at the middle of the length"
+    third = "A plate 100 mm long and 50 mm wide with a 1/3 in hole at its centre."
+    hole = step("hole", "a 1/3 in hole at its centre", diameter="1/3", diameter_unit="in", centred=True)
+    got = part_start.check_start(started(step("panel", "100 mm long and 50 mm wide", length="100", length_unit="mm", width="50",
+                                              width_unit="mm"), hole), third)
+    assert got.steps[0]["change"]["description"]["holes"][0]["diameter_mm"] == 8.46666666667, "one that does not end keeps 12 digits"
+
+
+@pytest.mark.parametrize("raw, says", [
+    (started(BAR_PANEL, step("hole", ROW, diameter="5/16", diameter_unit="in", centred=False, across="middle", along="75", along_unit="mm")),
+     "its diameter '5/16' is not written so in the sentence"),
+    (started(BAR_PANEL, step("hole", ROW, diameter="3/0", diameter_unit="in", centred=False, across="middle", along="75", along_unit="mm")),
+     "its diameter '3/0' divides by zero"),
+    (started(BAR_PANEL, step("hole", "3/16 in holes", diameter="3/16", diameter_unit="in", centred=False, across="middle", along="75",
+                             along_unit="mm")), "its place across is the middle, and its quote says no centre, centreline or middle"),
+    (started(BAR_PANEL, step("hole", ROW, diameter="3/16", diameter_unit="in", centred=False, across="middle", along="middle")),
+     "a hole in the middle both ways is centred: give centred true"),
+    (started(BAR_PANEL, step("hole", ROW, diameter="3/16", diameter_unit="in", centred=True, across="middle")),
+     "it says the hole is centred and gives a place as well"),
+])
+def test_a_fraction_or_a_middle_that_is_not_the_statements_own_is_refused_with_the_reason(raw, says):
+    checked = part_start.check_start(raw, BAR)
+    assert not checked.ok and any(says in reason for reason in checked.reasons), checked.reasons
+
+
+def test_the_hole_step_says_how_a_fraction_and_the_middle_are_given():
+    words = part_start.TOOL_WORDS["hole"]
+    assert "a fraction of an inch as written" in words and "across is middle" in words and "along is middle for one at mid-length" in words
