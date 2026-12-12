@@ -30,6 +30,8 @@ JUDGE_SCHEMA = {
 # costs a twentieth of the input price on the 5.5 models named here, a tenth elsewhere; a cache write a quarter more.
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
 UNKNOWN_PRICE = (15.0, 75.0)  # a model not listed is budgeted as an expensive one
+# fast mode's prices (ADR-0225, `model_costs.FAST_PRICES`): a request that asks for it, and an answer whose usage says it got it
+FAST_PRICES = {"claude-opus-5-5": (8.0, 40.0), "claude-fable-5-2": (16.0, 80.0)}
 CACHE_READ = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}
 CACHE_WRITE = 1.25
 CHARS_PER_TOKEN = 3.0  # an estimate on the high side, for the budget only
@@ -143,13 +145,15 @@ class Spend:
 
     @staticmethod
     def estimate(params: dict[str, Any], batch: bool) -> float:
-        price_in, price_out = PRICES.get(params["model"], UNKNOWN_PRICE)
+        fast = params.get("speed") == "fast"
+        price_in, price_out = (FAST_PRICES if fast else PRICES).get(params["model"], UNKNOWN_PRICE)
         tokens_in = len(json.dumps(params, ensure_ascii=False)) / CHARS_PER_TOKEN
         tokens_out = min(int(params.get("max_tokens", OUTPUT_GUESS)), OUTPUT_GUESS)
         return (tokens_in * price_in + tokens_out * price_out) / 1e6 * (0.5 if batch else 1.0)
 
     def add(self, model: str, usage: dict[str, Any], batch: bool) -> None:
-        price_in, price_out = PRICES.get(model, UNKNOWN_PRICE)
+        fast = str(usage.get("speed") or "").lower() == "fast"
+        price_in, price_out = (FAST_PRICES if fast else PRICES).get(model, UNKNOWN_PRICE)
         dollars = ((usage.get("input_tokens") or 0) * price_in + (usage.get("output_tokens") or 0) * price_out
                    + (usage.get("cache_read_input_tokens") or 0) * price_in * CACHE_READ.get(model, 0.1)
                    + (usage.get("cache_creation_input_tokens") or 0) * price_in * CACHE_WRITE) / 1e6
