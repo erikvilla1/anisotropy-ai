@@ -62,7 +62,7 @@ from decimal import Decimal
 from functools import lru_cache, partial
 from typing import Any
 
-from anisotropy_engine.library import find_dataset, library_material, list_datasets
+from anisotropy_engine.library import find_dataset, library_material, list_datasets, partial_strengths
 from anisotropy_engine.units import INCH, LBF, PSI
 
 from . import derived, part_services, specialists, tool_list
@@ -136,7 +136,7 @@ LINES = {"check": "Check the setup before the solve",
 # (ADR-0171 amendment 1).
 SOLVE_BASIS = ("Checked by the {criterion} criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: "
                "no buckling, large displacement or mesh study")
-# a study's basis: the same, the mesh study being what it is (ADR-0171 amendment 12)
+# a study's basis: the same, the mesh study being what it is (ADR-0171 amendment 14)
 STUDY_BASIS = ("Checked by the {criterion} criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: "
                "no buckling or large displacement")
 # What a buckling solve rests on (ADR-0171 amendment 11): linear buckling of the part as drawn, which a real part's imperfections lower.
@@ -1124,6 +1124,85 @@ def woven_material(material_id: str) -> bool:
     return WOVEN.search(architecture.lower()) is not None
 
 
+# what a sentence asks that only a ply's strengths answer: a failure, a strength ratio, a margin, a criterion (never "maximum stress"
+# alone, which a largest stress also is)
+STRENGTH_ASKED = re.compile(r"\bfail\w*|\bstrengths?\b|\bstrong\b|\bmargins?\b|\bsafety\b|\ballowables?\b|\bcriteri\w*|\btsai\b|"
+                            r"\bfirst[\s-]*ply\b|\breserve\s+factors?\b")
+STRENGTH_SAID = {"F1t": "longitudinal tensile strength F1t", "F1c": "longitudinal compressive strength F1c", "F2t": "transverse tensile strength F2t",
+                 "F2c": "transverse compressive strength F2c", "F6": "in-plane shear strength F6"}
+
+
+@lru_cache(maxsize=None)
+def library_partial(material_id: str) -> tuple[dict[str, float], dict[str, tuple[str, ...]]] | None:
+    """A library material that gives some of a ply's five strengths and not all (ADR-0171 amendment 14): the ones it gives, in MPa, and
+    for each one missing what its dataset reports near it under another definition, in the source's words and units. None for a
+    material with all five or none."""
+    try:
+        held, near = partial_strengths(material_id, None)
+    except (ValueError, KeyError):
+        return None
+    if not held:
+        return None
+    return ({role: value.value / 1e6 for role, value in held.items()},
+            {role: tuple(f"{item['label'].replace(' · ', ' at ')} ({item['value']:g} {item['unit']})" for item in items)
+             for role, items in near.items()})
+
+
+def stated_strengths(sentence: str, roles: tuple[str, ...] | list[str]) -> tuple[dict[str, tuple[Decimal, str]], list[str]]:
+    """Each of these strengths as the sentence itself states it: its label (`MATERIAL_LABELS`), then one number with a stress unit. A
+    label an adhesive's words stand just before is the adhesive's, not the ply's. Why not, when the sentence gives one twice with two
+    values."""
+    plain = _plain(sentence)
+    found: dict[str, tuple[Decimal, str]] = {}
+    reasons: list[str] = []
+    for role in roles:
+        values: list[tuple[Decimal, str]] = []
+        for label in MATERIAL_LABELS[role].finditer(plain):
+            if NOT_A_PLY.search(plain[max(0, label.start() - 60):label.start()]):
+                continue
+            value = _VALUE.match(plain, label.end())
+            after = UNIT_AFTER.match(plain, value.end()) if value else None
+            unit = unit_named(after.group(1)) if after else None
+            if value is None or unit not in STRESS_UNITS or not Decimal(value.group(1)) > 0:
+                continue
+            if (Decimal(value.group(1)), unit) not in values:
+                values.append((Decimal(value.group(1)), unit))
+        if len(values) > 1:
+            reasons.append(f"the sentence gives {MATERIAL_WORDS[role]} more than once: {_listed([f'{_written(n)} {u}' for n, u in values])}")
+        elif values:
+            found[role] = values[0]
+    return found, reasons
+
+
+def strength_question(material_id: str, name: str, missing: list[str]) -> str:
+    """The question asked back, once, in the server's words, for the strengths a library material does not give (ADR-0171 amendment
+    12): which it gives, which it lacks, what its source reports near each, and how to state it."""
+    held, near = library_partial(material_id)
+    lacks = _listed([STRENGTH_SAID[role] for role in missing])
+    reported = "; ".join(f"its source reports {_listed(list(near[role]))}, which is not {role}" for role in missing if near.get(role))
+    return (f"The library gives {name} {_listed(list(held))} and no {lacks}{' (' + reported + ')' if reported else ''}, and a strength "
+            f"ratio needs all five: what {'is its ' + missing[0] if len(missing) == 1 else 'are its ' + _listed(missing)}, with the unit, "
+            f"written as \"{missing[0]} = \" and the value?")
+
+
+def completed_material(material_id: str, name: str, stated: dict[str, tuple[Decimal, str]]) -> tuple[dict[str, Any], str]:
+    """A library material made a material of the setup's own, with the library's constants and strengths and the ones the sentence
+    states in place of those it lacks; and the words that say so."""
+    held, _ = library_partial(material_id)
+    found = library_material(material_id, None)
+    lamina = found.lamina
+    strengths = {**held, **{role: float(number * STRESS_UNITS[unit]) for role, (number, unit) in stated.items()}}
+    said = _listed([f"{role} = {_written(number)} {unit}" + ("" if unit == "MPa" else f" ({_number_words(number * STRESS_UNITS[unit])} MPa)")
+                    for role, (number, unit) in stated.items()])
+    material: dict[str, Any] = {"name": f"{name} with {_listed(list(stated))} as stated"[:MOST_NAME], "E1_MPa": round(lamina.E1 / 1e6, 6),
+                                "E2_MPa": round(lamina.E2 / 1e6, 6), "G12_MPa": round(lamina.G12 / 1e6, 6), "nu12": lamina.nu12,
+                                "strengths_MPa": {role: round(strengths[role], 6) for role in MATERIAL_STRENGTHS},
+                                "source": f"the library's {material_id} ({found.dataset_id}); {_listed(list(stated))} as the engineer stated"[:200]}
+    if found.density_kg_per_m3 is not None:
+        material["density_kg_m3"] = found.density_kg_per_m3
+    return material, f"the library's constants and {_listed(list(held))}, with {said} as the sentence states"
+
+
 WEAVE_TOKENS = {"pw", "hs", "5hs", "8hs", "4hs", "twill", "satin", "weave", "plain", "fabric", "woven", "cloth"}
 
 
@@ -1753,12 +1832,29 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
             thickness, words = Decimal(repr(ply)), f"{_written(Decimal(repr(ply)))} mm (the library's ply)"
     regions, zero_words, reasons = _zero(args.get("zero_degrees"), walls, sentence, offer)
     out.reasons += reasons
+    # a library material that gives some strengths and not all (ADR-0171 amendment 14): completed with the ones the sentence states,
+    # asked for when the sentence asks what only strengths answer, else laid up with none and said so
+    partly = library_partial(material) if isinstance(material, str) and material in offer.materials else None
+    completed, strength_words = None, ""
+    if partly is not None and not out.reasons:
+        missing = [role for role in MATERIAL_STRENGTHS if role not in partly[0]]
+        given, why = stated_strengths(sentence, missing)
+        out.reasons += why
+        if not why and len(given) == len(missing):
+            completed, strength_words = completed_material(material, offer.materials[material]["name"], given)
+        elif not why and STRENGTH_ASKED.search(_plain(sentence)):
+            out.ask = strength_question(material, offer.materials[material]["name"], [role for role in missing if role not in given])
+            return out
+        elif not why:
+            strength_words = f"the library gives it no {_listed(missing)}, so its plies get no strength ratio"
     if out.reasons:
         return out
     out.change = {"action": "layup", "material": material, "thickness_mm": float(thickness), "angles": angles, "regions": regions}
+    if completed is not None:
+        out.change.update(material=STATED, completed=completed)
     name = f"the stated material, {own_name}," if material == STATED else offer.materials[material]["name"]
     out.line = (f"Lay up {_walls_words(walls, sentence, offer)} with {name} {written.strip()}: {len(angles)} plies of {words} from side A, "
-                f"{zero_words}")
+                f"{zero_words}" + (f"; {strength_words}" if strength_words else ""))
     return out
 
 
@@ -1901,6 +1997,13 @@ def _material(args: dict[str, Any], sentence: str, out: Typed) -> Typed:
     out.line = (f"The ply material the sentence states, {material['name']}: {', '.join(words)}{strength_words}. Taken as written, not "
                 f"checked against a library; through the thickness the solve takes {', '.join(rule)} and nu13 = nu23 = 0")
     return out
+
+
+def _strengths_alone(args: dict[str, Any]) -> bool:
+    """Whether a material step copies strengths and nothing else: no ply material by its constants, which needs E1, E2, G12 and nu12."""
+    raw = args.get("quantities")
+    names = [q.get("what") for q in raw if isinstance(q, dict) and isinstance(q.get("text"), str) and q["text"].strip()] if isinstance(raw, list) else []
+    return bool(names) and all(name in MATERIAL_STRENGTHS for name in names)
 
 
 def material_question(sentence: str, offer: Offer) -> str | None:
@@ -3146,7 +3249,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     """The changes made in order on a copy of a setup (`anisotropy.part-setup.v1`); the setup given is never changed. Each change says
     what it made, what it emptied (a region, support or load left with nothing, which goes) and what it took a part from:
 
-    - `layup`: a region for each of its 0 degree directions, its walls taken out of every other region;
+    - `layup`: a region for each of its 0 degree directions, its walls taken out of every other region; with `completed`, a library
+      material completed with stated strengths, that material made one of the setup's own first (in place of one of the same name);
     - `hold`: a support, its edges taken out of every other support (an edge is held one way);
     - `force`: an edge force, in place of a force on the same edges along the same axis;
     - `point force`: a force at a point of one wall, in place of a force at the same point along the same axis;
@@ -3200,7 +3304,21 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                 kept_regions.append(region)
             regions[:] = kept_regions
             material = change["material"]
-            if material == STATED:
+            if change.get("completed") is not None:  # a library material completed with stated strengths: a material of the setup's own
+                owned = new.setdefault("materials", [])
+                own = copy.deepcopy(change["completed"])
+                same = next((m for m in owned if isinstance(m, dict) and m.get("name") == own["name"]), None)
+                if same is not None:
+                    material = same["id"]
+                    same.clear()
+                    same.update({"id": material, **own})
+                    changed.append(material)
+                else:
+                    material = _next_id(setup.get("materials") or [], "M", made_ids)
+                    owned.append({"id": material, **own})
+                    made.append(material)
+                    made_ids.append(material)
+            elif material == STATED:
                 owned = [m.get("id") for m in new.get("materials") or [] if isinstance(m, dict)]
                 material = stated_id or (owned[0] if len(owned) == 1 else None)
                 if material is None:
@@ -3487,6 +3605,10 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         if solved_at is not None:
             refuse("a change after the solve would not be in it: the changes come before the solve")
             continue
+        if tool == "material" and _strengths_alone(args) and any(
+                isinstance(s, dict) and s.get("tool") == "layup" and isinstance(s.get("args"), dict)
+                and isinstance(s["args"].get("material"), str) and library_partial(s["args"]["material"]) is not None for s in steps):
+            continue  # the strengths a library material lacks, stated: the layup of that material reads them from the sentence itself
         typed = (_bond(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:]) if tool == "bond_walls"
                  else _typed(tool, args, sentence, offer, stated))
         if typed.ask is not None and not typed.reasons:

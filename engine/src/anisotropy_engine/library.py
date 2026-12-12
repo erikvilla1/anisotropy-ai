@@ -248,6 +248,23 @@ def library_material(material_id: str, dataset_id: str | None = None) -> Library
                            architecture=d.get("architecture"))
 
 
+def partial_strengths(material_id: str, dataset_id: str | None = None) -> tuple[dict[str, CitedValue], dict[str, list[dict]]]:
+    """The strengths a dataset gives when it does not give all five: each one found, cited as `library_material` cites it, and for each
+    one missing the values the dataset reports near it under another definition (a shear strength at 0.2 % offset for F6), each as
+    {"label", "value", "unit"} in the source's own words and units. A dataset with all five, or none, gives two empty answers: the
+    first is `library_material`'s to make a ply of, the second has nothing to carry."""
+    d = find_dataset(material_id, dataset_id)
+    props = {p["key"]: p for p in d["properties"]}
+    found = {role: _first(props, keys) for role, keys in _STRENGTH_KEYS.items()}
+    held = {role: _cite(role, prop, d, _MODULUS_UNITS) for role, prop in found.items() if prop is not None}
+    if not held or len(held) == len(_STRENGTH_KEYS):
+        return {}, {}
+    near = {role: [{"label": p["label"], "value": float(p.get("sourceValue", p["value"])), "unit": p.get("sourceUnit", p["unit"])}
+                   for key, p in props.items() if key.startswith(f"{keys[0]}-") and "valueEnd" not in p and "valueQualifier" not in p]
+            for role, keys in _STRENGTH_KEYS.items() if found[role] is None}
+    return held, near
+
+
 _CORE_FAMILY = "Sandwich cores"
 _CORE_KEYS = {"modulus": ("compression-modulus-nominal",), "shear_modulus": ("shear-modulus-nominal",),
               "shear_strength": ("shear-strength-nominal",), "density": ("density",)}
