@@ -16,6 +16,11 @@ picked, and nothing here computes a result (ADR-0001).
   reaches the agents that place it. The numbers this step did place are listed (`placed`), for the page to mark where each went.
 - A shape that is not a flat panel with round holes is listed as not read (`not_offered`) and no part is stated: the page then
   says so, and the engineer brings a file.
+- A size the statement fixes by a relation of values it writes ("a length 40 times its thickness", the thickness its plies' count
+  times each ply's), never by a number of its own (ADR-0207 amendment 1): the model names each value under `derived`, in order, by
+  its relation and the quotes of its inputs, and gives the size as "@name". `derived.derive` works each one out; the step's line shows
+  the working, and every input's quote is placed. A value worked out that no size takes is refused, and so is one where the words
+  leave open which size it is (the model asks the engineer).
 
 - A part the library holds a design of (ADR-0215): where `design_find` finds designs close to the statement, the model is shown
   them (what each is and its named sizes) and one more step, `use_design`: the design's id and, for each named size the statement
@@ -41,6 +46,8 @@ from typing import Any
 from anisotropy_engine.shape_standing import drawn_standing
 
 from . import specialists, tool_list
+from .derived import INPUTS as RELATIONS
+from .derived import KNOWN, Derived, NotDerived, _same, derive, inputs_of
 from .planner import Checked, Planned, _decimal, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with, said_back
 from .planner_kinds import _count, _number, _step
 from .proposals import UNREAD_REASONS, _plain, numbers_written, unit_named
@@ -65,6 +72,7 @@ DESIGNS_RULE = ("These are designs of our library that may be the part the state
                 "statement gives that the design has no name for is listed under unread, never fitted to another size.")
 ARGS = ("length", "length_unit", "width", "width_unit", "diameter", "diameter_unit", "centred", "across", "across_unit", "along", "along_unit")
 MOST_HOLES = 64  # `anisotropy_fea.drawn_part.MOST_HOLES`
+MOST_DERIVED = 8  # the values worked out for one statement's shape (ADR-0207 amendment 1)
 # A length as written, in millimetres, exactly: the only arithmetic done on a size here.
 LENGTH_MM: dict[str, Decimal] = {"mm": Decimal(1), "cm": Decimal(10), "m": Decimal(1000), "in": Decimal("25.4")}
 UNITS_WORDS = "mm, cm, m or in"
@@ -125,9 +133,61 @@ def start_schema(designs: bool = False) -> dict[str, Any]:
             "required": ["tool", "args", "quote"], "additionalProperties": False}
     unread = {"type": "object", "properties": {"quote": text, "reason": {"type": "string", "enum": list(UNREAD_REASONS)}},
               "required": ["quote", "reason"], "additionalProperties": False}
-    return {"type": "object", "properties": {"steps": {"type": "array", "items": step}, "question": nullable_text,
-                                             "unread": {"type": "array", "items": unread}},
-            "required": ["steps", "question", "unread"], "additionalProperties": False}
+    # a value the statement fixes by a relation of values it writes: what it is, the relation and the quotes of its inputs in the
+    # relation's order; the server works it out and a size takes it as "@name" (ADR-0207 amendment 1)
+    derived = {"type": "object", "properties": {"name": nullable_text, "relation": {"type": "string", "enum": list(RELATIONS)},
+                                                "inputs": {"type": "array", "items": text}},
+               "required": ["name", "relation", "inputs"], "additionalProperties": False}
+    return {"type": "object", "properties": {"derived": {"type": "array", "items": derived}, "steps": {"type": "array", "items": step},
+                                             "question": nullable_text, "unread": {"type": "array", "items": unread}},
+            "required": ["derived", "steps", "question", "unread"], "additionalProperties": False}
+
+
+def _worked(raw: Any, statement: str) -> tuple[dict[str, Derived], dict[str, tuple[str, ...]], str | None]:
+    """The values the statement fixes by a relation (ADR-0207 amendment 1), each worked out by `derived.derive` in the order given, a
+    later one taking an earlier by "@name"; and for each, the names of the earlier values it takes. Or why they cannot stand: an input
+    named wrong is the model's to fix; words that leave a value open are the engineer's to say, so the model is told to ask."""
+    known: dict[str, Derived] = {}
+    takes: dict[str, tuple[str, ...]] = {}
+    if raw is None:
+        return known, takes, None
+    if not isinstance(raw, list) or not all(isinstance(entry, dict) for entry in raw):
+        return known, takes, "derived lists the values worked out, each a name, a relation and its inputs"
+    if len(raw) > MOST_DERIVED:
+        return known, takes, f"{len(raw)} values are worked out; at most {MOST_DERIVED} are"
+    for n, entry in enumerate(raw, start=1):
+        relation = entry.get("relation")
+        try:
+            worked = derive(relation, inputs_of(relation, entry.get("inputs")), statement, name=entry.get("name"), known=known,
+                            quoted=lambda quote, text: _quote_reason(quote, text) is None)
+        except NotDerived as refused:
+            return known, takes, (f"value {n} under derived: {refused.why}" +
+                                  (": state nothing and ask the engineer" if refused.ask else ""))
+        if any(_same(worked.name, name) for name in known):
+            return known, takes, f"value {n} under derived is named {worked.name}, as an earlier one is: name each value once"
+        earlier = [str(i).strip()[len(KNOWN):].strip() for i in entry.get("inputs") or [] if isinstance(i, str) and i.strip().startswith(KNOWN)]
+        takes[worked.name] = tuple(next(name for name in known if _same(name, key)) for key in earlier)
+        known[worked.name] = worked
+    return known, takes, None
+
+
+def _needed(used: list[str], takes: dict[str, tuple[str, ...]]) -> set[str]:
+    """The values the sizes take, and every earlier value each was worked out from."""
+    wanted: set[str] = set()
+    todo = list(used)
+    while todo:
+        name = todo.pop()
+        if name not in wanted:
+            wanted.add(name)
+            todo += takes.get(name, ())
+    return wanted
+
+
+def _working(used: list[str], takes: dict[str, tuple[str, ...]], known: dict[str, Derived]) -> list[str]:
+    """The lines a step shows for the values its sizes take: each, and every earlier value it was worked out from, in the order they
+    were worked out."""
+    wanted = _needed(used, takes)
+    return [known[name].line for name in known if name in wanted]
 
 
 def _unit_written(unit: str, quote: str) -> bool:
@@ -135,9 +195,25 @@ def _unit_written(unit: str, quote: str) -> bool:
     return re.search(rf"(?<![a-z]){re.escape(_plain(unit))}(?![a-z])", _plain(quote)) is not None
 
 
-def _length(value: Any, unit: Any, statement: str, what: str, quote: str) -> tuple[Decimal | None, str | None, str | None]:
+def _length(value: Any, unit: Any, statement: str, what: str, quote: str,
+            known: dict[str, Derived] | None = None) -> tuple[Decimal | None, str | None, str | None]:
     """A length as the statement writes it, in millimetres: the value, its unit's name, or why it is none. The unit is one the
-    step's quote writes: a size is never given a unit from elsewhere in the statement."""
+    step's quote writes: a size is never given a unit from elsewhere in the statement. A value worked out under derived ("@name",
+    `known`) takes the unit of its working, as it is shown."""
+    if isinstance(value, str) and value.strip().startswith(KNOWN):
+        key = value.strip()[len(KNOWN):].strip()
+        line = next((worked for name, worked in (known or {}).items() if _same(name, key)), None)
+        if line is None:
+            return None, None, f"its {what} {value.strip()} names no value worked out under derived"
+        if isinstance(unit, str) and unit.strip() and unit_named(unit) != line.unit:
+            return None, None, f"its {what} {value.strip()} is worked out in {line.unit}: give its unit as null"
+        if line.unit not in LENGTH_MM:
+            return None, None, f"its {what} {value.strip()} is worked out in {line.unit}, which is no unit of length ({UNITS_WORDS})"
+        if line.value <= 0:
+            return None, None, f"its {what} {value.strip()} is not a size"
+        made = _Stated(Decimal(line.text) * LENGTH_MM[line.unit], f"{line.text} {line.unit}")
+        made.worked = line.name
+        return made, line.unit, None
     number, reason = _number(value, statement, what)
     if reason:
         return None, None, reason
@@ -159,10 +235,12 @@ class _Stated(Decimal):
     """A length in millimetres that keeps how the statement wrote it ("12 in"), for the plan's line."""
 
     written: str
+    worked: str | None  # the name of the value worked out under derived that it is, if it is one
 
     def __new__(cls, value: Decimal, written: str) -> "_Stated":
         made = super().__new__(cls, value)
         made.written = written
+        made.worked = None
         return made
 
 
@@ -324,10 +402,17 @@ def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None,
         else:
             out.question = question.strip()
         return out
+    known, takes, why = _worked(raw.get("derived"), statement)
+    if why:
+        out.reasons.append(why)
+        return out
     using = [s for s in steps if isinstance(s, dict) and s.get("tool") == DESIGN_TOOL and isinstance(s.get("args"), dict)]
     if using and designs:
         if len(steps) != 1:
             out.reasons.append("use_design stands alone: the part is the design at the sizes given, or it is stated by its own sizes")
+            return out
+        if known:
+            out.reasons.append("a design takes the sizes the statement writes: a value worked out under derived is a size of a panel or a hole")
             return out
         return _check_design(out, using[0], statement, designs, recipes or {}, draw)
     panels: list[tuple[Decimal, Decimal, str]] = []
@@ -343,14 +428,14 @@ def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None,
             continue
         quote = str(raw_step["quote"]).strip()
         if tool == "panel":
-            length, _, why_length = _length(args.get("length"), args.get("length_unit"), statement, "length", quote)
-            width, _, why_width = _length(args.get("width"), args.get("width_unit"), statement, "width", quote)
+            length, _, why_length = _length(args.get("length"), args.get("length_unit"), statement, "length", quote, known)
+            width, _, why_width = _length(args.get("width"), args.get("width_unit"), statement, "width", quote, known)
             if why_length or why_width:
                 out.reasons += [f"the panel step: {why}" for why in (why_length, why_width) if why]
                 continue
             panels.append((length, width, quote))
         else:
-            diameter, _, why = _length(args.get("diameter"), args.get("diameter_unit"), statement, "diameter", quote)
+            diameter, _, why = _length(args.get("diameter"), args.get("diameter_unit"), statement, "diameter", quote, known)
             if why:
                 out.reasons.append(f"the hole step: {why}")
                 continue
@@ -360,7 +445,7 @@ def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None,
                 if args.get(key) is None or not str(args[key]).strip():
                     place.append(None)
                     continue
-                at, _, why = _length(args[key], args.get(f"{key}_unit"), statement, f"place {key}", quote)
+                at, _, why = _length(args[key], args.get(f"{key}_unit"), statement, f"place {key}", quote, known)
                 if why:
                     out.reasons.append(f"the hole step: {why}")
                 place.append(at)
@@ -379,6 +464,13 @@ def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None,
         out.reasons.append(f"{len(holes)} holes are stated; at most {MOST_HOLES} are drawn")
         return out
     length, width, panel_quote = panels[0]
+    taken = [getattr(size, "worked", None) for size in (length, width, *(v for d, x, y, _, _ in holes for v in (d, x, y)))]
+    needed = _needed([name for name in taken if name], takes)
+    idle = [name for name in known if name not in needed]
+    if idle:
+        out.reasons.append(f"{', '.join(idle)} {'is' if len(idle) == 1 else 'are'} worked out under derived and no size of the shape "
+                           "takes it: work out only the sizes the shape is drawn by")
+        return out
     for _, across, along, centred, quote in holes:
         if not centred and (across is None or along is None):
             out.question = (f"Where is the hole of “{quote}”: at the centre of the panel, or how far across the width and along the "
@@ -392,17 +484,31 @@ def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None,
         if refusal:
             out.reasons.append(f"the part cannot be drawn: {refusal.rstrip('.')}")
             return out
-    placed = [panel_quote, *(quote for *_, quote in holes)]
-    out.steps = [_step(1, "Geometry", "panel", f"Draw a flat panel {_said(length)} long and {_said(width)} wide", quote=panel_quote,
-                       change={"description": description, "sha256": description_digest(description), "shape": shape_of(description)})]
+    # every quote a worked value was read from is placed too: the ratio's "40" is the shape's, as a size written outright is
+    inputs = [quote for line in known.values() for quote in line.quotes if not quote.startswith(KNOWN)]
+    placed = list(dict.fromkeys([panel_quote, *(quote for *_, quote in holes), *inputs]))
+    out.steps = [_with_working(_step(1, "Geometry", "panel", f"Draw a flat panel {_said(length)} long and {_said(width)} wide", quote=panel_quote,
+                                     change={"description": description, "sha256": description_digest(description), "shape": shape_of(description)}),
+                               [length, width], takes, known)]
     for n, (diameter, across, along, centred, quote) in enumerate(holes, start=1):
         where = ("at its centre" if centred else f"{_said(across)} across the width and {_said(along)} along the length")
-        out.steps.append(_step(len(out.steps) + 1, "Geometry", "hole", f"With a round hole {_said(diameter)} across, {where}", quote=quote,
-                               change={"hole": description["holes"][n - 1], "centred": centred}))
+        out.steps.append(_with_working(_step(len(out.steps) + 1, "Geometry", "hole", f"With a round hole {_said(diameter)} across, {where}",
+                                             quote=quote, change={"hole": description["holes"][n - 1], "centred": centred}),
+                                       [diameter, across, along], takes, known))
     out.steps.append(_step(len(out.steps) + 1, "Setup", "carry", "Then the part's agents read the whole statement, in your words, for "
                            "its material, plies, supports, loads and what to run",
                            change={"words": statement, "placed": placed}))
     return out
+
+
+def _with_working(step: dict[str, Any], sizes: list[Any], takes: dict[str, tuple[str, ...]], known: dict[str, Derived]) -> dict[str, Any]:
+    """A step whose sizes take values worked out under derived, with their working on its line ("... (length = 40 × 2.25 mm = 90 mm)")
+    and kept beside it, as the planner keeps a derived row's (ADR-0207); the step as it was when none does."""
+    lines = _working([name for name in (getattr(size, "worked", None) for size in sizes) if name], takes, known)
+    if lines:
+        step["line"] = f"{step['line']} ({'; '.join(lines)})"
+        step["derived"] = "; ".join(lines)
+    return step
 
 
 def shape_of(description: dict[str, Any]) -> dict[str, Any]:

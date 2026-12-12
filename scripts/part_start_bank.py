@@ -33,15 +33,19 @@ def plain(text: str) -> str:
 
 
 def reference_answer(want: dict[str, Any], args: tuple[str, ...]) -> dict[str, Any]:
-    """The plainest answer of a model that meets the expectation: its steps with every argument (null where none is given), no question
-    of its own, and the words it wants listed as not read."""
+    """The plainest answer of a model that meets the expectation: its steps with every argument (null where none is given), the
+    values it works out from the statement's words (`derived`, ADR-0207 amendment 1), the question it asks when the words leave a
+    value open (`asks`), else none of its own, and the words it wants listed as not read."""
+    if want.get("asks"):
+        return {"derived": [], "steps": [], "question": want["asks"], "unread": []}
     if any(s["tool"] == RESIZE for s in want.get("steps", [])):  # a size changed: the step's own four arguments
         return {"steps": [{"tool": s["tool"], "quote": s["quote"], "args": dict(s["args"])} for s in want["steps"]], "question": None,
                 "unread": [{"quote": quote, "reason": "not_offered"} for quote in want.get("unread", [])]}
     steps = [{"tool": s["tool"], "quote": s["quote"], "args": {**{name: s["args"].get(name) for name in args},
                                                                 **{key: s["args"][key] for key in ("design", "sizes") if key in s["args"]}}}
              for s in want.get("steps", [])]
-    return {"steps": steps, "question": None, "unread": [{"quote": quote, "reason": "not_offered"} for quote in want.get("unread", [])]}
+    return {"derived": list(want.get("derived", [])), "steps": steps, "question": None,
+            "unread": [{"quote": quote, "reason": "not_offered"} for quote in want.get("unread", [])]}
 
 
 def part_of(question: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
