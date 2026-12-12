@@ -638,16 +638,30 @@ def test_the_c_channel_recipe_redraws_the_products_example_file_within_a_microme
 
 
 @needs_gmsh
-@pytest.mark.parametrize("section, walls, kind", [
-    ([[40, 0], [0, 0], [0, 30]], 2, "angle"),
-    ([[-15, 0], [0, 0], [0, 30], [15, 30]], 3, "bent strip"),  # a Z
-    ([[-25, 0], [-10, 0], [-10, 25], [10, 25], [10, 0], [25, 0]], 5, "bent strip"),  # a hat
+@pytest.mark.parametrize("section, walls, kind, says", [
+    ([[40, 0], [0, 0], [0, 30]], 2, "angle", "an angle 500 mm long along y: two legs 40 and 30 mm wide, their planes 90 degrees apart"),
+    ([[-15, 0], [0, 0], [0, 30], [15, 30]], 3, "bent strip",
+     "a Z section 500 mm long along y: a web 30 mm deep, its flanges 15 mm wide turning opposite ways from it"),
+    ([[30, 0], [0, 0], [0, 60], [10, 60]], 3, "bent strip",
+     "a channel (a U, a C or a J) 500 mm long along y: a web 60 mm deep, its flanges 30 and 10 mm wide turning the same way from it"),
+    ([[-25, 0], [-10, 0], [-10, 25], [10, 25], [10, 0], [25, 0]], 5, "bent strip",
+     "a hat section 500 mm long along y: a crown 20 mm wide on two sides 25 mm high, a brim 15 mm wide either side"),
 ])
-def test_profiles_are_read_back_as_their_walls_joined_at_each_turn(tmp_path, section, walls, kind):
+def test_profiles_are_read_back_as_their_walls_joined_at_each_turn(tmp_path, section, walls, kind, says):
+    # ADR-0167 amendment 15: a strip whose end parts face the same way is a channel, a Z or a hat by which way each corner turns, and
+    # an angle's legs are said across its section, its length along it
     drawn = draw_recipe(read_recipe(part(profile(section, 500, along="y"))), tmp_path / "profile.step")
     assert drawn.part_map["kind"]["is"] == kind and len(drawn.part_map["walls"]) == walls
+    assert drawn.part_map["kind"]["says"] == says
     assert len(drawn.part_map["wall_joins"]) == walls - 1 and all(j["is"] == "corner" for j in drawn.part_map["wall_joins"])
     assert all(w["size_mm"][0] == pytest.approx(500) and w["along"] == pytest.approx([0, 1, 0]) for w in drawn.part_map["walls"])
+
+
+@needs_gmsh
+def test_an_angle_cleat_longer_than_its_legs_says_its_legs_across_its_section(tmp_path):
+    # ADR-0167 amendment 15: a cleat 40 x 50 in section and 150 long has legs 40 and 50 mm wide, not "150 and 150 mm long"
+    drawn = draw_recipe(read_recipe(part(profile([[40, 0], [0, 0], [0, 50]], 150, along="y"))), tmp_path / "cleat.step")
+    assert drawn.part_map["kind"]["says"] == "an angle 150 mm long along y: two legs 50 and 40 mm wide, their planes 90 degrees apart"
 
 
 @needs_gmsh
