@@ -16,7 +16,6 @@ import type { DurableObject } from "cloudflare:workers";
 
 import { ENQUEUE_HEADER, WAKE_HEADER, apiEnvironment, apiPath, isSolverPath, leftOver, movedLocation, releaseOf, solverEnvironment,
          type ContainerVariable } from "./routing";
-import { BODY_MAX, JOIN_PATH, JOINED, NOT_JOINED, joinAnswer, readJoin, resendRequest } from "./early-access";
 import { POLL_MS, firstWatch, jobIdOf, retryDelay, solverNames, startInPool, startJob, wakePool, wakeSolver, watchJob, type SolverCall,
          type StartVerdict, type WakeAnswer, type Watch, type WatchStep } from "./solver-queue";
 
@@ -142,40 +141,8 @@ export class SolverContainer extends Container<WorkerEnv> {
   }
 }
 
-/** A visitor's email for the early-access list (ADR-0145): checked here, then handed to Resend with the Worker's secret
- * `RESEND_API_KEY`. The address is never logged; a failure logs Resend's status alone. */
-async function joinEarlyAccess(request: Request, env: WorkerEnv): Promise<Response> {
-  if (request.method !== "POST") return Response.json({ detail: "Method Not Allowed" }, { status: 405, headers: { Allow: "POST" } });
-  const text = await request.text();
-  let body: unknown = null;
-  try {
-    body = text.length <= BODY_MAX ? JSON.parse(text) : null;
-  } catch {
-    body = null;
-  }
-  const join = readJoin(body);
-  if (join.kind === "refuse") return Response.json({ detail: join.detail }, { status: 400 });
-  if (join.kind === "drop") return Response.json({ detail: JOINED });
-  const key: unknown = Reflect.get(env, "RESEND_API_KEY");
-  if (typeof key !== "string" || key.trim() === "") {
-    console.log("early access: RESEND_API_KEY is not set, so no address can be taken");
-    return Response.json({ detail: NOT_JOINED }, { status: 503 });
-  }
-  try {
-    const { url, init } = resendRequest(join.email, key.trim());
-    const answer = await fetch(url, init);
-    if (!answer.ok && answer.status !== 409) console.log(`early access: Resend answered ${answer.status}`);
-    const { status, detail } = joinAnswer(answer.status);
-    return Response.json({ detail }, { status });
-  } catch (error) {
-    console.log(`early access: Resend could not be reached: ${String(error)}`);
-    return Response.json({ detail: NOT_JOINED }, { status: 503 });
-  }
-}
-
 export default {
   async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
-    if (new URL(request.url).pathname === JOIN_PATH) return joinEarlyAccess(request, env);
     const moved = movedLocation(request.url);
     if (moved !== null) return Response.redirect(moved, 301);  // /chat, /studio and their viewers moved (ADR-0058 amendment 2)
     const url = new URL(request.url);

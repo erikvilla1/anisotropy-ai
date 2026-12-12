@@ -1981,6 +1981,12 @@ body:has(> .site-header[data-scroll]:not(.is-home)) {
 html:has(.site-header:not(.chat-site-header)) .topic-list {
   top: calc(var(--site-header) + 12px);
 }
+/* The same under the public site's header (app/site.css, ADR-0228), which is the bar on the pages kept from before: it is
+ * 76 px tall at every width at which the list is held under the window's top (app/research.css puts it in the page's flow
+ * on a narrow window), and the list keeps the same 12 px clear of it. */
+html:has(.an-header.is-plain) .topic-list {
+  top: 88px;
+}
 /* While a stage locks the page, the scroll bar's room is padding (above), and the bar keeps clear of it. */
 html[data-tour-lock] .site-header[data-scroll] {
   right: var(--tour-lock-bar, 0px);

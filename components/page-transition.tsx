@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { prepareIntro, type IntroRun } from "@/components/intro-text";
-import { isAppPath as isAppPage, isBarePath } from "@/lib/site-nav";
+import { isAppPath as isAppPage, isBarePath, isPublicPath } from "@/lib/site-nav";
 
 /** The pages that take no veil: the workspace, an app, and the pages that stand alone (ADR-0145). */
 const isAppPath = (pathname: string) => isAppPage(pathname) || isBarePath(pathname);
@@ -37,10 +37,11 @@ function focusRingShown() {
 }
 
 /** How a page that was loaded starts: the workspace, an app, and the old addresses that only pass on to it start without the
- * veil; every page of the site starts black. */
+ * veil, and so does the public page, which has an opening of its own (components/site/opening.tsx, ADR-0228); every other
+ * page of the site starts black. */
 function firstPhase(pathname: string): Phase {
-  if (isAppPath(pathname)) return "idle";
-  return pathname === "/" ? "enter" : "hold";
+  if (isAppPath(pathname) || isPublicPath(pathname)) return "idle";
+  return "hold";
 }
 
 /** Resolves when the page's fonts are in, or after `longest` ms, whichever is first. */

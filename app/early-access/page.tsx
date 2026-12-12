@@ -1,49 +1,22 @@
 import type { Metadata } from "next";
-import { ArrowRight } from "lucide-react";
-import { EarlyAccessBackdrop } from "@/components/early-access-backdrop";
-import { EarlyAccessForm } from "@/components/early-access-form";
-import "./early-access.css";
+import { SiteHome } from "@/components/site/home";
+import { PassToHome } from "@/components/site/pass-to-home";
 
 export const metadata: Metadata = {
-  title: "Early access",
-  description: "Powering a new era of composite structures development: one engineering platform for composite theory and real test data. Leave your email to get early access when it opens.",
-  alternates: { canonical: "/early-access" },
+  alternates: { canonical: "/" },
+  robots: { index: false },
 };
 
-/** The public page of the hosted site (ADR-0145): all that a visitor who has not signed in sees of anisotropy.dev while the
- * product is built. The logo, the team's line, what Anisotropy is in a sentence, one field for an email, and the team's way
- * in, set in the middle of the window over a moving ground drawn after the team's banner (amendment 1). It stands
- * alone: no header, no footer and no link into the site, every other page being behind the sign-in. Cloudflare Access lets
- * this path through without a sign-in, and a redirect rule sends a visitor without a session here from every other page
- * (docs/walkthroughs/early-access.md). */
+/** The address the hosted site sent every visitor to while it was closed (ADR-0145). The email list is gone and the site is
+ * open (ADR-0228), so this address shows the home page itself: a visitor whom the old redirect rule still brings here sees
+ * the site, not a page that is gone. Once the home page's own address is open to them, the page passes them on to it
+ * (components/site/pass-to-home.tsx), so the rule can be turned off in Cloudflare at any time after the deploy
+ * (docs/walkthroughs/public-site.md) and nothing has to be done in step with it. */
 export default function EarlyAccess() {
   return (
-    <main id="main" className="early-page">
-      {/* The ground (amendment 1): the banner's streaks, drifting, under a shade so the words read. */}
-      <EarlyAccessBackdrop />
-      {/* The opening (amendment 1): the mark turns in and the name fades in, large and in the middle; both fade out, and the
-          page's words fade in after them. A picture only: the name is said by the header's logo. */}
-      <div className="early-opening" aria-hidden="true">
-        <span className="early-opening-mark" />
-        <span className="early-opening-name">Anisotropy</span>
-      </div>
-      <header className="early-top">
-        <span className="wordmark">
-          <span className="brand-mark" aria-hidden="true" />
-          <span className="brand-name">Anisotropy</span>
-        </span>
-        {/* The team's way in: an address behind the sign-in, which passes on to the workspace (app/login). A plain link, so
-            the browser loads it and Cloudflare Access can ask for the sign-in. */}
-        <a className="early-login" href="/login">
-          Developer <ArrowRight size={16} aria-hidden="true" />
-        </a>
-      </header>
-      <section className="early-body" aria-labelledby="early-title">
-        <p className="early-stage">Coming soon</p>
-        <h1 id="early-title">Powering a new era of composite structures development.</h1>
-        <p className="early-what">One engineering platform for composite theory and real test data.</p>
-        <EarlyAccessForm />
-      </section>
-    </main>
+    <>
+      <SiteHome />
+      <PassToHome />
+    </>
   );
 }

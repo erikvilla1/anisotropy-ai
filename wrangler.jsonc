@@ -14,12 +14,12 @@
   "workers_dev": false,
   "preview_urls": false,
   // The site: Next.js writes it to out/. The Worker runs first only for the API's paths and the pages that moved (/chat, /studio
-  // and their viewers, each answered with a 301 to the workspace, ADR-0058 amendment 2); everything else is a static file, /about
-  // from about.html with or without the slash, and a miss gets the site's 404 page.
+  // and their viewers, each answered with a 301 to the workspace, ADR-0058 amendment 2); everything else is a static file, /login
+  // from login.html with or without the slash, and a miss gets the site's 404 page.
   "assets": {
     "directory": "./out",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/chat", "/chat/*", "/studio", "/studio/*", "/early-access/join"],
+    "run_worker_first": ["/api/*", "/chat", "/chat/*", "/studio", "/studio/*"],
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
   },
@@ -88,7 +88,6 @@
             // the memory of a solver container, standard-3's 8 GiB: CalculiX's check is not started on a model whose estimate, with our
             // engine's beside it and 0.5 GiB for the rest, is past this (ADR-0064 amendment 5, proposed; the founder sets the value)
             "ANISOTROPY_SOLVER_MEMORY_GIB": "8" }
-  // RESEND_API_KEY, a secret too, is the Worker's own (the early-access list, ADR-0145) and is not handed to a container.
   // Secrets, never here: `npx wrangler secret put <NAME>` for DATABASE_URL, the ANISOTROPY_ACCESS_*, ANISOTROPY_R2_* and
   // assistant variables; the Worker hands them to the container (worker/routing.ts names them). ANISOTROPY_GIT_COMMIT is set by
   // the deploy workflow as a variable (`--var`).

@@ -1,6 +1,6 @@
 # ADR-0077: The home hero follows PhysicsX: the material photo full-bleed, a twelve-column grid, the 3D stack in a lens, and the header over it
 
-- Status: Proposed; the hero's clip can be paused and loads only where it plays, and its corner names The Basement in words, since amendment 50
+- Status: Proposed; the hero's clip can be paused and loads only where it plays, and its corner names The Basement in words, since amendment 50; [ADR-0228](ADR-0228-the-public-site-is-one-page-that-sells-composites-engineering-the-early-access-list-is-gone-and-the-software-is-the-teams-own-behind-team-login.md) (proposed) replaces the home page and its look
 - Date: 2026-11-07
 - Decided by: Kai Saucedo, software and UI/UX lead, 2026-11-07; Founder, 2026-11-12 ("accept": "Composites. Calculated." and "Closed beta", amendment 16) | Drafted by: Claude Code
 - Related: [ADR-0076](ADR-0076-the-home-page-opens-on-the-hero-and-the-laminate-calculator-follows-it-as-the-demonstration.md) (the hero first; this is its option 3 in part), [ADR-0001](ADR-0001-deterministic-engine.md), the CEO's website audit of 2026-10-31 (item 7), `app/page.tsx`, `app/home.css`, `components/home/hero-lens.tsx`, `components/site-shell.tsx`, `tests/browser/home.spec.ts`

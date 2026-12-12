@@ -1,6 +1,6 @@
 # ADR-0145: A public early-access page that collects emails, in front of the invite-only site, with Access still guarding everything else
 
-- Status: Proposed
+- Status: Proposed; [ADR-0228](ADR-0228-the-public-site-is-one-page-that-sells-composites-engineering-the-early-access-list-is-gone-and-the-software-is-the-teams-own-behind-team-login.md) (proposed) removes the list and makes this address the home page
 - Date: 2026-11-30
 - Decided by: Kai Saucedo, software and UI/UX lead, 2026-11-30 ("I want it to be like a locked page where we can collect email from interested visitors", "a login button for team users", "lets do it"); not yet confirmed by the founder | Drafted by: Claude Code
 - Related: [ADR-0056](ADR-0056-the-hosted-tier-runs-on-cloudflare-with-one-solver-image-r2-access-and-neon-postgres-invite-only.md) (Access guards the one origin), [ADR-0042](ADR-0042-course-answer-keys-and-homework-readings-stay-out-of-the-repository-validation-rests-on-public-or-constructed-references.md) (no contact details in the repository), `app/early-access/`, `app/login/`, `components/early-access-form.tsx`, `worker/early-access.ts`, `worker/index.ts`, `wrangler.jsonc`, `docs/walkthroughs/early-access.md`

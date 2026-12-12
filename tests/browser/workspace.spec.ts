@@ -236,7 +236,7 @@ test("your analyses lists the finished runs with their answers, and one opens ag
   await expect(page.getByTestId("past-rail")).toHaveCount(0);
 });
 
-test("the old addresses go to the workspace with their query, and the service pages point at it (ADR-0058 amendment 1)", async ({ page }) => {
+test("the old addresses go to the workspace with their query (ADR-0058 amendment 1)", async ({ page }) => {
   await quietApi(page);
   await page.goto("/chat?material=im7-8552");
   await expect(page).toHaveURL(/\/workspace\/fea\/?(\?material=im7-8552)?$/);
@@ -245,12 +245,8 @@ test("the old addresses go to the workspace with their query, and the service pa
   await expect(page).toHaveURL(/\/workspace\/fea\/view\/?\?job=0f3a2c9e-6b1d-4d2a-9c1e-7a5b3d2f1e00$/);
   await page.goto("/studio");
   await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
-  await page.goto("/services/test-plans"); // a link that promises a coupon opens FEA set up for one (ADR-0124)
-  await expect(page.getByRole("link", { name: "Describe a coupon", exact: true })).toHaveAttribute("href", "/workspace/fea?for=coupon");
   await page.goto("/studio/view?job=0f3a2c9e-6b1d-4d2a-9c1e-7a5b3d2f1e00");
   await expect(page).toHaveURL(/\/workspace\/fea\/view\/?\?job=0f3a2c9e-6b1d-4d2a-9c1e-7a5b3d2f1e00$/);
-  await page.goto("/services/finite-element-modeling");
-  await expect(page.getByRole("link", { name: "Open the workspace", exact: true })).toHaveAttribute("href", /\/workspace\/fea$/);
   await page.goto("/workspace/laminate");
   await expect(page.getByTestId("chat-question")).toHaveAttribute("data-step", "units");
 });

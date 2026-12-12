@@ -54,7 +54,7 @@ test("a size typed in the repair's tree is shown over the repair, applied, and s
   await expect(page.getByTestId("cad-status")).toHaveAttribute("data-state", "pass");
   await expect(page.getByTestId("cad-part-words")).toHaveText("Flush: 4 steps of 12.5 mm round a 25 mm cut, 4 plies deep; 125 mm across with the cover plies; in a 300 × 200 mm panel.");
   // a page of the workspace in layout D: the model takes the window, with no header or footer of the website over it
-  await expect(page.locator(".site-header, .site-footer")).toHaveCount(0);
+  await expect(page.locator(".site-header, .site-footer, .an-header, .an-footer")).toHaveCount(0);
   await expect(page.getByTestId("cad-step-list").locator("li")).toHaveCount(4);
   await expect(page.getByTestId("cad-step-1")).toHaveText("Step 1: 50 mm from the middle, patch ply 45°; cuts laminate ply 8");
   await expect(page.getByTestId("repair-scene-scale")).toHaveText("Thickness drawn 5 times over.");

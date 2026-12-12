@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import test from "node:test";
-import { MOVED_ADDRESSES, headerLinksToProjects, isAppPath, isCanvasPath } from "../lib/site-nav";
+import { MOVED_ADDRESSES, headerLinksToProjects, isAppPath, isCanvasPath, isPublicPath } from "../lib/site-nav";
 import { bannedIn } from "../lib/studio-copy";
 import { MOVED_PAGES } from "../worker/routing";
 
@@ -31,9 +31,13 @@ function heads(dir = "app"): Head[] {
 const all = heads();
 const page = (route: string) => all.find((h) => h.route === route && h.file.endsWith("/page.tsx"));
 
-test("the root layout gives every title the site's name after a bar, and the home its tagline", () => {
+test("the root layout gives every title the site's name after a bar, and the home what the company is (ADR-0228)", () => {
   const layout = readFileSync("app/layout.tsx", "utf8");
-  assert.match(layout, /title: \{ default: "Anisotropy \| Composites\. Calculated\.", template: "%s \| Anisotropy" \}/);
+  assert.match(layout, /title: \{ default: "Anisotropy \| Composites engineering", template: "%s \| Anisotropy" \}/);
+  // the description says what the company does, and offers no sign-up or early access
+  const description = /\n  description:\s*"([^"]*)"/.exec(layout)?.[1] ?? "";
+  assert.match(description, /composites engineering/i);
+  assert.doesNotMatch(description, /early access|sign up|join the list/i);
   assert.match(layout, /metadataBase: new URL\("https:\/\/anisotropy\.dev"\)/);
   assert.match(layout, /export const viewport: Viewport = \{ themeColor: "#0d0d0d" \}/);
   assert.ok(existsSync("app/favicon.ico"), "app/favicon.ico");
@@ -48,11 +52,16 @@ test("every page's title is its bare name, which the template follows with the s
     assert.ok(h.title!.length > 0 && h.title!.length <= 40, `${h.file}: "${h.title}"`);
   }
   // a page with no title of its own takes its folder's layout's (the library's client page, from app/library/layout.tsx);
-  // only the home falls back to the root's
+  // only the home falls back to the root's, and with it the address that shows the same page (ADR-0228)
   for (const h of all.filter((x) => x.file.endsWith("/page.tsx") && x.title === null)) {
     const layout = all.find((x) => x.file === h.file.replace(/page\.tsx$/, "layout.tsx"));
-    assert.ok(h.route === "/" || Boolean(layout?.title), `${h.file} has no title of its own or in its folder's layout`);
+    assert.ok(isPublicPath(h.route) || Boolean(layout?.title), `${h.file} has no title of its own or in its folder's layout`);
   }
+  // that address is the home page's in a search engine's eyes, and is not listed on its own
+  const early = readFileSync("app/early-access/page.tsx", "utf8");
+  assert.match(early, /alternates: \{ canonical: "\/" \}/);
+  assert.match(early, /robots: \{ index: false \}/);
+  assert.equal(page("/login")?.title, "Team login");
   assert.equal(all.find((h) => h.file === "app/not-found.tsx")?.title, "Page not found");
 });
 
@@ -82,7 +91,7 @@ test("an old address carries the title and description of the page it goes to", 
 test("the app's addresses get the workspace's header, and only the pages without a toolbar link back to the projects", () => {
   for (const path of ["/workspace", "/workspace/fea", "/workspace/cad", "/workspace/laminate", "/workspace/wing", "/workspace/repair", "/workspace/repair/report", "/workspace/fea/view", "/chat", "/chat/view", "/studio", "/studio/view"])
     assert.ok(isAppPath(path), path);
-  for (const path of ["/", "/about", "/library", "/services/finite-element-modeling", "/_not-found", "/chatroom", "/studios"])
+  for (const path of ["/", "/early-access", "/contact", "/login", "/library", "/_not-found", "/chatroom", "/studios"])
     assert.ok(!isAppPath(path), path);
   // an unknown address under an old one is the 404 page, built with the site's header: the browser must draw the same header
   for (const path of ["/studio/x", "/chat/anything", "/studio/view/more"]) assert.ok(!isAppPath(path), path);
@@ -91,7 +100,7 @@ test("the app's addresses get the workspace's header, and only the pages without
   assert.ok(isAppPath("/studio/view/") && isAppPath("/chat/"), "a trailing slash");
   assert.deepEqual([...MOVED_ADDRESSES].sort(), Object.keys(MOVED_PAGES).sort(), "the shell's old addresses are the Worker's");
   for (const path of ["/workspace/fea/view", "/workspace/fea/view/", "/workspace/repair/report"]) assert.ok(headerLinksToProjects(path), path);
-  for (const path of ["/workspace", "/workspace/", "/workspace/fea", "/workspace/laminate", "/workspace/cad", "/workspace/wing", "/workspace/repair", "/workspace/cad/wing", "/workspace/cad/repair", "/chat", "/about"])
+  for (const path of ["/workspace", "/workspace/", "/workspace/fea", "/workspace/laminate", "/workspace/cad", "/workspace/wing", "/workspace/repair", "/workspace/cad/wing", "/workspace/cad/repair", "/chat", "/contact"])
     assert.ok(!headerLinksToProjects(path), path);
   // the pages in layout D draw no header: a floating logo leads back to the projects (ADR-0134 amendment 1)
   for (const path of ["/workspace/fea", "/workspace/fea/", "/workspace/wing", "/workspace/repair", "/workspace/cad", "/workspace/cad/wing", "/workspace/cad/repair/",

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { team } from "../lib/team";
 
-// The team section of the About page repeats the shared brain's people note, roles only (ADR-0057). If the note changes,
+// The team section of the home page repeats the shared brain's people note, roles only (ADR-0057). If the note changes,
 // this test says which line of lib/team.ts no longer matches it.
 
 const people = readFileSync(join(process.cwd(), "docs", "brain", "people.md"), "utf8").toLowerCase();

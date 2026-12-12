@@ -1,0 +1,452 @@
+import { test, expect, type Page } from "@playwright/test";
+import { contact, hero, industries, problem, repair, sections, services } from "../../lib/site-content";
+import { primaryNav } from "../../lib/site-nav";
+import { team } from "../../lib/team";
+import { pageErrors } from "./page-errors";
+import { closedSite, openWhileClosed, seenOpening } from "./site";
+
+// The public site (ADR-0228): one page that says who Anisotropy is, what it takes on and for whom, with the team's way in
+// to the internal software and no list to join. Runs against the built site. What the drawings draw is not read here.
+
+const IDS = sections.map((section) => section.id);
+/** Where a section's top is in the window. */
+const topOf = (page: Page, id: string) => page.locator(`#${id}`).evaluate((section) => Math.round(section.getBoundingClientRect().top));
+/** The section's top has come up to the window's top, under the header at the most; the page's last section may be stopped
+ * short of it by the page's foot. */
+const arrivedAt = (page: Page, id: string) =>
+  expect
+    .poll(async () => {
+      const top = await topOf(page, id);
+      const atFoot = await page.evaluate(() => Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 1);
+      return (top >= -2 && top <= 120) || (atFoot && top >= 0);
+    }, { message: `the page at #${id}` })
+    .toBe(true);
+/** Everything the page logs as an error, and every error its scripts throw. */
+function problems(page: Page): string[] {
+  const found: string[] = [];
+  page.on("pageerror", pageErrors(found, () => page.url()));
+  page.on("console", (message) => {
+    if (message.type() === "error") found.push(`console: ${message.text()}`);
+  });
+  return found;
+}
+/** The page is gone through from top to foot a window at a time, as a visitor scrolls it, and left at its foot. */
+async function scrollThrough(page: Page): Promise<void> {
+  const step = Math.round((page.viewportSize()?.height ?? 900) * 0.8);
+  for (let guard = 0; guard < 80; guard++) {
+    const done = await page.evaluate((by) => {
+      window.scrollBy({ top: by, behavior: "instant" });
+      return Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 1;
+    }, step);
+    await page.waitForTimeout(60);
+    if (done) return;
+  }
+  throw new Error("the page's foot was not reached");
+}
+
+test("the home page is the company's eight sections in order, under one statement, with nothing to sign up for", async ({ page }) => {
+  await seenOpening(page);
+  const errors = problems(page);
+  await page.goto("/");
+  await expect(page).toHaveTitle("Anisotropy | Composites engineering");
+  // one statement, the page's only first heading
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(page.locator("#top h1")).toContainText(hero.title[0]);
+  await expect(page.locator("#top h1")).toContainText(hero.title[1]);
+  await expect(page.locator("#top")).toContainText(hero.lede);
+  // the eight sections, in the layup's order, each named by its own heading
+  expect(await page.locator("main#main section[id]").evaluateAll((all) => all.map((section) => section.id))).toEqual(IDS);
+  for (const id of IDS) {
+    const section = page.locator(`#${id}`);
+    const labelled = await section.getAttribute("aria-labelledby");
+    expect(labelled, id).toBeTruthy();
+    await expect(page.locator(`#${labelled}`), id).toHaveCount(1);
+    expect(((await page.locator(`#${labelled}`).textContent()) ?? "").trim().length, id).toBeGreaterThan(0);
+  }
+  // what a client reads for: the headaches, the services with what comes back, the repair's steps, the industries, the team
+  await expect(page.locator("#problem .an-headache")).toHaveCount(problem.headaches.length);
+  await expect(page.locator("#services .an-service h3")).toHaveText(services.map((service) => service.name));
+  for (const service of services) await expect(page.locator(`#${service.id} .an-deliverables li`)).toHaveText([...service.deliverables]);
+  await expect(page.locator("#repair .an-repair-step")).toHaveCount(repair.steps.length);
+  await expect(page.locator("#industries .an-industry h3")).toHaveText(industries.map((industry) => new RegExp(industry.name)));
+  await expect(page.locator("#team .an-person")).toHaveCount(team.length);
+  await expect(page.locator("#contact form")).toHaveCount(1);
+  // every drawing has its plate and a caption; what is in them is the drawings' own business
+  const plates = page.locator("main#main figure.an-plate");
+  expect(await plates.count()).toBeGreaterThanOrEqual(services.length + 2);
+  for (const plate of await plates.all()) expect(((await plate.locator("figcaption").textContent()) ?? "").trim()).toMatch(/^Fig\. \d\d/);
+  // The company sells engineering now: no email list, no early access, no demo of a product, no workspace or resources on offer.
+  const main = page.locator("main#main");
+  await expect(main).not.toContainText(/early access|join the list|sign up|waitlist|request a demo|free trial/i);
+  await expect(main.locator("input[type=email]")).toHaveCount(1); // the contact form's own, which sends nothing
+  await expect(page.locator("#demo, .home-hero, .product-demo, .early-form, form[action*='join']")).toHaveCount(0);
+  await expect(page.locator("a[href^='/workspace'], a[href^='/library'], a[href^='/sources'], a[href^='/calculator'], a[href^='/data'], a[href^='/services'], a[href^='/about']")).toHaveCount(0);
+  await scrollThrough(page);
+  expect(errors).toEqual([]);
+});
+
+test("the hero's two buttons and the header's links take the page to their sections", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  // the hero's buttons: to what the company does, and to an engineer
+  const see = page.locator("#top").getByRole("link", { name: hero.secondary.label });
+  await expect(see).toHaveAttribute("href", /#services$/);
+  await see.click();
+  await arrivedAt(page, "services");
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  const talk = page.locator("#top").getByRole("link", { name: hero.primary.label });
+  await expect(talk).toHaveAttribute("href", /#contact$/);
+  await talk.click();
+  await arrivedAt(page, "contact");
+  // the header's links, each from the section before it
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  for (const item of primaryNav) {
+    const id = item.href.slice(2);
+    // the header leaves on the way down: a small move up brings it back with its links
+    await page.mouse.move(720, 500);
+    await page.mouse.wheel(0, -60);
+    await nav.getByRole("link", { name: item.label, exact: true }).click();
+    await expect(page, item.label).toHaveURL(new RegExp(`/#${id}$`));
+    await arrivedAt(page, id);
+  }
+});
+
+/** The page back at its top by the visitor's own scrolling: the address keeps the place it named. */
+async function backUp(page: Page): Promise<void> {
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await page.waitForTimeout(300);
+}
+
+test("a link in the header or the footer works a second time: a visitor who went to a section and came back up is taken there again", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  // on the page itself each is a plain link to the place, which the browser follows as often as it is pressed
+  await expect(nav.getByRole("link", { name: "Contact", exact: true })).toHaveAttribute("href", "#contact");
+  await nav.getByRole("link", { name: "Contact", exact: true }).click();
+  await arrivedAt(page, "contact");
+  await backUp(page);
+  await nav.getByRole("link", { name: "Contact", exact: true }).click();
+  await arrivedAt(page, "contact");
+  // the footer's, from the page's foot
+  const foot = page.locator(".an-footer").getByRole("link", { name: "Team", exact: true });
+  await foot.click();
+  await arrivedAt(page, "team");
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+  await page.waitForTimeout(300);
+  await foot.click();
+  await arrivedAt(page, "team");
+  // on a page kept from before the same links lead to the home page at the place
+  await page.goto("/library");
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Contact", exact: true })).toHaveAttribute("href", "/#contact");
+});
+
+test("the hero's button works a second time too", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const talk = page.locator("#top").getByRole("link", { name: hero.primary.label });
+  await talk.click();
+  await arrivedAt(page, "contact");
+  await backUp(page);
+  await talk.click();
+  await arrivedAt(page, "contact");
+});
+
+test("the logo takes the home page to its top, and the address gives up the place it named", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#team");
+  await arrivedAt(page, "team");
+  await page.mouse.move(720, 500);
+  await page.mouse.wheel(0, -60);
+  await page.locator(".an-header .wordmark").click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator("#top h1")).toBeVisible();
+  // from a page kept from before it is the way to the home page
+  await page.goto("/library");
+  await page.locator(".an-header .wordmark").click();
+  await expect(page.locator("#top h1")).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/");
+});
+
+test("the layup rail lists the eight sections as plies and marks the one in the window", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const rail = page.getByRole("navigation", { name: "Sections" });
+  expect(await rail.locator("a").evaluateAll((links) => links.map((link) => link.getAttribute("href")))).toEqual(IDS.map((id) => `#${id}`));
+  for (const id of ["services", "team"]) {
+    await page.locator(`#${id}`).evaluate((section) => window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY + 40, behavior: "instant" }));
+    await expect(rail.locator(`a[href="#${id}"]`), id).toHaveAttribute("aria-current", "true");
+    await expect(rail.locator("a[aria-current]"), id).toHaveCount(1);
+  }
+});
+
+test("Team login is the one way to the internal software: it leads to the sign-in's address, which passes on to the workspace", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const login = page.locator(".an-header > .an-login");
+  await expect(login).toHaveText("Team login");
+  await expect(login).toHaveAttribute("href", "/login");
+  // a plain link, so the browser loads the address and the hosted site's sign-in can ask
+  expect(await login.evaluate((link) => link.tagName === "A" && !link.hasAttribute("target"))).toBe(true);
+  await login.click();
+  await expect.poll(() => new URL(page.url()).pathname, { timeout: 15_000 }).toMatch(/^\/workspace\/?$/);
+  await expect(page.locator(".chat-site-header")).toBeVisible();
+  // and the workspace's way back leads to the public page
+  await page.locator(".site-header .is-website").click();
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+  await expect(page.locator("#top h1")).toBeVisible();
+});
+
+test("the team's sign-in page says what it is and stands alone", async ({ page }) => {
+  // The page passes on at once; with its script held back it is read as it is served.
+  await page.route(/\/_next\/.*\.js(\?.*)?$/, (route) => route.abort());
+  await page.goto("/login", { waitUntil: "domcontentloaded" });
+  await expect(page).toHaveTitle("Team login | Anisotropy");
+  await expect(page.locator("main#main").getByRole("link", { name: "Open the workspace" })).toHaveAttribute("href", "/workspace");
+  await expect(page.locator(".an-header, .an-footer, .site-header, .site-note")).toHaveCount(0);
+  expect(await page.locator("meta[name=robots]").getAttribute("content")).toContain("noindex");
+});
+
+for (const [name, width, height] of [["a phone", 390, 844], ["a desktop window", 1440, 900]] as const) {
+  test(`on ${name} nothing on the page is wider than the window, from its top to its foot`, async ({ page }) => {
+    await seenOpening(page);
+    const errors = problems(page);
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    await expect(page.locator("#top h1")).toBeVisible();
+    const wide = () => page.evaluate(() => ({ page: document.documentElement.scrollWidth, body: document.body.scrollWidth, window: window.innerWidth }));
+    const fits = async (where: string) => {
+      const seen = await wide();
+      expect(seen.page, `${where}: the page`).toBeLessThanOrEqual(seen.window);
+      expect(seen.body, `${where}: the body`).toBeLessThanOrEqual(seen.window);
+    };
+    await fits("at the top");
+    for (const id of IDS.slice(1)) {
+      await page.locator(`#${id}`).evaluate((section) => window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY, behavior: "instant" }));
+      await page.waitForTimeout(80);
+      await fits(`at #${id}`);
+      // the section's words are inside the window: its heading is not cut at either side
+      const heading = await page.locator(`#${id} h2`).first().evaluate((title) => { const box = title.getBoundingClientRect(); return [Math.floor(box.left), Math.ceil(box.right)]; });
+      expect(heading[0], `#${id}'s heading`).toBeGreaterThanOrEqual(0);
+      expect(heading[1], `#${id}'s heading`).toBeLessThanOrEqual(width);
+    }
+    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+    await fits("at the foot");
+    expect(errors).toEqual([]);
+  });
+}
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the menu opens and closes, and the hero's words and buttons are all in the window's width", async ({ page }) => {
+    await seenOpening(page);
+    await page.goto("/");
+    const nav = page.getByRole("navigation", { name: "Main navigation" });
+    await expect(nav).toBeHidden();
+    await expect(page.locator(".an-header > .an-login")).toBeHidden();
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await expect(nav).toBeVisible();
+    await expect(nav.getByRole("link")).toHaveText([...primaryNav.map((item) => item.label), "Team login"]);
+    await page.getByRole("button", { name: "Close menu" }).click();
+    await expect(nav).toBeHidden();
+    await expect(page.getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
+    for (const part of ["#top h1", "#top .an-hero-lede", "#top .an-hero-actions .an-button"]) {
+      const box = (await page.locator(part).boundingBox())!;
+      expect(box.x, part).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, part).toBeLessThanOrEqual(390);
+    }
+    // the rail of plies is a wide window's: a phone has no room for it
+    await expect(page.getByRole("navigation", { name: "Sections" })).toBeHidden();
+    // a tap on one of the menu's links folds the menu and takes the page to the section
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await nav.getByRole("link", { name: "Team", exact: true }).click();
+    await expect(nav).toBeHidden();
+    await arrivedAt(page, "team");
+  });
+});
+
+test("the contact form sends nothing: it writes an email to the company's one address from what was typed", async ({ page }) => {
+  await seenOpening(page);
+  await page.goto("/#contact");
+  const form = page.locator("#contact form");
+  await form.scrollIntoViewIfNeeded();
+  await expect(page.locator("#contact h2")).toHaveText(contact.title);
+  await expect(form.locator(".an-form-note")).toHaveText("Nothing is sent from this page. Your email app opens with the message written, and you send it from there.");
+  expect(await form.evaluate((element: HTMLFormElement) => [element.getAttribute("action"), element.method])).toEqual([null, "get"]);
+  // one address, the words of its own mailto link, beside the form
+  await expect(page.locator("#contact a[href^='mailto:']")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "chvalerio@ucsd.edu" })).toHaveAttribute("href", "mailto:chvalerio@ucsd.edu");
+  // it will not write an email with a field missing
+  await form.getByRole("button", { name: contact.submit }).click();
+  await expect(form.getByRole("link", { name: "open the email here" })).toHaveCount(0);
+  expect(await form.getByLabel("Full name").evaluate((field: HTMLInputElement) => field.validity.valueMissing)).toBe(true);
+  // Filled in, a press writes the email from what was typed, and gives it as a link as well. Nothing leaves the page.
+  const posted: string[] = [];
+  page.on("request", (request) => { if (request.method() !== "GET") posted.push(`${request.method()} ${request.url()}`); });
+  await form.getByLabel("Full name").fill("Ada Example");
+  await form.getByLabel("Company").fill("Example Works");
+  await form.getByLabel("Email address").fill("ada@example.com");
+  await form.getByLabel("Message", { exact: true }).fill("A wing skin with an indication between two plies.\nWhat do you need from me?");
+  await form.getByRole("button", { name: contact.submit }).click();
+  const written = form.getByRole("link", { name: "open the email here" });
+  await expect(written).toHaveAttribute("href", /^mailto:chvalerio@ucsd\.edu\?subject=Inquiry%20from%20Ada%20Example%2C%20Example%20Works&body=/);
+  const body = decodeURIComponent((await written.getAttribute("href"))!.split("&body=")[1]);
+  expect(body).toBe("A wing skin with an indication between two plies.\r\nWhat do you need from me?\r\n\r\nAda Example\r\nExample Works\r\nada@example.com");
+  expect(new URL(page.url()).pathname).toBe("/");
+  expect(posted).toEqual([]);
+});
+
+test("the old contact address lands on the home page's contact section", async ({ page }) => {
+  await seenOpening(page);
+  await page.goto("/contact");
+  await expect(page).toHaveURL(/\/#contact$/);
+  await arrivedAt(page, "contact");
+  await expect(page.locator("#contact form")).toBeVisible();
+});
+
+test.describe("the address the closed site sent visitors to", () => {
+  test("while the hosted site's redirect rule is still on, /early-access is the whole site: the same page, every picture loaded, and its links work", async ({ page, baseURL }) => {
+    await seenOpening(page);
+    const errors = problems(page);
+    const sentBack = await closedSite(page, baseURL!);
+    const failed: string[] = [];
+    page.on("requestfailed", (request) => failed.push(`${request.method()} ${new URL(request.url()).pathname}`));
+    await page.goto("/early-access");
+    await expect(page.locator("#top h1")).toContainText(hero.title[1]);
+    // The page asked whether the home page's own address is open, was sent back, and stayed: it never asked for the home
+    // page itself. Only the address shown became the site's own, so a visitor reads anisotropy.dev and not /early-access.
+    await expect.poll(() => sentBack).toContain("HEAD /");
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+    await page.waitForTimeout(300);
+    expect(sentBack.filter((request) => request !== "HEAD /")).toEqual([]);
+    // the same page as the home page: the sections, the header over the hero, the footer; no form for an email list
+    await expect(page).toHaveTitle("Anisotropy | Composites engineering");
+    expect(await page.locator("main#main section[id]").evaluateAll((all) => all.map((section) => section.id))).toEqual(IDS);
+    await expect(page.locator(".an-header")).toHaveClass("an-header");
+    await expect(page.locator(".an-footer")).toHaveCount(1);
+    await expect(page.locator(".early-form, .early-backdrop, .site-note")).toHaveCount(0);
+    await expect(page.locator("link[rel=canonical]")).toHaveAttribute("href", /anisotropy\.dev\/?$/);
+    expect(await page.locator("meta[name=robots]").getAttribute("content")).toContain("noindex");
+    // Everything the page draws comes from a path the rule leaves alone: every picture has loaded, and none was sent back.
+    await scrollThrough(page);
+    const pictures = page.locator("main#main img");
+    expect(await pictures.count()).toBeGreaterThanOrEqual(team.length + 1);
+    await expect.poll(() => pictures.evaluateAll((all) => all.filter((image) => !((image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).map((image) => image.getAttribute("src")))).toEqual([]);
+    expect(await pictures.evaluateAll((all) => all.map((image) => new URL((image as HTMLImageElement).src).pathname).filter((path) => !path.startsWith("/_next/static/media/")))).toEqual([]);
+    const drawn = await page.evaluate(() => performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname));
+    expect(drawn.filter((path) => /\.(png|jpe?g|webp|avif|svg|woff2?|css|js|mp4|webm)$/.test(path) && !["/_next/", "/assets/brand/", "/favicon.ico"].some((open) => path.startsWith(open)))).toEqual([]);
+    // the one request that came to nothing is the page's own question, answered by a redirect it does not follow
+    expect(failed.filter((request) => request !== "HEAD /")).toEqual([]);
+    // A header link is a place on this page, so the address the rule holds back is not asked for: the page goes to the section.
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Services", exact: true }).click();
+    await expect.poll(() => new URL(page.url()).hash, { timeout: 15_000 }).toBe("#services");
+    expect(new URL(page.url()).pathname).toBe("/");
+    await arrivedAt(page, "services");
+    await expect(page.locator("#top h1")).toContainText(hero.title[1]);
+    // the footer's links and the logo too: none of them needs the address the rule holds back
+    await page.locator(".an-footer").getByRole("link", { name: "Team", exact: true }).click();
+    await arrivedAt(page, "team");
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, -60);
+    await page.locator(".an-header .wordmark").click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    expect(new URL(page.url()).pathname).toBe("/");
+    expect(new URL(page.url()).hash).toBe("");
+    // through all of it the page was never loaded again: nothing but its one question was sent back
+    expect(sentBack.filter((request) => request !== "HEAD /")).toEqual([]);
+    // Team login leads to the sign-in's address, which the rule leaves to the sign-in.
+    expect(openWhileClosed("/login")).toBe(true);
+    await expect(page.locator(".an-header .an-login").first()).toHaveAttribute("href", "/login");
+    expect(errors).toEqual([]);
+  });
+
+  test("behind the rule it fits a phone from top to foot, and the folded menu's links are places on it", async ({ page, baseURL }) => {
+    await seenOpening(page);
+    const sentBack = await closedSite(page, baseURL!);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/early-access");
+    await expect(page.locator("#top h1")).toBeVisible();
+    await scrollThrough(page);
+    const seen = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, window: window.innerWidth }));
+    expect(seen.page).toBeLessThanOrEqual(seen.window);
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Team", exact: true }).click();
+    await arrivedAt(page, "team");
+    expect(new URL(page.url()).pathname).toBe("/");
+    expect(sentBack.filter((request) => request !== "HEAD /")).toEqual([]);
+  });
+
+  test("once the home page's own address is open, /early-access passes on to it and keeps the place asked for", async ({ page }) => {
+    await seenOpening(page);
+    await page.goto("/early-access#team");
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 15_000 }).toBe("/");
+    expect(new URL(page.url()).hash).toBe("#team");
+    await arrivedAt(page, "team");
+  });
+});
+
+test("the page opens once in a tab on the mark and the name, then gives way to the hero; a second visit is there at once", async ({ page }) => {
+  await page.goto("/", { waitUntil: "commit" });
+  const opening = page.locator(".an-opening");
+  await expect(opening).toHaveCount(1);
+  // a picture only: it takes no press and is hidden from assistive technology
+  await expect(opening).toHaveAttribute("aria-hidden", "true");
+  await expect(opening).toHaveCSS("pointer-events", "none");
+  await expect(opening.locator(".an-opening-name")).toHaveText("Anisotropy");
+  // it is out of the way within a few seconds, by the stylesheet alone, and the hero's words are there
+  await expect(opening).toBeHidden({ timeout: 8_000 });
+  await expect(page.locator("#top h1")).toBeVisible();
+  await expect.poll(() => page.locator("#top h1").evaluate((title) => Number(getComputedStyle(title).opacity)), { timeout: 8_000 }).toBe(1);
+  // the same tab, again: no opening
+  await page.reload({ waitUntil: "commit" });
+  await expect(page.locator("html")).toHaveAttribute("data-an-seen", "");
+  await expect(page.locator(".an-opening")).toBeHidden({ timeout: 500 });
+  await expect(page.locator("#top h1")).toBeVisible();
+});
+
+test.describe("for a visitor who asks for reduced motion", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("the page is there at once and whole: no opening, nothing waiting to rise in, the repair's steps all open", async ({ page }) => {
+    const errors = problems(page);
+    await page.goto("/");
+    await expect(page.locator(".an-opening")).toBeHidden();
+    await expect(page.locator("#top h1")).toBeVisible();
+    await scrollThrough(page);
+    // nothing marked to rise in is left transparent or moved
+    const waiting = await page.locator("main#main [data-reveal]").evaluateAll((all) => all.filter((element) => { const style = getComputedStyle(element); return Number(style.opacity) < 1 || (style.transform !== "none" && style.transform !== "matrix(1, 0, 0, 1, 0, 0)"); }).length);
+    expect(waiting).toBe(0);
+    await expect(page.locator("#repair .an-repair-track")).toHaveAttribute("data-static", "");
+    await expect(page.locator("#repair .an-repair-step[data-on]")).toHaveCount(repair.steps.length);
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("in a browser with scripting off", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the page still says everything: the opening gives way by the stylesheet alone and no word waits for a script", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator(".an-opening")).toBeHidden({ timeout: 8_000 });
+    await expect(page.locator("#top h1")).toBeVisible();
+    for (const id of IDS.slice(1)) {
+      const title = page.locator(`#${id} h2`).first();
+      await title.scrollIntoViewIfNeeded();
+      await expect(title, id).toBeVisible();
+      expect(await title.evaluate((element) => Number(getComputedStyle(element).opacity)), id).toBe(1);
+    }
+    await expect(page.locator("#contact a[href^='mailto:']")).toBeVisible();
+    await expect(page.locator(".an-header .an-login").first()).toHaveAttribute("href", "/login");
+  });
+});
