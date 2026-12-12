@@ -1141,7 +1141,8 @@ def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
     assert rebuild(surfaces(tmp_path, "pieces", skin_in_pieces)).reasons == (
         "Its walls W1 and W2 run on from each other in one plane (one wall drawn in pieces) with no wall standing where they meet, which "
         "is not rebuilt yet",)
-    assert rebuild(surfaces(tmp_path, "crossed", crossed_skin)).reasons == (
+    # amendment 20: a cross rebuilds, but two blades leaning apart from where a skin's pieces meet are no cross
+    assert rebuild(surfaces(tmp_path, "vee", vee_on_pieces)).reasons == (
         "More than one wall stands where its walls W1 and W2 run on from each other, which is not rebuilt yet",)
 
 
@@ -1164,6 +1165,75 @@ def crossed_skin(occ):
         occ.rotate([(2, blade)], 0, 0, 0, 1, 0, 0, math.pi / 2)
         occ.rotate([(2, blade)], 0, 0, 0, 0, 0, 1, math.pi / 2)
         occ.translate([(2, blade)], 50, 0, z)
+
+
+def blade(occ, x, z, height, length=400):
+    """A blade along y from 0, at x, from z up `height`."""
+    made = occ.addRectangle(0, 0, 0, length, height)
+    occ.rotate([(2, made)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.rotate([(2, made)], 0, 0, 0, 0, 0, 1, math.pi / 2)
+    occ.translate([(2, made)], x, 0, z)
+
+
+def vee_on_pieces(occ):
+    # a skin drawn as two pieces with two blades leaning apart from where they meet
+    occ.addRectangle(0, 0, 0, 50, 400)
+    occ.addRectangle(50, 0, 0, 50, 400)
+    for lean in (1, -1):
+        made = occ.addRectangle(0, 0, 0, 400, 30)
+        occ.rotate([(2, made)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+        occ.rotate([(2, made)], 0, 0, 0, 0, 0, 1, math.pi / 2)
+        occ.rotate([(2, made)], 0, 0, 0, 0, 1, 0, lean * math.pi / 4)
+        occ.translate([(2, made)], 50, 0, 0)
+
+
+def whole_skin_crossed(occ):
+    # a whole skin with a blade in two pieces, one standing on each face of it where the other stands
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade(occ, 50, 0, 30)
+    blade(occ, 50, -30, 30)
+
+
+def blade_through(x, below, above):
+    def build(occ):  # a whole blade drawn through a whole skin
+        occ.addRectangle(0, 0, 0, 100, 400)
+        blade(occ, x, -below, below + above)
+    return build
+
+
+def skin_pieces_on_a_blade(occ):
+    # a skin drawn as two pieces, each standing on a whole blade passing between them
+    occ.addRectangle(0, 0, 0, 50, 400)
+    occ.addRectangle(50, 0, 0, 50, 400)
+    blade(occ, 50, -30, 60)
+
+
+HALF_UP, HALF_ACROSS = _s("height_mm", 0.5), _s("width_mm", 0.5)
+
+
+@pytest.mark.parametrize(("build", "sizes", "section", "branch"), [
+    # all four pieces: each pair one polyline, crossing where both run straight on
+    (crossed_skin, {"width_mm": 100, "height_mm": 60, "length_mm": 400},
+     [[0, HALF_UP], [HALF_ACROSS, HALF_UP], [_s("width_mm"), HALF_UP]], [[HALF_ACROSS, 0], [HALF_ACROSS, HALF_UP], [HALF_ACROSS, _s("height_mm")]]),
+    # a whole skin: the blade's two pieces one polyline running straight on through it
+    (whole_skin_crossed, {"width_mm": 100, "height_mm": 60, "length_mm": 400},
+     [[0, HALF_UP], [_s("width_mm"), HALF_UP]], [[HALF_ACROSS, 0], [HALF_ACROSS, HALF_UP], [HALF_ACROSS, _s("height_mm")]]),
+    # the skin's pieces standing on a whole blade: the blade is the wall they stand on, so it is the section's base
+    (skin_pieces_on_a_blade, {"width_mm": 60, "height_mm": 100, "length_mm": 400},
+     [[0, HALF_UP], [_s("width_mm"), HALF_UP]], [[HALF_ACROSS, 0], [HALF_ACROSS, HALF_UP], [HALF_ACROSS, _s("height_mm")]]),
+    # a whole blade through a whole skin, off its middle both ways: two places their own sizes
+    (blade_through(30, 20, 40), {"width_mm": 100, "height_mm": 60, "length_mm": 400, "step_x1_mm": 30, "step_z1_mm": 20},
+     [[0, _s("step_z1_mm")], [_s("width_mm"), _s("step_z1_mm")]], [[_s("step_x1_mm"), 0], [_s("step_x1_mm"), _s("height_mm")]]),
+])
+def test_a_cross_is_rebuilt_as_a_skin_and_a_blade_crossing_it_as_the_file_draws_them(tmp_path, build, sizes, section, branch):
+    # ADR-0226 amendment 20: a blade crossing a skin, each whole or in two pieces where they cross, is the section the description
+    # draws: the skin and the blade each one polyline, running straight on where it is drawn in two pieces; the file's part again
+    found = surfaces(tmp_path, "cross", build)
+    answer = rebuild_part(found, tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == pytest.approx(sizes)
+    (move,) = answer["description"]["moves"]
+    assert (move["section_mm"], move["branches_mm"]) == (section, [branch])
 
 
 def test_an_i_beam_drawn_for_meshing_with_its_flanges_in_two_pieces_at_its_web_is_rebuilt_as_one_section(tmp_path):

@@ -227,7 +227,7 @@ ROUND = {"is": "round", "diameter_mm": 10}
     # a section's branches (ADR-0226 amendment 15) stand on a segment before them, an end of one inside the other
     (part({**profile([[0, 0], [100, 0]]), "branches_mm": []}), "branches are not stated as a list of 1 to 16 polylines"),
     (part(branched([[0, 0], [100, 0]], [[0, 0], [0, 30]])), "segment 1 of its section and segment 1 of its branch 1 meet at their ends"),
-    (part(branched([[0, 0], [100, 0]], [[50, -10], [50, 10]])), "come within 0.001 mm with no end of one inside the other"),
+    (part(branched([[0, 0], [100, 0]], [[50, -10], [50, -0.0005]])), "come within 0.001 mm with no end of one inside the other"),
     (part(branched([[0, 0], [100, 0]], [[0.0005, 0], [0.0005, 30]])), "at an end of the segment one stands on"),
     (part(branched([[0, 0], [100, 0]], [[50, 0], [150, 0.5]])), "lie along each other"),
     (part(branched([[0, 0], [100, 0]], [[0, 10], [100, 10]])), "its branch 1 does not meet the section before it"),
@@ -238,6 +238,14 @@ ROUND = {"is": "round", "diameter_mm": 10}
     (part(branched([[0, 0], [50, 0], [100, 0]], [[50, 0], [150, 0.5]])), "its branch 1 and its section lie along each other where one runs"),
     (part(branched([[0, 0], [50, 0], [100, 0]], [[50, 0], [50, 30]], [[50, 0], [50, -30]])),
      "its branch 2 and its section meet where another branch already stands"),
+    # crosses (amendment 20): crossing at more than a degree, two polylines at one point, a branch through a segment away from its ends
+    (part(branched([[0, 0], [100, 0]], [[0, -0.5], [100, 0.5]])), "pass through each other nearly along each other"),
+    (part(branched([[0, 0], [50, 0], [100, 0]], [[0, -0.5], [50, 0], [100, 0.5]])),
+     "its section and its branch 1 lie along each other where both run straight on"),
+    (part(branched([[0, 0], [50, 0], [100, 0]], [[50, -30], [50, 0], [50, 30]], [[50, 0], [80, 30]])),
+     "its branch 2 and its section meet where another branch already stands"),
+    (part(branched([[0, 0], [100, 0]], [[50, 0], [50, 30]], [[50, 0], [50, -30]])),
+     "segment 1 of its branch 1 and segment 1 of its branch 2 meet at their ends"),
     (part(tube({"is": "hexagon"})), "not round or a rectangle"),
     (part(tube({"is": "round", "diameter_mm": 0})), "the smallest size drawn"),
     (part(rectangle(), {"id": "lip", "move": "extrude"}), "not a sheet, a cutout, a flange, a profile or a tube"),
@@ -680,6 +688,27 @@ def test_a_sections_wall_drawn_in_two_pieces_with_a_branch_standing_between_them
     lean = part(branched([[0, 0], [35, 0], [100, 0]], [[35, 0], [35 + 30 / math.tan(math.radians(60)), 30]]))
     joins = draw_recipe(read_recipe(lean), tmp_path / "lean.step").part_map["wall_joins"]
     assert sorted((j["is"], j["angle_degrees"]) for j in joins) == [("corner", 60.0), ("corner", 120.0), ("smooth", 0.0)]
+
+
+@needs_gmsh
+@pytest.mark.parametrize(("section", "branch", "joins"), [
+    # a skin in two pieces and a blade in two, all four meeting at one line: each pair runs on, each piece at a corner to the other two
+    ([[0, 30], [50, 30], [100, 30]], [[50, 0], [50, 30], [50, 60]],
+     {("smooth", 0.0, (1, 2)), ("smooth", 0.0, (3, 4))} | {("corner", 90.0, (a, b)) for a in (1, 2) for b in (3, 4)}),
+    # a whole skin, and a blade in two pieces, one standing on each face of it: two tees, the pieces running on from each other
+    ([[0, 30], [100, 30]], [[50, 0], [50, 30], [50, 60]], {("tee", 90.0, (1, 2)), ("tee", 90.0, (1, 3)), ("smooth", 0.0, (2, 3))}),
+    # the skin in two pieces, each standing on a whole blade: the same part the other way round
+    ([[0, 30], [50, 30], [100, 30]], [[50, 0], [50, 60]], {("tee", 90.0, (3, 1)), ("tee", 90.0, (3, 2)), ("smooth", 0.0, (1, 2))}),
+    # a whole blade drawn through a whole skin, leaning: one crossing, at the angle between their planes
+    ([[0, 30], [100, 30]], [[20, 0], [80, 60]], {("crossing", 45.0, (1, 2))}),
+])
+def test_a_cross_is_drawn_as_the_file_draws_it_its_skin_and_blade_whole_or_in_pieces(tmp_path, section, branch, joins):
+    # ADR-0226 amendment 20: a blade crossing a skin, each whole or in two pieces at the line where they cross, is drawn with the walls
+    # and joins a surface model of it has; a polyline runs straight on there only where the other crosses it
+    drawn = draw_recipe(read_recipe(part(branched(section, branch))), tmp_path / "cross.step")
+    wall = {k: drawn.features[f"section.{k}"]["wall"] for k in range(1, len(section) + len(branch) - 1)}
+    found = {(j["is"], j["angle_degrees"], frozenset((j["wall"], j["with"])), j["stem"]) for j in drawn.part_map["wall_joins"]}
+    assert found == {(kind, angle, frozenset((wall[a], wall[b])), wall[b] if kind == "tee" else None) for kind, angle, (a, b) in joins}
 
 
 @needs_gmsh
