@@ -799,6 +799,9 @@ def report(problems: list[dict[str, Any]], grades: dict[str, Any], tried: dict[s
     lines += ["", "## Each attempt", ""]
     for p in problems:
         t, g = tried.get(p["id"]) or {}, grades.get(p["id"])
+        if t.get("ungraded"):  # stopped at the budget: what it did is in the answers kept, not here
+            lines += [f"### {p['id']}", "", f"Not ended: {t['ungraded']}.", ""]
+            continue
         lines += [f"### {p['id']}", "", f"Ended: {t.get('ended') or 'every stage ended'}. Calls to the model: {t.get('calls', 0)}."]
         for r in t.get("requests") or []:
             lines.append(f"- Request ({r['state']}): " + "; ".join(f"stage {s['n']} {'+'.join(s['agents'])} {s.get('state', 'listed')}" for s in r["stages"])

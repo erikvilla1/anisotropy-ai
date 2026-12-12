@@ -40,3 +40,12 @@ def test_the_run_takes_the_sites_cap_and_fast_calls_unless_it_says_otherwise():
     assert own.cost_cap == 0.2 and own.fast == ()
     with pytest.raises(RuntimeError):  # a feature that is not one is refused, as the site refuses it at startup
         run.as_the_site(argparse.Namespace(model="claude-opus-5-5", cost_cap=None, fast_features="plan_everything"))
+
+
+def test_an_attempt_stopped_at_the_budget_is_reported_as_not_ended():
+    problems = [{"id": "made-up-stopped"}]
+    tried = {"made-up-stopped": {"id": "made-up-stopped", "ungraded": "stopped at the budget before it ended (a made-up reason)"}}
+    text = run.report(problems, {}, tried, run.bank.score({}), ["# A made-up run"])
+    attempt = text.split("### made-up-stopped", 1)[1]
+    assert "Not ended: stopped at the budget" in attempt
+    assert "every stage ended" not in attempt
