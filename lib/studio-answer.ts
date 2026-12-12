@@ -1,4 +1,5 @@
 import type { BendStudy, ExtremeSet, Fields, FirstPlyFailure, HoleMesh, HoleRing, HoleStudy, OutsideEarlier, PlateStudy, PlyExtreme, PlyPeak, TestMethod } from "./studio-api";
+import { summaryAnswer, summaryAsked } from "./result-summary";
 
 /** The answer a coupon's result gives (ADR-0085), as the package wrote it: per criterion, whether a ply fails at the applied loading, the
  * loading at first-ply failure, which ply, by which mode and where, read in the gauge section when the coupon has one. The page computes
@@ -293,6 +294,36 @@ export function answerStat(fields: Fields, print: (value: number) => string): An
     measure: a.followed ? `failure index ${print(e.index)}` : `R = ${print(e.factor)}`, followed: a.followed, held: a.held,
     outside: o && at ? `${at.where} ${a.followed && o.index !== null ? `failure index ${print(o.index)}` : `R = ${print(o.factor)}`}${at.singular ? ", reported apart: stress there grows with a finer mesh." : ", reported apart."}` : null,
   };
+}
+
+/** A plan's answer step answered from the run's own result when its answer in words does not come (ADR-0144 amendment 16): a question of
+ * the whole result (the reaction, a displacement, the modulus, `summaryAsked`) by the page's own reading of it, as the chat gives it, a
+ * bending coupon's deflection by its reading at the loading nose, with its sign and place; the verdict beside its number for any other
+ * question of a result that has one, as before; else no answer. The verdict never answers a question of a displacement or a force. Every
+ * number is the result's, printed as the page prints it. */
+export function plannedAnswer(question: string, fields: Fields, print: (value: number) => string): { state: "done" | "failed"; heading: string; more: string[]; note: string | null } {
+  const asked = summaryAsked(question);
+  if (asked) {
+    const said = summaryAnswer(fields, asked, print);
+    if (!said.found) return { state: "failed", heading: said.title, more: said.lines, note: null };
+    const note = "Read from the run's stored result.";
+    if (asked !== "displacement") return { state: "done", heading: said.title, more: said.lines, note };
+    const unit = fields.labels.length ?? "";
+    const d = fields.summary.max_displacement;
+    const axis = d.axis ?? "xyz"[d.components.reduce((at, v, i, all) => (Math.abs(v) > Math.abs(all[at]) ? i : at), 0)];
+    const signed = d.components["xyz".indexOf(axis)];
+    const where = `at node ${d.label.split(".").pop()} (${d.xy.map(print).join(", ")}) ${unit}, along ${axis}: ${print(signed)} ${unit}`.replace(/\s+,/g, ",");
+    const bend = fields.summary.flexure;
+    if (bend) {
+      return { state: "done", heading: `Deflection ${bend.place}: ${print(bend.deflection)} ${unit}`.trim(),
+        more: [`At (${print(bend.x)}, ${print(bend.y)}) ${unit}, out of the plane (z); negative is down.`,
+          `${said.title.replace(":", "")}, ${where}.`, ...said.lines.slice(1)], note };
+    }
+    return { state: "done", heading: said.title, more: [`${where[0].toUpperCase()}${where.slice(1)}.`, ...said.lines.slice(1)], note };
+  }
+  const stat = answerStat(fields, print);
+  if (stat) return { state: "done", heading: statHeading(stat), more: [], note: stat.facts };
+  return { state: "failed", heading: "No answer to read in this result", more: [], note: null };
 }
 
 /** The plan card's one line for a result whose question got no worded answer: the verdict and the number beside it, the failure index at
