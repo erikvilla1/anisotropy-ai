@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from assistant_live_common import Spend, Store, for_sending, key_of, resolve  # noqa: E402
@@ -93,3 +95,14 @@ def test_a_request_sent_alone_keeps_how_long_it_took_and_a_batchs_answer_keeps_n
     store.put("b", {"usage": {"output_tokens": 40}})  # as a batch keeps an answer: no time beside it
     assert store.time_of("b") is None
     assert store.timed_calls() == [(250, store.time_of("a"))]
+
+
+def test_a_call_in_fast_mode_is_budgeted_and_counted_at_fast_mode_prices():
+    """The live site asks for fast mode on its planning calls at twice the price (ADR-0225 amendment 1), and the practice run asks as
+    the site does: a request that asks for it is budgeted at the fast price, and an answer whose usage says fast is counted at it."""
+    asked = {"model": "claude-opus-5-5", "max_tokens": 1000, "messages": [{"role": "user", "content": "x" * 300}]}
+    assert Spend.estimate({**asked, "speed": "fast"}, batch=False) == pytest.approx(2 * Spend.estimate(asked, batch=False), rel=0.01)
+    standard, fast = Spend(1.0), Spend(1.0)
+    standard.add("claude-opus-5-5", {"input_tokens": 1000, "output_tokens": 500}, batch=False)
+    fast.add("claude-opus-5-5", {"input_tokens": 1000, "output_tokens": 500, "speed": "fast"}, batch=False)
+    assert fast.dollars == pytest.approx(2 * standard.dollars)
