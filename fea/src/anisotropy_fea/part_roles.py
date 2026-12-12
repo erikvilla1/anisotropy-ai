@@ -36,6 +36,7 @@ _NAME_WORDS = {
     "lug": {"lug", "plate"},
 }
 H_FLANGE = 0.9  # an I beam whose flanges are at least this share of its depth wide is an H beam (a wide-flange I beam)
+WHOLE_LENGTH = 0.01  # a beam's walls are as long as each other to within this share of the part's length (amendment 14)
 
 
 def describe(mapped: dict) -> None:
@@ -215,7 +216,8 @@ def _wing(reading: _Reading) -> dict | None:
 def _beam(reading: _Reading) -> dict | None:
     """A web standing between two flanges, every wall flat and along the part's length: an I or H beam (ADR-0167 amendment 10). Each
     flange is one wall the web stands on, or two pieces in one plane either side of the web, joined smoothly, each at a corner with
-    the web, as a surface model drawn for meshing draws it."""
+    the web, as a surface model drawn for meshing draws it. The web runs its flanges' whole length (amendment 14): a web stopping
+    short of a wall it stands on is a stiffener running out on a skin, not a beam."""
     walls = reading.walls
     if reading.length is None or len(walls) < 3 or any(w["shape"]["is"] != "flat" or w["normal"] is None or not reading.runs_along(w)
                                                        for w in walls.values()):
@@ -238,6 +240,8 @@ def _beam(reading: _Reading) -> dict | None:
         centre = np.asarray(walls[web]["centre_mm"], dtype=float)
         if reading.joined(web) != flanges[0] | flanges[1] or any(reading.joined(p) - g != {web} for g in flanges for p in g):
             continue
+        if any(abs(walls[p]["size_mm"][0] - walls[web]["size_mm"][0]) > WHOLE_LENGTH * reading.length_mm for g in flanges for p in g):
+            continue  # the web stops short of a flange's ends, or a flange of the web's (amendment 14)
         sides = [sorted(np.sign(round(float((np.asarray(walls[p]["centre_mm"]) - centre) @ normal), 6)) for p in g) for g in flanges]
         whole = [len(g) == 1 and g <= reading.stands_on[web] for g in flanges]
         split = [len(g) == 2 and g <= reading.corners[web] and side == [-1.0, 1.0] for g, side in zip(flanges, sides, strict=True)]

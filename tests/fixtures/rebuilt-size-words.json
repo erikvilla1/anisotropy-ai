@@ -592,7 +592,7 @@
    "beside": [
     "height_mm"
    ],
-   "role": "the part's length, along it (y), which every wall of its section runs",
+   "role": "the part's length, along it (y), end to end",
    "unit": "mm"
   },
   {
@@ -609,6 +609,14 @@
     "height_mm"
    ],
    "role": "where a wall of the section stands or turns, up it (z): the 2nd such place from its bottom (a place as far down from its top moves with it)",
+   "unit": "mm"
+  },
+  {
+   "name": "step_y1_mm",
+   "beside": [
+    "height_mm"
+   ],
+   "role": "where a wall of the section starts or ends along the part (y), short of its ends (a stiffener running out): the 1st such place from its end where y is least (a place as far in from its other end moves with it)",
    "unit": "mm"
   },
   {
