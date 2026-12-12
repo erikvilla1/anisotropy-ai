@@ -1,10 +1,20 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { teamIntro } from "../../lib/site-content";
 import { team } from "../../lib/team";
 import { seenOpening } from "./site";
 
 // The team section of the home page (ADR-0228, components/site/home.tsx): who the team is, the programme it is part of, and
 // the five portraits. Until then the team was the About page's last band (components/team-band.tsx, ADR-0077 amendment 73).
+
+/** Whether the first `count` cards have risen in and stand still (app/site.css, [data-reveal]; components/site/motion.tsx):
+ * each has been let in, and its style no longer names a move or a fade. Before it is let in a card stands 22 px low and
+ * clear, and all of them equally so, which is why the cards' places alone do not say that the rise is over. */
+function risen(page: Page, count: number): Promise<boolean> {
+  return page.locator("#team .an-person").evaluateAll((all, count) => all.slice(0, count).every((card) => {
+    const style = getComputedStyle(card);
+    return card.hasAttribute("data-in") && style.transform === "none" && style.opacity === "1";
+  }), count);
+}
 
 test("the team section says who the team is as a whole, with the programme's mark once and nothing about how the team is run", async ({ page }) => {
   await seenOpening(page);
@@ -46,10 +56,11 @@ test("the team's cards show the five portraits in the lead's order, each drawn i
   expect(await cards.locator("h3").evaluateAll((names) => names.map((name) => name.textContent?.trim()))).toEqual(team.map((person) => person.name));
   // Five in a row on a wide window, inside the page's margins.
   // The cards rise in one after another as the section comes into view (app/site.css, [data-reveal]), so the row is read
-  // once they have all come to rest: until then a card still on its way up stands lower than its neighbours.
+  // once they have all come to rest.
+  await expect.poll(() => risen(page, 5)).toBe(true);
   const boxes = () => cards.evaluateAll((all) => all.map((card) => { const box = card.getBoundingClientRect(); return [Math.round(box.top), Math.round(box.left), Math.round(box.right)]; }));
-  await expect.poll(async () => new Set((await boxes()).map(([top]) => top)).size).toBe(1);
   const row = await boxes();
+  expect(new Set(row.map(([top]) => top)).size).toBe(1);
   expect(row[0][1]).toBeGreaterThan(0);
   expect(row[4][2]).toBeLessThan(1440);
   // Every frame holds a portrait that has loaded, from the build's own files (the folder the hosted site's sign-in lets
@@ -67,6 +78,10 @@ test("the team's cards show the five portraits in the lead's order, each drawn i
   const screen = (index: number) => cards.nth(index).locator(".an-person-frame").evaluate((frame) => Number(getComputedStyle(frame, "::after").opacity));
   await expect.poll(() => tone(2)).toContain("grayscale(1)");
   expect(await screen(2)).toBe(1);
+  // The pointer is put on a card that stands still (`risen` above). On a card still rising, Playwright finds the card not
+  // stable and tries again, and from its second try on it scrolls the card with the card's own scrollIntoView, which this
+  // site draws as a smooth scroll (app/globals.css, scroll-behavior): the pointer is put where the card was, the page
+  // scrolls on by up to 300 px, and the pointer is left off the card. Chromium's run on CI failed this way on 2026-12-12.
   await cards.nth(2).hover();
   await expect.poll(() => tone(2)).toContain("grayscale(0)");
   await expect.poll(() => screen(2)).toBe(0);
@@ -89,9 +104,9 @@ test("on a phone the portraits stand two to a row and none is cut by the screen'
   const cards = page.locator("#team .an-person");
   await cards.first().scrollIntoViewIfNeeded();
   // The first row is read once its two cards have come to rest: they rise in one after the other (app/site.css, [data-reveal]).
-  const read = () => cards.evaluateAll((all) => all.map((card) => { const box = card.getBoundingClientRect(); return { top: Math.round(box.top), left: box.left, right: box.right }; }));
-  await expect.poll(async () => { const all = await read(); return all.filter((box) => box.top === all[0].top).length; }).toBe(2);
-  const boxes = await read();
+  await expect.poll(() => risen(page, 2)).toBe(true);
+  const boxes = await cards.evaluateAll((all) => all.map((card) => { const box = card.getBoundingClientRect(); return { top: Math.round(box.top), left: box.left, right: box.right }; }));
+  expect(boxes.filter((box) => box.top === boxes[0].top)).toHaveLength(2);
   for (const box of boxes) {
     expect(box.left).toBeGreaterThanOrEqual(0);
     expect(box.right).toBeLessThanOrEqual(390);
