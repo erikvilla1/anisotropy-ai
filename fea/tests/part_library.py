@@ -271,6 +271,15 @@ def wing_box_surfaces(occ) -> None:
         occ.rotate([(2, web)], 0, y, 0, 1, 0, 0, math.pi / 2)
 
 
+def z_stringer_surfaces(occ) -> None:
+    """A Z stringer 300 mm long along x as its mid-surfaces (ADR-0167 amendment 15): a web 50 mm deep, a flange 25 mm wide off its
+    foot one way and one off its top the other way; three parts touching along their edges, not stitched."""
+    occ.addRectangle(0, -25, 0, 300, 25)  # the lower flange
+    web = occ.addRectangle(0, 0, 0, 300, 50)
+    occ.rotate([(2, web)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.addRectangle(0, 0, 50, 300, 25)  # the upper flange
+
+
 def angle_surfaces(occ) -> None:
     """An angle drawn as two surfaces, 100 x 40 and 60 x 40, meeting square along a 40 mm edge, each its own part: edge to edge."""
     occ.addRectangle(0, 0, 0, 100, 40)
@@ -395,6 +404,12 @@ LIBRARY: tuple[Part, ...] = (
                          Wall(None, "flat", area=400 * 40, size=(400, 40), body="B4", name="Rear spar", role="web")),
         seams=(("tee", 90.0, 400.0, False),) * 4, name="Wing box", kind="box beam"),
         written=named("Lower skin", "Upper skin", "Front spar", "Rear spar", whole="Wing box")),
+    Part("z-stringer-surfaces", z_stringer_surfaces, Facts(
+        bodies=3, walls=(Wall(None, "flat", area=300 * 25, size=(300, 25), body="B2", name="Lower flange", role="flange"),
+                         Wall(None, "flat", area=300 * 50, size=(300, 50), body="B1", name="Web", role="web"),
+                         Wall(None, "flat", area=300 * 25, size=(300, 25), body="B3", name="Upper flange", role="flange")),
+        seams=(("corner", 90.0, 300.0, False),) * 2, name="Z stringer", kind="bent strip"),
+        written=named("Lower flange", "Web", "Upper flange", whole="Z stringer")),
     Part("doubler-on-plate-surfaces", doubler_on_plate_surfaces, Facts(
         bodies=2, walls=(Wall(None, "flat", area=200 * 80, size=(200, 80), name="Base", role="wall"),
                          Wall(None, "flat", area=80 * 80, size=(80, 80), body="B2", name="Doubler", role="wall")),
