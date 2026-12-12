@@ -668,6 +668,32 @@ const ASKS_CRITERION = /\bcriteri(?:on|a)\b|\bfailure\s+index\b|\btsai|\bhill\b|
 const ASKS_LOAD = /\bmargins?\b|\breserve\b|\bsafety\s+factor\b|\bfactor\s+of\s+safety\b|\b(?:what|which|at\s+what)\s+load\b|\bload\b[^?]*\bfails?\b|\bfails?\b[^?]*\bload\b|\bfailure\s+load\b/;
 const ASKS_WHERE = /\b(?:where|which\s+ply|what\s+ply|which\s+wall|first\s+ply|fails?\s+first|first\s+to\s+fail|frist|weak(?:est)?|critical|governs?|governing)\b|\bfails?\b/;
 const ASKS_RATIO = /strength|ratio|lowest|most loaded/;
+// a criterion named by its words ("by maximum stress", "the max strain criterion") asks by what the ratio is judged, not for the
+// largest stress (ADR-0172 amendment 12): it is taken out before a question is read as asking a stress
+const CRITERION_NAMED = /\b(?:by|using|with|per|under|to|on)\s+(?:the\s+)?max(?:imum)?[\s-]+st(?:ress|rain)(?:\s+(?:criteri(?:on|a)|theory|failure\s+criteri(?:on|a)))?\b|\bmax(?:imum)?[\s-]+st(?:ress|rain)\s+(?:criteri(?:on|a)|theory)\b/g;
+// a factor of safety the question states ("a factor of safety of 1.5", "FoS = 2", "with 1.5 as the safety factor"), or the least
+// ratio it asks for ("at least 1.5"): the level a ratio is judged against, and the margin of safety beside it, ratio / factor - 1
+const SAFETY_STATED = /\b(?:factor\s+of\s+safety|safety\s+factor|f\.?o\.?s\.?|fs|sf)\s*(?:of|=|is|:)?\s*(\d+(?:\.\d+)?)\b|\b(\d+(?:\.\d+)?)\s+(?:as\s+)?(?:the\s+|a\s+)?(?:factor\s+of\s+safety|safety\s+factor)\b/;
+const AT_LEAST = /\b(?:at\s+least|no\s+less\s+than|not\s+below|above|over|greater\s+than|>=?)\s*(\d+(?:\.\d+)?)\b/;
+// a verdict asked as whether something fails ("does any ply fail") is answered Yes when it fails, where one asked as whether it holds
+// is answered Yes when it holds
+const ASKS_FAILS = /\b(?:fails?|failing|failure|breaks?|ruptures?|cracks?|yields?)\b/;
+
+/** The factor of safety a question states, or the least ratio it asks for: null where it states neither. */
+export function safetyAsked(question: string): { factor: number; stated: boolean } | null {
+  const q = question.toLowerCase();
+  const stated = SAFETY_STATED.exec(q);
+  const value = stated ? Number(stated[1] ?? stated[2]) : null;
+  if (value !== null && value > 0) return { factor: value, stated: true };
+  const least = AT_LEAST.exec(q.replace(CRITERION_NAMED, " "));
+  return least && /ratio|strength|safety|reserve/.test(q) && Number(least[1]) > 0 ? { factor: Number(least[1]), stated: false } : null;
+}
+
+/** The margin of safety of a strength ratio at a factor of safety, ratio / factor - 1, in words. */
+export function marginWords(ratio: number, factor: number, criterion: string): string {
+  const margin = ratio / factor - 1;
+  return `Margin of safety at a factor of safety of ${shown(factor, 3)}: ${shown(ratio, 3)} / ${shown(factor, 3)} - 1 = ${shown(margin, 3)}, by ${criterion}${margin < 0 ? ": negative, so a ply fails at the loads stated times that factor" : ""}.`;
+}
 /** A criterion named in a question, by the result's own ids. */
 function criterionAsked(q: string): string | null {
   if (/\btsai[\s-]*wu\b/.test(q)) return "tsai_wu";
@@ -738,6 +764,8 @@ function failingLoad(load: PartFirstPlyFailure["loads"][number]): string {
  * A question the result does not answer says so, with what can be asked. */
 export function partPlanAnswer(question: string, result: PartResult, map: PartMap): PlanAnswer {
   const q = question.toLowerCase();
+  const qs = q.replace(CRITERION_NAMED, " "); // the question with the criterion's own name taken out, read for a stress asked
+  const safety = safetyAsked(q);
   const words = resultWords(result, map);
   const lowest = words.lowest;
   const where = lowest ? wallName(map.walls.find((w) => w.id === lowest.id), lowest.id) : "";
@@ -803,18 +831,27 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       note: FIRST_PLY, mark };
   }
   if (ASKS_VERDICT.test(q) && lowest) {
+    // judged at the factor of safety the question states, or 1; Yes and No answer the question as asked, whether it fails or holds
+    const level = safety?.factor ?? 1;
+    const fails = r < level;
+    const asksFail = ASKS_FAILS.test(q.replace(/\b(?:factor\s+of\s+safety|safety\s+factor|failure\s+criteri\w*)\b/g, " "));
+    const said = `the lowest strength ratio is ${ratioText(r)}, on ${where}`;
+    const factor = shown(level, 3);
+    const verdict = level === 1 ? `${fails === asksFail ? "Yes" : "No"}: ${said}${fails ? ", below 1" : ""}.`
+      : asksFail ? (fails ? `Yes: a ply fails at a factor of safety of ${factor}` : `No: no ply fails at a factor of safety of ${factor}`)
+      : fails ? `No: it does not hold at a factor of safety of ${factor}` : `Yes: it holds at a factor of safety of ${factor}`;
     const heading = holes ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the stress at the holes of ${wallList(holes.walls)} is not known from it.`
-      : r < 1 ? `No: the lowest strength ratio is ${ratioText(r)}, on ${where}, below 1.`
+      : fails ? verdict
       : coarse ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the strength ratio of ${wallList(coarse.walls)} can read high.`
       : spot ? `Not known from this model: the lowest strength ratio by ${criterion}, ${ratioText(r)}, is on ${where}, ${spot}, where the stress has no finite value.`
       : standing && !standing.trusted ? `Not known yet: the lowest strength ratio is ${ratioText(r)}, on ${where}, but its own checks do not stand behind it yet.`
-      : `Yes: the lowest strength ratio is ${ratioText(r)}, on ${where}.`;
-    return { state: "done", heading, more: [...checked, ratioLine, ...more], note: FIRST_PLY, mark };
+      : verdict;
+    return { state: "done", heading, more: [...(safety ? [marginWords(r, safety.factor, criterion)] : []), ...checked, ratioLine, ...more], note: FIRST_PLY, mark };
   }
   // the stresses at a height through a point read (ADR-0198 amendment 4): each height asked, the ply that holds it (both plies on an
   // interface, where the in-plane stress jumps), in the wall's 0 and 90 degree directions, and the transverse shear there
   const heightsRead = (result.probes ?? []).filter((p) => (p.at_heights ?? []).length);
-  if (heightsRead.length && /(sigma|σ|\btau\b|τ|stress)/.test(q) && !/\b(largest|highest|maximum|max|peak|biggest|greatest)\b/.test(q)) {
+  if (heightsRead.length && /(sigma|σ|\btau\b|τ|stress)/.test(qs) && !/\b(largest|highest|maximum|max|peak|biggest|greatest)\b/.test(qs)) {
     const lines = heightsRead.flatMap((p) => (p.at_heights ?? []).map((h) => probeHeightLine(p, h)));
     return { state: "done", heading: lines.length === 1 ? lines[0] : "The stresses at the heights asked, in the wall's 0 and 90 degree directions:",
       more: lines.length === 1 ? [] : lines,
@@ -823,7 +860,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   // the largest stress (ADR-0198 amendment 3): the part's largest along the fibres leads, then across them and in shear, each with its
   // wall, ply and place; the one leading is marked. A value at a singular place is said not to be known, with what to read instead.
   const fibre = [largestStress(result, "sigma1_tension"), largestStress(result, "sigma1_compression")].filter((f): f is NonNullable<typeof f> => !!f);
-  if (ASKS_STRESS.test(q) && fibre.length) {
+  if (ASKS_STRESS.test(qs) && fibre.length) {
     const lead = fibre.reduce((best, next) => (Math.abs(next.at.MPa) > Math.abs(best.at.MPa) ? next : best));
     const sign = (f: { at: PartStressAt }): PartStressKey => (f.at.MPa >= 0 ? "sigma1_tension" : "sigma1_compression");
     const sense = (key: PartStressKey) => (key === "sigma1_tension" ? "tension" : "compression");
@@ -847,7 +884,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       note: "Each ply's stress, read on both its faces, in the fibre axes.", mark: { wall: lead.wall.id, at_mm: lead.at.at_mm } };
   }
   // the largest stress in a result made before the solve kept it: said so, with where a ply's stress is nearest its strength
-  if (ASKS_STRESS.test(q)) {
+  if (ASKS_STRESS.test(qs)) {
     return { state: "failed", heading: "The largest stress is not in this result yet",
       more: [...(lowest ? [`A ply's stress is nearest its strength on ${where}, ${plyNamed}: strength ratio ${ratioText(r)}; ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`] : []),
         "Ask where it fails first, or the strength ratio there."], note: null, mark };
@@ -858,7 +895,8 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   }
   const failure = result.first_ply_failure ?? null;
   if (ASKS_LOAD.test(q) && lowest && failure) {
-    const margin = /\bmargins?\b|\bsafety\b/.test(q) ? ["No margin of safety is worked out here: no factor of safety is stated."] : [];
+    const margin = safety ? [marginWords(r, safety.factor, criterion)]
+      : /\bmargins?\b|\bsafety\b/.test(q) ? ["No margin of safety is worked out here: no factor of safety is stated."] : [];
     const loads = failure.loads.map(failingLoad);
     const why = singularWhy(failure.why);
     const heading = !failure.value_known ? `Not known: first ply fails ${why.place}`
@@ -875,14 +913,17 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       note: FIRST_PLY, mark };
   }
   if (ASKS_LOAD.test(q) && lowest) {
-    const margin = /\bmargins?\b|\bsafety\b/.test(q) ? ["No margin of safety is worked out here: no factor of safety is stated."] : [];
+    const margin = safety ? [marginWords(r, safety.factor, criterion)]
+      : /\bmargins?\b|\bsafety\b/.test(q) ? ["No margin of safety is worked out here: no factor of safety is stated."] : [];
     return { state: "done", heading: `First ply failure at ${ratioText(r)} × every applied load`,
       more: [...checked, ...(r < 1 ? ["Below 1: a ply fails at the loads stated."] : []), `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`, ...margin, "Static, linear: the loads at failure are the loads stated times the strength ratio."],
       note: FIRST_PLY, mark };
   }
   if (ASKS_RATIO.test(q) && !/\b(?:where|fails?|frist|ply)\b/.test(q) && lowest) {
-    return { state: "done", heading: `${where} has the lowest strength ratio, ${ratioText(r)}.`,
-      more: [...checked, ratioLine, ...more], note: FIRST_PLY, mark };
+    // a level asked ("at least 1.5", a factor of safety) is answered Yes or No against it, with the margin of safety
+    const heading = safety ? `${r >= safety.factor ? "Yes" : "No"}: the lowest strength ratio, ${ratioText(r)}, is ${r >= safety.factor ? "at least" : "below"} ${shown(safety.factor, 3)}`
+      : `${where} has the lowest strength ratio, ${ratioText(r)}.`;
+    return { state: "done", heading, more: [...(safety ? [marginWords(r, safety.factor, criterion)] : []), ...checked, ratioLine, ...more], note: FIRST_PLY, mark };
   }
   if (ASKS_WHERE.test(q) && lowest) {
     return { state: "done", heading: `${where} fails first: ${plyNamed}`,
