@@ -1,0 +1,42 @@
+"""The practice run works a request as the live site does (ADR-0212, ADR-0225 amendment 1): it takes the site's request cap and its
+fast-mode calls from the site's own settings (`wrangler.jsonc`), unless the run says otherwise. Nothing here calls a model."""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("practice_run", ROOT / "scripts" / "practice-run.py")
+run = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(run)
+
+MADE_UP = """{
+  // a comment that names "ANISOTROPY_FAST_FEATURES": "not this one"
+  "vars": { "ANISOTROPY_ORCHESTRATOR": "on",
+            "ANISOTROPY_FAST_FEATURES": "plan_stages",
+            "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD": "0.45" }
+}"""
+
+
+def test_a_site_setting_is_read_from_its_own_line_and_a_comment_is_not_one():
+    assert run.site_setting("ANISOTROPY_FAST_FEATURES", MADE_UP) == "plan_stages"
+    assert run.site_setting("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD", MADE_UP) == "0.45"
+    assert run.site_setting("ANISOTROPY_NOT_SET", MADE_UP) is None
+
+
+def test_the_run_takes_the_sites_cap_and_fast_calls_unless_it_says_otherwise():
+    site = run.as_the_site(argparse.Namespace(model="claude-opus-5-5", cost_cap=None, fast_features=None, batch=False))
+    cap, fast = run.site_setting("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD"), run.site_setting("ANISOTROPY_FAST_FEATURES")
+    assert site.cost_cap == pytest.approx(float(cap or 0.30))
+    assert site.fast == tuple(n.strip() for n in (fast or "").split(",") if n.strip())
+    if fast:  # a batch asks at standard speed, with the site's cap at standard prices: the same calls stop a request
+        batch = run.as_the_site(argparse.Namespace(model="claude-opus-5-5", cost_cap=None, fast_features=None, batch=True))
+        assert batch.fast == () and batch.cost_cap == pytest.approx(float(cap or 0.30) / 2) and batch.standard_for_batch
+    own = run.as_the_site(argparse.Namespace(model="claude-opus-5-5", cost_cap=0.2, fast_features="", batch=True))
+    assert own.cost_cap == 0.2 and own.fast == ()
+    with pytest.raises(RuntimeError):  # a feature that is not one is refused, as the site refuses it at startup
+        run.as_the_site(argparse.Namespace(model="claude-opus-5-5", cost_cap=None, fast_features="plan_everything"))

@@ -33,6 +33,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,8 @@ import practice_bank as bank  # noqa: E402
 from assistant_live_common import JUDGE_MODEL, Capture, OverBudget, Spend, Store, StoredModel, judge_request, key_of, resolve  # noqa: E402
 
 SITE_MODEL = "claude-opus-5-5"  # the hosted site's (ANISOTROPY_ASSISTANT_MODEL there)
+WRANGLER = ROOT / "wrangler.jsonc"  # the live site's settings: the runner takes the ones that change what a request does or costs
+FAST_TO_STANDARD = {"claude-opus-5-5": 0.5, "claude-fable-5-2": 0.5}  # a call's standard price over its fast price (`model_costs`)
 EMPTY_SETUP = {"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []}  # lib/studio-api.ts `EMPTY_PART_SETUP`
 SOLVE_TIMEOUT_S = 1800.0
 MOST_ROUNDS = 40  # replay rounds: each asks at most one request of each attempt, and a request may make twelve calls
@@ -66,6 +69,34 @@ class Ended(Exception):
 
 def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+
+
+def as_the_site(args: argparse.Namespace) -> argparse.Namespace:
+    """The run's fast-mode calls and request cap, the live site's where the run does not say (`site_setting`), checked as the site
+    checks them at startup (`settings.fast_features`). A batch run asks at standard speed where the site asks for fast mode: fast mode
+    changes only how soon the same model answers, at twice the price, and a batch's answers have no time to measure; its cap is then
+    the site's at standard prices (half), so a request stops after the same calls the site's would."""
+    from anisotropy_api.settings import fast_features
+
+    if getattr(args, "fast", None) is not None:
+        return args
+    site_fast = site_setting("ANISOTROPY_FAST_FEATURES") or ""
+    named = getattr(args, "fast_features", None)
+    slowed = named is None and bool(getattr(args, "batch", False)) and bool(site_fast.strip())
+    args.fast = fast_features({"ANISOTROPY_FAST_FEATURES": "" if slowed else site_fast if named is None else named}, args.model)
+    args.standard_for_batch = slowed
+    if getattr(args, "cost_cap", None) is None:
+        cap = float(site_setting("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD") or 0.30)
+        args.cost_cap = round(cap * FAST_TO_STANDARD.get(args.model, 1.0), 4) if slowed else cap
+    return args
+
+
+def site_setting(name: str, text: str | None = None) -> str | None:
+    """A setting the live site's containers are given (`wrangler.jsonc` "vars", a string), or None where it sets none: the runner
+    works a request as the site does, so it asks for fast mode on the calls the site does and stops a request at the site's cap."""
+    text = WRANGLER.read_text(encoding="utf-8") if text is None else text
+    found = re.findall(rf'^\s*"{re.escape(name)}"\s*:\s*"([^"]*)"', text, flags=re.MULTILINE)
+    return found[-1] if found else None
 
 
 # ----------------------------------------------------------------------------------------------------------------- the tools
@@ -674,7 +705,8 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
     made: the page's own, or one that differs in what its planner is shown (the measure of memory)."""
     from anisotropy_api.assistant import ClaudeAssistant
 
-    assistant = ClaudeAssistant(args.model, client=TimedModel(store))
+    as_the_site(args)
+    assistant = ClaudeAssistant(args.model, client=TimedModel(store), fast=args.fast)
     cap = Decimal(str(args.cost_cap))
     done: dict[str, Any] = {}
     for n in range(MOST_ROUNDS):
@@ -797,7 +829,11 @@ def run() -> int:
     parser.add_argument("--batch", action="store_true", help="ask each round in a half-price batch: rounds wait on the batch, so a run takes hours")
     parser.add_argument("--model", default=os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or SITE_MODEL, help="the model the agents are given (default: the site's)")
     parser.add_argument("--agents-plan", action="store_true", help="plan each working stage by its agents alone, as ANISOTROPY_AGENTS_PLAN=on does")
-    parser.add_argument("--cost-cap", type=float, default=0.30, help="the most one request's calls may cost, as ANISOTROPY_ORCHESTRATOR_COST_CAP_USD")
+    parser.add_argument("--cost-cap", type=float, default=None,
+                        help="the most one request's calls may cost (default: the live site's ANISOTROPY_ORCHESTRATOR_COST_CAP_USD, or the API's 0.30)")
+    parser.add_argument("--fast-features", default=None,
+                        help="the kinds of model call that ask for fast mode, comma separated (default: the live site's ANISOTROPY_FAST_FEATURES); "
+                             "empty asks every call at standard speed")
     parser.add_argument("--jobs", type=int, default=3, help="attempts worked at the same time")
     parser.add_argument("--dry-run", action="store_true", help="work the attempts as far as the stored answers go, and say what the rest would cost")
     parser.add_argument("--references", action="store_true", help="solve the keys' models alone and print the numbers each answer is held to")
@@ -806,6 +842,7 @@ def run() -> int:
     parser.add_argument("--log-attempts", action="store_true", help="print each attempt's record (its stages, plans, questions and answers) "
                         "to the log too, for whoever cannot download the artifact: for the public set only, never the held-back one")
     args = parser.parse_args()
+    as_the_site(args)
 
     only = {i.strip() for i in args.only.split(",") if i.strip()} or None
     problems = bank.problems(args.bank, only)
@@ -855,7 +892,10 @@ def run() -> int:
     at = datetime.now(timezone.utc)
     header = [f"# Practice run, {at:%Y-%m-%d %H:%M} UTC", "",
               f"Bank: {args.bank.name}, {len(problems)} problems{f' ({len(broken)} broken: ' + '; '.join(broken.values()) + ')' if broken else ''}. "
-              f"Agents' model: {args.model}{' (each stage by its agents alone)' if args.agents_plan else ''}; judge: {JUDGE_MODEL}. "
+              f"Agents' model: {args.model}{' (each stage by its agents alone)' if args.agents_plan else ''}"
+              f"{'; fast mode on ' + ', '.join(args.fast) if args.fast else ''}"
+              f"{' (standard speed in a batch, where the site asks for fast mode)' if getattr(args, 'standard_for_batch', False) else ''}"
+              f"; a request's cap ${args.cost_cap:.2f}; judge: {JUDGE_MODEL}. "
               f"Spent ${spend.dollars:.2f} of ${args.budget:.2f}: {len(store.sent)} requests sent, {len(store.used - store.sent)} answered from the store."
               + (f" Stopped at the budget: {len(stopped)} attempts did not end and are not scored ({', '.join(stopped)}); a rerun takes"
                  " the answers kept and asks only what is left." if stopped else "")]

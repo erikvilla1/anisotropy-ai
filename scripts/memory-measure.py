@@ -103,7 +103,8 @@ def run() -> int:
     parser.add_argument("--batch", action="store_true", help="ask each round in a half-price batch: rounds wait on the batch, so a run takes hours")
     parser.add_argument("--model", default=os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or "", help="the model the agents are given (default: the site's)")
     parser.add_argument("--agents-plan", action="store_true", help="plan each working stage by its agents alone, as ANISOTROPY_AGENTS_PLAN=on does")
-    parser.add_argument("--cost-cap", type=float, default=0.30, help="the most one request's calls may cost, as ANISOTROPY_ORCHESTRATOR_COST_CAP_USD")
+    parser.add_argument("--cost-cap", type=float, default=None,
+                        help="the most one request's calls may cost (default: the live site's, as the practice run takes it)")
     parser.add_argument("--jobs", type=int, default=3, help="attempts worked at the same time")
     parser.add_argument("--dry-run", action="store_true", help="say what each problem would be shown and what is not stored yet would cost; nothing is sent")
     parser.add_argument("--name-as", default="", help="name each measured problem by this word and a number: for a bank whose ids stay private")
