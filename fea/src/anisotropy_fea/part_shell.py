@@ -87,6 +87,7 @@ from .facet_shell import (
 from .fields import THICK_FROM
 from .free_edges import DEPTH, carried_weights, sides_of
 from .part_mesh_quality import mesh_quality
+from .stopwatch import timed
 from .mesh import KernelError, _shear_of, _shear_profile, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     bonds_answer,
@@ -704,7 +705,8 @@ def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Cal
 def read_kept(model: PartModel, stated: Setup, part_map: dict, ours: OurShell, loads: OurLoads, owned: dict[str, np.ndarray],
               solution: FacetSolution, probes: dict, seconds: float, began: float) -> Solved:
     """Our shell's solution read into the part flow's solve, kept whole (`solve_model_kept`'s `read` stage)."""
-    answer, displacements, points, edges = read_our_answer(model, stated, part_map, ours, loads, owned, solution, probes)
+    with timed("read_answer_s"):
+        answer, displacements, points, edges = read_our_answer(model, stated, part_map, ours, loads, owned, solution, probes)
     checks = answer["checks"]  # after the mesh check, before the holes' (which their study puts last)
     checks.insert(next((i + 1 for i, c in enumerate(checks) if c["name"] == MESH_CHECK), len(checks)), curved_walls_check(model, solution))
     answer["solver"] = {"name": SOLVER, "version": __version__, "seconds": round(seconds, 3)}
@@ -929,7 +931,8 @@ def second_solver_check(ours: Solved, step_path: Path | str, part_map: dict, set
         if "elements" in said:
             return twin_not_run("the mesh has more elements than it takes here")
         return twin_not_run("it could not solve this mesh as the part is held")
-    return twin_check(ours, theirs)
+    with timed("twin_compare_s"):
+        return twin_check(ours, theirs)
 
 
 def solve_refusal(exc: KernelError) -> PartSolveRefused:

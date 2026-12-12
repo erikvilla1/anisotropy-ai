@@ -47,6 +47,7 @@ import numpy as np
 
 from . import facet_shell, hole_study, part_hole_study
 from .part_shell import ELEMENT as OUR_ELEMENT
+from .stopwatch import timed
 from .part_solve import GROWN_SPARE, HOLE_CHECK, MM, PartSolveRefused, PartTooLarge, Solved, _and, expected_elements, most_elements_for, \
     narrow_elements, solve
 
@@ -199,7 +200,8 @@ def corner_check(made: dict, points: list[np.ndarray], clear_mm: float, tighter:
     whose joints are all folds hardly moves; one that moves by more than `hole_study.SETTLED` mixed the mesh with the joint."""
     started = time.perf_counter()
     largest, _ = largest_away(made, points, clear_mm)
-    solved = again()
+    with timed("corner_check_s"):
+        solved = again()
     held, _ = largest_away({"moved": np.linalg.norm(solved.displacements, axis=1) / MM, "nodes": made["nodes"]}, points, clear_mm)
     moved = abs(held - largest) / max(abs(largest), 1e-300)
     return {"passed": bool(moved <= hole_study.SETTLED), "moved": float(moved), "tighter": round(float(tighter), 6),
