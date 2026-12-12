@@ -2144,8 +2144,8 @@ class PartSolveOutput(Contract):
     that says why the solve refused the part, or `stopped` when it did not finish, with what to do. `message` is shown as it is: the
     queue's words, the result in one line, the refusal, or what to do after a stop; the causes of a stop stay in the log. `early`
     (ADR-0170 amendment 3) is the part-result as the solve left it, given while the job still runs its second solver's check: the
-    same numbers `result` will hold, with no second solver's check and no standing yet; None before the solve has answered and once
-    the job has ended, when `result` is the answer."""
+    same numbers `result` will hold, with no second solver's check and no standing yet; left out before the solve has answered and
+    once the job has ended, when `result` is the answer."""
 
     job_id: str
     state: Literal["queued", "running", "done", "failed", "stopped"]

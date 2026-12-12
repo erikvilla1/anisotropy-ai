@@ -1848,7 +1848,7 @@ def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unre
                   finished_at=None if job.finished_at is None else job.finished_at.isoformat(), stage=progress.get("stage"),
                   stages_done=list(progress.get("done") or []), stages=list(progress.get("stages") or []), message=message,
                   run_id=None if job.run_id is None else str(job.run_id), result=result if isinstance(result, dict) else None, problem=problem,
-                  **({} if early is None else {"early": early}))
+                  **({} if early is None else {"early": early}))  # `early` is left out of an answer that has none: the routes answer the fields set here
 
 
 def _part_solve_output(jobs: CouponJobs, job: Job) -> PartSolveOutput:
@@ -1932,7 +1932,7 @@ def _part_data(problem: PartJobRequest, too_large: str, beside: dict[str, Any] |
     return data, asked
 
 
-@app.post(PART_SOLVES, status_code=202, response_model=PartSolveOutput)
+@app.post(PART_SOLVES, status_code=202, response_model=PartSolveOutput, response_model_exclude_unset=True)
 def start_part_solve(actor: Actor, request: Request, response: Response,
                      problem: Annotated[PartSolveRequest, Depends(_read_part_solve)]) -> PartSolveOutput:
     """A part's solve (ADR-0169) started as a job (ADR-0170). The body is JSON: `file_base64`, the STEP file; `part_map` and `setup`, as
@@ -1963,7 +1963,7 @@ def start_part_solve(actor: Actor, request: Request, response: Response,
                            address=PART_SOLVES, not_started=PART_SOLVE_NOT_STARTED, output=_part_solve_output)
 
 
-@app.get(PART_SOLVES + "/{job_id}", response_model=PartSolveOutput)
+@app.get(PART_SOLVES + "/{job_id}", response_model=PartSolveOutput, response_model_exclude_unset=True)
 def part_solve(job_id: uuid.UUID, request: Request) -> PartSolveOutput:
     """A part's solve as it stands: its state and stage, and once done its part-result or once refused why (ADR-0170). Its file was
     removed by the solver that ended its run, or by whoever stopped its row (`CouponJobs.forget_ended`); a stopped solve read back from
@@ -2025,7 +2025,7 @@ def part_solve_field(job_id: uuid.UUID, request: Request,
 
 # ----------------------------------------------------------------------------- a part's layup design, as a job (ADR-0174)
 
-@app.post(PART_DESIGNS, status_code=202, response_model=PartDesignOutput)
+@app.post(PART_DESIGNS, status_code=202, response_model=PartDesignOutput, response_model_exclude_unset=True)
 def start_part_design(actor: Actor, request: Request, response: Response,
                       problem: Annotated[PartDesignRequest, Depends(_read_part_design)]) -> PartDesignOutput:
     """A part's layup design (ADR-0173) started as a job (ADR-0174), as `/v1/part-solves` starts a solve. The body is a solve's and
@@ -2061,7 +2061,7 @@ def start_part_design(actor: Actor, request: Request, response: Response,
                            address=PART_DESIGNS, not_started=PART_DESIGN_NOT_STARTED, output=_part_design_output)
 
 
-@app.get(PART_DESIGNS + "/{job_id}", response_model=PartDesignOutput)
+@app.get(PART_DESIGNS + "/{job_id}", response_model=PartDesignOutput, response_model_exclude_unset=True)
 def part_design(job_id: uuid.UUID, request: Request) -> PartDesignOutput:
     """A part's layup design as it stands: its state and stage (check, mesh, solve 1, size 1, ... solve 4), and once done the design or
     once refused why (ADR-0174). Its file is removed as a solve's is, and a stopped design read back from its row is asked once more."""
@@ -2074,7 +2074,7 @@ def part_design(job_id: uuid.UUID, request: Request) -> PartDesignOutput:
 
 # ----------------------------------------------------------------------------- a repair on a wall of a part, as a job (ADR-0176)
 
-@app.post(PART_REPAIRS, status_code=202, response_model=PartRepairOutput)
+@app.post(PART_REPAIRS, status_code=202, response_model=PartRepairOutput, response_model_exclude_unset=True)
 def start_part_repair(actor: Actor, request: Request, response: Response,
                       problem: Annotated[PartRepairRequest, Depends(_read_part_repair)]) -> PartRepairOutput:
     """A repair on one wall of a part (ADR-0175) started as a job (ADR-0176), as `/v1/part-designs` starts a design. The body is a
@@ -2112,7 +2112,7 @@ def start_part_repair(actor: Actor, request: Request, response: Response,
                            address=PART_REPAIRS, not_started=PART_REPAIR_NOT_STARTED, output=_part_repair_output)
 
 
-@app.get(PART_REPAIRS + "/{job_id}", response_model=PartRepairOutput)
+@app.get(PART_REPAIRS + "/{job_id}", response_model=PartRepairOutput, response_model_exclude_unset=True)
 def part_repair(job_id: uuid.UUID, request: Request) -> PartRepairOutput:
     """A repair on a wall of a part as it stands: its state and stage (check, mesh, solve, site, repair), and once done the repair or
     once refused why (ADR-0176). Its file is removed as a solve's is, and a stopped repair read back from its row is asked once more."""

@@ -430,13 +430,13 @@ def test_a_running_solve_gives_its_answer_before_its_second_solvers_check_ends_a
     empty until the job is done, and then the early answer is gone from the status."""
     _, tmp_path = here
     started = client.post(SOLVES, json=sent(then="EARLY")).json()
-    assert started["early"] is None
+    assert "early" not in started
     status = early_answer(started["job_id"])
     assert status["state"] == "running" and status["stage"] == "twin" and status["result"] is None
     assert status["early"]["walls"][0]["lowest_strength_ratio"] == 37.62 and [c["name"] for c in status["early"]["checks"]] == ["equilibrium"]
     (tmp_path / "release").touch()
     done = ended(started["job_id"])
-    assert done["state"] == "done" and done["early"] is None and [c["name"] for c in done["result"]["checks"]] == ["equilibrium", "twin"]
+    assert done["state"] == "done" and "early" not in done and [c["name"] for c in done["result"]["checks"]] == ["equilibrium", "twin"]
 
 
 @pytest.fixture
@@ -510,7 +510,7 @@ def test_through_the_queue_the_early_answer_is_read_from_the_store_while_the_sol
     finished(table, job)
     assert set(store.objects) == {job_output_key(str(job_id), "part-result.json")}, "the early answer went with the inputs"
     done = client.get(f"{SOLVES}/{job_id}").json()
-    assert done["state"] == "done" and done["early"] is None and done["result"]["checks"][-1]["name"] == "twin"
+    assert done["state"] == "done" and "early" not in done and done["result"]["checks"][-1]["name"] == "twin"
     row = fetch_job(table, job_id)
     assert coupon_jobs.PART_EARLY_KEY not in row.stored and coupon_jobs.PART_EARLY_KEY not in row.outputs
 
