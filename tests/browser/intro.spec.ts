@@ -1,12 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
+import { closedSite, seenOpening } from "./site";
 
-// The load-in (ADR-0070 amendments 1 and 4): the page starts under a black veil, the veil lifts once the hero's text is ready,
-// and the statement and the small lines are typed in by a copy laid over the page's own text, a text cursor riding the
-// statement's last line. The veil and the copies are read on every frame from the first paint, because they are gone again
-// within a few seconds.
-//
-// Every page of the site comes out of black when a visitor lands on it, by a load or by a link, and no link waits for it:
-// the cases from "a link goes to its page at once" on read the same frames for the address, the page's heading and the veil.
+// The page veil (ADR-0070): a black layer that the pages kept from before (the library, a source's page, the test data
+// page, the calculator, the 404 page) come out of when a visitor lands on them, and that a page left by a link fades into
+// first. The public page has none on its own load: it has an opening of its own (components/site/opening.tsx, ADR-0228;
+// until then it started black and typed its hero's words in, ADR-0070 amendments 1 and 4). The veil is read on every frame
+// from the first paint, because it is gone again within a second or two.
 
 type Frame = {
   at: number; // ms since the document started
@@ -17,11 +16,8 @@ type Frame = {
   opacity: number;
   colour: string;
   ring: boolean; // the keyboard's focus is shown on something other than the skip link
-  copies: number; // the copies that play the moves
-  riders: number; // the copies' own text cursors
-  hiddenCopies: number; // of those, the ones hidden from assistive technology
-  running: number; // elements whose own text is transparent while a copy plays
-  ownHeadline: string; // the headline's own text nodes, without any copy
+  copies: number; // the copies that played the old home page's load-in moves: none on any page now
+  running: number; // elements whose own text is transparent while a copy plays: none either
 };
 
 async function record(page: Page) {
@@ -35,8 +31,6 @@ async function record(page: Page) {
       const veil = document.querySelector(".page-transition");
       if (veil) {
         const style = getComputedStyle(veil);
-        const headline = document.querySelector("#overview h1");
-        const copies = Array.from(document.querySelectorAll(".intro-overlay"));
         const focused = document.activeElement;
         frames.push({
           at: performance.now(),
@@ -47,16 +41,8 @@ async function record(page: Page) {
           opacity: Number(style.opacity),
           colour: style.backgroundColor,
           ring: !!focused && focused !== document.body && focused.matches(":focus-visible") && !focused.classList.contains("skip-link"),
-          copies: copies.length,
-          riders: document.querySelectorAll(".intro-overlay .intro-caret").length,
-          hiddenCopies: copies.filter((copy) => copy.getAttribute("aria-hidden") === "true" && copy.hasAttribute("inert")).length,
+          copies: document.querySelectorAll(".intro-overlay").length,
           running: document.querySelectorAll("[data-intro-run]").length,
-          ownHeadline: headline
-            ? Array.from(headline.childNodes)
-                .filter((node) => node.nodeType === Node.TEXT_NODE)
-                .map((node) => node.nodeValue)
-                .join(" ")
-            : "",
         });
       }
     };
@@ -81,250 +67,6 @@ const frames = (page: Page) =>
     store.__intro.length = 0;
     return taken;
   });
-
-const STATEMENT = "One engineering platform for composite theory and real test data";
-
-async function expectHeroWhole(page: Page, blink = "type-caret-blink") {
-  const hero = page.locator("#overview");
-  await expect(hero.locator(".intro-overlay")).toHaveCount(0);
-  await expect(hero.locator("[data-intro-run]")).toHaveCount(0);
-  await expect(hero.locator("h1")).toHaveText("One engineering platformfor composite theoryand real test data");
-  await expect(hero.locator("h1")).toHaveCSS("color", "rgb(255, 255, 255)");
-  // No line stands over the statement (ADR-0077 amendment 74).
-  await expect(hero.locator(".home-hero-row, .home-hero-tagline, .home-hero-note, .home-hero-mark, .home-hero-rule")).toHaveCount(0);
-  // The text cursor: on the statement's last line, at its end, taking no room, and blinking unless the visitor asked for
-  // reduced motion.
-  const caret = await hero.locator("h1 > .type-caret").evaluate((own) => {
-    const last = Array.from(own.parentElement!.childNodes)
-      .filter((node) => node.nodeType === Node.TEXT_NODE)
-      .pop()!;
-    const range = document.createRange();
-    range.selectNodeContents(last);
-    const text = range.getBoundingClientRect();
-    const box = own.getBoundingClientRect();
-    const line = getComputedStyle(own, "::after");
-    return {
-      gap: Math.abs(box.left - text.right),
-      onLine: box.top > text.top && box.top <= text.bottom,
-      width: box.width,
-      blink: line.animationName,
-      colour: line.backgroundColor,
-    };
-  });
-  expect(caret).toMatchObject({ onLine: true, width: 0, blink, colour: "rgb(255, 255, 255)" });
-  expect(caret.gap).toBeLessThanOrEqual(1);
-}
-
-test("the home page loads out of black and the hero's words are typed in (ADR-0070 amendment 1)", async ({ page }) => {
-  await record(page);
-  await page.goto("/");
-  const veil = page.locator(".page-transition");
-  await expect(veil).toHaveClass(/is-idle/, { timeout: 10_000 });
-  await expectHeroWhole(page);
-  await expect(veil).toHaveCSS("opacity", "0");
-  const seen = await frames(page);
-  // The first paint is black, #010101.
-  expect(seen[0]).toMatchObject({ phase: "is-enter", shown: true, opacity: 1, colour: "rgb(1, 1, 1)", copies: 0 });
-  // The statement is made ready while the black still covers the page, so the finished text is never seen before its
-  // move: a copy, hidden from assistive technology, over the page's own text, which stays in place.
-  const ready = seen.findIndex((frame) => frame.copies > 0);
-  expect(ready).toBeGreaterThan(0);
-  // The corner's words wait with it to fade in, and the statement's copy carries a text cursor on each of its three lines,
-  // of which the one on the line being typed shows (ADR-0070 amendment 14). Two elements take part since ADR-0077
-  // amendment 74: the statement is typed, and the corner's words fade in.
-  expect(seen[ready]).toMatchObject({ opacity: 1, copies: 1, hiddenCopies: 1, riders: 3, running: 2, ownHeadline: STATEMENT });
-  expect(seen.slice(0, ready).every((frame) => frame.opacity === 1)).toBe(true);
-  // The copies go once the moves have played: the headline's 1.6 s, with room for a busy machine.
-  const lifting = seen.findIndex((frame) => frame.phase === "is-lift");
-  const gone = seen.findIndex((frame, index) => index > ready && frame.copies === 0);
-  expect(lifting).toBeGreaterThanOrEqual(ready);
-  expect(gone).toBeGreaterThan(lifting);
-  expect(seen.slice(ready, gone).every((frame) => frame.ownHeadline === STATEMENT)).toBe(true);
-  expect(seen[seen.length - 1]).toMatchObject({ phase: "is-idle", opacity: 0, copies: 0, running: 0 });
-});
-
-test("three seconds after the load-in the hero's words are taken away and the clip plays alone (ADR-0077 amendments 20 and 26)", async ({ page }) => {
-  // The page itself notes when the load-in is over and when the exit's copies appear, so the hold is read without the test's pace.
-  await page.addInitScript(() => {
-    const marks = { settled: 0, leaving: 0 };
-    (window as unknown as { __hold: typeof marks }).__hold = marks;
-    const tick = () => {
-      const hero = document.getElementById("overview");
-      const veil = document.querySelector(".page-transition");
-      if (hero && veil) {
-        const copies = hero.querySelectorAll(".intro-overlay").length;
-        if (!marks.settled && veil.classList.contains("is-idle") && copies === 0) marks.settled = performance.now();
-        else if (marks.settled && !marks.leaving && copies > 0) marks.leaving = performance.now();
-      }
-      if (!marks.leaving) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
-  await page.goto("/");
-  const hero = page.locator("#overview");
-  await expect(page.locator(".page-transition")).toHaveClass(/is-idle/, { timeout: 10_000 });
-  await expectHeroWhole(page);
-  await expect(hero.locator("h1")).toHaveCSS("opacity", "1");
-  await expect(hero.locator(".home-hero-backed")).toHaveCSS("opacity", "1");
-  // "Scroll to explore" is not there while the words stand.
-  const explore = hero.locator(".home-hero-explore");
-  await expect(explore).toBeHidden();
-  // They stand for three seconds, then are untyped in about a second (ADR-0070 amendments 4 to 9). No mark turns first
-  // since ADR-0077 amendment 74, so the statement begins to go at once.
-  const turn = await page.waitForFunction(
-    () => {
-      // The windows of the typed lines: when the first begins to go and when the last has gone.
-      const lines = Array.from(document.querySelectorAll("#overview .intro-overlay .intro-win"))
-        .flatMap((box) => box.getAnimations())
-        .map((line) => line.effect!.getComputedTiming())
-        .filter((timing) => Number.isFinite(Number(timing.endTime)));
-      if (!lines.length) return null;
-      // Each typed line's window that shows its text: how far it is drawn back while the line still waits its turn. A copy
-      // of the window's own animation, held at its first moment, says so whenever this is read.
-      const shown = Array.from(document.querySelectorAll<HTMLElement>("#overview .intro-overlay .intro-line > .intro-win:not(.is-front)"));
-      const waiting = shown.map((box) => {
-        const live = box.getAnimations()[0];
-        const probe = box.animate((live.effect as KeyframeEffect).getKeyframes(), live.effect!.getTiming());
-        probe.pause();
-        probe.currentTime = 0;
-        const drawnBack = new DOMMatrixReadOnly(getComputedStyle(box).transform).m41;
-        probe.cancel();
-        return drawnBack;
-      });
-      return {
-        // Each line's own turn, from the top line down, and the random letters of the move this one replaced.
-        order: shown.map((box) => { const timing = box.getAnimations()[0].effect!.getComputedTiming(); return { delay: Number(timing.delay), end: Number(timing.endTime) }; }),
-        letters: document.querySelectorAll("#overview .intro-overlay :is(.intro-roll, .intro-cell, .is-front)").length,
-        waiting,
-        whole: shown.map(() => 0),
-        linesStart: Math.min(...lines.map((timing) => Number(timing.delay))),
-        linesEnd: Math.max(...lines.map((timing) => Number(timing.endTime))),
-      };
-    },
-    null,
-    { timeout: 12_000 },
-  );
-  const exit = (await turn.jsonValue())!;
-  // The hold: three seconds, counted by a check every 0.2 s from the first one after the load-in is over.
-  const hold = await page.evaluate(() => (window as unknown as { __hold: { settled: number; leaving: number } }).__hold);
-  expect(hold.leaving - hold.settled).toBeGreaterThanOrEqual(2900);
-  expect(hold.leaving - hold.settled).toBeLessThan(4200);
-  // The statement's first line begins to go at once, nothing waits for a mark, and the lines take about a second.
-  expect(exit.linesStart).toBe(0);
-  expect(exit.linesEnd).toBeGreaterThan(500);
-  expect(exit.linesEnd).toBeLessThan(2500);
-  // Before its turn every line is whole: no character goes early (ADR-0070 amendment 10).
-  expect(exit.waiting).toEqual(exit.whole);
-  // The statement is deleted from its end, one line after the other (ADR-0070 amendment 14): the last line goes first, each
-  // line above starts as the one under it is gone, and no random letters stand in for a character on the way.
-  expect(exit.order.length).toBe(3);
-  expect(exit.order[2].delay).toBe(0);
-  for (const index of [1, 0]) expect(Math.abs(exit.order[index].delay - exit.order[index + 1].end), `line ${index + 1}`).toBeLessThanOrEqual(1);
-  expect(exit.letters).toBe(0);
-  await expect(hero).toHaveAttribute("data-words", "gone", { timeout: 12_000 });
-  for (const selector of ["h1", ".home-hero-backed"])
-    await expect(hero.locator(selector), selector).toHaveCSS("opacity", "0");
-  await expect(hero.locator(".intro-overlay")).toHaveCount(0);
-  // The statement and the words in the corner are still in the page for a screen reader.
-  await expect(hero.locator("h1")).toHaveText(/One engineering platform/);
-  await expect(hero.locator(".home-hero-backed")).toHaveText("The Basement, UC San Diego Fall 2026 Launchpad cohort");
-  // With the words gone, "Scroll to explore" comes up in the middle of the clip's foot (ADR-0077 amendment 70; in the
-  // bottom right corner until then), as far up as the cohort's words are: the words, then an arrow in a square outline
-  // (amendments 22 and 24) ...
-  await expect(explore).toBeVisible();
-  await expect(explore).toHaveText("Scroll to explore");
-  await expect(explore).toHaveAttribute("href", "#demo");
-  await expect(explore).toHaveCSS("opacity", "1");
-  const placed = await page.evaluate(() => {
-    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-    const button = box("#overview .home-hero-explore");
-    const square = box("#overview .home-hero-explore-box");
-    const clip = box("#overview .home-hero-media");
-    const mark = box("#overview .home-hero-backed");
-    const outline = getComputedStyle(document.querySelector("#overview .home-hero-explore-box")!);
-    return {
-      offMiddle: Math.abs((button.left + button.right) / 2 - (clip.left + clip.right) / 2),
-      clearOfMark: button.left - mark.right,
-      fromFoot: clip.bottom - button.bottom,
-      markFromFoot: clip.bottom - mark.bottom,
-      square: [square.width, square.height],
-      squareLast: Math.abs(square.right - button.right),
-      border: outline.borderTopWidth,
-      radius: outline.borderTopLeftRadius,
-    };
-  });
-  expect(placed.offMiddle).toBeLessThanOrEqual(0.5);
-  expect(placed.clearOfMark).toBeGreaterThanOrEqual(24);
-  expect(placed.fromFoot).toBeCloseTo(placed.markFromFoot, 2); // Firefox lays out in 1/60 px and can be 0.00002 px off
-  expect(placed.square).toEqual([34, 34]);
-  expect(placed.squareLast).toBeLessThanOrEqual(0.5);
-  expect([placed.border, placed.radius]).toEqual(["1px", "5px"]);
-  // ... and a press scrolls the page to the section that follows the hero, the product demo: to the window's top, or its
-  // middle if it is shorter; the focus moves to the demo's heading, so a keyboard or a screen reader carries on from there.
-  await explore.click();
-  const off = () =>
-    page.evaluate(() => {
-      const box = document.getElementById("overview")!.nextElementSibling!.getBoundingClientRect();
-      return Math.round(Math.abs(box.top - Math.max(0, (window.innerHeight - box.height) / 2)));
-    });
-  await expect.poll(off, { timeout: 10_000 }).toBeLessThanOrEqual(1);
-  await expect(page.locator("#demo-title")).toBeFocused();
-});
-
-test("each time the clip starts again the hero's words are typed in again, stand three seconds and leave again (ADR-0077 amendment 40)", async ({ page }) => {
-  await page.goto("/");
-  const hero = page.locator("#overview");
-  test.skip(!(await hero.locator(".home-hero-video").count()), "no clip in this build"); // as home.spec.ts does (ADR-0069 amendment 2)
-  await expect(hero).toHaveAttribute("data-words", "gone", { timeout: 20_000 });
-  await expect(hero.locator("h1")).toHaveCSS("opacity", "0");
-  await expect(hero).not.toHaveAttribute("data-words-round", /.+/);
-  // The clip reports a time earlier than its last, as it does when it loops: the test's browser may not play the clip at
-  // all, so the two reports are made for it.
-  const startsAgain = () =>
-    page.evaluate(() => {
-      const video = document.querySelector<HTMLVideoElement>("#overview .home-hero-video video")!;
-      const report = (seconds: number) => {
-        Object.defineProperty(video, "currentTime", { configurable: true, get: () => seconds });
-        video.dispatchEvent(new Event("timeupdate"));
-      };
-      report(21);
-      report(0.1);
-      delete (video as unknown as { currentTime?: number }).currentTime; // the clip's own time again
-    });
-  // Away from the page's top nothing comes back: the round is left out.
-  await page.evaluate(() => window.scrollTo({ top: 60, behavior: "instant" }));
-  await startsAgain();
-  await page.waitForTimeout(300);
-  await expect(hero).not.toHaveAttribute("data-words-round", /.+/);
-  await expect(hero.locator(".intro-overlay")).toHaveCount(0);
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  // At the top the words are typed in again by the load-in's copy.
-  await startsAgain();
-  await expect(hero).toHaveAttribute("data-words-round", "2");
-  expect(await hero.locator(".intro-overlay").count()).toBeGreaterThanOrEqual(1);
-  const began = Date.now();
-  await expect(hero.locator(".intro-overlay")).toHaveCount(0, { timeout: 6_000 });
-  for (const selector of ["h1", ".home-hero-backed"])
-    await expect(hero.locator(selector), selector).toHaveCSS("opacity", "1");
-  await expect(hero.locator("h1")).toHaveText(/One engineering platform/);
-  // "Scroll to explore" stays up through the round.
-  await expect(hero.locator(".home-hero-explore")).toBeVisible();
-  // A second report while the words stand changes nothing.
-  await startsAgain();
-  await expect(hero).toHaveAttribute("data-words-round", "2");
-  // They stand about three seconds and are taken away again.
-  await expect(hero.locator("h1")).toHaveCSS("opacity", "0", { timeout: 9_000 });
-  expect(Date.now() - began).toBeGreaterThan(2_900);
-  await expect(hero.locator(".intro-overlay")).toHaveCount(0);
-  await expect(hero).toHaveAttribute("data-words", "gone");
-  // And the next time round they come again. The page takes a report only once the leaving has ended, a moment after the last
-  // character is gone, and nothing on the page says when: the report is made again until it is taken. One made while the words
-  // stand changes nothing, as shown above, so the round is counted once.
-  await expect(async () => {
-    await startsAgain();
-    await expect(hero).toHaveAttribute("data-words-round", "3", { timeout: 500 });
-  }).toPass({ timeout: 10_000 });
-});
 
 /** When a press last reached the page, in ms since the document started. */
 const pressedAt = (page: Page) => page.evaluate(() => (window as unknown as { __pressed: number }).__pressed);
@@ -378,94 +120,84 @@ function expectLanding(seen: Frame[], path: string, title: string, by: "link" | 
   return { at: here[0].at, clear: idle!.at };
 }
 
-const ABOUT = "Engineering built";
-const SERVICES = "From an engineering question";
+// The pages kept from before, by the words of their main headings, and the public page by its statement's first words.
+const LIBRARY = "Material properties";
+const SOURCE = "Reference not found"; // /sources without a reference named
+const HOME = "Hand us the";
+/** The link of a source's page that leads back to the library, and the header's logo, which leads to the public page. */
+const toLibrary = (page: Page) => page.locator("main a[href='/library']").first();
+const toHome = (page: Page) => page.locator(".an-header .wordmark");
 
 test("a link fades its page to black, then goes, and the page that comes in fades out of black slowly; Back and Forward come out of black too (ADR-0070 amendments 12 and 13)", async ({ page, browserName }) => {
-  // WebKit on a CI runner draws the home page's WebGL in software, at about 4 frames a second on two cores in Playwright's image, so
-  // a timing read frame by frame measures the runner, not the page (ADR-0114). The site-browser job runs it in Chromium.
+  // WebKit on a CI runner draws too few frames a second for a timing read frame by frame to measure the page and not the runner
+  // (ADR-0114). The site-browser job runs it in Chromium.
   test.skip(browserName === "webkit" && Boolean(process.env.CI), "WebKit on a CI runner draws too few frames for this timing");
+  await seenOpening(page);
   await record(page);
-  await page.goto("/");
+  await page.goto("/sources");
   const veil = page.locator(".page-transition");
   await expect(veil).toHaveClass(/is-idle/, { timeout: 10_000 });
-  // From the home page to About, then to Services (Industries, in the lead's recording, until it left the navigation), and round once more.
+  // From a source's page to the library by its link, and from the library to the public page by the header's logo.
   const waits: { toPage: number; toClear: number }[] = [];
-  for (const [path, title] of [
-    ["/about", ABOUT],
-    ["/services", SERVICES],
-    ["/about", ABOUT],
-    ["/services", SERVICES],
-  ]) {
+  for (const [path, title, link] of [
+    ["/library", LIBRARY, toLibrary(page)],
+    ["/", HOME, toHome(page)],
+  ] as const) {
     await frames(page);
-    await page.locator(`.site-header a[href='${path}']`).first().click();
-    await expect(page).toHaveURL(new RegExp(`${path}/?$`));
+    await link.click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe(path);
     await expect(veil).toHaveClass(/is-idle/);
     const pressed = await pressedAt(page);
     const landing = expectLanding(await frames(page), path, title, "link", pressed);
     waits.push({ toPage: landing.at - pressed, toClear: landing.clear - pressed });
-    // No load-in moves on these pages: nothing of theirs is tagged for them.
+    // No load-in moves on any page: nothing is tagged for them.
     await expect(page.locator(".intro-overlay, [data-intro-run]")).toHaveCount(0);
   }
   // A link is held for the fade to black and no longer (amendment 13, at the lead's word; amendment 3 had taken every such
   // delay away): the new page is on screen after the fade's 360 ms and within a few frames of it, and clear of the black
-  // within the 850 ms lift after that. The fastest of the four presses is taken, because one slow answer from the server
+  // within the 850 ms lift after that. The faster of the two presses is taken, because one slow answer from the server
   // is not a delay of ours.
   for (const wait of waits) expect(wait.toPage).toBeGreaterThanOrEqual(330);
   expect(Math.min(...waits.map((wait) => wait.toPage))).toBeLessThan(360 + 250);
   expect(Math.min(...waits.map((wait) => wait.toClear))).toBeLessThan(360 + 250 + 1300);
   // Back and Forward bring their pages out of black as well.
   await page.goBack();
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/about");
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/library");
   await expect(veil).toHaveClass(/is-idle/);
-  expectLanding(await frames(page), "/about", ABOUT, "traversal");
+  expectLanding(await frames(page), "/library", LIBRARY, "traversal");
   await page.goForward();
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/services");
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
   await expect(veil).toHaveClass(/is-idle/);
-  expectLanding(await frames(page), "/services", SERVICES, "traversal");
+  expectLanding(await frames(page), "/", HOME, "traversal");
 });
 
-test("the home page reached by a link comes out of black with its words typed in; brought back by Back, with its words whole", async ({ page }) => {
+test("the public page has no veil on its own load: it opens with its opening, at its own address and at the one the closed site used", async ({ page, baseURL }) => {
   await record(page);
-  await page.goto("/about");
-  const veil = page.locator(".page-transition");
-  await expect(veil).toHaveClass(/is-idle/, { timeout: 10_000 });
-  await frames(page);
-  await page.locator(".site-header .wordmark").click();
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
-  await expect(veil).toHaveClass(/is-idle/);
-  await expectHeroWhole(page);
-  const seen = await frames(page);
-  // As on its first load: the copies are ready in the page's first frame, under the black, and play as it lifts.
-  const first = seen.findIndex((frame) => frame.path === "/");
-  expectFadeToBlack(seen.slice(0, first), seen[first].at, await pressedAt(page)); // About fades to black before the home page takes its place (amendment 13)
-  expect(seen[first]).toMatchObject({ phase: "is-lift", shown: true, copies: 1, hiddenCopies: 1, riders: 3, running: 2, ownHeadline: STATEMENT });
-  expect(seen[first].opacity).toBeGreaterThanOrEqual(0.9);
-  const gone = seen.findIndex((frame, index) => index > first && frame.copies === 0);
-  expect(gone).toBeGreaterThan(first);
-  expect(seen.slice(first, gone).every((frame) => frame.ownHeadline === STATEMENT)).toBe(true);
-  expect(seen[seen.length - 1]).toMatchObject({ phase: "is-idle", opacity: 0, copies: 0, running: 0 });
-  // On to About and back with the browser's button: out of black again, and the words are there whole, not typed.
-  await page.locator(".site-header a[href='/about']").first().click();
-  await expect(page).toHaveURL(/\/about\/?$/);
-  await expect(veil).toHaveClass(/is-idle/);
-  await frames(page);
-  await page.goBack();
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
-  await expect(page.locator("#overview h1")).toBeVisible();
-  await expect(veil).toHaveClass(/is-idle/);
-  const back = await frames(page);
-  expectLanding(back, "/", "One engineering platform", "traversal");
-  expect(back.every((frame) => frame.copies === 0 && frame.running === 0)).toBe(true);
-  await expectHeroWhole(page);
+  // The second address is the page for as long as the hosted site's rule holds the first one back (the site with the rule
+  // on stands at an address of its own, tests/browser/site.ts); open, it passes on to the first.
+  const closed = await closedSite(baseURL!);
+  try {
+    for (const address of ["/", `${closed.origin}/early-access`]) {
+      await page.goto(address);
+      // held back, the page stays where it was sent and only the address shown becomes the site's own (ADR-0228)
+      await expect.poll(() => new URL(page.url()).pathname, { message: address }).toBe("/");
+      await expect(page.locator("#top h1")).toBeVisible();
+      await page.waitForTimeout(700);
+      const seen = await frames(page);
+      expect(seen.length, address).toBeGreaterThan(0);
+      expect(seen.every((frame) => frame.phase === "is-idle" && frame.opacity === 0 && frame.copies === 0 && frame.running === 0), address).toBe(true);
+    }
+  } finally {
+    await closed.close();
+  }
 });
 
-test("a page loaded on its own starts black and is clear of it within about a second; the 404 page too", async ({ page }) => {
+test("a page kept from before, loaded on its own, starts black and is clear of it within about a second; the 404 page too", async ({ page }) => {
   await record(page);
   const veil = page.locator(".page-transition");
   for (const [path, title] of [
-    ["/about", ABOUT],
-    ["/services", SERVICES],
+    ["/library", LIBRARY],
+    ["/sources", SOURCE],
     ["/no-such-page", "Page not found"],
   ]) {
     await page.goto(path);
@@ -486,12 +218,14 @@ test("a page loaded on its own starts black and is clear of it within about a se
 });
 
 test("the workspace has no veil, and an old address shows none on its way there", async ({ page }) => {
+  await seenOpening(page);
   await record(page);
   for (const [path, lands] of [
     ["/workspace", "/workspace"],
     ["/studio", "/workspace/fea"],
     ["/chat/view", "/workspace/fea/view"],
     ["/studio/view", "/workspace/fea/view"],
+    ["/login", "/workspace"], // the team's sign-in passes on (ADR-0228)
   ]) {
     await page.goto(path);
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 15_000 }).toBe(lands);
@@ -517,7 +251,7 @@ test("the veil hides no focus: the skip link lies over the black, and it takes n
   // Without the page's scripts the veil is the stylesheet's alone, and the keyboard's focus is live from the first paint. Its
   // lift is held at its start here, so the black stays while the page is read.
   await page.route(/\/_next\/.*\.js(\?.*)?$/, (route) => route.abort());
-  await page.goto("/about", { waitUntil: "domcontentloaded" });
+  await page.goto("/library", { waitUntil: "domcontentloaded" });
   const veil = page.locator(".page-transition");
   await veil.evaluate((layer) => {
     for (const lift of layer.getAnimations()) {
@@ -552,125 +286,121 @@ test("the veil hides no focus: the skip link lies over the black, and it takes n
   expect(black.equals(await page.screenshot({ clip: { ...corner, x: 600, y: 400 } }))).toBe(true);
 });
 
-test("where the page's scripts never run the stylesheet lifts the black by itself: after 600 ms on a page of the site, after 2 s on the home page", async ({ page }) => {
+test("where the page's scripts never run the stylesheet lifts the black by itself after 600 ms on a page kept from before, and the public page is served without it", async ({ page }) => {
   await record(page);
   await page.route(/\/_next\/.*\.js(\?.*)?$/, (route) => route.abort());
-  for (const [path, phase, holds] of [
-    ["/about", "is-hold", 600],
-    ["/", "is-enter", 2000],
-  ] as const) {
-    await page.goto(path, { waitUntil: "domcontentloaded" });
-    await expect(page.locator(".page-transition")).toHaveCSS("opacity", "0", { timeout: 10_000 });
-    const seen = await frames(page);
-    // No script took the veil over: it keeps the class it was served with, and nobody is left under the black.
-    expect(seen.every((frame) => frame.phase === phase), path).toBe(true);
-    expect(seen[0], path).toMatchObject({ shown: true, opacity: 1, colour: "rgb(1, 1, 1)" });
-    // The hold is counted from the veil's first style, a little before the first frame read here; then 600 ms out of black.
-    const lifting = seen.find((frame) => frame.opacity < 1)!;
-    const clear = seen.find((frame) => frame.opacity === 0)!;
-    expect(lifting.at - seen[0].at, path).toBeGreaterThan(holds - 250);
-    expect(lifting.at - seen[0].at, path).toBeLessThanOrEqual(holds + 200);
-    expect(clear.at - seen[0].at, path).toBeLessThanOrEqual(holds + 600 + 300);
-  }
+  await page.goto("/library", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".page-transition")).toHaveCSS("opacity", "0", { timeout: 10_000 });
+  const seen = await frames(page);
+  // No script took the veil over: it keeps the class it was served with, and nobody is left under the black.
+  expect(seen.every((frame) => frame.phase === "is-hold")).toBe(true);
+  expect(seen[0]).toMatchObject({ shown: true, opacity: 1, colour: "rgb(1, 1, 1)" });
+  // The hold is counted from the veil's first style, a little before the first frame read here; then 600 ms out of black.
+  const lifting = seen.find((frame) => frame.opacity < 1)!;
+  const clear = seen.find((frame) => frame.opacity === 0)!;
+  expect(lifting.at - seen[0].at).toBeGreaterThan(600 - 250);
+  expect(lifting.at - seen[0].at).toBeLessThanOrEqual(600 + 200);
+  expect(clear.at - seen[0].at).toBeLessThanOrEqual(600 + 600 + 300);
+  // The public page: no black to lift, only its own opening, which the stylesheet ends alone (tests/browser/site.spec.ts).
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(500);
+  const home = await frames(page);
+  expect(home.length).toBeGreaterThan(0);
+  expect(home.every((frame) => frame.phase === "is-idle" && frame.opacity === 0)).toBe(true);
 });
 
 test.describe("in a browser with scripting off", () => {
   test.use({ javaScriptEnabled: false });
 
-  test("the stylesheet lifts the black at once, on the home page and on any other", async ({ page }) => {
-    for (const [path, phase] of [
-      ["/about", "is-hold"],
-      ["/", "is-enter"],
-    ]) {
-      await page.goto(path, { waitUntil: "commit" });
-      const veil = page.locator(".page-transition");
-      await expect(veil).toHaveCount(1);
-      // From the moment the veil is in the page it is clear 600 ms later: nothing holds the black.
-      const began = Date.now();
-      await expect.poll(() => veil.evaluate((layer) => getComputedStyle(layer).opacity), { intervals: [50], timeout: 5_000 }).toBe("0");
-      expect(Date.now() - began, path).toBeLessThan(1000);
-      await expect(veil).toHaveClass(`page-transition ${phase}`);
-    }
+  test("the stylesheet lifts the black at once on a page kept from before, and the public page has none", async ({ page }) => {
+    await page.goto("/library", { waitUntil: "commit" });
+    const veil = page.locator(".page-transition");
+    await expect(veil).toHaveCount(1);
+    // From the moment the veil is in the page it is clear 600 ms later: nothing holds the black.
+    const began = Date.now();
+    await expect.poll(() => veil.evaluate((layer) => getComputedStyle(layer).opacity), { intervals: [50], timeout: 5_000 }).toBe("0");
+    expect(Date.now() - began).toBeLessThan(1000);
+    await expect(veil).toHaveClass("page-transition is-hold");
+    await page.goto("/", { waitUntil: "commit" });
+    await expect(veil).toHaveCount(1);
+    await expect(veil).toHaveClass("page-transition is-idle");
+    await expect(veil).toHaveCSS("opacity", "0");
   });
 });
 
 test("no focus ring is ever under the black: a link pressed from the keyboard brings its page in without it, and Tab ends it", async ({ page }) => {
+  await seenOpening(page);
   await record(page);
-  await page.goto("/services");
+  await page.goto("/library");
   const veil = page.locator(".page-transition");
   await expect(veil).toHaveClass(/is-idle/, { timeout: 10_000 });
-  // Tab to the header's About link and press Enter: the link keeps the focus and its ring, so the page comes in unveiled.
-  const about = page.locator(".site-header a[href='/about']").first();
-  for (let presses = 0; presses < 12 && !(await about.evaluate((link) => link === document.activeElement)); presses++) await page.keyboard.press("Tab");
-  await expect(about).toBeFocused();
+  // Tab to the header's logo and press Enter: the header stays across the change, so the logo keeps the focus and its
+  // ring, and the page comes in unveiled.
+  const logo = toHome(page);
+  for (let presses = 0; presses < 12 && !(await logo.evaluate((link) => link === document.activeElement)); presses++) await page.keyboard.press("Tab");
+  await expect(logo).toBeFocused();
   await frames(page);
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/about\/?$/);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(ABOUT);
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(HOME);
   await page.waitForTimeout(300);
   const byKeyboard = await frames(page);
-  expect(byKeyboard.some((frame) => frame.path === "/about" && frame.ring)).toBe(true);
+  expect(byKeyboard.some((frame) => frame.path === "/" && frame.ring)).toBe(true);
   expect(byKeyboard.every((frame) => frame.phase === "is-idle" && frame.opacity === 0)).toBe(true);
   // A press with the pointer brings the next page out of black; Tab while it lifts moves the focus on, and the black goes
   // in that frame. Whenever the Tab lands, no frame has a ring under a veil that is not out of the way.
-  await page.locator(".site-header a[href='/services']").first().click();
-  await expect(page).toHaveURL(/\/services\/?$/);
+  await page.goto("/sources");
+  await expect(veil).toHaveClass(/is-idle/, { timeout: 10_000 });
+  await frames(page);
+  await toLibrary(page).click();
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/library");
   await page.keyboard.press("Tab");
   await expect(veil).toHaveClass(/is-idle/);
   await page.waitForTimeout(300);
   const byPointer = await frames(page);
-  expect(byPointer.some((frame) => frame.path === "/services" && frame.ring)).toBe(true);
+  expect(byPointer.some((frame) => frame.path === "/library" && frame.ring)).toBe(true);
   expect(byPointer.every((frame) => !frame.ring || (frame.phase === "is-idle" && frame.opacity === 0))).toBe(true);
 });
 
-test("links pressed one after the other end on the last page, whole, with the veil out of the way and nothing left of the moves", async ({ page }) => {
+test("links pressed one after the other end on the last page, whole, with the veil out of the way", async ({ page }) => {
+  await seenOpening(page);
   await record(page);
-  await page.goto("/about");
+  await page.goto("/sources");
   const veil = page.locator(".page-transition");
   await expect(veil).toHaveClass(/is-idle/, { timeout: 10_000 });
   await frames(page);
-  // To the home page, whose words begin to be typed in, and on to Services while its black is still lifting.
-  await page.locator(".site-header .wordmark").click();
+  // To the library, and on to the public page while the library's black is still lifting.
+  await toLibrary(page).click();
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/library");
+  await toHome(page).click();
   await expect.poll(() => new URL(page.url()).pathname).toBe("/");
-  await page.locator(".site-header a[href='/services']").first().click();
-  await expect(page).toHaveURL(/\/services\/?$/);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(SERVICES);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(HOME);
   await expect(veil).toHaveClass(/is-idle/);
   const seen = await frames(page);
   // The second page starts from black again, wherever the first one's lift had got to, and ends clear.
-  const second = seen.findIndex((frame) => frame.path === "/services");
+  const second = seen.findIndex((frame) => frame.path === "/");
   expect(seen[second]).toMatchObject({ phase: "is-lift", shown: true, copies: 0, running: 0 });
   expect(seen[second].opacity).toBeGreaterThanOrEqual(0.9);
-  expect(seen[seen.length - 1]).toMatchObject({ path: "/services", phase: "is-idle", opacity: 0, copies: 0, running: 0 });
+  expect(seen[seen.length - 1]).toMatchObject({ path: "/", phase: "is-idle", opacity: 0, copies: 0, running: 0 });
   await expect(veil).toHaveCount(1);
-  await expect(page.locator(".intro-overlay, [data-intro-run]")).toHaveCount(0);
-  // Three in a row, ending on the home page: its words are typed in and stand whole, and the veil is out of the way.
-  await page.locator(".site-header a[href='/about']").first().click();
-  await expect(page).toHaveURL(/\/about\/?$/);
-  await page.locator(".site-header .wordmark").click();
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
-  await page.locator(".site-header a[href='/services']").first().click();
-  await expect(page).toHaveURL(/\/services\/?$/);
-  await page.locator(".site-header .wordmark").click();
-  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
-  await expect(veil).toHaveClass(/is-idle/);
-  await expectHeroWhole(page);
   await expect(veil).toHaveCSS("opacity", "0");
-  await expect(veil).toHaveCount(1);
   await expect(page.locator(".intro-overlay, [data-intro-run]")).toHaveCount(0);
+  // The page under it is whole: the statement stands, and the header's links are there to press.
+  await expect(page.locator("#top h1")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Services", exact: true })).toBeVisible();
 });
 
 test("a page the browser brings back as it was left is shown at once, never left black", async ({ page }) => {
-  await page.goto("/about");
+  await page.goto("/sources");
   await expect(page.locator(".page-transition")).toHaveClass(/is-idle/, { timeout: 10_000 });
   // The test's browser keeps no page whole, so the browser's word that it brought one back is given for it: in the first
   // frame of a page that has just come in by a link, while its black is at its fullest.
   const restored = await page.evaluate(
     () =>
       new Promise<{ before: string; after: string; opacity: string }>((resolve) => {
-        document.querySelector<HTMLElement>(".site-header a[href='/services']")!.click();
+        document.querySelector<HTMLElement>("main a[href='/library']")!.click();
         const tick = () => {
-          if (location.pathname !== "/services") return void requestAnimationFrame(tick);
+          if (location.pathname !== "/library") return void requestAnimationFrame(tick);
           const veil = document.querySelector(".page-transition")!;
           const before = veil.className;
           window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
@@ -688,42 +418,28 @@ test("a page the browser brings back as it was left is shown at once, never left
 test.describe("for a visitor who asks for reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("there is no veil and no typing: everything is there at once (ADR-0070 amendment 1)", async ({ page }) => {
-    await record(page);
-    await page.goto("/");
-    await expectHeroWhole(page, "none");
-    await expect(page.locator(".page-transition")).toBeHidden();
-    // The words stay, so "Scroll to explore" is there from the start.
-    await expect(page.locator("#overview .home-hero-explore")).toBeVisible();
-    await page.waitForTimeout(1500);
-    const seen = await frames(page);
-    expect(seen.length).toBeGreaterThan(0);
-    expect(seen.every((frame) => !frame.shown && frame.copies === 0 && frame.running === 0)).toBe(true);
-    await expectHeroWhole(page, "none");
-  });
-
   test("no page is veiled: not on its own load, not after a link, not after Back", async ({ page }) => {
     await record(page);
-    await page.goto("/about");
+    await page.goto("/sources");
     const veil = page.locator(".page-transition");
     await expect(veil).toBeHidden();
     await expect(veil).toHaveClass(/is-idle/);
     await page.waitForTimeout(700);
-    await page.locator(".site-header a[href='/services']").first().click();
-    await expect(page).toHaveURL(/\/services\/?$/);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText(SERVICES);
+    await toLibrary(page).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/library");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(LIBRARY);
     await page.waitForTimeout(700);
-    await page.locator(".site-header .wordmark").click();
+    await toHome(page).click();
     await expect.poll(() => new URL(page.url()).pathname).toBe("/");
-    await expectHeroWhole(page, "none");
+    await expect(page.locator("#top h1")).toBeVisible();
     await page.goBack();
-    await expect.poll(() => new URL(page.url()).pathname).toBe("/services");
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/library");
     await page.waitForTimeout(700);
     const seen = await frames(page);
-    for (const path of ["/about", "/services", "/"]) expect(seen.some((frame) => frame.path === path), path).toBe(true);
+    for (const path of ["/sources", "/library", "/"]) expect(seen.some((frame) => frame.path === path), path).toBe(true);
     expect(seen.every((frame) => !frame.shown && frame.copies === 0 && frame.running === 0)).toBe(true);
     // A page that came in by a link or by Back never had the veil's class for black at all.
-    expect(seen.filter((frame) => frame.path !== "/about").every((frame) => frame.phase === "is-idle")).toBe(true);
+    expect(seen.filter((frame) => frame.path !== "/sources").every((frame) => frame.phase === "is-idle")).toBe(true);
     await expect(veil).toHaveClass(/is-idle/);
   });
 });

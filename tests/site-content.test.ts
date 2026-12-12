@@ -1,0 +1,151 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import * as content from "../lib/site-content";
+import { approach, company, footer, hero, industries, repair, sections, services, servicesIntro, teamIntro } from "../lib/site-content";
+import { SEEN_KEY } from "../lib/site-opening";
+import { team } from "../lib/team";
+
+// The public site's words (ADR-0228): lib/site-content.ts holds every one, so a change of wording, a new service or a new
+// industry is an edit to that file. These tests hold the file to what the page's drawing relies on (eight sections in a
+// symmetric layup, a figure for every entry) and to the voice's rules (docs/brain/voice.md).
+
+const home = readFileSync("components/site/home.tsx", "utf8");
+const drawn = `${home}\n${readFileSync("components/site/hero.tsx", "utf8")}`;
+
+test("the page has eight sections, one per ply of a balanced, symmetric layup, [0/+45/90/-45]s", () => {
+  assert.deepEqual(sections.map((section) => section.id), ["top", "problem", "services", "repair", "industries", "approach", "team", "contact"]);
+  const angles = sections.map((section) => section.angle);
+  assert.deepEqual(angles, [0, 45, 90, -45, -45, 90, 45, 0]);
+  assert.deepEqual([...angles].reverse(), angles, "symmetric about the mid-plane");
+  assert.equal(angles.filter((angle) => angle === 45).length, angles.filter((angle) => angle === -45).length, "balanced");
+  // the hero's figure and the footer say the same layup in words
+  assert.match(hero.figure, /eight plies/);
+  assert.match(readFileSync("components/site-shell.tsx", "utf8"), /Layup \[0\/\+45\/90\/−45\]s/);
+  for (const section of sections) {
+    assert.ok(section.label.trim().length > 0, section.id);
+    assert.match(drawn, new RegExp(`id="${section.id}"`), `the page draws no section with the id ${section.id}`);
+  }
+});
+
+test("every link the words carry leads to a section of the page, and the team's way in to the sign-in page", () => {
+  const ids = sections.map((section) => `#${section.id}`);
+  for (const link of [hero.primary, hero.secondary]) {
+    assert.ok(ids.includes(link.href), `${link.label}: ${link.href}`);
+    assert.ok(link.label.trim().length > 0);
+  }
+  assert.deepEqual(footer.teamLogin, { label: "Team login", href: "/login" });
+  assert.ok(existsSync(join("app", "login", "page.tsx")), "app/login/page.tsx");
+  // the header has room for five items beside the logo and the team's way in
+  assert.ok(sections.filter((section) => section.nav).length <= 5);
+});
+
+test("every service has a name, what the client gets back and a drawing the page knows; every industry too", () => {
+  const figures = /const SERVICE_FIGURES\b.*?= \{([^}]*)\}/.exec(home)?.[1] ?? "";
+  const known = [...figures.matchAll(/(?:"([\w-]+)"|(\w+)):/g)].map((match) => match[1] ?? match[2]);
+  assert.ok(known.length >= 3, `the page's drawings by name: ${known.join(", ")}`);
+  assert.ok(services.length >= 1);
+  assert.equal(new Set(services.map((service) => service.id)).size, services.length, "the services' ids are unique");
+  for (const service of services) {
+    for (const words of [service.tag, service.name, service.text, service.caption]) assert.ok(words.trim().length > 0, service.id);
+    assert.ok(service.deliverables.length >= 1 && service.deliverables.every((item) => item.trim().length > 0), `${service.id}: what the client gets back`);
+    assert.ok(known.includes(service.figure), `${service.id}: no drawing named "${service.figure}"`);
+    assert.match(service.id, /^[a-z][a-z-]*$/, `${service.id}: an id the page can use as an address`);
+    // a service's id is a place on the page too, and must not take a section's
+    assert.ok(!sections.some((section) => section.id === service.id), `${service.id} is a section's id`);
+  }
+  const industryFigures = readFileSync("components/site/industries.tsx", "utf8");
+  assert.ok(industries.length >= 1);
+  assert.equal(new Set(industries.map((industry) => industry.id)).size, industries.length, "the industries' ids are unique");
+  for (const industry of industries) {
+    for (const words of [industry.name, industry.text]) assert.ok(words.trim().length > 0, industry.id);
+    assert.ok(industry.parts.length >= 1, `${industry.id}: its parts`);
+    assert.ok(["aircraft", "satellite", "fin"].includes(industry.figure), `${industry.id}: no drawing named "${industry.figure}"`);
+    assert.match(industryFigures, new RegExp(`\\b${industry.figure}\\b`), `components/site/industries.tsx draws no "${industry.figure}"`);
+  }
+});
+
+test("the lists the page plays have the length it draws: four beats in the hero, five steps of the repair, four of the approach", () => {
+  assert.equal(hero.beats.length, 4);
+  assert.equal(hero.title.length, 2);
+  assert.equal(repair.steps.length, 5);
+  assert.equal(approach.steps.length, 4);
+  for (const step of [...repair.steps, ...approach.steps]) assert.ok(step.name.trim().length > 0 && step.text.trim().length > 0, step.name);
+});
+
+/** Every word of the file a visitor can read: each string under its exports, without the addresses and the keys of the code. */
+function wordsOf(value: unknown, key = ""): string[] {
+  if (typeof value === "string") return ["id", "href", "figure"].includes(key) && !/\s/.test(value) ? [] : [value];
+  if (Array.isArray(value)) return value.flatMap((item) => wordsOf(item, key));
+  if (value !== null && typeof value === "object") return Object.entries(value).flatMap(([name, item]) => wordsOf(item, name));
+  return [];
+}
+const words = wordsOf(content);
+
+test("the words follow the voice: no exclamation mark, no hype, no emoji, and nothing that offers a sign-up, a trial or a list", () => {
+  assert.ok(words.length >= 60, `${words.length} strings read`);
+  for (const text of words) {
+    assert.doesNotMatch(text, /!/, `an exclamation mark: "${text}"`);
+    assert.doesNotMatch(text, /\b(revolutionary|world[- ]class|cutting[- ]edge|game[- ]chang\w+|best[- ]in[- ]class|unparalleled|next[- ]gen\w*|seamless\w*|leverag\w+|synerg\w+)\b/i, `hype: "${text}"`);
+    assert.doesNotMatch(text, /\p{Extended_Pictographic}|#\w/u, `an emoji or a hashtag: "${text}"`);
+    // the company sells engineering, not software (ADR-0228): nothing to sign up for, try or wait for
+    assert.doesNotMatch(text, /\bearly access\b|\bsign up\b|\bwaitlist\b|\bjoin the list\b|\bfree trial\b|\bdemo\b|\bsubscribe\b/i, `"${text}"`);
+    assert.equal(text, text.trim(), `"${text}" has a space at an end`);
+    assert.doesNotMatch(text, / {2,}/, `"${text}" has a double space`);
+  }
+});
+
+test("the words carry no number: only a ply's place in the hero's figure and the year of the cohort (voice: no number that nothing backs)", () => {
+  // A number in marketing copy needs a record behind it (ADR-0028). The two kinds allowed are not claims: which plies of
+  // the hero's drawing an indication lies between, and the year of the cohort the team is part of.
+  const allowed = [/\bplies \d and \d\b/g, /\b(Fall|Spring|Summer|Winter) 20\d\d\b/g];
+  for (const text of words) {
+    const rest = allowed.reduce((left, pattern) => left.replace(pattern, ""), text);
+    assert.doesNotMatch(rest, /\d/, `a number: "${text}"`);
+    assert.doesNotMatch(rest, /%|\bx faster\b|\btimes (faster|stronger|lighter|cheaper)\b/i, `a measured claim: "${text}"`);
+  }
+  // the plies named are plies of the layup, next to each other
+  for (const beat of hero.beats) {
+    const named = /\bplies (\d) and (\d)\b/.exec(beat.caption);
+    if (!named) continue;
+    const [lower, upper] = [Number(named[1]), Number(named[2])];
+    assert.ok(lower >= 1 && upper <= sections.length && upper === lower + 1, beat.caption);
+  }
+});
+
+test("a count the words give is the count of the list beside it", () => {
+  const said = (text: string): number | null => {
+    const word = /\b(one|two|three|four|five|six|seven|eight|nine|ten)\b/i.exec(text)?.[1].toLowerCase();
+    return word ? ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"].indexOf(word) : null;
+  };
+  // "Three kinds of work today." beside the services; "Five engineers…" over the team
+  const kinds = said(servicesIntro.lede.split(".")[0]);
+  if (kinds !== null) assert.equal(kinds, services.length, `"${servicesIntro.lede}" beside ${services.length} services: change the sentence with the list`);
+  const engineers = said(teamIntro.title);
+  if (engineers !== null) assert.equal(engineers, team.length, `"${teamIntro.title}" over ${team.length} people`);
+});
+
+test("the company is named once, and every portrait on the team has its picture in the build", () => {
+  assert.equal(company.name, "Anisotropy");
+  assert.equal(hero.eyebrow, company.descriptor);
+  // lib/site-media.ts imports each portrait so the build serves it from the folder the sign-in lets through; a person
+  // whose photo is not listed there would be drawn without one
+  const media = readFileSync("lib/site-media.ts", "utf8");
+  for (const person of team) if (person.photo) assert.ok(media.includes(`"${person.photo}":`), `${person.name}: ${person.photo} is not in lib/site-media.ts`);
+});
+
+test("the layout's script, written on the server, gets the opening's key as a string: from a module that is not a client one", () => {
+  // A value a server file imports from a "use client" file arrives as a reference, and the script written from it asked
+  // the browser for a key named "undefined": the opening then played on every load instead of once in a tab.
+  const layout = readFileSync("app/layout.tsx", "utf8");
+  const from = /import \{[^}]*\bSEEN_KEY\b[^}]*\} from "@\/([^"]+)"/.exec(layout)?.[1];
+  assert.ok(from, "app/layout.tsx imports SEEN_KEY");
+  const source = readFileSync(`${from}.ts`, "utf8");
+  assert.doesNotMatch(source, /^\s*["']use client["']/, `${from} is a client module`);
+  assert.equal(SEEN_KEY, "an-opening-seen");
+  // the opening remembers the tab under the same key: its own copy of the string, or this module's
+  const opening = readFileSync("components/site/opening.tsx", "utf8");
+  const own = /SEEN_KEY = "([^"]+)"/.exec(opening)?.[1];
+  assert.ok(own === SEEN_KEY || (own === undefined && /import \{[^}]*\bSEEN_KEY\b[^}]*\} from "@\/lib\/site-opening"/.test(opening)), `the opening's key is ${own}`);
+});

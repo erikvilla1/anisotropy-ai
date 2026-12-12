@@ -1,24 +1,21 @@
 import { test, expect } from "@playwright/test";
 import { sampleCSV } from "../../lib/demo";
 
-test("overview, the home page's blurbs, and material source document", async ({
+test("overview, the home page's statement, and material source document", async ({
   page,
   request,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  // The hero's statement is the heading, and the name stands beside the mark over it (ADR-0077 amendments 19, 27 and 47).
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("One engineering platform");
-  await expect(page.locator(".site-header .wordmark")).toHaveText("Anisotropy");
+  // The hero's statement is the heading, and the name stands beside the mark in the header (ADR-0228).
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("composites problem.");
+  await expect(page.locator(".an-header .wordmark")).toHaveText("Anisotropy");
   // The lab imagery carousel and its lightbox left the home page (audit of 2026-10-31, item 6).
   await expect(page.getByRole("button", { name: "Next research image" })).toHaveCount(0);
-  for (const name of ["Five ways to use it.", "Every release, and what changed."])
-    await expect(page.getByRole("heading", { name })).toBeVisible();
-  // The team band left the home page for About (ADR-0077 amendment 73).
-  await expect(page.getByRole("heading", { name: "From university to industry." })).toHaveCount(0);
-  // The Impact section left the home page (ADR-0077 amendment 14).
-  await expect(page.getByRole("heading", { name: "Knowledge worth building on." })).toHaveCount(0);
+  // Nothing of the product's home page is on it: no list of the five services' pages, no release news (ADR-0228).
+  for (const name of ["Five ways to use it.", "Every release, and what changed.", "From university to industry.", "Knowledge worth building on."])
+    await expect(page.getByRole("heading", { name })).toHaveCount(0);
   // Course material is never served as a public asset (ADR-0018).
   for (const path of ["/assets/documents/material-properties-2026-v2.pdf"])
     expect((await request.get(path)).status()).toBe(404);
@@ -107,9 +104,9 @@ test("mobile navigation and workspaces fit the screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("button", { name: "Open menu" }).click();
-  // Inside the header's navigation: the footer has a Workspace link too (ADR-0077 amendment 13).
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Workspace", exact: true }).click();
-  await expect(page).toHaveURL(/\/workspace\/?$/);
+  // The team's way in, inside the header's folded navigation: the sign-in's address passes on to the workspace (ADR-0228).
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Team login" }).click();
+  await expect(page).toHaveURL(/\/workspace\/?$/, { timeout: 15_000 });
   await page.getByTestId("workspace-tiles").locator("[data-workspace=fea]").click();
   await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
   await page.getByTestId("fea-start-kinds").locator("[data-kind=coupon]").click(); // FEA opens blank; a coupon is picked (ADR-0124)

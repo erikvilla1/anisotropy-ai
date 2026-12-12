@@ -10,14 +10,16 @@ import { pageErrors } from "./page-errors";
 
 const APP = join(process.cwd(), "app");
 
-/** Every page of the site, from the app's page files: the pages that only send the visitor on (RedirectTo) are left out. */
+/** Every page of the site, from the app's page files: the pages that only send the visitor on are left out (RedirectTo, and
+ * the passes of the sign-in, the old contact address and /early-access, which is the home page until the home page's own
+ * address answers and then goes to it, ADR-0228; site.spec.ts reads it behind the rule that keeps it in place). */
 function pages(): string[] {
   const found: string[] = [];
   const walk = (folder: string) => {
     for (const entry of readdirSync(folder, { withFileTypes: true })) {
       const path = join(folder, entry.name);
       if (entry.isDirectory() && !entry.name.startsWith("[") && !entry.name.startsWith("(") && !entry.name.startsWith("_")) walk(path);
-      else if (entry.name === "page.tsx" && !readFileSync(path, "utf-8").includes("RedirectTo")) {
+      else if (entry.name === "page.tsx" && !/RedirectTo|LoginPass|PassToSection|PassToHome/.test(readFileSync(path, "utf-8"))) {
         found.push("/" + relative(APP, folder).split(sep).join("/"));
       }
     }
@@ -49,15 +51,15 @@ test("every page fits a phone's screen with no sideways scroll and no script err
   await context.close();
 });
 
-test("on a phone the menu opens with a tap and leads to the workspace, where a tap answers the chat", async ({ browser, browserName }, info) => {
+test("on a phone the menu opens with a tap and Team login leads to the workspace, where a tap answers the chat", async ({ browser, browserName }, info) => {
   const context = await phone(browser, browserName, info);
   const page = await context.newPage();
-  await page.goto("/about");
+  await page.goto("/");
   await page.getByRole("button", { name: "Open menu" }).tap();
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(nav).toBeVisible();
-  await nav.getByRole("link", { name: "Workspace", exact: true }).tap();
-  await expect(page).toHaveURL(/\/workspace\/?$/);
+  await nav.getByRole("link", { name: "Team login" }).tap(); // the sign-in's address, which passes on to the workspace (ADR-0228)
+  await expect(page).toHaveURL(/\/workspace\/?$/, { timeout: 15_000 });
   await page.goto("/workspace/fea?for=coupon");
   const question = page.getByTestId("chat-question");
   await expect(question).toHaveAttribute("data-step", "material"); // one test offered, so the chat opens on the material (ADR-0089)

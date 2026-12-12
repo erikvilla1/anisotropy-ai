@@ -1,0 +1,121 @@
+/* The drawn figures of the public site (ADR-0228): one hand for all of them, an engineering drawing on black. Every figure is
+ * an SVG (or a canvas) that fills its plate (`.an-plate-stage`, app/site.css) and is built from these few marks, so a wing, a
+ * scan and a satellite read as sheets of one set.
+ *
+ *   fig-line     an outline: what the part is
+ *   fig-thin     a lighter line: structure inside the outline, a grid, a centre line
+ *   fig-hidden   a dashed line: what lies behind or under
+ *   fig-accent   green: what the figure is about (the damage, the patch, the scanned zone)
+ *   fig-blue     the second colour, for analysis (a stress plot, a load)
+ *   fig-fill     the green as a faint wash, and fig-hatch for a zone filled with ply lines (the <Hatch> pattern)
+ *   fig-label    a callout's words, in the mono face; fig-leader its line; fig-dot its end
+ *
+ * A figure that draws itself in marks its strokes `fig-draw` and gives each `pathLength="1"`: the stroke runs from nothing
+ * to its whole length when the figure gets `data-on`, after `--d` seconds. Without motion every stroke is whole. */
+.an-fig {
+  --fig-ink: rgba(244, 244, 241, 0.92);
+  --fig-thin: rgba(244, 244, 241, 0.34);
+  --fig-ghost: rgba(244, 244, 241, 0.14);
+  --fig-green: #38c880;
+  --fig-blue: #2b7cc0;
+  overflow: visible;
+}
+.an-fig * {
+  vector-effect: non-scaling-stroke;
+}
+.fig-line {
+  fill: none;
+  stroke: var(--fig-ink);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.fig-thin {
+  fill: none;
+  stroke: var(--fig-thin);
+  stroke-width: 0.9;
+  stroke-linejoin: round;
+}
+.fig-ghost {
+  fill: none;
+  stroke: var(--fig-ghost);
+  stroke-width: 0.9;
+}
+.fig-hidden {
+  fill: none;
+  stroke: var(--fig-thin);
+  stroke-width: 0.9;
+  stroke-dasharray: 5 4;
+}
+.fig-centre {
+  fill: none;
+  stroke: var(--fig-thin);
+  stroke-width: 0.75;
+  stroke-dasharray: 14 4 2 4;
+}
+.fig-accent {
+  fill: none;
+  stroke: var(--fig-green);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.fig-blue {
+  fill: none;
+  stroke: var(--fig-blue);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.fig-fill {
+  fill: rgba(56, 200, 128, 0.12);
+  stroke: none;
+}
+.fig-solid {
+  fill: #020202;
+}
+.fig-label {
+  font-family: var(--an-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  fill: rgba(244, 244, 241, 0.72);
+  stroke: none;
+}
+.fig-label.is-accent {
+  fill: var(--fig-green);
+}
+.fig-label.is-faint {
+  fill: rgba(244, 244, 241, 0.4);
+}
+.fig-leader {
+  fill: none;
+  stroke: var(--fig-green);
+  stroke-width: 0.9;
+}
+.fig-dot {
+  fill: #020202;
+  stroke: var(--fig-green);
+  stroke-width: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .an-js .fig-draw {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition: stroke-dashoffset 1.6s cubic-bezier(0.19, 1, 0.22, 1);
+    transition-delay: calc(var(--d, 0) * 1s);
+  }
+  .an-js [data-on] .fig-draw,
+  .an-js [data-on].fig-draw {
+    stroke-dashoffset: 0;
+  }
+  .an-js .fig-fade {
+    opacity: 0;
+    transition: opacity 0.8s ease;
+    transition-delay: calc(var(--d, 0) * 1s);
+  }
+  .an-js [data-on] .fig-fade,
+  .an-js [data-on].fig-fade {
+    opacity: 1;
+  }
+}

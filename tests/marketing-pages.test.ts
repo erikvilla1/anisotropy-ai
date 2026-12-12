@@ -11,27 +11,35 @@ import { MediaSlot } from "../components/media-slot";
 import { comingTests, listed, roadmap, validationGate } from "../lib/about-content";
 import { bannedIn } from "../lib/studio-copy";
 
-// The marketing pages (home, About, Industries, Contact, Services and its five pages) as the audit of 2026-11-12 left them: no
-// empty picture slot, no internal tool, record or old product name in the words a visitor reads, and the ↗ arrow only on a
-// link that opens a new tab.
+// The words a visitor reads. The public site is one page (ADR-0228): the home page, drawn by components/site from the words in
+// lib/site-content.ts, under the header and footer of components/site-shell.tsx. Its words are held to what the audit of
+// 2026-11-12 left the marketing pages with: no empty picture slot, no internal tool, record or old product name, and the ↗ arrow
+// only on a link that opens a new tab.
 
-const servicePages = readdirSync(join("app", "services"), { withFileTypes: true })
-  .filter((entry) => entry.isDirectory())
-  .map((entry) => join("app", "services", entry.name, "page.tsx"));
-const MARKETING_FILES = [
+const tsxIn = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
+  .filter((entry) => entry.isFile() && entry.name.endsWith(".tsx"))
+  .map((entry) => join(dir, entry.name).split("\\").join("/"));
+/** The public site: its pages, its shell, every component of the page and its drawings, and the words themselves. */
+const SITE_FILES = [
   "app/page.tsx",
-  "app/about/page.tsx",
-  "app/industries/page.tsx",
+  "app/early-access/page.tsx",
   "app/contact/page.tsx",
+  "app/login/page.tsx",
+  "components/site-shell.tsx",
+  ...tsxIn("components/site"),
+  ...tsxIn("components/site/figures"),
+  "lib/site-content.ts",
+  "lib/team.ts",
+];
+/** What the site had before, unmounted and kept (ADR-0228): the old pages' parts, the home page's product demo (ADR-0095) and
+ * the calculator's tour. No page shows them, and their words are held to the same rules for as long as the files stay; one
+ * that is deleted is no longer read. */
+const KEPT_FILES = [
   "components/contact/contact-form.tsx",
-  "app/services/page.tsx",
-  ...servicePages,
   "components/services/service-page.tsx",
   "components/closing-band.tsx",
   "components/coupon-visual.tsx",
   "components/media-slot.tsx",
-  // The home page's product demo (ADR-0095); the calculator and its tour are unmounted from the page but kept, so their words are
-  // held to the same rules.
   "components/home/product-demo.tsx",
   "components/home/product-demo-copy.ts",
   "components/home/demo-tour.tsx",
@@ -41,8 +49,8 @@ const MARKETING_FILES = [
   "components/home/hero-video-keeper.tsx",
   "lib/services.ts",
   "lib/about-content.ts",
-  "lib/team.ts",
-];
+].filter((file) => existsSync(file));
+const MARKETING_FILES = [...SITE_FILES, ...KEPT_FILES];
 
 /** Attributes whose values are addresses, classes or settings, not words a visitor reads. */
 const CODE_ATTRIBUTES = new Set(["className", "href", "src", "id", "key", "type", "rel", "target", "role", "poster", "ratio", "kind", "mode", "sizes", "webpSrcSet", "media", "preload", "htmlFor", "inputMode", "autoComplete", "style"]);
@@ -92,7 +100,11 @@ test("an empty media slot renders nothing, a picture keeps its space, and a clip
   assert.match(clip, /<source src="\/assets\/clips\/layup.mp4" media="\(prefers-reduced-motion: no-preference\)"\/>/);
 });
 
-test("the marketing pages name no internal tool, record or old product name, and Abaqus only as the input file they export", () => {
+test("the public site names no internal tool, record or old product name, and Abaqus only as the input file they export", () => {
+  // the page's own parts are all read: its sections, its hero, its form and its drawings
+  for (const part of ["home", "hero", "industries", "repair-sequence", "contact-form", "layup-rail", "opening"])
+    assert.ok(SITE_FILES.includes(`components/site/${part}.tsx`), `components/site/${part}.tsx`);
+  assert.ok(SITE_FILES.filter((file) => file.startsWith("components/site/figures/")).length >= 3, "the drawings");
   for (const file of MARKETING_FILES) {
     for (const text of wordsOf(file)) {
       // Erik's decision D18 of 2026-11-12: the site says "Abaqus input file (.inp)" and never names the reference solver.
@@ -125,54 +137,25 @@ test("the north-east arrow is kept for links that open a new tab; links on the s
   }
 });
 
-test("The Basement's mark is shown once, in the team band on About, and the home hero's corner names it in words (ADR-0081 amendments 2 and 3)", () => {
+test("The Basement's mark is shown once, in the team section of the home page (ADR-0081 amendments 2 and 3, ADR-0228)", () => {
   const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return sources(path);
     return /\.(tsx?|css)$/.test(entry.name) ? [path] : [];
   });
-  // One file names the mark, once: the team band, which is on About (ADR-0077 amendment 73). The copy recoloured in
-  // white stays out of the repository.
+  // Two files name the mark's file: the list of the site's pictures, which the home page draws from, and the team band of
+  // the About page, kept and unmounted. The copy recoloured in white stays out of the repository.
   const naming = ["app", "components", "lib"].flatMap(sources).filter((file) => /uc-san-diego-the-basement/.test(readFileSync(file, "utf8")));
-  assert.deepEqual(naming, [join("components", "team-band.tsx")]);
-  assert.equal((readFileSync("components/team-band.tsx", "utf8").match(/uc-san-diego-the-basement/g) ?? []).length, 1);
-  assert.match(readFileSync("app/about/page.tsx", "utf8"), /<TeamBand \/>/);
-  assert.doesNotMatch(readFileSync("app/page.tsx", "utf8"), /TeamBand|team-band/);
+  assert.deepEqual(naming.sort(), [join("components", "team-band.tsx"), join("lib", "site-media.ts")].sort());
+  assert.equal((readFileSync("lib/site-media.ts", "utf8").match(/uc-san-diego-the-basement/g) ?? []).length, 1);
+  // The page draws it once, with the words beside it, and no page mounts the old band.
+  const home = readFileSync("components/site/home.tsx", "utf8");
+  assert.equal((home.match(/<img src=\{basementMark\.src\}/g) ?? []).length, 1);
+  assert.match(home, /alt="UC San Diego, The Basement"/);
+  for (const file of sources("app").filter((name) => name.endsWith(".tsx"))) assert.doesNotMatch(readFileSync(file, "utf8"), /TeamBand|team-band/, file);
+  for (const file of sources(join("components", "site"))) assert.doesNotMatch(readFileSync(file, "utf8"), /TeamBand|team-band/, file);
   assert.equal(existsSync(join("public", "assets", "partners", "uc-san-diego-the-basement.png")), true);
   assert.equal(existsSync(join("public", "assets", "partners", "uc-san-diego-the-basement-white.png")), false);
-  assert.match(readFileSync("app/page.tsx", "utf8"), /The Basement, UC San Diego/);
-});
-
-test("a page title's line breaks keep a space before them, since a phone hides the breaks (app/inner-pages.css)", () => {
-  // JSX drops the space before a line end, so a title written "Engineering built" + newline + <br /> would read "builton" once
-  // the <br /> is hidden; each break needs a {" "} before it.
-  let breaks = 0;
-  // The contact page has no title of this kind since ADR-0058 amendment 7: its heading is one short line.
-  for (const file of ["app/about/page.tsx", "app/industries/page.tsx", "app/services/page.tsx", ...servicePages]) {
-    const source = parse(file);
-    const inTitle = (node: ts.Node): boolean => {
-      for (let up: ts.Node | undefined = node.parent; up; up = up.parent) {
-        if (ts.isJsxAttribute(up) && up.name.getText() === "headline") return true;
-        if (ts.isJsxElement(up) && up.openingElement.attributes.properties.some((attribute) =>
-          ts.isJsxAttribute(attribute) && attribute.name.getText() === "className" && attribute.initializer?.getText() === '"page-opening-title"')) return true;
-      }
-      return false;
-    };
-    const visit = (node: ts.Node) => {
-      if (ts.isJsxSelfClosingElement(node) && node.tagName.getText() === "br" && inTitle(node)) {
-        const siblings = (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent) ? [...node.parent.children] : [])
-          .filter((child) => !(ts.isJsxText(child) && child.containsOnlyTriviaWhiteSpaces));
-        const before = siblings[siblings.indexOf(node) - 1];
-        const spaced = before !== undefined && ts.isJsxExpression(before) && before.expression !== undefined
-          && ts.isStringLiteral(before.expression) && /\s$/.test(before.expression.text);
-        assert.ok(spaced, `${file}: a title's <br /> without a space before it, at ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
-        breaks += 1;
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(source);
-  }
-  assert.equal(breaks, 3 + servicePages.length);
 });
 
 test("the coupon illustration carries no words of its own, which would shrink with it", () => {
@@ -183,13 +166,12 @@ test("the coupon illustration carries no words of its own, which would shrink wi
   }
 });
 
-test("About and the finite element page list the tests to come once, and the roadmap says what is next as a milestone", () => {
+test("the roadmap kept from the About page lists the tests to come once, and says what is next as a milestone", () => {
   assert.equal(listed(["a", "b", "c"]), "a, b, and c");
   assert.equal(listed(["a", "b"]), "a and b");
   assert.ok(roadmap[0].text.includes(listed(comingTests)));
   assert.match(validationGate, /^Next milestone:/);
   for (const stage of roadmap) assert.doesNotMatch(stage.title, /&/);
-  assert.match(readFileSync("app/services/finite-element-modeling/page.tsx", "utf8"), /roadmap\.slice\(2\)/);
 });
 
 test("a hero clip the visitor paused is never resumed by the keeper", async () => {

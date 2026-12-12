@@ -1002,7 +1002,8 @@ test("a sweep names the smallest repair whose adhesive stays elastic at the load
   // a pick whose slice could not be solved says it is not checked; a pick the slice does not hold says so
   chat.sweep = () => ({ status: 200, body: { ...SWEEP, check: { state: "failed", holds: null, words: ["The pick's slice could not be solved right now, so the pick is not checked by a solved slice."] } } });
   const unchecked = await ask(page, "smallest repair that stays elastic at 230 N/mm");
-  expect(sweeps[1].sweep).toEqual({ quantity: "step_length", load: 230, load_unit: "N/mm" });
+  // the answer's row is on the page before its request has been sent, so the request is waited for (seen unsent once in CI, 2026-12-12)
+  await expect.poll(() => sweeps[1]?.sweep).toEqual({ quantity: "step_length", load: 230, load_unit: "N/mm" });
   await expect(unchecked.getByTestId("repair-sweep-check")).toHaveAttribute("data-holds", "unchecked");
   await expect(unchecked.getByTestId("repair-sweep-check")).toHaveText("The pick's slice could not be solved right now, so the pick is not checked by a solved slice.");
   // a pick its solved slice does not hold, or is too close to say, is headed as the hand calculation's and no more

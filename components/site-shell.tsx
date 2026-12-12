@@ -4,17 +4,57 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Menu, X } from "lucide-react";
-import { headerLinksToProjects, isAppPath, isCanvasPath, primaryNav, shownSocialLinks, siteNav, isBarePath } from "@/lib/site-nav";
+import { headerLinksToProjects, isAppPath, isCanvasPath, isPublicPath, primaryNav, shownSocialLinks, isBarePath } from "@/lib/site-nav";
 import { AT_TOP, headerAfterFocus, headerAfterLock, headerAfterScroll, type HeaderMemory, type HeaderPage } from "@/components/header-scroll";
-import { ServicesMenu } from "@/components/services-menu";
+import { company, footer } from "@/lib/site-content";
+import "@/app/site.css";
 
 /** The logo (ADR-0080): the triangle, then the name, both drawn by `app/brand.css` from the vector files in
  * `public/assets/brand/`. The word itself stays in the link, hidden from view, for screen readers and search engines. */
 function Wordmark({ onClick }: { onClick?: () => void }) {
+  const onHome = isPublicPath(usePathname());
   return (
-    <Link className="wordmark" href="/" aria-label="Anisotropy home" onClick={onClick}>
+    <Link
+      className="wordmark"
+      href="/"
+      aria-label="Anisotropy home"
+      onClick={(event) => {
+        onClick?.();
+        if (onHome) toPageTop(event);
+      }}
+    >
       <span className="brand-mark" aria-hidden="true" />
       <span className="brand-name">Anisotropy</span>
+    </Link>
+  );
+}
+
+/** On the home page the logo is the way to its top: the page goes there itself, and the address gives up the place it
+ * named. The router is not asked, because it does not move for "/" on the page that is "/", and while the hosted site
+ * still answers "/" with the way back to /early-access (ADR-0228) it takes the two for one page and stays where it is. A
+ * press that asks for a new tab or window is left to the browser. */
+function toPageTop(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  window.scrollTo({ top: 0 });
+  if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+}
+
+/** A link to one of the home page's sections, which lib/site-nav.ts gives as "/#place". On the home page, at either of its
+ * addresses, it is a plain link to the place: the browser goes there itself, on a second press too, and asks the server
+ * for nothing. The router's link does neither: it does not move for an address that has not changed, and behind the
+ * hosted site's old redirect rule it changes the address and leaves the page where it was. On any other page the link
+ * leads to the home page at that place. */
+function SectionLink({ item, onHome, onClick }: { item: { label: string; href: string }; onHome: boolean; onClick?: () => void }) {
+  if (onHome)
+    return (
+      <a href={item.href.slice(1)} onClick={onClick}>
+        {item.label}
+      </a>
+    );
+  return (
+    <Link href={item.href} onClick={onClick}>
+      {item.label}
     </Link>
   );
 }
@@ -22,16 +62,11 @@ function Wordmark({ onClick }: { onClick?: () => void }) {
 const MENU_ID = "site-menu";
 
 /** The site header on scroll: it leaves as the page goes down and comes back, as a bar fixed to the window's top, as soon as
- * the page goes up (the rule is components/header-scroll.ts; app/globals.css draws it). This reads the page at every scroll,
+ * the page goes up (the rule is components/header-scroll.ts; app/site.css draws it). This reads the page at every scroll,
  * whenever the focus comes into the header and whenever a stage locks the page, and writes the answer on the header as
  * `data-scroll`: nothing at the page's top, "away" or "hidden" while it is out of sight above the window, "shown" while it
  * is the bar. It is written straight on the element, not through React's state, so the header changes in the frame the
- * page scrolled in.
- * On the home page the bar has no ground of its own while the hero's clip or the demo's black stage lies under it
- * (`data-clear`; app/home.css draws it, ADR-0077 amendment 71): it is then the header as the page opens with it, over the
- * clip, and it is the black bar only further down, over the bands. That holds where the hero stays in the window while
- * the page scrolls to the demo (components/home/hero-handover.tsx says so on their wrapper); where it scrolls away as an
- * ordinary section, the bar is black as soon as it comes in. */
+ * page scrolled in. At the page's top the header has no ground of its own and lies over the page (ADR-0228). */
 function useHeaderScroll(header: RefObject<HTMLElement | null>, active: boolean) {
   useEffect(() => {
     const element = header.current;
@@ -77,19 +112,8 @@ function useHeaderScroll(header: RefObject<HTMLElement | null>, active: boolean)
       }
       element.dataset.scroll = next.state;
     };
-    // Whether the bar lies wholly over the home page's opening, the hero and the demo, with the hero held in the window.
-    const ground = () => {
-      const opening = element.classList.contains("is-home") ? document.querySelector<HTMLElement>(".home-opening") : null;
-      element.toggleAttribute("data-clear", Boolean(opening?.hasAttribute("data-handover")) && opening!.getBoundingClientRect().bottom >= element.offsetHeight);
-    };
-    const onScroll = () => {
-      ground();
-      write(headerAfterScroll(memory, page));
-    };
-    const onFocus = () => {
-      ground();
-      write(headerAfterFocus(memory, page));
-    };
+    const onScroll = () => write(headerAfterScroll(memory, page));
+    const onFocus = () => write(headerAfterFocus(memory, page));
     // That lock goes on without a scroll, and on a stage that holds the window a gesture plays a step and scrolls nothing.
     const lock = new MutationObserver(() => {
       if (root.hasAttribute("data-tour-lock")) write(headerAfterLock(memory, page));
@@ -103,15 +127,17 @@ function useHeaderScroll(header: RefObject<HTMLElement | null>, active: boolean)
       element.removeEventListener("focusin", onFocus);
       lock.disconnect();
       delete element.dataset.scroll;
-      element.removeAttribute("data-clear");
     };
   }, [header, active]);
 }
 
-/** The header. On narrow screens the links fold into a menu (ADR-0077 amendment 16): its button comes before it, so the next Tab
- * after opening reaches the links; opening moves the focus to the first link, Escape closes it and returns to the button, and a
- * press outside the header, the focus leaving it or a change of page closes it. Arrows: → for Workspace, ← for the workspace
- * header's ways back; ↗ is kept for a link that opens a new tab. */
+/** The header (ADR-0228): the logo, the page's sections and the team's way in. The site is one page, so each item is a
+ * place on it; on any other page the same items lead back to it. "Team login" is the one way to the internal software: an
+ * address behind the sign-in, which passes a signed-in browser on to the workspace (app/login). It is a plain link, so the
+ * browser loads it and the sign-in can ask. On narrow screens the items fold into a menu: its button comes before it, so
+ * the next Tab after opening reaches the links; opening moves the focus to the first link, Escape closes it and returns to
+ * the button, and a press outside the header, the focus leaving it or a change of page closes it. The workspace keeps its
+ * own header: the logo and the ways back. */
 export function SiteHeader() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -151,7 +177,7 @@ export function SiteHeader() {
 
   // the pages in layout D draw none: the model takes the window, under the canvas shell's floating logo (ADR-0134 amendment 1)
   if (isCanvasPath(pathname)) return null;
-  // the early-access page and the team's sign-in stand alone (ADR-0145)
+  // the team's sign-in stands alone (ADR-0145)
   if (isBarePath(pathname)) return null;
   if (app)
     return (
@@ -169,52 +195,33 @@ export function SiteHeader() {
         </div>
       </header>
     );
-  // At a page's top the header is in the page's flow and scrolls away with it; on the home page it lies over the hero
-  // (ADR-0077). Further down it comes back as a bar at the window's top when the page scrolls up (useHeaderScroll).
+  // On the public page the header lies over the page's top and has no ground until it comes back as the bar; on a page kept
+  // from before, which is light, it is a black bar from the start (`is-plain`).
   return (
-    <header ref={header} className={pathname === "/" ? "site-header is-home" : "site-header"}>
+    <header ref={header} className={isPublicPath(pathname) ? "an-header" : "an-header is-plain"}>
       <Wordmark onClick={close} />
+      <nav id={MENU_ID} ref={menu} className={`an-nav ${open ? "open" : ""}`} aria-label="Main navigation">
+        {primaryNav.map((item) => (
+          <SectionLink item={item} key={item.href} onHome={isPublicPath(pathname)} onClick={close} />
+        ))}
+        <a className="an-login" href={footer.teamLogin.href}>
+          {footer.teamLogin.label} <ArrowRight size={15} aria-hidden="true" />
+        </a>
+      </nav>
+      <a className="an-login" href={footer.teamLogin.href}>
+        {footer.teamLogin.label} <ArrowRight size={15} aria-hidden="true" />
+      </a>
       <button
         ref={toggle}
         type="button"
-        className="icon-button menu-toggle"
+        className="an-menu-toggle"
         aria-label={open ? "Close menu" : "Open menu"}
         aria-expanded={open}
         aria-controls={MENU_ID}
         onClick={() => setOpen(!open)}
       >
-        {open ? <X /> : <Menu />}
+        {open ? <X size={20} /> : <Menu size={20} />}
       </button>
-      <nav
-        id={MENU_ID}
-        ref={menu}
-        className={`main-nav ${open ? "open" : ""}`}
-        aria-label="Main navigation"
-      >
-        {primaryNav.map((item) =>
-          item.children ? (
-            <ServicesMenu key={item.href} item={item} expanded={open} onNavigate={close} />
-          ) : (
-            <Link
-              href={item.href}
-              key={item.href}
-              // On a page under the link's own, such as a service's, the link marks the section, as the Services panel's link does.
-              aria-current={pathname === item.href ? "page" : pathname.startsWith(`${item.href}/`) ? "true" : undefined}
-              onClick={close}
-            >
-              {item.label}
-            </Link>
-          ),
-        )}
-        <Link className="mobile-chat-cta" href="/workspace" onClick={close}>
-          Workspace <ArrowRight size={16} />
-        </Link>
-      </nav>
-      <div className="header-actions">
-        <Link className="button header-cta" href="/workspace" onClick={close}>
-          Workspace <ArrowRight size={16} />
-        </Link>
-      </div>
     </header>
   );
 }
@@ -224,81 +231,70 @@ export function SiteHeader() {
 function backToTop(event: MouseEvent<HTMLAnchorElement>) {
   event.preventDefault();
   window.scrollTo({ top: 0 });
-  document.querySelector<HTMLElement>(".site-header .wordmark")?.focus({ preventScroll: true });
+  document.querySelector<HTMLElement>(".an-header .wordmark")?.focus({ preventScroll: true });
 }
 
-/** The footer (ADR-0077 amendment 13), after PhysicsX's: the logo and, under it, the company's pages elsewhere in the left half, and the site's
- * navigation (`siteNav` in `lib/site-nav.ts`, Services with its five pages, also while the header hides its panel) as columns of links from the halfway line: the plain pages and the workspace in the first
- * column, then each item with children as a column of its own under its landing page. Under a rule, the copyright line and
- * the way back to the top, on the same columns. Absent in the workspace, which is an app. The tagline and the release stage,
- * the founder's choice of 2026-11-12 (ADR-0077 amendment 16), left the footer at the lead's word (amendment 63), as did the
- * arrow beside Workspace. */
+/** The footer (ADR-0228): a drawing's title block. The logo and what the company is at the left, then where it is, the
+ * page's sections and the company's pages elsewhere (lib/site-nav.ts, each in a new tab, so each with the north-east
+ * arrow); under them one row with the year, the team's way in and the way back to the top. Absent in the workspace, which
+ * is an app. */
 export function SiteFooter() {
   const pathname = usePathname();
   if (isAppPath(pathname) || isBarePath(pathname)) return null;
-  const current = (href: string) => (pathname === href ? "page" : undefined);
   const elsewhere = shownSocialLinks();
   return (
-    <footer className="site-footer">
-      <div className="site-footer-top">
-        <div className="site-footer-brand">
+    <footer className="an-footer">
+      <div className="an-block">
+        <div className="an-block-brand">
           <Wordmark />
-          {/* The company's pages elsewhere (lib/site-nav.ts, ADR-0077 amendment 60), on the line under the logo since
-              amendment 63 took the tagline away: each opens in a new tab, so each carries the north-east arrow. None is
-              drawn until its address is filled in. */}
-          {elsewhere.length > 0 && (
-            <ul className="site-footer-social" aria-label="Anisotropy elsewhere">
-              {elsewhere.map((link) => (
-                <li key={link.label}>
-                  <a href={link.href} target="_blank" rel="noopener noreferrer" aria-label={`Anisotropy on ${link.label} (opens in a new tab)`}>
-                    {link.label} <ArrowUpRight size={16} aria-hidden="true" />
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
+          <p className="an-mono">
+            {company.descriptor} · {company.location}
+          </p>
         </div>
-        <nav className="site-footer-nav" aria-label="Footer">
+        <div>
+          <span className="an-mono an-block-label">Sheet</span>
           <ul>
-            {siteNav
-              .filter((item) => !item.children)
-              .map((item) => (
-                <li key={item.href}>
-                  <Link href={item.href} aria-current={current(item.href)}>
-                    {item.label}
-                  </Link>
-                </li>
-              ))}
-            <li>
-              <Link href="/workspace">Workspace</Link>
-            </li>
-          </ul>
-          {siteNav
-            .filter((item) => item.children)
-            .map((item) => (
-              <ul key={item.href}>
-                <li>
-                  <Link href={item.href} aria-current={current(item.href)}>
-                    {item.label}
-                  </Link>
-                </li>
-                {item.children?.map((child) => (
-                  <li key={child.href} className="site-footer-child">
-                    <Link href={child.href} aria-current={current(child.href)}>
-                      {child.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+            {primaryNav.slice(0, 3).map((item) => (
+              <li key={item.href}>
+                <SectionLink item={item} onHome={isPublicPath(pathname)} />
+              </li>
             ))}
-        </nav>
+          </ul>
+        </div>
+        <div>
+          <span className="an-mono an-block-label">&nbsp;</span>
+          <ul>
+            {primaryNav.slice(3).map((item) => (
+              <li key={item.href}>
+                <SectionLink item={item} onHome={isPublicPath(pathname)} />
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <span className="an-mono an-block-label">Elsewhere</span>
+          <ul aria-label="Anisotropy elsewhere">
+            {elsewhere.map((link) => (
+              <li key={link.label}>
+                <a href={link.href} target="_blank" rel="noopener noreferrer" aria-label={`Anisotropy on ${link.label} (opens in a new tab)`}>
+                  {link.label} <ArrowUpRight size={14} aria-hidden="true" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="an-block-row an-mono">
+          <span>© {new Date().getFullYear()} Anisotropy</span>
+          <span>Layup [0/+45/90/−45]s</span>
+          <a href={footer.teamLogin.href}>
+            {footer.teamLogin.label} <ArrowRight size={13} aria-hidden="true" />
+          </a>
+          <a href="#main" onClick={backToTop}>
+            Back to top <ArrowUp size={13} aria-hidden="true" />
+          </a>
+        </div>
       </div>
-      <div className="site-footer-bottom">
-        <span>© {new Date().getFullYear()} Anisotropy</span>
-        <a href="#main" onClick={backToTop}>
-          Back to top <ArrowUp size={16} />
-        </a>
-      </div>
+      <p className="an-mono an-footer-note">{footer.note}</p>
     </footer>
   );
 }

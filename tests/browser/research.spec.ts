@@ -48,19 +48,17 @@ test("physics topics group transformations, local recovery and failure functions
   await expect(page.getByRole("button", { name: /CAD, FEA & verification/ })).toHaveCount(0);
 });
 
-test("research positioning is explicit without an AI implementation pitch on About", async ({
+test("the public page states the company without an AI implementation pitch", async ({
   page,
 }) => {
   // The home page's Impact section, which stated the research foundation, left it (ADR-0077 amendment 14).
   await page.goto("/");
   await expect(page.locator(".research-foundation")).toHaveCount(0);
-  await page.goto("/about");
   await expect(page.locator("main")).not.toContainText(
     /machine learning|scikit-learn|PyTorch|surrogate|FastAPI/i,
   );
-  await page.goto("/industries");
-  await expect(page.locator(".industry-priorities .industry-priority")).toHaveCount(2);
-  await expect(page.locator(".industry-potentials .industry-potential")).toHaveCount(4);
+  // One sector on purpose (ADR-0228): the industries are a section of the page, three structures of aerospace and defense.
+  await expect(page.locator("#industries .an-industry")).toHaveCount(3);
 });
 
 // The Resources pages (the library, a source's page, the test data page) and the calculator stand on white under the black
@@ -82,8 +80,8 @@ test("the library, a source's page, the test data page and the calculator are wh
     await expect(main, address).toHaveCSS("color", "rgb(17, 17, 17)");
     // White from one edge of the window to the other, between a black header and the black footer.
     expect(await main.evaluate((element) => { const box = element.getBoundingClientRect(); return [Math.round(box.left), Math.round(document.documentElement.clientWidth - box.right)]; }), address).toEqual([0, 0]);
-    await expect(page.locator(".site-header"), address).toHaveCSS("background-color", "rgb(0, 0, 0)");
-    await expect(page.locator(".site-footer"), address).toHaveCSS("background-color", "rgb(0, 0, 0)");
+    await expect(page.locator(".an-header"), address).toHaveCSS("background-color", "rgb(0, 0, 0)");
+    await expect(page.locator(".an-footer"), address).toHaveCSS("background-color", "rgb(0, 0, 0)");
     // Every text in it against what lies under it, and every surface: nothing below 4.5 to 1, and nothing dark but the
     // filled button and the pressed filter, which are the accent.
     const found = await main.evaluate((root) => {

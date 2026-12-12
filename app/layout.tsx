@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/inter/opsz.css";
+import "@fontsource-variable/geist-mono/wght.css";
 import "./globals.css";
 import "./expansion.css";
 import "./research.css";
@@ -9,15 +10,17 @@ import "./brand.css";
 import { SiteHeader, SiteFooter } from "@/components/site-shell";
 import { PageTransition } from "@/components/page-transition";
 import { SiteNote } from "@/components/site-note";
+import { SEEN_KEY } from "@/lib/site-opening";
 
 /* Every page's title is its bare name, which the template follows with the site's (ADR-0058 amendment 2); a page without one
- * takes the default. The shared image is app/opengraph-image.jpg, the approved logo on black cut to 1200 x 630, and
- * app/favicon.ico is the tab icon below at 16, 32 and 48 px, for the clients that ask for /favicon.ico. */
+ * takes the default, which says what the company is (ADR-0228). The shared image is app/opengraph-image.jpg, the approved
+ * logo on black cut to 1200 x 630, and app/favicon.ico is the tab icon below at 16, 32 and 48 px, for the clients that ask
+ * for /favicon.ico. */
 export const metadata: Metadata = {
   metadataBase: new URL("https://anisotropy.dev"),
-  title: { default: "Anisotropy | Composites. Calculated.", template: "%s | Anisotropy" },
+  title: { default: "Anisotropy | Composites engineering", template: "%s | Anisotropy" },
   description:
-    "Composite laminates and coupons, calculated: a cited materials library, a laminate calculator and coupon finite element analysis, with every number traced to its source.",
+    "Anisotropy is a composites engineering team in San Diego. Step-patch repair design, wing and structural repair, and nondestructive evaluation for aerospace and defense structures, with the analysis shown.",
   openGraph: { type: "website", siteName: "Anisotropy" },
   twitter: { card: "summary_large_image" },
   icons: {
@@ -25,13 +28,19 @@ export const metadata: Metadata = {
     apple: "/assets/brand/anisotropy-touch-icon.png",
   },
 };
+/* Run before the page is drawn: a tab that has played the home page's opening once (components/site/opening.tsx) is marked,
+ * and app/site.css then shows the page at once. The attribute is the script's, so React is told not to mind it. */
+const seenScript = `try{if(sessionStorage.getItem(${JSON.stringify(SEEN_KEY)}))document.documentElement.setAttribute("data-an-seen","")}catch(e){}`;
 /** The browser's own bar on a phone takes the header's colour. */
 export const viewport: Viewport = { themeColor: "#0d0d0d" };
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" data-scroll-behavior="smooth">
+    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: seenScript }} />
+      </head>
       <body>
         <a className="skip-link" href="#main">
           Skip to content
