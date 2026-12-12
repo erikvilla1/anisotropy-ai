@@ -1933,7 +1933,7 @@ def test_a_support_on_the_wall_bonded_on_is_refused_in_the_checks_words():
     assert any("bonded on in J1" in r and r.startswith("step 4") for r in out.reasons), out.reasons
 
 
-# ------------------------------------------------- a library material that gives some strengths and not all (ADR-0171 amendment 14)
+# ------------------------------------------------- a library material that gives some strengths and not all (ADR-0171 amendment 17)
 
 PARTLY = "as4-8552s-pw"  # the library's own record: four strengths, and its shear strength only at 0.2 % offset
 PARTLY_SAYS = "Lay [0/90]2s of AS4 PW / 8552S on every wall, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve"

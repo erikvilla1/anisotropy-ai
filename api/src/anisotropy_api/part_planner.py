@@ -136,7 +136,7 @@ LINES = {"check": "Check the setup before the solve",
 # (ADR-0171 amendment 1).
 SOLVE_BASIS = ("Checked by the {criterion} criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: "
                "no buckling, large displacement or mesh study")
-# a study's basis: the same, the mesh study being what it is (ADR-0171 amendment 14)
+# a study's basis: the same, the mesh study being what it is (ADR-0171 amendment 17)
 STUDY_BASIS = ("Checked by the {criterion} criterion at the first ply to fail, not the part's ultimate strength. Static and linear only: "
                "no buckling or large displacement")
 # What a buckling solve rests on (ADR-0171 amendment 11): linear buckling of the part as drawn, which a real part's imperfections lower.
@@ -1134,7 +1134,7 @@ STRENGTH_SAID = {"F1t": "longitudinal tensile strength F1t", "F1c": "longitudina
 
 @lru_cache(maxsize=None)
 def library_partial(material_id: str) -> tuple[dict[str, float], dict[str, tuple[str, ...]]] | None:
-    """A library material that gives some of a ply's five strengths and not all (ADR-0171 amendment 14): the ones it gives, in MPa, and
+    """A library material that gives some of a ply's five strengths and not all (ADR-0171 amendment 17): the ones it gives, in MPa, and
     for each one missing what its dataset reports near it under another definition, in the source's words and units. None for a
     material with all five or none."""
     try:
@@ -1832,7 +1832,7 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
             thickness, words = Decimal(repr(ply)), f"{_written(Decimal(repr(ply)))} mm (the library's ply)"
     regions, zero_words, reasons = _zero(args.get("zero_degrees"), walls, sentence, offer)
     out.reasons += reasons
-    # a library material that gives some strengths and not all (ADR-0171 amendment 14): completed with the ones the sentence states,
+    # a library material that gives some strengths and not all (ADR-0171 amendment 17): completed with the ones the sentence states,
     # asked for when the sentence asks what only strengths answer, else laid up with none and said so
     partly = library_partial(material) if isinstance(material, str) and material in offer.materials else None
     completed, strength_words = None, ""
