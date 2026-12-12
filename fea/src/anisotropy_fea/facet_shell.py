@@ -539,6 +539,34 @@ def tie_softening(solution: FacetSolution) -> np.ndarray:
     return (np.einsum("ki,ki->k", beta, solution.moment) ** 2 / (gamma + np.einsum("ki,kij,kj->k", beta, D, beta)) * area)
 
 
+def tie_share(solution: FacetSolution, drilling: float) -> float:
+    """How much a firmer drilling tie can move a solution, with no solve (Section 20.11): eta = sqrt(u^T dK u / u^T K u), dK the
+    stiffness the tie gains when its share of `shear_mean(A)` rises from the solution's own to `drilling` (`drilling_tie`: nothing
+    beside a fold, whose grip is its own), K the elements' stiffness as solved. The shell solved again with the firmer tie under the
+    same loads moves by du = -(K + dK)^-1 dK u, and since K + dK is no smaller than K or dK, du^T K du <= u^T dK u: eta bounds du
+    over u in the energy norm. It is zero where every element's rotation about its normal already equals its membrane's rotation,
+    theta_z = (v,x - u,y) / 2, as on a flat part bent out of its plane, where the tie holds nothing."""
+    shell, frames = solution.shell, solution.frames
+    elements = np.arange(shell.element_count)
+    points = [(float(xi), float(eta)) for xi, eta in GAUSS_POINTS]
+    J, det = jacobians_all(frames.xy, points)
+    A, _, D, _ = facet_sections(shell, elements)
+    area = sum(weight * det[g] for g, weight in enumerate(GAUSS_WEIGHTS))
+    at_fold, bends = fold_elements(shell), element_bends(shell)
+    firmer = FacetShell(nodes=shell.nodes, elements=shell.elements, section_of=shell.section_of, sections=shell.sections,
+                        reference=shell.reference, drilling=drilling)
+    gained = drilling_tie(firmer, elements, A, D, area, at_fold, bends) - drilling_tie(shell, elements, A, D, area, at_fold, bends)
+    u = solution.displacement[np.asarray(shell.elements, dtype=int)].reshape(len(elements), ELEMENT_DOFS)
+    whole = float(np.einsum("ki,kij,kj->", u, element_stiffness_facet(shell, elements, frames, at_fold, bends), u))
+    if whole <= 0.0:
+        return 0.0
+    local = np.einsum("kij,kj->ki", facet_links(frames), u)
+    Bd = drilling_rows_all(frames.xy, points, J)
+    tie = sum(float(((weight * det[g] * gained) * np.einsum("kj,kj->k", Bd[g][:, 0, :], local) ** 2).sum())
+              for g, weight in enumerate(GAUSS_WEIGHTS))
+    return math.sqrt(max(tie, 0.0) / whole)
+
+
 def element_stiffness_facet(shell: FacetShell, elements: np.ndarray, frames: Frames, at_fold: np.ndarray | None = None,
                             bends: tuple[np.ndarray, np.ndarray] | None = None) -> np.ndarray:
     """k (k, 24, 24) in the global axes: L^T (P^T k_plate P + k_drill) L, with k_plate the flat shell's stiffness on the element's

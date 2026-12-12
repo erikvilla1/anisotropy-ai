@@ -537,6 +537,9 @@ class Solved:
     # mode 1's shape at the corners, its translations (n, 3) in no unit: a buckling solve's (ADR-0202 amendment 1) or a natural mode's
     # (ADR-0202), kept for the result field the job writes beside the answer (`part_field`, ADR-0223); None for any other analysis
     mode_shape: np.ndarray | None = None
+    # our shell's own solution (`facet_shell.FacetSolution`: every node's six freedoms), kept for the displacement study's check of the
+    # part's corners, which asks of it whether a firmer tie could move it before it solves the mesh again (ADR-0182 amendment 18)
+    facet: object | None = None
 
 
 def answering_shell(part_map: dict) -> str:

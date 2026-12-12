@@ -108,6 +108,31 @@ def test_the_finest_mesh_is_solved_again_with_its_folds_tied_as_on_the_first_and
     assert "joint" not in check["says"], "the study's own words stand"
 
 
+def test_where_the_tie_holds_nothing_in_the_answer_the_finest_mesh_is_not_solved_again_and_the_check_says_so():
+    """ADR-0182 amendment 18: `facet_shell.tie_share` of the answer bounds what a firmer joint could move; at round-off the corners'
+    check passes with no solve, and above it the mesh is solved again as before, the share kept beside what the solve moved."""
+    made = {"moved": np.array([0.2, 1.0, 0.4]), "nodes": np.zeros((3, 3))}
+
+    def never():
+        raise AssertionError("the finest mesh is not solved again where the tie holds nothing")
+
+    at_rest = part_settle.corner_check(made, [], 0.0, 5.0625, never, share=3e-19)
+    assert at_rest["passed"] and at_rest["solved_again"] is False and at_rest["moved"] == 0.0 and at_rest["tie_share"] == 3e-19
+    assert at_rest["largest_mm"] == at_rest["held_mm"] == 1.0 and at_rest["tighter"] == 5.0625 and at_rest["mark"] == 0.005
+    check = {"says": "refined whole", "left": 0.001, "rough": False, "passed": True, "settled": True}
+    part_settle.joined(check, at_rest)
+    assert check["passed"] and check["says"] == "refined whole" and check["corners"]["says"] == (
+        "no joint between walls is held by the tie that loosens as the elements shrink: in this answer the tie carries nothing, so holding "
+        "it as firmly as on the first mesh moves no displacement, and the finest mesh was not solved again")
+    held = SimpleNamespace(displacements=np.array([[0.0, 0.0, 0.2e-3], [0.0, 0.0, 0.99e-3], [0.0, 0.0, 0.4e-3]]))
+    for share in (None, 2 * part_settle.TIE_AT_REST, 3e-3):
+        solved = part_settle.corner_check(made, [], 0.0, 5.0625, lambda: held, share=share)
+        assert solved["solved_again"] is True and solved["moved"] == pytest.approx(0.01) and not solved["passed"]
+        assert solved.get("tie_share") == share
+    assert part_settle.tie_share_of(SimpleNamespace(), 5.0625) is None, "a solve that kept no solution of our shell's is solved again"
+    assert part_settle.TIE_AT_REST == 1e-9
+
+
 def test_a_part_whose_joints_move_the_displacement_past_the_mark_is_not_known_to_better_than_its_corners():
     """A closed box in twist (theory Section 20.11): tied as on the first mesh, its finest moves by 2 %, so the series mixed the joints
     with the mesh: no error left is stated, whatever the series estimated, and the line says what is not known."""
