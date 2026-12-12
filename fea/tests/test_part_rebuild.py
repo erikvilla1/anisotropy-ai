@@ -1127,9 +1127,9 @@ def test_a_solid_of_flat_walls_meeting_sharp_is_rebuilt_at_their_mid_surfaces_dr
 
 
 def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
-    assert rebuild(surfaces(tmp_path, "short", short_blade)).reasons == (
-        "Its walls are not one section swept along one length (each as long as the others, square to the section, their ends in line), "
-        "and a part whose walls stand on each other is rebuilt as such a section today",)
+    assert rebuild(surfaces(tmp_path, "grid", blade_each_way)).reasons == (
+        "Its walls are not one section swept along one length (each square to the section, two sides of each along the part), and a "
+        "part whose walls stand on each other is rebuilt as such a section today",)
     assert rebuild(surfaces(tmp_path, "cells", two_boxes)).reasons == (
         "Its walls close round two cells at corners apart from each other, and a section is rebuilt with one closed polyline, its "
         "branches standing on it, today",)
@@ -1234,6 +1234,78 @@ def test_a_cross_is_rebuilt_as_a_skin_and_a_blade_crossing_it_as_the_file_draws_
     assert {s["name"]: s["value"] for s in answer["sizes"]} == pytest.approx(sizes)
     (move,) = answer["description"]["moves"]
     assert (move["section_mm"], move["branches_mm"]) == (section, [branch])
+
+
+def blade_each_way(occ):
+    # a blade along a skin's length and a rib across it, standing apart: no one way every wall runs
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade(occ, 50, 0, 30)
+    rib = occ.addRectangle(0, 0, 0, 40, 30)
+    occ.rotate([(2, rib)], 0, 0, 0, 1, 0, 0, math.pi / 2)
+    occ.translate([(2, rib)], 0, 200, 0)
+
+
+def flush_blade(occ):
+    # a blade standing on a skin from one of its ends, stopping 100 mm short of the other
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade(occ, 50, 0, 30, length=300)
+
+
+def tee_running_out(occ):
+    # a T stiffener, a blade 40 tall and a cap 40 wide on it, standing on a 200 x 400 skin from 50 to 300 along it
+    occ.addRectangle(0, 0, 0, 200, 400)
+    blade(occ, 100, 0, 40, length=250)
+    occ.translate([(2, occ.getEntities(2)[-1][1])], 0, 50, 0)
+    occ.addRectangle(80, 50, 40, 40, 250)
+
+
+def machined_run_out(occ):
+    # a 2 mm skin 100 x 400 with a 2 mm blade 30 tall machined on its middle from 100 to 300 along it
+    occ.fuse([(3, occ.addBox(0, 0, 0, 100, 400, 2))], [(3, occ.addBox(49, 100, 2, 2, 200, 30))])
+
+
+def angle_cut_back(occ):
+    # an angle stiffener standing on a skin, its leg along the skin's whole length and its other leg cut back to half of it
+    occ.addRectangle(0, 0, 0, 100, 400)
+    blade(occ, 50, 0, 30)
+    occ.addRectangle(50, 0, 30, 20, 200)
+
+
+@pytest.mark.parametrize(("build", "sizes", "along"), [
+    # a blade on the middle of a skin, as far short of each end: one size, the far place that size taken back from the length
+    (short_blade, {"width_mm": 100, "height_mm": 30, "length_mm": 400, "step_y1_mm": 100},
+     [[_s("step_y1_mm"), _s("length_mm", plus=_s("step_y1_mm", -1))]]),
+    # from one end of the skin
+    (flush_blade, {"width_mm": 100, "height_mm": 30, "length_mm": 400, "step_y1_mm": 300}, [[0, _s("step_y1_mm")]]),
+    # a T stiffener running out: its blade and its cap along one part, two places their own sizes
+    (tee_running_out, {"width_mm": 200, "height_mm": 40, "length_mm": 400, "step_x1_mm": 80, "step_y1_mm": 50, "step_y2_mm": 300},
+     [[_s("step_y1_mm"), _s("step_y2_mm")], [_s("step_y1_mm"), _s("step_y2_mm")]]),
+])
+def test_a_wall_stopping_short_of_the_parts_ends_is_rebuilt_where_it_starts_and_ends_along_the_part(tmp_path, build, sizes, along):
+    # ADR-0226 amendment 21: a stiffener running out on a skin, turned and shifted as a file from anywhere is, rebuilt as the section
+    # with its branch along part of the length, each place where a wall starts or ends a size, and proved against the file
+    found = surfaces(tmp_path, "runs-out", build)
+    answer = rebuild_part(found, tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == pytest.approx(sizes)
+    (move,) = answer["description"]["moves"]
+    assert move["branches_along_mm"] == along
+
+
+def test_a_machined_stiffener_running_out_is_rebuilt_at_its_walls_mid_surfaces(tmp_path):
+    # amendments 19 and 21: the solid's blade stops short of the skin's ends; at the mid-surfaces it stands from the skin's
+    found, _ = solid(tmp_path, "machined", machined_run_out)
+    answer = rebuild_part(found, tmp_path / "again.step")
+    assert answer["rebuilt"], answer["why_not"]
+    assert {s["name"]: s["value"] for s in answer["sizes"]} == pytest.approx(
+        {"width_mm": 100, "height_mm": 31, "length_mm": 400, "step_y1_mm": 100})
+    assert answer["notes"] == [f"The file's walls are 2 mm thick. {SHARP}"]
+
+
+def test_walls_of_one_polyline_running_along_different_lengths_are_not_rebuilt_yet(tmp_path):
+    # amendment 21: a polyline runs along one part of the length; an angle whose leg is cut back is said, never guessed
+    reasons = rebuild(surfaces(tmp_path, "cut-back", angle_cut_back)).reasons
+    assert len(reasons) == 1 and "run along different lengths of the part, which is not rebuilt yet" in reasons[0], reasons
 
 
 def test_an_i_beam_drawn_for_meshing_with_its_flanges_in_two_pieces_at_its_web_is_rebuilt_as_one_section(tmp_path):
