@@ -719,7 +719,7 @@ def read_kept(model: PartModel, stated: Setup, part_map: dict, ours: OurShell, l
         couples = np.zeros(model.mesh.nodes.shape)
         couples[: ours.corners] = loads.forces[:, 3:]
     return Solved(model, stated, Applied(nodal, loads.by_load, loads.points, couples, loads.moments), displacements, points, answer, share,
-                  wall_shares, edges)
+                  wall_shares, edges, facet=solution)
 
 
 def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float,
