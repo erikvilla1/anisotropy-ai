@@ -56,7 +56,7 @@ function carried(ask: Extract<Ask, { kind: "plan" }>) {
   const views = () => kindViews(plan, { approved: true, check: null, answers, map, solve, solveProblem });
   for (const step of plan.steps) {
     if (step.tool !== "answer" || !result || !readyToAnswer(views(), step.n)) continue;
-    answers[step.n] = partPlanAnswer(step.question ?? plan.ask, result, map);
+    answers[step.n] = partPlanAnswer(step.question ?? plan.ask, result, map, plan.steps);
   }
   const shown = views();
   return {

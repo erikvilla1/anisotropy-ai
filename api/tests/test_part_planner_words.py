@@ -203,3 +203,44 @@ def test_two_ends_of_a_part_that_mirrors_itself_between_them_are_shown_alike():
     assert alike("cad-hole-near-edge")["end-y-low"] is None, "a hole near one edge"
     assert alike("stiffened-skin-surfaces")["end-z-low"] is None, "the skin and the stiffener's top are not alike"
     assert set(alike("product-wing").values()) == {None}, "a wing's root and tip are asked about, never taken as alike"
+
+
+# ------------------------------------------------------------- a buckling load asked with no size of it (amendment 16)
+
+BUCKLE = ("Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges and compress the panel along x on its 80 mm ends: "
+          "what running load Nx in lbf/in buckles it?")
+
+
+def _buckle(ask: str, value=None, unit="lbf/in", run="buckling") -> object:
+    return checked(plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+                        step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported"),
+                        step("force", "compress the panel along x on its 80 mm ends", edges=["end-x-high"], value=value, unit=unit,
+                             direction="-x"),
+                        step(run, "buckles it")), ask)
+
+
+def test_a_buckling_load_asked_with_no_size_is_found_on_a_reference_load_of_one_of_the_unit_asked():
+    out = _buckle(BUCKLE)
+    assert out.ok, out.reasons
+    force = next(s for s in out.steps if s["tool"] == "force")
+    assert force["change"]["force_N"][0] == pytest.approx(-4.4482216152605 / 25.4 * 80, rel=1e-12)
+    assert force["change"]["reference"] == {"value": 1, "unit": "lbf/in", "per_length": True}
+    assert force["line"].startswith("A reference load of 1 lbf/in over the edges' 80 mm (14.0101 N in all) pushing (-x)")
+    assert force["line"].endswith("the buckling factor on it is the load that buckles the part, in lbf/in")
+    setup, _ = pp.change_part_setup({"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []},
+                                    pp.changes_of(out.steps))
+    assert "reference" not in setup["loads"][0], "the setup's load is a load; the reference is the plan's word for it"
+    kn = _buckle("Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges and compress the panel along x on its 80 mm "
+                 "ends: what load in kN buckles it?", unit="kN")
+    assert kn.ok, kn.reasons
+    assert next(s for s in kn.steps if s["tool"] == "force")["change"]["force_N"][0] == -1000.0
+
+
+def test_a_force_with_no_size_is_refused_outside_a_buckling_load_asked_or_in_a_unit_the_sentence_does_not_write():
+    solved = _buckle(BUCKLE, run="solve")
+    assert not solved.ok, "a solve has no load to find: a force with no size is not a load"
+    other = _buckle(BUCKLE, unit="N/mm")
+    assert not other.ok and any("writes no N/mm" in r and "lbf/in" in r for r in other.reasons)
+    given = _buckle(BUCKLE.replace("what running load Nx in lbf/in buckles it?", "at 50 lbf/in, what factor buckles it?"), value="50")
+    assert given.ok, given.reasons
+    assert "reference" not in next(s for s in given.steps if s["tool"] == "force")["change"], "a size the sentence gives is the load"

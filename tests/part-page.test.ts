@@ -5,7 +5,7 @@ import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartReg
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
   casesWords, coarseMesh, drawnWords, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, holdWords, HOLE_CHECK, holeStress, layupWords,
-  MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver, solvedAs,
+  MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, referenceLoad, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver, solvedAs,
   setupRows, SINGULAR_PLACES, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
@@ -746,6 +746,18 @@ test("a buckling solve's answer gives its lowest factor, where it moves most and
   assert.equal(statics.state, "failed");
   assert.equal(statics.heading, "This result found no buckling: it is the static answer to the loads");
   assert.equal(resultWords(base, map).buckling, null);
+});
+
+test("a buckling load asked with no size is the factor times the plan's reference load, in the unit asked (ADR-0171 amendment 16)", () => {
+  const map = mapOf(PANEL), base = resultOf(PANEL);
+  const steps = [{ change: { action: "force", reference: { value: 1, unit: "lbf/in", per_length: true } } }, { change: null }];
+  assert.deepEqual(referenceLoad(steps), { value: 1, unit: "lbf/in", per_length: true });
+  const answer = partPlanAnswer("What running load buckles it?", bucklingOn(base, 1234.5), map, steps);
+  assert.equal(answer.heading, "The running load that buckles it: 1,235 lbf/in (216.2 N/mm)");
+  assert.match(answer.more[0], /^Lowest buckling factor 1,235, .* on a reference load of 1 lbf\/in: the load that buckles the part is the factor times it\.$/);
+  const force = partPlanAnswer("what load buckles it?", bucklingOn(base, 3.2), map, [{ change: { reference: { value: 1, unit: "kN", per_length: false } } }]);
+  assert.equal(force.heading, "The load that buckles it: 3.2 kN (3,200 N)");
+  assert.equal(partPlanAnswer("what load buckles it?", bucklingOn(base, 3.2), map, []).heading, "The loads times 3.2 buckle the part");
 });
 
 test("a buckling solve is compared with the page's setup without its analysis, so its result is not called stale", () => {

@@ -1427,9 +1427,11 @@ def stated_f12(sentence: str) -> tuple[list[Decimal], list[str]]:
     return values, []
 
 
-def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated: dict[str, Any] | None = None) -> Typed:
+def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated: dict[str, Any] | None = None,
+           reference: bool = False) -> Typed:
     """A step's change in the setup's own form, every value the sentence's; or why it cannot be one. `stated` is the ply material a
-    material step before it in the plan states, for a layup of it."""
+    material step before it in the plan states, for a layup of it. With `reference` (a plan that finds the buckling load the sentence
+    asks for), a force with no value is a reference load of 1 in the unit the sentence asks the load in (`_reference`)."""
     out = Typed()
     text = _plain(sentence)
     if tool == "material":
@@ -1496,6 +1498,8 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
             verb = {"clamped": "Clamp", "pinned": "Pin", "simply supported": "Simply support"}[holds]
             out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{verb} {where}"
         return out
+    if reference and args.get("value") in (None, "", []):
+        return _reference(args, edges, where, sentence, offer, out)
     per_width = line_load_unit(str(args.get("unit") or ""))
     if per_width is not None:  # a load per unit of the edges' length, "150 N per mm of width": the total is it times their length
         number, newtons, words, reasons = _per_width(args.get("value"), per_width, edges, sentence, offer)
@@ -1517,6 +1521,69 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
     out.change = {"action": "force", "on": _pairs(edges), "force_N": force}
     spread = "along it" if len(edges) == 1 else "along them"
     out.line = f"A force of {words} {_sense_words(effective, out.groups, sentence, offer)} on {where}, spread evenly {spread}"
+    return out
+
+
+def units_written(sentence: str) -> list[tuple[str, str] | str]:
+    """Every unit of a load the sentence writes, with or without a number: each load per length ("lb/in", "N per mm") by its force and
+    length units, and each force unit by its name."""
+    found: list[tuple[str, str] | str] = []
+    plain = _plain(sentence)
+    for match in re.finditer(r"(?<![a-z])([a-z]+)\s*(?:/|per\s+(?:unit\s+of\s+)?)\s*([a-z]+)\b", plain):
+        unit = line_load_unit(match.group(0))
+        if unit is not None and unit not in found:
+            found.append(unit)
+    for word in re.findall(r"(?<![a-z/])([a-z]+)(?![a-z]|\s*/|\s+per\b)", plain):
+        named = unit_named(word)
+        if named in FORCE_UNITS and named not in found:
+            found.append(named)
+    return found
+
+
+def _reference(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, offer: Offer, out: Typed) -> Typed:
+    """A reference load for a buckling load the sentence asks for and gives no size of (ADR-0171 amendment 16): 1 of the unit the
+    sentence asks it in, a running load (per length, times the edges' length as `_per_width` does) or a force, along the direction
+    given and held to the sentence's words for it. The buckling factor on it is then the load that buckles the part, in that unit."""
+    text = str(args.get("unit") or "")
+    per_width = line_load_unit(text)
+    unit = per_width if per_width is not None else unit_named(text)
+    written = units_written(sentence)
+    if unit not in written or (per_width is None and unit not in FORCE_UNITS):
+        out.reasons.append(f"a buckling load the sentence gives no size of is found on a reference load of 1 in the unit the sentence "
+                           f"asks it in, and the sentence writes no {shown(text, 'unit given')}"
+                           + (f"; it writes {_and_words([u if isinstance(u, str) else '/'.join(u) for u in written])}" if written else ""))
+        return out
+    direction = args.get("direction")
+    if direction not in DIRECTIONS:
+        out.reasons.append("a force names the direction it acts along: +x, -x, +y, -y, +z or -z")
+        return out
+    out.reasons += _direction_reasons(direction, 1, out.groups, sentence, offer)
+    if out.reasons:
+        return out
+    if per_width is not None:
+        force_unit, length_unit = per_width
+        seen: set[tuple[str, str]] = set()
+        length = Decimal(0)
+        for edge in edges:
+            key = offer.canonical.get(edge.key, edge.key)
+            if key not in seen:
+                seen.add(key)
+                length += Decimal(repr(edge.length_mm))
+        newtons = FORCE_UNITS[force_unit] / LENGTH_UNITS[length_unit] * length
+        said = f"1 {force_unit}/{length_unit}"
+        words = f"{said} over the edges' {_number_words(length)} mm ({_number_words(newtons)} N in all)"
+    else:
+        newtons = FORCE_UNITS[unit]
+        said = f"1 {unit}"
+        words = f"{said}" + ("" if unit == "N" else f" ({_number_words(newtons)} N)")
+    k = AXES.index(direction[1])
+    force = [0.0, 0.0, 0.0]
+    force[k] = float(newtons) * (1 if direction[0] == "+" else -1)
+    out.change = {"action": "force", "on": _pairs(edges), "force_N": force,
+                  "reference": {"value": 1, "unit": said.split(" ", 1)[1], "per_length": per_width is not None}}
+    spread = "along it" if len(edges) == 1 else "along them"
+    out.line = (f"A reference load of {words} {_sense_words(direction, out.groups, sentence, offer)} on {where}, spread evenly {spread}: "
+                f"the sentence gives no size, so the buckling factor on it is the load that buckles the part, in {said.split(' ', 1)[1]}")
     return out
 
 
@@ -3544,6 +3611,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     quotes = [s.get("quote") if isinstance(s, dict) and isinstance(s.get("quote"), str) else "" for s in steps]
     stated: dict[str, Any] | None = None  # the ply material a material step states, for a layup after it
     bond_asked: str | None = None  # an adhesive's values a bond needs and the sentence does not give, asked back (ADR-0171 amendment 9)
+    # a buckling load asked for with no size given is found on a reference load (amendment 16)
+    finds_buckling = (any(isinstance(s, dict) and s.get("tool") == "buckling" for s in steps)
+                      and bool(BUCKLING_ASKED.search(_plain(sentence))))
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -3607,7 +3677,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             refuse("a change after the solve would not be in it: the changes come before the solve")
             continue
         typed = (_bond(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:]) if tool == "bond_walls"
-                 else _typed(tool, args, sentence, offer, stated))
+                 else _typed(tool, args, sentence, offer, stated, reference=finds_buckling))
         if typed.ask is not None and not typed.reasons:
             bond_asked = bond_asked or typed.ask
             continue

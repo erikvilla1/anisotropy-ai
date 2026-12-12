@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A part's buckling load asked for with no size given ("what running load Nx in lb/in buckles it?") is found on a reference load of 1 of the unit asked, and the page answers the load that buckles the part in that unit with N/mm beside it (ADR-0171 amendment 16); the plan no longer asks back what load to use.
 - A part's sentence asking how far the tip or the free end moves is read at the middle of the end no support holds, opposite the held one, when the plan reads no point itself (ADR-0171 amendment 15); two ends or edges the part's shape makes alike are shown so, and the planner takes one rather than asking which.
 - A customer's cross-shaped part is now editable by size (ADR-0226 amendment 20, proposed): a blade crossing a skin, the two drawn whole or in two pieces where they cross (four pieces, a whole skin with a blade on each face, a skin's pieces on a whole blade, or a blade through a skin), is drawn by the description as its surface model has it and rebuilt from a file as one section, its width, height, length and the places off the halves each a size. A third wall where two cross, and a solid cross, are still refused in words.
 - The part reader no longer calls a cross a box beam or a fin on a tube a bent strip (ADR-0167 amendment 13, proposed): a ring round a cell has each wall in a plane of its own, and a bend is joined smoothly to every wall it meets; such a part is said as walls and the customer is asked what it is.

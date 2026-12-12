@@ -68,7 +68,7 @@ export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, sta
       if (step.tool !== "answer" || flow.answers[step.n] || asking.current.has(step.n) || !readyToAnswer(views, step.n)) continue;
       asking.current.add(step.n);
       const question = step.question ?? plan.ask;
-      const given = repaired ? repairPlanAnswer(question, repaired, map) : partPlanAnswer(question, result, map);
+      const given = repaired ? repairPlanAnswer(question, repaired, map) : partPlanAnswer(question, result, map, plan.steps);
       onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: given } }));
     }
   }, [stage, plan, views, flow.answers, result, repaired, map, onFlow]);

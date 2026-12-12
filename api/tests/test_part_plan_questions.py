@@ -317,6 +317,15 @@ ANSWERS: dict[str, dict | None] = {
              step("hold", "fix one end of the beam to the wall", edges=["end-x-low"], holds="clamped"),
              step("force", "hang 200 N down from the other end", edges=["end-x-high"], value="200", unit="N", direction="-z"),
              step("solve", "solve")),
+    # a buckling load asked with no size, found on a reference load of 1 of the unit asked (ADR-0171 amendment 16)
+    "Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges and compress the panel along x on the end at x = 200: what "
+    "running load in N/mm buckles it?":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported"),
+             step("force", "compress the panel along x on the end at x = 200", edges=["end-x-high"], value=None, unit="N/mm",
+                  direction="-x"),
+             step("buckling", "what running load in N/mm buckles it?"),
+             step("answer", "what running load in N/mm buckles it?", question="What running load in N/mm buckles it?")),
 }
 
 
