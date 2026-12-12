@@ -322,6 +322,7 @@ PART_ASKS = {
     "how are rotations joined inside a curved wall?": "fea:19-our-shell-on-walls-in-space-19-3-the-drilling-rotation",
     "why does how the corners are built make a closed box's twist uncertain?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
     "why was the finest mesh not solved again for the corners?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
+    "why was the part answered by the mesh it was first solved on?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-11-the-displacement-as-the-whole-mesh-is-refined",
     "why may the displacement read large where a wall curves tightly for its thickness?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-12-walls-that-curve-tightly-for-their-thickness",
     "why is the lowest strength ratio at the root not known from this model?": "fea:20-a-part-s-walls-solved-on-our-own-shell-20-13-the-stress-at-a-clamped-edge",
 }
