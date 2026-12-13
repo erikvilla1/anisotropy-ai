@@ -266,3 +266,10 @@ rebuilt from its own file already states its airfoil as three shares of its chor
       rib's rectangular cutout has no diameter, so our reader gives its outline no fill to tell it from a rectangle (`wall_fill`).
       Filling a hole drawn by lines and arcs is the gap left.
 - Two questions join `tests/assistant-questions/design-library.json` (17), one for each version. Their real-model check is owed.
+- Two gaps a file of the new versions meets, each pinned by a test that says why rather than guess:
+  - `fea/tests/test_part_fit.py`: a size that only a cutout that is not round or a notch measures (the box opening's width, height
+    and corner radius; a cap notch's place, width and depth) is not fitted. At the design's own sizes both versions are matched; at
+    a third larger, neither is called changeable, and each says why. Measuring such a cutout in the fit is the next step
+    (ADR-0215).
+  - `fea/tests/test_part_rebuild.py`: an airfoil outline cut by notches is not rebuilt from a file yet (the notch's straight sides
+    break the curve fit), so the notched version says why. The box spar version is rebuilt and proved.
