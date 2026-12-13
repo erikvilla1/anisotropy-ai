@@ -49,6 +49,34 @@ def test_a_layup_written_whole_is_one_step_set_by_the_setups_own_reader():
     assert [after[f"ply_{n}"] for n in range(1, 6)] == ["45", "-45", "0", "0", ""] and after["symmetric"] == "yes"
 
 
+def test_a_layup_written_as_a_list_of_its_angles_is_one_step_where_a_row_for_each_ply_crowds_the_plan_past_its_most_steps():
+    # a made-up coupon whose plies are listed, no brackets (ADR-0144 amendment 17): the planner's words and the layup tool's take the
+    # list as one layup step, which the setup's own reader reads as it reads a bracketed layup
+    angles = "45, -45, 0, 90, 90, 0, -45, 45"
+    sentence = (f"A coupon 250 mm long and 25 mm wide, plies from the bottom face up: {angles} degrees, 0.125 mm each. "
+                "E1 140 GPa, E2 9 GPa, G12 5 GPa, nu12 0.3, Xt 2200 MPa, Xc 1200 MPa, Yt 50 MPa, Yc 200 MPa, S 80 MPa, "
+                "pulled by a force of 20 kN. Run it and tell me the strain, the largest stress, the first ply to fail, its criterion and the margin.")
+    rows = [step("row", "250 mm long", key="length", value="250", unit="mm"), step("row", "25 mm wide", key="width", value="25", unit="mm"),
+            step("row", "0.125 mm each", key="ply_thickness", value="0.125", unit="mm"),
+            *(step("row", f"{name} {value} {unit}", key=f"own_{key}", value=value, unit=unit) for name, key, value, unit in (
+                ("E1", "E1", "140", "GPa"), ("E2", "E2", "9", "GPa"), ("G12", "G12", "5", "GPa"), ("Xt", "F1t", "2200", "MPa"),
+                ("Xc", "F1c", "1200", "MPa"), ("Yt", "F2t", "50", "MPa"), ("Yc", "F2c", "200", "MPa"), ("S", "F6", "80", "MPa"))),
+            step("row", "nu12 0.3", key="own_nu12", value="0.3"), step("row", "pulled by a force", key="control", value="force"),
+            step("row", "20 kN", key="value", value="20", unit="kN")]
+    asks = [step("run", "Run it"), *(step("answer", words, question=f"What is {words}?") for words in
+                                     ("the strain", "the largest stress", "the first ply to fail", "its criterion", "the margin"))]
+    listed = planner.check_plan(plan(step("layup", angles, value=angles), *rows, *asks), sentence, COUPON)
+    assert listed.ok, listed.reasons
+    assert len(listed.steps) == 1 + len(rows) + len(asks) + 2 <= planner.MAX_STEPS
+    assert listed.steps[0]["change"] == {"action": "layup", "value": angles}
+    assert listed.steps[0]["line"] == "Layup, bottom ply first: [0/90]s → [45/-45/0/90/90/0/-45/45] (8 plies)"
+    after = tools.change_setup(COUPON, planner.changes_of(listed.steps)).content["form"]
+    assert [after[f"ply_{n}"] for n in range(1, 10)] == ["45", "-45", "0", "90", "90", "0", "-45", "45", ""]
+    plies = [step("row", angles, key=f"ply_{n}", value=a.strip()) for n, a in enumerate(angles.split(","), 1)]
+    by_rows = planner.check_plan(plan(*plies, *rows, *asks), sentence, COUPON)
+    assert by_rows.reasons == [f"the plan has {8 + len(rows) + len(asks) + 2} steps with the checks the software adds; a plan has at most 24"]
+
+
 def test_a_layup_the_sentence_does_not_write_or_the_form_cannot_hold_is_refused():
     sentence = "lay it up as [±45/0₂]s and run it"
     other = planner.check_plan(plan(step("layup", "lay it up as [±45/0₂]s", value="[0/90/45]s"), step("run", "run it")), sentence, COUPON)

@@ -1172,7 +1172,7 @@
    ],
    "words": "Set the whole layup at once, bottom ply first: every ply's angle and whether it is mirrored about the mid-plane.",
    "takes": {
-    "value": "the layup exactly as the sentence writes it, brackets and all, such as [45/0/-45/90]s or [±45/0₂]s"
+    "value": "the layup exactly as the sentence writes it, brackets and all, such as [45/0/-45/90]s or [±45/0₂]s, or the list of its angles, bottom ply first, such as 45, -45, 0, 90, copied as written without the word degrees"
    },
    "input": null,
    "route": null,
