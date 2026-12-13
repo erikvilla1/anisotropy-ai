@@ -5,6 +5,8 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- An answer about a result gives the value asked for in its first sentence, which the page shows as the heading (ADR-0102 amendment 11, proposed): an answer that gives it only in the folded details stands and is asked for once more, and the second answer is shown only when it mends that.
+- The number guard reads a typographic minus as a sign, and a number written with no sign may be a fact's size (ADR-0052 amendment 2, proposed): a deflection written "−1.85 mm" or "1.85 mm down" is no longer withheld as a number the results do not hold.
 - A support may hold part of a wall's area (ADR-0187 amendment 2, proposed): a piece with a wall and no edge or hole is the part of the wall inside its box, or the whole wall, as a grip's band, a pad or a face held down is; clamped, pinned or held in chosen freedoms, and moved where stated, and a pressure may push on such a piece alone. The solve cuts the wall along the box's outline and holds every node of the elements inside; a strip gripped over a band bends as the strip clamped at the band's end does. The supports and loads library gains the entry and drops the gap.
 - A wing with layup zones along the span is solved on the one model wherever a zone ends: each stretch of a zoned face is drawn as a band from the root edge's own curve, so a seam at a rib's station is the rib's curve and the part's mesher joins them (ADR-0125 amendment 2, proposed). A wing without zones writes the file it wrote.
 - A moment on a part's edge is read as a plate's moment and back, byte for byte, and the two engines agree on a panel bent and twisted by edge moments (ADR-0206 amendment 35, proposed).
