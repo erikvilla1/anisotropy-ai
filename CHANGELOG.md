@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A test of a specimen said in any words, typed before any part, reaches the coupon page: the agents' stage list may answer that the sentence is a page's own work, and the part's page carries the whole sentence there, with no call more (ADR-0191 amendment 21, proposed). The start box's words stay as a fast path.
 - An answer about a result gives the value asked for in its first sentence, which the page shows as the heading (ADR-0102 amendment 11, proposed): an answer that gives it only in the folded details stands and is asked for once more, and the second answer is shown only when it mends that.
 - The number guard reads a typographic minus as a sign, and a number written with no sign may be a fact's size (ADR-0052 amendment 2, proposed): a deflection written "−1.85 mm" or "1.85 mm down" is no longer withheld as a number the results do not hold.
 - A support may hold part of a wall's area (ADR-0187 amendment 2, proposed): a piece with a wall and no edge or hole is the part of the wall inside its box, or the whole wall, as a grip's band, a pad or a face held down is; clamped, pinned or held in chosen freedoms, and moved where stated, and a pressure may push on such a piece alone. The solve cuts the wall along the box's outline and holds every node of the elements inside; a strip gripped over a band bends as the strip clamped at the band's end does. The supports and loads library gains the entry and drops the gap.

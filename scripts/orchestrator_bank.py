@@ -57,8 +57,11 @@ def _readings(want: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _one(want: dict[str, Any], got: dict[str, Any]) -> list[str]:
     if got["state"] != want["state"]:
-        told = f": {got['reason']}" if got.get("reason") else f": “{got['question']}”" if got.get("question") else ""
-        return [f"it is {got['state']}{told}, expected {want['state']}"]
+        told = (f": the {got['opens']} page" if got.get("opens") else f": {got['reason']}" if got.get("reason")
+                else f": “{got['question']}”" if got.get("question") else "")
+        return [f"it is {got['state']}{told}, expected {want['state']}" + (f": the {want['page']} page" if want["state"] == "opens" else "")]
+    if want["state"] == "opens":  # the sentence is a page's own work (ADR-0191 amendment 21): that page, and nothing else
+        return [] if got.get("opens") == want["page"] else [f"it opens the {got.get('opens')} page, expected the {want['page']} page"]
     if want["state"] != "staged":
         return []
     listed, stages = want["list"], got["stages"]
@@ -78,7 +81,8 @@ def _one(want: dict[str, Any], got: dict[str, Any]) -> list[str]:
 
 def stages_faults(want: dict[str, Any], got: dict[str, Any]) -> list[str]:
     """What is wrong with a list of stages against the bank's expectation (`live.stages`); none when any reading the bank takes holds.
-    `got` is `{state, stages: [{agents, from_result, words}], question, reason}`, as `orchestrator.make_stages` answers."""
+    `got` is `{state, stages: [{agents, from_result, words}], question, reason, opens}`, as `orchestrator.make_stages` answers, with
+    state `opens` when it names a page of its own. The bank expects that as `{"state": "opens", "page": ...}`."""
     found = [_one(reading, got) for reading in _readings(want)]
     return [] if any(not faults for faults in found) else found[0]
 
@@ -98,8 +102,9 @@ def next_faults(want: dict[str, Any], got: dict[str, Any]) -> list[str]:
 
 
 def staged_as_got(staged: Any) -> dict[str, Any]:
-    """`orchestrator.Staged` in the shape the grader reads."""
-    return {"state": staged.state, "question": staged.question, "reason": staged.reason,
+    """`orchestrator.Staged` in the shape the grader reads: a sentence that opens a page of its own is `opens`, whatever state the
+    request is kept in."""
+    return {"state": "opens" if staged.opens else staged.state, "opens": staged.opens, "question": staged.question, "reason": staged.reason,
             "stages": [{"agents": s["agents"], "from_result": s["from_result"], "words": s["words"], "does": s["does"], "shown": s["shown"]}
                        for s in staged.stages]}
 
@@ -116,6 +121,8 @@ def reference_list(want: dict[str, Any]) -> dict[str, Any]:
     names. The free check passes it through the API's guards, so a bank can never expect a list the guards would refuse."""
     if want["state"] == "question":
         return {"stages": [], "question": REFERENCE_QUESTION}
+    if want["state"] == "opens":
+        return {"stages": [], "question": None, "opens": want["page"]}
     return {"question": None, "stages": [{"agents": s["agents"], "does": REFERENCE_LINE, "words": list(s.get("carries", [])),
                                           "from_result": s["from_result"]} for s in want["list"]]}
 
@@ -136,6 +143,8 @@ def given_stages(question: dict[str, Any], check_stages: Any) -> list[dict[str, 
 
 def shown_stages(got: dict[str, Any]) -> str:
     """One line of what was chosen, for the report and the judge."""
+    if got["state"] == "opens":
+        return f"opens the {got['opens']} page"
     if got["state"] != "staged":
         return f"{got['state']}: {got.get('question') or got.get('reason') or ''}".strip()
     return " | ".join(f"{n}. {' + '.join(s.get('shown') or s['agents'])}{' (waits on the result)' if s['from_result'] else ''}: {s.get('does', '')} "

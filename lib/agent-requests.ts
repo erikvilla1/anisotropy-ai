@@ -6,6 +6,10 @@ import { customerText } from "./studio-copy";
 
 export const REQUEST_STATES = ["staged", "working", "waiting", "question", "refused", "unavailable", "capped", "done", "stopped"] as const;
 export type RequestState = (typeof REQUEST_STATES)[number];
+/** The pages a part's request sent before its part may go to whole, when the sentence is that page's own work (ADR-0191 amendment 21):
+ * the server's closed list (`orchestrator.OPENS`). A name not here is read as none. */
+export const OPENED_PAGES = ["coupon"] as const;
+export type OpenedPage = (typeof OPENED_PAGES)[number];
 export const STAGE_STATES = ["planned", "waiting", "done", "skipped", "failed"] as const;
 export type StageState = (typeof STAGE_STATES)[number];
 
@@ -55,6 +59,8 @@ export type AgentRequest = {
   /** the numbers the sentence writes that no step's quote or value holds, no plan lists as not read and no stage still to be planned
    * carries, as written (ADR-0206 amendment 3); null when the server did not count them */
   notPlaced: string[] | null;
+  /** the page the whole sentence goes to, when it is that page's own work and no stage is listed (ADR-0191 amendment 21) */
+  opens: OpenedPage | null;
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -97,6 +103,7 @@ export function readAgentRequest(payload: unknown): AgentRequest {
     question: isText(payload.question) ? payload.question : null, reason: isText(payload.reason) ? payload.reason : null,
     calls: typeof payload.calls === "number" ? payload.calls : 0, mostCalls: typeof payload.most_calls === "number" ? payload.most_calls : 0,
     notPlaced: Array.isArray(payload.not_placed) ? texts(payload.not_placed) : null,
+    opens: (OPENED_PAGES as readonly unknown[]).includes(payload.opens) ? (payload.opens as OpenedPage) : null,
   };
 }
 

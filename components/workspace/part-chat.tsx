@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { MAX_MESSAGE, approvePartPlan, askPartPlan, assistantInfo, noPlanner, partReferences, readPartPlan, reportPartPlanStep, StudioError, type Plan, type ReferenceSection } from "@/lib/studio-api";
-import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noStages, partRequests, statesShape, type AgentRequest } from "@/lib/agent-requests";
+import { approvedOnward, currentStage, drawPartStage, modelToName, movesOn, noStages, partRequests, statesShape, type AgentRequest, type OpenedPage } from "@/lib/agent-requests";
 import { newKindFlow, type KindFlow } from "@/lib/plan-kinds";
 import { couponHandoff, partReferenceAnswer, readPartAsk } from "@/lib/part-chat";
 import { customerText } from "@/lib/studio-copy";
@@ -12,6 +12,10 @@ import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
 import { BUCKLING_MODES, EXAMPLE_PART } from "@/lib/part-page";
 import { designWords } from "@/lib/one-tree";
 import { bytesOf, DRAWN_FILE_NAME, statedDesign, takePartStart } from "@/lib/part-start";
+import { applyMessage } from "@/lib/studio-chat";
+import { blankForm } from "@/lib/studio-form";
+import { canCarry } from "@/lib/handoff";
+import { carriedTo, TARGET_TITLES } from "@/lib/work-intent";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
 import { usePart } from "./part-context";
@@ -35,6 +39,7 @@ type Entry =
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const NO_PLANS = "Plans are not available on this page right now, so nothing was changed.";
+const couponReads = (text: string): boolean => applyMessage({ ...blankForm(), date: "" }, text).understood.length > 0;
 
 /** The part's chat (ADR-0172), on the right of the model: what the file was read as and what it does not say, then each sentence
  * planned by the API with the part's map and the setup the page holds (ADR-0171), shown on the plan's card and approved once. The
@@ -159,6 +164,17 @@ export function PartChat() {
     if (apiBaseUrl) partReferences(apiBaseUrl, message).then(found).catch(() => found([]));
   }
 
+  /** A sentence that is a page's own work, as the stages' lister read it before any part (ADR-0191 amendment 21): carried whole to that
+   * page, as the start box carries one (ADR-0124 amendment 1). Where this tab keeps nothing to carry, it says where to say it. */
+  function openPage(page: OpenedPage, ask: string) {
+    if (!canCarry(tabStorage())) {
+      setEntries((list) => [...list, { id: nextId(), role: "problem", title: TARGET_TITLES[page],
+        text: `This is set up on the ${TARGET_TITLES[page]} page, and this tab keeps nothing to take it there. Open ${TARGET_TITLES[page]} and say it there.` }]);
+      return;
+    }
+    goTo(page, carriedTo(page, ask, couponReads), router.push);
+  }
+
   /** A sentence planned by the API on the part the page holds (ADR-0171): a part is not a kept project, so its map and setup go with it. */
   async function planFor(said: string | null, ask: string) {
     if (said !== null) setEntries((list) => [...list, { id: nextId(), role: "user", text: said }]);
@@ -174,6 +190,7 @@ export function PartChat() {
       let request: AgentRequest | null = null;
       try { request = await partRequests.ask(apiBaseUrl, ask, live.current.kept_as ? { ...held(), project: live.current.kept_as } : held()); } // with the kept model, the request is deleted with it
       catch (error) { if (noStages(error)) stagesOff.current = true; }
+      if (request?.opens && !part) { setPlanning(false); openPage(request.opens, ask); return; }
       if (request && (request.stages.length || request.state === "question")) {
         setPlanning(false);
         if (request.state === "question") planAsking.current = ask;

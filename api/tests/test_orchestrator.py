@@ -17,7 +17,7 @@ from sqlalchemy import text
 from anisotropy_api import main as main_module
 from anisotropy_api import orchestrator, specialists, tool_list, trace_spans
 from anisotropy_api import planner_kinds as kinds
-from anisotropy_api.assistant import EFFORT, LimitedAssistant, TemplateAssistant
+from anisotropy_api.assistant import EFFORT, ClaudeAssistant, LimitedAssistant, TemplateAssistant
 from anisotropy_api.main import RUN_ID_HEADER, app
 from anisotropy_api.records import REQUEST_KINDS, REQUEST_STATES
 from anisotropy_api.settings import (DATABASE_VARIABLE, ORCHESTRATOR_COST_CAP_DEFAULT, ORCHESTRATOR_COST_CAP_VARIABLE, ORCHESTRATOR_VARIABLE,
@@ -26,7 +26,7 @@ from anisotropy_api.settings import (DATABASE_VARIABLE, ORCHESTRATOR_COST_CAP_DE
 from access_tokens import EMAIL
 from conftest import needs_test_database, instructions
 from schema_limits import assert_within_limits
-from test_planner import PLATE, calls, project, scripted
+from test_planner import PLATE, Scripted, calls, project, scripted
 from test_planner_kinds import args, kinds_api, plan, wing_step  # noqa: F401  (kinds_api is a fixture)
 from test_part_plans_api import parts_api  # noqa: F401  (a fixture)
 from test_joint_planner import joints_api  # noqa: F401  (a fixture)
@@ -39,6 +39,7 @@ CHANGE_CONTRACT = CONTRACT.with_name("wing-change.json")
 REPAIR_CONTRACT = CONTRACT.with_name("repair-request.json")
 PART_CONTRACT = CONTRACT.with_name("part-request.json")
 BEFORE_PART_CONTRACT = CONTRACT.with_name("part-request-before-part.json")
+OPENS_CONTRACT = CONTRACT.with_name("part-request-opens.json")
 JOINT_CONTRACT = CONTRACT.with_name("joint-request.json")
 WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "orchestrator-words.json"
@@ -1194,7 +1195,7 @@ def test_before_a_part_is_held_the_cad_agent_is_offered_first_and_its_stage_is_f
     cad = before["agents"][0]
     assert [t["name"] for t in cad["tools"]] == ["panel", "hole", "use_design"] and cad["only_reads"] is False and "template" not in cad["does"]
     assert before["no_part_yet"] == orchestrator.NO_PART_YET and "no_part_yet" not in held
-    assert {k: v for k, v in before.items() if k not in ("agents", "no_part_yet")} == {k: v for k, v in held.items() if k != "agents"}
+    assert {k: v for k, v in before.items() if k not in ("agents", "no_part_yet", "pages_of_their_own")} == {k: v for k, v in held.items() if k != "agents"}
     assert "cad" in orchestrator.stages_schema("part", False)["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"]
     assert "cad" not in orchestrator.stages_schema("part")["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"]
     with pytest.raises(ValueError, match="only a part"):
@@ -1210,6 +1211,73 @@ def test_before_a_part_is_held_the_cad_agent_is_offered_first_and_its_stage_is_f
         assert why in " ".join(orchestrator.check_stages(bad, PANEL, "part", part_held=False).reasons)
     # with the part held the cad agent is not on offer, as before
     assert "cad, which is not on offer here" in " ".join(orchestrator.check_stages(listed(shape, rest), PANEL, "part").reasons)
+
+
+# A made-up test of a specimen, said with no word the start box reads as a coupon test, and a made-up part with a load (amendment 21).
+BEND_TEST = ("Glass/epoxy beam sample, 120 mm by 15 mm, [0/90]2s, resting on pins 100 mm apart and pressed in the middle with 250 N: how far "
+             "does the centre move?")
+OPEN_PAGE = {"stages": [], "question": None, "opens": "coupon"}
+
+
+def test_before_a_part_the_lister_is_shown_the_pages_of_their_own_and_may_open_one_with_no_stage_and_no_question():
+    from test_part_start import PANEL
+    before, held = orchestrator.stages_view(BEND_TEST, "part", part_held=False), orchestrator.stages_view(BEND_TEST, "part")
+    assert before["pages_of_their_own"] == {"rule": orchestrator.OPENS_RULE, "pages": [{"page": "coupon", "takes": orchestrator.OPENS["coupon"]}]}
+    assert "pages_of_their_own" not in held and "opens" not in json.dumps(orchestrator.stages_schema("part"))
+    assert "pages_of_their_own" not in orchestrator.stages_view(BEND_TEST, "part", sized=True) and "pages_of_their_own" not in orchestrator.stages_view(ASK, "wing")
+    schema = orchestrator.stages_schema("part", part_held=False)
+    assert "opens" in schema["required"] and schema["properties"]["opens"] == {"anyOf": [{"type": "string", "enum": ["coupon"]}, {"type": "null"}]}
+    assert_within_limits(schema)
+
+    for plain_lines in (False, True):  # the second read of a list (amendment 19) holds it to the same
+        kept = orchestrator.check_stages(OPEN_PAGE, BEND_TEST, "part", part_held=False, plain_lines=plain_lines)
+        assert kept.ok and (kept.opens, kept.stages, kept.question) == ("coupon", [], None), kept.reasons
+        # a sentence full of sizes is no reason to refuse it: the page takes the whole sentence (amendment 16 counts stages' words)
+        assert orchestrator.check_carried(kept, BEND_TEST).ok
+        shape = stage(["cad"], "State the beam", ["120 mm by 15 mm"])
+        for raw, why in (({**OPEN_PAGE, "stages": [shape]}, "it does one of the three"), ({**OPEN_PAGE, "question": "Which span?"}, "it does one of the three"),
+                         ({**OPEN_PAGE, "opens": "wing"}, "opens names 'wing', which is not a page on offer here"), ({**OPEN_PAGE, "opens": ""}, "opens names no page")):
+            refused = orchestrator.check_stages(raw, BEND_TEST, "part", part_held=False, plain_lines=plain_lines)
+            assert not refused.ok and refused.opens is None and refused.stages == [] and why in " ".join(refused.reasons)
+    # with a part held no page is on offer: the part is worked on, whatever is said of it
+    assert "not a page on offer here" in " ".join(orchestrator.check_stages(OPEN_PAGE, BEND_TEST, "part").reasons)
+    # and a list with opens null is read as ever
+    shape = stage(["cad"], SHAPE_LINE, ["panel 320 mm long and 48 mm wide", "8 mm diameter hole at its centre"])
+    assert orchestrator.check_stages({**listed(shape), "opens": None}, PANEL, "part", part_held=False).ok
+
+
+def test_a_sentence_that_opens_a_page_ends_done_with_that_page_and_its_reason_and_a_mixed_answer_is_asked_once_more(monkeypatch):
+    shape = stage(["cad"], "State the beam", ["120 mm by 15 mm"])
+    model = Scripted({**OPEN_PAGE, "stages": [shape]}, OPEN_PAGE)
+    billed: list = []
+    made = orchestrator.make_stages(ClaudeAssistant("claude-opus-5-5", client=model), BEND_TEST, "part", billed, part_held=False)
+    assert (made.state, made.opens, made.stages, made.question, made.reason) == ("done", "coupon", [], None, orchestrator.OPENS_REASON["coupon"])
+    assert len(billed) == 2 and "it does one of the three" in json.dumps(json.loads(model.asked[1]["messages"][0]["content"])["refused"])
+    assert orchestrator.opens_of("done", made.reason) == "coupon"
+    assert orchestrator.opens_of("stopped", made.reason) is None and orchestrator.opens_of("done", None) is None and orchestrator.opens_of("done", "why") is None
+    assert "done" in orchestrator.ENDED and "done" not in trace_spans.FAILED_STATES, "a request that opens a page ends well: no trace marks it failed"
+
+
+@needs_test_database
+def test_a_statement_that_is_a_coupon_test_is_answered_done_with_the_coupon_page_and_read_so_after(parts_api, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    model = scripted(monkeypatch, OPEN_PAGE)
+    client = parts_api.client
+    asked = client.post("/v1/part-requests", json={"ask": BEND_TEST})
+    assert asked.status_code == 200, asked.text
+    body = asked.json()
+    assert (body["state"], body["opens"], body["stages"], body["question"], body["reason"]) == ("done", "coupon", [], None, orchestrator.OPENS_REASON["coupon"])
+    assert body["calls"] == 1 and len(model.asked) == 1
+    shown = json.loads(model.asked[0]["messages"][0]["content"])
+    assert shown["sentence"] == BEND_TEST and shown["pages_of_their_own"]["pages"][0]["page"] == "coupon"
+    read = client.get(f"/v1/part-requests/{body['id']}")
+    assert read.status_code == 200 and read.json()["opens"] == "coupon" and read.json()["state"] == "done"
+    assert len(model.asked) == 1, "nothing more is asked of the model"
+    # the contract the part's page plays (tests/browser/part-start.spec.ts): the request answered with the page it opens
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        OPENS_CONTRACT.write_text(json.dumps({"opened": body}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(OPENS_CONTRACT.read_text(encoding="utf-8"))["opened"]
+    assert set(kept) == set(body) and (kept["state"], kept["opens"], kept["ask"]) == ("done", "coupon", BEND_TEST), f"run with {WRITE_CONTRACT}=1"
 
 
 @needs_test_database
