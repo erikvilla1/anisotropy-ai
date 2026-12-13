@@ -347,6 +347,61 @@ ANSWERS: dict[str, dict | None] = {
              step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
              step("solve", "solve"),
              step("answer", "Is it OK by max stress?", question="Is it OK by max stress?")),
+    # an end moment, a fastening said solid, edges held out of plane only, a load at failure found on a reference load and the middle
+    # of a panel read (ADR-0171 amendment 19)
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, and a pure bending moment of 20 in-lb at the end at x = 200 bends "
+    "the panel out of its plane: solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("moment", "a pure bending moment of 20 in-lb at the end at x = 200", edges=["end-x-high"], value="20", unit="in-lb",
+                  direction="+y"),
+             step("solve", "solve")),
+    "Lay up IM7/8552 [0/90]2s on all walls; the panel is bolted solidly along the end at x = 0 and 50 N pushes the end at x = 200 "
+    "down: solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "bolted solidly along the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "50 N pushes the end at x = 200 down", edges=["end-x-high"], value="50", unit="N", direction="-z"),
+             step("solve", "solve")),
+    "Lay up IM7/8552 [0/90]2s on all walls, all four edges simply supported, out-of-plane only, 10 kPa on side A, and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "all four edges simply supported, out-of-plane only", edges=["free-W1"], holds="held", freedoms=["z"]),
+             step("pressure", "10 kPa on side A", walls=["W1"], value="10", unit="kPa", side="side_a"),
+             step("solve", "solve")),
+    "Lay up IM7/8552 [0/90]2s on all walls and clamp the end at x = 0. I don't have a load yet: at what total pull along x on the "
+    "end at x = 200 does the first ply fail?":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "total pull along x on the end at x = 200", edges=["end-x-high"], value=None, unit=None, direction="+x"),
+             step("solve", "does the first ply fail?"),
+             step("answer", "at what total pull along x on the end at x = 200 does the first ply fail?",
+                  question="At what total pull along x on the end at x = 200 does the first ply fail?")),
+    "Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges, put 10 kPa on side A and solve: what is the centre "
+    "deflection?":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported"),
+             step("pressure", "put 10 kPa on side A", walls=["W1"], value="10", unit="kPa", side="side_a"),
+             step("solve", "solve"),
+             step("answer", "what is the centre deflection?", question="What is the centre deflection?")),
+    # a rib held at its spar holes' bores, along its own lower edge, and 0 degrees along its chord (ADR-0171 amendment 20)
+    "Lay up IM7/8552 [0/45/-45/90]2s on the rib with 0 deg along the chord, clamp the rib at both spar holes, put 2 kPa on side A and "
+    "solve":
+        plan(step("layup", "Lay up IM7/8552 [0/45/-45/90]2s on the rib with 0 deg along the chord", walls=["W1"], material="im7-8552",
+                  layup="[0/45/-45/90]2s", zero_degrees="axis-1"),
+             step("hold", "clamp the rib at both spar holes", edges=["hole-W1-H1", "hole-W1-H3"], holds="clamped"),
+             step("pressure", "put 2 kPa on side A", walls=["W1"], value="2", unit="kPa", side="side_a"),
+             step("solve", "solve")),
+    "Lay up IM7/8552 [0/90]2s on the rib, pin it at the front spar hole, clamp the lower edge, put 1 kPa on side A and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the rib", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "pin it at the front spar hole", edges=["hole-W1-H1"], holds="pinned"),
+             step("hold", "clamp the lower edge", edges=["edge-W1-E2"], holds="clamped"),
+             step("pressure", "put 1 kPa on side A", walls=["W1"], value="1", unit="kPa", side="side_a"),
+             step("solve", "solve")),
+    "The rib is bolted solidly to two spars through its 18 mm holes. Lay up IM7/8552 [0/90]2s on the rib, push its trailing edge "
+    "down with 20 N and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the rib", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "bolted solidly to two spars through its 18 mm holes", edges=["hole-W1-H1", "hole-W1-H3"], holds="clamped"),
+             step("force", "push its trailing edge down with 20 N", edges=["end-x-high"], value="20", unit="N", direction="-z"),
+             step("solve", "solve")),
 }
 
 
@@ -357,7 +412,8 @@ def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_
         if q["route"] != "plan":
             assert q["route"] == "part-reference" and q["answer"]["kind"] == "reference" and q["sections"] and "live" not in q, q["ask"]
     assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface", "doubler-on-plate-surfaces",
-                                           "stiffened-skin-surfaces", "i-beam-surfaces", "wing-box-surfaces", "z-stringer-surfaces"}
+                                           "stiffened-skin-surfaces", "i-beam-surfaces", "wing-box-surfaces", "z-stringer-surfaces",
+                                           "airfoil-rib-holes"}
     for q in QUESTIONS:  # a setup named is one a plan's approval left on that same part
         if "setup" in q:
             page = json.loads((PAGES / f"{q['setup']}.json").read_text(encoding="utf-8"))

@@ -8,6 +8,8 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
 - The edge groups are the server's (`_edge_groups`), so the model never sees an edge: the ends of the part along x, y and z (the edges
   whose middle lies at the part's lowest or highest coordinate, which lie wholly in that end), and each wall's free edges (those that
   meet no other wall). Two walls' edges along one seam are one edge (`canonical`); a step may keep only the edges of the walls it names.
+  Each free edge of a wall's own outline that is not a group alone, and each hole's bore, is a group of its own too (amendment 20); a
+  hold on a bore is written as the setup's piece of that whole hole.
 - `part_view`: what the model sees: the sentence, the services (`part_services.py`), the part's kind and axes, each wall by its id,
   role, shape, size, position and side A, the edge groups, the directions, the materials, the setup as it stands and the tools. Never a
   name, a note, an email, a source or another project (R-11): a wall's or a body's name the sentence itself writes is matched here
@@ -80,7 +82,7 @@ from .tool_groups import part as part_group
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
-CHANGES = ("material", "layup", "hold", "force", "point_force", "pressure", "criterion", "free", "unload", "probe", "bond_walls")
+CHANGES = ("material", "layup", "hold", "force", "point_force", "moment", "pressure", "criterion", "free", "unload", "probe", "bond_walls")
 # What a model may name, in the order it is shown them: the part planner's file's (ADR-0185, api/specialists/planners/part/); `check` is the
 # server's, before the run.
 SPECIALIST = specialists.load("part")
@@ -93,15 +95,16 @@ TOOLS = SPECIALIST.tools_offered()
 RUNS = ("solve", "design", "repair", "study", "cases", "buckling")
 REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
-        "target", "most_plies", "angles", "quantities", "at", "distribution")
+        "target", "most_plies", "angles", "quantities", "at", "distribution", "freedoms")
 # never null in the schema (`part_schema`): empty where a step takes none
-EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": ""}
+EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": "", "freedoms": []}
 DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls (`part_setup.DISTRIBUTIONS`)
 MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type, summed over a schema (anyOf or a list of types)
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
 CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
-HOLDS = ("clamped", "pinned", "simply supported")
+HOLDS = ("clamped", "pinned", "simply supported", "held")
+FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a support held in chosen freedoms names some of these (`part_setup.FREEDOMS`, ADR-0193)
 CRITERIA = ("max_stress", "tsai_hill", "tsai_wu")  # the criteria the setup's check works for a ply's strengths; maximum strain needs
 # each ply's strain limits, which a setup has no place for. Tsai-Wu takes its interaction term f12* as the sentence writes it.
 CRITERION_WORDS = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill", "max_strain": "maximum strain", "tsai_wu": "Tsai-Wu",
@@ -118,6 +121,10 @@ ALIGNED_DEGREES = 1.0  # a direction this close to x, y or z is said as that axi
 # highest coordinate there (and a micrometre): a middle at the extreme puts the whole edge in that end. The share covers a body's box in
 # the map standing a little off its faces, as the kernel's boxes do (0.03 mm on the example wing's ribs, 422 mm across).
 END_SHARE = 1e-3
+# a part's own outline edges and holes offered one by one (ADR-0171 amendment 20), when it has at most this many of each: past it the
+# part's ends and free edges alone, as before, so a part of many walls is not shown a long list
+MOST_NAMED_EDGES = 24
+MOST_NAMED_HOLES = 24
 LINES = {"check": "Check the setup before the solve",
          "check design": "Check the setup before the design",
          "check repair": "Check the setup before the repair",
@@ -249,7 +256,10 @@ STRESS_UNITS = {"MPa": Decimal(1), "GPa": Decimal(1000), "kPa": Decimal("0.001")
 
 # The words that name a support's kind, a criterion, a direction along z, a pull and a push. Nothing is set that the sentence does not say.
 HOLD_STEMS = {
-    "clamped": r"\b(?:clamp\w*|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*)",
+    # a fastening said solid, rigid or firm ("bolted solidly", "rigidly riveted") holds as a clamp (ADR-0171 amendment 19)
+    "clamped": r"\b(?:clamp\w*|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*"
+               r"|(?:bolt|rivet|screw|fasten|attach|mount|weld|bond|glu)\w*\s+(?:\w+\s+)?(?:solid|rigid|firm|tight)(?:ly)?\b"
+               r"|(?:solid|rigid|firm|tight)ly\s+(?:bolt|rivet|screw|fasten|attach|mount|weld|bond|glu)\w*)",
     "pinned": r"\b(?:pin|pins|pinned|pinning|hinge[ds]?|hinging)\b",
     "simply supported": r"\bsimpl[ey][\s-]*support\w*",
 }
@@ -283,6 +293,18 @@ def _hold_named() -> dict[str, re.Pattern]:
 
 
 HOLD_NAMED = _hold_named()  # the words that name each support kind a hold step may set: our stems and the supports library's
+# An edge held in chosen freedoms, in words (ADR-0171 amendment 19): the freedoms said held or free ("out-of-plane only", "held in z",
+# "built in against rotation but free to slide in the plane"); and the words a step's kind must not go against: a clamp holds every
+# freedom, a pin every translation, and a simple support also holds an edge along its own line
+HELD_NAMED = re.compile(r"\bonly\b|\bfree\s+to\b|\bfree(?:ly)?\s+(?:in|along|across)\b|\brestrain\w*|\bprevent\w*|\bheld\s+(?:in|along|against)\b"
+                        r"|\bagainst\s+(?:rotation|rotating|turning|twisting|moving|movement|sliding|slip\w*|translation)\b"
+                        r"|\bout[\s-]+of[\s-]+(?:its\s+|the\s+)?plane\b|\bin[\s-]+(?:its\s+|the\s+)?plane\b|\bnormal\s+to\b")
+OUT_OF_PLANE_ONLY = re.compile(r"\bout[\s-]+of[\s-]+(?:its\s+|the\s+|their\s+)?plane[\s-]+only\b|\bonly[\s-]+(?:held\s+|restrained\s+)?"
+                               r"out[\s-]+of[\s-]+(?:its\s+|the\s+|their\s+)?plane\b|\b(?:normal|transverse|vertical)(?:\s+direction)?\s+only\b"
+                               r"|\b(?:held|restrained|supported)\s+(?:only\s+)?(?:in\s+|along\s+)?[xyz](?:[\s-]+(?:direction|axis))?\s+only\b")
+FREE_TO_SLIDE = re.compile(r"\bfree\s+to\s+(?:slide|move|translate|displace|expand|contract)\b|\b(?:slides?|moves?)\s+freely\b")
+FREE_TO_TURN = re.compile(r"\bfree\s+to\s+(?:rotate|turn|twist|hinge|pivot)\b|\b(?:rotates?|turns?)\s+freely\b")
+HELD_TURNS = re.compile(r"\bagainst\s+(?:rotation|rotating|turning|twisting)\b|\b(?:no|prevent\w*|restrain\w*)\s+(?:the\s+)?(?:rotation|turning)\b")
 CRITERION_NAMED = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b"), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b"),
                    "tsai_wu": re.compile(r"\btsai[\s_-]*wu\b")}
 # Tsai-Wu's interaction term as the sentence writes it after its label (ADR-0198 amendment 3): f12*, F12 star, the interaction term or
@@ -301,9 +323,18 @@ ROOT_WORDS = re.compile(r"\b(root|tip)s?\b")
 # deflection", "the displacement at the free end", "how far does the tip move", "how much will the free end deflect"); a largest
 # deflection asked beside a load at the tip is not one
 _TIP = r"(?:the\s+|its\s+)?(?:tip|free[\s-]+end)"
-TIP_MOVES = re.compile(rf"\b(?:tip|free[\s-]+end)(?:'s)?\s+(?:will\s+|would\s+)?(?:deflect|displace|move|sag|drop|rotat)\w*"
-                       rf"|\b(?:deflection|displacement|movement|sag|drop)s?\s+(?:at|of)\s+{_TIP}\b"
+_MOVES = r"(?:deflect|displace|move|sag|drop|rotat|droop|dip|flex|bow|sink|deform)"  # ADR-0171 amendment 19: droop, dip, flex, bow
+TIP_MOVES = re.compile(rf"\b(?:tip|free[\s-]+end)(?:'s)?\s+(?:will\s+|would\s+)?{_MOVES}\w*"
+                       rf"|\b(?:deflection|displacement|movement|sag|drop|droop)s?\s+(?:at|of)\s+{_TIP}\b"
                        rf"|\bhow\s+far\s+(?:does\s+|do\s+|will\s+|would\s+)?{_TIP}\b")
+# How far the middle of a panel moves, asked in words (ADR-0171 amendment 19): "the centre deflection", "the deflection at mid-span",
+# "how much does it flex in the middle"
+_MIDDLE = r"(?:the\s+|its\s+|their\s+)?(?:cent(?:re|er)|mid[\s-]*(?:span|point|dle|length|width)|middle)(?:\s+of\s+(?:the\s+|its\s+)?\w+)?"
+MIDDLE_MOVES = re.compile(rf"\b(?:cent(?:re|er)|cent(?:ral|re[\s-]+point|er[\s-]+point)|mid[\s-]*(?:span|point|dle|length|width)|middle)\s+"
+                          rf"(?:deflection|displacement|sag|droop|movement|deformation|dip)s?\b"
+                          rf"|\b(?:deflection|displacement|movement|sag|droop|dip|deformation)s?\s+(?:at|in|of)\s+{_MIDDLE}\b"
+                          rf"|\b{_MOVES}\w*\s+(?:(?:the\s+)?most\s+|by\s+)?(?:at|in)\s+{_MIDDLE}\b"
+                          rf"|\bhow\s+far\s+(?:does\s+|do\s+|will\s+|would\s+)?{_MIDDLE}\s+(?:{_MOVES}\w*|go)")
 # A design's target and its most plies, only as the sentence writes them (ADR-0174): a number after the words strength ratio, or just
 # before them, and a whole number of plies with at most, no more than, up to or a maximum beside it. A safety factor, a margin or a
 # reserve factor is not read as a strength ratio: it is asked back.
@@ -426,6 +457,8 @@ class Edge:
     centre_mm: tuple[float, float, float] | None
     meets: tuple[str, ...] | None  # a surface's edge: the walls it meets; None for a solid's, whose every side face is free
     face: int | None  # a solid's edge: its face in the file
+    shape: str | None = None  # line, curve or arc, as the wall's outline loop draws it; None where the map does not say
+    hole: bool = False  # a hole's bore (ADR-0171 amendment 20): `id` is the hole's (H1), `length_mm` its rim's, `centre_mm` its centre
 
     @property
     def key(self) -> tuple[str, str]:
@@ -450,6 +483,7 @@ class Wall:
     normal: tuple[float, float, float] | None  # out of side A, for a flat wall
     side_a: str | None  # outer (a curved wall's) or upward (a flat one's), as the map says
     edges: list[Edge]
+    holes: list[Edge] = field(default_factory=list)
 
 
 @dataclass
@@ -663,11 +697,20 @@ def read_offer(part_map: dict[str, Any], setup: dict[str, Any]) -> Offer:
         role = entry.get("role") if isinstance(entry.get("role"), dict) else {}
         side_a = entry.get("side_a") if isinstance(entry.get("side_a"), dict) else {}
         size = entry.get("size_mm") if isinstance(entry.get("size_mm"), list) else []
+        drawn = {piece.get("edge"): piece.get("is") for loop in entry.get("loops") or [] if isinstance(loop, dict)
+                 for piece in loop.get("pieces") or [] if isinstance(piece, dict) and piece.get("edge")}
+        edges = [dataclasses.replace(e, shape=_text(drawn.get(e.id))) for e in edges]
+        holes = []
+        for hole in entry.get("holes") or []:
+            if isinstance(hole, dict) and isinstance(hole.get("id"), str):
+                across = _finite(hole.get("diameter_mm"))
+                holes.append(Edge(wall=wall_id, id=hole["id"], length_mm=math.pi * across if across else 0.0,
+                                  centre_mm=_vec(hole.get("centre_mm")), meets=None, face=None, shape=_text(hole.get("is")), hole=True))
         walls[wall_id] = Wall(id=wall_id, name=_text(entry.get("name")), drawn_as=str(entry.get("drawn_as")), shape=_text(shape.get("is")),
                               role=_text(role.get("is")), size_mm=[v for v in (_finite(s) for s in size) if v is not None],
                               thickness_mm=_finite(entry.get("thickness_mm")), along=_vec(entry.get("along")),
                               centre_mm=_vec(entry.get("centre_mm")), normal=_vec(entry.get("normal")),
-                              side_a=_text(side_a.get("is")), edges=edges)
+                              side_a=_text(side_a.get("is")), edges=edges, holes=holes)
     kind = part_map.get("kind") if isinstance(part_map.get("kind"), dict) else {}
     axes = [{"direction": d, "size_mm": _finite(a.get("size_mm"))} for a in (part_map.get("axes") or []) if isinstance(a, dict)
             for d in [_vec(a.get("direction"))] if d is not None and _unit(d) is not None][:3]
@@ -794,7 +837,60 @@ def _edge_groups(part_map: dict[str, Any], walls: dict[str, Wall], span: int | N
         words = (f"every edge of {wall.id}, none meeting another wall" if len(free) == len(wall.edges) else
                  f"the free edge of {wall.id}, meeting no other wall" if len(free) == 1 else f"the free edges of {wall.id}, meeting no other wall")
         groups[f"free-{wall.id}"] = EdgeGroup(f"free-{wall.id}", words, free, [wall.id])
+    # each free edge of a wall's own outline, and each hole's bore, a place of its own (ADR-0171 amendment 20): a rib held at its spar
+    # holes, a curved outline held along its lower edge. An edge already a group alone is not offered twice.
+    own = [edge for wall in walls.values() for edge in wall.edges if edge.free
+           and frozenset([canonical[edge.key]]) not in seen]
+    if len(own) <= MOST_NAMED_EDGES:
+        for edge in own:
+            groups[f"edge-{edge.wall}-{edge.id}"] = EdgeGroup(f"edge-{edge.wall}-{edge.id}", _edge_words(edge, walls[edge.wall]), [edge],
+                                                              [edge.wall])
+    bores = [hole for wall in walls.values() for hole in wall.holes]
+    for hole in bores:
+        canonical[hole.key] = hole.key
+    if len(bores) <= MOST_NAMED_HOLES:
+        for hole in bores:
+            groups[f"hole-{hole.wall}-{hole.id}"] = EdgeGroup(f"hole-{hole.wall}-{hole.id}", _hole_words(hole), [hole], [hole.wall])
     return groups, canonical
+
+
+def _side_of(edge: Edge, wall: Wall) -> str | None:
+    """The side of a flat wall an edge of it lies on, as +x, -y, ...: the axis in the wall's plane along which the edge's middle stands
+    farthest out from the wall's centre, measured against the farthest any of its edges stands that way; None where no one axis does
+    clearly, or the wall is not flat."""
+    if wall.normal is None or wall.centre_mm is None or edge.centre_mm is None or _unit(wall.normal) is None:
+        return None
+    normal = _unit(wall.normal)
+    shares = []
+    for k in range(3):
+        if abs(normal[k]) > 0.5:
+            continue
+        reach = max((abs(e.centre_mm[k] - wall.centre_mm[k]) for e in wall.edges if e.centre_mm is not None), default=0.0)
+        if reach > 1e-9:
+            shares.append(((edge.centre_mm[k] - wall.centre_mm[k]) / reach, k))
+    shares.sort(key=lambda share: -abs(share[0]))
+    if not shares or abs(shares[0][0]) < 0.5 or (len(shares) > 1 and abs(shares[0][0]) - abs(shares[1][0]) < 0.2):
+        return None
+    share, k = shares[0]
+    return ("+" if share > 0 else "-") + AXES[k]
+
+
+def _edge_words(edge: Edge, wall: Wall) -> str:
+    """A wall's own edge in the server's words: its id, how it is drawn, its length, the side of the wall it lies on and, for a straight
+    one, its middle (a curve's middle in the map is its centre of length, off the curve)."""
+    drawn = {"line": "a straight edge", "curve": "a curved edge", "arc": "an arc"}.get(edge.shape or "", "an edge")
+    side = _side_of(edge, wall)
+    words = f"edge {edge.id} of {wall.id}, {drawn} {_mm(edge.length_mm)} mm long" + (f", on its {side} side" if side else "")
+    if edge.shape == "line" and edge.centre_mm is not None:
+        words += f", its middle at ({', '.join(_mm(v) for v in edge.centre_mm)}) mm"
+    return words
+
+
+def _hole_words(hole: Edge) -> str:
+    """A hole's bore in the server's words: its id, its kind, its size across and its centre."""
+    across = f", {_mm(hole.length_mm / math.pi)} mm across" if hole.shape == "round" and hole.length_mm > 0 else ""
+    centre = f", its centre at ({', '.join(_mm(v) for v in hole.centre_mm)}) mm" if hole.centre_mm is not None else ""
+    return f"the bore of hole {hole.id} of {hole.wall} ({hole.shape or 'a hole'}{across}{centre})"
 
 
 def _directions(axes: list[dict[str, Any]], walls: dict[str, Wall], wing: bool, span: int | None) -> dict[str, dict[str, Any]]:
@@ -804,6 +900,9 @@ def _directions(axes: list[dict[str, Any]], walls: dict[str, Wall], wing: bool, 
     for k, axis in enumerate(AXES):
         out[axis] = {"words": f"along {axis}", "short": f"along {axis}", "vector": [1.0 if j == k else 0.0 for j in range(3)]}
     roles = ["the length", "the width", "the thickness"]
+    if not wing and walls and all(w.shape == "flat" for w in walls.values()) and any(e.shape == "curve" for w in walls.values() for e in w.edges):
+        # a flat part cut to a free curve, a rib's airfoil: its length is the chord an engineer names (ADR-0171 amendment 20)
+        roles[0] = "the chord, its length"
     if wing:
         order = sorted(range(len(axes)), key=lambda n: (0 if span is not None and _axis_of(axes[n]["direction"]) in (f"+{AXES[span]}", f"-{AXES[span]}") else 1, n))
         roles = [None] * len(axes)
@@ -1000,9 +1099,18 @@ def _setup_view(setup: dict[str, Any]) -> dict[str, Any]:
     regions = [{"id": r.get("id"), "walls": list(r.get("walls") or []), "plies": len(r.get("plies") or []),
                 "materials": sorted({str(p.get("material")) for p in r.get("plies") or [] if isinstance(p, dict)}),
                 "zero_degrees": r.get("zero_degrees")} for r in setup.get("regions") or [] if isinstance(r, dict)]
-    supports = [{"id": s.get("id"), "holds": s.get("holds"), "edges": len(s.get("on") or []),
-                 "walls": list(dict.fromkeys(p.get("wall") for p in s.get("on") or [] if isinstance(p, dict)))}
-                for s in setup.get("supports") or [] if isinstance(s, dict)]
+    pieces = _pieces(setup)
+    supports = []
+    for s in setup.get("supports") or []:
+        if not isinstance(s, dict):
+            continue
+        on = [p for p in s.get("on") or [] if isinstance(p, dict)]
+        entry = {"id": s.get("id"), "holds": s.get("holds"), "edges": len(on),
+                 "walls": list(dict.fromkeys(w for p in on for w in [p.get("wall") or (pieces.get(p.get("piece")) or {}).get("wall")] if w))}
+        bores = [k[1] for p in on for k in [_key(p, pieces)] if k[0] != "piece" and str(k[1]).startswith("H")]
+        if bores:
+            entry["holes"] = bores  # the bores it holds (ADR-0171 amendment 20)
+        supports.append(entry)
     loads = []
     for load in setup.get("loads") or []:
         if not isinstance(load, dict):
@@ -1189,7 +1297,8 @@ def part_schema(offer: Offer) -> dict[str, Any]:
                                                                                  "text": text},
                                                   "required": ["what", "text"], "additionalProperties": False}},
         "at": {"type": "array", "items": text},
-        "distribution": {"type": "string", "enum": ["", *DISTRIBUTIONS]}})
+        "distribution": {"type": "string", "enum": ["", *DISTRIBUTIONS]},
+        "freedoms": {"type": "array", "items": {"type": "string", "enum": list(FREEDOMS)}}})  # never null: [] for none (ADR-0171 am. 19)
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -1458,7 +1567,7 @@ def _one_per_seam(edges: list[Edge], offer: Offer) -> list[Edge]:
 
 
 def _pairs(edges: list[Edge]) -> list[dict[str, str]]:
-    return [{"wall": edge.wall, "edge": edge.id} for edge in edges]
+    return [{"wall": edge.wall, "hole" if edge.hole else "edge": edge.id} for edge in edges]
 
 
 def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: str, offer: Offer) -> list[str]:
@@ -1580,10 +1689,12 @@ def stated_f12(sentence: str) -> tuple[list[Decimal], list[str]]:
 
 
 def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated: dict[str, Any] | None = None,
-           reference: bool = False) -> Typed:
+           reference: str | None = None, quote: str = "") -> Typed:
     """A step's change in the setup's own form, every value the sentence's; or why it cannot be one. `stated` is the ply material a
-    material step before it in the plan states, for a layup of it. With `reference` (a plan that finds the buckling load the sentence
-    asks for), a force with no value is a reference load of 1 in the unit the sentence asks the load in (`_reference`)."""
+    material step before it in the plan states, for a layup of it. With `reference` (a plan that finds the load the sentence asks for:
+    "buckling", the load that buckles the part, or "failure", the load at which its first ply fails), a force or a pressure with no
+    value is a reference load of 1 in the unit the sentence asks the load in (`_reference`). `quote` is the
+    step's own words, which a support held in chosen freedoms is read by (`_hold`)."""
     out = Typed()
     text = _plain(sentence)
     if tool == "material":
@@ -1618,6 +1729,8 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
             out.reasons.append(f"a {tool} names the walls it goes on")
             return out
         out.walls = walls
+        if tool == "pressure" and reference and _blank(args.get("value")):
+            return _pressure_reference(args, walls, sentence, offer, out, reference)
         return _layup(args, walls, sentence, offer, out, stated) if tool == "layup" else _pressure(args, walls, sentence, offer, out)
     edges, out.groups, where, reasons = _edges(args.get("edges"), walls, offer)
     if reasons:
@@ -1634,24 +1747,23 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
         out.line = f"Take the loads off {where}" if edges else f"Take the loads off {_id_words(on_walls)}"
         return out
     if not edges:
-        out.reasons.append(f"a {'support' if tool == 'hold' else 'force' if tool == 'force' else 'step freeing edges'} names the edge "
-                           "groups it goes on")
+        out.reasons.append(f"a {'support' if tool == 'hold' else 'force' if tool == 'force' else 'moment' if tool == 'moment' else 'step freeing edges'} "
+                           "names the edge groups it goes on")
+        return out
+    bores = [edge.id for edge in edges if edge.hole]
+    if bores and tool in ("force", "moment"):
+        out.reasons.append(f"a {tool} is not put on a hole's bore here: a pin's or a bolt's load bears on part of the bore, and one spread "
+                           f"evenly round {_id_words(bores)} would not be it; put the {tool} on an edge")
         return out
     if tool == "free":
         out.change, out.line = {"action": "free", "on": _pairs(edges)}, f"Free {where}"
         return out
     if tool == "hold":
-        holds = args.get("holds")
-        if holds not in HOLDS:
-            out.reasons.append("a support is clamped, pinned or simply supported, and this one names none of them")
-        elif not HOLD_NAMED[holds].search(text):
-            out.reasons.append(f"the sentence does not say the edges are {holds}; a support is set only as the sentence names it")
-        else:
-            verb = {"clamped": "Clamp", "pinned": "Pin", "simply supported": "Simply support"}[holds]
-            out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{verb} {where}"
-        return out
+        return _hold(args, edges, where, sentence, quote, offer, out)
+    if tool == "moment":
+        return _moment(args, edges, where, sentence, offer, out)
     if reference and args.get("value") in (None, "", []):
-        return _reference(args, edges, where, sentence, offer, out)
+        return _reference(args, edges, where, sentence, offer, out, reference)
     per_width = line_load_unit(str(args.get("unit") or ""))
     if per_width is not None:  # a load per unit of the edges' length, "150 N per mm of width": the total is it times their length
         number, newtons, words, reasons = _per_width(args.get("value"), per_width, edges, sentence, offer)
@@ -1692,16 +1804,38 @@ def units_written(sentence: str) -> list[tuple[str, str] | str]:
     return found
 
 
-def _reference(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, offer: Offer, out: Typed) -> Typed:
-    """A reference load for a buckling load the sentence asks for and gives no size of (ADR-0171 amendment 16): 1 of the unit the
-    sentence asks it in, a running load (per length, times the edges' length as `_per_width` does) or a force, along the direction
-    given and held to the sentence's words for it. The buckling factor on it is then the load that buckles the part, in that unit."""
+# The load a plan finds on a reference load of 1 (ADR-0171 amendments 16 and 18), in the line's words: what the factor on it is
+FOUND_ON = {"buckling": "the buckling factor on it is the load that buckles the part",
+            "failure": "the strength ratio on it is the load at which the first ply fails"}
+# A load at which the part fails, asked of a static check with no size of it given (ADR-0171 amendment 19): "at what total pull does the
+# first ply fail", "how much can it take", "its failure load"; found on a reference load as a buckling load is
+_LOAD_WORD = r"(?:load|pull|push|force|tension|compression|pressure|moment|weight)"
+FAILURE_LOAD_ASKED = re.compile(
+    rf"\b(?:at\s+)?what\s+(?:total\s+|applied\s+|edge\s+|end\s+|uniform\s+|running\s+)?{_LOAD_WORD}\b[^.?!;]*\b(?:fail\w*|break\w*|rupture\w*)"
+    rf"|\b(?:fail\w*|break\w*)\b[^.?!;]*\bat\s+what\s+(?:total\s+)?{_LOAD_WORD}\b"
+    rf"|\bhow\s+(?:much|big\s+a|large\s+a|heavy\s+a)\s+(?:{_LOAD_WORD}\s+)?(?:can|could|will|would)\s+(?:it|the\s+\w+|this(?:\s+\w+)?)\s+"
+    rf"(?:take|carry|hold|withstand|support|bear|stand)"
+    rf"|\bhow\s+much\s+(?:it|the\s+\w+|this(?:\s+\w+)?)\s+(?:can|could)\s+(?:take|carry|hold|withstand|support|bear|stand)"
+    rf"|\b(?:first[\s-]+ply\s+)?failure\s+{_LOAD_WORD}s?\b|\b{_LOAD_WORD}\s+at\s+(?:first[\s-]+ply\s+)?failure\b"
+    rf"|\b{_LOAD_WORD}\s+(?:it|the\s+\w+)\s+(?:can|could)\s+(?:take|carry|withstand|bear)\b|\b(?:load|pressure)[\s-]+(?:carrying\s+)?capacity\b"
+    rf"|\b(?:maximum|largest|highest|most)\s+{_LOAD_WORD}\s+(?:it|the\s+\w+)\s+(?:can|could)\b")
+
+
+def _reference(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, offer: Offer, out: Typed,
+               finds: str = "buckling") -> Typed:
+    """A reference load for a load the sentence asks for and gives no size of (ADR-0171 amendments 16 and 18): the load that buckles
+    the part (`finds` "buckling") or at which its first ply fails ("failure"). 1 of the unit the sentence asks it in, a running load (per
+    length, times the edges' length as `_per_width` does) or a force, along the direction given and held to the sentence's words for it;
+    where the sentence writes no load's unit at all, 1 N. The factor on it is then that load, in that unit."""
     text = str(args.get("unit") or "")
     per_width = line_load_unit(text)
     unit = per_width if per_width is not None else unit_named(text)
     written = units_written(sentence)
-    if unit not in written or (per_width is None and unit not in FORCE_UNITS):
-        out.reasons.append(f"a buckling load the sentence gives no size of is found on a reference load of 1 in the unit the sentence "
+    asked = "a buckling load" if finds == "buckling" else "a load at failure"
+    if not written and (unit is None or unit == "N") and not text.strip("N "):
+        unit = "N"  # no load's unit written anywhere: the solve's own, said in the line
+    elif unit not in written or (per_width is None and unit not in FORCE_UNITS):
+        out.reasons.append(f"{asked} the sentence gives no size of is found on a reference load of 1 in the unit the sentence "
                            f"asks it in, and the sentence writes no {shown(text, 'unit given')}"
                            + (f"; it writes {_and_words([u if isinstance(u, str) else '/'.join(u) for u in written])}" if written else ""))
         return out
@@ -1735,7 +1869,39 @@ def _reference(args: dict[str, Any], edges: list[Edge], where: str, sentence: st
                   "reference": {"value": 1, "unit": said.split(" ", 1)[1], "per_length": per_width is not None}}
     spread = "along it" if len(edges) == 1 else "along them"
     out.line = (f"A reference load of {words} {_sense_words(direction, out.groups, sentence, offer)} on {where}, spread evenly {spread}: "
-                f"the sentence gives no size, so the buckling factor on it is the load that buckles the part, in {said.split(' ', 1)[1]}")
+                f"the sentence gives no size, so {FOUND_ON[finds]}, in {said.split(' ', 1)[1]}")
+    return out
+
+
+def _pressure_reference(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, finds: str) -> Typed:
+    """A reference pressure for a pressure the sentence asks for and gives no size of (ADR-0171 amendment 19): 1 of the pressure unit
+    the sentence writes, or 1 kPa where it writes none, on the side given; the factor on it is that pressure, in that unit."""
+    text = str(args.get("unit") or "").strip()
+    named = unit_named(text) if text else None
+    plain = _plain(sentence)
+    written = [u for u in PRESSURE_UNITS if re.search(rf"(?<![a-z]){re.escape(u.lower())}(?![a-z])", plain)]
+    if named is None and not text and not written:
+        named = "kPa"
+    if named not in PRESSURE_UNITS or (written and named not in written) or (not written and named != "kPa"):
+        out.reasons.append(f"a pressure the sentence gives no size of is found on a reference pressure of 1 in the unit the sentence "
+                           f"asks it in, and the sentence writes no {shown(text, 'unit given')}"
+                           + (f"; it writes {_and_words(written)}" if written else ""))
+        return out
+    side = args.get("side")
+    if side not in SIDES:
+        out.reasons.append("a pressure names the side it pushes on: side_a or side_b")
+        return out
+    pushed, other = ("A", "B") if side == "side_a" else ("B", "A")
+    kpa = PRESSURE_UNITS[named]
+    out.change = {"action": "pressure", "on": list(walls), "pressure_kPa": float(kpa), "pushes_on": side,
+                  "reference": {"value": 1, "unit": named, "per_length": False}}
+    face = _side_words(walls, side, offer)
+    face = f" ({face})" if face else ""
+    whose = "its" if len(walls) == 1 else "each one's"
+    found = FOUND_ON[finds].replace("load", "pressure")
+    out.line = (f"A reference pressure of 1 {named}" + ("" if named == "kPa" else f" ({_number_words(kpa)} kPa)")
+                + f" on {_walls_words(walls, sentence, offer)}, pushing on {whose} side {pushed}{face} toward side {other}: "
+                f"the sentence gives no size, so {found}, in {named}")
     return out
 
 
@@ -1763,6 +1929,165 @@ def _per_width(value: Any, unit: tuple[str, str], edges: list[Edge], sentence: s
     words = (f"{_written(abs(number))} {force_unit} per {length_unit} of width over the edges' {_number_words(length)} mm "
              f"({_number_words(abs(newtons))} N in all)")
     return number, newtons, words, []
+
+
+def _normal_axis(edges: list[Edge], offer: Offer) -> int | None:
+    """The one axis of the part every wall of the edges lies across (its normal along it), or None where they lie across none or several."""
+    found = {_axis_of(offer.walls[wall].normal) for wall in dict.fromkeys(edge.wall for edge in edges)}
+    return AXES.index(next(iter(found))[1]) if len(found) == 1 and None not in found else None
+
+
+def _freedom_words(freedoms: list[str]) -> str:
+    """Freedoms of the part's axes in words: "along x and z and against turning about y"."""
+    moves = [f for f in freedoms if len(f) == 1]
+    turns = [f[1] for f in freedoms if len(f) == 2]
+    said = [f"along {_and_words(moves)}"] if moves else []
+    said += [f"against turning about {_and_words(turns)}"] if turns else []
+    return " and ".join(said)
+
+
+def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, quote: str, offer: Offer, out: Typed) -> Typed:
+    """A support on edges: clamped, pinned or simply supported as the sentence names it (`HOLD_NAMED`), or held in the freedoms it names
+    alone (ADR-0171 amendment 19): "out-of-plane only" is the walls' normal, "built in against rotation but free to slide in the plane"
+    every freedom but the two in-plane translations. A kind the step's own words go against is refused, naming what they say: a clamp
+    or a pin of an edge they leave free to slide, a clamp of one free to turn, a simple support (which also holds each edge along its
+    own line) of edges held out of plane only."""
+    holds = args.get("holds")
+    said = _plain(quote or sentence)
+    text = _plain(sentence)
+    if holds not in HOLDS:
+        out.reasons.append("a support is clamped, pinned, simply supported or held in chosen freedoms, and this one names none of them")
+        return out
+    normal = _normal_axis(edges, offer)
+    if holds == "simply supported" and any(edge.hole for edge in edges):
+        out.reasons.append("a hole's bore is clamped, pinned or held in chosen freedoms; a simple support holds an edge along its own line, "
+                           "which a bore has not")
+        return out
+    if holds != "held":
+        if not HOLD_NAMED[holds].search(text):
+            out.reasons.append(f"the sentence does not say the edges are {holds}; a support is set only as the sentence names it")
+        elif holds in ("clamped", "pinned") and FREE_TO_SLIDE.search(said):
+            out.reasons.append(f"the words leave the edges free to slide, and a {'clamp' if holds == 'clamped' else 'pin'} holds every "
+                               "translation: hold them in the freedoms the words name (held), with the translations they leave free out")
+        elif holds == "clamped" and FREE_TO_TURN.search(said):
+            out.reasons.append("the words leave the edges free to turn, and a clamp holds every turn: pin them, or hold them in the "
+                               "freedoms the words name (held)")
+        elif holds == "simply supported" and OUT_OF_PLANE_ONLY.search(said):
+            out.reasons.append("the words hold the edges out of plane only, and a simple support also holds each edge along its own "
+                               "line: hold them in the walls' normal alone (held)")
+        else:
+            verb = {"clamped": "Clamp", "pinned": "Pin", "simply supported": "Simply support"}[holds]
+            out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{verb} {where}"
+        return out
+    raw = args.get("freedoms")
+    freedoms = [f for f in FREEDOMS if isinstance(raw, list) and f in raw]
+    if not isinstance(raw, list) or not raw or len(freedoms) != len(raw):
+        out.reasons.append("a support held in chosen freedoms lists some of x, y, z, rx, ry and rz, each once")
+        return out
+    if not HELD_NAMED.search(said):
+        out.reasons.append("the words do not say which freedoms the edges are held in (such as \"out-of-plane only\" or \"free to "
+                           "slide in the plane\"); a support is held in chosen freedoms only as the sentence names them")
+        return out
+    in_plane = [AXES[k] for k in range(3) if k != normal] if normal is not None else []
+    if OUT_OF_PLANE_ONLY.search(said) and normal is not None and freedoms != [AXES[normal]]:
+        out.reasons.append(f"the words hold the edges out of plane only, which is along {AXES[normal]} alone for "
+                           f"{_id_words(list(dict.fromkeys(e.wall for e in edges)))}")
+    elif FREE_TO_SLIDE.search(said) and any(f in in_plane for f in freedoms) and re.search(r"\bin[\s-]+(?:its\s+|the\s+)?plane\b", said):
+        out.reasons.append(f"the words leave the edges free to slide in their plane, along {_and_words(in_plane)}, and the step holds "
+                           f"{_and_words([f for f in freedoms if f in in_plane])}")
+    elif FREE_TO_TURN.search(said) and any(len(f) == 2 for f in freedoms):
+        out.reasons.append("the words leave the edges free to turn, and the step holds a turn")
+    elif HELD_TURNS.search(said) and not any(len(f) == 2 for f in freedoms):
+        out.reasons.append("the words hold the edges against turning, and the step holds no turn")
+    if out.reasons:
+        return out
+    free = [f for f in FREEDOMS if f not in freedoms]
+    out.change = {"action": "hold", "on": _pairs(edges), "holds": "held", "freedoms": freedoms}
+    out.line = f"Hold {where} {_freedom_words(freedoms)} alone" + (f"; free {_freedom_words(free).replace('against turning', 'to turn')}"
+                                                                    if free else "")
+    return out
+
+
+# A moment's units (ADR-0171 amendment 19), by their factor to N·mm: a force unit and a length unit joined, in either order ("in-lb",
+# "lbf·in", "N·m", "N m", "Nm", "ft-lb", "inch-pounds")
+MOMENT_UNITS = {"N·mm": Decimal(1), "N·m": Decimal(1000), "kN·m": Decimal(10) ** 6, "kN·mm": Decimal(1000),
+                "lbf·in": Decimal(repr(LBF)) * Decimal(repr(INCH)) * 1000, "lbf·ft": Decimal(repr(LBF)) * Decimal(repr(INCH)) * 12000}
+_JOIN = r"\s*(?:[·.*×x-]|\s)\s*"
+_POUND = r"(?:lbf|lbs?|pounds?(?:[\s-]*force)?)"
+MOMENT_UNIT = re.compile(
+    rf"^(?:(?P<nmm>n{_JOIN}mm|newton[\s-]*mil+imet(?:re|er)s?)|(?P<knmm>kn{_JOIN}mm)|(?P<knm>kn{_JOIN}m|knm|kilonewton[\s-]*met(?:re|er)s?)"
+    rf"|(?P<nm>n{_JOIN}m|nm|newton[\s-]*met(?:re|er)s?)"
+    rf"|(?P<lbin>{_POUND}{_JOIN}(?:in|inch(?:es)?)|(?:in|inch(?:es)?){_JOIN}{_POUND})"
+    rf"|(?P<lbft>{_POUND}{_JOIN}(?:ft|foot|feet)|(?:ft|foot|feet){_JOIN}{_POUND}))(?![a-z])")
+_MOMENT_NAMES = {"nmm": "N·mm", "knmm": "kN·mm", "knm": "kN·m", "nm": "N·m", "lbin": "lbf·in", "lbft": "lbf·ft"}
+MOMENT_SAID = re.compile(r"\bmoments?\b|\bcouples?\b|\btorques?\b|\btwist\w*|\btorsion\w*")
+_A_NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)")
+
+
+def moment_unit(text: str) -> str | None:
+    """A moment's unit as written ("3 in-lb" -> lbf·in), by `MOMENT_UNITS`'s name; None when the text begins with none."""
+    found = MOMENT_UNIT.match(_plain(text).strip())
+    return next((_MOMENT_NAMES[k] for k, v in found.groupdict().items() if v), None) if found else None
+
+
+def moments_beside(sentence: str, number: Decimal) -> list[str | None]:
+    """The moment unit the sentence writes right after each place it writes the number, None where it writes none there."""
+    plain = _plain(sentence)
+    found: list[str | None] = []
+    for match in _A_NUMBER.finditer(plain):
+        try:
+            value = Decimal(match.group())
+        except ArithmeticError:
+            continue
+        if abs(value) == abs(number):
+            found.append(moment_unit(plain[match.end():]))
+    return found
+
+
+def _moment(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, offer: Offer, out: Typed) -> Typed:
+    """A moment on edges (ADR-0171 amendment 19), spread along them as the setup's edge moment spreads it (ADR-0193 amendment 3): its
+    size as the sentence writes it with a moment's unit beside it ("3 in-lb", "2 N·m"), about the axis given by the right-hand rule. The
+    sentence must name a moment, a couple or a torque; one it says bends the part out of its plane is not about a wall's own normal."""
+    text = _plain(sentence)
+    if not MOMENT_SAID.search(text):
+        out.reasons.append("the sentence names no moment, couple or torque; a moment is set only as the sentence names it")
+        return out
+    number, reason = _number(args.get("value"), sentence, "moment")
+    if reason:
+        out.reasons.append(reason)
+        return out
+    unit = moment_unit(str(args.get("unit") or ""))
+    beside = moments_beside(sentence, number)
+    if unit is None:
+        out.reasons.append(f"{shown(args.get('unit'), 'the unit given')} is not a unit of a moment; a moment is taken in "
+                           f"{', '.join(MOMENT_UNITS)} (or in-lb, ft-lb, N m as written)")
+        return out
+    if unit not in beside:
+        typed = next((b for b in beside if b), None)
+        out.reasons.append(f"the sentence writes {_written(abs(number))} {typed}, and the step gives it in {unit}" if typed else
+                           f"the sentence does not write {_written(abs(number))} with a moment's unit beside it")
+        return out
+    direction = args.get("direction")
+    if direction not in DIRECTIONS:
+        out.reasons.append("a moment names the axis it turns about, by the right-hand rule: +x, -x, +y, -y, +z or -z")
+        return out
+    k = AXES.index(direction[1])
+    walls = list(dict.fromkeys(edge.wall for edge in edges))
+    normals = {_axis_of(offer.walls[w].normal) for w in walls}
+    if (re.search(r"\bout[\s-]+of[\s-]+(?:its|the|their)\s+plane\b", text) and None not in normals
+            and all(n[1] == direction[1] for n in normals)):
+        out.reasons.append(f"the sentence bends the part out of its plane, and a moment about {direction[1]}, the normal of "
+                           f"{_id_words(walls)}, turns it in its plane")
+        return out
+    size = number * MOMENT_UNITS[unit]
+    moment = [0.0, 0.0, 0.0]
+    moment[k] = float(size) * (1 if direction[0] == "+" else -1)
+    words = f"{_written(abs(number))} {unit}" + ("" if unit == "N·mm" else f" ({_number_words(abs(size))} N·mm)")
+    out.change = {"action": "moment", "on": _pairs(edges), "moment_N_mm": moment}
+    sense = ("+" if moment[k] > 0 else "-") + direction[1]
+    out.line = (f"A moment of {words} about {sense} (by the right-hand rule) on {where}, spread evenly along "
+                f"{'it' if len(edges) == 1 else 'them'}")
+    return out
 
 
 def coordinate(value: Any, sentence: str) -> tuple[Decimal | None, str, list[str]]:
@@ -1799,6 +2124,10 @@ def _probe_on_edge(args: dict[str, Any], wall: str, sentence: str, offer: Offer,
     edges, _, _, reasons = _edges(args.get("edges"), [wall], offer)
     if reasons:
         out.reasons += reasons
+        return out
+    if len(edges) == 1 and (edges[0].hole or edges[0].shape == "curve"):
+        out.reasons.append(f"{'a hole' if edges[0].hole else 'a curved edge'} has no middle on the wall in the map: give the probe's point "
+                           "as x, y and z")
         return out
     if len(edges) != 1 or edges[0].centre_mm is None:
         out.reasons.append(f"{wall} has {len(edges)} edges in {' or '.join(offer.groups[g].words for g in args['edges'] if g in offer.groups)}: "
@@ -1848,7 +2177,8 @@ def _tip_probe(sentence: str, setup: dict[str, Any], offer: Offer, index: int) -
     quote = tip_asked(sentence)
     if quote is None or "probe" not in tools_on_offer(offer) or offer.span is not None or _quote_reason(quote, sentence):
         return None
-    held = {offer.canonical.get((p.get("wall"), p.get("edge")), (p.get("wall"), p.get("edge")))
+    pieces = _pieces(setup)
+    held = {offer.canonical.get(_key(p, pieces), _key(p, pieces))
             for s in setup.get("supports") or [] if isinstance(s, dict) for p in s.get("on") or [] if isinstance(p, dict)}
 
     def held_edges(group: EdgeGroup) -> int:
@@ -1875,6 +2205,57 @@ def _tip_probe(sentence: str, setup: dict[str, Any], offer: Offer, index: int) -
     if typed.reasons:
         return None
     typed.line = f"The tip, the end no support holds: {typed.line[0].lower()}{typed.line[1:]}"
+    return index, "probe", typed, quote, None
+
+
+def _middle_of(wall: dict[str, Any]) -> list[float] | None:
+    """The middle of a flat wall whose outline is a rectangle (four straight sides, each along the box of its corners), with no hole
+    within a hole's own width of it; None for any other wall."""
+    if not isinstance(wall, dict) or (wall.get("shape") or {}).get("is") != "flat":
+        return None
+    outline = next((loop for loop in wall.get("loops") or [] if isinstance(loop, dict) and loop.get("is") == "outline"), None)
+    pieces = (outline or {}).get("pieces") or []
+    if len(pieces) != 4 or any(not isinstance(p, dict) or p.get("is") != "line" for p in pieces):
+        return None
+    corners = [_vec(p.get("from_mm")) for p in pieces]
+    if any(c is None for c in corners):
+        return None
+    middle = [sum(c[k] for c in corners) / 4 for k in range(3)]
+    a, b, c, d = corners  # a rectangle: its diagonals cross at their middles and are as long as each other
+    if (math.dist(a, c) == 0 or abs(math.dist(a, c) - math.dist(b, d)) > 1e-6 * math.dist(a, c)
+            or math.dist([(a[k] + c[k]) / 2 for k in range(3)], [(b[k] + d[k]) / 2 for k in range(3)]) > 1e-6 * math.dist(a, c)):
+        return None
+    for hole in wall.get("holes") or []:
+        centre = _vec(hole.get("centre_mm")) if isinstance(hole, dict) else None
+        width = hole.get("diameter_mm") if isinstance(hole, dict) else None
+        width = width if isinstance(width, (int, float)) else max((hole.get("size_mm") or [0]) if isinstance(hole, dict) else [0])
+        if centre is None or math.dist(centre, middle) <= float(width or 0):
+            return None
+    return middle
+
+
+def _middle_probe(sentence: str, offer: Offer, index: int) -> tuple | None:
+    """A probe at the middle of a panel, when the sentence asks how far its middle moves ("the centre deflection", "how much it flexes
+    in the middle") and no step reads a point (ADR-0171 amendment 19): the middle of the one wall the sentence names, or of the part's one
+    wall, where it is a flat rectangle with no hole there (`_middle_of`); else no probe, and the answer is the largest displacement."""
+    found = MIDDLE_MOVES.search(_plain(sentence))
+    if found is None or "probe" not in tools_on_offer(offer) or offer.span is not None:
+        return None
+    named = [w for entry in names_in(sentence, offer) for w in entry["walls"]]
+    named += [w for w in offer.walls if re.search(rf"(?<![a-z0-9]){w.lower()}(?![a-z0-9])", _plain(sentence))]
+    walls = list(dict.fromkeys(named)) or list(offer.walls)
+    if len(walls) != 1:
+        return None
+    wall = next((w for w in offer.part_map.get("walls") or [] if isinstance(w, dict) and w.get("id") == walls[0]), None)
+    middle = _middle_of(wall) if wall is not None else None
+    if middle is None:
+        return None
+    quote = sentence[found.start():found.end()] if _plain(sentence) == sentence.lower() else found.group(0)
+    if _quote_reason(quote, sentence):
+        return None
+    typed = Typed(walls=[walls[0]], change={"action": "probe", "wall": walls[0], "at_mm": middle})
+    typed.line = (f"The middle of {_walls_words([walls[0]], sentence, offer)}, read at ({', '.join(_mm(v) for v in middle)}) mm: how far "
+                  "it moves and every ply's stress through the thickness there")
     return index, "probe", typed, quote, None
 
 
@@ -3462,8 +3843,19 @@ def _same_point(a: Any, b: list[float]) -> bool:
     return isinstance(a, list) and len(a) == 3 and math.dist([float(v) for v in a], b) <= 1e-3
 
 
-def _keys(on: list[dict[str, str]]) -> set[tuple[str, str]]:
-    return {(p["wall"], p["edge"]) for p in on}
+def _key(place: dict[str, Any], pieces: dict[str, dict[str, Any]] | None = None) -> tuple[str, str]:
+    """Where an `on` entry holds or loads: its wall and its edge's or hole's id; a piece of a whole edge or hole (ADR-0187) as that edge
+    or hole, any other piece (part of one, or of a wall's area) by its own id."""
+    if "piece" in place:
+        piece = (pieces or {}).get(place["piece"]) or {}
+        if "within_mm" not in piece and piece.get("wall") and (piece.get("edge") or piece.get("hole")):
+            return piece["wall"], piece.get("edge") or piece["hole"]
+        return "piece", str(place["piece"])
+    return place.get("wall"), place.get("edge") or place.get("hole")
+
+
+def _keys(on: list[dict[str, str]], pieces: dict[str, dict[str, Any]] | None = None) -> set[tuple[str, str]]:
+    return {_key(p, pieces) for p in on}
 
 
 def _take(items: list[dict[str, Any]], drop: Callable[[dict[str, Any], list], list | None], emptied: list[str],
@@ -3484,9 +3876,9 @@ def _take(items: list[dict[str, Any]], drop: Callable[[dict[str, Any], list], li
     return kept
 
 
-def _off_edges(on: set[tuple[str, str]], item: dict[str, Any], before: list) -> list:
-    """A support's edges without those named."""
-    return [p for p in before if (p["wall"], p["edge"]) not in on]
+def _off_edges(on: set[tuple[str, str]], pieces: dict[str, dict[str, Any]], item: dict[str, Any], before: list) -> list:
+    """A support's edges, holes and pieces without those named."""
+    return [p for p in before if _key(p, pieces) not in on]
 
 
 def _off_pressed_walls(walls: set[str], item: dict[str, Any], before: list) -> list:
@@ -3494,14 +3886,39 @@ def _off_pressed_walls(walls: set[str], item: dict[str, Any], before: list) -> l
     return before if item.get("is") != "pressure" else [w for w in before if w not in walls]
 
 
-def _off_loads(on: set[tuple[str, str]], walls: set[str], item: dict[str, Any], before: list) -> list | None:
-    """A pressure's walls without those named; a force that acts on an edge named, or on a wall named, goes whole."""
+def _off_loads(on: set[tuple[str, str]], walls: set[str], pieces: dict[str, dict[str, Any]], item: dict[str, Any], before: list) -> list | None:
+    """A pressure's walls without those named (a piece it presses kept); a force that acts on an edge named, or on a wall named, goes
+    whole."""
     if item.get("is") == "pressure":
-        return [w for w in before if w not in walls]
+        return [w for w in before if not isinstance(w, str) or w not in walls]
     if item.get("is") == "point force":
         return None if item.get("wall") in walls else before
-    hit = any((p["wall"], p["edge"]) in on or p["wall"] in walls for p in before)
+    hit = any(_key(p, pieces) in on or (p.get("wall") or (pieces.get(p.get("piece")) or {}).get("wall")) in walls
+              for p in before if isinstance(p, dict))
     return None if hit else before
+
+
+def _pieces(setup: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {c["id"]: c for c in setup.get("pieces") or [] if isinstance(c, dict) and isinstance(c.get("id"), str)}
+
+
+def _hole_pieces(on: list[dict[str, str]], setup: dict[str, Any], made_ids: list[str]) -> list[dict[str, str]]:
+    """A step's `on` as a support holds it: each hole's bore as the setup's piece of that whole hole (ADR-0187), the piece the setup
+    has already when it has one, else a new one (C1, C2, ...) added to its `pieces`; an edge as it is."""
+    out = []
+    for place in on:
+        if "hole" not in place:
+            out.append(dict(place))
+            continue
+        pieces = setup.setdefault("pieces", [])
+        same = next((c for c in pieces if isinstance(c, dict) and c.get("wall") == place["wall"] and c.get("hole") == place["hole"]
+                     and "within_mm" not in c), None)
+        if same is None:
+            same = {"id": _next_id(pieces, "C", made_ids), "wall": place["wall"], "hole": place["hole"]}
+            pieces.append(same)
+            made_ids.append(same["id"])
+        out.append({"piece": same["id"]})
+    return out
 
 
 def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, list[str]]]]:
@@ -3510,8 +3927,9 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
 
     - `layup`: a region for each of its 0 degree directions, its walls taken out of every other region; with `completed`, a library
       material completed with stated strengths, that material made one of the setup's own first (in place of one of the same name);
-    - `hold`: a support, its edges taken out of every other support (an edge is held one way);
+    - `hold`: a support, its edges taken out of every other support (an edge is held one way); held in chosen freedoms with its `freedoms`;
     - `force`: an edge force, in place of a force on the same edges along the same axis;
+    - `moment`: an edge moment (ADR-0193 amendment 3), in place of a moment on the same edges about the same axis (ADR-0171 amendment 19);
     - `point force`: a force at a point of one wall, in place of a force at the same point along the same axis;
     - `probe`: a point of a wall where the solve reads the displacement and the plies' stresses, at the heights it names too, unless
       the setup reads that point already (then its heights are added to it);
@@ -3591,13 +4009,14 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                 made_ids.append(ident)
         elif action in ("hold", "free"):
             on = _keys(change["on"])
-            supports[:] = _take(supports, partial(_off_edges, on), emptied, changed)
+            supports[:] = _take(supports, partial(_off_edges, on, _pieces(new)), emptied, changed)
             if action == "free":
                 if not emptied and not changed:
                     raise ChangeRefused(index, "no support holds those edges, so there is nothing to free")
             else:
                 ident = _next_id(setup.get("supports") or [], "S", made_ids)
-                supports.append({"id": ident, "on": [dict(p) for p in change["on"]], "holds": change["holds"]})
+                supports.append({"id": ident, "on": _hole_pieces(change["on"], new, made_ids), "holds": change["holds"],
+                                 **({"freedoms": list(change["freedoms"])} if change["holds"] == "held" else {})})
                 made.append(ident)
                 made_ids.append(ident)
         elif action == "force":
@@ -3608,6 +4027,17 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
             loads[:] = [load for load in loads if load["id"] not in gone]
             ident = _next_id(setup.get("loads") or [], "L", made_ids)
             loads.append({"id": ident, "is": "edge force", "on": [dict(p) for p in change["on"]], "force_N": list(change["force_N"])})
+            made.append(ident)
+            made_ids.append(ident)
+        elif action == "moment":
+            on = _keys(change["on"])
+            gone = [load["id"] for load in loads if load.get("is") == "edge moment" and _keys(load.get("on") or []) == on
+                    and _parallel(list(load.get("moment_N_mm") or [0, 0, 0]), change["moment_N_mm"])]
+            emptied += gone
+            loads[:] = [load for load in loads if load["id"] not in gone]
+            ident = _next_id(setup.get("loads") or [], "L", made_ids)
+            loads.append({"id": ident, "is": "edge moment", "on": [dict(p) for p in change["on"]],
+                          "moment_N_mm": list(change["moment_N_mm"])})
             made.append(ident)
             made_ids.append(ident)
         elif action == "point force":
@@ -3660,7 +4090,7 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                 new["f12_star"] = change["f12_star"]
         elif action == "unload":
             on, walls = _keys(change.get("on") or []), set(change.get("walls") or [])
-            loads[:] = _take(loads, partial(_off_loads, on, walls), emptied, changed)
+            loads[:] = _take(loads, partial(_off_loads, on, walls, _pieces(new)), emptied, changed)
             if not emptied and not changed:
                 raise ChangeRefused(index, "no load acts there, so there is nothing to take off")
         else:
@@ -3669,7 +4099,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     return new, effects
 
 
-REPLACED = {"layup": "the layup", "hold": "the support", "force": "the force", "point_force": "the force", "pressure": "the pressure",
+REPLACED = {"layup": "the layup", "hold": "the support", "force": "the force", "point_force": "the force", "moment": "the moment",
+            "pressure": "the pressure",
             "material": "the stated material of that name", "bond_walls": "the bond of those two walls"}
 
 
@@ -3768,6 +4199,20 @@ def _second_run(first: str | None, then: str) -> str:
     return "a design ends with its own solve, which checks it, so the plan holds no solve beside it"
 
 
+ZERO_SAID = re.compile(r"(?<![\d.])0\s*(?:°|º|deg\w*)|\bzero\s+deg\w*")
+
+
+def _zero_read(quote: str, typed: list["Typed | None"], offer: Offer) -> bool:
+    """Whether words left unread name 0 degrees along a direction that a kept layup step set: "with 0 deg along the chord" beside a
+    layup whose 0 degrees lie along the part's chord."""
+    if not ZERO_SAID.search(_plain(quote)):
+        return False
+    set_along = [r["zero_degrees"] for t in typed if t is not None and t.change and t.change.get("action") == "layup"
+                 for r in t.change.get("regions") or [] if isinstance(r.get("zero_degrees"), list)]
+    return any(d["vector"] is not None and any(_parallel(d["vector"], v) and _dot(d["vector"], v) > 0 for v in set_along)
+               and _direction_named(ident, quote, offer) for ident, d in offer.directions.items())
+
+
 def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: Checker) -> Checked:
     """A part's plan judged against the sentence, the map and the setup it was worked out on (see the module). A question asked back
     stands alone, with no step; otherwise every check must pass, or the plan is not kept and each reason says which step failed and why."""
@@ -3783,7 +4228,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     # number the view showed by the word it names it by ("the hole of 16 mm", ADR-0139 amendment 1)
     # The view read here is the one with no past job in it (ADR-0222 amendment 5): a number only a past job wrote is not one the
     # question may write, so a question back can carry nothing of a past job's setup.
-    out, steps = _opened(raw, sentence, " ".join(group.words for group in offer.groups.values()), shown_numbers(part_view(sentence, offer)))
+    # (an edge's or a hole's own group, amendment 20, is not text a question may copy: its sizes stand in the view by their words)
+    ends = " ".join(group.words for group in offer.groups.values() if not group.id.startswith(("edge-", "hole-")))
+    out, steps = _opened(raw, sentence, ends, shown_numbers(part_view(sentence, offer)))
     material_asked = material_question(sentence, offer)
     if material_asked is not None:  # in the server's words, whatever the model planned or asked (ADR-0171 amendment 5)
         return Checked(question=material_asked, unread=out.unread)
@@ -3802,9 +4249,11 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     quotes = [s.get("quote") if isinstance(s, dict) and isinstance(s.get("quote"), str) else "" for s in steps]
     stated: dict[str, Any] | None = None  # the ply material a material step states, for a layup after it
     bond_asked: str | None = None  # an adhesive's values a bond needs and the sentence does not give, asked back (ADR-0171 amendment 9)
-    # a buckling load asked for with no size given is found on a reference load (amendment 16)
-    finds_buckling = (any(isinstance(s, dict) and s.get("tool") == "buckling" for s in steps)
-                      and bool(BUCKLING_ASKED.search(_plain(sentence))))
+    # a buckling load asked for with no size given is found on a reference load (amendment 16), as is a load at which the first ply
+    # fails, asked of a static check (amendment 19)
+    tools = {s.get("tool") for s in steps if isinstance(s, dict)}
+    finds_load = ("buckling" if "buckling" in tools and BUCKLING_ASKED.search(_plain(sentence))
+                  else "failure" if tools & {"solve", "study"} and FAILURE_LOAD_ASKED.search(_plain(sentence)) else None)
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -3872,7 +4321,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
                 and isinstance(s["args"].get("material"), str) and library_partial(s["args"]["material"]) is not None for s in steps):
             continue  # the strengths a library material lacks, stated: the layup of that material reads them from the sentence itself
         typed = (_bond(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:]) if tool == "bond_walls"
-                 else _typed(tool, args, sentence, offer, stated, reference=finds_buckling))
+                 else _typed(tool, args, sentence, offer, stated, reference=finds_load, quote=quote))
         if typed.ask is not None and not typed.reasons:
             bond_asked = bond_asked or typed.ask
             continue
@@ -3893,6 +4342,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     total = len(planned) + (1 if solved_at is not None else 0)  # the check the software adds before the solve
     if total > MAX_STEPS:
         out.reasons.append(f"the plan has {total} steps with the check the software adds; a plan has at most {MAX_STEPS}")
+    # words naming the 0 degree direction a kept layup step set are read, whatever the model listed (ADR-0171 amendment 20)
+    out.unread = [u for u in out.unread if not _zero_read(str(u.get("quote") or ""), [entry[2] for entry in planned], offer)]
     out.reasons += run_leaves_out(out.unread, ran=solved_at is not None, changes=any(entry[2] is not None for entry in planned),
                                   refused=bool(out.reasons))
     if out.reasons:
@@ -3907,7 +4358,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         out.reasons.append(f"step {changes[exc.index - 1][0]}: {exc.reason}")
         return out
     if solved_at is not None and run_tool in ("solve", "study", "cases") and not any(entry[1] == "probe" for entry in planned):
-        tip = _tip_probe(sentence, setup, offer, solved_at)
+        tip = _tip_probe(sentence, setup, offer, solved_at) or _middle_probe(sentence, offer, solved_at)
         if tip is not None:  # the tip the sentence asks how far it moves, read where the solve reads it (ADR-0171 amendment 15)
             at = next(n for n, entry in enumerate(planned) if entry[1] == run_tool)
             planned.insert(at, tip)

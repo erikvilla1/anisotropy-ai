@@ -83,18 +83,22 @@ def test_the_wings_edge_groups_are_its_ends_and_two_walls_edges_along_one_seam_a
     assert wing.canonical[("W5", "E1")] == ("W1", "E4") and wing.canonical[("W5", "E2")] == ("W2", "E4"), "the root rib's edges are the skins'"
 
 
-def test_a_plates_edge_groups_are_its_four_ends_and_its_free_edges():
+def test_a_plates_edge_groups_are_its_four_ends_its_free_edges_and_each_holes_bore():
     groups = groups_of("plate-two-holes")
     assert [(g["id"], g["is"], g["edges"], g["length_mm"]) for g in groups.values()] == [
         ("end-x-low", "the end at x = 0 mm", 1, 80.0), ("end-x-high", "the end at x = 200 mm", 1, 80.0),
         ("end-y-low", "the end at y = 0 mm", 1, 200.0), ("end-y-high", "the end at y = 80 mm", 1, 200.0),
-        ("free-W1", "every edge of W1, none meeting another wall", 4, 560.0)]
+        ("free-W1", "every edge of W1, none meeting another wall", 4, 560.0),
+        ("hole-W1-H1", "the bore of hole H1 of W1 (round, 10 mm across, its centre at (50, 40, 3) mm)", 1, 31.4),
+        ("hole-W1-H2", "the bore of hole H2 of W1 (round, 16 mm across, its centre at (150, 40, 3) mm)", 1, 50.3)]
+    # each of its four edges is an end alone, so none is offered again by its own id (ADR-0171 amendment 20)
     assert "end-z-low" not in groups, "a plate 3 mm thick has no ends across its thickness: its edges' middles lie at mid-thickness"
 
 
 def test_a_tees_stiffener_top_is_an_end_and_a_solids_two_walls_keep_their_own_edges():
     groups = groups_of("t-joint")
-    assert list(groups) == ["end-x-low", "end-x-high", "end-y-low", "end-y-high", "end-z-high", "free-W1", "free-W2"]
+    assert list(groups) == ["end-x-low", "end-x-high", "end-y-low", "end-y-high", "end-z-high", "free-W1", "free-W2",
+                            "edge-W1-E2", "edge-W1-E3", "edge-W2-E1", "edge-W2-E2"], "an edge sharing an end with another wall's is its own too"
     assert (groups["end-z-high"]["is"], groups["end-z-high"]["walls"], groups["end-z-high"]["edges"]) == ("the end at z = 44 mm", ["W2"], 1)
     assert (groups["end-y-low"]["walls"], groups["end-y-low"]["edges"]) == (["W1", "W2"], 2), "a solid's walls each have their part of a face"
     tee = offer("t-joint")
@@ -1319,7 +1323,7 @@ def test_the_repairs_values_are_read_only_where_the_words_tie_them():
 REFUSALS = [
     # (what, plan, sentence, part, the reasons)
     ("a tool not on offer", plan(step("check", "check it")), "check it", "skin-panel-surface",
-     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, probe, bond_walls, solve, study, "
+     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, moment, pressure, criterion, free, unload, probe, bond_walls, solve, study, "
       "cases, buckling, design, repair, answer"]),
     ("a quote the sentence does not hold", plan(step("solve", "run it twice")), "solve it", "skin-panel-surface", None),
     ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),
@@ -1360,7 +1364,7 @@ REFUSALS = [
                                                    side="side_a", distribution="sine")), "press W1 with 2 kPa on side A", "skin-panel-surface",
      ["step 1: the sentence does not say the pressure varies as a sine; a pressure is uniform unless the sentence says so"]),
     ("a support of no kind", with_args(plan(PANEL_PLAN["steps"][1]), 1, holds=None), "clamp the end at x = 0", "skin-panel-surface",
-     ["step 1: a support is clamped, pinned or simply supported, and this one names none of them"]),
+     ["step 1: a support is clamped, pinned, simply supported or held in chosen freedoms, and this one names none of them"]),
     ("a support on no edge", with_args(plan(PANEL_PLAN["steps"][1]), 1, edges=None), "clamp the end at x = 0", "skin-panel-surface",
      ["step 1: a support names the edge groups it goes on"]),
     ("a force with no unit", with_args(plan(PANEL_PLAN["steps"][2]), 1, unit=None), "pull the end at x = 200 with 2 kN", "skin-panel-surface",
@@ -1777,7 +1781,7 @@ def test_a_pull_along_the_panels_shorter_side_makes_that_side_the_coupons_length
     (plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["all"], material="im7-8552", layup="[0/90]2s"), step("coupon", "pull it"),
           service=None), "Lay up IM7/8552 [0/90]2s and pull it", "open-hole-panel-surface", "the coupon step is the plan's only step"),
     (plan(step("coupon", "pull it"), service=None), "pull it and read the stress at the holes", "skin-panel-surface",
-     "step 1: coupon is not a tool on offer here; the tools are material, layup, hold, force, point_force, pressure, criterion, free, unload, "
+     "step 1: coupon is not a tool on offer here; the tools are material, layup, hold, force, point_force, moment, pressure, criterion, free, unload, "
      "probe, bond_walls, solve, study, cases, buckling, design, repair, answer"),
     (plan(step("coupon", "pull it hard"), service=None), "pull it and read the stress at the hole", "open-hole-panel-surface",
      "step 1: "),
