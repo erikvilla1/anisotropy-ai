@@ -5169,9 +5169,11 @@ def _stages_for(request: Request, engine, actor: str, kind: str, ask: str, proje
 
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
-                    endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True, sized: bool = False) -> AgentRequestOutput:
+                    endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True, sized: bool = False,
+                    designs: list[dict[str, Any]] | None = None) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
-    before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body."""
+    before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body. `designs`: the
+    library's designs close to a part's sentence with no part yet, shown to the model that lists the stages (ADR-0215 amendment 3)."""
     _orchestrator_on(request)
     engine = _records_engine(request)
     calls: list[ModelCall] = []
@@ -5187,7 +5189,7 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
             part_map = getattr(request.state, "part_map", None)  # a length that is a size of the part held is the part's own
             made = _stages_for(request, engine, actor, kind, ask, project_id, lambda answer: orchestrator.make_stages(
                 _assistant(request, actor), ask, kind, calls, part_held, answer=answer, sized=sized,
-                sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None))
+                sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None, designs=designs))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
@@ -6855,8 +6857,10 @@ def work_a_part_request(actor: Actor, request: Request, response: Response,
         if held:
             _read_part(request, problem.part_map, problem.setup)
 
+    # before its part, the model that lists the stages is shown the library's designs close to the sentence (ADR-0215 amendment 3)
+    designs = None if held else _designs_for(request, actor, problem.ask)[0]
     return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS, project_id=model_id, part_held=held,
-                           sized=held and _is_sized(request, actor, problem.design))
+                           sized=held and _is_sized(request, actor, problem.design), designs=designs)
 
 
 @app.get(PART_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)

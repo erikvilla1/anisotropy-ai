@@ -1,6 +1,6 @@
 # ADR-0215: A part is matched to a library design by fitting the design's named sizes to it, and its sizes change only when the redrawn part is the same part
 
-- Status: Proposed; a design built with any moves is fitted by drawing it since amendment 1; a solid file is matched at its mid-surface and a part no design is rebuilt from its file (ADR-0226) since amendment 2; a matched file taken moves onto its drawing with its setup by [ADR-0226](ADR-0226-any-flat-part-read-from-a-file-is-rebuilt-as-named-sizes-and-drawn-again-to-prove-it.md) amendment 1
+- Status: Proposed; a design built with any moves is fitted by drawing it since amendment 1; a solid file is matched at its mid-surface and a part no design is rebuilt from its file (ADR-0226) since amendment 2; a matched file taken moves onto its drawing with its setup by [ADR-0226](ADR-0226-any-flat-part-read-from-a-file-is-rebuilt-as-named-sizes-and-drawn-again-to-prove-it.md) amendment 1; a sentence with no part yet shows the list of stages the library's designs since amendment 3
 - Date: 2026-12-10
 - Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes" and "everything should be on and i approve the plan", on the design library build plan) | Drafted by: Claude Code
 - Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_fit.py`, `fea/tests/test_part_fit.py`, `api/src/anisotropy_api/schemas.py` (`model_problem`), `lib/studio-api.ts` (`readKeptModel`)
@@ -193,3 +193,30 @@ works on it as on a library design (ADR-0226).
 **Evidence.** `test_a_solid_file_of_a_library_design_is_matched_to_it_at_its_mid_surface` (fea/tests/test_part_rebuild.py): the
 lightened plate as a 3 mm solid is matched and changeable; it was not before.
 
+
+## Amendment 3, 2026-12-13 (a sentence with no part yet: the list of stages is shown the library's designs; within the plan the founder approved, found by its walkthrough on the live site)
+
+**Context.** The design library's last step walks a rib from one sentence to a solved result on the live site. "Create a composite UAV
+wing rib with a 450 mm chord, three holes and interfaces for two spars." found the library's flat wing rib (`designs/find`, score 0.83),
+yet the request ended in a question before any stage: "The rib can be drawn as a flat panel 450 mm long with round holes, but its depth
+is not given: how deep is the rib across the chord, in mm?" The model that lists the stages is told only what the cad agent's planner
+says of itself ("a flat panel and its round holes") and that `use_design` serves "one of the designs shown", but it is shown none: the
+designs reach only the cad agent's own stage, which the question kept from running. Told "use the library's flat wing rib", the same
+request drew the rib from the design with six sizes proposed, as the decision intends.
+
+**Options.** (1) Change the planner's line to name the library: it would claim designs for every sentence, found or not. (2) Have code
+refuse a question when a design was found: a sentence that names a rib and no size may rightly be asked for its chord. (3) Show the model
+that lists the stages the designs found for the sentence, by name and what each is, with the rule that the cad agent's stage draws one
+and proposes the sizes the sentence leaves out: chosen.
+
+**Decision.** Before a part is held, `POST /v1/part-requests` finds the designs as the cad agent's stage does (`_designs_for`, the
+requester's own and the library's) and `orchestrator.stages_view` shows them as `library_designs`: each design's name and what it is,
+nothing of its sizes, with `LIBRARY_DESIGNS_RULE` ("A size the sentence leaves out is then no reason to ask: list the cad agent's
+stage."). None found, or a part held, and the view is as before. The practice runner and the bank's live runner show the same designs
+(`part_start.library_for`), so a practice run and a bank check see what the route shows.
+
+**Evidence.** `test_before_a_part_is_held_the_library_designs_close_to_the_sentence_are_shown_by_name_with_the_rule_that_the_cad_stage_draws_one`
+and `test_a_statement_with_no_part_shows_the_list_the_library_designs_its_words_find_and_a_held_part_does_not_look`
+(api/tests/test_orchestrator.py). Two questions in the orchestrator's bank: the rib sentence above (one stage, cad alone, no question
+back) and "Make me a rib for my wing." (cad alone, or a question for the chord or the airfoil). A real-model check of those two is owed
+before the change is trusted.

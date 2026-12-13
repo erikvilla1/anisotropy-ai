@@ -1272,10 +1272,13 @@ def woven_material(material_id: str) -> bool:
     return WOVEN.search(architecture.lower()) is not None
 
 
-# what a sentence asks that only a ply's strengths answer: a failure, a strength ratio, a margin, a criterion (never "maximum stress"
-# alone, which a largest stress also is)
+# what a sentence asks that only a ply's strengths answer: a failure, a strength ratio, a margin, a criterion, also one named by its
+# words as what the part is judged by ("is it OK by max stress", "a maximum-stress check"; ADR-0171 amendment 18). Never "maximum
+# stress" alone, which a largest stress also is
 STRENGTH_ASKED = re.compile(r"\bfail\w*|\bstrengths?\b|\bstrong\b|\bmargins?\b|\bsafety\b|\ballowables?\b|\bcriteri\w*|\btsai\b|"
-                            r"\bfirst[\s-]*ply\b|\breserve\s+factors?\b")
+                            r"\bfirst[\s-]*ply\b|\breserve\s+factors?\b|\bbreaks?\b|\bruptures?\b|"
+                            r"\b(?:by|using|with|per|under|to|on|against)\s+(?:the\s+)?max(?:imum)?[\s_-]*st(?:ress|rain)\b(?!\s+(?:of|at|in)\b)|"
+                            r"\bmax(?:imum)?[\s_-]*st(?:ress|rain)[\s-]+(?:theory|check|ratios?|index|indices)\b")
 STRENGTH_SAID = {"F1t": "longitudinal tensile strength F1t", "F1c": "longitudinal compressive strength F1c", "F2t": "transverse tensile strength F2t",
                  "F2c": "transverse compressive strength F2c", "F6": "in-plane shear strength F6"}
 
