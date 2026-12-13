@@ -34,6 +34,8 @@ What is carried, and how:
   piece's name (amendment 34);
 - an edge force: each component of the total is a force along that freedom on its edge; a total over several edges is shared by
   their lengths, as the part spreads it evenly per unit length;
+- a moment on edges: each component of its total, in N mm, is a total on the turn about that axis (freedoms 4 to 6) of its edge,
+  shared as a force is (amendment 35);
 - a pressure in kPa is the plate's in MPa, positive when it pushes on the upper side.
 
 What makes a model no plate is said in a sentence each (`reasons`): more or other than one flat wall, a wall that is no rectangle
@@ -286,8 +288,6 @@ def plate_of(part_map: dict, setup: dict, element_size_mm: float | None = None) 
         elif load["is"] == "pressure" and ("varies" in load or "acts" in load):
             reasons.append(f"{load['id']} varies along a line or acts along a direction (ADR-0169 amendment 12), and a plate's pressure is "
                            "uniform or a sine along its own normal")
-        elif load["is"] == "edge moment":  # the plate's own moment load is not checked against a hand calculation yet, nor offered on its page
-            reasons.append(f"{load['id']} is a moment on an edge, which the plate engine does not offer yet")
         elif load["is"] == "pressure":
             on_top = (load["pushes_on"] == "side_a") == side_a_up
             pressure = load["pressure_kPa"] * MPA_PER_KPA * (1.0 if on_top else -1.0)
@@ -300,11 +300,17 @@ def plate_of(part_map: dict, setup: dict, element_size_mm: float | None = None) 
             names = [edge_of(entry, load["id"], force=True) for entry in load["on"]]
             if any(name is None for name in names):
                 continue
+            if any(name not in lengths for name in names):  # a piece of the wall's area: the setup's check refuses a force there
+                reasons.append(f"{load['id']} is on a piece of the wall's area, and a plate's forces and moments from a part are on whole edges")
+                continue
+            # a moment on edges (ADR-0193 amendment 3) is a total on the turns about the part's axes, the plate's freedoms 4 to 6, in N mm
+            moment = load["is"] == "edge moment"
             whole = sum(lengths[name] for name in names)
             for name in names:
                 share = lengths[name] / whole
                 loads.extend({"region": name, "dof": dof, "total": component * share}
-                             for dof, component in enumerate(load["force_N"], start=1) if component != 0.0)
+                             for dof, component in enumerate(load["moment_N_mm" if moment else "force_N"], start=4 if moment else 1)
+                             if component != 0.0)
     values["supports"], values["loads"], values["regions"] = supports, loads, regions
     left_out = tuple(words for key, words in (("probes", "its probes, the points where the part's solve reads a displacement"),
                                               ("refine", "where its mesh is made finer")) if setup.get(key))
@@ -383,11 +389,9 @@ def part_of(spec) -> AsPart:
                                "is not a sine")
             used.add(load.region)
             continue
-        if load.dof > 3:
-            reasons.append(f"{what} is a moment on {load.region}, which the plate engine does not offer yet, so it is not carried to a part")
         if load.region in ("Face", "Hole"):
-            reasons.append(f"{what} is a force spread over {'the whole face' if load.region == 'Face' else 'the hole'}, and a part's "
-                           "forces are along edges or at points")
+            reasons.append(f"{what} is a {'moment' if load.dof > 3 else 'force'} spread over {'the whole face' if load.region == 'Face' else 'the hole'}, "
+                           f"and a part's {'moments are along edges' if load.dof > 3 else 'forces are along edges or at points'}")
         place(load.region, what)
     asked = list(spec.output.fpf_criteria)
     if len(asked) > 1 or any(name not in PART_CRITERIA for name in asked):
@@ -497,11 +501,16 @@ def setup_of(spec, part_map: dict) -> dict[str, Any]:
         supports.append(entry)
     forces: dict[str, list[float]] = {}
     loads: list[dict[str, Any]] = []
+    moments: dict[str, list[float]] = {}
     for load in spec.loads:
-        if load.pressure is None:
+        if load.pressure is None and load.dof <= 3:
             forces.setdefault(load.region, [0.0, 0.0, 0.0])[load.dof - 1] += load.total
+        elif load.pressure is None:  # a total on a turn is a moment, N m in SI (ADR-0054 amendment 3): the part's is in N mm
+            moments.setdefault(load.region, [0.0, 0.0, 0.0])[load.dof - 4] += load.total / MM
     for region, force in forces.items():
         loads.append({"id": f"L{len(loads) + 1}", "is": "edge force", "on": [where[region]], "force_N": [_plain(f) for f in force]})
+    for region, moment in moments.items():
+        loads.append({"id": f"L{len(loads) + 1}", "is": "edge moment", "on": [where[region]], "moment_N_mm": [_plain(m) for m in moment]})
     for load in spec.loads:
         if load.pressure is not None:
             on_top = load.pressure > 0  # a plate's pressure is positive pressing on its top face
