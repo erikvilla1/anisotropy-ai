@@ -2352,6 +2352,57 @@ test("with a model on, a message is read into a card the engineer ticks: what is
   expect(calls.checks).toHaveLength(0);
 });
 
+test("a load the message states and its card does not apply keeps the setup from being called ready until the load is set (ADR-0088 amendment 12)", async ({ page }) => {
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  const calls = { checks: [] as unknown[], solves: [] as unknown[] };
+  await mockApi(page, calls);
+  let reads = 0;
+  await page.route(API, async (route) => { // a model behind the API: its reading, as the source guard would keep it
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path !== "/v1/workspace/proposals" || request.method() !== "POST") return route.fallback();
+    reads += 1;
+    const take = (key: string, label: string, value: string, unit: string | null, quote: string, written = value, writtenUnit = unit) =>
+      ({ key, label, value, unit, written_value: written, written_unit: writtenUnit, quote });
+    const answer = { run_id: `run-p${reads}`, writer: "anthropic", model: "claude-stand-in", conditions: [], question: null, reason: null, supports: [], loads: [], unread: [] };
+    if (reads === 1) return json({ ...answer, proposals: [take("filled_by", "Name", "A. Engineer", null, "I am A. Engineer")],
+      dropped: [{ key: "force", reason: "'N per finger of width' is not a unit the engine knows" }] });
+    return json({ ...answer, dropped: [], proposals: [take("force", "Force applied (N)", "2000", "N", "pull it with 2 kN", "2", "kN")] });
+  });
+  await page.goto("/workspace/fea?for=coupon");
+  const message = page.getByLabel("Message the coupon assistant", { exact: true });
+  await hydrated(message);
+  await page.getByRole("button", { name: "Start from the IM7/8552 example" }).click();
+  await message.fill("I am A. Engineer, pull it with 80 N per finger of width");
+  await message.press("Enter");
+  const card = page.getByTestId("proposal-card");
+  await expect(card.getByTestId("proposal-dropped")).toContainText("not a unit the engine knows");
+  await card.getByTestId("proposal-apply").click();
+  const check = page.getByTestId("chat-check").last();
+  await expect(check).toHaveAttribute("data-state", "ready"); // every check passes
+  await expect(check.locator("h4")).toHaveText("One value from your message is not set"); // and still it is not called ready
+  await expect(check.getByTestId("chat-unset")).toContainText("Load: 'N per finger of width' is not a unit the engine knows.");
+  await expect(check.getByTestId("chat-unset")).toContainText("A run now uses the setup’s own value there, not your message’s.");
+  await expect(check.getByTestId("chat-set-unset")).toHaveText("Set load");
+  await expect(check.getByTestId("chat-run")).toHaveText("Run without it");
+  await expect(page.getByTestId("project-status")).toHaveText("Set the load your message states first: a run now uses the setup’s own.");
+  await expect(page.getByTestId("project-status")).toHaveAttribute("data-state", "unset");
+  // said again in words the reader takes, the load is the engineer's, and the setup is ready
+  await message.fill("pull it with 2 kN");
+  await message.press("Enter");
+  await page.getByTestId("proposal-card").last().getByTestId("proposal-apply").click();
+  await expect(page.getByTestId("chat-check")).toHaveCount(2);
+  await expect(page.getByTestId("chat-check").last().locator("h4")).toHaveText("Ready to run");
+  await expect(page.getByTestId("chat-check").last().getByTestId("chat-unset")).toHaveCount(0);
+  await expect(page.getByTestId("chat-run")).toHaveText("Run analysis");
+  await expect(page.getByTestId("project-status")).toHaveAttribute("data-state", "ready");
+  expect(calls.solves).toHaveLength(0);
+  expect(browserErrors).toEqual([]);
+});
+
 test("a problem typed in the start box waits for the assistant's status and is read whole; a plain list of plies goes in as listed (ADR-0144 amendment 10, ADR-0088 amendment 7)", async ({ page }) => {
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
   const asked: string[] = [];

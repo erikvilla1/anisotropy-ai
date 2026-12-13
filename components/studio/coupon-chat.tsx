@@ -16,6 +16,7 @@ import { appliedOf } from "@/lib/applied";
 import { workingFor, workingOf, type FoundWorking } from "@/lib/result-working";
 import dynamic from "next/dynamic";
 import { alreadySet, couponOffer, couponRowsFrom, plateLater, plateLines, proposalLabel, proposalNote, plateOffer, plateWith, unreadLines } from "@/lib/proposals";
+import { rowsOf, statedUnset, stillUnset, unsetName } from "@/lib/stated-unset";
 import { plateValues, regionsHere, type PlateLists } from "@/lib/studio-plate";
 import { ownWords, plateFromCoupon, readPlateEdit } from "@/lib/plate-edits";
 import { followedAnswer, type FollowedAsk } from "@/lib/followed-ask";
@@ -1081,11 +1082,14 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     if (notes.length) add({ role: "assistant", kind: "text", tone: "problem", title: "Not applied", body: <ul className="chat-understood">{notes.map((n) => <li key={n}>{n}</li>)}</ul> });
     const lists = plateWith(plateRef.current, answer, ticked);
     const onPlate = lists.supports.length > plateRef.current.supports.length || lists.loads.length > plateRef.current.loads.length;
-    if (!Object.keys(rows).length && !onPlate) return null;
+    const layupNote = notes.find((n) => n.startsWith("Layup ")) ?? null;
+    if (!Object.keys(rows).length && !onPlate) { runner.setUnset(statedUnset(answer.dropped, rows, formRef.current, layupNote)); return null; }
     // a new test clears a standard it is not under (ADR-0072); a plate is made as the tree's Plate makes it (ADR-0088 amendment 9)
     const { test: made, ...rest } = rows;
     const next: StudioForm = !Object.keys(rows).length ? formRef.current
       : made === PLATE_TEST && formRef.current.test !== PLATE_TEST ? mergeRows(asPlate(formRef.current), rest) : mergeRows(formRef.current, rows);
+    // what the message stated and this card did not apply stands beside the setup until its rows change (ADR-0088 amendment 12)
+    runner.setUnset(statedUnset(answer.dropped, rows, next, layupNote));
     versions.attribute("assistant", lastSaid.current); // applied from the message, ticked by the engineer
     if (next !== formRef.current) setForm(next);
     if (onPlate) setPlate(lists);
@@ -1546,6 +1550,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const blocking = items.filter((i) => i.state === "fail" || i.state === "missing");
     const warnings = items.filter((i) => i.state === "warn");
     const passed = items.filter((i) => i.state === "pass").length;
+    // a value the message stated that its card did not apply: the check passes, and a run would use the setup's own (ADR-0088 amendment 12)
+    const unset = latest && result.state === "ready" ? stillUnset(runner.unset, form) : [];
+    const named = (key: string) => unsetName(key, (k) => labelOf(k, unitsOf(form)));
     const stepsFor = (rows: string[]) => [...new Set(rows.map((label) => stepOfKey(fieldByLabel[label]?.key ?? "")))];
     const fixLink = (item: CheckAnswer["checklist"]["items"][number], word = "Fix under") => {
       const target = allTests ? panelToFix(item) : tabToFix(item); // the full form's step panel, or the model tree's tab (ADR-0111)
@@ -1556,8 +1563,14 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     };
     return (
       <div data-testid="chat-check" data-state={result.state}>
-        <h4>{checkTitle(result.state === "ready", blocking.length, asked)}</h4>
+        <h4>{checkTitle(result.state === "ready", blocking.length, asked, unset.length)}</h4>
         <p>{passed} of {items.length} checks passed.</p>
+        {unset.length ? (
+          <div data-testid="chat-unset">
+            <ul className="chat-issues">{unset.map((u) => <li key={u.key}><CircleAlert size={14} /> <span><strong>{named(u.key)}:</strong> {u.reason.replace(/\.$/, "")}.</span></li>)}</ul>
+            <p className="chat-note">A run now uses the setup&rsquo;s own {unset.length === 1 ? "value" : "values"} there, not your message&rsquo;s. Set {unset.length === 1 ? "it" : "them"} on the left or say {unset.length === 1 ? "it" : "them"} again.</p>
+          </div>
+        ) : null}
         {blocking.length ? (
           // each item takes its rows in place on the latest check (ADR-0062 amendment 2); its link still opens the panel that holds them
           <CheckIssues items={blocking} form={form} units={unitsOf(form)} live={latest && !checking} allTests={allTests} onApply={(rows, echo) => answer(echo, rows)}
@@ -1572,7 +1585,12 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         <details className="chat-details"><summary>All checks</summary>
           <ul className="chat-allchecks">{items.map((i) => <li key={i.id} data-state={i.state}>{i.state === "pass" ? "✓" : i.state === "warn" ? "!" : "✕"} {i.label}: {checkText(i)}</li>)}</ul>
         </details>
-        {latest && !ran && result.state === "ready" ? (
+        {latest && !ran && result.state === "ready" && unset.length ? (
+          <div className="chat-actions">
+            <button type="button" className="chat-primary" onClick={() => reveal(rowsOf(unset[0].key))} data-testid="chat-set-unset"><SlidersHorizontal size={14} /> Set {named(unset[0].key).toLowerCase()}</button>
+            <button type="button" className="chat-secondary" onClick={run} disabled={isActive(job?.state)} data-testid="chat-run"><Play size={14} /> Run without it</button>
+          </div>
+        ) : latest && !ran && result.state === "ready" ? (
           <div className="chat-actions">
             <button type="button" className="chat-primary" onClick={run} disabled={isActive(job?.state)} data-testid="chat-run"><Play size={14} /> Run analysis</button>
             <button type="button" className="chat-secondary" onClick={() => showPanel(allTests ? "mesh" : "geometry")}><SlidersHorizontal size={14} /> Edit the setup</button>
