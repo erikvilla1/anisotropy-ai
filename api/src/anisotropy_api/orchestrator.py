@@ -77,6 +77,21 @@ NO_PART_YET = ("No part is drawn or brought in yet. The cad agent's stage comes 
                "sentence, and the part is drawn from it. The other agents' stages come after it and work on the drawn part.")
 
 
+# A part's request before its part, when the library holds designs close to its words (ADR-0215 amendment 3): the model that lists the
+# stages is shown each by its name and what it is, with the rule that the cad agent's stage draws one at the sizes the sentence gives and
+# proposes the rest from it. Told only of a flat panel and its holes, it read a wing rib as a panel with no depth and asked for one.
+LIBRARY_DESIGNS_RULE = ("The library holds these designs close to the sentence's words, each a whole part drawn at named sizes. When the "
+                        "part the sentence describes is one of them, the cad agent's stage draws that design: each size the sentence gives "
+                        "is set, and every size it leaves out is proposed from the design and shown to the engineer to change. A size "
+                        "the sentence leaves out is then no reason to ask: list the cad agent's stage.")
+
+
+def library_designs(found: list[dict[str, Any]] | None) -> list[dict[str, str]]:
+    """The library's designs a sentence with no part yet is shown beside the agents, from what `part_start.library_for` answers: each by
+    its name and what it is, nothing of its sizes (the cad agent's own stage is shown those)."""
+    return [{"name": str(entry["name"]), "is": str(entry["words"])} for entry in found or []]
+
+
 # A part's request before its part (amendment 21): a statement may be a kind of work that a page of its own still sets up, because the
 # one model cannot state it yet. The model that lists the stages may answer with that page's name (`opens`) and nothing else; the request
 # then ends with no stage, and the part's page carries the whole statement to that page. A closed list, each with what it takes, in
@@ -202,15 +217,19 @@ def shared_tools(kind: str) -> list[dict[str, str]]:
     return [{"name": t, "does": words[t][0]} for t, owner in planner.owners().items() if owner is None and t in names]
 
 
-def stages_view(sentence: str, kind: str, refused: dict[str, Any] | None = None, part_held: bool = True, sized: bool = False) -> dict[str, Any]:
+def stages_view(sentence: str, kind: str, refused: dict[str, Any] | None = None, part_held: bool = True, sized: bool = False,
+                designs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """What the model is shown to choose the stages: the sentence, the kind of project, the most stages, the agents and the tools any
-    working stage has; with a list of its own that was refused, that list and the reasons. Nothing of the project itself."""
+    working stage has; with a list of its own that was refused, that list and the reasons. Nothing of the project itself. Before a part
+    is held, `designs` (what `part_start.library_for` finds for the sentence) are shown by name with `LIBRARY_DESIGNS_RULE`."""
     view: dict[str, Any] = {"sentence": sentence, "project": kind, "most_stages": MAX_STAGES, "agents": offer(kind, part_held, sized),
                             "tools_of_any_working_stage": shared_tools(kind)}
     if not part_held:
         view["no_part_yet"] = NO_PART_YET
         view["pages_of_their_own"] = {"rule": OPENS_RULE, "pages": [{"page": page, "takes": takes, "runs": pages_runs(page)}
                                                                     for page, takes in OPENS.items()]}
+        if designs:
+            view["library_designs"] = {"rule": LIBRARY_DESIGNS_RULE, "designs": library_designs(designs)}
     if sized:
         view["part_is_a_design"] = PART_IS_A_DESIGN
     if refused is not None:
@@ -599,19 +618,20 @@ def resume(earlier: list[dict[str, Any]], answer: str | None) -> list[dict[str, 
 
 
 def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held: bool = True, answer: str | None = None,
-                sized: bool = False, sizes_mm: list[Decimal] | None = None) -> Staged:
+                sized: bool = False, sizes_mm: list[Decimal] | None = None, designs: list[dict[str, Any]] | None = None) -> Staged:
     """The stages for a sentence on a project of that kind: `staged`, a `question` asked back, `refused` with why, or `unavailable`
     with no model (the page then asks the open page's planner as before). `answer` is the part of the sentence that answers a stage's
     question back, when it does (`answer_of`): the first working stage carries it (`carry_answer`). A list that leaves a quantity of
     the sentence in no stage is refused like any other fault of a list, so the model is asked once more with what it left out
     (`check_carried`, amendment 16); `sizes_mm` are the held part's own lengths. Before a part is held, a sentence that is a page's own
-    work ends `done` with that page (`opens`) and its fixed reason, and no stage (amendment 21)."""
+    work ends `done` with that page (`opens`) and its fixed reason, and no stage (amendment 21); `designs` are the library's designs
+    close to the sentence, shown by name before a part is held (ADR-0215 amendment 3)."""
     system = specialists.orchestrator().instructions("stages")
     def check(raw: dict[str, Any], plain_lines: bool = False) -> Checked:
         return check_carried(check_stages(raw, sentence, kind, part_held, sized, plain_lines), sentence, answer, sizes_mm)
 
     # the second list's lines are put right by code where they fail (amendment 19): a line is the card's label, never the work
-    reading, checked, reason = _twice(assistant, calls, lambda refused: stages_view(sentence, kind, refused, part_held, sized),
+    reading, checked, reason = _twice(assistant, calls, lambda refused: stages_view(sentence, kind, refused, part_held, sized, designs),
                                       stages_schema(kind, part_held, sized), system, check, "list", lambda raw: check(raw, True))
     if reading is None:
         return Staged("unavailable", reason=reason)

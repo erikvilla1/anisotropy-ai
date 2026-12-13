@@ -11,7 +11,7 @@ import pytest
 
 from anisotropy_api import part_planner as pp
 from anisotropy_api import planner
-from anisotropy_api.planner import asked_back_reason, named_numbers, rows_shown, said_back, shown_numbers
+from anisotropy_api.planner import asked_back_reason, comma_numbers, named_numbers, rows_shown, said_back, shown_numbers
 
 from part_check import checker, empty, part_map
 
@@ -99,3 +99,13 @@ def test_words_said_back_keep_the_same_rule():
     assert said_back("The hole is 16 mm across", "solve it", shown) == "The hole is 16 mm across"
     assert said_back("The load is 16 kN", "solve it", shown) is None
     assert asked_back_reason("Is the hole 16 mm?", "solve it") == "the question back writes 16, which the sentence does not"  # none shown
+
+
+def test_a_number_the_sentence_writes_with_a_decimal_comma_may_be_written_with_a_point():
+    sentence = "A panel 300 x 200 mm, E1 = 135,5 GPa, E2 = 9,2 GPa, 16 plies of 0,15 mm, angles 0,45,90 and [0,90]s."
+    assert comma_numbers(sentence) == {D("135.5"), D("9.2"), D("0.15")}, "no list and no bracketed layup"
+    assert asked_back_reason("Is E1 135.5 GPa along the 300 mm side, with plies of 0.15 mm?", sentence) is None
+    assert asked_back_reason("Is E1 135,5 GPa along the 300 mm side?", sentence) is None, "as written still stands"
+    assert asked_back_reason("Is E1 135.6 GPa?", sentence) == "the question back writes 135.6, which the sentence does not"
+    assert asked_back_reason("Is the ratio 0.9?", sentence) == "the question back writes 0.9, which the sentence does not"
+    assert comma_numbers("loads of 1,500 N and 12,5 kN, holes at 10, 20 and 30 mm") == {D("1.500"), D("12.5")}
