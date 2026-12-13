@@ -98,6 +98,9 @@ FAST_FEATURES_VARIABLE = "ANISOTROPY_FAST_FEATURES"
 # startup unless the repository's measure says memory helps (`memory_measure.measured`, "No gain, no memory") and run records are on.
 PAST_JOBS_AT_START_VARIABLE = "ANISOTROPY_PAST_JOBS_AT_START"
 PLATES_ON_MODEL_VARIABLE = "ANISOTROPY_PLATES_ON_MODEL"  # a plate typed in the start box starts as a part on the one model (ADR-0206 amendment 16)
+# A statement typed in the start box that names no section goes whole to the one model, where the orchestrator's stages work it, in
+# place of the pick of a section (ADR-0206 amendment 33): `on`; unset, blank or `off`, the three sections are offered as before.
+START_ON_MODEL_VARIABLE = "ANISOTROPY_START_ON_MODEL"
 ORCHESTRATOR_COST_CAP_DEFAULT = Decimal("0.30")
 ORCHESTRATOR_COST_CAP_MOST = Decimal("5")
 EMAIL = re.compile(r"^[^@\s,]+@[^@\s,]+\.[^@\s,]+$")
@@ -177,6 +180,7 @@ class Settings:
     orchestrator_cost_cap_usd: Decimal = ORCHESTRATOR_COST_CAP_DEFAULT  # the most one request's calls to the model may cost
     agents_plan: bool = False  # a working stage of a part's request is planned by its agents alone (ADR-0206 amendment 11)
     plates_on_model: bool = False  # a plate stated in the start box starts as a part on the one model (ADR-0206 amendment 16)
+    start_on_model: bool = False  # a statement that names no section starts on the one model, with no pick (ADR-0206 amendment 33)
     past_jobs_at_start: bool = False  # a part's planner is shown the engineer's own closed jobs beside a sentence (ADR-0222 amendment 5)
 
 
@@ -217,6 +221,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
                     orchestrator=orchestrator(environ, records_on=switch == "on"), orchestrator_cost_cap_usd=orchestrator_cost_cap(environ),
                     agents_plan=agents_plan(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
                     plates_on_model=plates_on_model(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
+                    start_on_model=start_on_model(environ, orchestrator_on=orchestrator(environ, records_on=switch == "on")),
                     past_jobs_at_start=past_jobs_at_start(environ, records_on=switch == "on"))
 
 
@@ -267,6 +272,21 @@ def plates_on_model(environ: Mapping[str, str], *, orchestrator_on: bool) -> boo
     if raw == "on" and not orchestrator_on:
         raise RuntimeError(f"{PLATES_ON_MODEL_VARIABLE} starts a plate as stages of agents; unset it, or set {ORCHESTRATOR_VARIABLE}=on")
     return True if raw == "on" else False
+
+
+def start_on_model(environ: Mapping[str, str], *, orchestrator_on: bool) -> bool:
+    """Whether a statement typed in the start box that names no section goes whole to the one model, where the orchestrator's stages
+    work it or ask about it, in place of the pick of a section (ADR-0206 amendment 33): `on`; unset, blank or `off` offers the three
+    sections as before. Any other word is refused at startup, and so is `on` without the orchestrator, whose stages work the statement
+    (ADR-0003)."""
+    raw = environ.get(START_ON_MODEL_VARIABLE, "").strip().lower()
+    if not raw:
+        return False
+    if raw not in {"on", "off"}:
+        raise RuntimeError(f"{START_ON_MODEL_VARIABLE} must be 'on' or 'off', not {raw!r}; unset it to keep the pick of a section")
+    if raw == "on" and not orchestrator_on:
+        raise RuntimeError(f"{START_ON_MODEL_VARIABLE} starts a statement as stages of agents; unset it, or set {ORCHESTRATOR_VARIABLE}=on")
+    return raw == "on"
 
 
 def agents_plan(environ: Mapping[str, str], *, orchestrator_on: bool) -> bool:
