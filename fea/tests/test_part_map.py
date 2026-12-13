@@ -823,6 +823,46 @@ def test_a_drawing_past_its_cap_is_drawn_coarser_and_never_refuses_the_read(draw
 
 
 @needs_gmsh
+def test_a_hole_is_drawn_round(drawn):
+    """Amendment 18: a hole's rim is drawn with 48 sides on the first try, so it reads as round on the page; at 12 it read as a
+    polygon. The shape is the kernel's true circle whatever its drawing: only the picture changes."""
+    mapped, drawing = read_part(drawn.write(_holed_plate))
+    (wall,) = drawing["walls"]
+    points = [wall["positions"][k:k + 3] for k in range(0, len(wall["positions"]), 3)]
+    rim = {(round(x, 1), round(y, 1)) for x, y, _ in points if abs(math.hypot(x - 50, y - 25) - 10) < 2 * 10 ** -DRAWING_DIGITS}
+    assert len(rim) >= 48 and mapped["walls"][0]["holes"][0]["diameter_mm"] == 20.0
+
+
+def _rounded_sheet(occ):
+    occ.cut([(2, occ.addRectangle(0, 0, 0, 100, 50, roundedRadius=5))], [(2, occ.addDisk(50, 25, 0, 10, 10))])
+
+
+def _holed_plate(occ):
+    occ.cut([(3, occ.addBox(0, 0, 0, 100, 50, 2))], [(3, occ.addCylinder(50, 25, -1, 0, 0, 4, 10))])
+
+
+@needs_gmsh
+@pytest.mark.parametrize(("build", "straight", "arcs", "corners"), [(_holed_plate, 4, 0, 4), (_rounded_sheet, 4, 4, 0)],
+                         ids=["solid plate", "sheet with rounded corners"])
+def test_the_drawing_names_each_edges_curve_each_holes_rim_and_each_corner(drawn, build, straight, arcs, corners):
+    """Amendment 18: what the page needs to name what is picked. Each edge line says what its curve is (straight, or an arc with its
+    radius); each hole's rim is one closed line round it; each corner is where two edges meet at an angle, with the angle, and a rounded
+    corner (an arc run on into its sides) is no corner."""
+    mapped, drawing = read_part(drawn.write(build))
+    kinds = [e["is"] for e in drawing["edges"]]
+    assert kinds.count("straight") == straight and kinds.count("arc") == arcs and len(kinds) == straight + arcs
+    assert {e["radius_mm"] for e in drawing["edges"] if e["is"] == "arc"} <= {5.0}
+    assert all("radius_mm" not in e for e in drawing["edges"] if e["is"] != "arc")
+    (rim,) = drawing["holes"]
+    points = [rim["points"][k:k + 3] for k in range(0, len(rim["points"]), 3)]
+    assert (rim["wall"], rim["hole"]) == ("W1", mapped["walls"][0]["holes"][0]["id"]) and points[0] == points[-1] and len(points) >= 49
+    assert all(abs(math.hypot(x - 50, y - 25) - 10) < 2 * 10 ** -DRAWING_DIGITS for x, y, _ in points)
+    assert len(drawing["corners"]) == corners
+    assert all(c["angle_degrees"] == 90.0 and len(c["edges"]) == 2 and c["wall"] == "W1" for c in drawing["corners"])
+    assert sorted((x, y) for x, y, _ in (c["at_mm"] for c in drawing["corners"])) == ([(0, 0), (0, 50), (100, 0), (100, 50)] if corners else [])
+
+
+@needs_gmsh
 def test_the_products_wing_is_drawn_in_a_few_thousand_triangles_in_a_second(drawn):
     """The drawing the page receives for the product's wing: light enough to send with every read."""
     wing = written(drawn, next(p for p in LIBRARY if p.name == "product-wing"))
