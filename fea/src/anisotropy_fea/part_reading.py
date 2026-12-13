@@ -459,6 +459,32 @@ def _area_points(wall: dict, box: tuple[np.ndarray, np.ndarray] | None) -> dict:
     return {"points": points, "known": True, "length_mm": None, "centre": np.mean(points, axis=0), "ends": None}
 
 
+def _area_size(wall: dict, box: tuple[np.ndarray, np.ndarray] | None) -> tuple[float | None, np.ndarray | None]:
+    """A piece of a wall's area as a pressure pushes on it (ADR-0187 amendment 2): its area (mm2) and middle where the map tells them,
+    the whole wall's without a box; with one, on a flat wall square to an axis and with no hole reaching into the box, the box's extent
+    across that axis cut to the box round the wall's edges. None where they are not known here: the solve adds the pressure up on the
+    mesh."""
+    if box is None:
+        return float(wall["area_mm2"]), _vector(wall.get("centre_mm"))
+    found = _area_points(wall, box)
+    normal = _vector(wall.get("normal"))
+    if not found["points"] or normal is None:
+        return (0.0, None) if found["known"] else (None, None)
+    normal = normal / np.linalg.norm(normal)
+    axis = int(np.argmax(np.abs(normal)))
+    if abs(float(normal[axis])) < 1 - 1e-9:
+        return None, None
+    points = np.asarray(found["points"])
+    low, high = points.min(axis=0), points.max(axis=0)
+    for hole in wall.get("holes") or []:
+        centre = _vector(hole.get("centre_mm"))
+        reach = float(hole.get("diameter_mm") or max(hole.get("size_mm") or [0.0]) or 0.0) / 2
+        if centre is None or (np.all(centre >= low - reach) and np.all(centre <= high + reach)):
+            return None, None
+    extent = np.delete(high - low, axis)
+    return float(extent[0] * extent[1]), (low + high) / 2
+
+
 def _piece_words(piece: dict, line: dict | None) -> dict:
     """A piece as the reading lists it: what it is cut from, its box, its length and ends where they are known."""
     of = (f"edge {piece.get('edge')}" if piece.get("edge") is not None else f"hole {piece.get('hole')}" if piece.get("hole") is not None
@@ -659,7 +685,12 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict], mas
                           "force_N": None if force is None else [_at(v) for v in force]})
             continue
         elif kind == "pressure":
-            on_walls = [w for w in load.get("on") or [] if w in walls]
+            on_walls = [w for w in load.get("on") or [] if isinstance(w, str) and w in walls]
+            patches = []  # its pieces of a wall's area (ADR-0187 amendment 2): (wall, area mm2 or None, centre)
+            for item in load.get("on") or []:
+                piece = pieces.get(item.get("piece")) if isinstance(item, dict) else None
+                if piece and piece.get("edge") is None and piece.get("hole") is None and piece.get("wall") in walls:
+                    patches.append((piece["wall"], *_area_size(walls[piece["wall"]], _box(piece.get("within_mm")))))
             force, moment_sum = np.zeros(3), np.zeros(3)
             pressure = float(load.get("pressure_kPa") or 0.0)
             sign = -1.0 if load.get("pushes_on") == "side_a" else 1.0  # side A's normal points out of it: pushed on A, it moves toward B
@@ -667,23 +698,25 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict], mas
             if load.get("varies") or load.get("distribution") == "sine":  # its size over the walls is the mesh's to add up (am. 12)
                 unsummed.append(f"{load.get('id')}, which varies over its walls")
                 force = None
-            for wall_id in on_walls if force is not None else []:
-                normal, centre = _vector(walls[wall_id].get("normal")), _vector(walls[wall_id].get("centre_mm"))
-                if normal is None or centre is None or (load.get("acts") is not None and acts is None):
+            spread = [(w, float(walls[w]["area_mm2"]), _vector(walls[w].get("centre_mm"))) for w in on_walls] + patches
+            for wall_id, size, centre in spread if force is not None else []:
+                normal = _vector(walls[wall_id].get("normal"))
+                if normal is None or centre is None or size is None or (load.get("acts") is not None and acts is None):
                     unsummed.append(f"{load.get('id')} on {wall_id}")
                     force = None
                     break
                 unit = normal / np.linalg.norm(normal)
                 if acts is not None and np.linalg.norm(acts) > 0:  # along its direction, per the area seen along it (am. 12)
                     along = acts / np.linalg.norm(acts)
-                    f = pressure * float(walls[wall_id]["area_mm2"]) * KPA_MM2_TO_N * abs(float(unit @ along)) * along
+                    f = pressure * size * KPA_MM2_TO_N * abs(float(unit @ along)) * along
                 else:
-                    f = sign * pressure * float(walls[wall_id]["area_mm2"]) * KPA_MM2_TO_N * unit
+                    f = sign * pressure * size * KPA_MM2_TO_N * unit
                 force = force + f
                 moment_sum += np.cross(centre - origin, f)
             if force is not None:
                 total_f += force
                 total_m += moment_sum
+            on_walls = list(dict.fromkeys(on_walls + [w for w, _, _ in patches]))
             touched.update(on_walls)
             loads.append({"id": load.get("id"), "is": kind, "walls": on_walls, "pressure_kPa": load.get("pressure_kPa"),
                           "pushes_on": load.get("pushes_on"),

@@ -26,7 +26,8 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   factor], ...]}]`, s a place's distance along the direction from the part's origin, its factor straight between the points and held
   past the ends, the pressure_kPa times each direction's factor there (a spanwise shape times a chord line), and with `"acts":
   {"along": [x, y, z], "per": "projected area"}` in place of `pushes_on` a pressure acts along that fixed direction, per the walls'
-  area seen along it (a lift per plan area), not along their normal; or an
+  area seen along it (a lift per plan area), not along their normal; a pressure's `on` may name a piece of a wall's area, {"piece":
+  "C1"}, beside or in place of whole walls (ADR-0187 amendment 2), and pushes on that part of the wall alone (not as a sine); or an
   `acceleration` of walls' own mass, `acceleration_m_s2` [x, y, z], gravity [0, 0, -9.81] where z is up (ADR-0193 amendment 1: each
   wall's mass per area times it, so every ply's density must be known);
 - `probes`, optional: points of walls, each with its id (P1, P2, ...), where the solve reads the displacement (ADR-0168 amendment 1)
@@ -321,6 +322,7 @@ class _Load:
     # a pressure's size along directions (ADR-0169 amendment 12): each (along, [(s_mm, factor), ...]), the factors multiplied
     varies: list[tuple[tuple[float, float, float], list[tuple[float, float]]]] = field(default_factory=list)
     acts: tuple[float, float, float] | None = None  # a pressure's fixed direction, per projected area, in place of its walls' normal
+    pieces: list[str] = field(default_factory=list)  # a pressure's pieces of a wall's area (ADR-0187 amendment 2)
 
 
 @dataclass
@@ -969,7 +971,7 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece
                                  "pushes_on names, or along the direction acts names; a negative factor in varies turns it")
             elif pressure > LARGEST_PRESSURE_KPA:
                 problem(load.id, f"{load.id}'s pressure is past {LARGEST_PRESSURE_KPA:g} kPa, the most a part is loaded with here")
-            if not load.walls:
+            if not load.walls and not load.pieces:
                 problem(load.id, f"{load.id} acts on no wall: list the walls it pushes on")
             seen: set[str] = set()
             for wall_id in load.walls:
@@ -978,7 +980,23 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece
                 elif wall_id not in walls:
                     problem(load.id, f"{load.id} pushes on {wall_id}, which is not a wall of the part map")
                 seen.add(wall_id)
-            if load.distribution == "sine":
+            for piece_id in load.pieces:  # pieces of a wall's area (ADR-0187 amendment 2)
+                piece = pieces.get(piece_id)
+                if piece_id in seen:
+                    problem(load.id, f"{load.id} lists piece {piece_id} twice")
+                elif piece is None:
+                    problem(load.id, f"{load.id} names piece {piece_id}, which is not a piece the setup states rightly: state it in pieces")
+                elif not piece.area:
+                    problem(load.id, f"{load.id} pushes on piece {piece_id}, a piece of an edge or a hole: a pressure pushes on walls or on "
+                                     "pieces of a wall's area")
+                elif piece.wall in load.walls:
+                    problem(load.id, f"{load.id} pushes on {piece.wall} and on piece {piece_id} of it both, which would push there twice: "
+                                     "name the wall or the piece")
+                seen.add(piece_id)
+            if load.pieces and load.distribution == "sine":
+                problem(load.id, f"{load.id} is a sine over its walls, and a sine is not put on a piece of a wall's area: name whole walls, "
+                                 "or make it uniform")
+            elif load.distribution == "sine":
                 _one_plane(load, walls, problem)
             _varies(load, problem)
 
@@ -1878,9 +1896,14 @@ def _read_load(entry, n: int) -> _Load:
                     raise PartSetupRefused(f"{what}'s point {j} is not two numbers, [s_mm, factor]")
                 points.append((_number(point[0], f"{what}'s point {j}"), _number(point[1], f"{what}'s point {j}")))
             varies.append((_vector(item["along"], f"{what}'s along"), points))
-    walls = [_id(w, _WALL_ID, f"{ident}'s wall {k}", "W1") for k, w in enumerate(_list(load["on"], f"{ident}'s on", MOST_LISTED), start=1)]
+    walls, pieces = [], []
+    for k, item in enumerate(_list(load["on"], f"{ident}'s on", MOST_LISTED), start=1):
+        if isinstance(item, dict):  # a piece of a wall's area (ADR-0187 amendment 2)
+            pieces.append(_id(_object(item, f"{ident}'s on {k}", ("piece",))["piece"], _PIECE_ID, f"{ident}'s piece {k}", "C1"))
+        else:
+            walls.append(_id(item, _WALL_ID, f"{ident}'s wall {k}", "W1"))
     return _Load(id=ident, kind=PRESSURE, edges=[], walls=walls, force_N=None, pressure_kPa=_number(load["pressure_kPa"], f"{ident}'s pressure_kPa"),
-                 pushes_on=load.get("pushes_on"), distribution=load.get("distribution", "uniform"), varies=varies, acts=acts)
+                 pushes_on=load.get("pushes_on"), distribution=load.get("distribution", "uniform"), varies=varies, acts=acts, pieces=pieces)
 
 
 def read_material(entry, n: int) -> _Material:

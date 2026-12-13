@@ -59,6 +59,7 @@ import numpy as np
 from .calculix import CalculixError, parse_dat, run_calculix
 from .part_solve import (
     MM,
+    pressed,
     MPA,
     PRINTED_DIGITS,
     SCHEMA,
@@ -295,7 +296,7 @@ def solid_loads(model: PartModel, solid: SolidModel, setup: Setup) -> Applied:
             for face in faces:
                 np.add.at(nodal, face, face_forces(solid.nodes[face], traction))
         elif load.kind == "pressure":
-            mask = np.isin(model.wall_of, list(load.on))
+            mask = pressed(model, load)
             shape = pressure_shape(mesh, load, mask)  # a sine or a line, at each Gauss point of the face (ADR-0169 am. 9, 12)
             for e in np.flatnonzero(mask).tolist():
                 r = int(model.region_of[e])

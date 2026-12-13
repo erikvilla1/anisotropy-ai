@@ -221,3 +221,56 @@ def test_a_band_held_is_read_as_the_part_of_the_walls_area_in_its_box_and_holds_
                                                         tip_force(mapped), [band()]))
     free = down["supports_and_loads"]["rigid_body"]
     assert not free["held"] and {f["is"] for f in free["free"]} == {"translation", "turn"}, free
+
+
+# --- a pressure on a piece of a wall's area ------------------------------------------------------------------------------------------
+
+def pad_pressure(low: float = 100.0) -> tuple[list[dict], list[dict]]:
+    """10 kPa pushing on side A of the strip's part x >= `low`, C2, a box drawn in the strip's plane."""
+    return ([{"id": "L1", "is": "pressure", "on": [{"piece": "C2"}], "pressure_kPa": 10.0, "pushes_on": "side_a"}],
+            [{"id": "C2", "wall": "W1", "within_mm": [[low, 0, 0], [LENGTH, WIDTH, 0]]}])
+
+
+@pytest.mark.skipif(gmsh_available() is None, reason="Gmsh is not available")
+def test_a_pressure_on_the_outer_part_of_a_cantilever_strip_bends_it_as_a_beam_loaded_over_that_part(strips):
+    """A strip clamped at x = 0 with 10 kPa on its part x >= 100 mm alone: the clamp carries 10 kPa times 100 x 20 mm, 20 N, at 150 mm,
+    and the tip moves as a cantilever under a line load w = p b from a to L: w d11 / (24 b) (3 L^4 - 4 a^3 L + a^4), EI = b / d11. The
+    reading adds the same 20 N up from the box alone."""
+    from anisotropy_fea.part_reading import read_part_model
+
+    path, mapped = strips["strip"]
+    root = [{"id": "S1", "on": [{"wall": "W1", "edge": edge_at(mapped, 0.0)}], "holds": "clamped"}]
+    loads, pieces = pad_pressure()
+    stated = setup(root, loads, pieces)
+    solved = part_solve.solve(path, mapped, stated, element_size_mm=SIZE)
+    (support,) = solved.answer["supports"]
+    assert support["force_N"] == pytest.approx([0.0, 0.0, 20.0], abs=1e-6)
+    assert support["moment_N_mm"][1] == pytest.approx(-20.0 * 150.0, rel=1e-6)
+    _, _, d = compliance()
+    a, length, p = 0.1, LENGTH * 1e-3, 10e3
+    beam = p * d[0, 0] / 24 * (3 * length**4 - 4 * a**3 * length + a**4)
+    tip = solved.displacements[node_near(solved, (LENGTH, WIDTH / 2, 0))][2]
+    assert -tip == pytest.approx(beam, rel=0.005)
+    pushed = solved.model.mesh.nodes[np.unique(solved.model.mesh.elements[solved.model.areas["C2"]])] * 1e3
+    assert pushed[:, 0].min() == pytest.approx(100.0, abs=1e-6)
+    read = read_part_model(copy.deepcopy(mapped), stated)["supports_and_loads"]["loads"][0]
+    assert read["walls"] == ["W1"] and read["force_N"] == pytest.approx([0.0, 0.0, -20.0])
+
+
+@pytest.mark.skipif(gmsh_available() is None, reason="Gmsh is not available")
+@pytest.mark.parametrize(("change", "words"), [
+    (lambda s: s["loads"][0]["on"].append("W1"),
+     "L1 pushes on W1 and on piece C2 of it both, which would push there twice: name the wall or the piece"),
+    (lambda s: s["loads"][0].update(distribution="sine"),
+     "L1 is a sine over its walls, and a sine is not put on a piece of a wall's area: name whole walls, or make it uniform"),
+    (lambda s: s["pieces"].append({"id": "C3", "wall": "W1", "edge": "E1"}) or s["loads"][0]["on"].append({"piece": "C3"}),
+     "L1 pushes on piece C3, a piece of an edge or a hole: a pressure pushes on walls or on pieces of a wall's area"),
+])
+def test_each_problem_with_a_pressure_on_a_piece_makes_the_setup_incomplete(strips, change, words):
+    _, mapped = strips["strip"]
+    loads, pieces = pad_pressure()
+    stated = setup([{"id": "S1", "on": [{"wall": "W1", "edge": edge_at(mapped, 0.0)}], "holds": "clamped"}], loads, pieces)
+    assert check_part_setup(copy.deepcopy(mapped), copy.deepcopy(stated))["state"] == "ready"
+    change(stated)
+    answer = check_part_setup(copy.deepcopy(mapped), stated)
+    assert answer["state"] == "incomplete" and ("L1", words) in said(answer), said(answer)

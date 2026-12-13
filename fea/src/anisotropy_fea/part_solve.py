@@ -725,6 +725,7 @@ def _same_mesh(model: PartModel, setup: Setup) -> None:
             raise ValueError("The mesh was made for another 0 degree direction")
     named = {pair for support in setup.supports for pair in support.on}
     named |= {pair for load in setup.loads if load.kind in ("edge force", "edge moment") for pair in load.on}
+    named |= pressed_pieces(setup)
     if not named <= set(model.edge_lines):
         raise ValueError("The mesh was made for supports and loads on other edges")
     cut = {piece.id: piece for piece in model.pieces}
@@ -1155,11 +1156,25 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 raise PartSolveRefused(f"Load {ident}'s acceleration is zero")
             loads.append(Load(ident, kind, tuple(on), acceleration=acceleration))
         elif kind == "pressure":
+            named_on = []
             for wall in on:
+                if isinstance(wall, dict) and set(wall) == {"piece"}:  # a piece of a wall's area (ADR-0187 amendment 2)
+                    piece = pieces.get(wall["piece"]) if isinstance(wall["piece"], str) else None
+                    if piece is None or not piece.area:
+                        raise PartSolveRefused(f"Load {ident} names piece {wall['piece']}, which the setup's pieces do not state as a piece "
+                                               "of a wall's area")
+                    if piece.wall in on:
+                        raise PartSolveRefused(f"Load {ident} pushes on wall {piece.wall} and on piece {piece.id} of it both")
+                    named_on.append(piece.id)
+                    continue
                 if not isinstance(wall, str) or wall not in walls:
                     raise PartSolveRefused(f"Load {ident} names wall {wall}, which the part map does not have")
-            if len(set(on)) != len(on):
+                named_on.append(wall)
+            if len(set(named_on)) != len(named_on):
                 raise PartSolveRefused(f"Load {ident} names a wall twice")
+            on = named_on
+            if load.get("distribution") == "sine" and any(item in pieces for item in on):
+                raise PartSolveRefused(f"Load {ident} is a sine, which is put on whole walls, not on a piece of a wall's area")
             pressure = _number(load.get("pressure_kPa"), f"Load {ident}'s pressure")
             if pressure <= 0:
                 raise PartSolveRefused(f"Load {ident}'s pressure must be more than zero; pushes_on says which side it pushes")
@@ -1454,6 +1469,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     # The pieces a support or a load names: where each box's faces cross its edge or hole, on the drawn model's curves (ADR-0187).
     wanted = {pair for support in setup.supports for pair in support.on}
     wanted |= {pair for load in setup.loads if load.kind in ("edge force", "edge moment") for pair in load.on}
+    wanted |= pressed_pieces(setup)
     refined_pieces = {item.piece for item in setup.refine if item.piece is not None}
     used_pieces = tuple(piece for piece in setup.pieces if (piece.wall, piece.id) in wanted or piece.id in refined_pieces)
     piece_length, cuts = {}, []
@@ -2326,7 +2342,7 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
             nodal += nodal_now
             by_load[load.id] = nodal_now.sum(axis=0)
         else:
-            on = np.isin(model.wall_of, list(load.on))
+            on = pressed(model, load)
             shape = pressure_shape(mesh, load, on)
             if load.acts is not None:  # along its fixed direction, per the area seen along it (ADR-0169 amendment 12)
                 nodal_now = consistent_projected(mesh, on, load.pressure_Pa, load.acts, shape)
@@ -2385,6 +2401,22 @@ def place_on_wall(model: PartModel, wall: str, point_m: np.ndarray, reach_m: flo
         if best is None or off < best.off_m:
             best = Placed(int(element), xi, eta, at, off)
     return best
+
+
+def pressed_pieces(setup: Setup) -> set[tuple[str, str]]:
+    """The pieces of a wall's area the setup's pressures push on (ADR-0187 amendment 2), as (wall, piece)."""
+    by_id = {piece.id: piece for piece in setup.pieces}
+    return {(by_id[item].wall, item) for load in setup.loads if load.kind == "pressure" for item in load.on if item in by_id}
+
+
+def pressed(model: PartModel, load: Load) -> np.ndarray:
+    """The elements a pressure pushes on, (ne,) bool: those of the walls it names and of the pieces of a wall's area it names (ADR-0187
+    amendment 2)."""
+    mask = np.isin(model.wall_of, list(load.on))
+    for item in load.on:
+        if item in model.areas:
+            mask[model.areas[item]] = True
+    return mask
 
 
 def acceleration_traction(model: PartModel, setup: Setup, load: Load) -> np.ndarray:
