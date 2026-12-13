@@ -339,6 +339,14 @@ ANSWERS: dict[str, dict | None] = {
                   direction="-x"),
              step("buckling", "what running load in N/mm buckles it?"),
              step("answer", "what running load in N/mm buckles it?", question="What running load in N/mm buckles it?")),
+    # a library material with no shear strength, judged by a criterion named in words: asked for the strength (ADR-0171 amendment 18)
+    "Lay [0/90]2s of AS4 PW / 8552S on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN and solve. Is it OK by max "
+    "stress?":
+        plan(step("layup", "Lay [0/90]2s of AS4 PW / 8552S on all walls", walls=["all"], material="as4-8552s-pw", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("solve", "solve"),
+             step("answer", "Is it OK by max stress?", question="Is it OK by max stress?")),
 }
 
 
