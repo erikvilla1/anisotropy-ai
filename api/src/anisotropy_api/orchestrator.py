@@ -28,7 +28,7 @@ from typing import Any
 
 from . import account, specialists, tool_list
 from .planner import MAX_QUESTION, _billed, _quote_reason, asked_back_reason, quotes, reason_of, stray_numbers, verdict_stated
-from .proposals import _plain
+from .proposals import MAX_QUOTE, _plain
 
 MAX_STAGES = 6
 MAX_CALLS = 12  # the calls to the model one request may make, its stages' planners' among them
@@ -234,6 +234,60 @@ def plain_line(shown: list[str]) -> str:
     return f"{who} {'works' if len(shown) == 1 else 'work'} on this part of your sentence"
 
 
+def _words_of(entry: Any) -> list[str]:
+    words = entry.get("words") if isinstance(entry, dict) else None
+    return [q for q in words if isinstance(q, str)] if isinstance(words, list) else []
+
+
+def joined(words: list[Any], sentence: str, others: list[str], most: int = MAX_QUOTES) -> list[Any]:
+    """A stage's quotes, at most `most` of them (amendment 20). Two quotes the sentence writes with only a space between them are one
+    phrase cut in two ("2 kN" and "at x=200" of "2 kN at x=200"), and are always one quote. A list that quotes each value of a written
+    list alone ("E1 135 GPa", "E2 9 GPa", ...) carries more quotes than a stage may; the model, told so, quotes the run of the sentence
+    that holds them. Code does that here, with no second call: quotes that stand next to each other in the sentence with the fewest
+    characters between them (", " before " and ") are joined into the one span of the sentence from the first's start to the last's
+    end, then those a little further apart, until no more than `most` are left. A join never takes in words that another stage quotes
+    (`others`), nor makes a quote longer than `MAX_QUOTE`. The words carried are then the sentence's own, in its order. When a quote is
+    not the sentence's words as written, or no join is left that keeps those rules, the quotes are given back as they came, for the
+    checks to refuse; a stage whose quotes no space joins keeps them as the model gave them."""
+    if len(words) < 2 or not all(isinstance(q, str) and q.strip() for q in words):
+        return words
+    spans: list[tuple[int, int]] = []
+    for quote in words:
+        start = sentence.find(quote.strip())
+        if start < 0:
+            return words
+        spans.append((start, start + len(quote.strip())))
+    held = [(start, start + len(q.strip())) for q in others if q.strip() and (start := sentence.find(q.strip())) >= 0]
+    spans.sort()
+
+    def joins(run: tuple[int, int], after: tuple[int, int]) -> bool:
+        return (max(run[1], after[1]) - run[0] <= MAX_QUOTE
+                and not any(a < after[0] and b > run[1] for a, b in held))  # no word another stage quotes lies between them
+
+    phrases = [spans[0]]  # a phrase cut at a space is one quote, however many quotes the stage has
+    for after in spans[1:]:
+        if not sentence[phrases[-1][1]:after[0]].strip() and joins(phrases[-1], after):
+            phrases[-1] = (phrases[-1][0], max(phrases[-1][1], after[1]))
+        else:
+            phrases.append(after)
+    if len(phrases) == len(spans) and len(spans) <= most:
+        return words
+    spans = phrases
+    while len(spans) > most:
+        gaps = [after[0] - run[1] for run, after in zip(spans, spans[1:]) if joins(run, after)]
+        if not gaps:
+            return words
+        widest = min(gaps)  # every pair this close is joined at once, so a written list becomes one quote, not a quote and its tail
+        runs = [spans[0]]
+        for after in spans[1:]:
+            if after[0] - runs[-1][1] <= widest and joins(runs[-1], after):
+                runs[-1] = (runs[-1][0], max(runs[-1][1], after[1]))
+            else:
+                runs.append(after)
+        spans = runs
+    return [sentence[start:end] for start, end in spans]
+
+
 def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool = True, sized: bool = False,
                  plain_lines: bool = False) -> Checked:
     """The model's list read by code (the header's rules): a question alone, or one to `MAX_STAGES` stages, each of agents on offer, an
@@ -277,6 +331,7 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
         from_result = entry.get("from_result") is True
         words = entry.get("words")
         words = list(words) if isinstance(words, list) else []
+        words = joined(words, sentence, [q for m, other in enumerate(listed, 1) if m != n for q in _words_of(other)])
         unknown = [a for a in agents if a not in offered]
         if not agents:
             found.reasons.append(f"stage {n} names no agent")
