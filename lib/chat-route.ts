@@ -17,7 +17,7 @@ import { emptyPlate, namesPlateEdit, PLATE_TEST, type PlateLists } from "./studi
 import { asksPlateEdit, canBecomePlate, namesOffAxis, readPlateEdit } from "./plate-edits";
 import { modelFileAsked } from "./model-file";
 import { stepControlShown } from "./step-file";
-import { ANSWERS, isQuestion, REPORTS } from "./ask-words";
+import { ANSWERS, asksOfStatement, isQuestion, REPORTS } from "./ask-words";
 import { followedAsked, type FollowedAsk } from "./followed-ask";
 import type { ModelProgram } from "./studio-api";
 
@@ -159,6 +159,14 @@ const asksReport = (typed: string): boolean => {
   return !isQuestion(text) && !TELLS.test(text) && REPORTS.test(text);
 };
 
+/** A problem stated whole that asks anything of its result in its own words (ADR-0144 amendment 18): "can you check this strip?", "I need
+ * three values:" and a list, "what is the deflection?" at its end. The fixed words of `asksPlan` and `asksReport` missed a statement that
+ * asked in other words, so it was read into rows and its questions went unanswered. Planned on a blank coupon alone, as amendment 10's. */
+const asksStatement = (typed: string): boolean => {
+  const text = spelled(typed);
+  return !TELLS.test(text) && asksOfStatement(text);
+};
+
 /** A message of several cases, two layups or more written whole with the same asked of each ("What I need, for each layup: ..."): only the
  * planner sets up more than one case, one at a time, so such a message is planned whether or not it names a run, on a kept coupon or a blank
  * one; the setup's readers would keep one layup (ADR-0144 amendment 13). A question about two layups is answered, never planned. */
@@ -290,7 +298,8 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // made on that test's rows: a bending strip's span and its load are rows only once the coupon is a bending one (ADR-0144 amendment 11)
   // A message of several layups is planned on a blank coupon too, run word or none (ADR-0144 amendment 13)
   if (s.blank && s.modelReads && s.api && !s.readOnly
-    && ((statesSetup(text, s.form, s.results) && (asksPlan(text, s.form, s.plate, s.here) || asksReport(text))) || statesCases(text))) {
+    && ((statesSetup(text, s.form, s.results) && (asksPlan(text, s.form, s.plate, s.here) || asksReport(text) || asksStatement(text)))
+      || statesCases(text))) {
     const test = statedTest(text, s.form);
     return test ? { route: "plan", reply: false, test } : { route: "plan", reply: false };
   }
