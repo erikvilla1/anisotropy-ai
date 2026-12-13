@@ -400,7 +400,7 @@ class Attempt:
             self.record["cost_usd"] = round(self.record["cost_usd"] + float(spent[1]), 4)
 
     def _worked(self, ask: str, answer: str | None, calls: list[Any]) -> tuple[str | None, bool]:
-        from anisotropy_api import orchestrator
+        from anisotropy_api import orchestrator, part_start
 
         self.at = "read"
         from anisotropy_api import account
@@ -410,7 +410,8 @@ class Attempt:
         resumed = orchestrator.resume(self.asked_stages, answer) if self.asked_stages and answer else None
         self.asked_stages = None
         made = (orchestrator.Staged("staged", stages=resumed) if resumed is not None else
-                orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer, sizes_mm=sizes))
+                orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer, sizes_mm=sizes,
+                                         designs=None if self.part is not None else part_start.library_for(ask)[0]))
         request = {"ask": ask, "state": made.state, "question": made.question, "reason": made.reason,
                    "stages": [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"]} for s in made.stages]}
         self.record["requests"].append(request)
