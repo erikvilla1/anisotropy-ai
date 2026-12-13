@@ -51,12 +51,13 @@ def grant_reader(engine: Engine, role: str = ROLE) -> str:
     return password
 
 
-def set_login(connection: Connection, role: str, password: str) -> None:
+def set_login(connection: Connection, role: str, password: str, read_only: bool = True) -> None:
     """Create the role, or give it a new password, as a role that may create roles but is not a superuser (Neon's owner).
 
     A second run names only LOGIN, NOINHERIT and the password: only a superuser may name SUPERUSER in ALTER ROLE, even to keep it
     off, and Neon's owner is not one ("permission denied to alter role", 2026-11-20). The role was made without the other powers,
-    and the check at the end refuses it if it has any of them now."""
+    and the check at the end refuses it if it has any of them now. A reader's sessions are read-only; a writer's (`read_only=False`,
+    scripts/create-check-writer.py) are not, and what it may write is its grants alone."""
     exists = connection.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :role"), {"role": role}).first() is not None
     try:
         if exists:
@@ -67,11 +68,14 @@ def set_login(connection: Connection, role: str, password: str) -> None:
         # The driver's error quotes the statement, and with it the new password; the transaction rolls back, so that password
         # never works, but it must not be printed either (2026-12-09). Only the database's own message goes on.
         raise ValueError(refusal(error, f"{'change' if exists else 'create'} the role {role}")) from None
-    connection.execute(text(f"ALTER ROLE {role} SET default_transaction_read_only = on"))
+    if read_only:
+        connection.execute(text(f"ALTER ROLE {role} SET default_transaction_read_only = on"))
+    else:
+        connection.execute(text(f"ALTER ROLE {role} RESET default_transaction_read_only"))
     powers = connection.execute(text("SELECT rolsuper, rolcreatedb, rolcreaterole, rolbypassrls FROM pg_roles WHERE rolname = :role"),
                                 {"role": role}).one()
     if any(powers):
-        raise ValueError(f"the role {role} can do more than read (superuser, create databases or roles, or bypass row security); "
+        raise ValueError(f"the role {role} can do more than its grants (superuser, create databases or roles, or bypass row security); "
                          "drop it in Neon and run this again")
 
 
