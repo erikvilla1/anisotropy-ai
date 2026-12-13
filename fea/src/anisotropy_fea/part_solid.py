@@ -147,6 +147,9 @@ def check_solid(model: PartModel, setup: Setup, part_map: dict) -> None:
             raise PartSolveRefused(f"Wall {wall['id']} joins another wall, and solid walls that join need connections a solve does not "
                                    "make yet: solve the part as shells")
     for support in setup.supports:
+        if any(ident in model.areas for _, ident in support.on):  # ADR-0187 amendment 2
+            raise PartSolveRefused(f"Support {support.id} holds a piece of a wall's area, which a solid wall does not take yet: solve the "
+                                   "part as shells")
         if support.holds == "simply supported":  # its directions are the wall's normal and the edge's line (ADR-0169 amendment 8)
             raise PartSolveRefused(f"Support {support.id} is simply supported, which a solid wall does not take yet: hold its edges in "
                                    "chosen freedoms, or solve the part as shells")

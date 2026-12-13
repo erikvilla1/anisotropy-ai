@@ -60,7 +60,11 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   edge or hole it is; with no box it is the whole edge or hole. A support or an edge force holds or loads a piece as {"piece": "C1"} in
   its `on`, as an Abaqus partition with its set, or an Ansys named selection, holds or loads only that piece: a bolt bearing on half
   its bore, a clamp along part of an edge. The solve splits the part's surfaces where each box's faces cross its edge or hole, so the
-  mesh has nodes there;
+  mesh has nodes there. A piece with neither `edge` nor `hole` is a piece of the wall's area (ADR-0187 amendment 2): the part of the
+  wall inside its box, or the whole wall with no box, as an Abaqus face partition with its set: a support holds it clamped, pinned or in
+  chosen freedoms (a grip's band, a pad, a face held down), and the solve cuts the wall along the box's outline, so the mesh's
+  elements lie wholly in it or wholly out of it. It is not simply supported nor a symmetry plane, carries no edge force or moment, and
+  is not made finer;
 - `refine`, optional: where the mesh is made finer than the solve's one size (ADR-0188), each with its id (F1, F2, ...), `size_mm`,
   the element size there, and the edge or hole of a wall ({"wall": "W1", "edge": "E2"} or {"wall": "W1", "hole": "H1"}) or the piece
   ({"piece": "C1"}) it is made finer along, as an Abaqus local seed or an Ansys edge sizing does; the size grows back to the solve's
@@ -321,7 +325,8 @@ class _Load:
 
 @dataclass
 class _Piece:
-    """A named piece of one edge or one hole of a wall (ADR-0187): the part of it inside a box, or the whole of it."""
+    """A named piece of one edge or one hole of a wall (ADR-0187): the part of it inside a box, or the whole of it; with neither edge nor
+    hole, a piece of the wall's area (amendment 2)."""
 
     id: str
     name: str | None
@@ -329,6 +334,10 @@ class _Piece:
     edge: str | None
     hole: str | None
     within_mm: tuple[tuple[float, float, float], tuple[float, float, float]] | None
+
+    @property
+    def area(self) -> bool:
+        return self.edge is None and self.hole is None
 
 
 @dataclass
@@ -827,6 +836,10 @@ def _pieces(pieces: list[_Piece], walls: dict[str, _Wall], problem) -> dict[str,
         if wall is None:
             problem(piece.id, f"{piece.id} is on {piece.wall}, which is not a wall of the part map")
             continue
+        if piece.area:
+            _area_box(piece, wall, problem)
+            found[piece.id] = piece
+            continue
         if piece.edge is not None:
             if piece.edge not in wall.edges:
                 problem(piece.id, f"{piece.id} is cut from edge {piece.edge} of {_named(wall)}, which has no such edge: "
@@ -851,6 +864,31 @@ def _pieces(pieces: list[_Piece], walls: dict[str, _Wall], problem) -> dict[str,
     return found
 
 
+def _area_box(piece: _Piece, wall: _Wall, problem) -> None:
+    """A piece of a wall's area (ADR-0187 amendment 2): its box must reach the wall, as far as the map tells: a flat wall's plane must pass
+    through it, and it must reach the box round its edges (each edge within half its length of its middle). Whether it holds any of the wall's area the
+    solve judges on the drawn surface."""
+    if piece.within_mm is None:
+        return
+    low, high = piece.within_mm
+    if wall.normal is not None and wall.centre_mm is not None:
+        level = sum(n * c for n, c in zip(wall.normal, wall.centre_mm, strict=True))
+        corners = [sum(n * (h if n > 0 else lo) for n, lo, h in zip(wall.normal, low, high, strict=True)),
+                   sum(n * (lo if n > 0 else h) for n, lo, h in zip(wall.normal, low, high, strict=True))]
+        if not min(corners) - SIZE_TOLERANCE_MM <= level <= max(corners) + SIZE_TOLERANCE_MM:
+            problem(piece.id, f"{piece.id}'s box lies off the plane of {_named(wall)}, so it holds none of its area: state a box that the "
+                              "wall's surface passes through")
+            return
+    spans = [(centre, wall.edges.get(edge, 0.0) / 2) for edge, centre in wall.edge_centres.items()]  # each edge within half its length
+    if spans:
+        wall_low = [min(c[k] - reach for c, reach in spans) for k in range(3)]
+        wall_high = [max(c[k] + reach for c, reach in spans) for k in range(3)]
+        if any(h < wl - SIZE_TOLERANCE_MM or lo > wh + SIZE_TOLERANCE_MM
+               for lo, h, wl, wh in zip(low, high, wall_low, wall_high, strict=True)):
+            problem(piece.id, f"{piece.id}'s box lies clear of {_named(wall)}, so it holds none of its area: state a box round the part of "
+                              "the wall the piece is")
+
+
 def _supports(supports: list[_Support], walls: dict[str, _Wall], pieces: dict[str, _Piece], problem) -> None:
     if not supports:
         problem("supports", "The setup holds the part nowhere: state at least one support on an edge")
@@ -859,6 +897,10 @@ def _supports(supports: list[_Support], walls: dict[str, _Wall], pieces: dict[st
         if not support.on:
             problem(support.id, f"{support.id} holds no edge: list the edges it holds")
         for pair in _edges(support.id, support.on, walls, pieces, problem):
+            if pair[1] in pieces and pieces[pair[1]].area and support.holds in ("simply supported", "symmetry"):
+                problem(support.id, f"{support.id} is {'simply supported' if support.holds == 'simply supported' else 'a symmetry plane'} on "
+                                    f"piece {pair[1]}, a piece of {pair[0]}'s area, and only an edge is held that way: clamp it, pin it or "
+                                    "hold it in chosen freedoms")
             if pair in held_by:
                 what = f"piece {pair[1]}" if pair[1] in pieces else f"edge {pair[1]} of {pair[0]}"
                 problem(support.id, f"{what} is held by both {held_by[pair]} and {support.id}: an edge is held one way")
@@ -893,6 +935,11 @@ def _loads(loads: list[_Load], walls: dict[str, _Wall], pieces: dict[str, _Piece
             if not load.edges:
                 problem(load.id, f"{load.id} acts on no edge: list the edges it is spread over")
             found = _edges(load.id, load.edges, walls, pieces, problem)
+            areas = [edge for _, edge in found if edge in pieces and pieces[edge].area]
+            if areas:
+                problem(load.id, f"{load.id} is spread along edges, and {_and(areas)} {'is a piece' if len(areas) == 1 else 'are pieces'} of a "
+                                 "wall's area: name the edges or the pieces of edges it acts on")
+                continue
             if found and not any(edge in pieces for _, edge in found) and sum(walls[wall].edges[edge] for wall, edge in found) <= 0:
                 problem(load.id, f"{load.id}'s edges have no length to spread its force over")
         elif load.kind == ACCELERATION:
@@ -995,6 +1042,10 @@ def _refinements(refine: list[_Refine], walls: dict[str, _Wall], pieces: dict[st
         if item.piece is not None:
             if item.piece not in pieces:
                 problem(item.id, f"{item.id} names piece {item.piece}, which is not a piece the setup states rightly: state it in pieces")
+                continue
+            if pieces[item.piece].area:
+                problem(item.id, f"{item.id} names piece {item.piece}, a piece of a wall's area, and the mesh is made finer along an edge, a "
+                                 "hole or a piece of one")
                 continue
             key, what = ("piece", item.piece), f"piece {item.piece}"
         else:
@@ -1938,11 +1989,12 @@ def read_adhesive(entry, what: str) -> Adhesive:
 
 def read_piece(entry, n: int) -> _Piece:
     """A named piece of an edge or a hole (ADR-0187): {"id": "C1", "wall": "W1", "edge": "E2" or "hole": "H1", "within_mm"?:
-    [[x0, y0, z0], [x1, y1, z1]], "name"?}. Whether the map holds its wall, edge or hole is the check's."""
+    [[x0, y0, z0], [x1, y1, z1]], "name"?}; with neither edge nor hole, a piece of the wall's area (amendment 2). Whether the map holds
+    its wall, edge or hole is the check's."""
     ident = _first_id(entry, f"The setup's piece {n}", _PIECE_ID, "C1")
     piece = _object(entry, ident, ("id", "wall"), ("name", "edge", "hole", "within_mm"))
-    if ("edge" in piece) == ("hole" in piece):
-        raise PartSetupRefused(f"{ident} is a piece of one edge or of one hole: give edge or hole, not both")
+    if "edge" in piece and "hole" in piece:
+        raise PartSetupRefused(f"{ident} is a piece of one edge, of one hole or of its wall's area: give edge or hole, not both")
     box = piece.get("within_mm")
     if box is not None:
         if not isinstance(box, list) or len(box) != 2:

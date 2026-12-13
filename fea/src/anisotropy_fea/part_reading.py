@@ -404,6 +404,8 @@ def held_line(walls: dict[str, dict], pieces: dict[str, dict], item: Any) -> dic
         return None
     box = _box(piece.get("within_mm"))
     found = {"wall": wall["id"], "name": f"{wall['id']} {piece['id']}"}
+    if piece.get("edge") is None and piece.get("hole") is None:
+        return {**found, **_area_points(wall, box)}
     if piece.get("edge") is not None:
         edge = _edge(walls, wall["id"], piece["edge"])
         if edge is None:
@@ -434,9 +436,33 @@ def held_line(walls: dict[str, dict], pieces: dict[str, dict], item: Any) -> dic
             "centre": np.mean(inside, axis=0) if inside else None, "ends": None}
 
 
+def _area_points(wall: dict, box: tuple[np.ndarray, np.ndarray] | None) -> dict:
+    """A piece of a flat wall's area (ADR-0187 amendment 2) as points held: the corners of its box, cut to the box round the wall's
+    edges, laid onto the wall's plane; the corners of that box round the edges without a box. Three corners not in a line hold all a
+    held area holds of the part's rigid motions, so the points are known; a curved wall's are not found."""
+    normal, middle = _vector(wall.get("normal")), _vector(wall.get("centre_mm"))
+    ends = [p for edge in wall.get("edges") or [] for p in edge_points(wall, edge)[0]]
+    if normal is None or middle is None or not ends:
+        return {"points": [], "known": False, "length_mm": None, "centre": None, "ends": None}
+    low, high = np.min(ends, axis=0), np.max(ends, axis=0)
+    if box is not None:
+        low, high = np.maximum(low, box[0]), np.minimum(high, box[1])
+    if np.any(low > high + 1e-6):
+        return {"points": [], "known": True, "length_mm": 0.0, "centre": None, "ends": None}
+    normal = normal / np.linalg.norm(normal)
+    corners = [np.array([(low, high)[i][0], (low, high)[j][1], (low, high)[k][2]]) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+    points = []
+    for corner in corners:
+        on = corner - float(np.dot(corner - middle, normal)) * normal
+        if all(float(np.linalg.norm(on - p)) > 1e-6 for p in points):
+            points.append(on)
+    return {"points": points, "known": True, "length_mm": None, "centre": np.mean(points, axis=0), "ends": None}
+
+
 def _piece_words(piece: dict, line: dict | None) -> dict:
     """A piece as the reading lists it: what it is cut from, its box, its length and ends where they are known."""
-    of = f"edge {piece.get('edge')}" if piece.get("edge") is not None else f"hole {piece.get('hole')}"
+    of = (f"edge {piece.get('edge')}" if piece.get("edge") is not None else f"hole {piece.get('hole')}" if piece.get("hole") is not None
+          else "the area")
     box = _box(piece.get("within_mm"))
     return {"id": piece.get("id"), "name": piece.get("name"), "wall": piece.get("wall"), "of": of,
             "within_mm": None if box is None else [[_at(v) for v in corner] for corner in box],
