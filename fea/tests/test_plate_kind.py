@@ -819,3 +819,16 @@ def test_a_symmetry_plane_is_no_held_edge(tmp_path):
     pairs = [(entry["touches_held"], clamped(entry["xy"])) for entry in marked(s)]
     assert all(held == on_clamp for held, on_clamp in pairs) and (True, True) in pairs and (False, False) in pairs
     assert not any(entry["at_held_corner"] for entry in marked(s))
+
+
+def test_a_moment_typed_in_newton_millimetres_is_that_many_newton_millimetres_on_the_plate(tmp_path):
+    """A total on a turn (dof 4 to 6) is a moment, so it changes units as force times length (it changed as a force alone, so 2000
+    N mm typed in mm-MPa became 2000 N m). A strip 25 mm wide clamped at y = 0 with 2000 N mm about x on its far edge carries the same
+    moment all along it: M_y per unit width is 2 N m over 0.025 m, 80 N, at every element away from its ends, and the clamp's turning
+    reactions add up to the 2 N m."""
+    deck, solution = plate_deck(tmp_path, loads=[{"region": "Edge-Top", "dof": 4, "total": 2000}])
+    centres = solution.mesh.xy[solution.mesh.connectivity].mean(axis=1)
+    middle = (centres[:, 1] > 0.05) & (centres[:, 1] < 0.2)
+    assert np.abs(solution.moment[middle, 1]) == pytest.approx(np.full(middle.sum(), 80.0), rel=0.02)
+    held = np.abs(solution.mesh.xy[:, 1]) < 1e-9
+    assert abs(solution.reaction[held, 3].sum()) == pytest.approx(2.0, rel=1e-6)

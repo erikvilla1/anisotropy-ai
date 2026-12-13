@@ -33,7 +33,7 @@ import re
 
 from .femodel import FEModel
 from .spec import follows_shape
-from .units import deck_units_of, from_si
+from .units import deck_units_of, from_si, load_from_si
 from .write_abaqus import SECTION_POINTS, local_shear_stiffness, number
 
 EXTENSION = ".cdb"  # read by /INPUT or CDREAD,DB in Mechanical APDL, and as an archive by Workbench's External Model
@@ -121,7 +121,6 @@ def write_ansys(model: FEModel, units: str | None = None) -> str:
     units = units or deck_units_of(model.spec.units)  # written in a deck system, whatever the coupon is stated in (ADR-0061)
     length = lambda v: from_si(v, "length", units)  # noqa: E731
     stress = lambda v: from_si(v, "stress", units)  # noqa: E731
-    force = lambda v: from_si(v, "force", units)  # noqa: E731
     mesh, spec, material, section = model.mesh, model.spec, model.material, model.section
     ties = grip_ties(model)
     name, options = element_type(model)
@@ -240,7 +239,7 @@ def write_ansys(model: FEModel, units: str | None = None) -> str:
                 target = load.target.rsplit(".", 1)[-1]
             else:
                 target = component_name("N", load.target)
-            out.append(f"F,{target},{FORCE_LABEL[load.dof]},{number(force(load.value))}")
+            out.append(f"F,{target},{FORCE_LABEL[load.dof]},{number(load_from_si(load.value, load.dof, units))}")  # MX..MZ a moment
     if model.pressures:
         out += _comment("Pressures on face 2, the top face: positive presses on the top, against the element normal, which is the coupon's own sign.")
         for pressure in model.pressures:
