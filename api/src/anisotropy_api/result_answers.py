@@ -49,7 +49,7 @@ class KeptAnswer:
     covered: bool = False
     withheld: bool = False
     reason: str | None = None
-    again: bool = False  # set aside for a reason the model can mend by answering once more (amendment 10)
+    again: bool = False  # a reason the model can mend by answering once more (amendment 10); with prose, the answer stands (amendment 11)
 
 
 # ------------------------------------------------------------------------------------- whole, and read where asked (amendment 10)
@@ -184,6 +184,30 @@ def _question_numbers(question: str) -> list[float]:
     return [size for _, size, _ in _sizes(question)]
 
 
+# ------------------------------------------------------------------------------------- the value asked for comes first (amendment 11)
+
+ASKS_VALUE = re.compile(r"\b(?:what(?:\s+(?:is|are|was|were)|'s)|how\s+(?:much|large|big|high|far|deep|great))\b", re.I)
+_QUANTITY = re.compile(r"\b(?:stress(?:es)?|strains?|deflections?|displacements?|forces?|loads?|reactions?|moments?|shear|margins?|"
+                       r"ratios?|index|indices|frequenc(?:y|ies)|stiffness|modul(?:us|i)|energy|value)\b|[σετ]", re.I)
+_NAMED_BY_NUMBER = re.compile(r"\b(?:pl(?:y|ies)|layers?|elements?|nodes?|steps?|meshes|mesh|stages?)\s+\d+\b", re.I)
+VALUE_LATE = "the answer gives the value asked for only after its first sentence"
+
+
+def _gives_a_value(sentence: str) -> bool:
+    """Whether a sentence gives a value: a number once its coordinates, angles and the numbers that name a ply, an interface's plies, an
+    element, a node or a step are taken out."""
+    return bool(_sizes(_NAMED_BY_NUMBER.sub(" ", _PAIR.sub(" ", _NOT_VALUES.sub(" ", sentence)))))
+
+
+def value_late(text: str, question: str) -> bool:
+    """A question that asks for a value got an answer that gives one, but not in its first sentence, which the page shows as the heading:
+    the asked number sits in the folded details. An answer that gives no value at all (the sheet does not hold it) is not this."""
+    if not (ASKS_VALUE.search(question) and _QUANTITY.search(question)):
+        return False
+    sentences = _sentences(text)
+    return len(sentences) > 1 and not _gives_a_value(sentences[0]) and any(_gives_a_value(s) for s in sentences[1:])
+
+
 def answer_guard(raw: dict[str, Any], question: str, facts: dict[str, Any], found: list[Section]) -> KeptAnswer:
     """What of the model's answer stands. The text is kept only when every number in it is the fact sheet's or the question's; the
     sections are those it named among the ones shown, in the order shown; `covered` needs at least one of them."""
@@ -206,4 +230,6 @@ def answer_guard(raw: dict[str, Any], question: str, facts: dict[str, Any], foun
     named = raw.get("sections") if isinstance(raw.get("sections"), list) else []
     sources = tuple(s for s in found if s.id in named)
     covered = raw.get("covered") is True and bool(sources)
-    return KeptAnswer(prose=_sentences(text), sources=sources if covered else (), covered=covered)
+    # amendment 11: right but with the asked value after the heading; it stands, and the model is asked once more to give it first
+    late = value_late(text, question)
+    return KeptAnswer(prose=_sentences(text), sources=sources if covered else (), covered=covered, again=late, reason=VALUE_LATE if late else None)

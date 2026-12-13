@@ -87,6 +87,18 @@ def test_a_number_not_in_the_facts_withholds(prose, ok, offending):
     assert guard.ok == ok and guard.offending == offending
 
 
+def test_a_typographic_minus_is_a_sign_and_a_number_with_no_sign_may_be_a_facts_size():
+    """ADR-0052 amendment 2: "−1.852 mm" is the fact -1.852 written as a model writes it, and "1.852 mm down" is its size with the
+    direction in words; a number the sheet does not hold, or a sign written against the fact, is still refused."""
+    facts = {"deflection": -1.852, "top": -511.9}
+    assert numbers_in("It is −1.852 mm, x−5.") == ["-1.852"]
+    assert number_guard("The deflection is −1.852 mm.", facts).ok
+    assert number_guard("It deflects 1.852 mm down; the top face carries 511.9 MPa in compression.", facts).ok
+    assert number_guard("The deflection is +1.852 mm.", facts).offending == ("+1.852",)
+    assert number_guard("The deflection is 1.853 mm.", facts).offending == ("1.853",)
+    assert number_guard("The fact is −1.85.", {"text": "the nose moves −1.852 mm"}).ok  # a minus in the sheet's own words is read too
+
+
 # --------------------------------------------------------------------------------------------- the writers
 
 def test_the_template_writer_returns_the_packages_sentences():

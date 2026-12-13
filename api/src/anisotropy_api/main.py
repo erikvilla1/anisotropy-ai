@@ -7114,7 +7114,8 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
     """A question about a result answered in words (ADR-0102): from the fact sheet of the result the page shows and the sections of our
     theory pages the question's words find. The model's answer is kept only when every number in it is the sheet's or the question's
     (the explanation's guard, ADR-0052), is whole and says where its value stands (ADR-0102 amendment 10), and the sections it rests on
-    come back by name. An answer cut short or read at another place is asked for once more. With no model, or an answer set aside, no
+    come back by name. An answer cut short or read at another place is asked for once more; so is one that gives the value asked for
+    only after its first sentence, which stands unless the second answer mends it (amendment 11). With no model, or an answer set aside, no
     prose comes back and the sections found do, so the page says where to read. Recorded with the question, the digest of the facts, the
     sections found and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
@@ -7135,11 +7136,14 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
             return ResultAnswerResponse(run_id=None, writer=reading.writer, model=None, prose=[], sources=named(found), covered=False, withheld=False,
                                         reason=reading.reason)
         kept = answer_guard(reading.raw, asked.question, facts, found)
-        if kept.again:  # set aside for a reason the model can mend (ADR-0102 amendment 10): asked once more, with that answer and why
+        if kept.again:  # a reason the model can mend (ADR-0102 amendment 10): asked once more, with that answer and why
             refused = {"answer": str(reading.raw.get("answer", "")), "reason": kept.reason}
             second = _billed(calls, assistant.answer_question({**view, "refused": refused}, schema))
             if second.raw is not None:
-                reading, kept = second, answer_guard(second.raw, asked.question, facts, found)
+                mended = answer_guard(second.raw, asked.question, facts, found)
+                # an answer that stood (its value after the heading, amendment 11) gives way only to one that stands with nothing to mend
+                if not kept.prose or (mended.prose and not mended.again):
+                    reading, kept = second, mended
         if not kept.prose:  # set aside by the guard: no prose of the model's is shown, and the page says where to read
             return ResultAnswerResponse(run_id=None, writer="template", model=None, prose=[], sources=named(found), covered=False,
                                         withheld=kept.withheld, reason=kept.reason)
