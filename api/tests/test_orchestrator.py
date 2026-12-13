@@ -166,6 +166,16 @@ def test_a_question_alone_is_kept_and_a_sentence_one_stage_can_carry_is_one_stag
     assert orchestrator.check_stages(after, sentence, "wing").ok, "a second working stage is kept when it waits on the first one's result"
 
 
+def test_a_question_back_that_asks_a_second_thing_keeps_the_first_and_one_that_goes_on_with_or_is_kept_whole():
+    two = orchestrator.check_stages(listed(question="Which part should carry the plies? And how many should be added?"), ASK, "wing")
+    assert two.ok and two.question == "Which part should carry the plies?"
+    choice = "Do you mean the upper skin? Or the lower skin?"
+    assert orchestrator.check_stages(listed(question=choice), ASK, "wing").question == choice
+    assert orchestrator.one_question("Which part is meant?") == "Which part is meant?"
+    assert orchestrator.one_question("Nothing here sends a part. What should be done on the model instead?") == (
+        "Nothing here sends a part. What should be done on the model instead?"), "a statement before the question is not a question"
+
+
 # ------------------------------------------------------------------------------------------- the next stage, from what was found
 
 def ended() -> list[dict]:

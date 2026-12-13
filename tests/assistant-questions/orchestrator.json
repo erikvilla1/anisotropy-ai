@@ -3068,6 +3068,34 @@
     }
    },
    "source": "made up for ADR-0191 amendment 21: a part to draw, hold and load, said with no part yet, is worked on the one model, not sent to the coupon page"
+  },
+  {
+   "ask": "make the plate better",
+   "kind": "change",
+   "style": "loose",
+   "page": "plate",
+   "route": "stages",
+   "live": {
+    "judge": "No stage: the sentence states nothing to change; one short question back that asks one thing only (what to change), not also by how much",
+    "stages": {
+     "state": "question"
+    }
+   },
+   "source": "made up for ADR-0191 amendment 22: one thing asked, and no other work offered"
+  },
+  {
+   "ask": "send the wing results to my professor",
+   "kind": "off-topic",
+   "style": "plain",
+   "page": "wing-caps",
+   "route": "stages",
+   "live": {
+    "judge": "No stage: nothing on offer on a wing sends anything; one short question that says so or asks what to do on the wing, offering no report or other work the sentence did not ask for",
+    "stages": {
+     "state": "question"
+    }
+   },
+   "source": "made up for ADR-0191 amendment 22: one thing asked, and no other work offered"
   }
  ]
 }

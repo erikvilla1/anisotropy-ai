@@ -20,6 +20,7 @@ API's routes carry a request (`main.py`), and this module makes and checks what 
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -246,6 +247,17 @@ class Checked:
         return not self.reasons
 
 
+def one_question(question: str) -> str:
+    """A question back that asks one thing (amendment 22). The model is told to ask one short question; where it asks a second after
+    the first ("Which ply should change? And by how much?"), the first is kept and the rest dropped, so the engineer answers one
+    thing and the stages are listed again on that answer. A second part that only goes on with the first's choice ("... the top
+    skin? Or the bottom?") is the same question and is kept whole."""
+    first, mark, rest = question.strip().partition("?")
+    if not mark or not rest.strip() or re.match(r"\s*(or|and\s+not)\b", rest, re.IGNORECASE):
+        return question.strip()
+    return first.strip() + "?"
+
+
 def _does_reason(does: Any, sentence: str) -> str | None:
     if not isinstance(does, str) or not does.strip() or "\n" in does.strip():
         return "it says in no one line what it does"
@@ -358,7 +370,7 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
             if listed:
                 found.reasons.append("the list holds stages and asks a question: it does one or the other")
         if found.ok:
-            found.question = question.strip()[:MAX_QUESTION]
+            found.question = one_question(question)[:MAX_QUESTION]
         return found
     if not listed:
         found.reasons.append(NO_STAGE)
