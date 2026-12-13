@@ -34,6 +34,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+fast = [
+    { name = "scikit-sparse" },
+]
 mesh = [
     { name = "gmsh" },
 ]
@@ -52,9 +55,10 @@ requires-dist = [
     { name = "gmsh", marker = "extra == 'mesh'", specifier = ">=4.13" },
     { name = "numpy", specifier = ">=2.3" },
     { name = "pydantic", specifier = ">=2.11,<3" },
+    { name = "scikit-sparse", marker = "extra == 'fast'", specifier = ">=0.4.12" },
     { name = "scipy", specifier = ">=1.14" },
 ]
-provides-extras = ["mesh"]
+provides-extras = ["mesh", "fast"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -806,6 +810,17 @@ sdist = { url = "https://files.pythonhosted.org/packages/66/c0/0c8b6ad9f17a802ee
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ec/57/56b9bcc3c9c6a792fcbaf139543cee77261f3651ca9da0c93f5c1221264b/python_dateutil-2.9.0.post0-py2.py3-none-any.whl", hash = "sha256:a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427", size = 229892, upload-time = "2024-03-01T18:36:18.57Z" },
 ]
+
+[[package]]
+name = "scikit-sparse"
+version = "0.5.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "packaging" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/57/d1/8456849062eb0fa5bcede0d3ca867abd03bde960c47563677ebf32b134bd/scikit_sparse-0.5.1.tar.gz", hash = "sha256:4adece3f378ac9185d17ba93482ea19ba87e55b1088d385f0c24bca8984afc08", size = 107443, upload-time = "2026-11-11T22:38:44.411Z" }
 
 [[package]]
 name = "scipy"

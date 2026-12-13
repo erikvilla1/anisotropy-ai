@@ -17,8 +17,8 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix
-from scipy.sparse.linalg import splu
 
+from .factoring import SYMMETRIC_FACTOR, factor as take_factors  # noqa: F401  (SYMMETRIC_FACTOR is read from here by name)
 from .membrane import GAUSS_POINTS, GAUSS_WEIGHTS, SINGULAR_PIVOT_RATIO, jacobian, shape_derivatives, shape_functions
 from .mesh import KernelError, Mesh, is_symmetric_layup, mesh_from_deck
 from .model import Deck, all_boundaries, coupled_nodes, node_name, reference_node, resolve_elements, resolve_nodes, section_plies
@@ -27,10 +27,6 @@ from .results import ShellSolution
 DOFS = 5  # u, v, w, theta_x, theta_y per node: Abaqus dofs 1 to 5
 PLATE_DOFS = (3, 4, 5)
 TYING = {"A": (0.0, 1.0), "B": (-1.0, 0.0), "C": (0.0, -1.0), "D": (1.0, 0.0)}  # edge midpoints, in natural coordinates
-# How SuperLU factors the plate's stiffness (ADR-0073 amendment 2). The three belong together: the ordering is the one for a symmetric
-# pattern, and the pivot stays on the diagonal so that ordering holds. The ordering without the diagonal pivot fills the factor in
-# (ten times the entries on a 20 by 20 plate) and is far slower than SuperLU's defaults; `test_shell_solve.py` holds the fill.
-SYMMETRIC_FACTOR = {"permc_spec": "MMD_AT_PLUS_A", "diag_pivot_thresh": 0.0, "options": {"SymmetricMode": True}}
 
 
 def membrane_rows(dN: np.ndarray) -> np.ndarray:
@@ -325,10 +321,10 @@ def assemble_shell(mesh: Mesh, dofmap: ShellDofMap) -> csr_matrix:
 
 
 def factor_stiffness(K_ff):
-    """The sparse LU factors of the free part of the stiffness, which is symmetric and positive definite once the plate is held:
-    SuperLU in its symmetric mode (`SYMMETRIC_FACTOR`). A matrix that is not held shows as a zero or a vanishing pivot, which
-    `solve_shell` refuses."""
-    return splu(K_ff, **SYMMETRIC_FACTOR)
+    """The sparse factors of the free part of the stiffness, which is symmetric and positive definite once the plate is held:
+    SuperLU in its symmetric mode (`SYMMETRIC_FACTOR`), or CHOLMOD's Cholesky factors where `factoring.SWITCH` asks for them
+    (ADR-0073 amendment 3). A matrix that is not held shows as a zero or a vanishing pivot, which `solve_shell` refuses."""
+    return take_factors(K_ff)
 
 
 def needs_shell(deck: Deck) -> bool:
@@ -368,7 +364,7 @@ def solve_shell(deck: Deck, mesh: Mesh | None = None) -> ShellSolution:
         except RuntimeError as exc:
             raise KernelError(f"the stiffness matrix is singular ({exc}); a region can move as a rigid body or is disconnected. Check the boundary "
                               "conditions: a plate needs its translations and its two tilts held somewhere") from None
-        pivots = np.abs(factor.U.diagonal())
+        pivots = factor.pivots
         if pivots.min() <= SINGULAR_PIVOT_RATIO * pivots.max():
             raise KernelError(f"the stiffness matrix is singular to working precision (smallest pivot {pivots.min():.2g} against {pivots.max():.2g}); "
                               "a region can move as a rigid body or is disconnected. Check the boundary conditions: a plate needs its translations "
