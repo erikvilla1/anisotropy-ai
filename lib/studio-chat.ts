@@ -474,7 +474,7 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
  * was turned into the total. */
 function forceOf(t: string, F: string, L: string, width: string | undefined): { amount: number; per?: number; across?: number } | null {
   const amountOf = (value: string, unit: string) => (THOUSANDS.test(unit) ? Number((Number(value) * 1000).toPrecision(12)) : Number(value));
-  const PER = new RegExp(String.raw`^\s*(?:per|/|an?|each)\s*(?:${L}|unit)\b`);
+  const PER = new RegExp(String.raw`^\s*(?:per|/|an?|(?:for\s+)?(?:every|each))\s*(?:${L}|unit)\b`); // "for every mm" too (ADR-0088 am. 11)
   const TOTAL_AFTER = /^\s*(?:in\s+(?:total|all)|total(?:led)?|overall|altogether|all\s+told)\b/;
   const TOTAL_BEFORE = /(?:\btotal(?:\s+(?:force|load))?|\bin\s+all)\s*(?:of|is|=|:)?\s*$/;
   const found = [...t.matchAll(new RegExp(`${SIGNED}\\s*(${F})\\b`, "g"))].map((m) => {
