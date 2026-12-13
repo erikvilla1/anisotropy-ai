@@ -244,3 +244,195 @@ def test_a_force_with_no_size_is_refused_outside_a_buckling_load_asked_or_in_a_u
     given = _buckle(BUCKLE.replace("what running load Nx in lbf/in buckles it?", "at 50 lbf/in, what factor buckles it?"), value="50")
     assert given.ok, given.reasons
     assert "reference" not in next(s for s in given.steps if s["tool"] == "force")["change"], "a size the sentence gives is the load"
+
+
+# ------------------------------------------- practice re-score 2: a moment, held freedoms, a load found, the middle read (amendment 18)
+# Each on the made-up panel, 200 by 80 mm, lying in x and y (`skin-panel-surface`): the ends at x = 0 and 200 mm, its long edges at
+# y = 0 and 80 mm, its two holes on y = 40 mm at x = 50 and 150 mm.
+
+LAYUP = step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s")
+CLAMP = step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped")
+
+
+def _moment(ask: str, value="3", unit="in-lb", direction="+y", quote="3 in-lb") -> object:
+    return checked(plan(LAYUP, CLAMP, step("moment", quote, edges=["end-x-high"], value=value, unit=unit, direction=direction),
+                        step("solve", "solve")), ask)
+
+
+MOMENT_ASK = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, and at the end at x = 200 a pure bending moment of 3 in-lb "
+              "bends it out of its plane: solve")
+
+
+def test_an_end_moment_is_a_step_its_size_in_the_unit_written_about_the_axis_given():
+    out = _moment(MOMENT_ASK)
+    assert out.ok, out.reasons
+    moment = next(s for s in out.steps if s["tool"] == "moment")
+    assert moment["change"]["moment_N_mm"] == pytest.approx([0.0, 3 * 4.4482216152605 * 25.4, 0.0], rel=1e-12)
+    assert moment["line"].startswith("A moment of 3 lbf·in (338.954 N·mm) about +y (by the right-hand rule) on the end at x = 200 mm")
+    setup, effects = pp.change_part_setup({"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []},
+                                          pp.changes_of(out.steps))
+    assert setup["loads"] == [{"id": "L1", "is": "edge moment", "on": [{"wall": "W1", "edge": "E2"}],
+                               "moment_N_mm": moment["change"]["moment_N_mm"]}]
+    again, effects = pp.change_part_setup(setup, [{"action": "moment", "on": [{"wall": "W1", "edge": "E2"}], "moment_N_mm": [0, -50.0, 0]}])
+    assert [load["id"] for load in again["loads"]] == ["L2"] and effects[0]["emptied"] == ["L1"], "a moment about the same axis replaced"
+
+
+@pytest.mark.parametrize(("value", "unit", "written", "n_mm"), [
+    ("2", "N·m", "2 N·m", 2000.0), ("2", "N m", "2 N m", 2000.0), ("2", "Nm", "2 Nm", 2000.0), ("500", "N-mm", "500 N-mm", 500.0),
+    ("3", "lbf·in", "3 inch-pounds", 3 * 4.4482216152605 * 25.4), ("1", "ft-lb", "1 ft-lb", 4.4482216152605 * 304.8)])
+def test_a_moment_is_read_in_the_units_engineers_write(value, unit, written, n_mm):
+    ask = f"Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, and put a bending moment of {written} on the end at x = 200, and solve"
+    out = _moment(ask, value=value, unit=unit, quote=f"a bending moment of {written} on the end at x = 200")
+    assert out.ok, out.reasons
+    assert next(s for s in out.steps if s["tool"] == "moment")["change"]["moment_N_mm"][1] == pytest.approx(n_mm, rel=1e-12)
+
+
+@pytest.mark.parametrize(("ask", "given", "why"), [
+    (MOMENT_ASK, {"direction": "+z"}, "turns it in its plane"),
+    (MOMENT_ASK, {"unit": "N·m"}, "the sentence writes 3 lbf·in, and the step gives it in N·m"),
+    (MOMENT_ASK, {"unit": "kPa"}, "is not a unit of a moment"),
+    (MOMENT_ASK, {"value": "4"}, "4 is not a number the sentence writes"),
+    (MOMENT_ASK.replace("a pure bending moment of 3 in-lb bends it out of its plane", "3 in-lb of load pushes it"), {},
+     "names no moment, couple or torque"),
+])
+def test_a_moment_the_sentence_does_not_state_so_is_refused(ask, given, why):
+    out = _moment(ask, **given)
+    assert not out.ok and any(why in r for r in out.reasons), out.reasons
+
+
+@pytest.mark.parametrize("words", ["bolted solidly along the end at x = 0", "rigidly bolted along the end at x = 0",
+                                   "bolted firmly to the wall along the end at x = 0", "the end at x = 0 is riveted rigidly"])
+def test_a_fastening_said_solid_rigid_or_firm_is_a_clamp(words):
+    out = checked(plan(step("hold", words, edges=["end-x-low"], holds="clamped"), service=None), words)
+    assert out.ok, out.reasons
+    loose = "bolted along the end at x = 0"
+    out = checked(plan(step("hold", loose, edges=["end-x-low"], holds="clamped"), service=None), loose)
+    assert not out.ok, "a bolted edge alone says no kind: asked, as before"
+
+
+def _held(words: str, holds: str, freedoms: list[str], edges=("free-W1",)) -> object:
+    return checked(plan(step("hold", words, edges=list(edges), holds=holds, freedoms=freedoms), service=None), words)
+
+
+def test_out_of_plane_only_holds_the_walls_normal_alone_and_is_no_simple_support():
+    words = "all four edges simply supported, out-of-plane only"
+    out = _held(words, "held", ["z"])
+    assert out.ok, out.reasons
+    change = out.steps[0]["change"]
+    assert change["holds"] == "held" and change["freedoms"] == ["z"]
+    assert "along z alone; free along x and y and to turn about x, y and z" in out.steps[0]["line"], out.steps[0]["line"]
+    setup, _ = pp.change_part_setup({"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []},
+                                    pp.changes_of(out.steps))
+    assert setup["supports"][0]["holds"] == "held" and setup["supports"][0]["freedoms"] == ["z"]
+    simple = _held(words, "simply supported", [])
+    assert not simple.ok and any("also holds each edge along its own line" in r for r in simple.reasons)
+    wrong = _held(words, "held", ["y", "z"])
+    assert not wrong.ok and any("out of plane only, which is along z alone" in r for r in wrong.reasons)
+
+
+def test_built_in_against_rotation_but_free_to_slide_in_the_plane_holds_all_but_the_in_plane_moves():
+    words = "the end at x = 0 is built in against rotation but free to slide in the plane"
+    out = _held(words, "held", ["z", "rx", "ry", "rz"], edges=("end-x-low",))
+    assert out.ok, out.reasons
+    assert "along z and against turning about x, y and z alone; free along x and y" in out.steps[0]["line"], out.steps[0]["line"]
+    clamped = _held(words, "clamped", [], edges=("end-x-low",))
+    assert not clamped.ok and any("free to slide, and a clamp holds every translation" in r for r in clamped.reasons)
+    sliding = _held(words, "held", ["x", "z", "rx", "ry", "rz"], edges=("end-x-low",))
+    assert not sliding.ok and any("free to slide in their plane" in r for r in sliding.reasons)
+    turning = _held(words, "held", ["z"], edges=("end-x-low",))
+    assert not turning.ok and any("against turning, and the step holds no turn" in r for r in turning.reasons)
+
+
+def test_freedoms_the_sentence_does_not_name_or_a_list_that_is_none_are_refused():
+    out = _held("hold the end at x = 0", "held", ["z"], edges=("end-x-low",))
+    assert not out.ok and any("do not say which freedoms" in r for r in out.reasons)
+    for freedoms in ([], ["z", "z"], ["w"]):
+        out = _held("the end at x = 0 is held in z only", "held", freedoms, edges=("end-x-low",))
+        assert not out.ok and any("lists some of x, y, z, rx, ry and rz, each once" in r for r in out.reasons)
+
+
+def test_a_panel_held_out_of_plane_only_under_a_pressure_is_ready_to_solve():
+    ask = ("Lay up IM7/8552 [0/90]2s on all walls, all four edges simply supported, out-of-plane only, 10 kPa on side A, and solve")
+    out = checked(plan(LAYUP, step("hold", "all four edges simply supported, out-of-plane only", edges=["free-W1"], holds="held",
+                                   freedoms=["z"]),
+                       step("pressure", "10 kPa on side A", walls=["W1"], value="10", unit="kPa", side="side_a"),
+                       step("solve", "solve")), ask)
+    assert out.ok and out.question is None, (out.reasons, out.question)
+
+
+FAIL_ASK = ("Lay up IM7/8552 [0/90]2s on all walls and clamp the end at x = 0. I don't have a load yet: at what total pull on the end at "
+            "x = 200 does the first ply fail?")
+
+
+def _fails(ask: str, value=None, unit=None, tool="force", asked: str | None = None) -> object:
+    asked = asked or ask.rsplit(": ", 1)[-1]
+    load = (step("force", "on the end at x = 200", edges=["end-x-high"], value=value, unit=unit, direction="+x") if tool == "force"
+            else step("pressure", "on the panel", walls=["W1"], value=value, unit=unit, side="side_a"))
+    return checked(plan(LAYUP, CLAMP, load, step("solve", asked), step("answer", asked, question=asked)), ask)
+
+
+def test_a_load_at_failure_asked_with_no_size_is_found_on_a_reference_load_of_one():
+    out = _fails(FAIL_ASK)
+    assert out.ok, out.reasons
+    force = next(s for s in out.steps if s["tool"] == "force")
+    assert force["change"]["force_N"] == [1.0, 0.0, 0.0]
+    assert force["change"]["reference"] == {"value": 1, "unit": "N", "per_length": False}
+    assert force["line"].endswith("the strength ratio on it is the load at which the first ply fails, in N"), force["line"]
+    lbf = _fails(FAIL_ASK.replace("does the first ply fail?", "in lbf does the first ply fail?"), unit="lbf")
+    assert lbf.ok, lbf.reasons
+    assert next(s for s in lbf.steps if s["tool"] == "force")["change"]["force_N"][0] == pytest.approx(4.4482216152605, rel=1e-12)
+    other = _fails(FAIL_ASK.replace("does the first ply fail?", "in lbf does the first ply fail?"), unit="kN")
+    assert not other.ok and any("writes no kN" in r and "lbf" in r for r in other.reasons)
+
+
+@pytest.mark.parametrize("asked", ["how much pull can the panel take before the first ply fails?", "what is its failure load?",
+                                   "what is the load at first-ply failure?", "how much can it take?"])
+def test_the_ways_a_load_at_failure_is_asked_each_find_it_on_a_reference_load(asked):
+    out = _fails(f"Lay up IM7/8552 [0/90]2s on all walls and clamp the end at x = 0, pulled on the end at x = 200: {asked}")
+    assert out.ok, (asked, out.reasons)
+
+
+def test_a_pressure_at_failure_is_found_on_a_reference_pressure_and_a_load_not_asked_is_still_refused():
+    out = _fails("Lay up IM7/8552 [0/90]2s on all walls and clamp the end at x = 0: what pressure in psi on the panel makes the first "
+                 "ply fail?", unit="psi", tool="pressure")
+    assert out.ok, out.reasons
+    pressure = next(s for s in out.steps if s["tool"] == "pressure")
+    assert pressure["change"]["reference"] == {"value": 1, "unit": "psi", "per_length": False}
+    assert pressure["change"]["pressure_kPa"] == pytest.approx(6.894757293168361, rel=1e-9)
+    assert pressure["line"].startswith("A reference pressure of 1 psi (6.89476 kPa) on")
+    plain = _fails("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull on the end at x = 200 and solve: does it hold?")
+    assert not plain.ok, "a load asked of nothing has no size: still refused"
+
+
+@pytest.mark.parametrize("asked", ["What is the centre deflection?", "How much does it flex in the middle?",
+                                   "What is the deflection at mid-span?", "How far does the middle of the panel sag?"])
+def test_how_far_the_middle_of_a_panel_moves_is_read_at_its_middle(asked):
+    ask = f"Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges, put 10 kPa on side A and solve. {asked}"
+    raw = plan(LAYUP, step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported"),
+               step("pressure", "put 10 kPa on side A", walls=["W1"], value="10", unit="kPa", side="side_a"),
+               step("solve", "solve"), step("answer", asked, question=asked))
+    out = checked(raw, ask)
+    assert out.ok, out.reasons
+    probe = next(s for s in out.steps if s["tool"] == "probe")
+    assert probe["change"] == {"action": "probe", "wall": "W1", "at_mm": [100.0, 40.0, 0.0], "effect": probe["change"]["effect"]}
+    assert probe["line"].startswith("The middle of W1, read at (100, 40, 0) mm")
+
+
+def test_no_middle_probe_on_a_wall_with_a_hole_there_or_a_part_of_several_walls_none_named():
+    ask = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the end at x = 300 down with 20 N and solve. "
+           "What is the centre deflection?")
+    raw = plan(LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+               step("force", "push the end at x = 300 down with 20 N", edges=["end-x-high"], value="20", unit="N", direction="-z"),
+               step("solve", "solve"), step("answer", "What is the centre deflection?", question="What is the centre deflection?"))
+    holed = checked(raw, ask, "open-hole-panel-surface")
+    assert holed.ok, holed.reasons
+    assert not any(s["tool"] == "probe" for s in holed.steps), "the hole is at the middle"
+    beam = checked(raw, ask, "i-beam-surfaces")
+    assert beam.ok, beam.reasons
+    assert not any(s["tool"] == "probe" for s in beam.steps), "three walls, none named: whose middle is not said"
+
+
+def test_a_free_end_that_droops_is_read_at_the_tip():
+    out = _cantilever("skin-panel-surface", "How far does the free end droop?", "How far does the free end droop?", ["end-x-low"])
+    assert out.ok, out.reasons
+    assert next(s for s in out.steps if s["tool"] == "probe")["change"]["at_mm"] == [200.0, 40.0, 0.0]

@@ -58,24 +58,30 @@ STEPS: tuple[Tool, ...] = (
                 'zero_degrees': "the direction 0 degrees points, by id, when the sentence names one; null for the part's own rule (its "
                                 "first axis, and on a flat wall that axis stands on, the wall's own length)"}),
     Tool(group=GROUP, name='hold', kind='changes', fits=PART, doors=PART_PLANNER, carries='hold',
-         words=('Hold edges, clamped (every translation and turn held), pinned (the translations held) or simply supported (held out of '
-                "the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it); it takes "
-                'the place of the support those edges had.'),
+         words=('Hold edges, clamped (every translation and turn held), pinned (the translations held), simply supported (held out of '
+                "the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it) or held "
+                'in the freedoms the sentence names alone; it takes the place of the support those edges had.'),
          takes={'edges': 'the edge groups, by id',
                 'walls': 'the walls whose edges in those groups are held, or null for all of them',
                 'holds': 'clamped, pinned or simply supported, as the sentence says, in these words or the supports library\'s: an edge '
-                          'that rests or sits on a support, or is latched, is simply supported; one gripped, fixed or built in is clamped; '
-                          'one hinged is pinned'}),
+                          'that rests or sits on a support, or is latched, is simply supported; one gripped, fixed, built in or bolted '
+                          'solidly or rigidly is clamped; one hinged is pinned. held when the sentence names the freedoms held or left '
+                          'free: "simply supported, out-of-plane only" holds the wall\'s normal alone (not simply supported, which also '
+                          'holds each edge along its own line), and "built in against rotation but free to slide in the plane" every '
+                          'freedom but the in-plane translations',
+                'freedoms': 'with held, the freedoms held, of x, y and z (translations along the part\'s axes) and rx, ry and rz (turns '
+                            'about them), such as ["z"] for out-of-plane only on a wall lying in x and y; [] for any other kind and tool'}),
     Tool(group=GROUP, name='force', kind='changes', fits=PART, doors=PART_PLANNER, carries='force',
          words='A force on edges, the total spread evenly along them; it takes the place of a force on the same edges along the same axis.',
          takes={'edges': 'the edge groups, by id',
                 'walls': 'the walls whose edges in those groups carry it, or null for all of them',
-                'value': 'the force as the sentence writes it; null only when a buckling step after it finds the load that '
-                         'buckles the part and the sentence gives no size of that load',
+                'value': 'the force as the sentence writes it; null only when the sentence asks the load that buckles the part (a '
+                         'buckling step after it) or the load at which its first ply fails (a solve after it) and gives no size of that '
+                         'load',
                 'unit': 'the unit written beside it; a load the sentence gives per unit of width (such as "150 N per mm of width") '
                         'keeps its per-length unit (N/mm), and the software multiplies it by the edges\' length. With a null value, '
-                        'the unit the sentence asks the load in (such as lbf/in): the software states 1 of it, and the buckling '
-                        'factor on it is that load',
+                        'the unit the sentence asks the load in (such as lbf/in), or null when it writes none: the software states 1 of '
+                        'it (1 N with none), and the buckling factor or the strength ratio on it is that load',
                 'direction': 'the direction it acts along: +x, -x, +y, -y, +z or -z'}),
     Tool(group=GROUP, name='point_force', kind='changes', fits=PART, doors=PART_PLANNER, carries='point_force',
          words='A force at one point of a wall, as an actuator or a weight puts it on; it takes the place of a force at the same point.',
@@ -84,10 +90,21 @@ STEPS: tuple[Tool, ...] = (
                 'value': 'the force as the sentence writes it',
                 'unit': 'the unit written beside it',
                 'direction': 'the direction it acts along: +x, -x, +y, -y, +z or -z'}),
+    Tool(group=GROUP, name='moment', kind='changes', fits=PART, doors=PART_PLANNER, carries='moment',
+         words=('A moment (a couple) on edges, such as a bending moment at a free end, the total spread evenly along them; it takes the '
+                'place of a moment on the same edges about the same axis.'),
+         takes={'edges': 'the edge groups, by id',
+                'walls': 'the walls whose edges in those groups carry it, or null for all of them',
+                'value': 'the moment as the sentence writes it',
+                'unit': 'the unit written beside it, such as in-lb, lbf·in, ft-lb, N·m or N·mm',
+                'direction': 'the axis it turns about by the right-hand rule: +x, -x, +y, -y, +z or -z; a moment that bends a wall out '
+                             'of its plane turns about an axis in that plane, along the edge it is on'}),
     Tool(group=GROUP, name='pressure', kind='changes', fits=PART, doors=PART_PLANNER, carries='pressure',
          words='A pressure on walls, pushing on the side named toward the other; it takes the place of the pressure those walls had.',
          takes={'walls': 'the walls, by id, or ["all"]',
-                'value': 'the pressure as the sentence writes it, with a minus sign for suction',
+                'value': 'the pressure as the sentence writes it, with a minus sign for suction; null only when the sentence asks the '
+                         'pressure at which the first ply fails (a solve after it) or that buckles the part and gives no size of it: the '
+                         'software states 1 of the unit the sentence asks it in (1 kPa with none)',
                 'unit': 'the unit written beside it',
                 'side': 'side_a or side_b, the side it pushes on; where the sentence names it only in words the walls do not settle '
                         '("inside" on a flat cover) and the walls\' stack is symmetric, side_a: the side changes no stress or strength ratio '

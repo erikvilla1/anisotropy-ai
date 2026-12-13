@@ -80,7 +80,7 @@ from .tool_groups import part as part_group
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
-CHANGES = ("material", "layup", "hold", "force", "point_force", "pressure", "criterion", "free", "unload", "probe", "bond_walls")
+CHANGES = ("material", "layup", "hold", "force", "point_force", "moment", "pressure", "criterion", "free", "unload", "probe", "bond_walls")
 # What a model may name, in the order it is shown them: the part planner's file's (ADR-0185, api/specialists/planners/part/); `check` is the
 # server's, before the run.
 SPECIALIST = specialists.load("part")
@@ -93,15 +93,16 @@ TOOLS = SPECIALIST.tools_offered()
 RUNS = ("solve", "design", "repair", "study", "cases", "buckling")
 REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
-        "target", "most_plies", "angles", "quantities", "at", "distribution")
+        "target", "most_plies", "angles", "quantities", "at", "distribution", "freedoms")
 # never null in the schema (`part_schema`): empty where a step takes none
-EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": ""}
+EMPTY_ARGS = {"target": "", "most_plies": "", "angles": [], "quantities": [], "at": [], "distribution": "", "freedoms": []}
 DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls (`part_setup.DISTRIBUTIONS`)
 MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type, summed over a schema (anyOf or a list of types)
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
 CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
-HOLDS = ("clamped", "pinned", "simply supported")
+HOLDS = ("clamped", "pinned", "simply supported", "held")
+FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a support held in chosen freedoms names some of these (`part_setup.FREEDOMS`, ADR-0193)
 CRITERIA = ("max_stress", "tsai_hill", "tsai_wu")  # the criteria the setup's check works for a ply's strengths; maximum strain needs
 # each ply's strain limits, which a setup has no place for. Tsai-Wu takes its interaction term f12* as the sentence writes it.
 CRITERION_WORDS = {"max_stress": "maximum stress", "tsai_hill": "Tsai-Hill", "max_strain": "maximum strain", "tsai_wu": "Tsai-Wu",
@@ -249,7 +250,10 @@ STRESS_UNITS = {"MPa": Decimal(1), "GPa": Decimal(1000), "kPa": Decimal("0.001")
 
 # The words that name a support's kind, a criterion, a direction along z, a pull and a push. Nothing is set that the sentence does not say.
 HOLD_STEMS = {
-    "clamped": r"\b(?:clamp\w*|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*)",
+    # a fastening said solid, rigid or firm ("bolted solidly", "rigidly riveted") holds as a clamp (ADR-0171 amendment 18)
+    "clamped": r"\b(?:clamp\w*|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*"
+               r"|(?:bolt|rivet|screw|fasten|attach|mount|weld|bond|glu)\w*\s+(?:\w+\s+)?(?:solid|rigid|firm|tight)(?:ly)?\b"
+               r"|(?:solid|rigid|firm|tight)ly\s+(?:bolt|rivet|screw|fasten|attach|mount|weld|bond|glu)\w*)",
     "pinned": r"\b(?:pin|pins|pinned|pinning|hinge[ds]?|hinging)\b",
     "simply supported": r"\bsimpl[ey][\s-]*support\w*",
 }
@@ -283,6 +287,18 @@ def _hold_named() -> dict[str, re.Pattern]:
 
 
 HOLD_NAMED = _hold_named()  # the words that name each support kind a hold step may set: our stems and the supports library's
+# An edge held in chosen freedoms, in words (ADR-0171 amendment 18): the freedoms said held or free ("out-of-plane only", "held in z",
+# "built in against rotation but free to slide in the plane"); and the words a step's kind must not go against: a clamp holds every
+# freedom, a pin every translation, and a simple support also holds an edge along its own line
+HELD_NAMED = re.compile(r"\bonly\b|\bfree\s+to\b|\bfree(?:ly)?\s+(?:in|along|across)\b|\brestrain\w*|\bprevent\w*|\bheld\s+(?:in|along|against)\b"
+                        r"|\bagainst\s+(?:rotation|rotating|turning|twisting|moving|movement|sliding|slip\w*|translation)\b"
+                        r"|\bout[\s-]+of[\s-]+(?:its\s+|the\s+)?plane\b|\bin[\s-]+(?:its\s+|the\s+)?plane\b|\bnormal\s+to\b")
+OUT_OF_PLANE_ONLY = re.compile(r"\bout[\s-]+of[\s-]+(?:its\s+|the\s+|their\s+)?plane[\s-]+only\b|\bonly[\s-]+(?:held\s+|restrained\s+)?"
+                               r"out[\s-]+of[\s-]+(?:its\s+|the\s+|their\s+)?plane\b|\b(?:normal|transverse|vertical)(?:\s+direction)?\s+only\b"
+                               r"|\b(?:held|restrained|supported)\s+(?:only\s+)?(?:in\s+|along\s+)?[xyz](?:[\s-]+(?:direction|axis))?\s+only\b")
+FREE_TO_SLIDE = re.compile(r"\bfree\s+to\s+(?:slide|move|translate|displace|expand|contract)\b|\b(?:slides?|moves?)\s+freely\b")
+FREE_TO_TURN = re.compile(r"\bfree\s+to\s+(?:rotate|turn|twist|hinge|pivot)\b|\b(?:rotates?|turns?)\s+freely\b")
+HELD_TURNS = re.compile(r"\bagainst\s+(?:rotation|rotating|turning|twisting)\b|\b(?:no|prevent\w*|restrain\w*)\s+(?:the\s+)?(?:rotation|turning)\b")
 CRITERION_NAMED = {"max_stress": re.compile(r"\bmax(?:imum)?[\s_-]*stress\b"), "tsai_hill": re.compile(r"\btsai[\s_-]*hill\b"),
                    "tsai_wu": re.compile(r"\btsai[\s_-]*wu\b")}
 # Tsai-Wu's interaction term as the sentence writes it after its label (ADR-0198 amendment 3): f12*, F12 star, the interaction term or
@@ -301,9 +317,18 @@ ROOT_WORDS = re.compile(r"\b(root|tip)s?\b")
 # deflection", "the displacement at the free end", "how far does the tip move", "how much will the free end deflect"); a largest
 # deflection asked beside a load at the tip is not one
 _TIP = r"(?:the\s+|its\s+)?(?:tip|free[\s-]+end)"
-TIP_MOVES = re.compile(rf"\b(?:tip|free[\s-]+end)(?:'s)?\s+(?:will\s+|would\s+)?(?:deflect|displace|move|sag|drop|rotat)\w*"
-                       rf"|\b(?:deflection|displacement|movement|sag|drop)s?\s+(?:at|of)\s+{_TIP}\b"
+_MOVES = r"(?:deflect|displace|move|sag|drop|rotat|droop|dip|flex|bow|sink|deform)"  # ADR-0171 amendment 18: droop, dip, flex, bow
+TIP_MOVES = re.compile(rf"\b(?:tip|free[\s-]+end)(?:'s)?\s+(?:will\s+|would\s+)?{_MOVES}\w*"
+                       rf"|\b(?:deflection|displacement|movement|sag|drop|droop)s?\s+(?:at|of)\s+{_TIP}\b"
                        rf"|\bhow\s+far\s+(?:does\s+|do\s+|will\s+|would\s+)?{_TIP}\b")
+# How far the middle of a panel moves, asked in words (ADR-0171 amendment 18): "the centre deflection", "the deflection at mid-span",
+# "how much does it flex in the middle"
+_MIDDLE = r"(?:the\s+|its\s+|their\s+)?(?:cent(?:re|er)|mid[\s-]*(?:span|point|dle|length|width)|middle)(?:\s+of\s+(?:the\s+|its\s+)?\w+)?"
+MIDDLE_MOVES = re.compile(rf"\b(?:cent(?:re|er)|cent(?:ral|re[\s-]+point|er[\s-]+point)|mid[\s-]*(?:span|point|dle|length|width)|middle)\s+"
+                          rf"(?:deflection|displacement|sag|droop|movement|deformation|dip)s?\b"
+                          rf"|\b(?:deflection|displacement|movement|sag|droop|dip|deformation)s?\s+(?:at|in|of)\s+{_MIDDLE}\b"
+                          rf"|\b{_MOVES}\w*\s+(?:(?:the\s+)?most\s+|by\s+)?(?:at|in)\s+{_MIDDLE}\b"
+                          rf"|\bhow\s+far\s+(?:does\s+|do\s+|will\s+|would\s+)?{_MIDDLE}\s+(?:{_MOVES}\w*|go)")
 # A design's target and its most plies, only as the sentence writes them (ADR-0174): a number after the words strength ratio, or just
 # before them, and a whole number of plies with at most, no more than, up to or a maximum beside it. A safety factor, a margin or a
 # reserve factor is not read as a strength ratio: it is asked back.
@@ -1189,7 +1214,8 @@ def part_schema(offer: Offer) -> dict[str, Any]:
                                                                                  "text": text},
                                                   "required": ["what", "text"], "additionalProperties": False}},
         "at": {"type": "array", "items": text},
-        "distribution": {"type": "string", "enum": ["", *DISTRIBUTIONS]}})
+        "distribution": {"type": "string", "enum": ["", *DISTRIBUTIONS]},
+        "freedoms": {"type": "array", "items": {"type": "string", "enum": list(FREEDOMS)}}})  # never null: [] for none (ADR-0171 am. 18)
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -1577,10 +1603,12 @@ def stated_f12(sentence: str) -> tuple[list[Decimal], list[str]]:
 
 
 def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated: dict[str, Any] | None = None,
-           reference: bool = False) -> Typed:
+           reference: str | None = None, quote: str = "") -> Typed:
     """A step's change in the setup's own form, every value the sentence's; or why it cannot be one. `stated` is the ply material a
-    material step before it in the plan states, for a layup of it. With `reference` (a plan that finds the buckling load the sentence
-    asks for), a force with no value is a reference load of 1 in the unit the sentence asks the load in (`_reference`)."""
+    material step before it in the plan states, for a layup of it. With `reference` (a plan that finds the load the sentence asks for:
+    "buckling", the load that buckles the part, or "failure", the load at which its first ply fails), a force or a pressure with no
+    value is a reference load of 1 in the unit the sentence asks the load in (`_reference`). `quote` is the
+    step's own words, which a support held in chosen freedoms is read by (`_hold`)."""
     out = Typed()
     text = _plain(sentence)
     if tool == "material":
@@ -1615,6 +1643,8 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
             out.reasons.append(f"a {tool} names the walls it goes on")
             return out
         out.walls = walls
+        if tool == "pressure" and reference and _blank(args.get("value")):
+            return _pressure_reference(args, walls, sentence, offer, out, reference)
         return _layup(args, walls, sentence, offer, out, stated) if tool == "layup" else _pressure(args, walls, sentence, offer, out)
     edges, out.groups, where, reasons = _edges(args.get("edges"), walls, offer)
     if reasons:
@@ -1631,24 +1661,18 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
         out.line = f"Take the loads off {where}" if edges else f"Take the loads off {_id_words(on_walls)}"
         return out
     if not edges:
-        out.reasons.append(f"a {'support' if tool == 'hold' else 'force' if tool == 'force' else 'step freeing edges'} names the edge "
-                           "groups it goes on")
+        out.reasons.append(f"a {'support' if tool == 'hold' else 'force' if tool == 'force' else 'moment' if tool == 'moment' else 'step freeing edges'} "
+                           "names the edge groups it goes on")
         return out
     if tool == "free":
         out.change, out.line = {"action": "free", "on": _pairs(edges)}, f"Free {where}"
         return out
     if tool == "hold":
-        holds = args.get("holds")
-        if holds not in HOLDS:
-            out.reasons.append("a support is clamped, pinned or simply supported, and this one names none of them")
-        elif not HOLD_NAMED[holds].search(text):
-            out.reasons.append(f"the sentence does not say the edges are {holds}; a support is set only as the sentence names it")
-        else:
-            verb = {"clamped": "Clamp", "pinned": "Pin", "simply supported": "Simply support"}[holds]
-            out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{verb} {where}"
-        return out
+        return _hold(args, edges, where, sentence, quote, offer, out)
+    if tool == "moment":
+        return _moment(args, edges, where, sentence, offer, out)
     if reference and args.get("value") in (None, "", []):
-        return _reference(args, edges, where, sentence, offer, out)
+        return _reference(args, edges, where, sentence, offer, out, reference)
     per_width = line_load_unit(str(args.get("unit") or ""))
     if per_width is not None:  # a load per unit of the edges' length, "150 N per mm of width": the total is it times their length
         number, newtons, words, reasons = _per_width(args.get("value"), per_width, edges, sentence, offer)
@@ -1689,16 +1713,38 @@ def units_written(sentence: str) -> list[tuple[str, str] | str]:
     return found
 
 
-def _reference(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, offer: Offer, out: Typed) -> Typed:
-    """A reference load for a buckling load the sentence asks for and gives no size of (ADR-0171 amendment 16): 1 of the unit the
-    sentence asks it in, a running load (per length, times the edges' length as `_per_width` does) or a force, along the direction
-    given and held to the sentence's words for it. The buckling factor on it is then the load that buckles the part, in that unit."""
+# The load a plan finds on a reference load of 1 (ADR-0171 amendments 16 and 18), in the line's words: what the factor on it is
+FOUND_ON = {"buckling": "the buckling factor on it is the load that buckles the part",
+            "failure": "the strength ratio on it is the load at which the first ply fails"}
+# A load at which the part fails, asked of a static check with no size of it given (ADR-0171 amendment 18): "at what total pull does the
+# first ply fail", "how much can it take", "its failure load"; found on a reference load as a buckling load is
+_LOAD_WORD = r"(?:load|pull|push|force|tension|compression|pressure|moment|weight)"
+FAILURE_LOAD_ASKED = re.compile(
+    rf"\b(?:at\s+)?what\s+(?:total\s+|applied\s+|edge\s+|end\s+|uniform\s+|running\s+)?{_LOAD_WORD}\b[^.?!;]*\b(?:fail\w*|break\w*|rupture\w*)"
+    rf"|\b(?:fail\w*|break\w*)\b[^.?!;]*\bat\s+what\s+(?:total\s+)?{_LOAD_WORD}\b"
+    rf"|\bhow\s+(?:much|big\s+a|large\s+a|heavy\s+a)\s+(?:{_LOAD_WORD}\s+)?(?:can|could|will|would)\s+(?:it|the\s+\w+|this(?:\s+\w+)?)\s+"
+    rf"(?:take|carry|hold|withstand|support|bear|stand)"
+    rf"|\bhow\s+much\s+(?:it|the\s+\w+|this(?:\s+\w+)?)\s+(?:can|could)\s+(?:take|carry|hold|withstand|support|bear|stand)"
+    rf"|\b(?:first[\s-]+ply\s+)?failure\s+{_LOAD_WORD}s?\b|\b{_LOAD_WORD}\s+at\s+(?:first[\s-]+ply\s+)?failure\b"
+    rf"|\b{_LOAD_WORD}\s+(?:it|the\s+\w+)\s+(?:can|could)\s+(?:take|carry|withstand|bear)\b|\b(?:load|pressure)[\s-]+(?:carrying\s+)?capacity\b"
+    rf"|\b(?:maximum|largest|highest|most)\s+{_LOAD_WORD}\s+(?:it|the\s+\w+)\s+(?:can|could)\b")
+
+
+def _reference(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, offer: Offer, out: Typed,
+               finds: str = "buckling") -> Typed:
+    """A reference load for a load the sentence asks for and gives no size of (ADR-0171 amendments 16 and 18): the load that buckles
+    the part (`finds` "buckling") or at which its first ply fails ("failure"). 1 of the unit the sentence asks it in, a running load (per
+    length, times the edges' length as `_per_width` does) or a force, along the direction given and held to the sentence's words for it;
+    where the sentence writes no load's unit at all, 1 N. The factor on it is then that load, in that unit."""
     text = str(args.get("unit") or "")
     per_width = line_load_unit(text)
     unit = per_width if per_width is not None else unit_named(text)
     written = units_written(sentence)
-    if unit not in written or (per_width is None and unit not in FORCE_UNITS):
-        out.reasons.append(f"a buckling load the sentence gives no size of is found on a reference load of 1 in the unit the sentence "
+    asked = "a buckling load" if finds == "buckling" else "a load at failure"
+    if not written and (unit is None or unit == "N") and not text.strip("N "):
+        unit = "N"  # no load's unit written anywhere: the solve's own, said in the line
+    elif unit not in written or (per_width is None and unit not in FORCE_UNITS):
+        out.reasons.append(f"{asked} the sentence gives no size of is found on a reference load of 1 in the unit the sentence "
                            f"asks it in, and the sentence writes no {shown(text, 'unit given')}"
                            + (f"; it writes {_and_words([u if isinstance(u, str) else '/'.join(u) for u in written])}" if written else ""))
         return out
@@ -1732,7 +1778,39 @@ def _reference(args: dict[str, Any], edges: list[Edge], where: str, sentence: st
                   "reference": {"value": 1, "unit": said.split(" ", 1)[1], "per_length": per_width is not None}}
     spread = "along it" if len(edges) == 1 else "along them"
     out.line = (f"A reference load of {words} {_sense_words(direction, out.groups, sentence, offer)} on {where}, spread evenly {spread}: "
-                f"the sentence gives no size, so the buckling factor on it is the load that buckles the part, in {said.split(' ', 1)[1]}")
+                f"the sentence gives no size, so {FOUND_ON[finds]}, in {said.split(' ', 1)[1]}")
+    return out
+
+
+def _pressure_reference(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, finds: str) -> Typed:
+    """A reference pressure for a pressure the sentence asks for and gives no size of (ADR-0171 amendment 18): 1 of the pressure unit
+    the sentence writes, or 1 kPa where it writes none, on the side given; the factor on it is that pressure, in that unit."""
+    text = str(args.get("unit") or "").strip()
+    named = unit_named(text) if text else None
+    plain = _plain(sentence)
+    written = [u for u in PRESSURE_UNITS if re.search(rf"(?<![a-z]){re.escape(u.lower())}(?![a-z])", plain)]
+    if named is None and not text and not written:
+        named = "kPa"
+    if named not in PRESSURE_UNITS or (written and named not in written) or (not written and named != "kPa"):
+        out.reasons.append(f"a pressure the sentence gives no size of is found on a reference pressure of 1 in the unit the sentence "
+                           f"asks it in, and the sentence writes no {shown(text, 'unit given')}"
+                           + (f"; it writes {_and_words(written)}" if written else ""))
+        return out
+    side = args.get("side")
+    if side not in SIDES:
+        out.reasons.append("a pressure names the side it pushes on: side_a or side_b")
+        return out
+    pushed, other = ("A", "B") if side == "side_a" else ("B", "A")
+    kpa = PRESSURE_UNITS[named]
+    out.change = {"action": "pressure", "on": list(walls), "pressure_kPa": float(kpa), "pushes_on": side,
+                  "reference": {"value": 1, "unit": named, "per_length": False}}
+    face = _side_words(walls, side, offer)
+    face = f" ({face})" if face else ""
+    whose = "its" if len(walls) == 1 else "each one's"
+    found = FOUND_ON[finds].replace("load", "pressure")
+    out.line = (f"A reference pressure of 1 {named}" + ("" if named == "kPa" else f" ({_number_words(kpa)} kPa)")
+                + f" on {_walls_words(walls, sentence, offer)}, pushing on {whose} side {pushed}{face} toward side {other}: "
+                f"the sentence gives no size, so {found}, in {named}")
     return out
 
 
@@ -1760,6 +1838,161 @@ def _per_width(value: Any, unit: tuple[str, str], edges: list[Edge], sentence: s
     words = (f"{_written(abs(number))} {force_unit} per {length_unit} of width over the edges' {_number_words(length)} mm "
              f"({_number_words(abs(newtons))} N in all)")
     return number, newtons, words, []
+
+
+def _normal_axis(edges: list[Edge], offer: Offer) -> int | None:
+    """The one axis of the part every wall of the edges lies across (its normal along it), or None where they lie across none or several."""
+    found = {_axis_of(offer.walls[wall].normal) for wall in dict.fromkeys(edge.wall for edge in edges)}
+    return AXES.index(next(iter(found))[1]) if len(found) == 1 and None not in found else None
+
+
+def _freedom_words(freedoms: list[str]) -> str:
+    """Freedoms of the part's axes in words: "along x and z and against turning about y"."""
+    moves = [f for f in freedoms if len(f) == 1]
+    turns = [f[1] for f in freedoms if len(f) == 2]
+    said = [f"along {_and_words(moves)}"] if moves else []
+    said += [f"against turning about {_and_words(turns)}"] if turns else []
+    return " and ".join(said)
+
+
+def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, quote: str, offer: Offer, out: Typed) -> Typed:
+    """A support on edges: clamped, pinned or simply supported as the sentence names it (`HOLD_NAMED`), or held in the freedoms it names
+    alone (ADR-0171 amendment 18): "out-of-plane only" is the walls' normal, "built in against rotation but free to slide in the plane"
+    every freedom but the two in-plane translations. A kind the step's own words go against is refused, naming what they say: a clamp
+    or a pin of an edge they leave free to slide, a clamp of one free to turn, a simple support (which also holds each edge along its
+    own line) of edges held out of plane only."""
+    holds = args.get("holds")
+    said = _plain(quote or sentence)
+    text = _plain(sentence)
+    if holds not in HOLDS:
+        out.reasons.append("a support is clamped, pinned, simply supported or held in chosen freedoms, and this one names none of them")
+        return out
+    normal = _normal_axis(edges, offer)
+    if holds != "held":
+        if not HOLD_NAMED[holds].search(text):
+            out.reasons.append(f"the sentence does not say the edges are {holds}; a support is set only as the sentence names it")
+        elif holds in ("clamped", "pinned") and FREE_TO_SLIDE.search(said):
+            out.reasons.append(f"the words leave the edges free to slide, and a {'clamp' if holds == 'clamped' else 'pin'} holds every "
+                               "translation: hold them in the freedoms the words name (held), with the translations they leave free out")
+        elif holds == "clamped" and FREE_TO_TURN.search(said):
+            out.reasons.append("the words leave the edges free to turn, and a clamp holds every turn: pin them, or hold them in the "
+                               "freedoms the words name (held)")
+        elif holds == "simply supported" and OUT_OF_PLANE_ONLY.search(said):
+            out.reasons.append("the words hold the edges out of plane only, and a simple support also holds each edge along its own "
+                               "line: hold them in the walls' normal alone (held)")
+        else:
+            verb = {"clamped": "Clamp", "pinned": "Pin", "simply supported": "Simply support"}[holds]
+            out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{verb} {where}"
+        return out
+    raw = args.get("freedoms")
+    freedoms = [f for f in FREEDOMS if isinstance(raw, list) and f in raw]
+    if not isinstance(raw, list) or not raw or len(freedoms) != len(raw):
+        out.reasons.append("a support held in chosen freedoms lists some of x, y, z, rx, ry and rz, each once")
+        return out
+    if not HELD_NAMED.search(said):
+        out.reasons.append("the words do not say which freedoms the edges are held in (such as \"out-of-plane only\" or \"free to "
+                           "slide in the plane\"); a support is held in chosen freedoms only as the sentence names them")
+        return out
+    in_plane = [AXES[k] for k in range(3) if k != normal] if normal is not None else []
+    if OUT_OF_PLANE_ONLY.search(said) and normal is not None and freedoms != [AXES[normal]]:
+        out.reasons.append(f"the words hold the edges out of plane only, which is along {AXES[normal]} alone for "
+                           f"{_id_words(list(dict.fromkeys(e.wall for e in edges)))}")
+    elif FREE_TO_SLIDE.search(said) and any(f in in_plane for f in freedoms) and re.search(r"\bin[\s-]+(?:its\s+|the\s+)?plane\b", said):
+        out.reasons.append(f"the words leave the edges free to slide in their plane, along {_and_words(in_plane)}, and the step holds "
+                           f"{_and_words([f for f in freedoms if f in in_plane])}")
+    elif FREE_TO_TURN.search(said) and any(len(f) == 2 for f in freedoms):
+        out.reasons.append("the words leave the edges free to turn, and the step holds a turn")
+    elif HELD_TURNS.search(said) and not any(len(f) == 2 for f in freedoms):
+        out.reasons.append("the words hold the edges against turning, and the step holds no turn")
+    if out.reasons:
+        return out
+    free = [f for f in FREEDOMS if f not in freedoms]
+    out.change = {"action": "hold", "on": _pairs(edges), "holds": "held", "freedoms": freedoms}
+    out.line = f"Hold {where} {_freedom_words(freedoms)} alone" + (f"; free {_freedom_words(free).replace('against turning', 'to turn')}"
+                                                                    if free else "")
+    return out
+
+
+# A moment's units (ADR-0171 amendment 18), by their factor to N·mm: a force unit and a length unit joined, in either order ("in-lb",
+# "lbf·in", "N·m", "N m", "Nm", "ft-lb", "inch-pounds")
+MOMENT_UNITS = {"N·mm": Decimal(1), "N·m": Decimal(1000), "kN·m": Decimal(10) ** 6, "kN·mm": Decimal(1000),
+                "lbf·in": Decimal(repr(LBF)) * Decimal(repr(INCH)) * 1000, "lbf·ft": Decimal(repr(LBF)) * Decimal(repr(INCH)) * 12000}
+_JOIN = r"\s*(?:[·.*×x-]|\s)\s*"
+_POUND = r"(?:lbf|lbs?|pounds?(?:[\s-]*force)?)"
+MOMENT_UNIT = re.compile(
+    rf"^(?:(?P<nmm>n{_JOIN}mm|newton[\s-]*mil+imet(?:re|er)s?)|(?P<knmm>kn{_JOIN}mm)|(?P<knm>kn{_JOIN}m|knm|kilonewton[\s-]*met(?:re|er)s?)"
+    rf"|(?P<nm>n{_JOIN}m|nm|newton[\s-]*met(?:re|er)s?)"
+    rf"|(?P<lbin>{_POUND}{_JOIN}(?:in|inch(?:es)?)|(?:in|inch(?:es)?){_JOIN}{_POUND})"
+    rf"|(?P<lbft>{_POUND}{_JOIN}(?:ft|foot|feet)|(?:ft|foot|feet){_JOIN}{_POUND}))(?![a-z])")
+_MOMENT_NAMES = {"nmm": "N·mm", "knmm": "kN·mm", "knm": "kN·m", "nm": "N·m", "lbin": "lbf·in", "lbft": "lbf·ft"}
+MOMENT_SAID = re.compile(r"\bmoments?\b|\bcouples?\b|\btorques?\b|\btwist\w*|\btorsion\w*")
+_A_NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)")
+
+
+def moment_unit(text: str) -> str | None:
+    """A moment's unit as written ("3 in-lb" -> lbf·in), by `MOMENT_UNITS`'s name; None when the text begins with none."""
+    found = MOMENT_UNIT.match(_plain(text).strip())
+    return next((_MOMENT_NAMES[k] for k, v in found.groupdict().items() if v), None) if found else None
+
+
+def moments_beside(sentence: str, number: Decimal) -> list[str | None]:
+    """The moment unit the sentence writes right after each place it writes the number, None where it writes none there."""
+    plain = _plain(sentence)
+    found: list[str | None] = []
+    for match in _A_NUMBER.finditer(plain):
+        try:
+            value = Decimal(match.group())
+        except ArithmeticError:
+            continue
+        if abs(value) == abs(number):
+            found.append(moment_unit(plain[match.end():]))
+    return found
+
+
+def _moment(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, offer: Offer, out: Typed) -> Typed:
+    """A moment on edges (ADR-0171 amendment 18), spread along them as the setup's edge moment spreads it (ADR-0193 amendment 3): its
+    size as the sentence writes it with a moment's unit beside it ("3 in-lb", "2 N·m"), about the axis given by the right-hand rule. The
+    sentence must name a moment, a couple or a torque; one it says bends the part out of its plane is not about a wall's own normal."""
+    text = _plain(sentence)
+    if not MOMENT_SAID.search(text):
+        out.reasons.append("the sentence names no moment, couple or torque; a moment is set only as the sentence names it")
+        return out
+    number, reason = _number(args.get("value"), sentence, "moment")
+    if reason:
+        out.reasons.append(reason)
+        return out
+    unit = moment_unit(str(args.get("unit") or ""))
+    beside = moments_beside(sentence, number)
+    if unit is None:
+        out.reasons.append(f"{shown(args.get('unit'), 'the unit given')} is not a unit of a moment; a moment is taken in "
+                           f"{', '.join(MOMENT_UNITS)} (or in-lb, ft-lb, N m as written)")
+        return out
+    if unit not in beside:
+        typed = next((b for b in beside if b), None)
+        out.reasons.append(f"the sentence writes {_written(abs(number))} {typed}, and the step gives it in {unit}" if typed else
+                           f"the sentence does not write {_written(abs(number))} with a moment's unit beside it")
+        return out
+    direction = args.get("direction")
+    if direction not in DIRECTIONS:
+        out.reasons.append("a moment names the axis it turns about, by the right-hand rule: +x, -x, +y, -y, +z or -z")
+        return out
+    k = AXES.index(direction[1])
+    walls = list(dict.fromkeys(edge.wall for edge in edges))
+    normals = {_axis_of(offer.walls[w].normal) for w in walls}
+    if (re.search(r"\bout[\s-]+of[\s-]+(?:its|the|their)\s+plane\b", text) and None not in normals
+            and all(n[1] == direction[1] for n in normals)):
+        out.reasons.append(f"the sentence bends the part out of its plane, and a moment about {direction[1]}, the normal of "
+                           f"{_id_words(walls)}, turns it in its plane")
+        return out
+    size = number * MOMENT_UNITS[unit]
+    moment = [0.0, 0.0, 0.0]
+    moment[k] = float(size) * (1 if direction[0] == "+" else -1)
+    words = f"{_written(abs(number))} {unit}" + ("" if unit == "N·mm" else f" ({_number_words(abs(size))} N·mm)")
+    out.change = {"action": "moment", "on": _pairs(edges), "moment_N_mm": moment}
+    sense = ("+" if moment[k] > 0 else "-") + direction[1]
+    out.line = (f"A moment of {words} about {sense} (by the right-hand rule) on {where}, spread evenly along "
+                f"{'it' if len(edges) == 1 else 'them'}")
+    return out
 
 
 def coordinate(value: Any, sentence: str) -> tuple[Decimal | None, str, list[str]]:
@@ -1872,6 +2105,57 @@ def _tip_probe(sentence: str, setup: dict[str, Any], offer: Offer, index: int) -
     if typed.reasons:
         return None
     typed.line = f"The tip, the end no support holds: {typed.line[0].lower()}{typed.line[1:]}"
+    return index, "probe", typed, quote, None
+
+
+def _middle_of(wall: dict[str, Any]) -> list[float] | None:
+    """The middle of a flat wall whose outline is a rectangle (four straight sides, each along the box of its corners), with no hole
+    within a hole's own width of it; None for any other wall."""
+    if not isinstance(wall, dict) or (wall.get("shape") or {}).get("is") != "flat":
+        return None
+    outline = next((loop for loop in wall.get("loops") or [] if isinstance(loop, dict) and loop.get("is") == "outline"), None)
+    pieces = (outline or {}).get("pieces") or []
+    if len(pieces) != 4 or any(not isinstance(p, dict) or p.get("is") != "line" for p in pieces):
+        return None
+    corners = [_vec(p.get("from_mm")) for p in pieces]
+    if any(c is None for c in corners):
+        return None
+    middle = [sum(c[k] for c in corners) / 4 for k in range(3)]
+    a, b, c, d = corners  # a rectangle: its diagonals cross at their middles and are as long as each other
+    if (math.dist(a, c) == 0 or abs(math.dist(a, c) - math.dist(b, d)) > 1e-6 * math.dist(a, c)
+            or math.dist([(a[k] + c[k]) / 2 for k in range(3)], [(b[k] + d[k]) / 2 for k in range(3)]) > 1e-6 * math.dist(a, c)):
+        return None
+    for hole in wall.get("holes") or []:
+        centre = _vec(hole.get("centre_mm")) if isinstance(hole, dict) else None
+        width = hole.get("diameter_mm") if isinstance(hole, dict) else None
+        width = width if isinstance(width, (int, float)) else max((hole.get("size_mm") or [0]) if isinstance(hole, dict) else [0])
+        if centre is None or math.dist(centre, middle) <= float(width or 0):
+            return None
+    return middle
+
+
+def _middle_probe(sentence: str, offer: Offer, index: int) -> tuple | None:
+    """A probe at the middle of a panel, when the sentence asks how far its middle moves ("the centre deflection", "how much it flexes
+    in the middle") and no step reads a point (ADR-0171 amendment 18): the middle of the one wall the sentence names, or of the part's one
+    wall, where it is a flat rectangle with no hole there (`_middle_of`); else no probe, and the answer is the largest displacement."""
+    found = MIDDLE_MOVES.search(_plain(sentence))
+    if found is None or "probe" not in tools_on_offer(offer) or offer.span is not None:
+        return None
+    named = [w for entry in names_in(sentence, offer) for w in entry["walls"]]
+    named += [w for w in offer.walls if re.search(rf"(?<![a-z0-9]){w.lower()}(?![a-z0-9])", _plain(sentence))]
+    walls = list(dict.fromkeys(named)) or list(offer.walls)
+    if len(walls) != 1:
+        return None
+    wall = next((w for w in offer.part_map.get("walls") or [] if isinstance(w, dict) and w.get("id") == walls[0]), None)
+    middle = _middle_of(wall) if wall is not None else None
+    if middle is None:
+        return None
+    quote = sentence[found.start():found.end()] if _plain(sentence) == sentence.lower() else found.group(0)
+    if _quote_reason(quote, sentence):
+        return None
+    typed = Typed(walls=[walls[0]], change={"action": "probe", "wall": walls[0], "at_mm": middle})
+    typed.line = (f"The middle of {_walls_words([walls[0]], sentence, offer)}, read at ({', '.join(_mm(v) for v in middle)}) mm: how far "
+                  "it moves and every ply's stress through the thickness there")
     return index, "probe", typed, quote, None
 
 
@@ -3507,8 +3791,9 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
 
     - `layup`: a region for each of its 0 degree directions, its walls taken out of every other region; with `completed`, a library
       material completed with stated strengths, that material made one of the setup's own first (in place of one of the same name);
-    - `hold`: a support, its edges taken out of every other support (an edge is held one way);
+    - `hold`: a support, its edges taken out of every other support (an edge is held one way); held in chosen freedoms with its `freedoms`;
     - `force`: an edge force, in place of a force on the same edges along the same axis;
+    - `moment`: an edge moment (ADR-0193 amendment 3), in place of a moment on the same edges about the same axis (ADR-0171 amendment 18);
     - `point force`: a force at a point of one wall, in place of a force at the same point along the same axis;
     - `probe`: a point of a wall where the solve reads the displacement and the plies' stresses, at the heights it names too, unless
       the setup reads that point already (then its heights are added to it);
@@ -3594,7 +3879,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                     raise ChangeRefused(index, "no support holds those edges, so there is nothing to free")
             else:
                 ident = _next_id(setup.get("supports") or [], "S", made_ids)
-                supports.append({"id": ident, "on": [dict(p) for p in change["on"]], "holds": change["holds"]})
+                supports.append({"id": ident, "on": [dict(p) for p in change["on"]], "holds": change["holds"],
+                                 **({"freedoms": list(change["freedoms"])} if change["holds"] == "held" else {})})
                 made.append(ident)
                 made_ids.append(ident)
         elif action == "force":
@@ -3605,6 +3891,17 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
             loads[:] = [load for load in loads if load["id"] not in gone]
             ident = _next_id(setup.get("loads") or [], "L", made_ids)
             loads.append({"id": ident, "is": "edge force", "on": [dict(p) for p in change["on"]], "force_N": list(change["force_N"])})
+            made.append(ident)
+            made_ids.append(ident)
+        elif action == "moment":
+            on = _keys(change["on"])
+            gone = [load["id"] for load in loads if load.get("is") == "edge moment" and _keys(load.get("on") or []) == on
+                    and _parallel(list(load.get("moment_N_mm") or [0, 0, 0]), change["moment_N_mm"])]
+            emptied += gone
+            loads[:] = [load for load in loads if load["id"] not in gone]
+            ident = _next_id(setup.get("loads") or [], "L", made_ids)
+            loads.append({"id": ident, "is": "edge moment", "on": [dict(p) for p in change["on"]],
+                          "moment_N_mm": list(change["moment_N_mm"])})
             made.append(ident)
             made_ids.append(ident)
         elif action == "point force":
@@ -3666,7 +3963,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     return new, effects
 
 
-REPLACED = {"layup": "the layup", "hold": "the support", "force": "the force", "point_force": "the force", "pressure": "the pressure",
+REPLACED = {"layup": "the layup", "hold": "the support", "force": "the force", "point_force": "the force", "moment": "the moment",
+            "pressure": "the pressure",
             "material": "the stated material of that name", "bond_walls": "the bond of those two walls"}
 
 
@@ -3799,9 +4097,11 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     quotes = [s.get("quote") if isinstance(s, dict) and isinstance(s.get("quote"), str) else "" for s in steps]
     stated: dict[str, Any] | None = None  # the ply material a material step states, for a layup after it
     bond_asked: str | None = None  # an adhesive's values a bond needs and the sentence does not give, asked back (ADR-0171 amendment 9)
-    # a buckling load asked for with no size given is found on a reference load (amendment 16)
-    finds_buckling = (any(isinstance(s, dict) and s.get("tool") == "buckling" for s in steps)
-                      and bool(BUCKLING_ASKED.search(_plain(sentence))))
+    # a buckling load asked for with no size given is found on a reference load (amendment 16), as is a load at which the first ply
+    # fails, asked of a static check (amendment 18)
+    tools = {s.get("tool") for s in steps if isinstance(s, dict)}
+    finds_load = ("buckling" if "buckling" in tools and BUCKLING_ASKED.search(_plain(sentence))
+                  else "failure" if tools & {"solve", "study"} and FAILURE_LOAD_ASKED.search(_plain(sentence)) else None)
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -3869,7 +4169,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
                 and isinstance(s["args"].get("material"), str) and library_partial(s["args"]["material"]) is not None for s in steps):
             continue  # the strengths a library material lacks, stated: the layup of that material reads them from the sentence itself
         typed = (_bond(args, sentence, offer, quote, quotes[:index - 1] + quotes[index:]) if tool == "bond_walls"
-                 else _typed(tool, args, sentence, offer, stated, reference=finds_buckling))
+                 else _typed(tool, args, sentence, offer, stated, reference=finds_load, quote=quote))
         if typed.ask is not None and not typed.reasons:
             bond_asked = bond_asked or typed.ask
             continue
@@ -3904,7 +4204,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         out.reasons.append(f"step {changes[exc.index - 1][0]}: {exc.reason}")
         return out
     if solved_at is not None and run_tool in ("solve", "study", "cases") and not any(entry[1] == "probe" for entry in planned):
-        tip = _tip_probe(sentence, setup, offer, solved_at)
+        tip = _tip_probe(sentence, setup, offer, solved_at) or _middle_probe(sentence, offer, solved_at)
         if tip is not None:  # the tip the sentence asks how far it moves, read where the solve reads it (ADR-0171 amendment 15)
             at = next(n for n, entry in enumerate(planned) if entry[1] == run_tool)
             planned.insert(at, tip)
