@@ -75,7 +75,8 @@
   // Settings that are no secret, versioned here and reviewed like code. The day's calls to the model per signed-in person (ADR-0139):
   // past it, the chat reads with its own patterns until midnight UTC. The day's planned requests per signed-in person (ADR-0144): past
   // it, a sentence is read as before, without a plan. Change the numbers by pull request, not as a secret.
-  "vars": { "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY": "100", "ANISOTROPY_AGENT_REQUESTS_PER_DAY": "30",
+  // 200 for 2026-12-13 only (ADR-0139 amendment 2: the founder's "just for today"); back to 100 after midnight UTC
+  "vars": { "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY": "200", "ANISOTROPY_AGENT_REQUESTS_PER_DAY": "30",
             // a sentence of several kinds of work is listed as stages of agents (ADR-0191 amendment 9: on, by the founder's word); "off"
             // or no line puts every page back on one plan per sentence
             "ANISOTROPY_ORCHESTRATOR": "on",

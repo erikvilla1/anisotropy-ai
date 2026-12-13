@@ -184,6 +184,43 @@ test("a material's strength or modulus with its value is no test asked for (ADR-
   assert.equal(testOf("I need the compressive strength of this laminate"), "unnotched compression");
 });
 
+test("phrasings the rewording bank found are read right: a holed strip pulled, a run-on span, a ply's thickness, the supports' names (ADR-0121 amendment 18)", () => {
+  const testOf = (text: string) => readMessage(text).rows.test;
+  // a strip pulled with a hole through it is the open-hole test, however its test is named; one said to be unnotched stays plain
+  assert.equal(testOf("a strip 250 mm x 32 mm, a 5 mm hole at its centre, loaded in tension to 11 kN"), "open-hole tension");
+  assert.equal(testOf("a notched tension test, hole diameter 6.35 mm"), "open-hole tension");
+  assert.equal(testOf("a tensile coupon, Ø6 at mid-length"), "open-hole tension");
+  assert.equal(testOf("an unnotched tension coupon; the grips have a 6 mm hole"), "unnotched tension");
+  assert.equal(testOf("a tension coupon with no hole"), "unnotched tension");
+  assert.equal(testOf("a V-notched beam shear test"), "in-plane shear", "a notched shear beam is no open hole");
+  // a number already a named size's is not the span
+  assert.equal(readMessage("ply thickness 0.25 mm span 88 mm").rows.span, "88");
+  assert.equal(readMessage("each ply 0.15 mm span 96 mm").rows.span, "96");
+  assert.equal(readMessage("an 88 mm span, 0.25 mm plies").rows.span, "88");
+  // a ply's thickness however it is put
+  for (const text of ["0.2 mm per ply", "ply thickness 0.2 mm", "0.2 mm plies", "plies 0.2 mm thick", "each ply 0.2 mm", "plies of 0.2 mm", "0.2 mm thick plies"])
+    assert.equal(readMessage(`[0/90]2s, ${text}`).rows.ply_thickness, "0.2", text);
+  assert.equal(readMessage("2 mm thick, 16 plies").rows.ply_thickness, undefined, "a laminate's thickness is no ply's");
+  // the supports by the names engineers give them
+  for (const text of ["resting on two pins 64 mm apart", "between two knife edges 64 mm apart", "on two cylinders 64 mm apart", "simply supported over 64 mm"])
+    assert.equal(readMessage(text).rows.span, "64", text);
+});
+
+test("a coupon with no test yet takes the test its statement makes without naming it; one with a test keeps it (ADR-0121 amendment 18)", () => {
+  const blank = { ...blankForm(), date: "" };
+  assert.equal(applyMessage(blank, "a strip on two rollers 64 mm apart, 150 N at mid-span").rows.test, "three-point bending");
+  assert.equal(applyMessage(blank, "a strip 250 mm x 25 mm, pulled to 10 kN").rows.test, "unnotched tension");
+  assert.equal(applyMessage(blank, "a strip 250 mm x 36 mm, a 6 mm hole, pulled to 10 kN").rows.test, "open-hole tension");
+  assert.equal(applyMessage(blank, "250 mm x 25 mm, 10 kN").rows.test, undefined, "no supports and no pull: no test");
+  assert.equal(applyMessage(blank, "two supports 88 mm apart, two loading noses 24 mm apart").rows.test, undefined, "two noses: four-point, asked");
+  assert.deepEqual(applyMessage(blank, "simply supported over 88 mm").understood.slice(0, 2), ["test: three-point bending", "span 88 mm"]);
+  for (const test of ["open-hole tension", "four-point bending"]) {
+    const kept = { ...blankForm(), date: "", test };
+    assert.equal(applyMessage(kept, "pull it 1 mm").rows.test, undefined, test);
+    assert.equal(applyMessage(kept, "span of 64").rows.test, undefined, test);
+  }
+});
+
 test("a dog-bone's narrow section, fillets and outer radius and the strain measurement are read without a model (ADR-0062 amendment 2)", () => {
   const pick = (text: string, units?: string) => {
     const { rows } = readMessage(text, units);
@@ -237,6 +274,10 @@ test("the size, the supports' distance and a load per unit of width are read fro
   assert.deepEqual([total.rows.value, total.understood.at(-1)], ["45", "45 N force (3 N per mm of width, the total written)"]);
   assert.equal(readMessage("a total of 2 kN, or 50 N per mm").rows.value, "2000");
   assert.equal(readMessage("loaded with 2 N per mm of width").rows.value, undefined, "with no width or total, no force rather than a wrong one");
+  // said in words too (ADR-0088 amendment 11)
+  for (const said of ["2 N for each mm of width", "2 N for every millimetre", "2 N every mm"]) {
+    assert.deepEqual(readMessage(`30 mm wide, loaded with ${said}`).rows.value, "60", said);
+  }
   assert.deepEqual([readMessage("pulled to 7 kN").rows.value, readMessage("a 250 N load, 25 mm wide").rows.value], ["7000", "250"]);
 });
 

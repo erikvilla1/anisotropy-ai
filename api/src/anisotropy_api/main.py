@@ -65,7 +65,7 @@ from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
 from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECKS, OWNERS_FEA, CheckTimedOut, CouponJobs, Job, JobBusy, JobLimited, JobNotDone, JobRefused, NoDocument, NotOffered, RecordingFailed,
-                          SolverBusy, UnknownCoupon, PART_DESIGN, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
+                          SolverBusy, UnknownCoupon, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
                       fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
@@ -79,6 +79,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
                       new_pairing_code, new_token, ours_of,
                       token_digest)
 from .uploads import tool_command as upload_command
+from .vitals import LoopWatch, vitals
 from .schemas import (
     DesignSearch,
     SetupSearchJob,
@@ -292,7 +293,12 @@ async def lifespan(app: FastAPI):
     # The connector's one route passes on its upload token alone only when the settings say so (ADR-0094 step 5).
     app.state.connector_uploads = settings.connector_uploads
     app.state.access_verifier = access_verifier(settings.access) if settings.access.on else None
+    # what the process can tell of itself when it stops answering: a hold of its event loop, with the code that holds it (ADR-0056
+    # amendment 13)
+    app.state.loop_watch = LoopWatch()
+    app.state.loop_watch.start()
     yield
+    app.state.loop_watch.stop()
     app.state.live.close()
     app.state.access_verifier = None
     app.state.connector_uploads = False
@@ -335,12 +341,12 @@ async def healthz() -> dict[str, str]:
 
 
 @app.get("/version")
-async def running_version(request: Request) -> dict[str, str | None]:
+async def running_version(request: Request) -> dict[str, Any]:
     """The commit this container runs and its packages' versions: what the check after a deploy reads to know the deployed code
     answers, not a container left from before it (ADR-0114, ADR-0056 amendment 10). Not a run; behind Access like every route but
-    /healthz."""
+    /healthz. With them the process's vitals: when it started, its memory and its event loop's longest hold (ADR-0056 amendment 13)."""
     return {"git_commit": getattr(request.app.state, "git_commit", None), "api_version": version("anisotropy-api"),
-            "engine_version": version("anisotropy-engine")}
+            "engine_version": version("anisotropy-engine"), "vitals": vitals(getattr(request.app.state, "loop_watch", None))}
 
 
 @app.exception_handler(RequestValidationError)
@@ -1703,6 +1709,7 @@ def read_part_model(actor: Actor, request: Request, response: Response,
 PART_SOLVE_STATES = {"queued": "queued", "running": "running", "done": "done", "refused": "failed", "stopped": "stopped"}  # the jobs
 # table's states as a part's solve is answered in them: a run its tool refused has `failed`, with the sentence that says why
 PART_RESULT = "part_result"  # the key the solve's tool lists its part-result under (anisotropy_fea.part_job.OUTPUT_KEY)
+PART_RESULT_EARLY = PART_EARLY_KEY  # the key its progress lists the answer under before its second solver's check ends (EARLY_KEY)
 PART_SOLVE_STOPPED = "The solve stopped before it finished. Try again in a minute; if it keeps stopping, contact us."
 PART_SOLVE_UNREAD = "The solve's result could not be read right now. Try again in a minute."
 PART_SOLVE_NOT_STARTED = "The solve could not be started right now. Try again in a minute."
@@ -1818,9 +1825,16 @@ def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unre
     (the disk or the store)."""
     with jobs.lock:
         state, outcome, progress = job.state, dict(job.outcome or {}), dict(job.progress() or {})
-    message, result, problem = None, None, None
+    message, result, problem, early = None, None, None, None
     if state == "queued":
         message = progress.get("message")
+    elif state == "running" and PART_RESULT_EARLY in (progress.get("outputs") or {}):  # the answer before its second solver's check
+        # ends (ADR-0170 amendment 3); a file not there yet, or not whole, is no early answer, and the next look asks again
+        try:
+            found = json.loads(jobs.output_file(job, PART_RESULT_EARLY).read_text(encoding="utf-8"))
+            early = found if isinstance(found, dict) else None
+        except (KeyError, OSError, ValueError, PermissionError):
+            early = None
     elif state == "refused":
         message = problem = outcome.get("message")  # the tool's own sentence: what the request, the setup or the part does not allow
     elif state == "stopped":
@@ -1839,7 +1853,8 @@ def _part_job_output(jobs: CouponJobs, job: Job, *, key: str, stopped: str, unre
     return output(job_id=str(job.id), state=PART_SOLVE_STATES.get(state, "stopped"), started_at=job.started_at.isoformat(),
                   finished_at=None if job.finished_at is None else job.finished_at.isoformat(), stage=progress.get("stage"),
                   stages_done=list(progress.get("done") or []), stages=list(progress.get("stages") or []), message=message,
-                  run_id=None if job.run_id is None else str(job.run_id), result=result if isinstance(result, dict) else None, problem=problem)
+                  run_id=None if job.run_id is None else str(job.run_id), result=result if isinstance(result, dict) else None, problem=problem,
+                  **({} if early is None else {"early": early}))  # `early` is left out of an answer that has none: the routes answer the fields set here
 
 
 def _part_solve_output(jobs: CouponJobs, job: Job) -> PartSolveOutput:
@@ -1923,7 +1938,7 @@ def _part_data(problem: PartJobRequest, too_large: str, beside: dict[str, Any] |
     return data, asked
 
 
-@app.post(PART_SOLVES, status_code=202, response_model=PartSolveOutput)
+@app.post(PART_SOLVES, status_code=202, response_model=PartSolveOutput, response_model_exclude_unset=True)
 def start_part_solve(actor: Actor, request: Request, response: Response,
                      problem: Annotated[PartSolveRequest, Depends(_read_part_solve)]) -> PartSolveOutput:
     """A part's solve (ADR-0169) started as a job (ADR-0170). The body is JSON: `file_base64`, the STEP file; `part_map` and `setup`, as
@@ -1954,7 +1969,7 @@ def start_part_solve(actor: Actor, request: Request, response: Response,
                            address=PART_SOLVES, not_started=PART_SOLVE_NOT_STARTED, output=_part_solve_output)
 
 
-@app.get(PART_SOLVES + "/{job_id}", response_model=PartSolveOutput)
+@app.get(PART_SOLVES + "/{job_id}", response_model=PartSolveOutput, response_model_exclude_unset=True)
 def part_solve(job_id: uuid.UUID, request: Request) -> PartSolveOutput:
     """A part's solve as it stands: its state and stage, and once done its part-result or once refused why (ADR-0170). Its file was
     removed by the solver that ended its run, or by whoever stopped its row (`CouponJobs.forget_ended`); a stopped solve read back from
@@ -2016,7 +2031,7 @@ def part_solve_field(job_id: uuid.UUID, request: Request,
 
 # ----------------------------------------------------------------------------- a part's layup design, as a job (ADR-0174)
 
-@app.post(PART_DESIGNS, status_code=202, response_model=PartDesignOutput)
+@app.post(PART_DESIGNS, status_code=202, response_model=PartDesignOutput, response_model_exclude_unset=True)
 def start_part_design(actor: Actor, request: Request, response: Response,
                       problem: Annotated[PartDesignRequest, Depends(_read_part_design)]) -> PartDesignOutput:
     """A part's layup design (ADR-0173) started as a job (ADR-0174), as `/v1/part-solves` starts a solve. The body is a solve's and
@@ -2052,7 +2067,7 @@ def start_part_design(actor: Actor, request: Request, response: Response,
                            address=PART_DESIGNS, not_started=PART_DESIGN_NOT_STARTED, output=_part_design_output)
 
 
-@app.get(PART_DESIGNS + "/{job_id}", response_model=PartDesignOutput)
+@app.get(PART_DESIGNS + "/{job_id}", response_model=PartDesignOutput, response_model_exclude_unset=True)
 def part_design(job_id: uuid.UUID, request: Request) -> PartDesignOutput:
     """A part's layup design as it stands: its state and stage (check, mesh, solve 1, size 1, ... solve 4), and once done the design or
     once refused why (ADR-0174). Its file is removed as a solve's is, and a stopped design read back from its row is asked once more."""
@@ -2065,7 +2080,7 @@ def part_design(job_id: uuid.UUID, request: Request) -> PartDesignOutput:
 
 # ----------------------------------------------------------------------------- a repair on a wall of a part, as a job (ADR-0176)
 
-@app.post(PART_REPAIRS, status_code=202, response_model=PartRepairOutput)
+@app.post(PART_REPAIRS, status_code=202, response_model=PartRepairOutput, response_model_exclude_unset=True)
 def start_part_repair(actor: Actor, request: Request, response: Response,
                       problem: Annotated[PartRepairRequest, Depends(_read_part_repair)]) -> PartRepairOutput:
     """A repair on one wall of a part (ADR-0175) started as a job (ADR-0176), as `/v1/part-designs` starts a design. The body is a
@@ -2103,7 +2118,7 @@ def start_part_repair(actor: Actor, request: Request, response: Response,
                            address=PART_REPAIRS, not_started=PART_REPAIR_NOT_STARTED, output=_part_repair_output)
 
 
-@app.get(PART_REPAIRS + "/{job_id}", response_model=PartRepairOutput)
+@app.get(PART_REPAIRS + "/{job_id}", response_model=PartRepairOutput, response_model_exclude_unset=True)
 def part_repair(job_id: uuid.UUID, request: Request) -> PartRepairOutput:
     """A repair on a wall of a part as it stands: its state and stage (check, mesh, solve, site, repair), and once done the repair or
     once refused why (ADR-0176). Its file is removed as a solve's is, and a stopped repair read back from its row is asked once more."""
@@ -4587,13 +4602,13 @@ def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
                               question=kept.question, reason=kept.reason, writer=kept.writer, model=kept.model, calls=made,
                               most_calls=orchestrator.MAX_CALLS, most_stages=orchestrator.MAX_STAGES,
                               requests_left=_plans_left(request, engine, _email(request)), created_at=kept.created_at.isoformat(),
-                              withheld=kept.state == "refused")
+                              withheld=kept.state == "refused", opens=orchestrator.opens_of(kept.state, kept.reason))
 
 
 def _request_summary(body: BaseModel) -> dict[str, Any]:
     """A request as its run record keeps it: its state and each stage's agents, state and plan, never a plan's steps or a stage's facts,
     which their own rows keep."""
-    return {"id": body.id, "kind": body.kind, "state": body.state, "question": body.question, "reason": body.reason, "calls": body.calls,
+    return {"id": body.id, "kind": body.kind, "state": body.state, "question": body.question, "reason": body.reason, "opens": body.opens, "calls": body.calls,
             "stages": [{"n": s.n, "id": s.id, "agents": s.agents, "state": s.state, "plan": None if s.plan is None else s.plan.id, "run": s.run}
                        for s in body.stages]}
 
@@ -6974,7 +6989,8 @@ def workspace_assistant(request: Request) -> AssistantInfo:
     stages = proposes and bool(getattr(settings, "orchestrator", False))
     return AssistantInfo(proposes=proposes, provider=assistant.name if proposes else None, model=model,
                          checked=None if model is None else model in CHECKED_MODELS, stages=stages,
-                         plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)))
+                         plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)),
+                         start_on_model=stages and bool(getattr(settings, "start_on_model", False)))
 
 
 @app.get("/v1/coupon-tests", response_model=CouponTests)
@@ -7097,8 +7113,10 @@ def read_result_question(asked: ResultQuestionRequest, actor: Actor, request: Re
 def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Request, response: Response) -> ResultAnswerResponse:
     """A question about a result answered in words (ADR-0102): from the fact sheet of the result the page shows and the sections of our
     theory pages the question's words find. The model's answer is kept only when every number in it is the sheet's or the question's
-    (the explanation's guard, ADR-0052), and the sections it rests on come back by name. With no model, or an answer set aside, no prose
-    comes back and the sections found do, so the page says where to read. Recorded with the question, the digest of the facts, the
+    (the explanation's guard, ADR-0052), is whole and says where its value stands (ADR-0102 amendment 10), and the sections it rests on
+    come back by name. An answer cut short or read at another place is asked for once more; so is one that gives the value asked for
+    only after its first sentence, which stands unless the second answer mends it (amendment 11). With no model, or an answer set aside, no
+    prose comes back and the sections found do, so the page says where to read. Recorded with the question, the digest of the facts, the
     sections found and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
     facts = model_view_of_facts(asked.facts)
@@ -7112,11 +7130,20 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
         return [TheorySource(id=s.id, document=s.document, title=s.title) for s in sections]
 
     def compute() -> ResultAnswerResponse:
-        reading = _billed(calls, assistant.answer_question(answer_view(asked.question, facts, found), answer_schema([s.id for s in found])))
+        view, schema = answer_view(asked.question, facts, found), answer_schema([s.id for s in found])
+        reading = _billed(calls, assistant.answer_question(view, schema))
         if reading.raw is None:
             return ResultAnswerResponse(run_id=None, writer=reading.writer, model=None, prose=[], sources=named(found), covered=False, withheld=False,
                                         reason=reading.reason)
         kept = answer_guard(reading.raw, asked.question, facts, found)
+        if kept.again:  # a reason the model can mend (ADR-0102 amendment 10): asked once more, with that answer and why
+            refused = {"answer": str(reading.raw.get("answer", "")), "reason": kept.reason}
+            second = _billed(calls, assistant.answer_question({**view, "refused": refused}, schema))
+            if second.raw is not None:
+                mended = answer_guard(second.raw, asked.question, facts, found)
+                # an answer that stood (its value after the heading, amendment 11) gives way only to one that stands with nothing to mend
+                if not kept.prose or (mended.prose and not mended.again):
+                    reading, kept = second, mended
         if not kept.prose:  # set aside by the guard: no prose of the model's is shown, and the page says where to read
             return ResultAnswerResponse(run_id=None, writer="template", model=None, prose=[], sources=named(found), covered=False,
                                         withheld=kept.withheld, reason=kept.reason)
@@ -7143,6 +7170,9 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
         return [TheorySource(id=s.id, document=s.document, title=s.title) for s in sections]
 
     def compute() -> GeneralAnswerResponse:
+        if past_jobs.asks_about_past_jobs(asked.question):  # no page looks past jobs up yet: said so, and no model is asked (ADR-0222 amendment 8)
+            return GeneralAnswerResponse(run_id=None, writer="template", model=None, prose=list(past_jobs.NOT_LOOKED_UP_HERE), sources=[],
+                                         covered=False, withheld=False, reason=None, start=None)
         reading = _billed(calls, assistant.answer_general(general_view(asked.question, found, kinds), general_schema([s.id for s in found], kinds)))
         if reading.raw is None:
             return GeneralAnswerResponse(run_id=None, writer=reading.writer, model=None, prose=[], sources=named(found), covered=False, withheld=False,

@@ -87,9 +87,11 @@ from .facet_shell import (
 from .fields import THICK_FROM
 from .free_edges import DEPTH, carried_weights, sides_of
 from .part_mesh_quality import mesh_quality
+from .stopwatch import timed
 from .mesh import KernelError, _shear_of, _shear_profile, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     bonds_answer,
+    pressed,
     MESH_CHECK,
     MM,
     SCHEMA,
@@ -264,7 +266,7 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
             area = np.linalg.norm(np.cross(X[:, 2] - X[:, 0], X[:, 3] - X[:, 1]), axis=1) / 2
             np.add.at(put, shell.elements, (traction * area[:, None] / 4)[:, None, :])
         else:
-            on = np.isin(model.wall_of, list(load.on))
+            on = pressed(model, load)
             chosen = np.flatnonzero(on)
             shape = pressure_shape(model.mesh, load, on)
             # a sine (ADR-0169 amendment 9) or a line (amendment 12): each element carries the shape's mean over it
@@ -704,7 +706,8 @@ def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Cal
 def read_kept(model: PartModel, stated: Setup, part_map: dict, ours: OurShell, loads: OurLoads, owned: dict[str, np.ndarray],
               solution: FacetSolution, probes: dict, seconds: float, began: float) -> Solved:
     """Our shell's solution read into the part flow's solve, kept whole (`solve_model_kept`'s `read` stage)."""
-    answer, displacements, points, edges = read_our_answer(model, stated, part_map, ours, loads, owned, solution, probes)
+    with timed("read_answer_s"):
+        answer, displacements, points, edges = read_our_answer(model, stated, part_map, ours, loads, owned, solution, probes)
     checks = answer["checks"]  # after the mesh check, before the holes' (which their study puts last)
     checks.insert(next((i + 1 for i, c in enumerate(checks) if c["name"] == MESH_CHECK), len(checks)), curved_walls_check(model, solution))
     answer["solver"] = {"name": SOLVER, "version": __version__, "seconds": round(seconds, 3)}
@@ -717,7 +720,7 @@ def read_kept(model: PartModel, stated: Setup, part_map: dict, ours: OurShell, l
         couples = np.zeros(model.mesh.nodes.shape)
         couples[: ours.corners] = loads.forces[:, 3:]
     return Solved(model, stated, Applied(nodal, loads.by_load, loads.points, couples, loads.moments), displacements, points, answer, share,
-                  wall_shares, edges)
+                  wall_shares, edges, facet=solution)
 
 
 def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float,
@@ -929,7 +932,8 @@ def second_solver_check(ours: Solved, step_path: Path | str, part_map: dict, set
         if "elements" in said:
             return twin_not_run("the mesh has more elements than it takes here")
         return twin_not_run("it could not solve this mesh as the part is held")
-    return twin_check(ours, theirs)
+    with timed("twin_compare_s"):
+        return twin_check(ours, theirs)
 
 
 def solve_refusal(exc: KernelError) -> PartSolveRefused:

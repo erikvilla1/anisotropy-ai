@@ -15,9 +15,9 @@ import pytest
 from sqlalchemy import text
 
 from anisotropy_api import main as main_module
-from anisotropy_api import orchestrator, specialists, tool_list, trace_spans
+from anisotropy_api import orchestrator, setup_tools, specialists, tool_list, trace_spans
 from anisotropy_api import planner_kinds as kinds
-from anisotropy_api.assistant import EFFORT, LimitedAssistant, TemplateAssistant
+from anisotropy_api.assistant import EFFORT, ClaudeAssistant, LimitedAssistant, TemplateAssistant
 from anisotropy_api.main import RUN_ID_HEADER, app
 from anisotropy_api.records import REQUEST_KINDS, REQUEST_STATES
 from anisotropy_api.settings import (DATABASE_VARIABLE, ORCHESTRATOR_COST_CAP_DEFAULT, ORCHESTRATOR_COST_CAP_VARIABLE, ORCHESTRATOR_VARIABLE,
@@ -26,7 +26,7 @@ from anisotropy_api.settings import (DATABASE_VARIABLE, ORCHESTRATOR_COST_CAP_DE
 from access_tokens import EMAIL
 from conftest import needs_test_database, instructions
 from schema_limits import assert_within_limits
-from test_planner import PLATE, calls, project, scripted
+from test_planner import PLATE, Scripted, calls, project, scripted
 from test_planner_kinds import args, kinds_api, plan, wing_step  # noqa: F401  (kinds_api is a fixture)
 from test_part_plans_api import parts_api  # noqa: F401  (a fixture)
 from test_joint_planner import joints_api  # noqa: F401  (a fixture)
@@ -39,6 +39,7 @@ CHANGE_CONTRACT = CONTRACT.with_name("wing-change.json")
 REPAIR_CONTRACT = CONTRACT.with_name("repair-request.json")
 PART_CONTRACT = CONTRACT.with_name("part-request.json")
 BEFORE_PART_CONTRACT = CONTRACT.with_name("part-request-before-part.json")
+OPENS_CONTRACT = CONTRACT.with_name("part-request-opens.json")
 JOINT_CONTRACT = CONTRACT.with_name("joint-request.json")
 WRITE_CONTRACT = "ANISOTROPY_WRITE_PLANNER_FIXTURES"
 WORDS = ROOT / "tests" / "fixtures" / "specialists" / "orchestrator-words.json"
@@ -163,6 +164,16 @@ def test_a_question_alone_is_kept_and_a_sentence_one_stage_can_carry_is_one_stag
     after = listed(stage(["layup", "fea"], "Add the plies and run the check", ["add 2 0-degree plies to the spar caps and run the check"]),
                    stage(["layup", "fea"], "Change again from what the check finds", [], True))
     assert orchestrator.check_stages(after, sentence, "wing").ok, "a second working stage is kept when it waits on the first one's result"
+
+
+def test_a_question_back_that_asks_a_second_thing_keeps_the_first_and_one_that_goes_on_with_or_is_kept_whole():
+    two = orchestrator.check_stages(listed(question="Which part should carry the plies? And how many should be added?"), ASK, "wing")
+    assert two.ok and two.question == "Which part should carry the plies?"
+    choice = "Do you mean the upper skin? Or the lower skin?"
+    assert orchestrator.check_stages(listed(question=choice), ASK, "wing").question == choice
+    assert orchestrator.one_question("Which part is meant?") == "Which part is meant?"
+    assert orchestrator.one_question("Nothing here sends a part. What should be done on the model instead?") == (
+        "Nothing here sends a part. What should be done on the model instead?"), "a statement before the question is not a question"
 
 
 # ------------------------------------------------------------------------------------------- the next stage, from what was found
@@ -472,14 +483,16 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
 
 @needs_test_database
 def test_a_list_refused_twice_is_refused_with_the_reasons_and_a_question_is_asked_back(staged, monkeypatch):
-    bad = listed(stage(["fea"], "Run the check on 12 plies", ["tell me what governs"]))
+    # (a fault of a stage's line alone no longer refuses a second list, amendment 19: this list's words are not the sentence's)
+    bad = listed(stage(["fea"], "Run the check", ["tell me which of the 12 plies governs"]))
     model = scripted(monkeypatch, bad, bad, listed(question="Which part should carry the plies?"))
     client = staged.client
     pid = project(client, {"wing": capped()}, kind="wing")
     body = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()
     assert (body["state"], body["stages"], body["withheld"], body["calls"]) == ("refused", [], True, 2)
-    assert "its line writes 12, which the sentence does not" in body["reason"]
-    assert json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"] == ["stage 1: its line writes 12, which the sentence does not"]
+    assert "is not words of the sentence" in body["reason"]
+    told = json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"]
+    assert len(told) == 1 and told[0].startswith("stage 1: ") and "is not words of the sentence" in told[0]
     asked = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()
     assert (asked["state"], asked["question"], asked["stages"]) == ("question", "Which part should carry the plies?", [])
     moved = client.post(f"/v1/projects/{pid}/requests/{asked['id']}/advance").json()
@@ -730,6 +743,31 @@ def test_a_list_that_leaves_a_stated_quantity_in_no_stage_is_asked_again_with_wh
     assert refused["state"] == "refused" and refused["stages"] == [] and "[0/45/-45/90]2s, 350 N, 12 mm" in refused["reason"]
 
 
+def test_a_second_list_whose_only_fault_is_a_stages_line_is_kept_with_a_line_code_writes():
+    """ADR-0191 amendment 19: a plain request is not refused for the card's label."""
+    said = "clamp the lower edge, push the upper edge with 3 kN and tell me if it holds"
+    verdict = listed(stage(["fea"], "Clamp, push and it holds", [said]))
+    first = orchestrator.check_stages(verdict, said, "plate")
+    assert not first.ok and "states a verdict" in first.reasons[0], "the first list is refused for it, so the model is asked again"
+    kept = orchestrator.check_stages(verdict, said, "plate", plain_lines=True)
+    assert kept.ok and kept.stages[0]["does"] == "FEA works on this part of your sentence" and kept.stages[0]["words"] == [said]
+    both = orchestrator.check_stages(listed(stage(["layup", "fea"], "x" * 200, [said])), said, "plate", plain_lines=True)
+    assert both.ok and both.stages[0]["does"] == "Layup and FEA work on this part of your sentence"
+    other = orchestrator.check_stages(listed(stage(["fea"], "It holds", ["words not of the sentence"])), said, "plate", plain_lines=True)
+    assert not other.ok, "any other fault still refuses the list"
+
+
+@needs_test_database
+def test_a_plain_request_whose_line_states_a_verdict_twice_is_staged_and_not_refused(staged, monkeypatch):
+    said = "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds"
+    verdict = listed(stage(["fea"], "Clamp, pull and it holds", [said]))
+    model = scripted(monkeypatch, verdict, verdict)
+    client = staged.client
+    body = client.post(f"/v1/projects/{project(client, PLATE)}/requests", json={"ask": said}).json()
+    assert body["state"] == "staged" and len(model.asked) == 2 and body["stages"][0]["does"] == "FEA works on this part of your sentence"
+    assert "states a verdict" in json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"][0]
+
+
 def test_what_a_list_leaves_out_counts_the_answer_carried_and_not_a_size_of_the_part_held():
     said = "Hold the 2000 mm wing at its root and pull the tip with 40 lbf. 0.25 mm"
     stages = [{"words": ["Hold the 2000 mm wing at its root"]}, {"words": ["and the tip"]}]
@@ -738,6 +776,64 @@ def test_what_a_list_leaves_out_counts_the_answer_carried_and_not_a_size_of_the_
     assert orchestrator.left_out(said, [{"words": ["pull the tip with 40 lbf"]}], "0.25 mm", [Decimal(2000)]) == []
     kept = orchestrator.Checked(stages=[{"words": []}])
     assert orchestrator.check_carried(kept, "Tell me what governs in step 2.").ok, "a sentence that states no quantity leaves none out"
+
+
+# A made-up statement that lists its values with commas, and the list a model gave for it: each value quoted alone (2026-12-13).
+TENSION = ("Tension coupon 250 mm long and 25 mm wide, [0/90]2s, 0.15 mm plies, E1 135 GPa, E2 9 GPa, G12 5 GPa, v12 0.3, "
+           "Xt 2000 MPa, Xc 1100 MPa, Yt 60 MPa, Yc 190 MPa, S 90 MPa, pulled to 10 kN. What is the strain and does any ply fail?")
+EACH_ALONE = ["250 mm long", "25 mm wide", "[0/90]2s", "0.15 mm plies", "E1 135 GPa", "E2 9 GPa", "G12 5 GPa", "v12 0.3", "Xt 2000 MPa",
+              "Xc 1100 MPa", "Yt 60 MPa", "Yc 190 MPa", "S 90 MPa", "pulled to 10 kN", "What is the strain and does any ply fail?"]
+
+
+def test_a_stage_that_quotes_each_value_of_a_list_alone_carries_the_runs_of_the_sentence_that_hold_them():
+    """ADR-0191 amendment 20: more quotes than a stage carries are joined by code into the sentence's own runs, closest first, and the
+    list is kept with no second call."""
+    found = orchestrator.check_carried(orchestrator.check_stages(listed(stage(["layup", "fea"], "Set up the coupon, pull it and answer",
+                                                                              EACH_ALONE)), TENSION, "plate"), TENSION)
+    assert found.ok, found.reasons
+    assert found.stages[0]["words"] == ["250 mm long", TENSION[TENSION.index("25 mm wide"):]], "a written list becomes one quote"
+    assert orchestrator.joined(EACH_ALONE[:8], TENSION, []) == EACH_ALONE[:8], "eight are left as the model gave them"
+
+
+def test_quotes_written_with_only_a_space_between_are_one_phrase_however_few_the_stage_carries():
+    """ADR-0191 amendment 20: a terse request quoted word group by word group carries its phrases whole ("3 kN at x=150"), and a list
+    split at commas keeps its quotes; a word another stage quotes between two quotes keeps them apart."""
+    terse = "AS4/3501-6 [45/-45]s all walls, clamp x=0, 3 kN at x=150, solve"
+    pieces = ["AS4/3501-6", "[45/-45]s", "all walls", "clamp x=0", "3 kN", "at x=150", "solve"]
+    assert orchestrator.joined(pieces, terse, []) == ["AS4/3501-6 [45/-45]s all walls", "clamp x=0", "3 kN at x=150", "solve"]
+    assert orchestrator.joined(["clamp x=0", "solve"], terse, []) == ["clamp x=0", "solve"]
+    assert orchestrator.joined(["AS4/3501-6", "all walls"], terse, ["[45/-45]s"]) == ["AS4/3501-6", "all walls"]
+    checked = orchestrator.check_stages(
+        {"question": None, "stages": [{"agents": ["layup", "fea"], "does": "Set the layup, the support and the load, then solve",
+                                       "words": pieces, "from_result": False}]}, terse, "part")
+    assert checked.reasons == []
+    assert checked.stages[0]["words"] == ["AS4/3501-6 [45/-45]s all walls", "clamp x=0", "3 kN at x=150", "solve"]
+
+
+def test_a_join_takes_in_no_word_another_stage_quotes_nor_makes_a_quote_too_long_nor_reads_a_quote_not_written():
+    others = ["v12 0.3"]
+    words = [q for q in EACH_ALONE if q not in others]
+    kept = orchestrator.joined(words, TENSION, others)
+    assert len(kept) <= orchestrator.MAX_QUOTES and all(w in TENSION and "v12 0.3" not in w for w in kept), kept
+    two = orchestrator.check_stages(listed(stage(["layup"], "Lay up the coupon", words), stage(["fea"], "Pull it and answer", others,
+                                                                                                    from_result=True)), TENSION, "plate")
+    assert two.ok and two.stages[1]["words"] == others, two.reasons
+    apart = (" " + "x" * 401 + " ").join(f"{n} mm" for n in range(10))
+    far = [f"{n} mm" for n in range(10)]
+    assert orchestrator.joined(far, apart, []) == far, "no join may be longer than a quote may be"
+    refused = orchestrator.check_stages(listed(stage(["fea"], "Run it", far)), apart, "plate")
+    assert not refused.ok and "carries 10 quotes; a stage carries 8 at most" in refused.reasons[0]
+    unwritten = [*EACH_ALONE[:-1], "what is the strain"]
+    assert orchestrator.joined(unwritten, TENSION, []) == unwritten, "a quote not written so is given back, for the checks to refuse"
+
+
+@needs_test_database
+def test_a_list_that_quotes_each_value_alone_is_staged_on_the_first_call(staged, monkeypatch):
+    model = scripted(monkeypatch, listed(stage(["layup", "fea"], "Set up the coupon, pull it and answer", EACH_ALONE)))
+    client = staged.client
+    body = client.post(f"/v1/projects/{project(client, PLATE)}/requests", json={"ask": TENSION}).json()
+    assert body["state"] == "staged" and len(model.asked) == 1, body
+    assert body["stages"][0]["words"] == ["250 mm long", TENSION[TENSION.index("25 mm wide"):]]
 
 
 @needs_test_database
@@ -1059,11 +1155,31 @@ def test_a_plate_starts_on_the_one_model_only_where_the_deployment_says_on_and_s
     scripted(monkeypatch, GOOD)  # a model reads, so stages are worked
     client = staged.client
     assert client.get("/v1/workspace/assistant").json() | {"model": None} == {
-        "proposes": True, "provider": "anthropic", "model": None, "checked": True, "stages": True, "plates_on_model": False}
+        "proposes": True, "provider": "anthropic", "model": None, "checked": True, "stages": True, "plates_on_model": False, "start_on_model": False}
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, plates_on_model=True))
     assert client.get("/v1/workspace/assistant").json()["plates_on_model"] is True
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=False))
     assert client.get("/v1/workspace/assistant").json()["plates_on_model"] is False, "no stages, no start on the one model"
+
+
+@needs_test_database
+def test_a_statement_that_names_no_section_starts_on_the_one_model_only_where_the_deployment_says_on_and_stages_are_worked(staged, monkeypatch):
+    from anisotropy_api.settings import START_ON_MODEL_VARIABLE
+    base = {"ANISOTROPY_RUN_RECORDS": "on", "DATABASE_URL": "postgresql://u:p@localhost/x"}
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on"}).start_on_model is False
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on", START_ON_MODEL_VARIABLE: "off"}).start_on_model is False
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on", START_ON_MODEL_VARIABLE: " On "}).start_on_model is True
+    with pytest.raises(RuntimeError, match="must be 'on' or 'off'"):
+        load_settings({**base, ORCHESTRATOR_VARIABLE: "on", START_ON_MODEL_VARIABLE: "yes"})
+    with pytest.raises(RuntimeError, match=f"set {ORCHESTRATOR_VARIABLE}=on"):
+        load_settings({**base, START_ON_MODEL_VARIABLE: "on"})
+    scripted(monkeypatch, GOOD)  # a model reads, so stages are worked
+    client = staged.client
+    assert client.get("/v1/workspace/assistant").json()["start_on_model"] is False
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, start_on_model=True))
+    assert client.get("/v1/workspace/assistant").json()["start_on_model"] is True
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=False))
+    assert client.get("/v1/workspace/assistant").json()["start_on_model"] is False, "no stages, the pick stays"
 
 
 def test_agents_plan_alone_only_where_the_deployment_says_on_and_the_orchestrator_is_on():
@@ -1089,7 +1205,7 @@ def test_before_a_part_is_held_the_cad_agent_is_offered_first_and_its_stage_is_f
     cad = before["agents"][0]
     assert [t["name"] for t in cad["tools"]] == ["panel", "hole", "use_design"] and cad["only_reads"] is False and "template" not in cad["does"]
     assert before["no_part_yet"] == orchestrator.NO_PART_YET and "no_part_yet" not in held
-    assert {k: v for k, v in before.items() if k not in ("agents", "no_part_yet")} == {k: v for k, v in held.items() if k != "agents"}
+    assert {k: v for k, v in before.items() if k not in ("agents", "no_part_yet", "pages_of_their_own")} == {k: v for k, v in held.items() if k != "agents"}
     assert "cad" in orchestrator.stages_schema("part", False)["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"]
     assert "cad" not in orchestrator.stages_schema("part")["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"]
     with pytest.raises(ValueError, match="only a part"):
@@ -1105,6 +1221,75 @@ def test_before_a_part_is_held_the_cad_agent_is_offered_first_and_its_stage_is_f
         assert why in " ".join(orchestrator.check_stages(bad, PANEL, "part", part_held=False).reasons)
     # with the part held the cad agent is not on offer, as before
     assert "cad, which is not on offer here" in " ".join(orchestrator.check_stages(listed(shape, rest), PANEL, "part").reasons)
+
+
+# A made-up test of a specimen, said with no word the start box reads as a coupon test, and a made-up part with a load (amendment 21).
+BEND_TEST = ("Glass/epoxy beam sample, 120 mm by 15 mm, [0/90]2s, resting on pins 100 mm apart and pressed in the middle with 250 N: how far "
+             "does the centre move?")
+OPEN_PAGE = {"stages": [], "question": None, "opens": "coupon"}
+
+
+def test_before_a_part_the_lister_is_shown_the_pages_of_their_own_and_may_open_one_with_no_stage_and_no_question():
+    from test_part_start import PANEL
+    before, held = orchestrator.stages_view(BEND_TEST, "part", part_held=False), orchestrator.stages_view(BEND_TEST, "part")
+    assert before["pages_of_their_own"] == {"rule": orchestrator.OPENS_RULE, "pages": [
+        {"page": "coupon", "takes": orchestrator.OPENS["coupon"], "runs": setup_tools.coupon_tests()}]}
+    assert "three-point bending" in setup_tools.coupon_tests(), "the model is told what the coupon page runs, read from its own list"
+    assert "pages_of_their_own" not in held and "opens" not in json.dumps(orchestrator.stages_schema("part"))
+    assert "pages_of_their_own" not in orchestrator.stages_view(BEND_TEST, "part", sized=True) and "pages_of_their_own" not in orchestrator.stages_view(ASK, "wing")
+    schema = orchestrator.stages_schema("part", part_held=False)
+    assert "opens" in schema["required"] and schema["properties"]["opens"] == {"anyOf": [{"type": "string", "enum": ["coupon"]}, {"type": "null"}]}
+    assert_within_limits(schema)
+
+    for plain_lines in (False, True):  # the second read of a list (amendment 19) holds it to the same
+        kept = orchestrator.check_stages(OPEN_PAGE, BEND_TEST, "part", part_held=False, plain_lines=plain_lines)
+        assert kept.ok and (kept.opens, kept.stages, kept.question) == ("coupon", [], None), kept.reasons
+        # a sentence full of sizes is no reason to refuse it: the page takes the whole sentence (amendment 16 counts stages' words)
+        assert orchestrator.check_carried(kept, BEND_TEST).ok
+        shape = stage(["cad"], "State the beam", ["120 mm by 15 mm"])
+        for raw, why in (({**OPEN_PAGE, "stages": [shape]}, "it does one of the three"), ({**OPEN_PAGE, "question": "Which span?"}, "it does one of the three"),
+                         ({**OPEN_PAGE, "opens": "wing"}, "opens names 'wing', which is not a page on offer here"), ({**OPEN_PAGE, "opens": ""}, "opens names no page")):
+            refused = orchestrator.check_stages(raw, BEND_TEST, "part", part_held=False, plain_lines=plain_lines)
+            assert not refused.ok and refused.opens is None and refused.stages == [] and why in " ".join(refused.reasons)
+    # with a part held no page is on offer: the part is worked on, whatever is said of it
+    assert "not a page on offer here" in " ".join(orchestrator.check_stages(OPEN_PAGE, BEND_TEST, "part").reasons)
+    # and a list with opens null is read as ever
+    shape = stage(["cad"], SHAPE_LINE, ["panel 320 mm long and 48 mm wide", "8 mm diameter hole at its centre"])
+    assert orchestrator.check_stages({**listed(shape), "opens": None}, PANEL, "part", part_held=False).ok
+
+
+def test_a_sentence_that_opens_a_page_ends_done_with_that_page_and_its_reason_and_a_mixed_answer_is_asked_once_more(monkeypatch):
+    shape = stage(["cad"], "State the beam", ["120 mm by 15 mm"])
+    model = Scripted({**OPEN_PAGE, "stages": [shape]}, OPEN_PAGE)
+    billed: list = []
+    made = orchestrator.make_stages(ClaudeAssistant("claude-opus-5-5", client=model), BEND_TEST, "part", billed, part_held=False)
+    assert (made.state, made.opens, made.stages, made.question, made.reason) == ("done", "coupon", [], None, orchestrator.OPENS_REASON["coupon"])
+    assert len(billed) == 2 and "it does one of the three" in json.dumps(json.loads(model.asked[1]["messages"][0]["content"])["refused"])
+    assert orchestrator.opens_of("done", made.reason) == "coupon"
+    assert orchestrator.opens_of("stopped", made.reason) is None and orchestrator.opens_of("done", None) is None and orchestrator.opens_of("done", "why") is None
+    assert "done" in orchestrator.ENDED and "done" not in trace_spans.FAILED_STATES, "a request that opens a page ends well: no trace marks it failed"
+
+
+@needs_test_database
+def test_a_statement_that_is_a_coupon_test_is_answered_done_with_the_coupon_page_and_read_so_after(parts_api, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    model = scripted(monkeypatch, OPEN_PAGE)
+    client = parts_api.client
+    asked = client.post("/v1/part-requests", json={"ask": BEND_TEST})
+    assert asked.status_code == 200, asked.text
+    body = asked.json()
+    assert (body["state"], body["opens"], body["stages"], body["question"], body["reason"]) == ("done", "coupon", [], None, orchestrator.OPENS_REASON["coupon"])
+    assert body["calls"] == 1 and len(model.asked) == 1
+    shown = json.loads(model.asked[0]["messages"][0]["content"])
+    assert shown["sentence"] == BEND_TEST and shown["pages_of_their_own"]["pages"][0]["page"] == "coupon"
+    read = client.get(f"/v1/part-requests/{body['id']}")
+    assert read.status_code == 200 and read.json()["opens"] == "coupon" and read.json()["state"] == "done"
+    assert len(model.asked) == 1, "nothing more is asked of the model"
+    # the contract the part's page plays (tests/browser/part-start.spec.ts): the request answered with the page it opens
+    if os.environ.get(WRITE_CONTRACT) == "1":
+        OPENS_CONTRACT.write_text(json.dumps({"opened": body}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    kept = json.loads(OPENS_CONTRACT.read_text(encoding="utf-8"))["opened"]
+    assert set(kept) == set(body) and (kept["state"], kept["opens"], kept["ask"]) == ("done", "coupon", BEND_TEST), f"run with {WRITE_CONTRACT}=1"
 
 
 @needs_test_database

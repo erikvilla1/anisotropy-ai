@@ -477,7 +477,8 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   }, []);
   const keepDesign = useCallback((job: PartDesignJob) => setKept(job.job_id), []);
 
-  const shownResult = solve?.state === "done" ? solve.result
+  // a solve's answer shows as soon as the solve has it, while its second solver's check still runs (ADR-0170 amendment 3)
+  const shownResult = solve?.state === "done" ? solve.result : solve?.state === "running" && solve.early ? solve.early
     : design?.state === "done" && design.result && applied === design.job_id ? design.result.part_result : null;
 
   const value = useMemo<PartState>(() => ({

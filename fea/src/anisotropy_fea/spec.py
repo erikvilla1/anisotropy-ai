@@ -833,7 +833,8 @@ def to_si(spec: CouponSpec) -> CouponSpec:
     probes = spec.probes.model_copy(update={"nodes": {k: (x * L, y * L) for k, (x, y) in spec.probes.nodes.items()},
                                             "elements": {k: (x * L, y * L) for k, (x, y) in spec.probes.elements.items()}})
     supports = [s.model_copy(update={"value": s.value * (L if all(d <= 3 for d in s.dofs) else 1.0)}) for s in spec.supports]  # rotations stay in radians
-    loads = [ld.model_copy(update={"total": scale(ld.total, F), "pressure": scale(ld.pressure, S)}) for ld in spec.loads]
+    loads = [ld.model_copy(update={"total": scale(ld.total, F if ld.dof is None or ld.dof <= 3 else F * L), "pressure": scale(ld.pressure, S)})
+             for ld in spec.loads]  # a total on a turn (dofs 4 to 6) is a moment: force times length
     regions = [r.model_copy(update={"x0": r.x0 * L, "x1": r.x1 * L, "y0": r.y0 * L, "y1": r.y1 * L}) for r in spec.regions]
     strain = None if spec.strain is None else spec.strain.model_copy(update={"gauge_length": spec.strain.gauge_length * L})
     tabs = None if spec.tabs is None else spec.tabs.model_copy(update={"thickness": spec.tabs.thickness * L})  # the bevel stays in degrees

@@ -5,7 +5,7 @@ import { readPartRead, readPartSolve, readPlanOutput, type PartMap, type PartReg
 import { kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import {
   casesWords, coarseMesh, drawnWords, CURVED_CHECK, curvedWalls, DISPLACEMENT_CHECK, displacementSettle, edgeRead, holdWords, HOLE_CHECK, holeStress, layupWords,
-  MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver, solvedAs,
+  MESH_CHECK, notKnown, partPeakSpot, partPlanAnswer, referenceLoad, partSpot, partVerdict, planTouches, resultWords, ROLE_TONES, roleTones, secondSolver, solvedAs,
   setupRows, SINGULAR_PLACES, solvedLine, solveWords, standingOf, standingWords, TWIN_CHECK, usedRgb, vectorShown, wallList, wallWords,
 } from "../lib/part-page";
 import { FAILS_RGB } from "../lib/wing-model";
@@ -81,6 +81,17 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   assert.equal(unbalanced.balance.passed, false);
   // what the engineer reads names no tool: the checks' own sentences, which do, are never shown
   for (const line of [words.displacement, words.balance.line, words.basis, ...words.walls.map((w) => w.mode)]) assert.deepEqual(bannedIn(line), [], line);
+});
+
+test("a running solve's early answer is read while it runs and never once it has ended; a done solve's result is not an early one (ADR-0170 amendment 3)", () => {
+  const done = PANEL.polls.at(-1) as { result: PartResult };
+  const running = readPartSolve({ ...PANEL.polls[1], state: "running", stage: "twin", result: null, early: done.result });
+  assert.equal(running.result, null);
+  assert.deepEqual(running.early, done.result);
+  assert.equal(solveWords(running).startsWith("Checking with a second solver"), true);
+  assert.equal(readPartSolve({ ...PANEL.polls[1], state: "running", early: { walls: "none" } }).early, null);  // not a part-result: no early answer
+  assert.equal(readPartSolve(PANEL.polls[1]).early ?? null, null);
+  assert.equal(readPartSolve({ ...done, early: done.result }).early, undefined);
 });
 
 test("the second solver's check is said in the product's words: checked, differs, or not checked and why; never with a tool or a count", () => {
@@ -647,7 +658,8 @@ test("the four result questions are answered from the result: where it fails fir
   assert.equal(stress.heading, "The largest stress is not in this result yet");
   assert.match(stress.more[0], /nearest its strength on W2 \(Lower skin\), ply 4 \(90°\): strength ratio 16\.9/);
   // a question of yes or no keeps its verdict, and the ratio's own question its heading
-  assert.match(partPlanAnswer("does it fail?", result, map).heading ?? "", /^Yes: the lowest strength ratio is 16\.9/);
+  // asked whether it fails, a ratio above 1 is No (ADR-0172 amendment 12: it was Yes, read as the answer to whether it holds)
+  assert.equal(partPlanAnswer("does it fail?", result, map).heading, "No: the lowest strength ratio is 16.9, on W2 (Lower skin).");
   assert.match(partPlanAnswer("which wall has the lowest strength ratio?", result, map).heading ?? "", /has the lowest strength ratio, 16\.9\.$/);
   for (const a of [where, criterion, wu, load, stress]) {
     assert.ok((a.heading ?? "").length <= 60, a.heading ?? "");
@@ -748,6 +760,18 @@ test("a buckling solve's answer gives its lowest factor, where it moves most and
   assert.equal(resultWords(base, map).buckling, null);
 });
 
+test("a buckling load asked with no size is the factor times the plan's reference load, in the unit asked (ADR-0171 amendment 16)", () => {
+  const map = mapOf(PANEL), base = resultOf(PANEL);
+  const steps = [{ change: { action: "force", reference: { value: 1, unit: "lbf/in", per_length: true } } }, { change: null }];
+  assert.deepEqual(referenceLoad(steps), { value: 1, unit: "lbf/in", per_length: true });
+  const answer = partPlanAnswer("What running load buckles it?", bucklingOn(base, 1234.5), map, steps);
+  assert.equal(answer.heading, "The running load that buckles it: 1,235 lbf/in (216.2 N/mm)");
+  assert.match(answer.more[0], /^Lowest buckling factor 1,235, .* on a reference load of 1 lbf\/in: the load that buckles the part is the factor times it\.$/);
+  const force = partPlanAnswer("what load buckles it?", bucklingOn(base, 3.2), map, [{ change: { reference: { value: 1, unit: "kN", per_length: false } } }]);
+  assert.equal(force.heading, "The load that buckles it: 3.2 kN (3,200 N)");
+  assert.equal(partPlanAnswer("what load buckles it?", bucklingOn(base, 3.2), map, []).heading, "The loads times 3.2 buckle the part");
+});
+
 test("a buckling solve is compared with the page's setup without its analysis, so its result is not called stale", () => {
   const setup: PartSetup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
   assert.equal(solvedAs({ ...setup, analysis: "buckling", modes: 4 }), solvedAs(setup));
@@ -760,4 +784,31 @@ test("a part plan's buckling step is read with its analysis, and no other step c
   const plan = readPlanOutput({ ...raw, steps });
   assert.equal(plan.steps.find((s) => s.tool === "solve")?.analysis, "buckling");
   assert.ok(plan.steps.filter((s) => s.tool !== "solve").every((s) => s.analysis === undefined));
+});
+
+test("a ratio asked by a criterion's name is the ratio, and a stated factor of safety gives the margin and the verdict at it (ADR-0172 amendment 12)", () => {
+  const map = mapOf(WING);
+  const result = resultOf(WING); // its lowest strength ratio is 16.9 by maximum stress, on W2
+  // "by maximum stress" names the criterion: the answer is the ratio and names it, not the largest stress
+  assert.equal(partPlanAnswer("What is the lowest strength ratio by maximum stress?", result, map).heading,
+    "W2 (Lower skin) has the lowest strength ratio, 16.9.");
+  assert.equal(partPlanAnswer("lowest strength ratio using the max stress criterion", result, map).heading, "Maximum stress: strength ratio 16.9, on W2");
+  assert.equal(partPlanAnswer("what is the maximum stress?", result, map).heading, "The largest stress is not in this result yet"); // a stress still is
+  // a least ratio or a factor of safety asked: Yes or No against it, with the margin of safety, ratio / factor - 1
+  const least = partPlanAnswer("Is the lowest strength ratio by maximum stress at least 1.5?", result, map);
+  assert.equal(least.heading, "Yes: the lowest strength ratio, 16.9, is at least 1.5");
+  assert.equal(least.more[0], "Margin of safety at a factor of safety of 1.5: 16.9 / 1.5 - 1 = 10.3, by maximum stress.");
+  assert.match(partPlanAnswer("is the lowest ratio at least 20?", result, map).heading ?? "", /^No: the lowest strength ratio, 16\.9, is below 20$/);
+  // asked whether a ply fails, at a stated factor of safety: No above it, Yes below it, with the margin
+  const fails = partPlanAnswer("Does any ply fail by maximum stress with a factor of safety of 1.5?", result, map);
+  assert.equal(fails.heading, "No: no ply fails at a factor of safety of 1.5");
+  assert.equal(fails.more[0], "Margin of safety at a factor of safety of 1.5: 16.9 / 1.5 - 1 = 10.3, by maximum stress.");
+  const high = partPlanAnswer("does any ply fail with a safety factor of 20?", result, map);
+  assert.equal(high.heading, "Yes: a ply fails at a factor of safety of 20");
+  assert.match(high.more[0], /= −0\.154, by maximum stress: negative/);
+  assert.match(partPlanAnswer("does it hold with FoS = 20?", result, map).heading ?? "", /^No: it does not hold at a factor of safety of 20$/);
+  // the load answer gives the margin at the factor stated, and says none is worked out only where none is stated
+  assert.ok(partPlanAnswer("what is the margin of safety with a factor of safety of 1.5?", result, map).more
+    .includes("Margin of safety at a factor of safety of 1.5: 16.9 / 1.5 - 1 = 10.3, by maximum stress."));
+  assert.ok(partPlanAnswer("what is the margin?", result, map).more.includes("No margin of safety is worked out here: no factor of safety is stated."));
 });

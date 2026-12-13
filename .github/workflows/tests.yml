@@ -60,12 +60,12 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/apt-debs
-          key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-2  # -2: the set saved before 2026-12-01 no longer installs
+          key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-suitesparse-3  # -3: SuiteSparse, which the fast extra builds against (ADR-0073 amendment 3)
       - name: Install CalculiX (the independent reference solver; tests skip with a reason if absent)
         # From the cache when it has the packages (ADR-0114 amendment 2). ccx -v prints the version and exits with code 201, so the
         # step needs the fallback.
-        run: ../scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
-      - run: uv sync --locked --extra mesh   # Gmsh (the wheel needs libGLU, installed above)
+        run: ../scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa libsuitesparse-dev && (ccx -v || true)
+      - run: uv sync --locked --extra mesh --extra fast   # Gmsh (the wheel needs libGLU, installed above)
       - name: Part ${{ matrix.shard }} of ${{ strategy.job-total }} of the finite element and engine tests, on every core of the runner (ADR-0114 amendments 7 and 9)
         # One worker per core, each taking whole test files: on one core they took 30 of the job's 31 minutes on 2026-12-08. Each worker's
         # NumPy keeps to one thread: four workers each starting a thread per core ran the engine's tests ten times slower in a trial.
@@ -396,9 +396,9 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/apt-debs
-          key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-2  # -2: the set saved before 2026-12-01 no longer installs
+          key: apt-${{ steps.image.outputs.name }}-calculix-ccx-libglu1-mesa-suitesparse-3  # -3: SuiteSparse, which the fast extra builds against (ADR-0073 amendment 3)
       - name: Install CalculiX and libGLU, as the fea job does, so the documents below are built in the environment the tests ran in (Gmsh needs libGLU)
-        run: scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa && (ccx -v || true)
+        run: scripts/ci-apt-install.sh ~/apt-debs calculix-ccx libglu1-mesa libsuitesparse-dev && (ccx -v || true)
       - name: Build the manual (it names the fea jobs' run of the tests instead of running them again, on main too, ADR-0114 amendments 7 and 9)
         # The fea jobs of this same run run the engine's and the finite element tests; on main the manual's own second run of them was
         # 31 of this job's 37 minutes on 2026-12-10. The manual prints the run's number, so a reader can open the run and see them.

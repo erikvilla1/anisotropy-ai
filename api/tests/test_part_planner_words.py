@@ -137,3 +137,110 @@ def test_a_count_of_plies_is_said_once_in_its_line_with_the_angle_each_ply_lies_
     line = out.steps[0]["line"]
     assert "plain weave" not in line and line.count("plies") == 1, line
     assert ": 8 plies of " in line and "each at 0 degrees (a woven ply, its warp at 0 degrees), from side A" in line
+
+
+# ---------------------------------------------------------------------------------------- how far the tip moves (amendment 15)
+
+def _cantilever(name: str, ask: str, asked: str, edges: list[str], *extra) -> object:
+    raw = plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+               step("hold", "clamp the end at x = 0", edges=edges, holds="clamped"),
+               step("force", "push the end at x = 200 down with 20 N", edges=["end-x-high"], value="20", unit="N", direction="-z"),
+               *extra, step("solve", asked), step("answer", asked, question=asked))
+    return checked(raw, f"Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the end at x = 200 down with 20 N. {ask}", name)
+
+
+@pytest.mark.parametrize(("ask", "said"), [("What is the tip deflection?", "tip deflection"),
+                                           ("How far does the free end move?", "How far does the free end"),
+                                           ("What is the displacement at the tip?", "displacement at the tip"),
+                                           ("How much will the free-end deflect?", "free-end deflect")])
+def test_how_far_the_tip_moves_is_read_at_the_middle_of_the_end_no_support_holds(ask, said):
+    out = _cantilever("skin-panel-surface", ask, ask, ["end-x-low"])
+    assert out.ok, out.reasons
+    probe = next(s for s in out.steps if s["tool"] == "probe")
+    assert probe["quote"] == said
+    assert probe["change"]["wall"] == "W1" and probe["change"]["at_mm"] == [200.0, 40.0, 0.0]
+    assert probe["line"].startswith("The tip, the end no support holds: read the middle of W1's edge at the end at x = 200 mm")
+    assert [s["tool"] for s in out.steps].index("probe") < [s["tool"] for s in out.steps].index("solve")
+    assert next(s for s in out.steps if s["tool"] == "solve")["line"].startswith("Solve the part: how far each point read moves")
+
+
+def test_the_tip_of_a_part_of_several_walls_is_read_on_the_wall_with_the_longest_edge_there():
+    out = _cantilever("i-beam-surfaces", "What is the tip deflection?", "What is the tip deflection?", ["end-x-low"])
+    assert out.ok, out.reasons
+    probe = next(s for s in out.steps if s["tool"] == "probe")
+    assert probe["change"]["wall"] == "W1" and probe["change"]["at_mm"] == [200.0, 0.0, 20.0], "the web's middle, not a flange's"
+
+
+def test_no_tip_probe_where_the_words_ask_none_a_step_reads_a_point_or_the_free_end_is_not_one():
+    largest = _cantilever("skin-panel-surface", "What is the largest deflection?", "What is the largest deflection?", ["end-x-low"])
+    assert largest.ok and not any(s["tool"] == "probe" for s in largest.steps), "a load at the tip and the largest deflection asked"
+    own = _cantilever("skin-panel-surface", "What is the tip deflection at (200, 0, 0) mm?", "What is the tip deflection at (200, 0, 0) mm?",
+                      ["end-x-low"], step("probe", "tip deflection at (200, 0, 0) mm", walls=["W1"], at=["200 mm", "0", "0"]))
+    assert own.ok, own.reasons
+    assert [s["change"]["at_mm"] for s in own.steps if s["tool"] == "probe"] == [[200.0, 0.0, 0.0]], "the model's own point is kept alone"
+    both = _cantilever("skin-panel-surface", "What is the tip deflection?", "What is the tip deflection?", ["end-x-low", "end-x-high"])
+    assert not any(s["tool"] == "probe" for s in both.steps or []), "both ends held: no free end"
+    tied = _cantilever("i-beam-surfaces", "What is the tip deflection?", "What is the tip deflection?", ["end-z-low"])
+    assert not any(s["tool"] == "probe" for s in tied.steps or []), "the end across from the held one has walls' edges equally long"
+
+
+@pytest.mark.parametrize("ask", ["How far does the free end of the stiffener move?", "What is the stiffener's tip deflection?"])
+def test_the_tip_of_a_wall_the_sentence_names_is_read_on_that_wall(ask):
+    out = _cantilever("stiffened-skin-surfaces", ask, ask, ["end-x-low"])
+    assert out.ok, out.reasons
+    probe = next(s for s in out.steps if s["tool"] == "probe")
+    assert probe["change"]["wall"] == "W2" and probe["change"]["at_mm"] == [200.0, 50.0, 15.0], "the stiffener's, not the skin's longer edge"
+
+
+def test_two_ends_of_a_part_that_mirrors_itself_between_them_are_shown_alike():
+    def alike(name: str) -> dict:
+        return {g["id"]: g.get("alike") for g in pp.part_view("clamp one end", offer(name))["edge_groups"] if g["id"].startswith("end-")}
+
+    beam = alike("i-beam-surfaces")
+    assert beam["end-x-low"] == "end-x-high" and beam["end-x-high"] == "end-x-low", "an I beam's two ends are alike"
+    assert alike("plate-two-holes")["end-x-low"] is None, "two holes of two sizes: the ends are not alike along x"
+    assert alike("plate-two-holes")["end-y-low"] == "end-y-high", "both holes on the middle line: alike across it"
+    assert alike("cad-hole-near-edge")["end-y-low"] is None, "a hole near one edge"
+    assert alike("stiffened-skin-surfaces")["end-z-low"] is None, "the skin and the stiffener's top are not alike"
+    assert set(alike("product-wing").values()) == {None}, "a wing's root and tip are asked about, never taken as alike"
+
+
+# ------------------------------------------------------------- a buckling load asked with no size of it (amendment 16)
+
+BUCKLE = ("Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges and compress the panel along x on its 80 mm ends: "
+          "what running load Nx in lbf/in buckles it?")
+
+
+def _buckle(ask: str, value=None, unit="lbf/in", run="buckling") -> object:
+    return checked(plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+                        step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported"),
+                        step("force", "compress the panel along x on its 80 mm ends", edges=["end-x-high"], value=value, unit=unit,
+                             direction="-x"),
+                        step(run, "buckles it")), ask)
+
+
+def test_a_buckling_load_asked_with_no_size_is_found_on_a_reference_load_of_one_of_the_unit_asked():
+    out = _buckle(BUCKLE)
+    assert out.ok, out.reasons
+    force = next(s for s in out.steps if s["tool"] == "force")
+    assert force["change"]["force_N"][0] == pytest.approx(-4.4482216152605 / 25.4 * 80, rel=1e-12)
+    assert force["change"]["reference"] == {"value": 1, "unit": "lbf/in", "per_length": True}
+    assert force["line"].startswith("A reference load of 1 lbf/in over the edges' 80 mm (14.0101 N in all) pushing (-x)")
+    assert force["line"].endswith("the buckling factor on it is the load that buckles the part, in lbf/in")
+    setup, _ = pp.change_part_setup({"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []},
+                                    pp.changes_of(out.steps))
+    assert "reference" not in setup["loads"][0], "the setup's load is a load; the reference is the plan's word for it"
+    kn = _buckle("Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges and compress the panel along x on its 80 mm "
+                 "ends: what load in kN buckles it?", unit="kN")
+    assert kn.ok, kn.reasons
+    assert next(s for s in kn.steps if s["tool"] == "force")["change"]["force_N"][0] == -1000.0
+
+
+def test_a_force_with_no_size_is_refused_outside_a_buckling_load_asked_or_in_a_unit_the_sentence_does_not_write():
+    solved = _buckle(BUCKLE, run="solve")
+    assert not solved.ok, "a solve has no load to find: a force with no size is not a load"
+    other = _buckle(BUCKLE, unit="N/mm")
+    assert not other.ok and any("writes no N/mm" in r and "lbf/in" in r for r in other.reasons)
+    given = _buckle(BUCKLE.replace("what running load Nx in lbf/in buckles it?", "at 50 lbf/in, what factor buckles it?"), value="50")
+    assert given.ok, given.reasons
+    assert "reference" not in next(s for s in given.steps if s["tool"] == "force")["change"], "a size the sentence gives is the load"

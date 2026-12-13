@@ -1125,7 +1125,7 @@ class UnreadPart(Contract):
     """Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1). The words are the engineer's own."""
 
     quote: str
-    reason: Literal["not_offered", "no_value", "refers_back", "not_read"]
+    reason: Literal["not_offered", "no_value", "refers_back", "not_read", "past_job"]
 
 
 class ProposalResponse(Contract):
@@ -1329,7 +1329,8 @@ class AssistantInfo(Contract):
     the model is one the real-model Assistant check has been run with (ADR-0121 amendment 8); null with no model. `stages`: whether a
     sentence is worked as stages of agents here (ADR-0191 amendment 2): a model reads and the orchestrator's switch is on.
     `plates_on_model`: whether a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16):
-    stages are worked and the deployment's switch is on."""
+    stages are worked and the deployment's switch is on. `start_on_model`: whether a statement that names no section starts on the one
+    model with no pick of a section (ADR-0206 amendment 33), on the same two conditions."""
 
     proposes: bool
     provider: str | None
@@ -1337,6 +1338,7 @@ class AssistantInfo(Contract):
     checked: bool | None = None
     stages: bool = False
     plates_on_model: bool = False
+    start_on_model: bool = False
 
 
 class CouponSummary(Contract):
@@ -2142,7 +2144,10 @@ class PartSolveOutput(Contract):
     then `done` with `result`, the part-result (`anisotropy.part-result.v1`: the mesh, the largest displacement, each wall's lowest
     strength ratio, each support's reaction, each load as applied, the checks that it balances), `failed` with `problem`, the sentence
     that says why the solve refused the part, or `stopped` when it did not finish, with what to do. `message` is shown as it is: the
-    queue's words, the result in one line, the refusal, or what to do after a stop; the causes of a stop stay in the log."""
+    queue's words, the result in one line, the refusal, or what to do after a stop; the causes of a stop stay in the log. `early`
+    (ADR-0170 amendment 3) is the part-result as the solve left it, given while the job still runs its second solver's check: the
+    same numbers `result` will hold, with no second solver's check and no standing yet; left out before the solve has answered and
+    once the job has ended, when `result` is the answer."""
 
     job_id: str
     state: Literal["queued", "running", "done", "failed", "stopped"]
@@ -2155,6 +2160,7 @@ class PartSolveOutput(Contract):
     run_id: str | None = None
     result: dict[str, Any] | None = None
     problem: str | None = None
+    early: dict[str, Any] | None = None
 
 
 class PartDesignRequest(PartJobRequest):
@@ -2321,7 +2327,10 @@ class PlanStep(Contract):
     tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
                   "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond", "plies",
-                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry"]
+                  "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry",
+                  # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
+                  # stated material, point force, point read and bond of two walls, and its runs; a repair's gauge and weave
+                  "material", "point_force", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave"]
     line: str
     quote: str | None
     regions: list[str]
@@ -3455,7 +3464,8 @@ class AgentRequestOutput(Contract):
     how many calls to the model it has made of the most it may, and how many planned requests the person has left today.
     `not_placed`: the numbers the sentence writes that no step's quote holds, no plan lists as not read and no stage still to be
     planned carries, as written (ADR-0206 amendment 3); null when they are not counted (no stages, or a part's request read without
-    its map)."""
+    its map). `opens`: the page a part's request sent before its part goes to whole, when the sentence is that page's own work
+    (ADR-0191 amendment 21, `orchestrator.OPENS`); the request is then `done` with no stage."""
 
     id: str
     kind: Literal["coupon", "plate", "wing", "repair", "part", "joint"]
@@ -3475,6 +3485,7 @@ class AgentRequestOutput(Contract):
     withheld: bool = False
     run_id: str | None = None
     not_placed: list[str] | None = None
+    opens: Literal["coupon"] | None = None
 
 
 class LibraryDesignSize(Contract):

@@ -578,6 +578,65 @@
         ]
       },
       "source": "the founder's words, 2026-12-08: \"what is the tsai wu\""
+    },
+    {
+      "ask": "what is the lowest strength ratio by maximum stress?",
+      "kind": "value",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "W2 (Lower skin) has the lowest strength ratio, 16.9.",
+        "says": [
+          "by maximum stress"
+        ],
+        "never": [
+          "MPa along the fibres"
+        ]
+      },
+      "source": "practice re-score 2026-12-12 (FINDINGS part 2): a ratio asked by the criterion's name, a verdict asked as whether a ply fails, a stated factor of safety; general forms, asked of the example wing"
+    },
+    {
+      "ask": "does any ply fail?",
+      "kind": "yes-no",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "opens": "No",
+        "says": [
+          "16.9",
+          "Lower skin"
+        ]
+      },
+      "source": "practice re-score 2026-12-12 (FINDINGS part 2): a ratio asked by the criterion's name, a verdict asked as whether a ply fails, a stated factor of safety; general forms, asked of the example wing"
+    },
+    {
+      "ask": "does any ply fail with a factor of safety of 1.5?",
+      "kind": "yes-no",
+      "style": "plain",
+      "page": "part",
+      "route": "plan",
+      "part": "product-wing",
+      "setup": "product-wing",
+      "solved": true,
+      "answer": {
+        "kind": "answer",
+        "heading": "No: no ply fails at a factor of safety of 1.5",
+        "says": [
+          "16.9 / 1.5 - 1 = 10.3",
+          "maximum stress"
+        ]
+      },
+      "source": "practice re-score 2026-12-12 (FINDINGS part 2): a ratio asked by the criterion's name, a verdict asked as whether a ply fails, a stated factor of safety; general forms, asked of the example wing"
     }
   ]
 }

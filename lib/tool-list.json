@@ -609,8 +609,8 @@
    "takes": {
     "edges": "the edge groups, by id",
     "walls": "the walls whose edges in those groups carry it, or null for all of them",
-    "value": "the force as the sentence writes it",
-    "unit": "the unit written beside it; a load the sentence gives per unit of width (such as \"150 N per mm of width\") keeps its per-length unit (N/mm), and the software multiplies it by the edges' length",
+    "value": "the force as the sentence writes it; null only when a buckling step after it finds the load that buckles the part and the sentence gives no size of that load",
+    "unit": "the unit written beside it; a load the sentence gives per unit of width (such as \"150 N per mm of width\") keeps its per-length unit (N/mm), and the software multiplies it by the edges' length. With a null value, the unit the sentence asks the load in (such as lbf/in): the software states 1 of it, and the buckling factor on it is that load",
     "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z"
    },
    "input": null,
@@ -873,7 +873,7 @@
    "doors": [
     "part_planner"
    ],
-   "words": "Solve the part as the changes before it leave it, then find the lowest factors on its loads that buckle it, when the sentence asks whether or where the part buckles, its buckling load or its buckling factor: the lowest factor (the part buckles under its loads times that factor) and where each mode moves most, with the static answer beside it. A compression the sentence asks the buckling of is stated as a force or pressure step before it, at the size the sentence writes. It stands in place of the solve. The software checks the setup first.",
+   "words": "Solve the part as the changes before it leave it, then find the lowest factors on its loads that buckle it, when the sentence asks whether or where the part buckles, its buckling load or its buckling factor: the lowest factor (the part buckles under its loads times that factor) and where each mode moves most, with the static answer beside it. A compression the sentence asks the buckling of is stated as a force or pressure step before it, at the size the sentence writes; when it asks the load that buckles the part and gives none, as a force step with a null value in the unit it asks. It stands in place of the solve. The software checks the setup first.",
    "takes": {},
    "input": null,
    "route": null,
@@ -1172,7 +1172,7 @@
    ],
    "words": "Set the whole layup at once, bottom ply first: every ply's angle and whether it is mirrored about the mid-plane.",
    "takes": {
-    "value": "the layup exactly as the sentence writes it, brackets and all, such as [45/0/-45/90]s or [±45/0₂]s"
+    "value": "the layup exactly as the sentence writes it, brackets and all, such as [45/0/-45/90]s or [±45/0₂]s, or the list of its angles, bottom ply first, such as 45, -45, 0, 90, copied as written without the word degrees"
    },
    "input": null,
    "route": null,
@@ -4789,7 +4789,7 @@
    "doors": [
     "start"
    ],
-   "words": "One round hole through the panel: diameter as written, with diameter_unit; then where it is: centred true when the sentence says the centre or the middle of the panel, or across (how far its centre is across the width from one long edge) and along (how far along the length from one end), each as written, with across_unit and along_unit. Where the sentence does not say where the hole is, centred is false and across and along are null.",
+   "words": "One round hole through the panel: diameter as written, with diameter_unit (a fraction of an inch as written, \"1/4\"); then where it is: centred true when the sentence says the centre or the middle of the panel, or across (how far its centre is across the width from one long edge) and along (how far along the length from one end), each as written, with across_unit and along_unit; across is middle, with no unit, for a hole on the centreline that runs along the length, and along is middle for one at mid-length. Where the sentence does not say where the hole is, centred is false and across and along are null.",
    "takes": {},
    "input": null,
    "route": null,

@@ -204,7 +204,15 @@ ANSWER_SYSTEM = (
     "from the mid-plane, so a negative z is below it. Name an interface by the two plies either side of it and its z, as the sheet "
     "prints them, and take the one the question names (for example, on four plies the lowest interface lies between plies 1 and 2, "
     "below the mid-plane). Give every value with its sign as the sheet prints it; where the sheet gives a value at two places with "
-    "opposite signs, give both, each with its place. Do not use markdown." + VOICE + VERDICT
+    "opposite signs, give both, each with its place. "
+    # whole, and read where asked (ADR-0102 amendment 10): an answer trailed off with another interface's value and no place
+    "Never trail off: every sentence ends whole, with no ellipsis. When the question asks for a value at a place, say where the value "
+    "you give is read, and give the value of the place asked, not the largest elsewhere. "
+    # the value asked for comes first (ADR-0102 amendment 11): a heading named the place and left the value to the folded details
+    "When the question asks for a value, the first sentence gives it with its unit; where its sign differs between two places, the "
+    "first sentence gives its size and the next gives each place's value with its sign. When the view holds 'refused', an earlier "
+    "answer of yours to this question was set aside for the reason given there: answer again so that the reason no longer holds. "
+    "Do not use markdown." + VOICE + VERDICT
 )
 
 
@@ -287,8 +295,11 @@ class Assistant(Protocol):
     def targets(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading: ...
 
 
+MINUS = "\u2212"  # the typographic minus a model writes before a negative value ("−1.85 mm"): a sign, read as "-" (ADR-0052 amendment 2)
+
+
 def numbers_in(text: str) -> list[str]:
-    return NUMBER.findall(text)
+    return NUMBER.findall(text.replace(MINUS, "-"))
 
 
 def _tolerance(token: str) -> float:
@@ -314,7 +325,9 @@ def fact_numbers(facts: dict[str, Any]) -> list[float]:
 
 
 def number_guard(prose: str, facts: dict[str, Any]) -> Guard:
-    """Every number written in the prose equals a fact at the precision it was written; else the offending tokens."""
+    """Every number written in the prose equals a fact at the precision it was written; else the offending tokens. A number written with
+    no sign may be a fact's size, as an engineer writes "1.85 mm down" for a deflection of -1.85 mm: the guard keeps out numbers the
+    sheet does not hold, and a sign is a fact's only where it is written (ADR-0052 amendment 2)."""
     values = fact_numbers(facts)
     offending = []
     for token in numbers_in(prose):
@@ -324,7 +337,9 @@ def number_guard(prose: str, facts: dict[str, Any]) -> Guard:
             offending.append(token)
             continue
         allowed = _tolerance(token)
-        if not any(abs(written - value) <= allowed + 1e-12 * abs(value) for value in values):
+        signed = token[0] in "+-"
+        if not any(abs(written - value) <= allowed + 1e-12 * abs(value) or (not signed and abs(written - abs(value)) <= allowed + 1e-12 * abs(value))
+                   for value in values):
             offending.append(token)
     return Guard(not offending, tuple(dict.fromkeys(offending)))
 

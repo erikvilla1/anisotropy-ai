@@ -49,3 +49,8 @@ def test_an_attempt_stopped_at_the_budget_is_reported_as_not_ended():
     attempt = text.split("### made-up-stopped", 1)[1]
     assert "Not ended: stopped at the budget" in attempt
     assert "every stage ended" not in attempt
+
+
+def test_the_spend_line_names_no_problem_and_rounds_to_cents():
+    line = run.spent_line(0.4567, 0.8, 34, 5)
+    assert line == "Spent $0.46 of $0.80: 34 requests sent, 5 answered from the store."

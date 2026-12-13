@@ -1223,8 +1223,9 @@ export type Proposal = { key: string; label: string; value: string; unit: string
   /** Ply angles written counted from x, turned into the page's count from y, along the length (ADR-0088 amendment 9). */
   from_axis?: "x" | null };
 /** Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1); the page writes the sentence. The
- * last, `not_read`, is the server's own (ADR-0144 amendment 12): a step's value or unit it could not read as written, left out. */
-export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read"] as const;
+ * last two are the server's own: `not_read` (ADR-0144 amendment 12), a step's value or unit it could not read as written, left out;
+ * `past_job` (ADR-0222 amendment 8), words that lean on a past job, of which nothing is copied onto a part. */
+export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read", "past_job"] as const;
 /** The reason a reader gives when the person's calls to the model today reached the day's cap (ADR-0139), as the API writes it
  * (`DAILY_LIMIT_REASON` in api/src/anisotropy_api/assistant.py): the page then reads with its own patterns until midnight UTC. */
 export const DAILY_LIMIT_REASON = "the day's limit of free-text readings for this sign-in is reached";
@@ -1239,7 +1240,10 @@ export type AssistantInfo = { proposes: boolean; provider: string | null; model:
   stages?: boolean;
   /** a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16); absent or false, it is
    * drafted on the plate's own page as before */
-  plates_on_model?: boolean };
+  plates_on_model?: boolean;
+  /** a statement that names no section starts on the one model, with no pick of a section (ADR-0206 amendment 33); absent or false,
+   * the three sections are offered as before */
+  start_on_model?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
@@ -1890,9 +1894,10 @@ export type PartResultCheck = { name: string; passed: boolean; says: string; wal
   run?: boolean; why?: string; not_compared?: string };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
 /** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read, then settle, the study of a part's holes, refine, the study of its displacement, or twin, the second solver's check), its result once done, why it was
- * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */
+ * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). `early` is its answer while its second solver's
+ * check still runs (ADR-0170 amendment 3): the numbers its result will hold, with no second solver's check and no standing yet. */
 export type PartSolve = { job_id: string; state: (typeof PART_SOLVE_STATES)[number]; stage: string | null; stages_done: string[]; stages: string[];
-  message: string | null; result: PartResult | null; problem: string | null };
+  message: string | null; result: PartResult | null; problem: string | null; early?: PartResult | null };
 /** What a part's design step asks for (ADR-0173's request `design`: the target, the material, the ply, the most plies, the angles and the
  * regions), as the server wrote it. The page reads none of it: it sends it back with the design as it is. */
 export type PartDesignAsk = Record<string, unknown>;
@@ -1960,7 +1965,8 @@ function readPartJob<T>(payload: unknown, what: string, result: (r: unknown) => 
 
 /** A part's solve as `/v1/part-solves` answers it, checked: its id and state are needed; a result is read when the solve is done. */
 export function readPartSolve(payload: unknown): PartSolve {
-  return readPartJob(payload, "the part's solve", partResult);
+  const job = readPartJob(payload, "the part's solve", partResult);
+  return job.state === "running" && isObject(payload) ? { ...job, early: partResult(payload.early) } : job;
 }
 
 const numberOrNull = (v: unknown): number | null => (finite(v) ? v : null);

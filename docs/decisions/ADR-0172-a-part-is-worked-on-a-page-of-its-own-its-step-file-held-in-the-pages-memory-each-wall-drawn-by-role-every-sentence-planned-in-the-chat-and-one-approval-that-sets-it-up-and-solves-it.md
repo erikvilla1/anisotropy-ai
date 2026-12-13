@@ -262,3 +262,14 @@
 **Decision.** `hasWork(project, carried)` (`lib/project-store.ts`) counts a row as work only when it differs from a blank coupon's and from the row the part carried. The coupon chat keeps the rows it carried (`carriedRows`) from the hand-off until a start over, and passes them where it decides whether the planner sees a kept coupon or a blank one.
 
 **Evidence.** `npx tsx --test tests/project-store.test.ts`: covers a coupon holding only the carried rows, one with a row of the engineer's, one with a carried row changed, and one started over. No real-model evidence.
+
+## Amendment 12, 2026-12-12 (a ratio asked by its criterion's name, a verdict asked as whether a ply fails, and a stated factor of safety; not yet confirmed by the founder)
+
+**Context.** The practice re-score of 2026-12-12 (FINDINGS part 2, public 10 on main 7147e779) found three faults in the part page's answers. "What is the lowest strength ratio by maximum stress?" was read as asking the largest stress, because "maximum ... stress" in the criterion's own name matched the stress question: 3 of 10 problems got the largest fibre stress as the heading. "Does any ply fail by maximum stress with a factor of safety of 1.5?" was answered "Yes: the lowest strength ratio is 16.2": Yes meant it holds, where the question asked whether it fails. And a factor of safety the question states gave no margin; the load answer said "no factor of safety is stated" where one was.
+
+**Decision.**
+- A criterion named in its words ("by maximum stress", "the max strain criterion") is taken out of the question before it is read as asking a stress (`CRITERION_NAMED`).
+- A verdict is answered as asked: a question whether something fails, breaks or yields is answered Yes when a ply fails and No when none does; one whether it holds the other way round.
+- A factor of safety the question states ("a factor of safety of 1.5", "safety factor 2", "FoS = 1.5"), or a least ratio it asks for ("at least 1.5"), is the level the verdict and a ratio question are judged against (`safetyAsked`). The margin of safety, ratio / factor - 1, with the criterion, is given beside it (`marginWords`), and in the load answer in place of "no factor of safety is stated". Headings stay within the banks' 60 characters ("No: no ply fails at a factor of safety of 1.5"); the ratio, its wall and its criterion follow.
+
+**Evidence.** `npx tsx --test tests/*.test.ts` (2026-12-12, 1,129 pass), with a new test in tests/part-page.test.ts on the example wing's result (lowest ratio 16.9 by maximum stress): the ratio asked by the criterion's name, a least ratio of 1.5 and of 20, whether a ply fails at a factor of 1.5 and of 20 with the margins 10.3 and −0.154, and the load answer's margin. "Does it fail?" at 16.9 now opens No (it opened Yes). Three questions are added to the core-questions bank.

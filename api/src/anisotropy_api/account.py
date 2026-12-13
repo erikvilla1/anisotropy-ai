@@ -8,6 +8,9 @@ several. This module finds those numbers by code, from the quotes alone. It read
 - A step may take several values under one short quote (a joint stated anew from six sentences). So a number no quote holds is still
   placed when a step of the request states its value: in the step's line, its change or its question, as written or in another unit
   of the same quantity by a fixed table. This errs towards placed: a small bare number may be matched by chance, and is then not listed.
+- A number the statement itself writes as approximate ("about 6 mm thick", "roughly", "~") is placed when a step states a value of
+  its quantity within a tenth of it: the engineer said it was no exact value, and the step's own value took its place (a total
+  thickness asked back as a layup, whose plies' thicknesses sum near it). A layup step states its total thickness, its plies' summed.
 - A length that is a size of the part as it was read (a part's map: a wall's size, an edge's length, a hole's diameter, a thickness) is
   the part's own: the file, or the drawing made from the statement (ADR-0206 amendment 1), holds it.
 - The digits of a designation ("IM7/8552") are no quantity, and a layup in brackets is listed whole, never angle by angle.
@@ -33,6 +36,9 @@ _STRESS_PA: dict[str, Decimal] = {"Pa": Decimal(1), "kPa": Decimal("1e3"), "MPa"
 _QUANTITIES = (LENGTH_MM, _FORCE_N, _STRESS_PA)
 # how near a step's value is to the statement's to be that value: a line prints a converted value rounded
 _SAME = Decimal("0.0005")
+# a number the statement writes as approximate, by the word just before it, and how near a step's value is to take its place
+_ABOUT = re.compile(r"(?:\b(?:about|around|approx(?:imately|\.)?|roughly|nominal(?:ly)?|circa|nearly|some)|~|≈)\s*$")
+_ABOUT_NEAR = Decimal("0.1")
 # how near a stated length is to a size of the part to be that size: the part's map rounds to a micrometre
 # a designation, whose digits are no quantity: letters then digits, joined on by a slash or a hyphen ("IM7/8552", "AS4/3501-6")
 _DESIGNATION = re.compile(r"(?<!\S)[a-z]+\d+[a-z]*[/-]\S*")
@@ -91,8 +97,8 @@ def _is_a_size(number: str, unit: str | None, lengths_mm: list[Decimal]) -> bool
     return any(abs(stated - length) <= _NEAR * max(Decimal(1), length) for length in lengths_mm)
 
 
-def _stated(number: str, unit: str | None, values: list[Decimal]) -> bool:
-    """Whether a step states this value: the number as written, or in another unit of its quantity."""
+def _stated(number: str, unit: str | None, values: list[Decimal], near: Decimal = _SAME) -> bool:
+    """Whether a step states this value: the number as written, or in another unit of its quantity; `near` is how close counts."""
     if not values:
         return False
     try:
@@ -101,7 +107,7 @@ def _stated(number: str, unit: str | None, values: list[Decimal]) -> bool:
         return False
     table = next((t for t in _QUANTITIES if unit in t), None)
     ways = [written] if table is None else [written * table[unit] / factor for factor in table.values()]
-    return any(abs(way - value) <= _SAME * abs(way) for way in ways for value in values)
+    return any(abs(way - value) <= near * abs(way) for way in ways for value in values)
 
 
 def step_values(steps: Iterable[dict[str, Any]]) -> list[Decimal]:
@@ -128,6 +134,10 @@ def step_values(steps: Iterable[dict[str, Any]]) -> list[Decimal]:
     for step in steps:
         if isinstance(step, dict):
             walk([step.get("line"), step.get("question"), step.get("change")])
+            change = step.get("change")
+            if isinstance(change, dict) and isinstance(change.get("angles"), list) and isinstance(change.get("thickness_mm"), (int, float)):
+                # a layup states its total thickness too: its plies' thicknesses summed
+                found.append(Decimal(str(change["thickness_mm"])) * len(change["angles"]))
     return found
 
 
@@ -152,6 +162,8 @@ def not_placed(statement: str, spans: Iterable[str], lengths_mm: Iterable[Decima
         named = after.group(1) if after else None
         unit = unit_named(named) if named else None
         if layup is None and (_is_a_size(found.group(), unit, sizes) or _stated(found.group(), unit, stated)):
+            continue
+        if layup is None and unit is not None and _ABOUT.search(said[:found.start()]) and _stated(found.group(), unit, stated, _ABOUT_NEAR):
             continue
         shown = layup or found.group() + ("%" if named == "%" else "" if unit is None else f" {unit}")
         if shown not in left:

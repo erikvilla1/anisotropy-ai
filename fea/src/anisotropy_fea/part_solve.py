@@ -157,6 +157,7 @@ from .mesh import _shear_of, _shear_profile
 from .part_setup import FREEDOMS, HOLDS, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms, read_fracture_energies, read_law
 from .part_mesh_quality import mesh_quality
 from .part_rigid import held_check, held_whole
+from .stopwatch import timed
 from .plate_step import HEADER, NOT_READ, PlateStepRefused, _plain, _refuse_numbers
 from .wing_model import (
     ANGLE_STEP_DEG,
@@ -362,7 +363,8 @@ class Region:
 
 @dataclass(frozen=True)
 class Piece:
-    """A named piece of an edge or a hole (ADR-0187): the part of it inside a box (mm), or the whole of it."""
+    """A named piece of an edge or a hole (ADR-0187): the part of it inside a box (mm), or the whole of it; with neither edge nor hole, a
+    piece of the wall's area (amendment 2)."""
 
     id: str
     wall: str
@@ -370,6 +372,10 @@ class Piece:
     hole: str | None
     low_mm: tuple[float, float, float] | None
     high_mm: tuple[float, float, float] | None
+
+    @property
+    def area(self) -> bool:
+        return self.edge is None and self.hole is None
 
 
 @dataclass(frozen=True)
@@ -481,6 +487,7 @@ class PartModel:
     round_a_hole: int = 64  # the elements round a round hole the mesh was made with (`ring_edge`; ROUND_A_HOLE unless a study refined it)
     layered: bool = False  # whether the elements next to its holes lie in layers along them (`RING_LAYERS`)
     pieces: tuple[Piece, ...] = ()  # the pieces the surfaces were cut for
+    areas: dict[str, np.ndarray] = field(default_factory=dict)  # each piece of a wall's area: its elements (ADR-0187 amendment 2)
     refine: tuple[Refine, ...] = ()  # where the mesh was made finer
     connections: tuple[Connection, ...] = ()  # the walls bonded face to face it was meshed for (ADR-0204)
     ties: tuple = ()  # facet_shell.Tie: each node of a wall bonded on rigidly, tied to the element under it (`bonded_ties`)
@@ -536,6 +543,9 @@ class Solved:
     # mode 1's shape at the corners, its translations (n, 3) in no unit: a buckling solve's (ADR-0202 amendment 1) or a natural mode's
     # (ADR-0202), kept for the result field the job writes beside the answer (`part_field`, ADR-0223); None for any other analysis
     mode_shape: np.ndarray | None = None
+    # our shell's own solution (`facet_shell.FacetSolution`: every node's six freedoms), kept for the displacement study's check of the
+    # part's corners, which asks of it whether a firmer tie could move it before it solves the mesh again (ADR-0182 amendment 18)
+    facet: object | None = None
 
 
 def answering_shell(part_map: dict) -> str:
@@ -609,7 +619,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     began = time.perf_counter()
     stage("mesh")
     if model is None:
-        model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole, across)
+        with timed("geometry_mesh_s"):
+            model = build_model(Path(step_path), part_map, stated, element_size_mm, size_rule, round_a_hole, across)
     if most_elements is not None:
         count, plies = int(model.mesh.elements.shape[0]), np.array([len(region.plies) for region in stated.regions])[model.region_of]
         most = most_elements_for(most_elements, plies)
@@ -652,7 +663,8 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     forces = applied_forces(model, stated)
     probes = probe_places(model, stated)
     path_places(model, stated)  # a path that misses its wall is refused before the solve runs
-    deck = write_deck(model, stated, forces, plane=plane)
+    with timed("calculix_deck_s"):
+        deck = write_deck(model, stated, forces, plane=plane)
     owned = workdir is None
     folder = Path(tempfile.mkdtemp(prefix="part-")) if owned else Path(workdir)
     folder.mkdir(parents=True, exist_ok=True)
@@ -660,11 +672,13 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         (folder / "part.inp").write_text(deck, encoding="utf-8")
         stage("solve")
         try:
-            run = run_calculix(folder / "part.inp", ccx=ccx, workdir=folder, timeout_s=SOLVER_TIMEOUT_S, threads=SOLVER_THREADS)
+            with timed("calculix_run_s"):
+                run = run_calculix(folder / "part.inp", ccx=ccx, workdir=folder, timeout_s=SOLVER_TIMEOUT_S, threads=SOLVER_THREADS)
         except CalculixError as exc:
             raise solver_refusal(exc) from exc
         stage("read")
-        answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map, probes, plane=plane)
+        with timed("calculix_read_s"):
+            answer, displacements, points = read_answer(model, stated, forces, run.dat_text, part_map, probes, plane=plane)
     finally:
         if owned:
             shutil.rmtree(folder, ignore_errors=True)
@@ -711,6 +725,7 @@ def _same_mesh(model: PartModel, setup: Setup) -> None:
             raise ValueError("The mesh was made for another 0 degree direction")
     named = {pair for support in setup.supports for pair in support.on}
     named |= {pair for load in setup.loads if load.kind in ("edge force", "edge moment") for pair in load.on}
+    named |= pressed_pieces(setup)
     if not named <= set(model.edge_lines):
         raise ValueError("The mesh was made for supports and loads on other edges")
     cut = {piece.id: piece for piece in model.pieces}
@@ -1028,6 +1043,9 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         if read.piece is not None:
             if read.piece not in pieces:
                 raise PartSolveRefused(f"{read.id} names piece {read.piece}, which the setup's pieces do not state")
+            if pieces[read.piece].area:
+                raise PartSolveRefused(f"{read.id} names piece {read.piece}, a piece of a wall's area, and the mesh is made finer along an "
+                                       "edge, a hole or a piece of one")
             wall = pieces[read.piece].wall
         else:
             wall = read.wall
@@ -1071,6 +1089,9 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         pairs = tuple(edge(item, f"Support {ident}") for item in on)
         if len(set(pairs)) != len(pairs):
             raise PartSolveRefused(f"Support {ident} names an edge twice")
+        if holds in (SIMPLY_SUPPORTED, "symmetry") and any(pieces[p].area for _, p in pairs if p in pieces):
+            raise PartSolveRefused(f"Support {ident} holds a piece of a wall's area, which is clamped, pinned or held in chosen freedoms, "
+                                   "not simply supported nor a symmetry plane")
         moves = support.get("moves_mm")
         if moves is not None:
             moves = _point_m(moves, f"Support {ident}'s moves_mm")
@@ -1102,6 +1123,8 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             pairs = tuple(edge(item, f"Load {ident}") for item in on)
             if len(set(pairs)) != len(pairs):
                 raise PartSolveRefused(f"Load {ident} names an edge twice")
+            if any(pieces[p].area for _, p in pairs if p in pieces):
+                raise PartSolveRefused(f"Load {ident} is spread along edges, and names a piece of a wall's area")
             force = load.get("force_N")
             if not isinstance(force, list) or len(force) != 3:
                 raise PartSolveRefused(f"Load {ident}'s force_N is three numbers, newtons along x, y and z")
@@ -1113,6 +1136,8 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             pairs = tuple(edge(item, f"Load {ident}") for item in on)
             if len(set(pairs)) != len(pairs):
                 raise PartSolveRefused(f"Load {ident} names an edge twice")
+            if any(pieces[p].area for _, p in pairs if p in pieces):
+                raise PartSolveRefused(f"Load {ident} is spread along edges, and names a piece of a wall's area")
             moment = _point_m(load.get("moment_N_mm"), f"Load {ident}'s moment_N_mm")
             if not np.linalg.norm(moment) > 0:
                 raise PartSolveRefused(f"Load {ident}'s moment is zero")
@@ -1131,11 +1156,25 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
                 raise PartSolveRefused(f"Load {ident}'s acceleration is zero")
             loads.append(Load(ident, kind, tuple(on), acceleration=acceleration))
         elif kind == "pressure":
+            named_on = []
             for wall in on:
+                if isinstance(wall, dict) and set(wall) == {"piece"}:  # a piece of a wall's area (ADR-0187 amendment 2)
+                    piece = pieces.get(wall["piece"]) if isinstance(wall["piece"], str) else None
+                    if piece is None or not piece.area:
+                        raise PartSolveRefused(f"Load {ident} names piece {wall['piece']}, which the setup's pieces do not state as a piece "
+                                               "of a wall's area")
+                    if piece.wall in on:
+                        raise PartSolveRefused(f"Load {ident} pushes on wall {piece.wall} and on piece {piece.id} of it both")
+                    named_on.append(piece.id)
+                    continue
                 if not isinstance(wall, str) or wall not in walls:
                     raise PartSolveRefused(f"Load {ident} names wall {wall}, which the part map does not have")
-            if len(set(on)) != len(on):
+                named_on.append(wall)
+            if len(set(named_on)) != len(named_on):
                 raise PartSolveRefused(f"Load {ident} names a wall twice")
+            on = named_on
+            if load.get("distribution") == "sine" and any(item in pieces for item in on):
+                raise PartSolveRefused(f"Load {ident} is a sine, which is put on whole walls, not on a piece of a wall's area")
             pressure = _number(load.get("pressure_kPa"), f"Load {ident}'s pressure")
             if pressure <= 0:
                 raise PartSolveRefused(f"Load {ident}'s pressure must be more than zero; pushes_on says which side it pushes")
@@ -1430,11 +1469,15 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     # The pieces a support or a load names: where each box's faces cross its edge or hole, on the drawn model's curves (ADR-0187).
     wanted = {pair for support in setup.supports for pair in support.on}
     wanted |= {pair for load in setup.loads if load.kind in ("edge force", "edge moment") for pair in load.on}
+    wanted |= pressed_pieces(setup)
     refined_pieces = {item.piece for item in setup.refine if item.piece is not None}
     used_pieces = tuple(piece for piece in setup.pieces if (piece.wall, piece.id) in wanted or piece.id in refined_pieces)
     piece_length, cuts = {}, []
+    boxed = [piece for piece in used_pieces if piece.area and piece.low_mm is not None]
     model.setCurrent("part-as-drawn")
     for piece in used_pieces:
+        if piece.area:
+            continue
         base = _piece_base(walls, piece)
         length = float(base["length_mm"])
         if piece.low_mm is not None:
@@ -1451,8 +1494,9 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     # of walls bonded face to face where the other's outline falls on it, a copy of each laid on the other (ADR-0204), so that where they
     # overlap they are meshed alike.
     model.setCurrent("part-solved")
-    if len(face_of) > 1 or cuts or setup.connections:
-        _fragment(model, occ, walls, face_of, cuts, setup.connections)
+    area_mm2 = {}
+    if len(face_of) > 1 or cuts or setup.connections or boxed:
+        area_mm2 = _fragment(model, occ, walls, face_of, cuts, setup.connections, boxed, near)
     pieces = [tag for _, tag in model.getEntities(2)]
     curve_points, curve_length = {}, {}
     for _, curve in model.getEntities(1):
@@ -1467,7 +1511,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
             edge = min(ring_edge(hole, round_a_hole), finer.get((wall_id, hole["id"]), math.inf))
             if edge < element_size_mm:
                 rings.update(dict.fromkeys(_hole_curves(model, hole, curve_points, near), edge))
-    places = _refined_curves(model, walls, setup, used_pieces, piece_length, near, curve_points)
+    places = _refined_curves(model, walls, setup, tuple(p for p in used_pieces if not p.area), piece_length, near, curve_points)
     model.setCurrent("part-solved")
     laid, laid_extra = _lay_across(gmsh, _pieces_of(model, pieces, face_of, near), part_map, element_size_mm, across) if across else ({}, 0.0)
     try:
@@ -1538,6 +1582,8 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     edge_curves = {}
     for wall, ident in sorted(wanted):
         piece = by_id.get(ident)
+        if piece is not None and piece.area:
+            continue
         edge = _piece_base(walls, piece) if piece is not None else next(e for e in walls[wall]["edges"] if e["id"] == ident)
         found = _along(model, curve_points, edge["curves"], piece, near)
         total = sum(curve_length[c] for c in found)  # the curves' own lengths: the straight elements along a curved edge fall short of it
@@ -1570,6 +1616,14 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
         edge_lines[pair] = np.asarray(segments, dtype=np.int64)
     for hole in holes:  # the hole's corner nodes, in the mesh's numbering (`hole_edge_faces`)
         hole["nodes"] = np.unique(renumber[hole.pop("segments")])
+    areas = _area_elements(mesh, wall_of, [piece for piece in used_pieces if piece.area], area_mm2, near)
+    for ident, elements in areas.items():  # a piece of a wall's area: every side of its elements, end, middle, end (ADR-0187 am. 2)
+        own = mesh.elements[elements]
+        sides = {}
+        for k in range(4):
+            for a, b, m in zip(own[:, k].tolist(), own[:, (k + 1) % 4].tolist(), own[:, 4 + k].tolist(), strict=True):
+                sides[(min(a, b), max(a, b))] = (a, m, b)
+        edge_lines[(by_id[ident].wall, ident)] = np.asarray(list(sides.values()), dtype=np.int64)
 
     region_index = {wall: k for k, region in enumerate(setup.regions) for wall in region.walls}
     region_of = np.array([region_index[w] for w in wall_of], dtype=np.int64)
@@ -1583,7 +1637,7 @@ def _mesh_part(gmsh, part_map: dict, setup: Setup, element_size_mm: float, size_
     return PartModel(mesh=mesh, wall_of=wall_of, region_of=region_of, group_of=group_of, groups=groups, normals=normals,
                      edge_lines=edge_lines, element_size_mm=float(element_size_mm), size_rule=size_rule,
                      centre=mesh.nodes.mean(axis=0), holes=holes, round_a_hole=int(round_a_hole), layered=bool(layered),
-                     pieces=used_pieces, refine=setup.refine, laid_across=laid, across=int(across or 0),
+                     pieces=used_pieces, areas=areas, refine=setup.refine, laid_across=laid, across=int(across or 0),
                      connections=setup.connections, ties=ties, bonds=bonds, glued=glued)
 
 
@@ -1619,15 +1673,32 @@ def bonds_answer(model: PartModel) -> dict:
 TIE_REACH = 1e-6  # a node bonded on lies over an element when its place there is within this of the element's (-1, 1) square
 
 
-def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts: list, connections: tuple[Connection, ...]) -> None:
+def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts: list, connections: tuple[Connection, ...],
+              boxed: list[Piece] = (), near: float = 0.0) -> dict[str, float]:
     """The cut model's surfaces (`_mesh_part`): every face of the map cut where another meets it and at the points `cuts`; and for each
     bonded pair, a copy of the wall bonded on laid on the wall under it and a copy of that wall laid on the wall bonded on, cut with
     them, so each holds the other's outline. A copy's piece that lies on no wall (the doubler over a hole of the skin, or past its
     edge) is taken away; each piece of the wall bonded on that lies over the wall under it is then meshed as that wall's piece under
-    it is, node over node (Gmsh's periodic surfaces), where the two pieces are one shape."""
+    it is, node over node (Gmsh's periodic surfaces), where the two pieces are one shape. Each piece of a wall's area in a box (ADR-0187
+    amendment 1): the part of the wall's face inside the box, thickened by `near` across a side it has none along (a box drawn in the
+    wall's plane), cut with them, so the wall is cut along the box's outline. Answers each such piece's area (mm2)."""
     faces = {wall_id: wall["side_a"]["faces"][0] for wall_id, wall in walls.items()}
     objects = [(2, tag) for tag in sorted(face_of)]
     tools = [(0, occ.addPoint(*p)) for p in cuts]
+    area_mm2 = {}
+    for piece in boxed:
+        low, high = np.asarray(piece.low_mm, dtype=float), np.asarray(piece.high_mm, dtype=float)
+        flat = high - low <= 2 * near  # a box drawn in a wall's plane: thickened across it, its outline kept
+        low, high = np.where(flat, low - 2 * near, low), np.where(flat, high + 2 * near, high)
+        size = high - low
+        box = occ.addBox(*low, *size)
+        inside, _ = occ.intersect(occ.copy([(2, faces[piece.wall])]), [(3, box)])
+        occ.synchronize()
+        area_mm2[piece.id] = sum(float(occ.getMass(2, tag)) for dim, tag in inside if dim == 2)
+        if area_mm2[piece.id] <= near**2:
+            raise PartSolveRefused(f"Piece {piece.id}'s box holds none of wall {piece.wall}'s area: state a box round the part of it the "
+                                   "piece is")
+        tools += [(dim, tag) for dim, tag in inside if dim == 2]
     laid = []
     for connection in connections:
         shift = bonded_shift(walls[connection.base], walls[connection.on])
@@ -1652,6 +1723,29 @@ def _fragment(model, occ, walls: dict[str, dict], face_of: dict[int, str], cuts:
                      and float(np.linalg.norm(np.asarray(occ.getCenterOfMass(2, t), dtype=float) - centre)) <= 1e-6 * math.sqrt(mass)]
             if len(match) == 1:
                 model.mesh.setPeriodic(2, [piece], match, [1, 0, 0, -shift[0], 0, 1, 0, -shift[1], 0, 0, 1, -shift[2], 0, 0, 0, 1])
+    return area_mm2
+
+
+def _area_elements(mesh, wall_of: np.ndarray, areas: list[Piece], area_mm2: dict[str, float], near: float) -> dict[str, np.ndarray]:
+    """Each piece of a wall's area (ADR-0187 amendment 2) as its elements: its wall's elements whose middle lies in its box, all of them
+    without one. The wall was cut along the box's outline, so their area must be the box's part of the wall to a percent (the facets of
+    a curved wall fall a little short of it), or the piece could not be followed through the mesh."""
+    out = {}
+    corners = mesh.nodes[mesh.elements[:, :4]]
+    middles = corners.mean(axis=1) / MM
+    for piece in areas:
+        mine = wall_of == piece.wall
+        if piece.low_mm is not None:
+            low, high = np.asarray(piece.low_mm) - 2 * near, np.asarray(piece.high_mm) + 2 * near
+            mine &= ((middles >= low) & (middles <= high)).all(axis=1)
+        elements = np.flatnonzero(mine)
+        if piece.low_mm is not None:
+            own = corners[elements] / MM
+            area = float(np.linalg.norm(np.cross(own[:, 2] - own[:, 0], own[:, 3] - own[:, 1]), axis=1).sum()) / 2
+            if not elements.size or abs(area - area_mm2[piece.id]) > 0.01 * area_mm2[piece.id]:
+                raise PartSolveRefused(f"Piece {piece.id} could not be followed through the mesh")
+        out[piece.id] = elements
+    return out
 
 
 def bonded_shift(base: dict, on: dict) -> np.ndarray:
@@ -2248,7 +2342,7 @@ def applied_forces(model: PartModel, setup: Setup) -> Applied:
             nodal += nodal_now
             by_load[load.id] = nodal_now.sum(axis=0)
         else:
-            on = np.isin(model.wall_of, list(load.on))
+            on = pressed(model, load)
             shape = pressure_shape(mesh, load, on)
             if load.acts is not None:  # along its fixed direction, per the area seen along it (ADR-0169 amendment 12)
                 nodal_now = consistent_projected(mesh, on, load.pressure_Pa, load.acts, shape)
@@ -2307,6 +2401,22 @@ def place_on_wall(model: PartModel, wall: str, point_m: np.ndarray, reach_m: flo
         if best is None or off < best.off_m:
             best = Placed(int(element), xi, eta, at, off)
     return best
+
+
+def pressed_pieces(setup: Setup) -> set[tuple[str, str]]:
+    """The pieces of a wall's area the setup's pressures push on (ADR-0187 amendment 2), as (wall, piece)."""
+    by_id = {piece.id: piece for piece in setup.pieces}
+    return {(by_id[item].wall, item) for load in setup.loads if load.kind == "pressure" for item in load.on if item in by_id}
+
+
+def pressed(model: PartModel, load: Load) -> np.ndarray:
+    """The elements a pressure pushes on, (ne,) bool: those of the walls it names and of the pieces of a wall's area it names (ADR-0187
+    amendment 2)."""
+    mask = np.isin(model.wall_of, list(load.on))
+    for item in load.on:
+        if item in model.areas:
+            mask[model.areas[item]] = True
+    return mask
 
 
 def acceleration_traction(model: PartModel, setup: Setup, load: Load) -> np.ndarray:
@@ -3358,7 +3468,8 @@ def singular_places(model: PartModel, setup: Setup, part_map: dict) -> tuple[np.
         if load.kind == "point force" and load.at_m is not None:
             places.append(np.asarray(load.at_m, dtype=float))
             names.append(f"the point force {load.id}")
-    segments = [(support, model.edge_lines[pair]) for support in setup.supports for pair in support.on if pair in model.edge_lines]
+    segments = [(support, model.edge_lines[pair]) for support in setup.supports for pair in support.on
+                if pair in model.edge_lines and pair[1] not in model.areas]
     if segments:
         ends = np.concatenate([np.concatenate([lines[:, 0], lines[:, -1]]) for _, lines in segments])
         node, count = np.unique(ends, return_counts=True)
@@ -3369,6 +3480,17 @@ def singular_places(model: PartModel, setup: Setup, part_map: dict) -> tuple[np.
             places.append(mesh.nodes[end])
             names.append(f"an end of support {owner.id}'s edges")
     corners = mesh.elements[:, :4]
+    if model.areas:  # a corner of a held piece of a wall's area inside the part: a node of one of its elements and of others beside it
+        count = np.bincount(corners.ravel(), minlength=mesh.nodes.shape[0])
+        for support in setup.supports:
+            for _, ident in support.on:
+                if ident not in model.areas or support.holds == "symmetry":
+                    continue
+                own = corners[model.areas[ident]].ravel()
+                node, times = np.unique(own, return_counts=True)
+                for end in node[(times == 1) & (count[node] > 1)].tolist():
+                    places.append(mesh.nodes[end])
+                    names.append(f"a corner of support {support.id}'s area")
     for join in part_map.get("wall_joins") or []:
         if join.get("is") not in CORNER_JOINS:
             continue

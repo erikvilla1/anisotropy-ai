@@ -303,6 +303,42 @@ ANSWERS: dict[str, dict | None] = {
              step("hold", "fix x = 0", edges=["end-x-low"], holds="clamped"),
              step("pressure", "press the upper skin with 10 kPa on side A", walls=["W2"], value="10", unit="kPa", side="side_a"),
              step("solve", "solve")),
+    # a Z stringer's walls named by what they do (ADR-0167 amendment 15): its web, and its flanges turning opposite ways from it
+    "Lay up IM7/8552 [0/90]2s on the web and [0]4 on both flanges, clamp the end at x = 0, pull the end at x = 300 with 3 kN and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the web", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("layup", "[0]4 on both flanges", walls=["W2", "W3"], material="im7-8552", layup="[0]4"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 300 with 3 kN", edges=["end-x-high"], value="3", unit="kN", direction="+x"),
+             step("solve", "solve")),
+    "[45/-45]2s web, [0/90]s flanges, IM7/8552, fix x=0, 500 N down at x=300, solve":
+        plan(step("layup", "[45/-45]2s web", walls=["W1"], material="im7-8552", layup="[45/-45]2s"),
+             step("layup", "[0/90]s flanges", walls=["W2", "W3"], material="im7-8552", layup="[0/90]s"),
+             step("hold", "fix x=0", edges=["end-x-low"], holds="clamped"),
+             step("force", "500 N down at x=300", edges=["end-x-high"], value="500", unit="N", direction="-z"),
+             step("solve", "solve")),
+    # how far the tip moves, read at the free end's middle by the software when the model plans no point (ADR-0171 amendment 15)
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the end at x = 200 down with 200 N and solve: what is the tip "
+    "deflection?":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "push the end at x = 200 down with 200 N", edges=["end-x-high"], value="200", unit="N", direction="-z"),
+             step("solve", "solve"),
+             step("answer", "what is the tip deflection?", question="What is the tip deflection?")),
+    # one end of two alike, taken as the end at the low side and asked nothing (ADR-0171 amendment 15)
+    "IM7/8552 [0/90]2s on all walls, fix one end of the beam to the wall, hang 200 N down from the other end and solve":
+        plan(step("layup", "IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "fix one end of the beam to the wall", edges=["end-x-low"], holds="clamped"),
+             step("force", "hang 200 N down from the other end", edges=["end-x-high"], value="200", unit="N", direction="-z"),
+             step("solve", "solve")),
+    # a buckling load asked with no size, found on a reference load of 1 of the unit asked (ADR-0171 amendment 16)
+    "Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges and compress the panel along x on the end at x = 200: what "
+    "running load in N/mm buckles it?":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported"),
+             step("force", "compress the panel along x on the end at x = 200", edges=["end-x-high"], value=None, unit="N/mm",
+                  direction="-x"),
+             step("buckling", "what running load in N/mm buckles it?"),
+             step("answer", "what running load in N/mm buckles it?", question="What running load in N/mm buckles it?")),
 }
 
 
@@ -313,7 +349,7 @@ def test_every_question_of_the_bank_has_its_answer_here_and_names_a_part_of_the_
         if q["route"] != "plan":
             assert q["route"] == "part-reference" and q["answer"]["kind"] == "reference" and q["sections"] and "live" not in q, q["ask"]
     assert {q["part"] for q in QUESTIONS} == {"product-wing", "skin-panel-surface", "open-hole-panel-surface", "doubler-on-plate-surfaces",
-                                           "stiffened-skin-surfaces", "i-beam-surfaces", "wing-box-surfaces"}
+                                           "stiffened-skin-surfaces", "i-beam-surfaces", "wing-box-surfaces", "z-stringer-surfaces"}
     for q in QUESTIONS:  # a setup named is one a plan's approval left on that same part
         if "setup" in q:
             page = json.loads((PAGES / f"{q['setup']}.json").read_text(encoding="utf-8"))

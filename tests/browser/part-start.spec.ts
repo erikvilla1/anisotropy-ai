@@ -203,6 +203,66 @@ test("with the plates switch off, a plate with a mass hung from a corner still g
   expect(drafts).toEqual([]);
 });
 
+test("where the deployment says so, a statement that names no section goes whole to the part's page and no pick of a section is shown; a question goes to the FEA assistant (ADR-0206 amendment 33)", async ({ page }) => {
+  const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
+  await api(page, () => PROPOSED);
+  const requested: Record<string, unknown>[] = [];
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true, start_on_model: true });
+    if (path === "/v1/part-requests") { requested.push(request.postDataJSON()); return json(contract.staged); }
+    return json(contract.shape);
+  });
+  const bracket = "I need a bracket that holds a camera on my drone";
+  await startWith(page, bracket);
+  await expect(page).toHaveURL(/\/workspace\/part\/?$/);
+  await expect(page.getByTestId("ws-assistant").locator(".chat-user")).toHaveText([bracket]);
+  await expect.poll(() => requested).toEqual([{ ask: bracket }]);
+  await startWith(page, "What makes a part stiff?");
+  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await expect(page.getByTestId("workspace-pick")).toHaveCount(0);
+});
+
+test("a test of a specimen said in words the start box does not read reaches the part's page, whose stage list sends it whole to the coupon page (ADR-0191 amendment 21)", async ({ page }) => {
+  // the request as the API answered it (tests/fixtures/orchestrator/part-request-opens.json, written by api/tests/test_orchestrator.py)
+  const opened = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-opens.json", "utf8")).opened;
+  await api(page, () => PROPOSED);
+  const requested: Record<string, unknown>[] = [];
+  const after: string[] = [];
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/part-requests") { requested.push(request.postDataJSON()); return json(opened); }
+    after.push(path);
+    return route.fulfill({ status: 500, body: "nothing more is asked of the request" });
+  });
+  await startWith(page, opened.ask);
+  await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
+  await expect.poll(() => requested).toEqual([{ ask: opened.ask }]);
+  const chat = page.getByTestId("coupon-chat");
+  await expect(chat.locator(".chat-user").first()).toHaveText(opened.ask); // the whole statement heads the coupon's talk, once
+  expect(after).toEqual([]);
+});
+
+test("with that switch off, a statement that names no section is offered the three sections as before (ADR-0206 amendment 33)", async ({ page }) => {
+  await api(page, () => PROPOSED);
+  const requested: string[] = [];
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/v1/workspace/assistant") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true }) });
+    requested.push(path);
+    return route.fulfill({ status: 500, body: "no request is asked" });
+  });
+  await startWith(page, "I need a bracket that holds a camera on my drone");
+  await expect(page.getByTestId("workspace-pick").locator("[data-workspace]")).toHaveText(["FEA", "CAD", "Laminate"]);
+  await expect(page).toHaveURL(/\/workspace\/?$/);
+  expect(requested).toEqual([]);
+});
+
 test("a shape stage stated as a library design names the design on the drawn model: sizes said are the engineer's, the rest stay dashed proposals (ADR-0215)", async ({ page }) => {
   const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-before-part.json", "utf8"));
   await api(page, () => PROPOSED);

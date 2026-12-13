@@ -833,7 +833,7 @@ def test_the_library_holds_parts_of_every_kind_the_map_names():
 
 AGENT_FIXTURES = Path(__file__).parents[2] / "tests" / "fixtures" / "part-agent"
 AGENT_PARTS = ("product-wing", "plate-two-holes", "t-joint", "skin-panel-surface", "stiffened-skin-surfaces", "open-hole-panel-surface",
-               "doubler-on-plate-surfaces", "i-beam-surfaces", "wing-box-surfaces")
+               "doubler-on-plate-surfaces", "i-beam-surfaces", "wing-box-surfaces", "z-stringer-surfaces")
 AGENT_MM = 1e-5  # how far a number of a committed map may lie from today's read: the map writes six decimals
 
 

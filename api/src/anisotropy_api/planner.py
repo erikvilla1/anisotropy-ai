@@ -37,7 +37,6 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from . import setup_tools, specialists, tool_list
-from .derived import INPUTS as DERIVED_INPUTS
 from .derived import Derived, NotDerived, derive, inputs_of
 from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, UNREAD_REASONS, _plain, _squash, line_load_unit,
                         numbers_written, unit_named)
@@ -50,6 +49,8 @@ MAX_UNREAD = 5
 MAX_NOTE = 400
 MAX_REASONS = 5  # the reasons a refused plan's answer gives the engineer; the model's one more try is given every one
 MAX_VALUE = 120  # a step's value as written: a number, a choice, a material's id or a mesh's list of numbers
+# The relations this planner's words describe (ADR-0207): `whole` (amendment 1) is offered where the words that say it are (`part_start`)
+RELATIONS = ("ratio", "share", "percent")
 MAX_UNIT = 16  # a unit that does not read as one (`reads_as_unit`); a unit that does is taken however long the sentence writes it
 TOO_LONG = "the value or the unit given is longer than any a step takes"
 STATES = ("proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped")
@@ -146,25 +147,38 @@ def library() -> dict[str, str]:
 
 # What a row takes beyond one value of its kind, said to the model with the row: plies that differ in thickness (ADR-0046 amendment 10),
 # and a load per unit of width as the sentence writes it, which the tools multiply by the width (ADR-0088 amendment 8, ADR-0144 amendment 11)
-ROW_TAKES = {"ply_thickness": "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas",
+ROW_TAKES = {"test": "a coupon test the sentence names or describes by how the coupon is held and loaded, set before every row of its own; "
+                     "the setup's test when the sentence states no other",
+             "ply_thickness": "one thickness for every ply, or, when the plies differ, one per ply row, bottom first, split by commas",
              "value": "the amount of the Loading type's displacement or force; a load given per unit of width is given as written with its "
                       "unit, such as 4 with N/mm, after the width is set and with the Loading type force, and is multiplied by the width"}
 
 
 def offered_rows(content: dict[str, Any]) -> list[dict[str, Any]]:
-    """The rows a `row` change may set: those the form shows for the model's test, less the test and the units (set on the page), and
-    less every row that names a person, a source, a note or the team's own names (R-11). Each with its label in the model's units, its
-    kind, its choices, what it takes beyond one value (`ROW_TAKES`) and its value as written. The library material's choices are the
-    library's ids, as the proposals offer them."""
+    """The rows a `row` change may set: those the form shows for the model's test, less the units (set on the page), and less every row
+    that names a person, a source, a note or the team's own names (R-11). Each with its label in the model's units, its kind, its choices,
+    what it takes beyond one value (`ROW_TAKES`) and its value as written. The library material's choices are the library's ids, as the
+    proposals offer them. A coupon's test is offered too, its choices the coupon tests the workspace runs, with the rows only another of
+    those tests shows, each with the tests that show it (`shown_for`), set after the test (ADR-0144 amendment 20); a plate's is not."""
     form = setup_tools.form_of(content)
     units = setup_tools.units_of(form)
+    coupon = form.get("test", "") not in (setup_tools.plate_test(), (setup_tools.form_definition().get("tow") or {}).get("test"))
     rows = []
     for f in setup_tools._fields():
         key = f["key"]
-        if (key in setup_tools.FIXED_ROWS or key in HIDDEN_KEYS or key.endswith(HIDDEN_ENDINGS) or key.startswith("name_")
-                or not setup_tools._visible(key, form)):
+        if key == "test":
+            if coupon:
+                rows.append({"key": key, "label": f["label"], "kind": f["kind"], "choices": setup_tools.coupon_tests(), "takes": ROW_TAKES[key],
+                             "value": (form.get(key) or "").strip() or None})
+            continue
+        if key in setup_tools.FIXED_ROWS or key in HIDDEN_KEYS or key.endswith(HIDDEN_ENDINGS) or key.startswith("name_"):
+            continue
+        shown_for = [] if setup_tools._visible(key, form) else setup_tools.tests_showing(key, form) if coupon else []
+        if not setup_tools._visible(key, form) and not shown_for:
             continue
         row = {"key": key, "label": f.get("labels", {}).get(units, f["label"]), "kind": f["kind"]}
+        if shown_for:
+            row["shown_for"] = shown_for
         if f.get("words"):
             row["choices"] = list(f["words"])
         elif key == "library":
@@ -236,7 +250,7 @@ def plan_schema(content: dict[str, Any]) -> dict[str, Any]:
     }
     # a value the sentence fixes by a relation of values it writes: the relation and the quotes of its inputs, in its order; the server
     # computes the value and shows the working (ADR-0207)
-    derived = {"type": "object", "properties": {"relation": {"type": "string", "enum": list(DERIVED_INPUTS)},
+    derived = {"type": "object", "properties": {"relation": {"type": "string", "enum": list(RELATIONS)},
                                                 "inputs": {"type": "array", "items": text}},
                "required": ["relation", "inputs"], "additionalProperties": False}
     step = {"type": "object", "properties": {"tool": {"type": "string", "enum": tool_names(content)}, "args": args, "quote": text,
@@ -512,6 +526,8 @@ def _free_value_reason(change: dict[str, Any], sentence: str) -> str | None:
     text = str(value).strip()
     if key == "library":
         return material_reason(text, library(), sentence)
+    if key == "test":  # named, or described by the plan's own rows: judged with the whole plan (`test_reason`, ADR-0144 amendment 20)
+        return None
     f = setup_tools._field(str(key)) or {}
     words = list(f.get("words") or [])
     forced = key == "control" and text == "force" and any(COUPON_UNITS.get(unit or "", ("",))[0] == "force" or line_load_unit(unit or "")
@@ -824,6 +840,28 @@ def _derived(raw: Any, tool: str, change: dict[str, Any], sentence: str, known: 
         return (f"{refused.why}: plan nothing and ask the engineer" if refused.ask else refused.why), None
 
 
+def test_reason(test: str, keys: list[str], sentence: str, content: dict[str, Any]) -> str | None:
+    """Why a plan may not make the coupon this test (ADR-0144 amendment 20), or None. A test is set only when the sentence names it, or
+    when the plan's other rows, each from the sentence, are rows of this test alone among the tests the workspace runs, the one that shows
+    the fewest rows of its own: "supports 40 mm apart" is a support span, which only a bending coupon has, and with no load span it is the
+    three-point one. A test the setup already has needs neither."""
+    form = setup_tools.form_of(content)
+    if test == (form.get("test") or "").strip():
+        return None
+    tests = setup_tools.coupon_tests()
+    if test in tests and choice_named(test, tests, sentence):
+        return None
+    showing = {f["key"]: set(setup_tools.tests_showing(f["key"], form)) for f in setup_tools._fields()}
+    own = [k for k in keys if k in showing and showing[k] != set(tests)]  # rows some tests show and others do not
+    fits = [t for t in tests if own and all(t in showing[k] for k in own)]
+    rows_of = {t: {k for k, shown in showing.items() if shown != set(tests) and t in shown} for t in fits}
+    fewest = [t for t in fits if not any(rows_of[o] < rows_of[t] for o in fits)]
+    if fewest == [test]:
+        return None
+    return (f"the sentence does not name {test} for the Test, and the plan sets no row that only {test} has: set the test when the "
+            "sentence names it, or with the rows of that test its words give")
+
+
 def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
     """The model's answer judged against the sentence and the setup it was worked out on. A question asked back stands alone, with no
     step; otherwise every check below must pass, or the plan is not kept and each reason says which step failed and why. A sentence of
@@ -951,6 +989,18 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                    "that way only when the sentence says so")
             continue
         planned.append((index, tool, change, quote, None))
+
+    # a coupon's test set by the plan is the first change, so the rows only that test shows are rows when they are set; it stands only when
+    # the sentence names it or the plan's own rows give it (ADR-0144 amendment 20)
+    tested = [p for p in planned if p[1] == "row" and p[2] is not None and p[2].get("key") == "test"]
+    if len(tested) > 1:
+        out.reasons.append(f"step {tested[1][0]}: the plan sets the test once")
+    elif tested:
+        keys = [p[2].get("key") for p in planned if p[1] == "row" and p[2] is not None and p[2].get("key") != "test"]
+        reason = test_reason(str(tested[0][2].get("value") or "").strip(), keys, own, content)
+        if reason:
+            out.reasons.append(f"step {tested[0][0]}: {reason}")
+        planned = [tested[0], *(p for p in planned if p is not tested[0])]
 
     if ran_at is not None and any(u["reason"] == NOT_READ for u in out.unread):
         # a run without a value the sentence gives would run something the engineer did not ask for (ADR-0144, step 4): the changes stand,

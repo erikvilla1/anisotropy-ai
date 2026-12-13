@@ -25,6 +25,25 @@ export const ANSWERS = new RegExp([
  * a setup are read into rows as before. */
 export const REPORTS = /\b(?:report|calculate|compute|determine)\s*(?::|\s(?:the|its)\b)/i;
 
+/** A sentence that asks for something to be worked out, read by how it asks rather than by one verb (ADR-0144 amendment 18): a request for
+ * an answer ("please find the deflection", "can you check the strip"), a need ("I need two numbers", "we would like the largest stress"),
+ * or a heading of what is wanted ("Required:", "Find:"). A request to set something ("please use 4 mm elements") asks for no answer. */
+const ASKS_FOR = new RegExp([
+  String.raw`^(?:please\s+)?(?:(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?)?(?:find|give|get|tell|show|work\s+out|check|report|`
+    + String.raw`calculate|compute|determine|estimate|predict|evaluate|assess|verify|analy[sz]e|solve|run)\b`,
+  /^(?:i|we)(?:'d|’d|\s+would)?\s+(?:need|want|like|require)\b|^(?:i|we)\s+(?:am|are)\s+(?:looking\s+for|after)\b/.source,
+  /^(?:required|wanted|to\s+find|find|asked|answers?|outputs?|results?)(?:\s+(?:needed|wanted|required))?\s*:/.source,
+].join("|"), "i");
+
+/** Whether a problem stated whole asks anything of its result (ADR-0144 amendment 18): one of its sentences, or one line of a list, is a
+ * question, ends in a question mark, or asks for an answer (`ASKS_FOR`). A statement that only describes asks nothing. Whether a sentence
+ * asks for words to be said is the caller's to decide. */
+export function asksOfStatement(text: string): boolean {
+  return text.split(/(?<=[.!?;:])\s+|\n+/)
+    .map((piece) => piece.replace(/^\s*(?:[-*•]|\d+[.)]|\(?[a-z][.)])\s+/i, "").trim())
+    .some((piece) => /\?$/.test(piece) || isQuestion(piece) || ASKS_FOR.test(piece));
+}
+
 /** A sentence cut where a new ask begins, so each part is read alone: at a comma or a semicolon, at "then", and at "and" before a verb
  * that asks for something to be done. "between 3 and 25 mm" stays whole. */
 export function clauses(text: string, verbs: string): string[] {

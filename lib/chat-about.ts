@@ -495,8 +495,11 @@ export function aboutAnswer(topic: AboutTopic, text: string, c: AboutContext): {
 }
 
 /** The heading of a setup check (ADR-0121 amendment 2): asked whether it is ready ("is my setup ok?"), it opens with Yes or No. */
-export function checkTitle(ready: boolean, toFix: number, asked: boolean): string {
+export function checkTitle(ready: boolean, toFix: number, asked: boolean, unset = 0): string {
   const fix = `${toFix} thing${toFix === 1 ? "" : "s"} to fix before running`;
+  // a value the message stated and its card did not apply is not ready, though every check passes (ADR-0088 amendment 12)
+  const stated = `${unset === 1 ? "one value" : `${unset} values`} from your message ${unset === 1 ? "is" : "are"} not set`;
+  if (ready && unset > 0) return asked ? `Not yet: ${stated}` : stated[0].toUpperCase() + stated.slice(1);
   if (!asked) return ready ? "Ready to run" : fix;
   return ready ? "Yes, ready to run" : `No: ${fix}`;
 }

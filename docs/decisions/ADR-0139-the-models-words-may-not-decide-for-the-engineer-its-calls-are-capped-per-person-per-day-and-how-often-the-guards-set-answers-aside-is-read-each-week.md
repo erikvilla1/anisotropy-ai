@@ -67,3 +67,11 @@ On 2026-11-24 the founder read IBM and Anthropic's guide "Architecting secure en
 **Decision.** `planner.shown_numbers` reads the numbers a planner's view showed the model, each with its word; the sentence and a refused plan are left out, their numbers being the engineer's and the model's own, and so is a number with no word. `planner.rows_shown` adds a coupon's rows. `asked_back_reason` and `said_back` take them: a number the sentence does not write stands only where the question names it by the same word ("16 mm" for a 16 mm hole), never by another word ("16 kN"), never bare ("is it 16?"), and never changed ("16.5 mm"). In a list or a size the word after its last number names each number ("10 and 16 mm", "200 x 80 mm"). The coupon's, the part's, the wing's, the repair's and the draft's planners pass their own view. A step's value, an answer step's question and every other number check are unchanged: they still take only the sentence's numbers.
 
 **Evidence.** `cd api && uv run pytest -q tests/test_question_back_numbers.py`: 12 passed. They cover a question that names the part's sizes and holes and is kept, one that writes an invented value, the part's number as a force, a bare number, a size the part does not have and a changed number, each still refused, and a coupon's width and ply rows. The planners' own tests (`test_planner.py`, `test_planner_attacks.py`, `test_planner_runs.py`, `test_planner_kinds.py`, `test_part_planner.py`, `test_draft.py`): 346 passed with the new file. No evidence yet from a real model.
+
+## Amendment 2, 2026-12-13 (the day's cap is 200 for one day, then 100 again; decided by the founder)
+
+**Context.** On 2026-12-13 at 09:15 UTC the founder's own sign-in reached the cap of 100 calls to the model, after a day of repeated benchmark sends, and a showcase recording of a benchmark got the page's own patterns instead of the model.
+
+**Decision.** `ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY` is 200 on the site for 2026-12-13 only (the founder: "just for today"), then 100 again by a second pull request after midnight UTC. The cap applies to every sign-in, as before; nothing else changes.
+
+**Evidence.** A setting only: `wrangler.jsonc`. No test reads the site's value.

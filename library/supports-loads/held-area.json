@@ -1,0 +1,138 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "held-area",
+ "is": "support",
+ "name": "A support over part of a face (a grip's band, a pad, a face held down)",
+ "means": "A support that holds every point of an area of a wall, not a line: the part of the wall inside a box, or the whole wall. The area is a piece of the wall with no edge or hole named; the solve cuts the wall along the box's outline, so the mesh's elements lie wholly in the area or out of it, and the support holds all their nodes.",
+ "holds": [
+  "x",
+  "y",
+  "z",
+  "rx",
+  "ry",
+  "rz"
+ ],
+ "states": {
+  "id": "S1",
+  "on": [
+   {
+    "piece": "C1"
+   }
+  ],
+  "holds": "clamped"
+ },
+ "words": [
+  "area support",
+  "support on a face",
+  "patch support",
+  "face fixed",
+  "held over an area",
+  "tabs gripped",
+  "grip area",
+  "bonded pad",
+  "pad",
+  "held down over its face",
+  "grip length"
+ ],
+ "when": "A part held over an area rather than along an edge: a coupon's tabs in a test machine's wedge grips over a stated grip length, a pad or block bonded or bolted to a face, a face held down on a stiff table. Clamped, pinned or held in chosen freedoms, and it may be moved by a set amount; it is never simply supported nor a symmetry plane, which hold a line.",
+ "instead": [
+  {
+   "entry": "gripped-end",
+   "when": "the grip is stated at the end edge only, with no grip length"
+  },
+  {
+   "entry": "clamped",
+   "when": "the part is held along an edge"
+  },
+  {
+   "entry": "panel-on-two-beams",
+   "when": "a panel rests on beams along lines, not over an area"
+  }
+ ],
+ "example": {
+  "says": "A made-up strip 200 mm long (y) and 50 mm wide (x), gripped over 40 mm at each end: C1 is the band y = 0 to 40 mm, C2 the band y = 160 to 200 mm; C1 is clamped, and the machine moves C2 by 0.5 mm along the strip.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 200,
+    "width_mm": 50
+   },
+   "holes": []
+  },
+  "setup": {
+   "pieces": [
+    {
+     "id": "C1",
+     "name": "Fixed grip",
+     "wall": "W1",
+     "within_mm": [
+      [
+       -1,
+       0,
+       -1
+      ],
+      [
+       51,
+       40,
+       1
+      ]
+     ]
+    },
+    {
+     "id": "C2",
+     "name": "Moving grip",
+     "wall": "W1",
+     "within_mm": [
+      [
+       -1,
+       160,
+       -1
+      ],
+      [
+       51,
+       200,
+       1
+      ]
+     ]
+    }
+   ],
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "piece": "C1"
+      }
+     ],
+     "holds": "clamped"
+    },
+    {
+     "id": "S2",
+     "on": [
+      {
+       "piece": "C2"
+      }
+     ],
+     "holds": "clamped",
+     "moves_mm": [
+      0,
+      0.5,
+      0
+     ]
+    }
+   ],
+   "loads": []
+  }
+ },
+ "check": "Gripped rigidly over its bands, the strip stretches only between them: the moving grip's reaction is the laminate's in-plane stiffness times the width times the stretch over the length between the bands (120 mm here), and the fixed grip's is the same, opposite. The corners of a band inside the part are where the stress has no finite value.",
+ "mistake": "Reading the strength at the inner end of a band: a real grip's teeth and tabs spread the load there, and the model's band ends sharply. Read the gauge section away from the grips, and state the grip length the test used, not the whole tab.",
+ "related": [
+  "gripped-end",
+  "clamped",
+  "moved-support"
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

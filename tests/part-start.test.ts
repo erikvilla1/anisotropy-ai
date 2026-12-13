@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { routeWorkspace } from "../lib/draft";
-import { PART_START_KEY, bytesOf, holdsOrLoadsAtAPoint, lengthsIn, plateNeedsAPart, plateStartsOnModel, putPartStart, startOutcome, startsAPart, statesSizes, takePartStart } from "../lib/part-start";
+import { PART_START_KEY, bytesOf, holdsOrLoadsAtAPoint, lengthsIn, plateNeedsAPart, plateStartsOnModel, putPartStart, startOutcome, startsAPart, statesSizes, takePartStart, unplacedGoesTo } from "../lib/part-start";
 import { readPartDrawn, readPlanOutput } from "../lib/studio-api";
 
 // ADR-0206 amendment 2: a whole problem with no file, sent from the start box, read for the shape of its part, drawn and handed to the part's page
@@ -164,4 +164,22 @@ test("a statement that names a library design before any word of another kind of
   assert.equal(namedDesignStarts(rib, null, route), false);
   assert.equal(namedDesignStarts(rib, "hat stringer", route), false);
   assert.equal(namedDesignStarts("a calibre 50 mm tube", "rib", route), false, "a name inside another word is not the name");
+});
+
+test("where the deployment says so, a statement that names no section goes to the one model, a question to the FEA assistant, and no pick is left (ADR-0206 amendment 33)", () => {
+  const on = { startOnModel: true }, off = { startOnModel: false };
+  const READS = { modelReads: true, plates: true };
+  const to = (text: string, opts = on) => unplacedGoesTo(text, routeWorkspace(text, READS), opts);
+  const bracket = "I need a bracket that holds a camera on my drone";
+  assert.deepEqual(routeWorkspace(bracket, READS), { route: "workspace-pick" });
+  assert.equal(to(bracket), "model");
+  assert.equal(to(bracket, off), "pick", "the switch is off: the three sections are offered as before");
+  assert.equal(to("Make me a lighter seat post"), "model");
+  assert.equal(to("What makes a part stiff?"), "fea", "a question is answered, not drawn");
+  assert.equal(to("ok"), "fea", "no word to read: the FEA assistant asks back in fixed words");
+  // a statement the start box places itself is not touched by the switch
+  for (const placed of ["Analyse a wing with a 2 m span and a 300 mm chord under 500 N of lift", "Repair a 30 mm hole in a carbon panel with a stepped patch"]) {
+    assert.notEqual(routeWorkspace(placed, READS).route, "workspace-pick");
+    assert.equal(to(placed), "pick");
+  }
 });

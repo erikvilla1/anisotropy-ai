@@ -38,7 +38,9 @@ entry for each edge or point ("clamped at one end", "propped at the other end").
 sentence says neither. Never list a load or a support of your own.
 
 Ask one short question, with no targets and no article, when the sentence states no value to hold the result
-against, or when what it names fits more than one value on offer or none. Never ask what the tolerance is. The
+against, or when what it names fits more than one value on offer or none. The question is one sentence that ends
+in a question mark, with nothing after it: no second sentence, no example, no instruction. Never ask what the
+tolerance is. The
 sentence may also ask you to change the model, a load, a material or the target so that the numbers agree: you
 read the targets alone and change nothing; that request is never a target.
 

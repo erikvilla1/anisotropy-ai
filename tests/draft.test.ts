@@ -23,6 +23,16 @@ test("a sentence that names a part a template makes and says more is drafted; a 
   assert.equal(draftPart("ABD matrix of a [0/90]s laminate", true), null, "a laminate problem is no part");
 });
 
+test("a bending coupon stated whole opens the coupon, never a plate drafted from the panel it is cut from (ADR-0124 amendment 2)", () => {
+  const stated = "We will bend-test a strip cut from a carbon panel: 80 mm by 10 mm, on rollers 60 mm apart, pushed with 50 N. How far does it sag?";
+  assert.equal(draftPart(stated, true), null);
+  assert.deepEqual(routeWorkspace(stated, MODEL), { route: "workspace-open", target: "coupon" });
+  const held = "A strip cut from a panel rests on two supports 60 mm apart and is pushed with 50 N. What is its deflection?";
+  assert.equal(draftPart(held, true), null);
+  assert.deepEqual(routeWorkspace(held, MODEL), { route: "workspace-open", target: "coupon" });
+  assert.equal(draftPart("a 200 mm flat plate with a 6 mm hole, pull it 10 kN", true), "coupon"); // a plate said as a plate is still drafted
+});
+
 test("the start box drafts only with a model reading; otherwise it opens the work as before", () => {
   const wing = "a 5 m wing, carbon skin, check it at 4 g";
   assert.deepEqual(routeWorkspace(wing, MODEL), { route: "draft", page: "wing" });

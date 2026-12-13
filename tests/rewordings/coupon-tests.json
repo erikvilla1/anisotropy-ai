@@ -1,0 +1,537 @@
+{
+ "about": "Made-up coupon tests, each said in many ways, for the free rewording bank (scripts/rewordings.py). Every fragment is written here, not taken from any problem a customer or a check was given. Each fragment states which rows it writes; a case is a sentence put together from fragments, with the plan a right reading of it gives.",
+ "nouns": [
+  "coupon",
+  "specimen",
+  "strip",
+  "beam",
+  "bar",
+  "test piece",
+  "sample",
+  "laminate strip"
+ ],
+ "materials": [
+  "IM7/8552",
+  "AS4/3501-6",
+  "T300/5208",
+  "carbon/epoxy",
+  "glass/epoxy",
+  "E-glass/epoxy"
+ ],
+ "layups": [
+  {
+   "text": "[0/90]2s",
+   "plies": 8
+  },
+  {
+   "text": "[45/-45]2s",
+   "plies": 8
+  },
+  {
+   "text": "[90/0]2s",
+   "plies": 8
+  },
+  {
+   "text": "[0/45/-45/90]s",
+   "plies": 8
+  },
+  {
+   "text": "[0]8",
+   "plies": 8
+  },
+  {
+   "text": "[0/90]3s",
+   "plies": 12
+  }
+ ],
+ "layup_phrases": [
+  "layup {layup}",
+  "laid up as {layup}",
+  "{layup}",
+  "stacked {layup}",
+  "lay-up {layup}",
+  "with a {layup} layup"
+ ],
+ "ply_phrases": [
+  {
+   "text": "plies {t} thick"
+  },
+  {
+   "text": "{t} per ply"
+  },
+  {
+   "text": "ply thickness {t}"
+  },
+  {
+   "text": "each ply {t}"
+  },
+  {
+   "text": "{t} plies"
+  }
+ ],
+ "values": {
+  "t": [
+   "0.125 mm",
+   "0.15 mm",
+   "0.2 mm",
+   "0.25 mm"
+  ],
+  "length": [
+   "110 mm",
+   "120 mm",
+   "150 mm",
+   "250 mm",
+   "200 mm"
+  ],
+  "width": [
+   "14 mm",
+   "12.7 mm",
+   "16 mm",
+   "22 mm",
+   "25 mm"
+  ],
+  "span": [
+   "64 mm",
+   "88 mm",
+   "72 mm",
+   "96 mm",
+   "56 mm"
+  ],
+  "force": [
+   "150 N",
+   "0.3 kN",
+   "75 N",
+   "1.4 kN",
+   "320 N"
+  ],
+  "pull": [
+   "11 kN",
+   "25 kN",
+   "8000 N",
+   "14 kN"
+  ],
+  "hole": [
+   "6 mm",
+   "6.35 mm",
+   "5 mm",
+   "4 mm"
+  ]
+ },
+ "tests": {
+  "three-point bending": {
+   "names": [
+    "three-point bending test",
+    "three-point bend test",
+    "3-point bending test",
+    "3-point bend test",
+    "3pt bend test",
+    "three point flexure test",
+    "flexure test",
+    "flexural test",
+    "three-point flexural test",
+    "bending test"
+   ],
+   "parts": {
+    "sizes": [
+     {
+      "text": "{length} long and {width} wide",
+      "rows": [
+       "length",
+       "width"
+      ]
+     },
+     {
+      "text": "{length} x {width}",
+      "rows": [
+       "length",
+       "width"
+      ]
+     },
+     {
+      "text": "{length} by {width}",
+      "rows": [
+       "length",
+       "width"
+      ]
+     },
+     {
+      "text": "length {length}, width {width}",
+      "rows": [
+       "length",
+       "width"
+      ]
+     },
+     {
+      "text": "{width} wide and {length} long",
+      "rows": [
+       "length",
+       "width"
+      ]
+     }
+    ],
+    "supports": [
+     {
+      "text": "on two rollers {span} apart",
+      "rows": [
+       "span"
+      ]
+     },
+     {
+      "text": "supported by two rollers at a {span} span",
+      "rows": [
+       "span"
+      ]
+     },
+     {
+      "text": "over a {span} span",
+      "rows": [
+       "span"
+      ]
+     },
+     {
+      "text": "span {span}",
+      "rows": [
+       "span"
+      ]
+     },
+     {
+      "text": "simply supported over {span}",
+      "rows": [
+       "span"
+      ]
+     },
+     {
+      "text": "resting on two pins {span} apart",
+      "rows": [
+       "span"
+      ]
+     },
+     {
+      "text": "on supports {span} apart",
+      "rows": [
+       "span"
+      ]
+     },
+     {
+      "text": "between two knife edges {span} apart",
+      "rows": [
+       "span"
+      ]
+     },
+     {
+      "text": "with a support span of {span}",
+      "rows": [
+       "span"
+      ]
+     },
+     {
+      "text": "sitting on two cylinders {span} apart",
+      "rows": [
+       "span"
+      ]
+     }
+    ],
+    "loads": [
+     {
+      "text": "loaded at mid-span with {force}",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "a {force} load at the centre",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "pushed down in the middle with {force}",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "a central load of {force}",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "a loading nose applying {force} at midspan",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "{force} applied halfway between the supports",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "pressed at mid-span by {force}",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "a point load of {force} in the middle",
+      "rows": [
+       "control",
+       "value"
+      ]
+     }
+    ]
+   },
+   "named": [
+    "A {name} on a {noun} of {material}: {sizes}, {layup_phrase}, {ply}, {supports}, {loads}. {ask}",
+    "{Material} {noun}, {sizes}, {layup_phrase}, {ply}. Run a {name} {supports}, {loads}. {ask}",
+    "{name} - {noun} {sizes}, {layup}, {ply}, {supports}, {loads}; {ask}"
+   ],
+   "described": [
+    "A {noun} of {material} {sizes}, {layup_phrase}, {ply}, {supports} and {loads}. {ask}",
+    "{Noun} of {material}, {sizes}, {layup}, {ply}; {supports}; {loads}. {ask}",
+    "{noun} {sizes} {layup} {ply} {supports}, {loads} - {ask}"
+   ],
+   "asks": [
+    {
+     "text": "What is the mid-span deflection?",
+     "question": "What is the deflection at mid-span?"
+    },
+    {
+     "text": "how far does the centre move?",
+     "question": "What is the deflection at mid-span?"
+    },
+    {
+     "text": "Give me the largest bending stress.",
+     "question": "What is the largest bending stress?"
+    },
+    {
+     "text": "What is the peak stress in the outer ply?",
+     "question": "What is the largest stress in the outer ply?"
+    }
+   ]
+  },
+  "unnotched tension": {
+   "names": [
+    "tension test",
+    "tensile test",
+    "unnotched tension test",
+    "straight-sided tension test",
+    "tensile coupon test",
+    "pull test"
+   ],
+   "parts": {
+    "sizes": [
+     {
+      "text": "{length} long and {width} wide",
+      "rows": [
+       "length",
+       "width"
+      ]
+     },
+     {
+      "text": "{length} x {width}",
+      "rows": [
+       "length",
+       "width"
+      ]
+     },
+     {
+      "text": "length {length}, width {width}",
+      "rows": [
+       "length",
+       "width"
+      ]
+     },
+     {
+      "text": "{width} wide, {length} long",
+      "rows": [
+       "length",
+       "width"
+      ]
+     }
+    ],
+    "loads": [
+     {
+      "text": "pulled to {pull}",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "loaded in tension to {pull}",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "gripped at both ends and pulled with {pull}",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "with {pull} pulling along its length",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "under a tensile load of {pull}",
+      "rows": [
+       "control",
+       "value"
+      ]
+     }
+    ]
+   },
+   "named": [
+    "A {name} on a {noun} of {material}: {sizes}, {layup_phrase}, {ply}, {loads}. {ask}",
+    "{name}, {noun} {sizes}, {layup}, {ply}, {loads}; {ask}"
+   ],
+   "described": [
+    "A {noun} of {material} {sizes}, {layup_phrase}, {ply}, {loads}. {ask}",
+    "{Noun} of {material}, {sizes}, {layup}, {ply}; {loads}. {ask}"
+   ],
+   "asks": [
+    {
+     "text": "What is the strain along the length?",
+     "question": "What is the strain along the length?"
+    },
+    {
+     "text": "does it fail?",
+     "question": "Does it fail?"
+    },
+    {
+     "text": "Give the stress in each ply.",
+     "question": "What is the stress in each ply?"
+    }
+   ]
+  },
+  "open-hole tension": {
+   "names": [
+    "open-hole tension test",
+    "open hole tensile test",
+    "OHT test",
+    "open-hole tension coupon test",
+    "notched tension test"
+   ],
+   "parts": {
+    "sizes": [
+     {
+      "text": "{length} long and {width} wide",
+      "rows": [
+       "length",
+       "width"
+      ]
+     },
+     {
+      "text": "{length} x {width}",
+      "rows": [
+       "length",
+       "width"
+      ]
+     },
+     {
+      "text": "length {length}, width {width}",
+      "rows": [
+       "length",
+       "width"
+      ]
+     }
+    ],
+    "holes": [
+     {
+      "text": "a {hole} hole at its centre",
+      "rows": [
+       "hole_diameter"
+      ]
+     },
+     {
+      "text": "with a central hole of {hole} diameter",
+      "rows": [
+       "hole_diameter"
+      ]
+     },
+     {
+      "text": "hole diameter {hole}",
+      "rows": [
+       "hole_diameter"
+      ]
+     },
+     {
+      "text": "a {hole} diameter hole through the middle",
+      "rows": [
+       "hole_diameter"
+      ]
+     }
+    ],
+    "loads": [
+     {
+      "text": "pulled to {pull}",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "loaded in tension to {pull}",
+      "rows": [
+       "control",
+       "value"
+      ]
+     },
+     {
+      "text": "under a tensile load of {pull}",
+      "rows": [
+       "control",
+       "value"
+      ]
+     }
+    ]
+   },
+   "named": [
+    "An {name} on a {noun} of {material}: {sizes}, {holes}, {layup_phrase}, {ply}, {loads}. {ask}",
+    "{name}, {noun} {sizes}, {holes}, {layup}, {ply}, {loads}; {ask}"
+   ],
+   "described": [
+    "A {noun} of {material} {sizes}, {holes}, {layup_phrase}, {ply}, {loads}. {ask}"
+   ],
+   "asks": [
+    {
+     "text": "Where does it fail first?",
+     "question": "Where does it fail first?"
+    },
+    {
+     "text": "What is the peak stress at the hole?",
+     "question": "What is the largest stress at the hole?"
+    }
+   ],
+   "values": {
+    "width": [
+     "25 mm",
+     "36 mm",
+     "32 mm",
+     "38.1 mm"
+    ],
+    "length": [
+     "250 mm",
+     "300 mm",
+     "200 mm"
+    ]
+   }
+  }
+ }
+}
