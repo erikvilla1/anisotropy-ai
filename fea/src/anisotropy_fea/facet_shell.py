@@ -733,7 +733,7 @@ def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, in
                 factor = factor_stiffness(scaled)
         except RuntimeError as exc:
             raise KernelError(f"the stiffness matrix is singular ({exc}); a wall can move as a rigid body. Hold it somewhere") from None
-        pivots = np.abs(factor.U.diagonal())
+        pivots = factor.pivots
         if pivots.min() <= SINGULAR_PIVOT_RATIO * pivots.max():
             raise KernelError(f"the stiffness matrix is singular to working precision (smallest scaled pivot {pivots.min():.2g} against "
                               f"{pivots.max():.2g}); a wall can move as a rigid body. Hold it somewhere")

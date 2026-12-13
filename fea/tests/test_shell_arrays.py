@@ -129,8 +129,9 @@ def test_the_factors_are_the_symmetric_ones_and_fill_less_than_the_default(deck)
     assert abs(K - K.T).max() <= 1e-9 * abs(K).max()  # the mode is for a symmetric matrix, which the stiffness is
     fill = lambda factor: factor.L.nnz + factor.U.nnz  # noqa: E731
     ours, default, slow = factor_stiffness(K), splu(K), splu(K, permc_spec="MMD_AT_PLUS_A")
-    assert fill(ours) < fill(default) < fill(slow)
-    pivots = np.abs(ours.U.diagonal())
+    assert ours.library == "superlu"  # the default, whatever is installed (ADR-0073 amendment 3)
+    assert fill(ours.factor) < fill(default) < fill(slow)
+    pivots = ours.pivots
     assert pivots.min() > 1e-9 * pivots.max()  # a held plate: no pivot vanishes without row exchanges
     u, reference = ours.solve(f), default.solve(f)
     assert np.abs(u - reference).max() <= 1e-8 * np.abs(reference).max()
