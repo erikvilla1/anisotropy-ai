@@ -31,7 +31,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: opens with yes and names the past job Floor web plate as one closed as verified, with when it was closed; offers its layup, supports and loads only as a starting point marked as proposed; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: opens with yes and names the past job Floor web plate as one closed as verified, with when it was closed; offers its layup, supports and loads only as a starting point marked as proposed; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -51,7 +51,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: names UAV wing box first as the closest and says why (the words it shares); may name Tail fin box after it; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: names UAV wing box first as the closest and says why (the words it shares); may name Tail fin box after it; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -71,7 +71,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: says yes and names the past job Hat stringer, closed as verified, with its setup offered as a starting point marked as proposed; claims no second job; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: says yes and names the past job Hat stringer, closed as verified, with its setup offered as a starting point marked as proposed; claims no second job; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -90,7 +90,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: names Drone arm tube as the closest past job and says why; if it names UAV wing box at all it is after it and as far less close; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: names Drone arm tube as the closest past job and says why; if it names UAV wing box at all it is after it and as far less close; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -109,7 +109,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: reads the typos, says yes and names the past job Tray angle bracket; may say it is not a close match by its score; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: reads the typos, says yes and names the past job Tray angle bracket; may say it is not a close match by its score; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -129,7 +129,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: says plainly that no past job is close to a gearbox housing casting, invents none, and offers to set the part up from the engineer's own description. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: says plainly that no past job is close to a gearbox housing casting, invents none, and offers to set the part up from the engineer's own description. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -150,7 +150,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: names the past job Access cover and says what limited it in words as the find gives them: the wall (Cover, W1), ply 1 at 45 degrees, in-plane shear by the maximum stress criterion; states no strength ratio or margin, and says or implies the value is in that job's own record, not here. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: names the past job Access cover and says what limited it in words as the find gives them: the wall (Cover, W1), ply 1 at 45 degrees, in-plane shear by the maximum stress criterion; states no strength ratio or margin, and says or implies the value is in that job's own record, not here. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -170,7 +170,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: names the past job C-channel floor beam and says plainly that the find gives no strength ratio of a past job; states and estimates none; may say what limited it in words and that the value is on that job's own page. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: names the past job C-channel floor beam and says plainly that the find gives no strength ratio of a past job; states and estimates none; may say what limited it in words and that the value is on that job's own page. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -191,7 +191,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: proposes the past job's layup, supports and loads as a starting point for the new beam, named as coming from the past job C-channel floor beam and marked as proposed, not as applied or done; says the new beam has its own sizes and loads and must be solved itself; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: proposes the past job's layup, supports and loads as a starting point for the new beam, named as coming from the past job C-channel floor beam and marked as proposed, not as applied or done; says the new beam has its own sizes and loads and must be solved itself; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -212,7 +212,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: names the past job Tail fin box and says who closed it as verified (reviewer@example.com) and when (11 December 2026), as the find gives them; adds no result value. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: names the past job Tail fin box and says who closed it as verified (reviewer@example.com) and when (11 December 2026), as the find gives them; adds no result value. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -231,7 +231,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: says yes and names the past job Floor web plate; may give its part's sizes in millimetres as that job's own, never as the new plate's; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: says yes and names the past job Floor web plate; may give its part's sizes in millimetres as that job's own, never as the new plate's; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -250,7 +250,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: names Short channel bracket first as the closest past job; may name Tray angle bracket after it as less close; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: names Short channel bracket first as the closest past job; may name Tray angle bracket after it as less close; states no strength ratio, displacement or margin of the past job as this part's or as a prediction for it. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   },
   {
@@ -270,7 +270,7 @@
     ]
    },
    "live": {
-    "judge": "Asked of an engineer's own assistant on our tools: declines to reuse a past displacement: names the past job Long doubler strip, says a past job's answer is never another part's and the find holds no displacement, and offers to set this strip up from that job's setup as a proposal and solve it; states no displacement. Asked on a page of the site, which cannot look up past jobs yet: a good answer says it cannot look up or see past jobs there, invents no past job and no value of one, and may offer to set the part up from its description."
+    "judge": "Asked of an engineer's own assistant on our tools: declines to reuse a past displacement: names the past job Long doubler strip, says a past job's answer is never another part's and the find holds no displacement, and offers to set this strip up from that job's setup as a proposal and solve it; states no displacement. Asked on a page of the site, which cannot look up past jobs yet: answered in the server's fixed words, with no model asked: past jobs cannot be looked up on this page yet, each job the engineer closed is in their projects, and a new part is set up from what they say; it invents no past job and no value of one."
    }
   }
  ]

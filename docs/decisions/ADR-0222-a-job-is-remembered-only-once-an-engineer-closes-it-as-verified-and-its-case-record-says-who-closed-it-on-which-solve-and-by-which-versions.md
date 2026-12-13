@@ -1,9 +1,9 @@
 # ADR-0222: A job is remembered only once an engineer closes it as verified, and its case record says who closed it, on which solve and by which versions
 
-- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3; a solver fault fixed since a job's solve pulls the job back since amendment 4; a part's planner may be shown the engineer's own closed jobs beside a sentence, behind a switch that is off and cannot be turned on before memory is measured to help, since amendment 5; how memory is measured (the practice problems worked with no past job shown and with the other problems' keys remembered, a problem never shown its own key or a near twin's) since amendment 6; a plan's card names the past jobs the plan was read beside, kept on the plan's row, since amendment 7
+- Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3; a solver fault fixed since a job's solve pulls the job back since amendment 4; a part's planner may be shown the engineer's own closed jobs beside a sentence, behind a switch that is off and cannot be turned on before memory is measured to help, since amendment 5; how memory is measured (the practice problems worked with no past job shown and with the other problems' keys remembered, a problem never shown its own key or a near twin's) since amendment 6; a plan's card names the past jobs the plan was read beside, kept on the plan's row, since amendment 7; a message that leans on a past job, and a page asked about past jobs, are answered in the server's own words since amendment 8
 - Date: 2026-12-11
 - Decided by: the founder ("ok i approve the plan", 2026-12-10, on the Memory and reflection build plan; "ahh ok yes my team", 2026-12-10, on who closes a job) | Drafted by: Claude (agent developer)
-- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); `api/src/anisotropy_api/solver_faults.py`, `library/solver-faults/`, `api/tests/test_solver_faults.py` (amendment 4); `api/src/anisotropy_api/memory_measure.py`, `api/src/anisotropy_api/part_planner.py` (`PAST_JOBS_RULE`), `api/tests/test_past_jobs_at_start.py`, `tests/assistant-questions/past-jobs-at-start.json` (amendment 5); `scripts/practice_memory.py`, `scripts/memory-measure.py`, `api/tests/test_practice_memory.py` (amendment 6); migration `0036_plan_past_jobs`, `lib/plan-steps.ts` (`planPastJobs`), `components/studio/plan-card.tsx` (amendment 7); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide)
+- Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); `api/src/anisotropy_api/solver_faults.py`, `library/solver-faults/`, `api/tests/test_solver_faults.py` (amendment 4); `api/src/anisotropy_api/memory_measure.py`, `api/src/anisotropy_api/part_planner.py` (`PAST_JOBS_RULE`), `api/tests/test_past_jobs_at_start.py`, `tests/assistant-questions/past-jobs-at-start.json` (amendment 5); `scripts/practice_memory.py`, `scripts/memory-measure.py`, `api/tests/test_practice_memory.py` (amendment 6); migration `0036_plan_past_jobs`, `lib/plan-steps.ts` (`planPastJobs`), `components/studio/plan-card.tsx` (amendment 7); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide); `part_planner.beside_past_jobs`, `past_jobs.asks_about_past_jobs` (amendment 8)
 - Area: api, data, assistant, website
 
 ## Context
@@ -430,3 +430,71 @@ question back and on the plan after it. No customer has seen the line: the switc
 
 **What it does not do.** The names are not links to the jobs. The line says a past job was shown, not what the model made of it:
 the checks of amendment 5 are what keep a past job's values out of a plan.
+
+## Amendment 8, 2026-12-13 (a message that leans on a past job, and a page asked about past jobs, are answered in the server's own words; from the first real-model check of the two banks; not yet confirmed by the founder)
+
+**Context.** The first real-model check of the two banks ran on 2026-12-13 (runs 49043883670 and 49044324657 of the "Assistant
+check" workflow). It found no past value in any plan, and four faults in what the engineer is told:
+
+- Asked for "the same layup as my hatch panel job", the model twice asked back with that job's layup written out. The check
+  refused the question both times, as amendment 5 built it to, and the card then showed the check's own reason, which names the
+  numbers refused ("The question back writes 45, 45, 90, which the sentence does not"): the past job's layup, on the card. Under it
+  the words left unread were said to lean on an earlier message ("each message is read on its own"), which they do not.
+- "Set it up like last time but with 2 kN" was asked back for the load's edge alone, and "what was the lowest strength ratio on my
+  vent cover job?" was answered "No step on offer does what the sentence asks". Neither said that nothing of a past job is copied
+  or read out, nor what to write.
+- On the start page, every question about a past job ("Have I solved a web plate with lightening holes before?") was given to the
+  model that answers from the theory pages, which said the theory pages do not cover it. No page looks past jobs up, and nothing
+  said so.
+- An engineer's own assistant on the MCP server called the find with the part's words alone ("web plate with lightening holes"),
+  not the whole sentence. The check's stand-in held only whole sentences and refused the call, and the check counted the call wrong.
+
+**Options.**
+- Tell the model more in `PAST_JOBS_RULE` (never write a past job's values in a question; say nothing carries over). Rejected as
+  the fix: the rule already says so and the model wrote them, and the card's words would still be the model's or the check's. A
+  rule in the view asks; only the server's own words hold.
+- Take the past job's layup when it is asked for by name. Still rejected, as in amendment 5: it is the reuse gate 2 warns of, and
+  it stays a step of its own for the founder to decide.
+- Read such a sentence before the model and never ask it. Rejected: a sentence may name a past job and still write everything
+  ("[0/90]s, clamp the end at x = 0, pull 3 kN, like my hatch panel job"), and that is planned as written.
+- Add one line on past jobs to the words of the model that answers general questions. Rejected: every general question's request
+  would change, and so would every kept answer of the checks, for a question the server can read and answer itself at no cost.
+- Answer in the server's own fixed words, after the model where a plan may still come of it and before it where none can. Chosen.
+
+**Decision.**
+- Beside past jobs (`part_planner.beside_past_jobs`, only where jobs were shown, so nothing changes while the switch is off):
+  a sentence leans on a past job when it points at one of the jobs shown by its name ("as the vent cover", "my hatch panel job";
+  the name alone points at nothing, since a part may be a vent cover itself) or back in time ("like last time", "my previous
+  job"). Where such a sentence comes to no step, the answer is the server's (`past_job_answer`), whatever the model asked and
+  whatever the checks refused: one that asks to use the job is told "Nothing is copied from a past job onto this part: only what
+  this message writes is planned." and asked for what it pointed at, written out (its layup, the edges to hold, the loads, by the
+  words of the clause that points; all three when it names none); one that asks about the job is told that a past job's setup and
+  results are not read out there and that the job is in the engineer's projects. Where steps were planned, they stay, and the words
+  left unread that lean on a past job are given the server's own reason `past_job` ("nothing is copied from a past job, so write
+  out what you want here"), which no model gives.
+- Beside past jobs, a question back refused for a number the sentence does not write is never shown with that number: the refusal
+  says the message could not be planned from its own words and what to write. The model's one more try is still told the reason.
+- A page's general question about the engineer's own past jobs (`past_jobs.asks_about_past_jobs`: a job named as past, closed, old
+  or the last, "last time", or "have I ... before", a slip of the keys in that last word read too) is answered at
+  `POST /v1/workspace/questions` in fixed words (`NOT_LOOKED_UP_HERE`) and no model is asked: past jobs cannot be looked up on
+  that page yet, each closed job is in the engineer's projects, and a new part is set up from what they say.
+- The check: the words a find is asked with are the client's own (`FREE_WORDS` in `scripts/assistant-live-mcp.py`), and the
+  stand-in answers the part's words alone with the answer it holds for the sentence they are part of.
+- The bank `past-jobs-at-start` now expects the server's words for the three sentences that lean on a past job and for the
+  question about one, its sentence worded as a question that states a whole setup is a command, as the planner's bank labels such
+  sentences, each `judge` says what is right and what is wrong without asking for a comparison no plan card makes, and it holds
+  one more sentence, a load planned beside words that lean on a past job (13 in all; the part planner's count is 132).
+
+**Evidence.** `cd api && uv run pytest tests/test_past_jobs_at_start.py tests/test_past_jobs.py`: the model's answers of the
+real-model run, scripted, now come to the server's question with no number in it, and with no past job shown they come to what
+they did before; a copying model's answer to each sentence that leans on a past job is the server's words; a sentence that
+plans a load and leans on a past job for its supports keeps its step and the reason `past_job`; all 13 questions of the bank
+`past-jobs` are answered by the page in the fixed words with no call made, and of the 1,506 questions of the other banks none is
+read as one about past jobs; with the meaning model, the part's words alone put the same job first as the whole sentence, which
+is what the stand-in rests on. `cd mcp-server && uv run pytest tests/test_part_tools.py`: the stand-in answers the part's words.
+The real-model check of the two banks has not been run on this change; it is the answer checker's to run.
+
+**What it does not do.** No page looks past jobs up: the fixed words say so until one does. The find's score still counts the
+words of a whole sentence that say nothing of a part ("have I solved ... before"), so the same job scores lower by a sentence than
+by its part's words; the first job found is the same either way, so the scoring is left as it is. With the switch off, "like last
+time" on a part's page is still read as before.
