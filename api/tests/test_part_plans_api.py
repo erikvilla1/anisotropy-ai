@@ -35,7 +35,7 @@ from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, token
 from conftest import TEST_URL, alembic_config, needs_test_database, instructions
 from part_check import empty, page_setup, part_map, seen, stand_in
-from test_part_planner import (COUPON_ASK, COUPON_PLAN, DESIGN_ARGS, DESIGN_ASK, PANEL_ASK, PANEL_PLAN, REPAIR_ASK, REPAIR_BASIS, REPAIR_VALUES, REPAIRED, VERDICT,
+from test_part_planner import (COUPON_ASK, COUPON_PLAN, DESIGN_ARGS, DESIGN_ASK, MATERIAL_ASK, MATERIAL_PLAN, PANEL_ASK, PANEL_PLAN, REPAIR_ASK, REPAIR_BASIS, REPAIR_VALUES, REPAIRED, VERDICT,
                                WING_ASK, WING_NAMES, WING_PLAN, WING_REPAIR_ASK, plan, repair_not_yet, step)
 from test_planner import calls, has_keys, scripted
 from test_planner_kinds import FIXTURES, WRITE, close, fixed, run_of
@@ -289,6 +289,23 @@ def test_a_solve_on_a_setup_not_ready_is_asked_back_with_the_steps_read_which_no
     assert approve(client, body).status_code == 409, "a question is never approved"
     assert client.post(f"{PART_PLANS}/{body['id']}/steps/4", json={"state": "done", "job": solve_job()}).status_code == 409
     assert client.get(f"{PART_PLANS}/{body['id']}").json()["state"] == "question"
+
+
+@needs_test_database
+def test_a_plan_with_a_stated_material_and_a_point_force_is_answered_proposed_or_asked_back_and_approved(parts_api, monkeypatch):
+    """The steps a plan's answer could not name (a stated material, a point force) were kept and then answered 500: proposed, asked back
+    with the steps read beside the question (a setup with no support), read again and approved, each is answered."""
+    client = parts_api.client
+    unheld = plan(*[s for s in MATERIAL_PLAN["steps"] if s["tool"] != "hold"])
+    scripted(monkeypatch, unheld, MATERIAL_PLAN)
+    asked_back = asked(client, MATERIAL_ASK, name="skin-panel-surface").json()
+    assert asked_back["state"] == "question" and asked_back["question"].startswith("The setup is not ready to solve: the setup holds the part nowhere")
+    assert [s["tool"] for s in asked_back["steps"]] == ["material", "layup", "point_force", "check", "solve"]
+    body = asked(client, MATERIAL_ASK, name="skin-panel-surface").json()
+    assert (body["state"], [s["tool"] for s in body["steps"]]) == ("proposed", ["material", "layup", "hold", "point_force", "check", "solve"])
+    assert client.get(f"{PART_PLANS}/{body['id']}").status_code == 200
+    approved = approve(client, body, name="skin-panel-surface")
+    assert approved.status_code == 200, approved.text
 
 
 @needs_test_database
