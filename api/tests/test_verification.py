@@ -216,6 +216,37 @@ def test_the_model_is_asked_once_more_with_the_reasons_and_with_no_model_the_rul
         assert v.propose(nobody, sentence, result(), []).state == "unavailable"
 
 
+def test_words_asked_back_that_do_not_end_as_a_question_are_asked_again_and_then_asked_as_they_stand_never_refused_for_a_mark():
+    sentence = "Is the bracket good?"
+    after = "Which value should the result be held against? State it with its unit and where it comes from."
+    told = "State the value the result should be held against and where it comes from."
+    # the one fault is the ending: the model is asked once more with that reason, and a question it then gives is the one asked
+    model, calls = Stored(reading(question=after), reading(question="Which value should the result be held against?")), []
+    asked = v.propose(model, sentence, result(), calls)
+    assert (asked.state, asked.question) == ("question", "Which value should the result be held against?")
+    assert len(model.seen) == 2 and model.seen[1][0]["refused"]["reasons"] == [v.NOT_A_QUESTION]
+    # given the same way twice, the words are asked as they stand: the engineer is asked, not told the sentence was refused
+    for words in (after, told):
+        kept = v.propose(Stored(reading(question=words), reading(question=words)), sentence, result(), [])
+        assert (kept.state, kept.question, kept.rule, kept.reason) == ("question", words, None, None), words
+    # and when the second call gives nothing, the first answer's words are asked
+    class Once(Stored):
+        def targets(self, view, schema, system):
+            return super().targets(view, schema, system) if self.raws else Reading(None, None, None, reason="no model")
+    assert v.propose(Once(reading(question=told)), sentence, result(), []).question == told
+    # every other rule of a question asked back still refuses: a number the sentence does not write, words that decide, a target beside it
+    for words, why in (("State the value, for example 5 mm, the result should be held against.", "which the sentence does not"),
+                       ("The part passes as it is. State a value to hold it against.", "not a question"),):
+        refused = v.propose(Stored(reading(question=words), reading(question=words)), sentence, result(), [])
+        assert refused.state == "refused" and why in refused.reason, refused
+        assert refused.answer == reading(question=words), "a refused answer is kept in the model's own words, for a report"
+    both = reading(target(quote="The test gave 2 mm"), question=told)
+    mixed = v.propose(Stored(both, both), "The test gave 2 mm at the tip P1, within 5 %.", result(), [])
+    assert mixed.state == "refused" and "one or the other" in mixed.reason
+    found = v.check_targets(reading(question=told), sentence, v.offer_of(result()))
+    assert (found.ok, found.question, found.said, found.reasons) == (False, None, told, [v.NOT_A_QUESTION])
+
+
 # ------------------------------------------------------------------------------------------------- the comparison
 
 def test_a_line_is_compared_in_the_unit_it_was_stated_in_and_a_match_is_every_line():
