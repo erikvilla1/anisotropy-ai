@@ -7112,8 +7112,9 @@ def read_result_question(asked: ResultQuestionRequest, actor: Actor, request: Re
 def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Request, response: Response) -> ResultAnswerResponse:
     """A question about a result answered in words (ADR-0102): from the fact sheet of the result the page shows and the sections of our
     theory pages the question's words find. The model's answer is kept only when every number in it is the sheet's or the question's
-    (the explanation's guard, ADR-0052), and the sections it rests on come back by name. With no model, or an answer set aside, no prose
-    comes back and the sections found do, so the page says where to read. Recorded with the question, the digest of the facts, the
+    (the explanation's guard, ADR-0052), is whole and says where its value stands (ADR-0102 amendment 10), and the sections it rests on
+    come back by name. An answer cut short or read at another place is asked for once more. With no model, or an answer set aside, no
+    prose comes back and the sections found do, so the page says where to read. Recorded with the question, the digest of the facts, the
     sections found and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
     facts = model_view_of_facts(asked.facts)
@@ -7127,11 +7128,17 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
         return [TheorySource(id=s.id, document=s.document, title=s.title) for s in sections]
 
     def compute() -> ResultAnswerResponse:
-        reading = _billed(calls, assistant.answer_question(answer_view(asked.question, facts, found), answer_schema([s.id for s in found])))
+        view, schema = answer_view(asked.question, facts, found), answer_schema([s.id for s in found])
+        reading = _billed(calls, assistant.answer_question(view, schema))
         if reading.raw is None:
             return ResultAnswerResponse(run_id=None, writer=reading.writer, model=None, prose=[], sources=named(found), covered=False, withheld=False,
                                         reason=reading.reason)
         kept = answer_guard(reading.raw, asked.question, facts, found)
+        if kept.again:  # set aside for a reason the model can mend (ADR-0102 amendment 10): asked once more, with that answer and why
+            refused = {"answer": str(reading.raw.get("answer", "")), "reason": kept.reason}
+            second = _billed(calls, assistant.answer_question({**view, "refused": refused}, schema))
+            if second.raw is not None:
+                reading, kept = second, answer_guard(second.raw, asked.question, facts, found)
         if not kept.prose:  # set aside by the guard: no prose of the model's is shown, and the page says where to read
             return ResultAnswerResponse(run_id=None, writer="template", model=None, prose=[], sources=named(found), covered=False,
                                         withheld=kept.withheld, reason=kept.reason)
