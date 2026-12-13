@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { FileUp, X } from "lucide-react";
 import { STEP_ACCEPT } from "@/lib/step-file";
 import { USED_GRADIENT } from "@/lib/wing-model";
-import { EXAMPLE_PART, partPeakSpot, partSpot, partVerdict, resultWords, roleTones, solvedAs, standingWords, usedRgb, wallWords } from "@/lib/part-page";
+import { EXAMPLE_PART, SECOND_RUNNING, partPeakSpot, partSpot, partVerdict, resultWords, roleTones, solvedAs, standingWords, usedRgb, wallWords } from "@/lib/part-page";
 import { designAnswer, designRows, designVerdict, massWords, roundRows, stoppedWords } from "@/lib/part-design";
 import { partRepairAnswer, partRepairVerdict, repairCardRows, repairRows, siteRows, type PartRepair } from "@/lib/part-repair";
 import { NOT_THE_STRENGTH } from "@/lib/repair";
@@ -304,6 +304,7 @@ export function PartStage() {
             {words.singular ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-not-known" data-walls={words.singular.walls.join(" ")}>{words.singular.line}</p> : null}
             {words.edges ? <p className="cv-answer-note studio-alert" role="status" data-testid="part-edge-plies" data-walls={words.edges.walls.join(" ")}>{words.edges.line}</p> : null}
             {words.second ? <p className="cv-answer-note" data-testid="part-second" data-verified={words.second.verified ? "true" : "false"}>{words.second.line}</p> : null}
+            {solve?.state === "running" && result === solve.early ? <p className="cv-answer-note" role="status" data-testid="part-second-running">{SECOND_RUNNING}</p> : null}
             {standing?.alerts.map((line) => <p key={line} className="cv-answer-note studio-alert" role="status" data-testid="part-standing">{line}</p>)}
             <div className="cv-answer-actions">{slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}</div>
           </section>
