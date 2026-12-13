@@ -145,6 +145,16 @@ def test_symmetric_is_kept_only_where_the_words_say_the_stack_is_mirrored_and_a_
     assert doubled.proposals == [] and doubled.dropped == [{"key": "layup", "reason": "the layup builds 12 plies and the message says 6"}]
 
 
+def test_a_count_of_part_of_the_stack_is_no_check_on_the_layup():
+    """Amendment 10: "the outer six plies" counts some of the plies, not the laminate, so it refuses no layup of seven."""
+    said = "Plies 0, 45, -45, 90, -45, 45, 0 from the bottom; the outer six plies are 0.2 mm thick, the middle one 0.6 mm."
+    out = kept(said, [proposal("layup", "0, 45, -45, 90, -45, 45, 0", None, "Plies 0, 45, -45, 90, -45, 45, 0")])
+    assert [p["key"] for p in out.proposals] == ["layup"] and out.dropped == []
+    # a count of the whole laminate beside one of a part is still the check
+    wrong = kept(f"A laminate of eight plies. {said}", [proposal("layup", "0, 45, -45, 90, -45, 45, 0", None, "Plies 0, 45, -45, 90, -45, 45, 0")])
+    assert wrong.dropped == [{"key": "layup", "reason": "the layup builds 7 plies and the message says 8"}]
+
+
 def test_a_layup_longer_than_the_forms_ply_rows_is_dropped():
     many = ", ".join(["0", "90"] * 15)
     out = kept(f"plies {many}", [proposal("layup", many, None, f"plies {many}")])
@@ -155,6 +165,10 @@ def test_a_layup_longer_than_the_forms_ply_rows_is_dropped():
     ("a laminate of seven plies", 7), ("a 16-ply laminate", 16), ("Twelve plies of tape", 12), ("an eight-ply stack", 8),
     ("the 90 degree ply", None), ("a 0.125 mm ply", None), ("4 plies here and 8 plies there", None), ("plies 1 to 4", None),
     ("a twenty-four-ply skin", 24), ("a ply count of 8", None),
+    # a count of part of the stack is not the laminate's (amendment 10); a count with each ply's thickness still is
+    ("the outer six plies are 0.2 mm each", None), ("a laminate of seven plies; the outer two plies are 0.3 mm thick", 7),
+    ("8 plies at 0.125 mm each", 8), ("two plies at 45 degrees and two at 0", None), ("four plies on each face", None),
+    ("the remaining 3 plies", None), ("the top two plies", None), ("three plies nearest the core", None), ("ten plies of ±45", None),
 ])
 def test_the_count_of_plies_a_message_states(message, count):
     assert plies_stated(message) == count
