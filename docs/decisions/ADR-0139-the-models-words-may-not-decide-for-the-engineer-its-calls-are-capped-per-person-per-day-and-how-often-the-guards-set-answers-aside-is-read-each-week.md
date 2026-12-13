@@ -1,6 +1,6 @@
 # ADR-0139: The model's words may not decide for the engineer, its calls are capped per person per day, and how often the guards set answers aside is read each week
 
-- Status: Proposed; a question a planner asks back may name a number the product showed the model, by the same word, since amendment 1
+- Status: Proposed; a question a planner asks back may name a number the product showed the model, by the same word, since amendment 1; a model's words may write with a point a number the sentence writes with a decimal comma, since amendment 3
 - Date: 2026-11-24
 - Decided by: Founder, 2026-11-24 ("Build steps 1 to 6 in one PR", on the card "Start building the safety steps from the agent review?") | Drafted by: Claude Code
 - Related: [ADR-0052](ADR-0052-the-assistant-explains-from-a-fact-sheet-through-one-provider-interface-with-a-number-guard.md), [ADR-0056](ADR-0056-the-hosted-tier-runs-on-cloudflare-with-one-solver-image-r2-access-and-neon-postgres-invite-only.md), [ADR-0099](ADR-0099-the-assistant-answers-a-question-about-a-result-by-reading-its-place-with-fixed-patterns-and-looking-the-value-up-in-the-results-the-page-shows.md), [ADR-0102](ADR-0102-a-question-of-why-about-a-result-is-answered-in-words-from-the-results-fact-sheet-and-the-matching-sections-of-our-own-theory-pages-named-under-the-answer.md), [ADR-0120](ADR-0120-each-call-to-the-language-model-is-kept-as-a-row-with-who-asked-what-for-the-tokens-billed-and-their-cost-read-through-three-views.md), [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md) (amendment 8), [ADR-0128](ADR-0128-a-wings-chat-reads-a-change-of-plies-into-the-engines-form-and-previews-it-on-a-copy-answers-from-the-wings-report-and-the-reference-pages-and-the-wing-changes-only-on-the-engineers-apply.md), [ADR-0138](ADR-0138-a-robot-asks-the-question-banks-on-the-live-site-in-a-browser-as-a-customer-grades-each-answer-by-fixed-checks-then-a-small-model-and-opens-an-issue-only-when-one-fails.md), `api/src/anisotropy_api/verdict_guard.py`, `api/alembic/versions/0015_assistant_guards.py`, [the AI catalog](../ai-catalog.md)
@@ -75,3 +75,18 @@ On 2026-11-24 the founder read IBM and Anthropic's guide "Architecting secure en
 **Decision.** `ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY` is 200 on the site for 2026-12-13 only (the founder: "just for today"), then 100 again by a second pull request after midnight UTC. The cap applies to every sign-in, as before; nothing else changes.
 
 **Evidence.** A setting only: `wrangler.jsonc`. No test reads the site's value.
+
+## Amendment 3, 2026-12-13 (a model's words may write with a point a number the sentence writes with a decimal comma; not yet confirmed by the founder)
+
+**Context.** A question back and the words a model says back may write only the numbers the sentence writes (`planner.stray_numbers`). A sentence written the way much of the world writes decimals ("E1 = 135,5 GPa", "plies of 0,15 mm") is read by that check as 135 and 5, 0 and 15. A real-model practice run on main cd14eec7 asked a question back that wrote 135.5 and 0.15, and the check refused it as numbers the sentence does not write; the request stopped.
+
+**Options.**
+1. Leave the rule. Rejected: a sentence with decimal commas can then never be asked about with its own values.
+2. Tell each planner to copy a number's characters as written. Rejected: the same value written with a point is not a number the model made up, and a second call spent on punctuation is waste.
+3. Read every comma between digits as a decimal point everywhere. Rejected here: that changes what values a step may set, which each planner's reading of a value decides; this record is about the model's words.
+4. Chosen: for the model's words alone, a number is also the sentence's when the sentence writes it as digits, one comma, digits with no space. A list written that way ("0,45,90") and a layup in brackets or between slashes ("[0,90]s") give no such number.
+
+**Decision.** `planner.comma_numbers` gives those numbers, and `stray_numbers` counts them as written, so every planner's question back, the orchestrator's, the start box's and the words said back take them. Nothing a step sets changes. Known limit: "1,500 N" is read both as 1500 (thousands, as before) and as 1.5, so a question that wrote "1.5 N" would stand; it is a question the engineer reads, and it sets nothing.
+
+**Evidence.** `cd api && uv run pytest -q tests/test_question_back_numbers.py`: passes with one new test on a made-up sentence (the values with a point stand, a changed value and a number from a bracketed layup are still refused). The planners', the orchestrator's and the start box's tests: 868 passed. No evidence yet from a real model.
+

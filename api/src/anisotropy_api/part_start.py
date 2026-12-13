@@ -399,7 +399,7 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
                 return out
             description, scaled_with = follows
     words = {"mm": " mm", "degrees": " degrees", "count": "", "percent": " %"}
-    given = [f"{about[name]['is']} {value:g}{words.get(about[name]['unit'], '')}" for name, (value, _) in said.items()]
+    given = [f"{size_short(name, about)} {value:g}{words.get(about[name]['unit'], '')}" for name, (value, _) in said.items()]
     line = f"Start from the library's {shown['name']}" + (f", with {'; '.join(given)}" if given else "")
     if proposed and scaled_with:
         line += (f". {len(proposed)} of its sizes you did not give are proposals: its lengths follow {about[scaled_with]['is']} in "
@@ -647,6 +647,13 @@ def _whole(value: Decimal) -> bool:
     return value == value.to_integral_value()
 
 
+def size_short(name: str, about: dict[str, dict[str, Any]]) -> str:
+    """A named size as a plan's line names it: its role up to the first comma ("the chord", where the design states "the chord, leading
+    edge to trailing edge, along x"), or the whole role where two of the design's sizes would then read the same."""
+    short = {key: str(size["is"]).split(",")[0].strip() for key, size in about.items()}
+    return short[name] if short[name] and sum(1 for said in short.values() if said == short[name]) == 1 else str(about[name]["is"])
+
+
 def size_said(size: dict[str, Any]) -> str:
     """A named size as a sentence names it: its role as the design states it ("the diameter of each lightening hole"), and a count as
     the number of what it counts ("the number of lightening holes", where the role is "how many lightening holes")."""
@@ -769,7 +776,7 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
     sizes = {name: value for name, (value, _) in changed.items()}
     for n, (name, (value, quote)) in enumerate(changed.items(), start=1):
         unit = words.get(about[name]["unit"], "")
-        out.steps.append(_step(n, "Geometry", RESIZE_TOOL, f"Change {about[name]['is']} from {_mm(Decimal(str(about[name]['value']))):g}{unit} to "
+        out.steps.append(_step(n, "Geometry", RESIZE_TOOL, f"Change {size_short(name, about)} from {_mm(Decimal(str(about[name]['value']))):g}{unit} to "
                                f"{value:g}{unit}; the part is drawn again and its setup carried over", quote=quote,
                                change={"size": name, "was": about[name]["value"], "becomes": value, "sizes": sizes, "from": description,
                                        "description": new_description, "sha256": description_digest(new_description),
