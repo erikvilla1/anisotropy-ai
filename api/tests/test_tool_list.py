@@ -85,6 +85,17 @@ def test_the_project_kinds_are_the_planners_own():
     assert set(tool_list.PLANNER_DOORS) | {"mcp"} == set(tool_list.DOORS)
 
 
+def test_every_step_a_planner_may_keep_is_one_a_plans_answer_reads():
+    """A plan is kept, then answered as `PlanOutput`, whose steps name their tool from a fixed list: a planner's step the list leaves
+    out is kept and then answered 500, after the model was paid (a part's stated material, point force and point read did so from
+    2026-12-04, a repair's gauge and weave from 2026-12-10). So every tool a planner offers is a step the answer reads."""
+    from anisotropy_api.schemas import PlanStep
+    read = set(typing.get_args(PlanStep.model_fields["tool"].annotation))
+    for door in tool_list.PLANNER_DOORS:
+        missing = sorted({t.name for t in tool_list.offered(door)} - read)
+        assert not missing, f"{door} offers {missing}, which a plan's answer cannot name (schemas.PlanStep.tool)"
+
+
 def test_no_door_shows_two_tools_by_one_name_on_one_kind_of_project():
     seen: dict[tuple[str, str, str], str] = {}
     for t in tool_list.every():
