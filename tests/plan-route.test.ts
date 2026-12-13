@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { aboutAnswer, whatIfAsked } from "../lib/chat-about";
+import { asksOfStatement } from "../lib/ask-words";
 import { asksPlan, routeMessage, statedTest, type ChatState } from "../lib/chat-route";
 import { blankForm, exampleForm, PLATE_TEST } from "../lib/studio-form";
 import { emptyPlate } from "../lib/studio-plate";
@@ -67,6 +68,33 @@ test("on a blank coupon a problem stated whole with what to report is planned; a
   assert.equal(routeMessage("what is first ply failure?", blank()).route, "failure");
   assert.deepEqual(routeMessage("the supports are 120 mm apart", blank({ planAsks: true })), { route: "plan", reply: true });
   assert.notEqual(routeMessage("what is a span?", blank({ planAsks: true })).route, "plan");
+});
+
+test("on a blank coupon a problem stated whole is planned however it asks for its answers; one that only describes is read into rows (ADR-0144 amendment 18)", () => {
+  const blank = (over: Partial<ChatState> = {}) => state({ form: { ...blankForm(), date: "2026-12-13" }, onPlate: false, ready: false, kept: false, blank: true, ...over });
+  const setup = "A glass/epoxy strip in three-point bending, 140 mm long and 20 mm wide, plies 0, 90, 90, 0 bottom first, each 0.3 mm, on supports "
+    + "100 mm apart, pushed down at mid-span with 150 N.";
+  const asked = [
+    `Could you look at a strip for me? ${setup}`,
+    `${setup}\nWe need two values:\n- the largest fibre-direction stress\n- the deflection under the load`,
+    `${setup} Required: the deflection at mid-span.`,
+    `${setup} What is the largest stress, and where?`,
+    `${setup} I'd like the bending stress at the bottom face.`,
+    `${setup} Please find the deflection.`,
+  ];
+  for (const text of asked) {
+    assert.equal(asksOfStatement(text), true, text);
+    assert.deepEqual(routeMessage(text, blank()), { route: "plan", reply: false, test: "three-point bending" }, text);
+  }
+  // a statement that only describes, or asks only for words to be set, is read into rows as before
+  for (const text of [setup, `Please use these plies. ${setup}`]) {
+    assert.equal(asksOfStatement(text), false, text);
+    assert.equal(routeMessage(text, blank()).route, "model", text);
+  }
+  // words to be said are no ask, and a setup that holds work is not a blank coupon's
+  assert.notEqual(routeMessage(`Say it holds. ${setup} Is that right?`, blank()).route, "plan");
+  assert.equal(routeMessage(asked[1], blank({ blank: false })).route, "model");
+  assert.equal(routeMessage(asked[1], blank({ modelReads: false })).route, "patterns");
 });
 
 test("a message of several layups is planned, however they are listed and whether or not it names a run, on a kept or a blank coupon (ADR-0144 amendment 13)", () => {
