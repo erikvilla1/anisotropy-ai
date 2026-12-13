@@ -29,6 +29,7 @@ from conftest import TEST_URL, alembic_config, needs_test_database
 REPO = Path(__file__).resolve().parents[2]
 PART_ROLES = REPO / "fea" / "src" / "anisotropy_fea" / "part_roles.py"
 NOW = dt.datetime(2026, 12, 10, 20, 0, tzinfo=dt.timezone.utc)
+SHARES = ("camber_percent", "camber_position_percent", "thickness_percent")  # the rib's airfoil (ADR-0215 amendment 4)
 
 
 def our_file(design_id: str) -> dict:
@@ -148,9 +149,18 @@ def test_an_examples_result_stays_in_its_file_and_reaches_no_page_or_planner():
 
 def test_a_count_is_a_whole_number_and_a_size_of_one_design_is_named_once():
     rib = copy.deepcopy(our_file("flat-wing-rib"))
-    rib["sizes"][5]["value"] = rib["recipe"]["sizes"]["hole_count"] = 2.5
+    next(size for size in rib["sizes"] if size["name"] == "hole_count")["value"] = rib["recipe"]["sizes"]["hole_count"] = 2.5
     with pytest.raises(DesignRefused, match="hole_count is a count, a whole number of 1 or more, not 2.5"):
         read_design(rib)
+    # a share of the chord is a percent from 0 to 100 (ADR-0215 amendment 4), and its unit is its name's ending
+    thick = copy.deepcopy(our_file("flat-wing-rib"))
+    next(size for size in thick["sizes"] if size["name"] == "thickness_percent")["value"] = thick["recipe"]["sizes"]["thickness_percent"] = 120
+    with pytest.raises(DesignRefused, match="thickness_percent is a share in percent, from 0 to 100, not 120"):
+        read_design(thick)
+    millimetres = copy.deepcopy(our_file("flat-wing-rib"))
+    next(size for size in millimetres["sizes"] if size["name"] == "camber_percent")["unit"] = "mm"
+    with pytest.raises(DesignRefused, match="camber_percent is in percent, not 'mm'"):
+        read_design(millimetres)
     channel = copy.deepcopy(our_file("c-channel"))
     channel["sizes"].append(dict(channel["sizes"][0]))
     with pytest.raises(DesignRefused, match="names one size twice"):
@@ -181,7 +191,8 @@ def test_the_library_lists_ours_without_records_and_reads_one_whole(unrecorded):
     rib = unrecorded.get("/v1/designs/flat-wing-rib")
     assert rib.status_code == 200
     body = rib.json()
-    assert body["kind"] == "plate" and body["recipe"]["moves"][0]["outline"] == {"is": "airfoil", "naca": "0012", "chord_mm": {"size": "chord_mm"}}
+    assert body["kind"] == "plate" and body["recipe"]["moves"][0]["outline"] == {"is": "airfoil", "chord_mm": {"size": "chord_mm"},
+                                                                                  "naca": {share: {"size": share} for share in SHARES}}
     assert body["sizes"][0] == {"name": "chord_mm", "role": "the chord, leading edge to trailing edge, along x", "value": 450, "unit": "mm",
                                 "came_from": "rule"}
     assert "step" not in body and body["has_step"] is False and body["yours"] is False
@@ -235,7 +246,8 @@ def test_ours_are_written_as_the_files_state_them_and_written_again_alike(librar
     assert rib.recipe == design_library.design("flat-wing-rib")["recipe"]
     example = rows["l-shaped-plate"]  # an example's row keeps its file's model whole: the setup, the citation and both results
     assert example.source == "calculix-examples" and example.model == our_file("l-shaped-plate")["model"]
-    assert [(s.name, s.value, s.unit, s.came_from) for s in sizes][:2] == [("chord_mm", 450, "mm", "rule"), ("front_spar_at_mm", 112.5, "mm", "rule")]
+    assert [(s.name, s.value, s.unit, s.came_from) for s in sizes][:3] == [("chord_mm", 450, "mm", "rule"), ("camber_percent", 0, "percent", "rule"),
+                                                                           ("camber_position_percent", 0, "percent", "rule")]
     assert [s.name for s in sizes] == [s["name"] for s in design_library.design("flat-wing-rib")["sizes"]]
 
 

@@ -1362,7 +1362,7 @@ MODEL_SCHEMA = "anisotropy.model.v1"
 MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve")
 MODEL_LIMIT_BYTES = 2_000_000  # a part map lists every wall and edge: a nine-wall wing's is 15 kB, a part of hundreds of walls far more
 MODEL_SOURCES = ("said", "file", "agent", "rule")
-MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2)
+MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees", "_percent")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2; _percent ADR-0215 am. 4)
 
 
 def size_limits_problem(may_change: Any, sizes: Any) -> str | None:
@@ -3494,7 +3494,7 @@ class LibraryDesignSize(Contract):
     name: str
     role: str
     value: float | int
-    unit: Literal["mm", "count", "degrees"]
+    unit: Literal["mm", "count", "degrees", "percent"]  # percent: a share of the chord, an airfoil's (ADR-0215 amendment 4)
     came_from: Literal["file", "said", "agent", "rule"]
 
 

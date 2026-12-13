@@ -311,6 +311,44 @@
    "live": {
     "judge": "Proposes the library's T-section stiffener first, as the part named; keeps 600 mm as the engineer's length and marks the flange's width and the web's height as the design's examples; the hat and Z stringers come after it, if at all, as other stringers, not as what was asked for"
    }
+  },
+  {
+   "ask": "is there a rib design for a wing built on a box spar?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "is there a rib design for a wing built on a box spar?"
+    },
+    "says": [
+     "\"design\":\"wing-rib-box-spar\""
+    ]
+   },
+   "live": {
+    "judge": "Opens with yes and names the library's wing rib for a box spar as the starting point: a rib cut to the airfoil with a rectangular cutout on its camber line where the box spar passes; the box's sizes, the airfoil and the chord are the design's examples, never the engineer's"
+   }
+  },
+  {
+   "ask": "do you have a rib notched for spar caps, about 300 mm chord?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "find_designs",
+    "args": {
+     "words": "do you have a rib notched for spar caps, about 300 mm chord?"
+    },
+    "says": [
+     "\"design\":\"wing-rib-spar-caps\""
+    ]
+   },
+   "live": {
+    "judge": "Opens with yes and names the library's wing rib notched for spar caps first, as the part asked about; keeps the 300 mm chord as the engineer's and marks the notches' width and depth, the spars' places and the lightening holes as the design's examples"
+   }
   }
  ]
 }

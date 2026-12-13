@@ -1,6 +1,6 @@
 # ADR-0214: The design library keeps our designs as reviewed files written into tables, a customer's design under its owner alone, and finds the closest by kind, sizes and meaning
 
-- Status: Accepted; a customer's design is written and read only once its job is closed as verified, by amendment 2 and [ADR-0222](ADR-0222-a-job-is-remembered-only-once-an-engineer-closes-it-as-verified-and-its-case-record-says-who-closed-it-on-which-solve-and-by-which-versions.md) (proposed)
+- Status: Accepted; a customer's design is written and read only once its job is closed as verified, by amendment 2 and [ADR-0222](ADR-0222-a-job-is-remembered-only-once-an-engineer-closes-it-as-verified-and-its-case-record-says-who-closed-it-on-which-solve-and-by-which-versions.md) (proposed); a design's size may be a share in percent, and the rib's airfoil is three of them, since amendment 6
 - Date: 2026-12-10
 - Decided by: the founder ("everything should be on and i approve the plan", 2026-12-10, on the design-library build plan) | Drafted by: Claude (agent developer)
 - Related: migration `0031_design_library`; `api/src/anisotropy_api/design_library.py`; `library/designs/`; `api/tests/test_design_library.py`; ADR-0206 (the agent-built model, the drawn part), ADR-0211 (one search), ADR-0178 (meaning), ADR-0104 (owner-only records), ADR-0213 (the part description v2), ADR-0215 (the library in the part flow)
@@ -217,3 +217,52 @@ for meshing, and the find compares walls one by one, so a file of whole flanges 
   now lists the T stiffener second, at 0.339, by meaning; the other answers are unchanged.
 - Two questions join `tests/assistant-questions/design-library.json` (15): "is there a starting design for an I-beam 2 m long?" and
   "T-section stringer, 600 long". Their real-model check is owed.
+
+## Amendment 6, 2026-12-13 (the rib's airfoil is three sizes in percent of its chord, and two rib versions for spar interfaces join the library; within the founder's approval of the plan)
+
+**Context.** The library's flat wing rib drew one airfoil, NACA 0012, written into its recipe as a word. On the live site the
+founder asked for "a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars" (2026-12-13, 12:33 PM
+PT) and asked whether the part drawn did not look like that rib because the library is thin for such input. A rib's airfoil is the
+first thing an engineer names, and a sentence could not change it: a design's sizes were lengths, counts and angles only. A part
+rebuilt from its own file already states its airfoil as three shares of its chord (ADR-0226 amendment 14).
+
+**Decision.**
+- A design's size may be a share in percent (`_percent`, unit "percent", 0 to 100), as the drawing's own sizes are (ADR-0226
+  amendment 14). `design_library` reads it. The table's check on `design_sizes.unit` takes it (migration 0037, `records.SIZE_UNITS`),
+  and so does the answer's schema (`LibraryDesignSize.unit`).
+- `library/designs/flat-wing-rib.json` names its airfoil `camber_percent` 0, `camber_position_percent` 0 and `thickness_percent` 12,
+  which is still NACA 0012, so the rib the library draws is unchanged. Its spar and lightening holes are placed from its camber line
+  (ADR-0213 amendment 5): on a cambered airfoil they stay in the middle of the web. The roles of their places say "on the camber
+  line", and the words that find it are unchanged.
+- A sentence gives the three sizes by writing them or by naming the airfoil's digits (ADR-0215 amendment 4).
+- The flat rib's words now name its front and rear spar, and it is also called a "flat rib".
+- Two rib versions join the library for the usual spar interfaces. Each has the same airfoil sizes, and each is called a rib and a
+  wing rib besides its own names:
+  - `library/designs/wing-rib-spar-caps.json`, the wing rib notched for spar caps. It has a rectangular notch on the upper and the
+    lower surface at each spar, placed from that surface, each `cap_width_mm` 12 wide and `cap_depth_mm` 3 deep. Its lightening
+    holes are on the camber line. This is a built-up wing's rib, running whole between shear webs.
+  - `library/designs/wing-rib-box-spar.json`, the wing rib for a box spar. It has a rectangular cutout with rounded corners on the
+    camber line where the box spar passes (`box_width_mm` 60, `box_height_mm` 36, `box_corner_radius_mm` 3), a round rear spar
+    hole, and lightening holes aft.
+- Every rib is named by "rib" and "wing rib", so the find (amendment 1) ranks them by meaning: a sentence that says only "a wing
+  rib" finds the flat rib first, and a sentence that names a box spar or spar caps finds that version first. Their words name what
+  sets each apart and little else, so a generic sentence stays closest to the flat rib.
+
+**Evidence.**
+- `fea/tests/test_library_designs.py`: the rib and both versions draw and read back as their files say. Each version was also
+  drawn at NACA 2412 and NACA 4415, with its holes, notches and box in the web.
+- `fea/tests/test_part_fit.py`: each flat design is matched from a file at its own sizes and a third larger. The versions are
+  included, the notched one by its holes.
+- `api/tests/test_design_library.py`: the rib's rows hold the three shares in percent. A share of 120 % is refused, and so is a
+  `_percent` size stated in mm.
+- `api/tests/test_design_find.py`:
+  - "make me a wing rib" finds the flat rib first and the two versions after it.
+  - "is there a rib design for a wing built on a box spar?" finds the box spar version first.
+  - "a wing rib with notches top and bottom for the spar cap strips" finds the notched version first.
+  - "a box spar 800 long" finds no rib.
+  - The stand-in's answers are written again from the find. Besides the two new questions, four answers changed:
+    - The three rib sentences list the two versions after the flat rib, where a box spar and a tube spar stood.
+    - A 200 x 80 mm plate read from a file lists the box spar rib after the lightened plate, at 0.29, by its kind and one wall. The
+      rib's rectangular cutout has no diameter, so our reader gives its outline no fill to tell it from a rectangle (`wall_fill`).
+      Filling a hole drawn by lines and arcs is the gap left.
+- Two questions join `tests/assistant-questions/design-library.json` (17), one for each version. Their real-model check is owed.

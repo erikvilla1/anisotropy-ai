@@ -1,0 +1,247 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "wing-rib-box-spar",
+ "name": "Wing rib for a box spar",
+ "called": [
+  "box spar rib",
+  "rib for a box spar",
+  "rib with a box spar cutout",
+  "rib for a spar box",
+  "rib for a rectangular spar",
+  "rib slid onto a box spar",
+  "wing rib",
+  "rib"
+ ],
+ "kind": "plate",
+ "words": "A wing rib cut out for a box spar: one rectangular opening with rounded corners where the box spar passes through the rib. Also called a box spar rib.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "chord_mm",
+   "role": "the chord, leading edge to trailing edge, along x",
+   "value": 450,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "camber_percent",
+   "role": "the airfoil's camber, its largest, in percent of the chord (the first digit of a NACA four-digit airfoil)",
+   "value": 0,
+   "unit": "percent",
+   "came_from": "rule"
+  },
+  {
+   "name": "camber_position_percent",
+   "role": "where the airfoil's camber is largest, in percent of the chord from the leading edge (ten times the second digit)",
+   "value": 0,
+   "unit": "percent",
+   "came_from": "rule"
+  },
+  {
+   "name": "thickness_percent",
+   "role": "the airfoil's thickness, its largest, in percent of the chord (the last two digits)",
+   "value": 12,
+   "unit": "percent",
+   "came_from": "rule"
+  },
+  {
+   "name": "box_at_mm",
+   "role": "the box spar's centre from the leading edge, on the camber line",
+   "value": 135,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "box_width_mm",
+   "role": "the box spar's width, along the chord",
+   "value": 60,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "box_height_mm",
+   "role": "the box spar's depth, across the chord",
+   "value": 36,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "box_corner_radius_mm",
+   "role": "the radius of the box cutout's corners",
+   "value": 3,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "rear_spar_at_mm",
+   "role": "the rear spar hole's centre from the leading edge, on the camber line",
+   "value": 315,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "rear_spar_d_mm",
+   "role": "the diameter of the rear spar hole",
+   "value": 12,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "hole_d_mm",
+   "role": "the diameter of each lightening hole",
+   "value": 26,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "hole_count",
+   "role": "how many lightening holes",
+   "value": 2,
+   "unit": "count",
+   "came_from": "rule"
+  },
+  {
+   "name": "hole_pitch_mm",
+   "role": "the spacing between lightening holes, centre to centre, along the chord",
+   "value": 47.5,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "first_hole_at_mm",
+   "role": "the first lightening hole's centre from the leading edge, on the camber line, aft of the box",
+   "value": 220,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "chord_mm": 450,
+   "camber_percent": 0,
+   "camber_position_percent": 0,
+   "thickness_percent": 12,
+   "box_at_mm": 135,
+   "box_width_mm": 60,
+   "box_height_mm": 36,
+   "box_corner_radius_mm": 3,
+   "rear_spar_at_mm": 315,
+   "rear_spar_d_mm": 12,
+   "hole_d_mm": 26,
+   "hole_count": 2,
+   "hole_pitch_mm": 47.5,
+   "first_hole_at_mm": 220
+  },
+  "moves": [
+   {
+    "id": "web",
+    "move": "sheet",
+    "outline": {
+     "is": "airfoil",
+     "naca": {
+      "camber_percent": {
+       "size": "camber_percent"
+      },
+      "camber_position_percent": {
+       "size": "camber_position_percent"
+      },
+      "thickness_percent": {
+       "size": "thickness_percent"
+      }
+     },
+     "chord_mm": {
+      "size": "chord_mm"
+     }
+    }
+   },
+   {
+    "id": "box",
+    "move": "cutout",
+    "in": "web",
+    "from": "camber",
+    "shape": {
+     "is": "rectangle",
+     "width_mm": {
+      "size": "box_width_mm"
+     },
+     "height_mm": {
+      "size": "box_height_mm"
+     },
+     "corner_radius_mm": {
+      "size": "box_corner_radius_mm"
+     }
+    },
+    "at_mm": [
+     {
+      "size": "box_at_mm"
+     },
+     0
+    ]
+   },
+   {
+    "id": "rear-spar",
+    "move": "cutout",
+    "in": "web",
+    "from": "camber",
+    "shape": {
+     "is": "round",
+     "diameter_mm": {
+      "size": "rear_spar_d_mm"
+     }
+    },
+    "at_mm": [
+     {
+      "size": "rear_spar_at_mm"
+     },
+     0
+    ]
+   },
+   {
+    "id": "lightening",
+    "move": "cutout",
+    "in": "web",
+    "from": "camber",
+    "shape": {
+     "is": "round",
+     "diameter_mm": {
+      "size": "hole_d_mm"
+     }
+    },
+    "at_mm": [
+     {
+      "size": "first_hole_at_mm"
+     },
+     0
+    ],
+    "repeat": {
+     "count": {
+      "size": "hole_count"
+     },
+     "step_mm": [
+      {
+       "size": "hole_pitch_mm"
+      },
+      0
+     ]
+    }
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "plate",
+  "walls": [
+   [
+    450,
+    54.016
+   ]
+  ],
+  "holes": 4,
+  "fills": [
+   null
+  ]
+ }
+}

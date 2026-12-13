@@ -1,6 +1,6 @@
 # ADR-0215: A part is matched to a library design by fitting the design's named sizes to it, and its sizes change only when the redrawn part is the same part
 
-- Status: Proposed; a design built with any moves is fitted by drawing it since amendment 1; a solid file is matched at its mid-surface and a part no design is rebuilt from its file (ADR-0226) since amendment 2; a matched file taken moves onto its drawing with its setup by [ADR-0226](ADR-0226-any-flat-part-read-from-a-file-is-rebuilt-as-named-sizes-and-drawn-again-to-prove-it.md) amendment 1; a sentence with no part yet shows the list of stages the library's designs since amendment 3
+- Status: Proposed; a design built with any moves is fitted by drawing it since amendment 1; a solid file is matched at its mid-surface and a part no design is rebuilt from its file (ADR-0226) since amendment 2; a matched file taken moves onto its drawing with its setup by [ADR-0226](ADR-0226-any-flat-part-read-from-a-file-is-rebuilt-as-named-sizes-and-drawn-again-to-prove-it.md) amendment 1; a sentence with no part yet shows the list of stages the library's designs since amendment 3; a NACA airfoil named in a statement sizes a design's airfoil, and a part made before a design named more sizes keeps its own, since amendment 4
 - Date: 2026-12-10
 - Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes" and "everything should be on and i approve the plan", on the design library build plan) | Drafted by: Claude Code
 - Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md), `fea/src/anisotropy_fea/part_fit.py`, `fea/tests/test_part_fit.py`, `api/src/anisotropy_api/schemas.py` (`model_problem`), `lib/studio-api.ts` (`readKeptModel`)
@@ -220,3 +220,36 @@ and `test_a_statement_with_no_part_shows_the_list_the_library_designs_its_words_
 (api/tests/test_orchestrator.py). Two questions in the orchestrator's bank: the rib sentence above (one stage, cad alone, no question
 back) and "Make me a rib for my wing." (cad alone, or a question for the chord or the airfoil). A real-model check of those two is owed
 before the change is trusted.
+
+## Amendment 4, 2026-12-13 (a NACA airfoil named in a statement sizes the library's rib; a part made before a design named more sizes keeps its own; within the plan the founder approved)
+
+**Context.** The library's rib now names its airfoil as three shares of its chord (ADR-0214 amendment 6). A statement names an
+airfoil by its digits ("NACA 2412"), not by its shares. The `use_design` step took lengths, counts and angles only. The size check
+(`check_resize`) already read a designation for a part already drawn (ADR-0226 amendment 14). A part drawn from the rib before the
+change holds the rib's eight earlier sizes, and the planner of sizes refused it because the design now names eleven.
+
+**Decision.**
+- `use_design` takes a size in percent (`part_start._design_size`) as written, or as given by a NACA four-digit designation its
+  quote writes (`naca_share`: NACA 2412 gives 2, 40 and 12). The share must be from 0 to 100 %.
+- The rule that every number a size's quote writes is taken counts the designation as taken by the shares it gives, so "NACA 2412"
+  quoted for the three is complete.
+- `DESIGNS_RULE` tells the model so, with NACA 2412 as its example.
+- The plan's line says a share in percent. Only lengths follow the statement's largest length when the design's own do not fit
+  (`_scaled`); a share stays.
+- A part held as a design whose sizes are some of the design's, all of them named in its own description, is a part made before the
+  design named more. The planner of sizes is shown it with the sizes it has, and its own description is changed (`main._sized_part`),
+  where before it was refused as naming no design.
+- A kept model's design may name a share in percent (`schemas.MODEL_SIZE_ENDINGS`, the page's `readModelDesign`), and the page
+  writes it with a % sign (`size-limits.ts`, `part-size-study.ts`). A size study still takes lengths and angles only.
+
+**Evidence.**
+- `api/tests/test_size_study.py`: the rib, with its shares, is kept with a model and sent with what may change.
+- `tests/size-limits.test.ts`: a kept design with the three shares reads; a size of no known ending does not.
+- `api/tests/test_part_start.py`:
+  - NACA 2412 quoted for the three shares, or for two of them with 12 left as the design's own, starts from the rib with those
+    shares.
+  - A share the designation does not give (4), a designation given as a share (2412) and a share quoted from a length are each
+    refused.
+  - A rib scaled to a 300 mm chord keeps its 12 % thickness.
+- `tests/assistant-questions/part-start.json` gains the founder's rib sentence with "NACA 2412" (81 questions). The rib parts its
+  questions hold name the three shares at the rib's own values. The real-model check of the new question is owed.
