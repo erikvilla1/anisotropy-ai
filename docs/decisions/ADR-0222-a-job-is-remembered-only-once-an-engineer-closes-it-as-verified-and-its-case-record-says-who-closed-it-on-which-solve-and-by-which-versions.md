@@ -2,7 +2,7 @@
 
 - Status: Proposed; the part's page shows the job's state and the control to close it since amendment 1; a closing keeps the model as closed and the job's case record since amendment 2; the engineer's own closed jobs are found by likeness, as a starting point with no value of a past result, since amendment 3; a solver fault fixed since a job's solve pulls the job back since amendment 4; a part's planner may be shown the engineer's own closed jobs beside a sentence, behind a switch that is off and cannot be turned on before memory is measured to help, since amendment 5; how memory is measured (the practice problems worked with no past job shown and with the other problems' keys remembered, a problem never shown its own key or a near twin's) since amendment 6; a plan's card names the past jobs the plan was read beside, kept on the plan's row, since amendment 7; a message that leans on a past job, and a page asked about past jobs, are answered in the server's own words since amendment 8; memory at the start was measured on 2026-12-13 and is not shown to help, so it stays off, and a rise of the grades counts as a gain only from a whole problem's worth, since amendment 9
 - Date: 2026-12-11
-- Decided by: the founder ("ok i approve the plan", 2026-12-10, on the Memory and reflection build plan; "ahh ok yes my team", 2026-12-10, on who closes a job) | Drafted by: Claude (agent developer)
+- Decided by: the founder ("ok i approve the plan", 2026-12-10, on the Memory and reflection build plan; "ahh ok yes my team", 2026-12-10, on who closes a job); "Keep it off", 2026-12-13, on the first measure of memory at the start, amendment 9 | Drafted by: Claude (agent developer)
 - Related: migration `0033_case_records`; `api/src/anisotropy_api/case_records.py`; `api/src/anisotropy_api/records.py` (`CaseRow`, `close_case`, `withdraw_case`, `_owners_designs`); `api/tests/test_case_records.py`; `api/src/anisotropy_api/past_jobs.py`, `api/src/anisotropy_api/tool_groups/memory.py`, `api/tests/test_past_jobs.py`, `tests/assistant-questions/past-jobs.json` (amendment 3); `api/src/anisotropy_api/solver_faults.py`, `library/solver-faults/`, `api/tests/test_solver_faults.py` (amendment 4); `api/src/anisotropy_api/memory_measure.py`, `api/src/anisotropy_api/part_planner.py` (`PAST_JOBS_RULE`), `api/tests/test_past_jobs_at_start.py`, `tests/assistant-questions/past-jobs-at-start.json` (amendment 5); `scripts/practice_memory.py`, `scripts/memory-measure.py`, `api/tests/test_practice_memory.py` (amendment 6); migration `0036_plan_past_jobs`, `lib/plan-steps.ts` (`planPastJobs`), `components/studio/plan-card.tsx` (amendment 7); [ADR-0214](ADR-0214-the-design-library-keeps-our-designs-as-reviewed-files-written-into-tables-a-customers-design-under-its-owner-alone-and-finds-the-closest-by-kind-sizes-and-meaning.md) (the private shelf, amendments 1 and 2), ADR-0206 (the model project, its kept file and its last solve), ADR-0104 (owner-only records), ADR-0183 (the one tool list), ADR-0139 (what a model's words may not decide); `part_planner.beside_past_jobs`, `past_jobs.asks_about_past_jobs` (amendment 8)
 - Area: api, data, assistant, website
 
@@ -499,7 +499,7 @@ words of a whole sentence that say nothing of a part ("have I solved ... before"
 by its part's words; the first job found is the same either way, so the scoring is left as it is. With the switch off, "like last
 time" on a part's page is still read as before.
 
-## Amendment 9, 2026-12-13 (the first measure of memory at the start: 23 problems, 22 the same both ways, one a step higher, none worse; it stays off, and a rise of the grades counts only from a whole problem's worth; not yet confirmed by the founder)
+## Amendment 9, 2026-12-13 (the first measure of memory at the start: 23 problems, 22 the same both ways, one a step higher, none worse; it stays off, and a rise of the grades counts only from a whole problem's worth; confirmed by the founder)
 
 **Context.** The founder chose on 2026-12-13 to run both halves of amendment 6's measure that day ("Run both halves now", then
 "Run all 17 now, about $3" for the public half). Both were worked at one commit, `cd14eec7bf9384d29d5d4afcd16c92f2e3d51fee`, by
@@ -521,9 +521,10 @@ one failed problem is not a gain an engineer would see. (b) Work both ways again
 variation: about $3.60 a repeat, and the store would have to be bypassed for the way with no past job; not worth it for a
 difference this small. (c) The measure is kept as it was made, memory at the start stays off, and a rise of the grades summed
 counts as a gain only from a whole problem's worth (`LEAST_GAIN`, 1.00: as much as one more problem passing whole); more problems
-passing whole, or fewer rounds to pass, count as before, and "nothing gets worse" is unchanged. Chosen as proposed; the founder's
-card of 2026-12-13 ("Keep past jobs at the start of a plan switched off for now?") is open, and if the founder chooses to turn it
-on, this rule change is withdrawn.
+passing whole, or fewer rounds to pass, count as before, and "nothing gets worse" is unchanged. Chosen by the founder on 2026-12-13:
+"Keep it off", on the card "Keep past jobs at the start of a plan switched off for now?", whose option said the result is recorded
+and the rule tightened so that one step on one problem no longer counts as a gain; the other option was to turn it on under the
+rule as written.
 
 **Decision.** `library/memory-measure.json` is the measure of 2026-12-13. `memory_measure.stays_on` reads it as off: "the grades
 sum to 11.00 against 10.75: a rise of less than one whole problem's worth (1.00) is not counted as a gain", so
