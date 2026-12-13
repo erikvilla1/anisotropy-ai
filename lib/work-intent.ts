@@ -11,8 +11,10 @@ export type Intent = { target: WorkTarget; start: boolean };
 /** The words of each target, the most specific first: a coupon's or a wing's words win over FEA's, and the laminate's are the words of
  * a laminate problem, not "laminate" alone, which every coupon's layup is. */
 const WORDS: readonly [WorkTarget, RegExp][] = [
-  ["coupon", /\b(coupons?|dog-?bones?|open[- ]hole|unnotched|(tension|compression|shear|bending) (tests?|testing|specimens?)|(three|four|3|4)[- ]point bend(ing)?|d3039|d5766|d6641|d3518|d7264|d638)\b/i],
+  ["coupon", /\b(coupons?|dog-?bones?|open[- ]hole|unnotched|(tension|compression|shear|bending) (tests?|testing|specimens?)|(three|four|3|4)[- ]point bend(ing)?|bend[- ]?test(s|ed|ing)?|flexur(e|al) tests?|d3039|d5766|d6641|d3518|d7264|d638)\b/i],
   ["wing", /\b(wings?|spar caps?|wing box|airfoils?|aerofoils?)\b/i],
+  // a bending coupon said by how it is held and loaded (ADR-0124 amendment 2): after the wing's words, so a spar on two supports stays a wing's
+  ["coupon", /\b((on|over|across|between) (two|2) (rollers|supports)|loading[- ]nose)\b/i],
   ["laminate", /\b(laminate (response|problem|theory|section|workspace|calculator|tool)|abd( matri(x|ces))?|classical lamination|clt|hand calc(ulation)?s?|homework)\b/i],
   ["cad", /\b(cad|solidworks|step file|draw (a|the) (part|shape|geometry))\b/i], // not "sketch": the coupon has one on the page
   ["fea", /\b(fea|finite elements?|calculix|abaqus|ansys)\b/i],
@@ -33,6 +35,13 @@ const QUESTION = /^\s*(what|why|how|when|where|which|who|whose|is|are|was|were|d
 const ASKS_FOR = /\b(can you|could you|can we|can i|please|help me|set (it )?up|setup|start|begin|switch|go to|move to|open|take me)\b/i;
 
 const words = (text: string): number => text.trim().split(/\s+/).filter(Boolean).length;
+
+/** A problem stated with its numbers (ADR-0124 amendment 2): two or more values written with a unit of length, force, stress or
+ * stiffness. At the start, where nothing is set up yet, such a message asks for the work it names though it ends by asking what to
+ * expect: "a strip 80 mm long on supports 60 mm apart, pushed with 50 N: how far does it deflect?" is a problem to set up, not a question
+ * about bending. A section's own chat keeps `readIntent`'s rule, so a question there with numbers in it opens nothing. */
+const STATED_VALUE = /\d(?:[\d.,]*\d)?\s*(?:mm|cm|m|in|inch(?:es)?|"|n|kn|lbf?|kip|mpa|gpa|psi|ksi|msi)\b/gi;
+export const statesValues = (text: string): boolean => (text.match(STATED_VALUE) ?? []).length >= 2;
 
 /** A stepped patch repair's own words (ADR-0135): a patch, bonded, scarf or step-lap repair, a repair patch, a stepped or scarf patch,
  * a scarf joint. Read at the FEA start and on the start screen only: the repair has a page and no chat yet, so the other sections' chats
@@ -116,7 +125,7 @@ export function routeStart(text: string): StartRoute {
   if (readJoint(text) === "start") return { route: "set-up", kind: "joint" };
   if (saysNoWord(text)) return { route: "not-here", target: "fea" }; // nothing to read: asked what to analyse, in fixed words
   const intent = readIntent(text);
-  if (intent?.start) {
+  if (intent && (intent.start || statesValues(text))) {
     if (intent.target === "coupon" || intent.target === "wing") return { route: "set-up", kind: intent.target };
     if (intent.target === "fea") return { route: "not-here", target: "fea" };
     return { route: "open", target: intent.target };

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { besidesFea, readIntent, readJoint, readRepair, routeStart, saysMore, saysNoWord, sectionOf, TARGET_TITLES } from "../lib/work-intent";
+import { besidesFea, readIntent, readJoint, readRepair, routeStart, saysMore, saysNoWord, sectionOf, statesValues, TARGET_TITLES } from "../lib/work-intent";
 import { readWingAsk } from "../lib/wing-chat";
 import { privateAsked } from "../lib/chat-private";
 import { HANDOFF_KEY, putHandoff, takeHandoff } from "../lib/handoff";
@@ -44,6 +44,26 @@ test("a question names its subject but starts nothing, and a message that names 
     assert.deepEqual(readIntent(text), { target, start: false }, text);
   }
   for (const text of ["", "   ", "hello", "What is a mesh convergence study?", "make the laminate [0/90]s", "finer mesh", "10 kN"]) assert.equal(readIntent(text), null, text);
+});
+
+test("a bending coupon is named by its test in any wording, or by how it is held and loaded (ADR-0124 amendment 2)", () => {
+  for (const said of ["We will bend-test a glass strip tomorrow", "a bend test of a carbon strip", "the strip was bend tested at 2 mm/min",
+    "a flexural test of a [0/90]s strip", "a strip resting on two rollers, loaded in the middle", "a beam laid across 2 supports and pushed down",
+    "the loading nose pushes the strip down"]) assert.equal(readIntent(said)?.target, "coupon", said);
+  assert.equal(readIntent("a wing spar on two supports")?.target, "wing"); // a spar stays the wing's
+  assert.equal(readIntent("the bend of the wing tip")?.target, "wing"); // "bend" alone names no test
+  assert.equal(readIntent("two supports are enough"), null); // supports said without what they hold
+});
+
+test("at the start, a problem stated with its numbers starts the work it names though it ends by asking; a section's chat keeps the rule (ADR-0124 amendment 2)", () => {
+  const stated = "A glass strip 82 mm long, 11 mm wide, rests on two supports 64 mm apart and is pushed down in the middle with 50 N. How far does it deflect?";
+  assert.equal(statesValues(stated), true);
+  assert.deepEqual(readIntent(stated), { target: "coupon", start: false }); // the section chats' rule, unchanged
+  assert.deepEqual(routeStart(stated), { route: "set-up", kind: "coupon" });
+  assert.deepEqual(routeStart("What is a bend test with 2 mm of travel?"), { route: "general", named: "coupon" }); // one value is no stated problem
+  assert.equal(statesValues("a 5 m wing at 4 g"), false); // a load factor is no unit of these
+  assert.equal(statesValues("12.5 N for each mm, over 40 mm"), true);
+  assert.equal(statesValues("plies 0/90/0 and 3 layers"), false);
 });
 
 test("each target is worked in one section, and has one name", () => {
