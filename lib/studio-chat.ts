@@ -249,7 +249,7 @@ export function casesNote(text: string): string | null {
     + "run it, then give the next.";
 }
 
-/** A layup as written, whole, with or without its brackets: "[0/90]2s", "0/90/90/0", "0, 90, 0, 90, 0" (the plies listed bottom first,
+/** A layup as written, whole, with or without its brackets: "[0/90]2s", "0/90/90/0", "0, 45, -45, 90" (the plies listed bottom first,
  * none mirrored). The same reading as the API's `setup_tools.layup_parts`, which keeps a model's proposed layup only when it reads it, so a
  * layup the API keeps is one the page applies (ADR-0088 amendment 7). Null for anything else, and past the form's ply rows. */
 export function parseWrittenLayup(text: string): { plies: number[]; symmetric: boolean } | null {
@@ -468,13 +468,13 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
   return { rows, understood };
 }
 
-/** The force a message states (ADR-0055 amendment 4). A force per unit of width ("10 N per mm of width", "5 N/mm") is a line load, not
- * the force: the total the message writes beside it ("100 N in total") is taken, or else the line load times the width it states; with
+/** The force a message states (ADR-0055 amendment 4). A force per unit of width ("3 N per mm", "5 N/mm") is a line load, not
+ * the force: the total the message writes beside it ("45 N in total") is taken, or else the line load times the width it states; with
  * neither, no force is read, rather than a total a width too small. `per` (and `across`, the width it was multiplied by) say a line load
  * was turned into the total. */
 function forceOf(t: string, F: string, L: string, width: string | undefined): { amount: number; per?: number; across?: number } | null {
   const amountOf = (value: string, unit: string) => (THOUSANDS.test(unit) ? Number((Number(value) * 1000).toPrecision(12)) : Number(value));
-  const PER = new RegExp(String.raw`^\s*(?:per|/|an?|each)\s*(?:${L}|unit)\b`);
+  const PER = new RegExp(String.raw`^\s*(?:per|/|an?|(?:for\s+)?(?:every|each))\s*(?:${L}|unit)\b`); // "for every mm" too (ADR-0088 am. 11)
   const TOTAL_AFTER = /^\s*(?:in\s+(?:total|all)|total(?:led)?|overall|altogether|all\s+told)\b/;
   const TOTAL_BEFORE = /(?:\btotal(?:\s+(?:force|load))?|\bin\s+all)\s*(?:of|is|=|:)?\s*$/;
   const found = [...t.matchAll(new RegExp(`${SIGNED}\\s*(${F})\\b`, "g"))].map((m) => {

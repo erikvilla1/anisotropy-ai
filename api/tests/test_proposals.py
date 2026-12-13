@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from anisotropy_api.assistant import PROPOSAL_SCHEMA, ClaudeAssistant, TemplateAssistant
 from anisotropy_api.main import app
-from anisotropy_api.proposals import model_view_of_form, plies_stated, source_guard, unit_named
+from anisotropy_api.proposals import line_load_unit, model_view_of_form, plies_stated, source_guard, unit_named
 from anisotropy_api.schemas import OfferedRow
 from anisotropy_api.setup_tools import layup_parts
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
@@ -145,6 +145,16 @@ def test_symmetric_is_kept_only_where_the_words_say_the_stack_is_mirrored_and_a_
     assert doubled.proposals == [] and doubled.dropped == [{"key": "layup", "reason": "the layup builds 12 plies and the message says 6"}]
 
 
+def test_a_count_of_part_of_the_stack_is_no_check_on_the_layup():
+    """Amendment 10: "the outer six plies" counts some of the plies, not the laminate, so it refuses no layup of seven."""
+    said = "Plies 0, 45, -45, 90, -45, 45, 0 from the bottom; the outer six plies are 0.2 mm thick, the middle one 0.6 mm."
+    out = kept(said, [proposal("layup", "0, 45, -45, 90, -45, 45, 0", None, "Plies 0, 45, -45, 90, -45, 45, 0")])
+    assert [p["key"] for p in out.proposals] == ["layup"] and out.dropped == []
+    # a count of the whole laminate beside one of a part is still the check
+    wrong = kept(f"A laminate of eight plies. {said}", [proposal("layup", "0, 45, -45, 90, -45, 45, 0", None, "Plies 0, 45, -45, 90, -45, 45, 0")])
+    assert wrong.dropped == [{"key": "layup", "reason": "the layup builds 7 plies and the message says 8"}]
+
+
 def test_a_layup_longer_than_the_forms_ply_rows_is_dropped():
     many = ", ".join(["0", "90"] * 15)
     out = kept(f"plies {many}", [proposal("layup", many, None, f"plies {many}")])
@@ -155,6 +165,10 @@ def test_a_layup_longer_than_the_forms_ply_rows_is_dropped():
     ("a laminate of seven plies", 7), ("a 16-ply laminate", 16), ("Twelve plies of tape", 12), ("an eight-ply stack", 8),
     ("the 90 degree ply", None), ("a 0.125 mm ply", None), ("4 plies here and 8 plies there", None), ("plies 1 to 4", None),
     ("a twenty-four-ply skin", 24), ("a ply count of 8", None),
+    # a count of part of the stack is not the laminate's (amendment 10); a count with each ply's thickness still is
+    ("the outer six plies are 0.2 mm each", None), ("a laminate of seven plies; the outer two plies are 0.3 mm thick", 7),
+    ("8 plies at 0.125 mm each", 8), ("two plies at 45 degrees and two at 0", None), ("four plies on each face", None),
+    ("the remaining 3 plies", None), ("the top two plies", None), ("three plies nearest the core", None), ("ten plies of ±45", None),
 ])
 def test_the_count_of_plies_a_message_states(message, count):
     assert plies_stated(message) == count
@@ -179,6 +193,22 @@ def test_a_force_written_per_unit_of_width_is_kept_as_the_total_across_the_width
                                                                                "width, and no width is stated; give the width, or the total force"}]
     total = kept("pushed with 120 N, 3 N per mm of width", [proposal("force", "120", "N", "pushed with 120 N")], rows=FORCE_ROWS)
     assert [(p["value"], p.get("across")) for p in total.proposals] == [("120", None)], "a total written as a total is kept as it is"
+
+
+def test_a_load_per_unit_of_width_said_in_words_is_read_as_one():
+    """Amendment 11: a load per unit of width said in words ("for each millimetre of width", "every inch") is the same line load as
+    "N/mm": the unit the model copies as written is read by what it means, and a unit that is no length after the words is no line load."""
+    for unit, line in [("N for each millimetre of its width", ("N", "mm")), ("N every mm", ("N", "mm")), ("lbf for every inch", ("lbf", "in")),
+                       ("N a mm of width", ("N", "mm")), ("kN for each metre", ("kN", "m"))]:
+        assert line_load_unit(unit) == line, unit
+    for unit in ("N each side", "N and 2 mm", "N an hour", "N, 2 mm", "N for every test"):
+        assert line_load_unit(unit) is None, unit
+    message = "A strip 40 mm wide, pushed down with 3 N for each millimetre of its width"
+    quote = "pushed down with 3 N for each millimetre of its width"
+    out = kept(message, [proposal("force", "3", "N for each millimetre of its width", quote), proposal("width", "40", "mm", "40 mm wide")],
+               rows=FORCE_ROWS)
+    force = next(p for p in out.proposals if p["key"] == "force")
+    assert (force["value"], force["unit"], force["written_unit"], force["across"]) == ("120", "N", "N/mm", "40 mm")
 
 
 def test_a_plys_angle_is_kept_in_degrees_and_anything_else_is_dropped():

@@ -41,6 +41,14 @@ export type WhyLines = {
   note: string;
 };
 
+/** Why an answer the API set aside is not shown, by the reason it gives (ADR-0102 amendment 10): cut short, not read where asked, or a
+ * number the results do not hold, as before. */
+export function withheldNote(reason: string | null): string {
+  if (reason?.includes("cut short")) return "The answer was cut short, so it is not shown.";
+  if (reason?.startsWith("not read where asked")) return "The answer did not give the value where it was asked, so it is not shown.";
+  return "The answer held a number the results do not, so it is not shown.";
+}
+
 /** What the page shows of an answer: its sentences in the product's own words (a sentence that names a program is left out, ADR-0091), the
  * first as the heading; one short line saying where the result is read (the fact sheet's `basis`, ADR-0102 amendment 2) and what the answer
  * rests on, the sections by document and title folded under it; or why there is none. `preview` is true for a preview, or the preview's own
@@ -50,7 +58,7 @@ export function whyLines(answer: ResultAnswer, preview: boolean | string, place:
   const sources = answer.sources.map((s) => `${s.document}, ${s.title}`);
   if (!prose.length) {
     const see = sources.length ? ` See: ${sources.join("; ")}.` : "";
-    const none = answer.withheld ? "The answer held a number the results do not, so it is not shown." : "Not answered in words yet.";
+    const none = answer.withheld ? withheldNote(answer.reason) : "Not answered in words yet.";
     return { prose, heading: "No answer in words", more: [], sources, note: none + see };
   }
   const covered = answer.covered && sources.length > 0;

@@ -196,6 +196,63 @@ def test_a_coupon_plan_with_a_load_per_unit_of_width_in_words_is_kept_whole():
     assert [s["tool"] for s in checked.steps][-4:] == ["check", "run", "qa", "answer"] and checked.unread == []
 
 
+def test_a_coupons_test_is_offered_with_the_rows_only_another_test_shows():
+    """ADR-0144 amendment 20: a coupon's plan may set its test, so the model is offered the test with the coupon tests the workspace runs,
+    and the rows only another of them shows, each with the tests that show it; a plate is offered neither."""
+    rows = {r["key"]: r for r in planner.offered_rows(COUPON)}
+    assert rows["test"]["choices"] == ["unnotched tension", "open-hole tension", "three-point bending"] and rows["test"]["value"] == "unnotched tension"
+    assert rows["span"]["shown_for"] == ["three-point bending"] and rows["hole_diameter"]["shown_for"] == ["open-hole tension"]
+    assert "shown_for" not in rows["width"] and "shown_for" not in rows["tab_length"]
+    assert "load_span" not in rows, "four-point bending is not run by the workspace, so its rows are not offered"
+    plate = {r["key"] for r in planner.offered_rows(PLATE)}
+    assert "test" not in plate and "span" not in plate
+    keys = planner.plan_schema(COUPON)["properties"]["steps"]["items"]["properties"]["args"]["properties"]["key"]["anyOf"][0]["enum"]
+    assert "test" in keys and "span" in keys
+
+
+BENT = ("A strip 96 mm long and 14 mm wide rests on two supports 72 mm apart and is pushed down halfway between them with 120 N. "
+        "Run it and tell me the deflection.")
+
+
+def bent(test_step: dict) -> dict:
+    """A plan of `BENT` on a tension coupon, its test step after the span it shows (a made-up strip)."""
+    return plan(step("row", "96 mm long", key="length", value="96", unit="mm"), step("row", "14 mm wide", key="width", value="14", unit="mm"),
+                step("row", "two supports 72 mm apart", key="span", value="72", unit="mm"), test_step,
+                step("row", "pushed down halfway between them with 120 N", key="control", value="force"),
+                step("row", "with 120 N", key="value", value="120", unit="N"),
+                step("run", "Run it"), step("answer", "tell me the deflection", question="What is the deflection under the load?"))
+
+
+def test_a_test_the_sentence_describes_by_its_supports_is_set_first_and_its_rows_after_it():
+    """ADR-0144 amendment 20: a bending strip stated on a tension coupon names no test, but its supports a span apart are a support span,
+    which only the bending coupon has: the plan sets the test first, wherever the model put it, and the span is a row once it is set."""
+    raw = bent(step("row", "rests on two supports 72 mm apart and is pushed down halfway between them", key="test", value="three-point bending"))
+    checked = planner.check_plan(raw, BENT, COUPON)
+    assert checked.ok, checked.reasons
+    changes = [s["change"]["key"] for s in checked.steps if s.get("change")]
+    assert changes[0] == "test" and changes.index("span") > 0
+    assert checked.steps[0]["line"] == "Test: unnotched tension → three-point bending"
+    assert [s["tool"] for s in checked.steps][-4:] == ["check", "run", "qa", "answer"]
+    # the span alone, with no test, is refused with what to do
+    alone = planner.check_plan(plan(*bent(step("run", "Run it"))["steps"][:3], step("run", "Run it")), BENT, COUPON)
+    assert not alone.ok and any("set the Test first" in r for r in alone.reasons), alone.reasons
+
+
+def test_a_test_neither_named_nor_given_by_the_plans_rows_is_refused():
+    """A test is set only when the sentence names it or the plan's own rows give it: an open-hole test with no hole row, or the test set
+    twice, is refused; a test the sentence names stands with no row of its own."""
+    raw = bent(step("row", "rests on two supports 72 mm apart", key="test", value="open-hole tension"))
+    checked = planner.check_plan(raw, BENT, COUPON)
+    assert not checked.ok and any("does not name open-hole tension" in r for r in checked.reasons), checked.reasons
+    twice = bent(step("row", "rests on two supports 72 mm apart", key="test", value="three-point bending"))
+    twice["steps"].insert(0, step("row", "pushed down halfway between them", key="test", value="three-point bending"))
+    assert any("sets the test once" in r for r in planner.check_plan(twice, BENT, COUPON).reasons)
+    named = "Make it a three-point bending coupon 90 mm long and run it."
+    kept = planner.check_plan(plan(step("row", "Make it a three-point bending coupon", key="test", value="three-point bending"),
+                                   step("row", "90 mm long", key="length", value="90", unit="mm"), step("run", "run it")), named, COUPON)
+    assert kept.ok, kept.reasons
+
+
 def test_the_load_row_says_how_it_takes_a_load_per_unit_of_width():
     """The model is told with the loading's row that a load per unit of width is given as written and multiplied by the width (ADR-0144
     amendment 11): on a bending coupon the real-model check found it dropped, with no row it knew to take it."""

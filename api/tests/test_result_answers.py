@@ -10,9 +10,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from anisotropy_api.assistant import ANSWER_SYSTEM, ClaudeAssistant, TemplateAssistant, model_view_of_facts
+from anisotropy_api.assistant import ANSWER_SYSTEM, ClaudeAssistant, TemplateAssistant, _sentences, model_view_of_facts
 from anisotropy_api.main import app
-from anisotropy_api.result_answers import MAX_ANSWER, SECTIONS_SHOWN, answer_guard, answer_schema, answer_view
+from anisotropy_api.result_answers import (CUT_SHORT, MAX_ANSWER, NOT_WHERE_ASKED, SECTIONS_SHOWN, answer_guard, answer_schema, answer_view,
+                                           interfaces, named_interfaces)
 from anisotropy_api.schemas import MAX_MESSAGE
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 from anisotropy_api.theory import Section, find
@@ -85,6 +86,83 @@ def test_an_empty_or_overlong_answer_is_no_answer(answer, reason):
     assert kept.prose == () and reason in kept.reason
 
 
+# ------------------------------------------------------------------- whole, and read where asked (ADR-0102 amendment 10)
+
+# a made-up unsymmetric [0/90/0/0] bending strip whose three interfaces carry different shear (ADR-0102 amendment 9): plies 1 and 2 at
+# z -0.1829, 3.437 MPa; plies 2 and 3 at the mid-plane, 3.513 MPa, the largest; plies 3 and 4 under the top ply at z 0.1829, 2.795 MPa
+BENT = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "studio-bending-unsymmetric" / "explanation.json").read_text(encoding="utf-8"))["facts"]
+UNDER_TOP = "what is the shear at the interface below the top ply, in each shear span?"
+
+
+def test_the_sheets_interfaces_are_read_by_their_plies_and_the_largest_is_one_of_them():
+    faces = interfaces(BENT)
+    assert set(faces) == {(1, 2), (2, 3), (3, 4)} and faces[(2, 3)] == {"z": 0.0, "values": {3.513}}  # the largest is the mid-plane's
+    assert faces[(1, 2)]["values"] == {3.437} and faces[(3, 4)]["z"] == 0.1829
+    assert interfaces(FACTS) == {}  # a tension coupon's sheet names none
+
+
+@pytest.mark.parametrize("question, face", [
+    (UNDER_TOP, (3, 4)),
+    ("explain the interlaminar shear stress at the uppermost ply interface, midway from a support to the loading nose", (3, 4)),
+    ("what is the shear between the uppermost ply and the one under it?", (3, 4)),
+    ("explain the shear stress at the interface just above the bottom ply", (1, 2)),
+    ("what is the shear between ply 1 and ply 2?", (1, 2)),
+    ("what is the shear between plies 3/4?", (3, 4)),
+    ("what is the shear at the mid-plane?", (2, 3)),
+    ("what is the shear at z = -0.1829?", (1, 2)),
+])
+def test_a_question_names_an_interface_in_many_ways(question, face):
+    assert named_interfaces(question, interfaces(BENT)) == {face}
+
+
+@pytest.mark.parametrize("question", ["what is the largest interlaminar shear?", "what is the stress in the top ply?", "why is ply 2 in compression?"])
+def test_a_question_that_names_no_one_interface_is_not_held_to_one(question):
+    assert named_interfaces(question, interfaces(BENT)) == set()
+
+
+@pytest.mark.parametrize("answer", ["It is 3.513 MPa magnitude...", "It is 3.513 MPa in size… at the mid-plane.", "Between plies 3 and 4 it is…"])
+def test_an_answer_that_trails_off_is_set_aside_to_be_asked_again(answer):
+    kept = answer_guard(raw(answer, sections=(), covered=False), UNDER_TOP, BENT, [])
+    assert kept.prose == () and kept.withheld and kept.again and kept.reason == CUT_SHORT
+
+
+@pytest.mark.parametrize("answer, said", [
+    ("It is 3.513 MPa in size.", "the answer gives 3.513, the value between plies 2 and 3, and the question asks for the interface between plies 3 and 4"),
+    ("It is 3.437 MPa, opposite in sign either side of the load.", "the value between plies 1 and 2"),
+    ("Between plies 2 and 3, at the mid-plane, it is 3.513 MPa.", "does not name the interface the question asks for, between plies 3 and 4"),
+    ("It is 2.795 MPa in size, either side of the load.", "does not name the interface the question asks for, between plies 3 and 4"),
+])
+def test_an_answer_with_another_interfaces_value_or_no_interface_is_set_aside_to_be_asked_again(answer, said):
+    kept = answer_guard(raw(answer, sections=(), covered=False), UNDER_TOP, BENT, [])
+    assert kept.prose == () and kept.withheld and kept.again and kept.reason.startswith(NOT_WHERE_ASKED + ": ") and said in kept.reason
+
+
+@pytest.mark.parametrize("answer", [
+    "It is 2.795 MPa in size. Between ply 3 and the top ply 4, at z 0.1829 mm, it is −2.795 MPa on the left and 2.795 MPa on the right.",
+    "Under the top ply (4) it is 2.795 MPa in size, −2.795 MPa on the left and 2.795 MPa on the right.",
+    # another interface's value stands in a sentence that names it
+    "It is 2.795 MPa in size, between plies 3 and 4 at z 0.1829. The largest, 3.513 MPa, is between plies 2 and 3 at the mid-plane.",
+])
+def test_an_answer_that_names_the_asked_interface_and_gives_its_value_stands(answer):
+    kept = answer_guard(raw(answer, sections=(), covered=False), UNDER_TOP, BENT, [])
+    assert kept.prose and not kept.withheld and not kept.again and kept.reason is None
+
+
+def test_a_value_asked_at_a_place_must_say_where_it_is_read_and_one_asked_nowhere_need_not():
+    asked = "what is the stress across the fibres in the 90 degree ply at the gauge section?"
+    bare = answer_guard(raw("It is 60.6 MPa.", sections=(), covered=False), asked, SEEN, FOUND)
+    assert bare.prose == () and bare.again and bare.reason == f"{NOT_WHERE_ASKED}: the question asks for a value at a place, and the answer does not say where its value is read"
+    placed = answer_guard(raw("Ply 4, the 90 degree ply, carries 60.6 MPa across the fibres.", sections=(), covered=False), asked, SEEN, FOUND)
+    assert placed.prose and not placed.withheld
+    assert answer_guard(raw("It is 60.6 MPa.", sections=(), covered=False), "what is the largest stress across the fibres?", SEEN, FOUND).prose
+    assert answer_guard(raw(), QUESTION, SEEN, FOUND).prose  # "why does ply 4 fail first?" asks a reason, and the answer names ply 4 anyway
+
+
+def test_a_number_the_results_do_not_hold_is_not_asked_again():
+    kept = answer_guard(raw("Ply 4 fails first because its 73 MPa matrix strength is reached."), QUESTION, SEEN, FOUND)
+    assert kept.withheld and not kept.again
+
+
 # --------------------------------------------------------------------------------------------- the Claude writer, behind a stand-in
 
 class StubClient:
@@ -112,6 +190,7 @@ def test_the_claude_writer_asks_in_the_schema_and_returns_its_answer_unjudged():
     assert call["output_config"] == {"effort": "low", "format": {"type": "json_schema", "schema": schema}}
     assert instructions(call) == ANSWER_SYSTEM and "give no reason of your own" in instructions(call) and "never mention a language model" in instructions(call)
     assert "at most three short, plain sentences of at most 25 words" in instructions(call) and "The first sentence is the answer on its own in at most nine words" in instructions(call)
+    assert "Never trail off" in instructions(call) and "When the view holds 'refused'" in instructions(call)  # ADR-0102 amendment 10
     assert json.loads(call["messages"][0]["content"]) == view
 
 
@@ -165,6 +244,48 @@ def test_an_answer_the_guard_sets_aside_comes_back_as_no_answer_with_the_section
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("m", client=StubClient("", stop_reason="refusal")), raising=False)
     declined = client.post("/v1/workspace/result-answers", json=ASKED).json()
     assert declined["prose"] == [] and declined["withheld"] is False and "declined" in declined["reason"]
+
+
+class SequenceClient(StubClient):
+    """A stand-in that answers each call with the next of the texts given, the last one again once they run out."""
+
+    def __init__(self, *texts):
+        super().__init__()
+        replies = [SimpleNamespace(stop_reason="end_turn", model="claude-stub", content=[SimpleNamespace(type="text", text=t)]) for t in texts]
+        outer = self
+
+        class Messages:
+            def create(self, **kwargs):
+                outer.calls.append(kwargs)
+                return replies[min(len(outer.calls), len(replies)) - 1]
+
+        self.beta = SimpleNamespace(messages=Messages())
+
+
+BENT_ASKED = {"question": UNDER_TOP, "facts": BENT}
+RIGHT = "It is 2.795 MPa in size. Between plies 3 and 4, at z 0.1829, it is −2.795 MPa on the left and 2.795 MPa on the right."
+
+
+@pytest.mark.parametrize("first", ["It is 3.513 MPa magnitude...", "It is 3.513 MPa in size."])
+def test_an_answer_cut_short_or_read_elsewhere_is_asked_for_once_more_with_why(first, monkeypatch):
+    stub = SequenceClient(json.dumps({"answer": first, "covered": False, "sections": []}), json.dumps({"answer": RIGHT, "covered": False, "sections": []}))
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("m", client=stub), raising=False)
+    body = client.post("/v1/workspace/result-answers", json=BENT_ASKED).json()
+    assert body["prose"] == list(_sentences(RIGHT)) and body["withheld"] is False and body["writer"] == "anthropic" and body["reason"] is None
+    first_view, second_view = (json.loads(c["messages"][0]["content"]) for c in stub.calls)
+    assert "refused" not in first_view and second_view["refused"]["answer"] == first
+    assert second_view["refused"]["reason"] in (CUT_SHORT, answer_guard({"answer": first}, UNDER_TOP, model_view_of_facts(BENT), []).reason)
+    assert {k: v for k, v in second_view.items() if k != "refused"} == first_view
+
+
+def test_an_answer_set_aside_twice_is_no_answer_and_the_model_is_asked_only_twice(monkeypatch):
+    stub = SequenceClient(json.dumps({"answer": "It is 3.513 MPa magnitude...", "covered": False, "sections": []}))
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("m", client=stub), raising=False)
+    body = client.post("/v1/workspace/result-answers", json=BENT_ASKED).json()
+    assert len(stub.calls) == 2 and body["prose"] == [] and body["withheld"] is True and body["reason"] == CUT_SHORT and body["writer"] == "template"
+    stub = SequenceClient(json.dumps(raw("Ply 4 fails first because its 73 MPa matrix strength is reached.")))
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("m", client=stub), raising=False)
+    assert client.post("/v1/workspace/result-answers", json=ASKED).json()["withheld"] is True and len(stub.calls) == 1  # a number is not asked again
 
 
 def test_a_question_no_page_holds_a_word_of_is_answered_from_the_sheet_alone(monkeypatch):

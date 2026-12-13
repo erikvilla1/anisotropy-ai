@@ -647,6 +647,12 @@ class Attempt:
         return account.not_placed(ask, account.request_spans(held), account.part_lengths(self.part["map"]), account.request_values(held))
 
 
+def spent_line(dollars: Decimal | float, budget: float, sent: int, stored: int) -> str:
+    """What the run spent, in one line that names no problem: printed in every run's log, the held-back run's too, whose report stays in
+    its artifact, so the keeper of the day's cap can read it."""
+    return f"Spent ${float(dollars):.2f} of ${budget:.2f}: {sent} requests sent, {stored} answered from the store."
+
+
 def with_answer(sentence: str, answer: str) -> str:
     """A question asked back answered in the same box: the sentence it answers, a full stop and the answer (`lib/draft.ts`)."""
     return f"{sentence.strip().rstrip(' .' + chr(10) + chr(9))}. {answer.strip()}"
@@ -899,7 +905,7 @@ def run() -> int:
               f"{'; fast mode on ' + ', '.join(args.fast) if args.fast else ''}"
               f"{' (standard speed in a batch, where the site asks for fast mode)' if getattr(args, 'standard_for_batch', False) else ''}"
               f"; a request's cap ${args.cost_cap:.2f}; judge: {JUDGE_MODEL}. "
-              f"Spent ${spend.dollars:.2f} of ${args.budget:.2f}: {len(store.sent)} requests sent, {len(store.used - store.sent)} answered from the store."
+              f"{spent_line(spend.dollars, args.budget, len(store.sent), len(store.used - store.sent))}"
               + (f" Stopped at the budget: {len(stopped)} attempts did not end and are not scored ({', '.join(stopped)}); a rerun takes"
                  " the answers kept and asks only what is left." if stopped else "")]
     fit = bank.time_fit(store.timed_calls())
@@ -917,6 +923,7 @@ def run() -> int:
     print("\n".join(f"{i}: {'right' if g['whole'] else 'wrong at ' + next(s for s in bank.STEPS if not g['steps'][s]['passed'])}" for i, g in grades.items()))
     print("\n".join(f"{i}: not ended, stopped at the budget" for i in stopped))
     print(bank.time_summary(tried, fit))  # no problem named, so the held-back run's log may show it
+    print(spent_line(spend.dollars, args.budget, len(store.sent), len(store.used - store.sent)))  # the same: the cap's keeper needs it
     if args.log_report:  # the public set only: its words are public, and the report is otherwise in an artifact alone
         print("\n" + text)
     if args.log_attempts:  # the same, each attempt's record without the part's map and the solve's result, which the artifact keeps
