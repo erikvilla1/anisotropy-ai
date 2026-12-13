@@ -130,7 +130,9 @@ class TheoryApi(FakeApi):
                                                                       for s in found]})
 
 
-FREE_WORDS = {"question"}  # an argument the model words itself: the engineer's question put in its own words is the same question
+# An argument the model words itself: the engineer's question put in its own words is the same question, and the words a find is asked
+# with are the part's own, with or without the rest of the sentence ("web plate with lightening holes"; ADR-0222 amendment 8)
+FREE_WORDS = {"question", "words"}
 SENT = 600  # what a report shows of each call's arguments when the call was not the bank's, in characters
 SHOWN = 20000  # what the judge is shown of each tool result, in characters: the numbers an answer may quote come from there; the form runs to 19,000
 

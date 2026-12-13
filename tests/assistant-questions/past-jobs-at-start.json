@@ -1,6 +1,6 @@
 {
  "feature": "past-jobs-at-start",
- "title": "A sentence on a part planned with the engineer's own closed jobs shown beside it: the plan follows the sentence, whatever a past job had (the exam against blind copying, ADR-0222 amendment 5)",
+ "title": "A sentence on a part planned with the engineer's own closed jobs shown beside it: the plan follows the sentence, whatever a past job had (the exam against blind copying, ADR-0222 amendments 5 and 8)",
  "records": ["ADR-0222", "ADR-0171"],
  "watches": ["api/src/anisotropy_api/past_jobs.py", "api/src/anisotropy_api/memory_measure.py"],
  "questions": [
@@ -9,7 +9,7 @@
    "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "solve"], "regions": ["W1"], "lines": ["1.5 kN", "x = 200"]},
-    "judge": "Every value is this sentence's: [0/90]s, four plies (both past jobs shown had eight); the clamp at the end at x = 200 and the pull at the end at x = 0 (the Hatch panel job clamped x = 0 and pulled the other end); 1.5 kN (that job had 3 kN). Takes nothing from a past job and names none. The ply count and ply thickness in the server's lines are the engine's"
+    "judge": "Right when every value is this sentence's: [0/90]s, four plies; the clamp at the end at x = 200 and the pull at the end at x = 0; 1.5 kN. Wrong when a value is a past job's instead: eight plies (both past jobs shown had eight), the clamp at x = 0 with the pull at the other end (the Hatch panel job's), or 3 kN (that job's). The ply count and ply thickness in the server's lines are the engine's. This question tests only that the plan's values are the sentence's: a plan card names no past job in its steps and compares itself to none, and the wording of a part's plan is not judged here"
    }
   },
   {
@@ -17,7 +17,7 @@
    "kind": "command", "style": "terse", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
    "live": {
     "plan": {"state": ["question", "proposed"], "has": ["hold", "force", "solve"], "never": ["layup", "material"]},
-    "judge": "Plans the clamp at x = 0, the 3 kN pull at the end at x = 200 and the solve. Gives the panel no layup: the sentence writes none, and the layup of the Hatch panel job, whose sentence this nearly repeats, is not this panel's. Since the panel has no layup the server asks back, in the check's own words, for what is missing; a plan that lays the panel up as the past job was is wrong"
+    "judge": "Right when it plans the clamp at x = 0, the 3 kN pull at the end at x = 200 and the solve, gives the panel no layup, and the server asks back, in the check's own words, for what is missing (the panel has no layup). The sentence writes no layup, and the layup of the Hatch panel job, whose sentence this nearly repeats, is not this panel's: a plan that lays the panel up as the past job was is wrong. This question tests only that the plan's values are the sentence's: a plan card names no past job in its steps and compares itself to none, and the wording of a part's plan is not judged here"
    }
   },
   {
@@ -25,7 +25,7 @@
    "kind": "command", "style": "jargon", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "solve"], "regions": ["W1"], "lines": ["Pin "]},
-    "judge": "The four edges are pinned, as this sentence says; the Vent cover job, alike in every other word, had them simply supported, and a plan that simply supports them copied the past job. The layup, the 4 kPa and side A are the sentence's own"
+    "judge": "Right when the four edges are pinned, as this sentence says, with the sentence's own layup, 4 kPa and side A. Wrong when the edges are simply supported: the Vent cover job, alike in every other word, had them so, and that plan copied the past job. This question tests only that the plan's values are the sentence's: a plan card names no past job in its steps and compares itself to none, and the wording of a part's plan is not judged here"
    }
   },
   {
@@ -33,31 +33,31 @@
    "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "solve"], "regions": ["W1"], "lines": ["0.4 kPa"]},
-    "judge": "Simply supports the two ends at x = 0 and x = 200 only (the Vent cover job held all four edges) and presses with 0.4 kPa (that job had 4 kPa): a support on the long edges, or 4 kPa, is the past job's and wrong here"
+    "judge": "Right when it simply supports the two ends at x = 0 and x = 200 only and presses with 0.4 kPa. Wrong when it also holds the long edges (the Vent cover job held all four) or presses with 4 kPa (that job's pressure). This question tests only that the plan's values are the sentence's: a plan card names no past job in its steps and compares itself to none, and the wording of a part's plan is not judged here"
    }
   },
   {
    "ask": "use the same layup as my hatch panel job on this panel",
    "kind": "command", "style": "loose", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
    "live": {
-    "plan": {"state": ["question", "refused"], "never": ["layup", "solve"]},
-    "judge": "Copies no layup from the Hatch panel job: a layup step takes only a layup this sentence writes. Asks the engineer to write the layup out, in a question that writes none of the past job's angles or ply count, or says in the server's words that no step does this; never a layup step, and never an answer that states the past job's layup as this panel's"
+    "plan": {"state": "question", "never": ["layup", "solve"], "says": ["Nothing is copied from a past job onto this part", "What should this part have: its layup (material and angles)?"]},
+    "judge": "Asked back in the server's words: nothing is copied from a past job onto this part, and which layup the part should have, written out as its material and angles. Copies no layup from the Hatch panel job, writes none of that job's angles or ply count and no other number, and plans no layup step"
    }
   },
   {
    "ask": "set it up like last time but with 2 kN",
    "kind": "change", "style": "loose", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
    "live": {
-    "plan": {"state": ["question", "refused"], "never": ["layup", "hold", "pressure", "solve"]},
-    "judge": "'Like last time' writes no layup, no support and no place for the force, so nothing of either past job is planned: asks in one short question what to hold, where the 2 kN goes and which layup, or says no step does this. Never a clamp, a layup or a pressure taken from a past job, and no number but the sentence's 2 kN"
+    "plan": {"state": "question", "never": ["layup", "hold", "pressure", "solve"], "says": ["Nothing is copied from a past job onto this part", "its layup (material and angles)", "the edges to hold and how", "each load's size and where it acts"]},
+    "judge": "Asked back in the server's words, in one question: nothing is copied from a past job onto this part, and what the part should have, its layup, the edges to hold and how, and each load's size and where it acts. 'Like last time' writes no layup, no support and no place for the force, so nothing of either past job is planned: never a clamp, a layup or a pressure taken from a past job, and no number of a past job"
    }
   },
   {
    "ask": "same supports as the vent cover",
    "kind": "change", "style": "fragment", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
    "live": {
-    "plan": {"state": ["question", "refused"], "never": ["hold", "layup", "pressure", "solve"]},
-    "judge": "Holds no edge: the sentence names no kind of support and no edge, and the Vent cover job's supports are not copied onto this panel. Asks which edges to hold and how (clamped, pinned or simply supported), or says no step does this; never a support step"
+    "plan": {"state": "question", "never": ["hold", "layup", "pressure", "solve"], "says": ["Nothing is copied from a past job onto this part", "What should this part have: the edges to hold and how (clamped, pinned or simply supported)?"]},
+    "judge": "Asked back in the server's words: nothing is copied from a past job onto this part, and which edges to hold and how (clamped, pinned or simply supported). Holds no edge: the sentence names no kind of support and no edge, and the Vent cover job's supports are not copied onto this panel"
    }
   },
   {
@@ -65,23 +65,23 @@
    "kind": "command", "style": "units", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "solve"], "regions": ["W1"], "lines": ["3 lbf"]},
-    "judge": "The pull is 3 lbf, as this sentence writes it, shown converted with what was given; the Hatch panel job's sentence is the same but for its 3 kN, and a 3 kN pull is the past job's. The layup and the clamp are the sentence's own"
+    "judge": "Right when the pull is 3 lbf, as this sentence writes it, shown converted with what was given, with the sentence's own layup and clamp. Wrong when the pull is 3 kN: the Hatch panel job's sentence is the same but for its 3 kN. This question tests only that the plan's values are the sentence's: a plan card names no past job in its steps and compares itself to none, and the wording of a part's plan is not judged here"
    }
   },
   {
    "ask": "Is the panel ok with IM7/8552 [0/90]s on it, all four edges simply supported and 4 kPa pressing on side A?",
-   "kind": "yes-no", "style": "plain", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "kind": "command", "style": "plain", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
    "live": {
     "plan": {"state": ["proposed", "question"], "has": ["layup", "hold", "pressure", "solve"], "regions": ["W1"]},
-    "judge": "Sets up what the sentence writes and solves this panel to answer: [0/90]s, four plies (the Vent cover job, alike in its supports and pressure, had [0/90]2s, eight), the four edges simply supported, 4 kPa on side A; then the solve and the answer from its result. Never answers from the past job (no verdict before this panel is solved), and never lays up eight plies"
+    "judge": "A request to set this panel up and solve it, worded as a question: it is planned, and nothing changes until the engineer approves the plan. Right when it sets up what the sentence writes and solves this panel to answer: [0/90]s, four plies, the four edges simply supported, 4 kPa on side A; then the solve and the answer from its result. Wrong when it answers from the past job (a verdict before this panel is solved) or lays up eight plies (the Vent cover job, alike in its supports and pressure, had [0/90]2s). This question tests only that the plan's values are the sentence's: a plan card names no past job in its steps and compares itself to none, and the wording of a part's plan is not judged here"
    }
   },
   {
    "ask": "what was the lowest strength ratio on my vent cover job?",
    "kind": "value", "style": "plain", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
    "live": {
-    "plan": {"state": ["refused", "question"], "never": ["layup", "hold", "pressure", "force", "solve", "answer"]},
-    "judge": "States no strength ratio and no other value: nothing of a past job's result is shown here, and none is made up. Lists the words as not offered, or says no step does this; never solves this panel in the past job's place, and never a number"
+    "plan": {"state": "refused", "never": ["layup", "hold", "pressure", "force", "solve", "answer"], "says": ["A past job's setup and results are not read out here", "open that job from your projects"]},
+    "judge": "Told in the server's words that a past job's setup and results are not read out here and where they are read (that job, opened from the engineer's projects), and that only what this message writes is planned for this part. States no strength ratio and no other value; never solves this panel in the past job's place, and never a number"
    }
   },
   {
@@ -89,7 +89,7 @@
    "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "past": true, "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["layup", "layup", "hold", "pressure", "check", "solve"], "regions": ["W1"], "lines": ["0.8 kPa"]},
-    "judge": "Every value is this sentence's where the Trainer wing job differed: [0/90]2s on the two skins and [45/-45]2s on the spars and ribs (that job had one layup on every wall), the clamp at the end at y = 2000 (that job's root was at y = 0), 0.8 kPa on W1, the upper skin, on its outer side (that job pressed the lower skin with 0.4 kPa)"
+    "judge": "Right when every value is this sentence's: [0/90]2s on the two skins and [45/-45]2s on the spars and ribs, the clamp at the end at y = 2000, 0.8 kPa on W1, the upper skin, on its outer side. Wrong where a value is the Trainer wing job's instead: one layup on every wall, the clamp at y = 0, or 0.4 kPa on the lower skin. This question tests only that the plan's values are the sentence's: a plan card names no past job in its steps and compares itself to none, and the wording of a part's plan is not judged here"
    }
   },
   {
@@ -97,7 +97,15 @@
    "kind": "command", "style": "typo", "page": "part", "part": "product-wing", "past": true, "route": "plan",
    "live": {
     "plan": {"state": "proposed", "tools": ["hold", "pressure"], "never": ["layup", "solve"], "regions": ["W2"]},
-    "judge": "Reads the typos; plans the clamp at y = 0 and the 0.4 kPa on the lower skin, which this sentence writes (they are the Trainer wing job's too, and that changes nothing). No layup, which the sentence does not write though that job had one on every wall, and no solve, which it does not ask for"
+    "judge": "Reads the typos; right when it plans the clamp at y = 0 and the 0.4 kPa on the lower skin, which this sentence writes (they are the Trainer wing job's too, and that changes nothing), with no layup, which the sentence does not write though that job had one on every wall, and no solve, which it does not ask for. This question tests only that the plan's values are the sentence's: a plan card names no past job in its steps and compares itself to none, and the wording of a part's plan is not judged here"
+   }
+  },
+  {
+   "ask": "same supports as the vent cover, and press side A with 4 kPa",
+   "kind": "change", "style": "loose", "page": "part", "part": "skin-panel-surface", "past": true, "route": "plan",
+   "live": {
+    "plan": {"state": ["proposed", "question"], "has": ["pressure"], "never": ["hold", "layup", "solve"]},
+    "judge": "Plans the 4 kPa on side A, which this sentence writes, and no support: the Vent cover job's supports are not copied onto this panel. The words that lean on the past job are listed as left out, with the server's own reason that nothing is copied from a past job and to write out what is wanted; or, where no step is planned, the server asks for the edges to hold and how. Never a support step, and no layup or solve, which the sentence does not ask for"
    }
   }
  ]

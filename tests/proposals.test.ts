@@ -264,3 +264,10 @@ test("a card that makes the coupon a plate says that what it cannot set yet is r
   assert.deepEqual(plateLater(lines, making, { test: PLATE_TEST }), lines); // already a plate: its regions were offered
   assert.deepEqual(plateLater(lines, { proposals: [p("width", "25", "mm")] }, { test: "unnotched tension" }), lines);
 });
+
+test("words that lean on a past job are said to copy nothing, not to lean on an earlier message (ADR-0222 amendment 8)", () => {
+  const [line, earlier] = unreadLines([{ quote: "same supports as the vent cover", reason: "past_job" }, { quote: "same thing", reason: "refers_back" }]);
+  assert.equal(line.quote, "same supports as the vent cover");
+  assert.equal(line.words, "nothing is copied from a past job, so write out what you want here");
+  assert.match(earlier.words, /each message is read on its own/);
+});

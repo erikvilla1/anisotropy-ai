@@ -219,7 +219,7 @@ def test_each_problem_with_a_piece_makes_the_setup_incomplete_and_says_where_it_
 
 
 @pytest.mark.parametrize(("path", "value", "words"), [
-    ("pieces.0.hole", "H1", "C1 is a piece of one edge or of one hole: give edge or hole, not both"),
+    ("pieces.0.hole", "H1", "C1 is a piece of one edge, of one hole or of its wall's area: give edge or hole, not both"),
     ("pieces.0.within_mm", [[1, 60, 1], [-1, 20, -1]], "C1's within_mm gives its lower corner first: each of x0, y0 and z0 is at most "
                                                        "x1, y1 and z1"),
     ("pieces.0.within_mm", [[0, 0, 0]], "C1's within_mm is a box, two corners [[x0, y0, z0], [x1, y1, z1]] in mm"),

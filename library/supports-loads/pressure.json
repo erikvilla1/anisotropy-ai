@@ -3,7 +3,7 @@
  "id": "pressure",
  "is": "load",
  "name": "Pressure",
- "means": "A pressure on whole walls, pushing from the side named toward the other, uniform or, with the distribution \"sine\", falling as a double half-sine from its value at the walls' middle to nothing at their sides.",
+ "means": "A pressure on whole walls, or on pieces of a wall's area (a piece with a box and no edge or hole, named as {\"piece\": \"C1\"} in its on), pushing from the side named toward the other, uniform or, on whole walls with the distribution \"sine\", falling as a double half-sine from its value at the walls' middle to nothing at their sides.",
  "states": {
   "id": "L1",
   "is": "pressure",

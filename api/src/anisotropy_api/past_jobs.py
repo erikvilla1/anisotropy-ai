@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import math
 import re
+from difflib import SequenceMatcher
 from typing import Any
 
 from sqlalchemy import Engine
@@ -312,3 +313,36 @@ def closest_at_start(words: str, part_map: dict[str, Any], jobs: list[Any]) -> l
     if not isinstance(part_map, dict) or not isinstance(part_map.get("walls"), list):
         return []
     return _at_start(_ranked((words or "")[:MOST_WORDS] or None, part_map, list(jobs)))
+
+
+# ---------------------------------------------------------------- a question about past jobs on a page that looks none up (amendment 8)
+
+# What a page of the site answers a question about the engineer's own past jobs with: no page looks them up yet (the find is the MCP
+# server's), and the theory pages hold no job. Said in these fixed words before any model is asked.
+NOT_LOOKED_UP_HERE = ("Past jobs cannot be looked up on this page yet.",
+                      "Each job you closed is in your projects: open it there to see its setup and results.",
+                      "To work on a new part, say what to analyse: it is set up from your own words, and nothing is taken from a past job.")
+_A_PAST_JOB = re.compile(r"\b(?:past|previous|earlier|prior|old|closed|last)\s+(?:[\w-]+\s+){0,3}?(?:jobs?|projects?)\b"
+                         r"|\b(?:i|we|who)\s+closed\b|\blast time\b"
+                         r"|\bmy\s+(?:last|previous|old|earlier)\s+(?!questions?\b|messages?\b|answers?\b|sentences?\b|requests?\b)")
+_DONE_BY_US = re.compile(r"\b(?:have|had|did)\s+(?:i|we)\b(\s+(?:already|previously)\b)?")
+_EARLIER = ("before", "already", "previously", "earlier")
+
+
+def _reads_as(word: str, meant: str) -> bool:
+    """A word that is `meant` or a slip of the keys for it ("befroe"): the same first letter and nearly the same letters."""
+    return word == meant or (len(word) >= 5 and word[0] == meant[0] and SequenceMatcher(None, word, meant).ratio() >= 0.8)
+
+
+def asks_about_past_jobs(question: str) -> bool:
+    """Whether a question is about the engineer's own past jobs: it names one as past, closed, old or the last ("a past job like a hat
+    stringer", "the floor beam we closed", "my last floor beam", "last time"), or asks whether they did something before ("have I
+    solved a web plate before?"), a slip of the keys in that last word read too. "Before" inside a sentence is no past job ("does the
+    bond fail before the plies?"), and neither is a closed section."""
+    plain = re.sub(r"\s+", " ", question.replace("’", "'")).strip().lower()
+    if _A_PAST_JOB.search(plain):
+        return True
+    done = _DONE_BY_US.search(plain)
+    words = re.findall(r"[a-z]+", plain)
+    return bool(done and (done.group(1) or (words and any(_reads_as(words[-1], meant) for meant in _EARLIER))))
+

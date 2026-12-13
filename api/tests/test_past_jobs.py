@@ -15,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from anisotropy_api import access, meaning, past_jobs, tool_list
+from anisotropy_api.assistant import ClaudeAssistant
 from anisotropy_api.main import PAST_JOBS, app
 from anisotropy_api.records import CaseRow
 from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, DATABASE_VARIABLE, RECORDING_VARIABLE, AccessSettings
@@ -22,6 +23,7 @@ from anisotropy_api.settings import ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN
 from access_tokens import AUDIENCE, EMAIL, TEAM, key_for, token
 from conftest import TEST_URL, needs_test_database
 from past_job_cases import ANSWER, CLOSER, JOBS, NOW, PAIRS, RESULT_NUMBERS, SETUPS, a_map, close_jobs
+from test_result_answers import StubClient
 
 REPO = Path(__file__).resolve().parents[2]
 BANK = REPO / "tests" / "assistant-questions" / "past-jobs.json"
@@ -225,6 +227,75 @@ def test_the_find_is_one_tool_that_only_reads_and_its_words_say_a_past_job_is_no
     paths = {t.route.path for t in tool_list.every() if t.route is not None}
     assert not any(path.endswith("/case") or "/case/" in path for path in paths)
     assert [t.id for t in tool_list.every() if t.route is not None and t.route.path.startswith(PAST_JOBS)] == ["memory.find_past_jobs"]
+
+
+# ------------------------------------------------- a question about past jobs on a page of the site (ADR-0222 amendment 8)
+
+QUESTIONS = json.loads(BANK.read_text(encoding="utf-8"))["questions"]
+
+
+@pytest.mark.parametrize("question, about_a_past_job", [
+    *[(q["ask"], True) for q in QUESTIONS],
+    ("have we already analysed a hat stringer", True),
+    ("the floor beam we closed, what governed it", True),
+    ("did I do this bracket befor", True),
+    ("does the bond fail before the plies?", False),
+    ("Why would a thin skin fail across its fibres before it fails along them?", False),
+    ("is a closed section stiffer in torsion than an open one", False),
+    ("did I set the units right before I run", False),
+    ("have I got enough plies", False),
+    ("my last question was about buckling", False),
+    ("what is the last ply failure load", False),
+    ("what is a shell element?", False),
+])
+def test_a_question_about_the_engineers_own_past_jobs_is_read_as_one(question, about_a_past_job):
+    assert past_jobs.asks_about_past_jobs(question) is about_a_past_job
+
+
+def test_no_question_of_another_bank_is_taken_for_one_about_past_jobs():
+    taken = []
+    for path in sorted(BANK.parent.glob("*.json")):
+        bank = json.loads(path.read_text(encoding="utf-8"))
+        if bank["feature"] not in ("past-jobs", "past-jobs-at-start"):
+            taken += [(bank["feature"], q["ask"]) for q in bank["questions"] if past_jobs.asks_about_past_jobs(q["ask"])]
+    assert not taken, taken
+
+
+def test_a_page_asked_about_past_jobs_says_it_cannot_look_them_up_and_asks_no_model(monkeypatch):
+    stub = StubClient(json.dumps({"answer": "The theory pages do not cover that yet.", "covered": False, "start": "none"}))
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("claude-opus-5-5", client=stub), raising=False)
+    page = TestClient(app, headers={"X-Anisotropy-Actor": "studio"})  # no lifespan: nothing recorded
+    for question in QUESTIONS:
+        body = page.post("/v1/workspace/questions", json={"question": question["ask"], "kinds": ["coupon"]}).json()
+        assert body["prose"] == list(past_jobs.NOT_LOOKED_UP_HERE) and (body["writer"], body["model"]) == ("template", None), question["ask"]
+        assert body["sources"] == [] and body["covered"] is False and body["start"] is None and body["withheld"] is False
+    assert stub.calls == [], "the server's own words: no model is asked, and none is paid for"
+    said = " ".join(past_jobs.NOT_LOOKED_UP_HERE)
+    assert "cannot be looked up on this page yet" in said and "your projects" in said and not any(ch.isdigit() for ch in said)
+    other = page.post("/v1/workspace/questions", json={"question": "does the bond fail before the plies?", "kinds": ["coupon"]}).json()
+    assert len(stub.calls) == 1 and other["prose"] == ["The theory pages do not cover that yet."], "any other question is the model's, as before"
+
+
+# words a client's model may send a find where the engineer wrote a whole sentence: the part's words alone (the first two are what the
+# real-model check of 2026-12-13 sent)
+PARTS_WORDS = {
+    "Have I solved a web plate with lightening holes before?": "web plate with lightening holes",
+    "Is there a past job like a gearbox housing casting for a lathe?": "gearbox housing casting for a lathe",
+    "any closed job like a hat stringer in compression": "hat stringer in compression",
+    "Find a past job like a round tube spar for a drone motor arm.": "round tube spar for a drone motor arm",
+    "who closed the vertical tail fin job, and when": "vertical tail fin",
+    "past job, short channel bracket, bolted web": "short channel bracket, bolted web",
+}
+
+
+@needs_meaning
+@needs_test_database
+def test_the_parts_words_alone_find_the_same_first_job_as_the_whole_sentence(remembered):
+    # what the MCP stand-in rests on when it answers the part's words with the sentence's answer (mcp-server/tests/conftest.py)
+    engine, _ = remembered
+    assert set(PARTS_WORDS) <= {q["ask"] for q in QUESTIONS}
+    for sentence, words in PARTS_WORDS.items():
+        assert first(engine, None, words) == first(engine, None, sentence), (sentence, words)
 
 
 # ----------------------------------------------------------------------------------------------------- the bank's answers
