@@ -22,7 +22,7 @@ from anisotropy_fea.calculix import CalculixError
 from anisotropy_fea.part_field import FILE as FIELD_FILE
 from anisotropy_fea.part_field import OUTPUT_KEY as FIELD_KEY
 from anisotropy_fea.part_files import ABAQUS_FILE, ANSYS_FILE
-from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
+from anisotropy_fea.part_job import EARLY, EARLY_KEY, MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
 from anisotropy_fea.stopwatch import PIECES, pieces, reset, timed
 from anisotropy_fea.part_settle import DISPLACEMENT_CHECK
 from anisotropy_fea.part_map import read_part_map
@@ -90,6 +90,12 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     assert verdicts["singular point"] == "pass", standing
     assert standing["governing"]["ratio"] == min(w["lowest_strength_ratio"] for w in written["walls"])
     assert twin["name"] == "twin" and twin["passed"] and twin["displacement"] < 0.01 and "CalculiX" not in twin["says"] + twin["not_compared"]
+    # the answer as it stood before the second solver's check, a file of its own the progress lists from the twin stage on and the
+    # outcome never does (ADR-0170 amendment 3): the same numbers, no twin check and no standing
+    early = read(tmp_path / "model" / EARLY)
+    assert early == {**written, "checks": checks} and "standing" not in early
+    assert read(tmp_path / "progress.json")["outputs"] == {EARLY_KEY: str((tmp_path / "model" / EARLY).resolve())}
+    assert EARLY_KEY not in outcome["outputs"]
     # the whole mesh refined until the displacement settled (ADR-0182 amendment 10): 10 mm, then 6.67 and 4.44 mm, the 20 mm strip laid
     # in 22, 32 and 48 rows across (theory Section 20.10), so elements lie more than 2 from its free edges and are compared, and the
     # mesh check counts it 48 elements across, its depth at the clamp's corner in its rows' length across, not the size's
