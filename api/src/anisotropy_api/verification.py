@@ -39,7 +39,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from . import account, specialists
-from .planner import MAX_QUESTION, _billed, asked_back_reason, quotes, reason_of
+from .planner import MAX_QUESTION, NOT_A_QUESTION, _billed, asked_back_reason, quotes, reason_of, said_back
 from .proposals import MAX_QUOTE, _plain
 
 AGENT = "verification"
@@ -477,12 +477,14 @@ def _said_reasons(n: int, entry: dict[str, Any], sentence: str) -> tuple[Said | 
 @dataclass
 class Checked:
     """What the checks make of the model's answer: the targets when it is kept, what the sentence says of the article, the question it
-    asks back, and why it cannot be kept."""
+    asks back, and why it cannot be kept. `said`: words asked back whose one fault is that they do not end as a question (a question
+    with a sentence after it, or an ask worded as "state the value"), which keep every other rule of a question asked back."""
 
     targets: list[Target] = field(default_factory=list)
     article: list[Said] = field(default_factory=list)
     question: str | None = None
     reasons: list[str] = field(default_factory=list)
+    said: str | None = None
 
     @property
     def ok(self) -> bool:
@@ -505,6 +507,8 @@ def check_targets(raw: dict[str, Any], sentence: str, offer: dict[str, Any]) -> 
                 found.reasons.append(reason)
             if listed:
                 found.reasons.append("the answer holds targets and asks a question: it does one or the other")
+            if found.reasons == [NOT_A_QUESTION]:
+                found.said = said_back(question, sentence)
         if found.ok:
             found.question = question.strip()[:MAX_QUESTION]
         return found
@@ -604,7 +608,8 @@ def read_rule(rule: Any, result: dict[str, Any]) -> Checked:
 @dataclass
 class Proposed:
     """What a sentence comes to: a pass rule `proposed` for the engineer to confirm, a `question` asked back, `refused` with why, or
-    `unavailable` with no model."""
+    `unavailable` with no model. `answer`: the model's last answer when it was refused, for a report of the agent's answers to read;
+    no route gives it out."""
 
     state: str
     rule: dict[str, Any] | None = None
@@ -612,6 +617,7 @@ class Proposed:
     reason: str | None = None
     writer: str = "template"
     model: str | None = None
+    answer: dict[str, Any] | None = None
 
 
 def words() -> str:
@@ -621,7 +627,9 @@ def words() -> str:
 
 def propose(assistant: Any, sentence: str, result: dict[str, Any], calls: list) -> Proposed:
     """The pass rule for a sentence on a result: one call to the model, one more with the reasons when its answer fails the checks,
-    then the rule proposed, the question asked back, or `refused` with why. Every call made is added to `calls` (ADR-0120)."""
+    then the rule proposed, the question asked back, or `refused` with why. Words asked back that still do not end as a question
+    after that second call, and keep every other rule of one, are asked as they stand (amendment 2): the engineer is asked, never
+    told the sentence was refused for a question mark. Every call made is added to `calls` (ADR-0120)."""
     offer = offer_of(result)
     system, answer_schema = words(), schema(offer)
     reading = _billed(calls, assistant.targets(view(sentence, offer), answer_schema, system))
@@ -630,11 +638,12 @@ def propose(assistant: Any, sentence: str, result: dict[str, Any], calls: list) 
     checked = check_targets(reading.raw, sentence, offer)
     if not checked.ok:
         again = _billed(calls, assistant.targets(view(sentence, offer, {"answer": reading.raw, "reasons": checked.reasons}), answer_schema, system))
-        if again.raw is None:
-            return Proposed("refused", reason=reason_of(checked.reasons))
-        reading, checked = again, check_targets(again.raw, sentence, offer)
+        if again.raw is not None:
+            reading, checked = again, check_targets(again.raw, sentence, offer)
+        if not checked.ok and checked.said:
+            return Proposed("question", question=checked.said[:MAX_QUESTION], writer=reading.writer, model=reading.model)
         if not checked.ok:
-            return Proposed("refused", reason=reason_of(checked.reasons))
+            return Proposed("refused", reason=reason_of(checked.reasons), answer=reading.raw)
     if checked.question is not None:
         return Proposed("question", question=checked.question, writer=reading.writer, model=reading.model)
     return Proposed("proposed", rule=rule_of(sentence, checked, result), writer=reading.writer, model=reading.model)

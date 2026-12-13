@@ -157,3 +157,13 @@ def test_a_sound_reading_of_each_question_comes_to_what_the_bank_expects_and_a_w
         fewer = copy.deepcopy(question["sound"])
         fewer["targets"].pop()
         assert any("lines, expected" in fault for fault in bank.faults(want, got_for(question, fewer)))
+
+
+def test_a_refused_answer_is_shown_in_the_models_own_words_so_a_report_says_what_was_refused():
+    question = next(q for q in QUESTIONS if q["live"]["target"]["state"] == "proposed")
+    case = CASES[question["case"]]
+    said = {"targets": [], "article": [], "question": "It reads 999 MPa at some point, which one do you mean?"}
+    got = bank.as_got(v.propose(Stored(said), question["ask"], case["result"], []), case)
+    assert got["state"] == "refused" and got["answer"] == said
+    assert bank.shown(got).startswith("refused: ") and "The model's answer: " in bank.shown(got) and "999 MPa at some point" in bank.shown(got)
+    assert "The model's answer" not in bank.shown(got_for(question))

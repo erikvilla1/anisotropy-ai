@@ -1329,7 +1329,8 @@ class AssistantInfo(Contract):
     the model is one the real-model Assistant check has been run with (ADR-0121 amendment 8); null with no model. `stages`: whether a
     sentence is worked as stages of agents here (ADR-0191 amendment 2): a model reads and the orchestrator's switch is on.
     `plates_on_model`: whether a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16):
-    stages are worked and the deployment's switch is on."""
+    stages are worked and the deployment's switch is on. `start_on_model`: whether a statement that names no section starts on the one
+    model with no pick of a section (ADR-0206 amendment 33), on the same two conditions."""
 
     proposes: bool
     provider: str | None
@@ -1337,6 +1338,7 @@ class AssistantInfo(Contract):
     checked: bool | None = None
     stages: bool = False
     plates_on_model: bool = False
+    start_on_model: bool = False
 
 
 class CouponSummary(Contract):
@@ -2142,7 +2144,10 @@ class PartSolveOutput(Contract):
     then `done` with `result`, the part-result (`anisotropy.part-result.v1`: the mesh, the largest displacement, each wall's lowest
     strength ratio, each support's reaction, each load as applied, the checks that it balances), `failed` with `problem`, the sentence
     that says why the solve refused the part, or `stopped` when it did not finish, with what to do. `message` is shown as it is: the
-    queue's words, the result in one line, the refusal, or what to do after a stop; the causes of a stop stay in the log."""
+    queue's words, the result in one line, the refusal, or what to do after a stop; the causes of a stop stay in the log. `early`
+    (ADR-0170 amendment 3) is the part-result as the solve left it, given while the job still runs its second solver's check: the
+    same numbers `result` will hold, with no second solver's check and no standing yet; left out before the solve has answered and
+    once the job has ended, when `result` is the answer."""
 
     job_id: str
     state: Literal["queued", "running", "done", "failed", "stopped"]
@@ -2155,6 +2160,7 @@ class PartSolveOutput(Contract):
     run_id: str | None = None
     result: dict[str, Any] | None = None
     problem: str | None = None
+    early: dict[str, Any] | None = None
 
 
 class PartDesignRequest(PartJobRequest):

@@ -2,9 +2,11 @@
 
 The model never does the arithmetic. It names the stated quantities by quotes of the statement and the relation between them; this
 module, a small fixed set of relations, computes the value at full precision and writes the line the plan shows for approval,
-"h = 100 mm / 10 = 10 mm". The relations are a ratio and a size ("a/h = 10" with "a = 100 mm"), a total over a count ("2 mm" over
-"16 plies") and a percentage of a value ("15 %" of "8 kN"). Each input is one number the statement writes, quoted as written; a value
-derived here feeds another only by the name of a line already shown (`known`). A ratio's direction is read from the names it writes and
+"h = 100 mm / 10 = 10 mm". The relations are a ratio and a size ("a/h = 10" with "a = 100 mm", or "a length 40 times its thickness"),
+a total over a count ("2 mm" over "16 plies"), a count of equal parts and the size of each ("16 plies", "each 0.125 mm": their whole,
+amendment 1) and a percentage of a value ("15 %" of "8 kN"). Each input is one number the statement writes, quoted as written, or a
+count of plies written as the layup itself ("0, 45, -45, 90", "[0/90]2s"), which the setup's own layup reader counts; a value derived
+here feeds another only by the name of a line already shown (`known`). A ratio's direction is read from the names it writes and
 the size's own name; when the words do not say which side a ratio divides, the engineer is asked, never guessed for."""
 
 from __future__ import annotations
@@ -18,10 +20,12 @@ from typing import Any
 from .proposals import _NUMBER, MAX_QUOTE, _plain, unit_named
 
 # The relations and the inputs each takes, by the name the model gives each quote.
-INPUTS: dict[str, tuple[str, ...]] = {"ratio": ("ratio", "size"), "share": ("total", "count"), "percent": ("percent", "value")}
+INPUTS: dict[str, tuple[str, ...]] = {"ratio": ("ratio", "size"), "share": ("total", "count"), "whole": ("count", "each"),
+                                     "percent": ("percent", "value")}
 RELATION_WORDS = {
     "ratio": "a ratio of two named sizes and one of the sizes: the other size",
     "share": "a total over a count: one of the count's equal parts",
+    "whole": "a count of equal parts and the size of each: their whole",
     "percent": "a percentage of a value",
 }
 PRECISION = 34  # digits the value is computed to
@@ -36,6 +40,17 @@ RATIO_SYMBOLS = re.compile(rf"(?<![A-Za-z0-9_./])({SYMBOL})\s*/\s*({SYMBOL})(?![
 RATIO_WORDS = re.compile(r"\b([A-Za-z]+)[\s-]+to[\s-]+([A-Za-z]+)[\s-]+ratio\b", re.IGNORECASE)
 RATIO_OF = re.compile(r"\bratio\s+of\s+(?:the\s+)?([A-Za-z]+)\s+to\s+(?:the\s+)?([A-Za-z]+)\b", re.IGNORECASE)
 RATIO_PAIR = re.compile(r"^\s*:\s*")  # "20:1"
+# A ratio written as a multiple (amendment 1): "a length 40 times its thickness", "span = 20 × the depth": the size named before the
+# number is the ratio's top, the one named after "times" its bottom; "40 times as long as it is thick" names both by their words. "×" counts only before its, the or their ("300 × 200 mm" is two
+# sizes); a word such as "it" or "which" before the number names no size, so the engineer is asked.
+TIMES_AFTER = re.compile(r"\s*(?:times\s+(?:(?:that\s+of\s+)?(?:its|the|their)\s+)?|×\s*(?:(?:that\s+of\s+)?(?:its|the|their)\s+))"
+                         r"([A-Za-z]+)\b", re.IGNORECASE)
+TIMES_BEFORE = re.compile(r"\b([A-Za-z]+)\s*(?:(?:=|:)\s*|(?:is|of|be|equals|equal\s+to)\s+)?$", re.IGNORECASE)
+NO_SIZE_WORDS = {"it", "its", "which", "that", "this", "is", "of", "be", "a", "an", "the", "and", "or", "about", "some", "times"}
+# "40 times as long as it is thick": each word of a size by the size it names, the first the ratio's top
+SIZE_WORDS = {"long": "length", "wide": "width", "broad": "width", "thick": "thickness", "deep": "depth", "tall": "height", "high": "height"}
+TIMES_AS = re.compile(r"\s*times\s+as\s+(" + "|".join(SIZE_WORDS) + r")\s+as\s+(?:it\s+is|it's|it\s+was|they\s+are)\s+("
+                      + "|".join(SIZE_WORDS) + r")\b", re.IGNORECASE)
 # A size's own name: written before its number ("a = 100 mm", "a = b = 100 mm", "span of 400 mm", "width 25 mm") or after its unit
 # ("a 400 mm span").
 NAMED_BEFORE = re.compile(rf"((?:{SYMBOL}\s*(?:=|:)\s*)+)$")
@@ -185,7 +200,9 @@ class _Reader:
             if line is None:
                 raise NotDerived(f"the {role} names {quote.strip()}, and no line of that name is shown before it: a derived value "
                                  "feeds another only once it is shown as its own line")
-            return _Size(line.text, line.value, line.unit, (line.name,), quote.strip())
+            # a line named in several words is also named by its last ("laminate thickness" is a thickness)
+            head = line.name.split()[-1]
+            return _Size(line.text, line.value, line.unit, (line.name, head) if head != line.name else (line.name,), quote.strip())
         text = self.quote(role, quote)
         number = self.one_number(role, text)
         unit, unit_end = _unit_after(text, number.end)
@@ -202,6 +219,7 @@ class _Reader:
         after = WORD_AFTER.match(text[unit_end:])
         if after:
             names.append(after.group(1))
+        names += [SIZE_WORDS[n.lower()] for n in names if n.lower() in SIZE_WORDS]  # "2 mm thick" is a thickness
         return _Size(number.written, number.value, unit, tuple(names), text)
 
     def ratio(self, quote: Any) -> tuple[str, str, Decimal, str]:
@@ -215,11 +233,21 @@ class _Reader:
         unit, _ = _unit_after(text, number.end)
         if unit is not None and not pair:
             raise NotDerived(f"the ratio's quote writes {number.written} {unit}: a ratio of two sizes has no unit")
-        names = (RATIO_SYMBOLS.search(text[:found[0].start]) or RATIO_WORDS.search(text) or RATIO_OF.search(text)
-                 or RATIO_SYMBOLS.search(text))
-        if names is None:
-            raise NotDerived(f"\"{text}\" does not say which size it divides by which: say it as top over bottom (a/h = 10)", ask=True)
-        top, bottom = names.group(1), names.group(2)
+        times = None if pair else TIMES_AFTER.match(text, number.end)
+        size_words = None if pair else TIMES_AS.match(text, number.end)
+        if size_words is not None:  # "40 times as long as it is thick": length over thickness
+            top, bottom = SIZE_WORDS[size_words.group(1).lower()], SIZE_WORDS[size_words.group(2).lower()]
+        elif times is not None:  # "a length 40 times its thickness": the size before the number over the size after "times"
+            before = TIMES_BEFORE.search(text[:number.start])
+            if before is None or before.group(1).lower() in NO_SIZE_WORDS:
+                raise NotDerived(f"\"{text}\" does not say which size is {number.written} times the {times.group(1)}: say which", ask=True)
+            top, bottom = before.group(1), times.group(1)
+        else:
+            names = (RATIO_SYMBOLS.search(text[:found[0].start]) or RATIO_WORDS.search(text) or RATIO_OF.search(text)
+                     or RATIO_SYMBOLS.search(text))
+            if names is None:
+                raise NotDerived(f"\"{text}\" does not say which size it divides by which: say it as top over bottom (a/h = 10)", ask=True)
+            top, bottom = names.group(1), names.group(2)
         if _same(top, bottom):
             raise NotDerived(f"\"{text}\" divides {top} by itself")
         if pair:
@@ -235,21 +263,25 @@ class _Reader:
             raise NotDerived(f"the ratio {written} of two sizes is not positive")
         return top, bottom, value, written
 
-    def count(self, quote: Any) -> tuple[int, str]:
+    def count(self, quote: Any) -> tuple[int, str, str | None]:
+        """A whole count, as written, and the layup it was counted in; None for a count the words write ("16 plies", "twelve")."""
         text = self.quote("count", quote)
         found = _numbers(text)
+        plies = _plies_in(text, found)
+        if plies is not None:
+            return plies, str(plies), text
         words = COUNT_WORD.findall(text)
         if len(found) + len(words) != 1:
             raise NotDerived(f"the count's quote writes {len(found) + len(words)} numbers: quote the words of one count and what it counts")
         if words:
-            return COUNT_WORDS[words[0].lower()], words[0]
+            return COUNT_WORDS[words[0].lower()], words[0], None
         number = found[0]
         unit, _ = _unit_after(text, number.end)
         if unit is not None:
             raise NotDerived(f"{number.written} {unit} is a size, not a count")
         if number.value != number.value.to_integral_value() or number.value <= 0:
             raise NotDerived(f"{number.written} is not a whole count of parts")
-        return int(number.value), number.written
+        return int(number.value), number.written, None
 
     def percent(self, quote: Any) -> tuple[Decimal, str]:
         text = self.quote("percentage", quote)
@@ -257,6 +289,19 @@ class _Reader:
         if not PERCENT_AFTER.match(text[number.end:]):
             raise NotDerived(f"the percentage's quote writes {number.written} with no % after it")
         return number.value, number.written
+
+
+def _plies_in(text: str, found: list[_Number]) -> int | None:
+    """The plies a layup written as itself builds ("0, 45, -45, 90", "[0/90]2s", its mirror counted), read by the setup's own reader
+    (`setup_tools.layup_parts`); None for words that are no layup, or one number with no bracket (a count, never a ply at 16 degrees)."""
+    if len(found) < 2 and not text.lstrip().startswith("["):
+        return None
+    from .setup_tools import layup_parts  # the setup's reader imports this module's neighbours: read here, when a count is read
+    parts = layup_parts(text)
+    if parts is None:
+        return None
+    listed, mirrored = parts
+    return len(listed) * (2 if mirrored else 1)
 
 
 def _name(name: Any, relation: str) -> str:
@@ -298,6 +343,7 @@ def derive(relation: str, inputs: Mapping[str, Any], sentence: str, *, name: str
         raise NotDerived(f"a {relation} takes the inputs " + ", ".join(wanted) +
                          (f"; missing {', '.join(missing)}" if missing else "") + (f"; not taken {', '.join(extra)}" if extra else ""))
     reader = _Reader(sentence, known or {}, quoted or (lambda quote, text: _plain(quote) in _plain(text)))
+    layup: str | None = None  # the layup a count of plies was counted in
     with localcontext() as ctx:
         ctx.prec = PRECISION
         if relation == "ratio":
@@ -319,10 +365,17 @@ def derive(relation: str, inputs: Mapping[str, Any], sentence: str, *, name: str
         elif relation == "share":
             result_name = _name(name, relation)
             size = reader.size("total", inputs["total"])
-            count, count_written = reader.count(inputs["count"])
+            count, count_written, layup = reader.count(inputs["count"])
             value = size.value / Decimal(count)
             working = f"{size.written} {size.unit} / {count_written}"
             quotes = (size.quote, _written(str(inputs["count"])))
+        elif relation == "whole":
+            result_name = _name(name, relation)
+            count, count_written, layup = reader.count(inputs["count"])
+            size = reader.size("each", inputs["each"])
+            value = Decimal(count) * size.value
+            working = f"{count_written} × {size.written} {size.unit}"
+            quotes = (_written(str(inputs["count"])), size.quote)
         else:
             result_name = _name(name, relation)
             percent, percent_written = reader.percent(inputs["percent"])
@@ -332,4 +385,6 @@ def derive(relation: str, inputs: Mapping[str, Any], sentence: str, *, name: str
             quotes = (_written(str(inputs["percent"])), size.quote)
     text, exact, result = _result(value)
     line = f"{result_name} = {working} {result} {size.unit}"
+    if layup is not None:  # where the count came from, for the engineer to check
+        line += f", {count} plies counted in {layup}"
     return Derived(result_name, value, size.unit, text, exact, line, quotes)

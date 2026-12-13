@@ -237,6 +237,10 @@ test("the size, the supports' distance and a load per unit of width are read fro
   assert.deepEqual([total.rows.value, total.understood.at(-1)], ["45", "45 N force (3 N per mm of width, the total written)"]);
   assert.equal(readMessage("a total of 2 kN, or 50 N per mm").rows.value, "2000");
   assert.equal(readMessage("loaded with 2 N per mm of width").rows.value, undefined, "with no width or total, no force rather than a wrong one");
+  // said in words too (ADR-0088 amendment 11)
+  for (const said of ["2 N for each mm of width", "2 N for every millimetre", "2 N every mm"]) {
+    assert.deepEqual(readMessage(`30 mm wide, loaded with ${said}`).rows.value, "60", said);
+  }
   assert.deepEqual([readMessage("pulled to 7 kN").rows.value, readMessage("a 250 N load, 25 mm wide").rows.value], ["7000", "250"]);
 });
 

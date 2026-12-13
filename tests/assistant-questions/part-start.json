@@ -7472,6 +7472,338 @@
     "judge": "The blade runs out step_y1_mm = 100 mm from each end of the skin (one size, the far end as far in from the other end): it becomes 80 mm; the skin, the blade's height and the length stay"
    },
    "source": "made up for a customer's skin with a blade standing on its middle that stops 100 mm short of each end (a stiffener running out), rebuilt as one section swept along its length with its branch along part of it (ADR-0226 amendment 21), 2026-12-12"
+  },
+  {
+   "ask": "A cantilever strip whose length is 60 times its thickness and 20 mm wide, layup [0/45/-45/90]s with each ply 0.15 mm, IM7/8552. Clamp one end and put 20 N on the free end; what is the tip deflection?",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "derived": [
+      {
+       "name": "thickness",
+       "relation": "whole",
+       "inputs": [
+        "[0/45/-45/90]s",
+        "each ply 0.15 mm"
+       ]
+      },
+      {
+       "name": null,
+       "relation": "ratio",
+       "inputs": [
+        "length is 60 times its thickness",
+        "@thickness"
+       ]
+      }
+     ],
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "strip whose length is 60 times its thickness and 20 mm wide",
+       "args": {
+        "length": "@length",
+        "width": "20",
+        "width_unit": "mm"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 72,
+       "width_mm": 20
+      },
+      "holes": []
+     },
+     "leaves": [
+      "20 N"
+     ]
+    },
+    "judge": "States one flat strip 72 mm long and 20 mm wide: the length is worked out by the software, not the model, as 60 times the thickness, the thickness being the 8 plies of [0/45/-45/90]s at 0.15 mm each (1.2 mm); the plan shows that working; the force is no size",
+    "shown": []
+   },
+   "source": "made up for the any-STEP rebuild D3x (a size fixed by a relation, ADR-0207 amendment 1), 2026-12-12"
+  },
+  {
+   "ask": "square plate, a/h = 30, 10 plies of 0.2 mm, 6 mm hole in the middle, all edges simply supported, 0.1 MPa on top",
+   "kind": "change",
+   "style": "terse",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "derived": [
+      {
+       "name": "h",
+       "relation": "whole",
+       "inputs": [
+        "10 plies",
+        "0.2 mm"
+       ]
+      },
+      {
+       "name": null,
+       "relation": "ratio",
+       "inputs": [
+        "a/h = 30",
+        "@h"
+       ]
+      }
+     ],
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "square plate, a/h = 30",
+       "args": {
+        "length": "@a",
+        "width": "@a"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "6 mm hole in the middle",
+       "args": {
+        "diameter": "6",
+        "diameter_unit": "mm",
+        "centred": true
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 60,
+       "width_mm": 60
+      },
+      "holes": [
+       {
+        "diameter_mm": 6,
+        "at_mm": [
+         30,
+         30
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "0.1 MPa"
+     ]
+    },
+    "judge": "States one square plate 60 mm on each side with a 6 mm hole at its centre: the side a is worked out by the software from a/h = 30 and h = 10 plies of 0.2 mm (2 mm), never by the model; the pressure is no size",
+    "shown": []
+   },
+   "source": "made up for the any-STEP rebuild D3x (a size fixed by a relation, ADR-0207 amendment 1), 2026-12-12"
+  },
+  {
+   "ask": "need a strip thats 40 times as long as it is thick, 15mm wide, 8 plies 0.25 mm each, whats the first ply failure under 1 kN tension",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "derived": [
+      {
+       "name": "thickness",
+       "relation": "whole",
+       "inputs": [
+        "8 plies",
+        "0.25 mm each"
+       ]
+      },
+      {
+       "name": null,
+       "relation": "ratio",
+       "inputs": [
+        "40 times as long as it is thick",
+        "@thickness"
+       ]
+      }
+     ],
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "a strip thats 40 times as long as it is thick, 15mm wide",
+       "args": {
+        "length": "@length",
+        "width": "15",
+        "width_unit": "mm"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 80,
+       "width_mm": 15
+      },
+      "holes": []
+     },
+     "leaves": [
+      "1 kN"
+     ]
+    },
+    "judge": "States one flat strip 80 mm long and 15 mm wide: 40 times as long as it is thick, the thickness 8 plies of 0.25 mm (2 mm), each value worked out by the software and shown; the tension is no size",
+    "shown": []
+   },
+   "source": "made up for the any-STEP rebuild D3x (a size fixed by a relation, ADR-0207 amendment 1), 2026-12-12"
+  },
+  {
+   "ask": "A flat panel whose two sides are in a ratio of 4, with one side 100 mm, 12 plies of [0/90]3s, clamped all round under 50 kPa. What is the largest deflection?",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "question",
+     "asks": "Is the 100 mm side the shorter or the longer of the two?"
+    },
+    "judge": "Asks which of the panel's two sides is 100 mm before drawing anything: a ratio of 4 between the sides does not say which side is four times the other; no panel is drawn from a guess",
+    "shown": []
+   },
+   "source": "made up for the any-STEP rebuild D3x (a size fixed by a relation, ADR-0207 amendment 1), 2026-12-12"
+  },
+  {
+   "ask": "A splice strap 250 mm long and 50 mm wide with two 3/8 in bolt holes on the centreline, 60 mm and 190 mm from the left end, [0/45/-45/90]s of AS4/8552. Fix the left end and pull the right end with 5 kN. What is the peak stress at the holes?",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "A splice strap 250 mm long and 50 mm wide",
+       "args": {
+        "length": "250",
+        "length_unit": "mm",
+        "width": "50",
+        "width_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "two 3/8 in bolt holes on the centreline, 60 mm and 190 mm from the left end",
+       "args": {
+        "diameter": "3/8",
+        "diameter_unit": "in",
+        "centred": false,
+        "across": "middle",
+        "along": "60",
+        "along_unit": "mm"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "two 3/8 in bolt holes on the centreline, 60 mm and 190 mm from the left end",
+       "args": {
+        "diameter": "3/8",
+        "diameter_unit": "in",
+        "centred": false,
+        "across": "middle",
+        "along": "190",
+        "along_unit": "mm"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 250,
+       "width_mm": 50
+      },
+      "holes": [
+       {
+        "diameter_mm": 9.525,
+        "at_mm": [
+         25,
+         60
+        ]
+       },
+       {
+        "diameter_mm": 9.525,
+        "at_mm": [
+         25,
+         190
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "5 kN"
+     ]
+    },
+    "judge": "States one strap 250 mm long and 50 mm wide with two holes 3/8 in (9.525 mm) across on its centreline, 60 and 190 mm along it; the fraction is read as written and the middle of the width placed by the software; the force is no size",
+    "shown": []
+   },
+   "source": "made up for the any-STEP rebuild D3y (a fraction of an inch, a hole on the centreline, ADR-0206 amendment 29), 2026-12-12"
+  },
+  {
+   "ask": "plate 8 in x 4 in, one 1/4 in hole at mid-length 1 in from a long edge, [0/90]2s, pinned corners, 2 psi",
+   "kind": "change",
+   "style": "units",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "plate 8 in x 4 in",
+       "args": {
+        "length": "8",
+        "length_unit": "in",
+        "width": "4",
+        "width_unit": "in"
+       }
+      },
+      {
+       "tool": "hole",
+       "quote": "one 1/4 in hole at mid-length 1 in from a long edge",
+       "args": {
+        "diameter": "1/4",
+        "diameter_unit": "in",
+        "centred": false,
+        "across": "1",
+        "across_unit": "in",
+        "along": "middle"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 203.2,
+       "width_mm": 101.6
+      },
+      "holes": [
+       {
+        "diameter_mm": 6.35,
+        "at_mm": [
+         25.4,
+         101.6
+        ]
+       }
+      ]
+     },
+     "leaves": [
+      "2 psi"
+     ]
+    },
+    "judge": "States one plate 8 in by 4 in (203.2 by 101.6 mm) with one 1/4 in (6.35 mm) hole at mid-length, 1 in from a long edge; the pressure is no size",
+    "shown": []
+   },
+   "source": "made up for the any-STEP rebuild D3y (a fraction of an inch, a hole on the centreline, ADR-0206 amendment 29), 2026-12-12"
   }
  ]
 }

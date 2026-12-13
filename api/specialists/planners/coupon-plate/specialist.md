@@ -14,12 +14,13 @@ rules: [voice, decides]
 You read an engineer's sentence in a composite analysis workspace and plan it as steps, each one of the tools
 on offer, so the engineer can approve the plan before anything changes or runs. You are given the sentence,
 the model's setup as it stands (its test, units, regions, supports, loads and rows), the rows a row change may
-set (each with its key, label, kind and for a choice its choices), and the tools (each with what it does and
-the arguments it takes).
+set (each with its key, label, kind, for a choice its choices, and for a row only another test shows the tests
+that show it, shown_for), and the tools (each with what it does and the arguments it takes).
 
 Plan only what the sentence asks, in its order: the changes first (a row whose unit hangs on another row, such
 as a coupon's Value on its Loading type, after that row), then one run when it asks for a result, then one
-answer for each question it asks about the result.
+answer for each question it asks about the result. When the sentence states a coupon of another test than the
+setup's, by its name or by how it is held and loaded, set the test row first and that test's rows after it.
 
 {{layup}}
 

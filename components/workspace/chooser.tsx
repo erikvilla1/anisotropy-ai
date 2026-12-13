@@ -10,7 +10,7 @@ import { printed } from "@/lib/studio-colors";
 import { MAX_MESSAGE, StudioError, askDraft, askPartStart, assistantInfo, designNamed, drawPart, listJobs, listProjects, noProjectStore, type ProjectRecord } from "@/lib/studio-api";
 import { browserStorage, tabStorage, useOffered } from "@/components/studio/project-context";
 import { draftOutcome, putDraft, routeWorkspace, withAnswer, type Draft } from "@/lib/draft";
-import { namedDesignStarts, plateNeedsAPart, plateStartsOnModel, putPartStart, startOutcome, startsAPart, statesSizes, type PartStart } from "@/lib/part-start";
+import { namedDesignStarts, plateNeedsAPart, plateStartsOnModel, putPartStart, startOutcome, startsAPart, statesSizes, unplacedGoesTo, type PartStart } from "@/lib/part-start";
 import { canCarry } from "@/lib/handoff";
 import { isTestEnabled } from "@/lib/enabled-tests";
 import { problemLines } from "@/lib/laminate-chat";
@@ -267,7 +267,14 @@ export function WorkspaceChooser({ apiBaseUrl }: { apiBaseUrl: string }) {
     else if (ask.route === "draft") await draft(text);
     else if (modelReads && startsAPart(text, ask)) await startPart(text, () => (ask.route === "workspace-open" ? carry(ask.target, text) : setUnplaced(text)));
     else if (ask.route === "workspace-open") carry(ask.target, text);
-    else setUnplaced(text);
+    else {
+      // a statement that names no section: where the deployment says so it is worked on the one model, or answered by the FEA
+      // assistant when it is a question, and no pick of a section is shown (ADR-0206 amendment 33)
+      const to = unplacedGoesTo(text, ask, { startOnModel: staged.current && info?.start_on_model === true });
+      if (to === "model") await startPart(text, () => setUnplaced(text));
+      else if (to === "fea") carry("fea", text);
+      else setUnplaced(text);
+    }
   }
 
   return (

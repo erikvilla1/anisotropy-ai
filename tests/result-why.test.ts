@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { asksWhy, factsOf, headed, HEADING_ROOM, readAt, whyLines } from "../lib/result-why";
+import { asksWhy, factsOf, headed, HEADING_ROOM, readAt, whyLines, withheldNote } from "../lib/result-why";
 import { readResultAnswer, StudioError, type ResultAnswer } from "../lib/studio-api";
 
 const FAILURE = { id: "engine:5-failure", document: "Laminate theory", title: "5. Failure" };
@@ -69,6 +69,15 @@ test("with no answer written the page says so and names the sections the questio
   const withheld = whyLines(answer({ writer: "template", model: null, prose: [], covered: false, withheld: true, reason: "73", sources: [FAILURE] }), false);
   assert.equal(withheld.note, "The answer held a number the results do not, so it is not shown. See: Laminate theory, 5. Failure.");
   assert.equal(whyLines(answer({ prose: [], covered: false, sources: [] }), false).note, "Not answered in words yet.");
+});
+
+test("an answer set aside as cut short or not read where asked says so, not that it held a number (ADR-0102 amendment 10)", () => {
+  const cut = whyLines(answer({ writer: "template", model: null, prose: [], covered: false, withheld: true, reason: "the model's answer was cut short: a sentence trails off", sources: [] }), false);
+  assert.equal(cut.note, "The answer was cut short, so it is not shown.");
+  const elsewhere = whyLines(answer({ writer: "template", model: null, prose: [], covered: false, withheld: true,
+    reason: "not read where asked: the answer gives 3.513, the value between plies 2 and 3, and the question asks for the interface between plies 3 and 4", sources: [FAILURE] }), false);
+  assert.equal(elsewhere.note, "The answer did not give the value where it was asked, so it is not shown. See: Laminate theory, 5. Failure.");
+  assert.equal(withheldNote(null), "The answer held a number the results do not, so it is not shown.");
 });
 
 test("a sentence that names a program is left out, and an answer of only such sentences is no answer (ADR-0091)", () => {

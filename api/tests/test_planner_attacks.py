@@ -513,11 +513,11 @@ def test_plies_that_differ_in_thickness_are_planned_one_per_ply_row():
     that copies the sentence's thicknesses there is kept, each number with the unit written beside it."""
     offered = {r["key"]: r for r in planner.offered_rows(PLATE)}
     assert "one per ply row, bottom first" in offered["ply_thickness"]["takes"]
-    said = "Every ply is 0.1 mm thick except the middle (fourth) ply, a 90 degree ply 0.4 mm thick."
-    each = plan(step("row", said, key="ply_thickness", value="0.1, 0.1, 0.1, 0.4, 0.1, 0.1, 0.1", unit="mm"))
+    said = "The plies are 0.15 mm each, but the second one up is thicker at 0.3 mm."
+    each = plan(step("row", said, key="ply_thickness", value="0.15, 0.3, 0.15, 0.15, 0.15", unit="mm"))
     kept = planner.check_plan(each, said, PLATE)
     assert kept.ok, kept.reasons
-    made = planner.check_plan(plan(step("row", said, key="ply_thickness", value="0.1, 0.2, 0.4", unit="mm")), said, PLATE)
+    made = planner.check_plan(plan(step("row", said, key="ply_thickness", value="0.15, 0.2, 0.3", unit="mm")), said, PLATE)
     assert not made.ok and any("0.2 is not a number the sentence writes" in r for r in made.reasons)
 
 

@@ -20,7 +20,8 @@ too (amendment 8). When ours answers, CalculiX solves the same mesh as its twin 
 (`part_shell.second_solver_check`, the stage `twin`), and the answer's checks gain the twin check: passed, failed, or not run with
 why; a part's natural frequencies, and a buckling answer's factors beside its static twin, are checked by CalculiX's frequency or
 buckle step on the same mesh (`part_modes.modes_twin_check`, ADR-0202 amendment 2). The answer stands whatever the twin does, and a
-job that stops during the twin leaves the answer written. Last, the answer's
+job that stops during the twin leaves the answer written. Before the twin starts the job tells the answer as it stands: a file of its
+own (`EARLY`) that its progress lists from then on (`EARLY_KEY`, ADR-0170 amendment 3), for whoever follows the job to show. Last, the answer's
 checks are read into one standing (`part_standing`, ADR-0186 amendment 1), `standing` in the part-result, that every answer about the
 result opens with: whether it is to be trusted, its governing value, and each check's verdict; an answer whose standing cannot be read
 is written without one.
@@ -72,6 +73,9 @@ STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, REFINE_STAGE, STUDY_ST
 # ADR-0171 amendment 7: the `cases` stage); then the second solver's check of a part our shell answers
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
+EARLY = "part-result-early.json"
+EARLY_KEY = "part_result_early"  # the key the progress lists the answer under while a second solver still checks it (ADR-0170
+# amendment 3): the part-result as the solve left it, with no second solver's check and no standing yet. The outcome never lists it
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
 # (`part_solve.most_elements_for`: 23,460 of 16 plies, 12,993 of 32, 4,853 of 64; ADR-0064 amendment 6). A solver container has
 # 8 GiB (standard-3, ANISOTROPY_SOLVER_MEMORY_GIB in wrangler.jsonc), holds the API's own process beside the job, and runs one job, which the queue stops
@@ -205,6 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     done: list[str] = []
     timings: dict[str, float] = {}
     clock: dict = {"stage": None, "at": began}
+    early: dict[str, str] = {}  # the answer before the second solver's check, once written: what the progress lists from then on
 
     def progress(stage: str | None) -> None:
         now = time.monotonic()
@@ -212,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
             done.append(clock["stage"])
             timings[f"{clock['stage']}_s"] = round(now - clock["at"], 1)
         clock.update(stage=stage, at=now)
-        _write(args.progress, {"stage": stage, "done": list(done), "stages": list(STAGES), "outputs": {}, "coupon": None, "attempt": None,
+        _write(args.progress, {"stage": stage, "done": list(done), "stages": list(STAGES), "outputs": dict(early), "coupon": None, "attempt": None,
                                "timings": {**timings, **pieces()}})  # the stages' seconds, then what they were spent on (`stopwatch`)
 
     def end(status: str, message: str, outputs: dict | None = None, summary: dict | None = None) -> int:
@@ -267,6 +272,10 @@ def main(argv: list[str] | None = None) -> int:
         answer["load_cases"] = load_cases["cases"]
     report = args.out / REPORT
     _write(report, answer)
+    if answer.get("analysis") == "frequencies" or answer["solver"]["name"] == SOLVER:  # a second solver checks this answer next, for
+        # most of the job's time on a large mesh: the answer as it stands is told now, a file of its own that is never written again
+        _write(args.out / EARLY, answer)
+        early[EARLY_KEY] = str((args.out / EARLY).resolve())
     if answer.get("analysis") == "frequencies":  # CalculiX's frequency step on the same mesh (ADR-0202 amendment 2)
         progress("twin")
         try:

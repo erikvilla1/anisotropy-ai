@@ -27,10 +27,12 @@ STEPS: tuple[Tool, ...] = (
          words="A flat panel, plate, strip or laminate of rectangular outline: length and width, each as written, with length_unit and "
                "width_unit, the unit of length the sentence writes for each (one unit written once for both sizes is the unit of both)."),
     Tool(group=GROUP, name="hole", kind="changes", fits=PART, doors=START, carries="hole",
-         words="One round hole through the panel: diameter as written, with diameter_unit; then where it is: centred true when the "
+         words="One round hole through the panel: diameter as written, with diameter_unit (a fraction of an inch as written, \"1/4\"); "
+               "then where it is: centred true when the "
                "sentence says the centre or the middle of the panel, or across (how far its centre is across the width from one long edge) "
-               "and along (how far along the length from one end), each as written, with across_unit and along_unit. Where the sentence "
-               "does not say where the hole is, centred is false and across and along are null."),
+               "and along (how far along the length from one end), each as written, with across_unit and along_unit; across is middle, "
+               "with no unit, for a hole on the centreline that runs along the length, and along is middle for one at mid-length. Where "
+               "the sentence does not say where the hole is, centred is false and across and along are null."),
     Tool(group=GROUP, name="use_design", kind="changes", fits=PART, doors=START, carries="design",
          words="A design of the library drawn at the engineer's sizes, when one of the designs shown is the part the sentence describes: "
                "design, its id as shown; sizes, one entry for each of the design's named sizes that the sentence gives: name (the "

@@ -472,14 +472,16 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
 
 @needs_test_database
 def test_a_list_refused_twice_is_refused_with_the_reasons_and_a_question_is_asked_back(staged, monkeypatch):
-    bad = listed(stage(["fea"], "Run the check on 12 plies", ["tell me what governs"]))
+    # (a fault of a stage's line alone no longer refuses a second list, amendment 19: this list's words are not the sentence's)
+    bad = listed(stage(["fea"], "Run the check", ["tell me which of the 12 plies governs"]))
     model = scripted(monkeypatch, bad, bad, listed(question="Which part should carry the plies?"))
     client = staged.client
     pid = project(client, {"wing": capped()}, kind="wing")
     body = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()
     assert (body["state"], body["stages"], body["withheld"], body["calls"]) == ("refused", [], True, 2)
-    assert "its line writes 12, which the sentence does not" in body["reason"]
-    assert json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"] == ["stage 1: its line writes 12, which the sentence does not"]
+    assert "is not words of the sentence" in body["reason"]
+    told = json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"]
+    assert len(told) == 1 and told[0].startswith("stage 1: ") and "is not words of the sentence" in told[0]
     asked = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()
     assert (asked["state"], asked["question"], asked["stages"]) == ("question", "Which part should carry the plies?", [])
     moved = client.post(f"/v1/projects/{pid}/requests/{asked['id']}/advance").json()
@@ -730,6 +732,31 @@ def test_a_list_that_leaves_a_stated_quantity_in_no_stage_is_asked_again_with_wh
     assert refused["state"] == "refused" and refused["stages"] == [] and "[0/45/-45/90]2s, 350 N, 12 mm" in refused["reason"]
 
 
+def test_a_second_list_whose_only_fault_is_a_stages_line_is_kept_with_a_line_code_writes():
+    """ADR-0191 amendment 19: a plain request is not refused for the card's label."""
+    said = "clamp the lower edge, push the upper edge with 3 kN and tell me if it holds"
+    verdict = listed(stage(["fea"], "Clamp, push and it holds", [said]))
+    first = orchestrator.check_stages(verdict, said, "plate")
+    assert not first.ok and "states a verdict" in first.reasons[0], "the first list is refused for it, so the model is asked again"
+    kept = orchestrator.check_stages(verdict, said, "plate", plain_lines=True)
+    assert kept.ok and kept.stages[0]["does"] == "FEA works on this part of your sentence" and kept.stages[0]["words"] == [said]
+    both = orchestrator.check_stages(listed(stage(["layup", "fea"], "x" * 200, [said])), said, "plate", plain_lines=True)
+    assert both.ok and both.stages[0]["does"] == "Layup and FEA work on this part of your sentence"
+    other = orchestrator.check_stages(listed(stage(["fea"], "It holds", ["words not of the sentence"])), said, "plate", plain_lines=True)
+    assert not other.ok, "any other fault still refuses the list"
+
+
+@needs_test_database
+def test_a_plain_request_whose_line_states_a_verdict_twice_is_staged_and_not_refused(staged, monkeypatch):
+    said = "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds"
+    verdict = listed(stage(["fea"], "Clamp, pull and it holds", [said]))
+    model = scripted(monkeypatch, verdict, verdict)
+    client = staged.client
+    body = client.post(f"/v1/projects/{project(client, PLATE)}/requests", json={"ask": said}).json()
+    assert body["state"] == "staged" and len(model.asked) == 2 and body["stages"][0]["does"] == "FEA works on this part of your sentence"
+    assert "states a verdict" in json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"][0]
+
+
 def test_what_a_list_leaves_out_counts_the_answer_carried_and_not_a_size_of_the_part_held():
     said = "Hold the 2000 mm wing at its root and pull the tip with 40 lbf. 0.25 mm"
     stages = [{"words": ["Hold the 2000 mm wing at its root"]}, {"words": ["and the tip"]}]
@@ -738,6 +765,64 @@ def test_what_a_list_leaves_out_counts_the_answer_carried_and_not_a_size_of_the_
     assert orchestrator.left_out(said, [{"words": ["pull the tip with 40 lbf"]}], "0.25 mm", [Decimal(2000)]) == []
     kept = orchestrator.Checked(stages=[{"words": []}])
     assert orchestrator.check_carried(kept, "Tell me what governs in step 2.").ok, "a sentence that states no quantity leaves none out"
+
+
+# A made-up statement that lists its values with commas, and the list a model gave for it: each value quoted alone (2026-12-13).
+TENSION = ("Tension coupon 250 mm long and 25 mm wide, [0/90]2s, 0.15 mm plies, E1 135 GPa, E2 9 GPa, G12 5 GPa, v12 0.3, "
+           "Xt 2000 MPa, Xc 1100 MPa, Yt 60 MPa, Yc 190 MPa, S 90 MPa, pulled to 10 kN. What is the strain and does any ply fail?")
+EACH_ALONE = ["250 mm long", "25 mm wide", "[0/90]2s", "0.15 mm plies", "E1 135 GPa", "E2 9 GPa", "G12 5 GPa", "v12 0.3", "Xt 2000 MPa",
+              "Xc 1100 MPa", "Yt 60 MPa", "Yc 190 MPa", "S 90 MPa", "pulled to 10 kN", "What is the strain and does any ply fail?"]
+
+
+def test_a_stage_that_quotes_each_value_of_a_list_alone_carries_the_runs_of_the_sentence_that_hold_them():
+    """ADR-0191 amendment 20: more quotes than a stage carries are joined by code into the sentence's own runs, closest first, and the
+    list is kept with no second call."""
+    found = orchestrator.check_carried(orchestrator.check_stages(listed(stage(["layup", "fea"], "Set up the coupon, pull it and answer",
+                                                                              EACH_ALONE)), TENSION, "plate"), TENSION)
+    assert found.ok, found.reasons
+    assert found.stages[0]["words"] == ["250 mm long", TENSION[TENSION.index("25 mm wide"):]], "a written list becomes one quote"
+    assert orchestrator.joined(EACH_ALONE[:8], TENSION, []) == EACH_ALONE[:8], "eight are left as the model gave them"
+
+
+def test_quotes_written_with_only_a_space_between_are_one_phrase_however_few_the_stage_carries():
+    """ADR-0191 amendment 20: a terse request quoted word group by word group carries its phrases whole ("3 kN at x=150"), and a list
+    split at commas keeps its quotes; a word another stage quotes between two quotes keeps them apart."""
+    terse = "AS4/3501-6 [45/-45]s all walls, clamp x=0, 3 kN at x=150, solve"
+    pieces = ["AS4/3501-6", "[45/-45]s", "all walls", "clamp x=0", "3 kN", "at x=150", "solve"]
+    assert orchestrator.joined(pieces, terse, []) == ["AS4/3501-6 [45/-45]s all walls", "clamp x=0", "3 kN at x=150", "solve"]
+    assert orchestrator.joined(["clamp x=0", "solve"], terse, []) == ["clamp x=0", "solve"]
+    assert orchestrator.joined(["AS4/3501-6", "all walls"], terse, ["[45/-45]s"]) == ["AS4/3501-6", "all walls"]
+    checked = orchestrator.check_stages(
+        {"question": None, "stages": [{"agents": ["layup", "fea"], "does": "Set the layup, the support and the load, then solve",
+                                       "words": pieces, "from_result": False}]}, terse, "part")
+    assert checked.reasons == []
+    assert checked.stages[0]["words"] == ["AS4/3501-6 [45/-45]s all walls", "clamp x=0", "3 kN at x=150", "solve"]
+
+
+def test_a_join_takes_in_no_word_another_stage_quotes_nor_makes_a_quote_too_long_nor_reads_a_quote_not_written():
+    others = ["v12 0.3"]
+    words = [q for q in EACH_ALONE if q not in others]
+    kept = orchestrator.joined(words, TENSION, others)
+    assert len(kept) <= orchestrator.MAX_QUOTES and all(w in TENSION and "v12 0.3" not in w for w in kept), kept
+    two = orchestrator.check_stages(listed(stage(["layup"], "Lay up the coupon", words), stage(["fea"], "Pull it and answer", others,
+                                                                                                    from_result=True)), TENSION, "plate")
+    assert two.ok and two.stages[1]["words"] == others, two.reasons
+    apart = (" " + "x" * 401 + " ").join(f"{n} mm" for n in range(10))
+    far = [f"{n} mm" for n in range(10)]
+    assert orchestrator.joined(far, apart, []) == far, "no join may be longer than a quote may be"
+    refused = orchestrator.check_stages(listed(stage(["fea"], "Run it", far)), apart, "plate")
+    assert not refused.ok and "carries 10 quotes; a stage carries 8 at most" in refused.reasons[0]
+    unwritten = [*EACH_ALONE[:-1], "what is the strain"]
+    assert orchestrator.joined(unwritten, TENSION, []) == unwritten, "a quote not written so is given back, for the checks to refuse"
+
+
+@needs_test_database
+def test_a_list_that_quotes_each_value_alone_is_staged_on_the_first_call(staged, monkeypatch):
+    model = scripted(monkeypatch, listed(stage(["layup", "fea"], "Set up the coupon, pull it and answer", EACH_ALONE)))
+    client = staged.client
+    body = client.post(f"/v1/projects/{project(client, PLATE)}/requests", json={"ask": TENSION}).json()
+    assert body["state"] == "staged" and len(model.asked) == 1, body
+    assert body["stages"][0]["words"] == ["250 mm long", TENSION[TENSION.index("25 mm wide"):]]
 
 
 @needs_test_database
@@ -1059,11 +1144,31 @@ def test_a_plate_starts_on_the_one_model_only_where_the_deployment_says_on_and_s
     scripted(monkeypatch, GOOD)  # a model reads, so stages are worked
     client = staged.client
     assert client.get("/v1/workspace/assistant").json() | {"model": None} == {
-        "proposes": True, "provider": "anthropic", "model": None, "checked": True, "stages": True, "plates_on_model": False}
+        "proposes": True, "provider": "anthropic", "model": None, "checked": True, "stages": True, "plates_on_model": False, "start_on_model": False}
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, plates_on_model=True))
     assert client.get("/v1/workspace/assistant").json()["plates_on_model"] is True
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=False))
     assert client.get("/v1/workspace/assistant").json()["plates_on_model"] is False, "no stages, no start on the one model"
+
+
+@needs_test_database
+def test_a_statement_that_names_no_section_starts_on_the_one_model_only_where_the_deployment_says_on_and_stages_are_worked(staged, monkeypatch):
+    from anisotropy_api.settings import START_ON_MODEL_VARIABLE
+    base = {"ANISOTROPY_RUN_RECORDS": "on", "DATABASE_URL": "postgresql://u:p@localhost/x"}
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on"}).start_on_model is False
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on", START_ON_MODEL_VARIABLE: "off"}).start_on_model is False
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on", START_ON_MODEL_VARIABLE: " On "}).start_on_model is True
+    with pytest.raises(RuntimeError, match="must be 'on' or 'off'"):
+        load_settings({**base, ORCHESTRATOR_VARIABLE: "on", START_ON_MODEL_VARIABLE: "yes"})
+    with pytest.raises(RuntimeError, match=f"set {ORCHESTRATOR_VARIABLE}=on"):
+        load_settings({**base, START_ON_MODEL_VARIABLE: "on"})
+    scripted(monkeypatch, GOOD)  # a model reads, so stages are worked
+    client = staged.client
+    assert client.get("/v1/workspace/assistant").json()["start_on_model"] is False
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, start_on_model=True))
+    assert client.get("/v1/workspace/assistant").json()["start_on_model"] is True
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=False))
+    assert client.get("/v1/workspace/assistant").json()["start_on_model"] is False, "no stages, the pick stays"
 
 
 def test_agents_plan_alone_only_where_the_deployment_says_on_and_the_orchestrator_is_on():

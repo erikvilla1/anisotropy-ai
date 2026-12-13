@@ -162,6 +162,23 @@ def test_a_wing_with_caps_or_zones_is_a_ready_setup_on_its_own_shape(tmp_path, c
         "skin", "front spar cap", "rear spar cap", "Trailing edge strip"}
 
 
+@needs_gmsh
+@pytest.mark.parametrize("end", [0.5, 0.4], ids=["seam at a rib's station", "seam between ribs"])
+def test_a_zoned_wing_is_meshed_and_solved_as_a_part_wherever_its_seam_lies(tmp_path, end):
+    """A zone's seam drawn as the root edge's own curve moved along the span (`wing_shape._bands`): at a rib's station it is the curve
+    the rib is drawn from, so the part's mesher joins the two skins and the rib there. Cut by a plane, the seam at a rib's station
+    left the skins beside it without elements and the part was refused at every size."""
+    described, envelope = wing(**{"skin.zones": [{"start": 0.0, "end": end, "half_stack": [0, 45, -45, 0, 0, 0]}]})
+    path = tmp_path / "wing.step"
+    build_wing_shape(described, path)
+    mapped = read_part_map(path)
+    found = part_of_wing(described, envelope)
+    setup = found.setup_on(mapped, next(name for name in found.cases if name.startswith("7 ")))
+    solved = part_solve.solve(path, mapped, setup, 30.0, shell="ours")
+    moved = float(np.abs(solved.displacements).max())
+    assert 0.04 < moved < 0.08  # metres at the tip: the wing's own check reads 58 mm for this case
+
+
 def resultants(nodes: np.ndarray, vertical: np.ndarray, x_ac: float) -> np.ndarray:
     """A vertical load's force, its bending moment about the root and its moment about the aerodynamic centre's line."""
     return np.array([vertical.sum(), vertical @ nodes[:, 1], vertical @ (nodes[:, 0] - x_ac)])

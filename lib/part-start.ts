@@ -9,7 +9,8 @@
 import type { PartMatch, Plan } from "./studio-api";
 import type { Sources } from "./one-tree";
 import { draftsPlate, type WorkspaceAsk } from "./draft";
-import { readJoint, readRepair } from "./work-intent";
+import { isQuestion } from "./ask-words";
+import { readJoint, readRepair, saysNoWord } from "./work-intent";
 
 const NUMBER = String.raw`\d+(?:[.,]\d+)?`;
 const UNIT = String.raw`\s*(?:mm|cm|m|in|inch|inches|millimet(?:er|re)s?|centimet(?:er|re)s?|met(?:er|re)s?)\b(?!\s*\/)`;
@@ -57,6 +58,16 @@ export function namedDesignStarts(text: string, named: string | null, route: (wo
  * plate, and it states the two sizes a panel is drawn from. A coupon of a test keeps its page. */
 export function plateStartsOnModel(text: string, ask: WorkspaceAsk, opts: { platesOnModel: boolean; plates: boolean }): boolean {
   return opts.platesOnModel && ask.route === "draft" && ask.page === "coupon" && statesSizes(text) && draftsPlate(text, opts.plates);
+}
+
+/** Where a statement that names no section goes (`ask.route` is "workspace-pick"), where the deployment says the start has no pick
+ * (`start_on_model`, which needs stages; ADR-0206 amendment 33): a statement of something to make or check goes whole to the one model
+ * ("model"), where the orchestrator's stages work it or ask about it; a question, or a message with no word to read, goes to the FEA
+ * assistant ("fea"), which answers a question and asks back about a stray letter. With the switch off, or for a statement the start
+ * box places itself, "pick": nothing changes. */
+export function unplacedGoesTo(text: string, ask: WorkspaceAsk, opts: { startOnModel: boolean }): "model" | "fea" | "pick" {
+  if (!opts.startOnModel || ask.route !== "workspace-pick") return "pick";
+  return saysNoWord(text) || isQuestion(text.trim()) ? "fea" : "model";
 }
 
 const HELD_OR_LOADED = /\b(loads?|loaded|forces?|mass(es)?|weights?|pull(s|ed)?|push(es|ed)?|press(es|ed)?|h[ua]ng(s|ing)?|carr(y|ies|ying)|held|fixed|pinned|clamped|bolted|supported|rest(s|ing)?)\b|\d\s*(k?N|lbf?|kgf?|kg)\b/i;

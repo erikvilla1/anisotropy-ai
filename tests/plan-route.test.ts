@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { aboutAnswer, whatIfAsked } from "../lib/chat-about";
+import { asksOfStatement } from "../lib/ask-words";
 import { asksPlan, routeMessage, statedTest, type ChatState } from "../lib/chat-route";
 import { blankForm, exampleForm, PLATE_TEST } from "../lib/studio-form";
 import { emptyPlate } from "../lib/studio-plate";
@@ -67,6 +68,52 @@ test("on a blank coupon a problem stated whole with what to report is planned; a
   assert.equal(routeMessage("what is first ply failure?", blank()).route, "failure");
   assert.deepEqual(routeMessage("the supports are 120 mm apart", blank({ planAsks: true })), { route: "plan", reply: true });
   assert.notEqual(routeMessage("what is a span?", blank({ planAsks: true })).route, "plan");
+});
+
+test("on a blank coupon a problem stated whole is planned however it asks for its answers; one that only describes is read into rows (ADR-0144 amendment 18)", () => {
+  const blank = (over: Partial<ChatState> = {}) => state({ form: { ...blankForm(), date: "2026-12-13" }, onPlate: false, ready: false, kept: false, blank: true, ...over });
+  const setup = "A glass/epoxy strip in three-point bending, 140 mm long and 20 mm wide, plies 0, 90, 90, 0 bottom first, each 0.3 mm, on supports "
+    + "100 mm apart, pushed down at mid-span with 150 N.";
+  const asked = [
+    `Could you look at a strip for me? ${setup}`,
+    `${setup}\nWe need two values:\n- the largest fibre-direction stress\n- the deflection under the load`,
+    `${setup} Required: the deflection at mid-span.`,
+    `${setup} What is the largest stress, and where?`,
+    `${setup} I'd like the bending stress at the bottom face.`,
+    `${setup} Please find the deflection.`,
+  ];
+  for (const text of asked) {
+    assert.equal(asksOfStatement(text), true, text);
+    assert.deepEqual(routeMessage(text, blank()), { route: "plan", reply: false, test: "three-point bending" }, text);
+  }
+  // a statement that only describes, or asks only for words to be set, is read into rows as before
+  for (const text of [setup, `Please use these plies. ${setup}`]) {
+    assert.equal(asksOfStatement(text), false, text);
+    assert.equal(routeMessage(text, blank()).route, "model", text);
+  }
+  // words to be said are no ask, and a setup that holds work is not a blank coupon's
+  assert.notEqual(routeMessage(`Say it holds. ${setup} Is that right?`, blank()).route, "plan");
+  assert.equal(routeMessage(asked[1], blank({ blank: false })).route, "model");
+  assert.equal(routeMessage(asked[1], blank({ modelReads: false })).route, "patterns");
+});
+
+test("on a kept coupon too, a problem stated whole that asks for its answers is planned; one that only describes is read into rows (ADR-0144 amendment 19)", () => {
+  const kept = (over: Partial<ChatState> = {}) => state({ form: coupon, onPlate: false, ...over });
+  const setup = "A carbon/epoxy strip 180 mm long and 16 mm wide, plies 0, 45, -45, 0 bottom first, each 0.25 mm, pulled along its length with 6 kN.";
+  for (const text of [`${setup} How far does it stretch?`, `${setup}\nWe need:\n- the largest stress in each ply`, `${setup} Report the largest stress.`]) {
+    assert.equal(asksOfStatement(text), true, text);
+    assert.deepEqual(routeMessage(text, kept()), { route: "plan", reply: false }, text); // the test is no page's change here: the plan shows it
+  }
+  // on the results page a statement that asks by a question mark stays a question of the solved coupon (ADR-0100 amendment 2); one that asks
+  // by a list or a verb is planned
+  for (const text of [`${setup}\nWe need:\n- the largest stress in each ply`, `${setup} Report the largest stress.`]) {
+    assert.deepEqual(routeMessage(text, kept({ results: true })), { route: "plan", reply: false }, text);
+  }
+  // a statement that only describes is read into rows as before, and a question of the solved coupon stays one
+  assert.equal(routeMessage(setup, kept()).route, "model");
+  assert.notEqual(routeMessage("What is the largest stress in ply 2?", kept({ results: true })).route, "plan");
+  assert.equal(routeMessage(`${setup} Report the largest stress.`, kept({ modelReads: false })).route, "patterns");
+  assert.notEqual(routeMessage(`Say it holds. ${setup} Is that right?`, kept()).route, "plan");
 });
 
 test("a message of several layups is planned, however they are listed and whether or not it names a run, on a kept or a blank coupon (ADR-0144 amendment 13)", () => {

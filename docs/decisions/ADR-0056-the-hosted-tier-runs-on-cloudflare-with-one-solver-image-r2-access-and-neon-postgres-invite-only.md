@@ -288,3 +288,23 @@ If a coupon job needs more than 4 vCPU, 12 GiB or 20 GB, or a cold start or a sl
 **What it costs.** 131 MB more in the image; the API checks the 129 MB file's checksum at start (about 0.15 s) and maps it, about 100 MB of resident pages after the first search that ranks by meaning.
 
 **Evidence.** Built on this container, 2026-12-04, from a copy of the `Dockerfile` that takes uv from its PyPI wheel and leaves Tectonic out (their hosts are not reachable here): the fetch layer 131 MB. With `--network none` the API started and ranked the wing's search by both; pointed at an empty folder, it did not start. `docker/check-image.py` took the public coupon to its package (57 of 57 values agree with CalculiX) and stopped at the PDF, which that copy cannot make: the full image and its PDF are UNVERIFIED until CI's `image` job builds it.
+
+## Amendment 13, 2026-12-13 (the API reports its own start, memory and longest event-loop hold; not yet confirmed by the founder)
+
+**Context.** On the live site on 2026-12-12 at 23:38 UTC the API stopped answering for about 28 s just as a counted exam's run ended. Two requests that were open together (the job's poll and an explanation, whose model call had answered and been recorded) both ended with no answer at the same millisecond, and the next poll, 4 s later, took 3.0 s against about 0.6 s. No deploy was running. The check after the deploy of 2026-12-11 failed the same way, a job poll held for 30 s. Either the process was held (a call that blocks the event loop answers nothing else until it returns) or it was started again (out of memory, or stopped by its host). The host's logs say which, but only the founder can read them, and they are not kept with the timings (`model_call_times`, `agent_request_times`, ADR-0120 amendment 4). The stall was about 28 s of the exam's 127 s, the largest wait left after the planning fixes (ADR-0191 amendment 20, ADR-0144 amendment 17), at the founder's ask of 2026-12-11 that the agents answer faster.
+
+**Options.**
+1. *The founder reads the host's logs for that minute.* Kept open on a card: it answers this stall only.
+2. *A tracing service.* Rejected for this: a new service and its cost for one question.
+3. *The process reports itself (chosen, proposed on a card on 2026-12-13).* No access to the host's logs is needed, and it answers every later stall.
+
+**Decision.** `anisotropy_api.vitals`, started in the API's lifespan:
+- `started_at` and `uptime_s`: a start later than the one seen before the stall is a restart.
+- `memory`: the process's resident memory and its peak (`/proc/self/status`), and where cgroup v2 shows them the container's use, peak, limit and out-of-memory kills; each `null` where it cannot be read.
+- `LoopWatch`: a task ticks on the event loop every 0.5 s and a thread watches the ticks. When none comes for 2 s, the thread writes one log line with the loop's innermost frames, the code that holds it. The longest hold since the start is kept with its whole length once the loop runs again, its time and those frames.
+
+`GET /version` (behind Access) gives them under `vitals`. The check after a deploy (`scripts/check-hosted.py`) prints them at its end, passed or failed, and never fails on them. Nothing reads the database, a tool or a model, and no result changes.
+
+**Evidence.**
+- `cd api && uv run pytest -q tests/test_vitals.py tests/test_check_hosted.py tests/test_access.py`: 35 passed. Memory is read from made-up status and cgroup files, and is `null` without them. A call that blocks the loop for 0.9 s is held, logged once with its function's name, and kept with a length from 0.8 to 1.5 s. `/version` gives the vitals.
+- What held the loop on 2026-12-12: no evidence yet. It is read from the next stall.
