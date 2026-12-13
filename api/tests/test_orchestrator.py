@@ -578,6 +578,8 @@ def test_an_answer_picks_up_the_stages_of_the_request_that_asked():
     one, two, three = orchestrator.resume(earlier(), "both")
     assert one == earlier()[0], "a stage that ended stands as it ended"
     assert two["words"] == [CHANGE, "both"] and two["answered"] == "both" and two["id"] != "b"
+    assert two["does"] == "Layup works on this part of your sentence, with your answer", "the line written before the answer is not kept"
+    assert one["does"] == earlier()[0]["does"] and three["does"] == "Check it", "the other stages keep their lines"
     assert {k: two[k] for k in ("state", "plan", "run", "facts", "note")} == {"state": "planned", "plan": None, "run": None, "facts": None, "note": None}
     assert not {"again", "replaced", "changes"} & set(two), "the stage starts again as it was listed"
     assert three["words"] == ["check it"] and "answered" not in three and three["id"] != "c"

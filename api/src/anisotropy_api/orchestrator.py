@@ -298,6 +298,12 @@ def plain_line(shown: list[str]) -> str:
     return f"{who} {'works' if len(shown) == 1 else 'work'} on this part of your sentence"
 
 
+def answered_line(shown: list[str]) -> str:
+    """The line of a stage picked up again with the engineer's answer (amendment 23): the line written when the stages were listed
+    was written before the answer and may say what the answer changed, so code writes one that says only who works and on what."""
+    return f"{plain_line(shown)}, with your answer"
+
+
 def _words_of(entry: Any) -> list[str]:
     words = entry.get("words") if isinstance(entry, dict) else None
     return [q for q in words if isinstance(q, str)] if isinstance(words, list) else []
@@ -596,7 +602,7 @@ def resume(earlier: list[dict[str, Any]], answer: str | None) -> list[dict[str, 
     """The stages of a request that ended with a stage's question, picked up again with the engineer's answer (amendment 17), so the
     sentence is not listed again and no stage is worked twice: each stage that ended before the one that asked is kept as it ended (its
     plan, run and facts with it: its change stands on the model); the stage that asked starts again as it was listed, with the words
-    it was to be planned with and the answer after them (`answered`), and is planned at once, never chosen again from what the stages
+    it was to be planned with and the answer after them (`answered`) and a line code writes (`answered_line`, amendment 23), and is planned at once, never chosen again from what the stages
     before it found; the stages after it as listed. None when there is no answer, or the stage the request stands at is not a working
     stage whose plan asked: the sentence is then listed afresh (amendment 14)."""
     asked = current(earlier) if answer else None
@@ -613,6 +619,7 @@ def resume(earlier: list[dict[str, Any]], answer: str | None) -> list[dict[str, 
             if not any(quotes(answer, word) for word in fresh["words"]):
                 fresh["words"] = [*fresh["words"], answer]
             fresh["answered"] = answer
+            fresh["does"] = answered_line(fresh["shown"])
         stages.append(fresh)
     return stages
 

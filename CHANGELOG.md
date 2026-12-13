@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A stage picked up again with the engineer's answer no longer keeps the line written before the answer, which could say what the answer changed: code writes its line (ADR-0191 amendment 23, `orchestrator.answered_line`).
 - A STEP file whose faces no product names, as some older exporters write one, is read as its part from a copy that adds a nameless product for its shape, where it was refused whole (ADR-0167 amendment 17, proposed); the file itself is not changed.
 - A solid cross (a blade through a skin, machined or welded in one solid) is read at its four pieces' mid-surfaces, as a surface model drawn in four pieces is, and rebuilt as named sizes (ADR-0226 amendment 22, proposed); a flat solid wall with walls standing on both its faces at different places is measured on both faces together, not as half its width with a loop that is no hole (ADR-0167 amendment 16, proposed).
 - A question back that writes with a point a number the sentence writes with a decimal comma ("135.5" for "135,5") is no longer refused (ADR-0139 amendment 3, `planner.comma_numbers`), and a part of a library material that lacks a strength is asked for it when the sentence judges the part by a criterion named in words ("is it OK by max stress?"; ADR-0171 amendment 18).
