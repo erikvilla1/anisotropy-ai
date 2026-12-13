@@ -52,9 +52,14 @@ def test_each_expectation_is_of_this_project_and_this_sentence_and_the_plainest_
     offered = {a["name"]: a for a in orchestrator.offer(question["project"], question["part_held"], question["sized"])}
     want = question["live"]["stages"]
     for reading in [want, *want.get("also", [])]:
-        assert reading["state"] in ("staged", "question")
+        assert reading["state"] in ("staged", "question", "opens")
         if reading["state"] == "question":
             assert "list" not in reading
+            continue
+        if reading["state"] == "opens":  # a page of its own (ADR-0191 amendment 21): only before a part, and only a page on offer
+            assert set(reading) == {"state", "page"} and not question["part_held"]
+            checked = orchestrator.check_stages(bank.reference_list(reading), question["ask"], question["project"], question["part_held"])
+            assert checked.ok and checked.opens == reading["page"], checked.reasons
             continue
         assert 1 <= len(reading["list"]) <= orchestrator.MAX_STAGES
         for stage in reading["list"]:
@@ -118,6 +123,23 @@ def test_the_grader_fails_a_list_split_for_show_a_stage_dropped_another_agent_an
     longer = copy.deepcopy(good)
     longer["stages"][0]["words"] = ["Raise the lowest margin for the LEAST  added mass"]
     assert bank.stages_faults(want, longer) == []
+
+
+def test_a_sentence_that_opens_a_page_is_graded_by_the_page_and_a_part_sent_there_fails():
+    """ADR-0191 amendment 21: the bank holds tests of a specimen said with no part yet, each expected to open the coupon page, and parts
+    said beside them, each expected to be worked here; the grader reads the page, and a list where a page was expected fails."""
+    opening = [q for q in STAGES if q["live"]["stages"]["state"] == "opens"]
+    beside = [q for q in STAGES if "amendment 21" in q.get("source", "") and q not in opening]
+    assert len(opening) >= 5 and len(beside) >= 3 and all(not q["part_held"] for q in [*opening, *beside])
+    assert len({q["style"] for q in opening}) >= 4, "the tests are said in several ways"
+    want = opening[0]["live"]["stages"]
+    opened = {"state": "opens", "opens": "coupon", "question": None, "reason": None, "stages": []}
+    assert bank.stages_faults(want, opened) == [] and bank.shown_stages(opened) == "opens the coupon page"
+    assert bank.stages_faults(want, {**opened, "opens": "wing"}) == ["it opens the wing page, expected the coupon page"]
+    shape = {"agents": ["cad"], "from_result": False, "words": ["120 mm by 15 mm"], "does": "State the beam", "shown": ["CAD"]}
+    assert bank.stages_faults(want, {**opened, "state": "staged", "opens": None, "stages": [shape]}) == ["it is staged, expected opens: the coupon page"]
+    for question in beside:
+        assert bank.stages_faults(question["live"]["stages"], opened) == ["it is opens: the coupon page, expected staged"]
 
 
 @pytest.mark.parametrize("question", NEXT, ids=ids(NEXT))

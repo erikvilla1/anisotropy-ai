@@ -3464,7 +3464,8 @@ class AgentRequestOutput(Contract):
     how many calls to the model it has made of the most it may, and how many planned requests the person has left today.
     `not_placed`: the numbers the sentence writes that no step's quote holds, no plan lists as not read and no stage still to be
     planned carries, as written (ADR-0206 amendment 3); null when they are not counted (no stages, or a part's request read without
-    its map)."""
+    its map). `opens`: the page a part's request sent before its part goes to whole, when the sentence is that page's own work
+    (ADR-0191 amendment 21, `orchestrator.OPENS`); the request is then `done` with no stage."""
 
     id: str
     kind: Literal["coupon", "plate", "wing", "repair", "part", "joint"]
@@ -3484,6 +3485,7 @@ class AgentRequestOutput(Contract):
     withheld: bool = False
     run_id: str | None = None
     not_placed: list[str] | None = None
+    opens: Literal["coupon"] | None = None
 
 
 class LibraryDesignSize(Contract):

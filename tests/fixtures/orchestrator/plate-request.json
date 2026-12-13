@@ -45,7 +45,8 @@
   "created_at": "2026-12-11T04:26:12.098866+00:00",
   "withheld": false,
   "run_id": "ffa09173-2747-4687-b4ee-cada7e8bb921",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  },
  "planned": {
   "id": "14b0d9b5-2ac1-423f-859a-21a98cd7f62d",
@@ -220,6 +221,7 @@
   "created_at": "2026-12-11T04:26:12.098866+00:00",
   "withheld": false,
   "run_id": "5f46d2f9-c141-424a-a11d-4f7f05860524",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  }
 }

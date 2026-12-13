@@ -177,7 +177,8 @@
   "created_at": "2026-12-11T04:26:12.401857+00:00",
   "withheld": false,
   "run_id": "9273ce24-4aa6-4598-8a7d-dedc6657b25d",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  },
  "changed": {
   "id": "ca5e2a56-56d5-4d58-9c77-daf31405990f",
@@ -362,6 +363,7 @@
   "created_at": "2026-12-11T04:26:12.401857+00:00",
   "withheld": false,
   "run_id": "ec633316-821a-4838-844c-6575aa5d3aa4",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  }
 }

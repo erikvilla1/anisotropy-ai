@@ -4602,13 +4602,13 @@ def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
                               question=kept.question, reason=kept.reason, writer=kept.writer, model=kept.model, calls=made,
                               most_calls=orchestrator.MAX_CALLS, most_stages=orchestrator.MAX_STAGES,
                               requests_left=_plans_left(request, engine, _email(request)), created_at=kept.created_at.isoformat(),
-                              withheld=kept.state == "refused")
+                              withheld=kept.state == "refused", opens=orchestrator.opens_of(kept.state, kept.reason))
 
 
 def _request_summary(body: BaseModel) -> dict[str, Any]:
     """A request as its run record keeps it: its state and each stage's agents, state and plan, never a plan's steps or a stage's facts,
     which their own rows keep."""
-    return {"id": body.id, "kind": body.kind, "state": body.state, "question": body.question, "reason": body.reason, "calls": body.calls,
+    return {"id": body.id, "kind": body.kind, "state": body.state, "question": body.question, "reason": body.reason, "opens": body.opens, "calls": body.calls,
             "stages": [{"n": s.n, "id": s.id, "agents": s.agents, "state": s.state, "plan": None if s.plan is None else s.plan.id, "run": s.run}
                        for s in body.stages]}
 
