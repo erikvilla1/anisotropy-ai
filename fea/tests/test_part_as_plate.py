@@ -202,7 +202,7 @@ def moved(nodes_m: np.ndarray, displacements: np.ndarray, at_mm: tuple[float, fl
 
 @needs_gmsh
 @pytest.mark.parametrize("side_a_up", [True, False], ids=["side A up", "side A turned over"])
-@pytest.mark.parametrize("case", ["clamped and pulled", "simply supported and pressed", "held at its hole", "moved"])
+@pytest.mark.parametrize("case", ["clamped and pulled", "simply supported and pressed", "held at its hole", "moved", "gripped", "pad pressed", "bent"])
 def test_the_parts_own_solve_and_the_plate_engine_move_the_panel_the_same_way(panels, tmp_path, side_a_up, case):
     path, mapped = part(panels, "holed" if case == "held at its hole" else "panel", side_a_up)
     more = {}
@@ -216,6 +216,23 @@ def test_the_parts_own_solve_and_the_plate_engine_move_the_panel_the_same_way(pa
                                                      "moves_mm": [0.05, 0.0, 3.0]}]
         loads = pulled((0, 40, 0), edge(mapped, "top"))
         points = [(WIDTH, LENGTH / 2), (WIDTH / 2, LENGTH), (WIDTH / 2, LENGTH / 2), (WIDTH / 2, 0.0)]
+    elif case == "gripped":  # a band at each end clamped, the top one moved along the panel, across it and out of it: two pieces of the area
+        more = {"pieces": [{"id": "C1", "wall": "W1", "within_mm": [[-1, -1, 0], [WIDTH + 1, 40, 0]]},
+                           {"id": "C2", "wall": "W1", "within_mm": [[-1, LENGTH - 40, 0], [WIDTH + 1, LENGTH + 1, 0]]}]}
+        supports = [{"id": "S1", "on": [{"piece": "C1"}], "holds": "clamped"},
+                    {"id": "S2", "on": [{"piece": "C2"}], "holds": "clamped", "moves_mm": [0.1, 0.2, 2.5]}]
+        loads = []
+        points = [(WIDTH / 2, LENGTH / 2), (30.0, 100.0), (90.0, 140.0), (WIDTH, 60.0)]
+    elif case == "pad pressed":  # one side clamped, a corner pad held down, a box away from the edges pressed on side A
+        more = {"pieces": [{"id": "C1", "name": "Pad", "wall": "W1", "within_mm": [[80, 0, 0], [WIDTH, 40, 0]]},
+                           {"id": "C2", "name": "Patch", "wall": "W1", "within_mm": [[40, 120, 0], [80, 180, 0]]}]}
+        supports = clamped(edge(mapped, "left")) + [{"id": "S2", "on": [{"piece": "C1"}], "holds": "held", "freedoms": ["z"]}]
+        loads = [{"id": "L1", "is": "pressure", "on": [{"piece": "C2"}], "pressure_kPa": 60.0, "pushes_on": "side_a"}]
+        points = [(WIDTH, LENGTH), (80.0, 40.0), (40.0, 120.0), (80.0, 180.0)]  # the panel's corner and corners of the boxes: nodes of both meshes
+    elif case == "bent":  # one side clamped, the other bent about its own line and twisted about the panel's width by moments
+        supports = clamped(edge(mapped, "left"))
+        loads = [{"id": "L1", "is": "edge moment", "on": [dict(zip(("wall", "edge"), edge(mapped, "right")))], "moment_N_mm": [900.0, -1500.0, 0.0]}]
+        points = [(WIDTH, LENGTH / 2), (WIDTH, LENGTH), (WIDTH / 2, LENGTH / 2), (WIDTH, 0.0)]
     elif case == "clamped and pulled":  # held along one side; pulled, sheared and lifted on the other, and pressed on side A
         supports = clamped(edge(mapped, "left"))
         loads = pulled((300, -200, 5), edge(mapped, "right")) + [pressed(2.0, "side_a")]
@@ -286,6 +303,22 @@ PLATES = {
                     supports=[{"region": "Edge-Left", "dofs": [1, 2, 3, 4, 5, 6]}, {"region": "Edge-Right", "dofs": [2]},
                               {"region": "Edge-Right", "dofs": [1], "value": 0.05}, {"region": "Edge-Right", "dofs": [3], "value": -2.0}],
                     loads=[{"region": "Edge-Top", "dof": 1, "total": 30.0}]), "panel"),
+    # gripped over a band at each end, the top band moved along and out of the panel: the bands are tabs, each a piece of the wall's area
+    "gripped": (typed(tab_length=40.0, angles=[0, 45, -45, 90], symmetric="yes", ply_thickness=PLY_MM, library=MATERIAL, criteria="maximum stress",
+                      element_size=10.0, supports=[{"region": "Tab-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}, {"region": "Tab-Top", "dofs": [1, 4, 5, 6]},
+                                                   {"region": "Tab-Top", "dofs": [2], "value": 0.2}, {"region": "Tab-Top", "dofs": [3], "value": 1.5}],
+                      loads=[]), "panel"),
+    # boxes of the plate's own: one held down, one pressed; and the whole face kept from turning in its plane
+    "pad and patch": (typed(angles=[30, -30, 0], symmetric="yes", ply_thickness=PLY_MM, library=MATERIAL, criteria="tsai-hill", element_size=10.0,
+                            regions=[{"name": "Pad", "x0": 80.0, "x1": 120.0, "y0": 0.0, "y1": 40.0},
+                                     {"name": "Patch", "x0": 40.0, "x1": 80.0, "y0": 120.0, "y1": 180.0}],
+                            supports=[{"region": "Edge-Left", "dofs": [1, 2, 3, 4, 5, 6]}, {"region": "Pad", "dofs": [3]}, {"region": "Face", "dofs": [6]}],
+                            loads=[{"region": "Patch", "pressure": 0.02}, {"region": "Face", "pressure": -0.001}]), "panel"),
+    # an edge bent and twisted by moments about two axes, in N mm, beside a force on it
+    "bent": (typed(angles=[0, 45, 90], symmetric="yes", ply_thickness=PLY_MM, library=MATERIAL, criteria="maximum stress", element_size=10.0,
+                   supports=[{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}],
+                   loads=[{"region": "Edge-Top", "dof": 3, "total": 2.0}, {"region": "Edge-Top", "dof": 4, "total": 400.0},
+                          {"region": "Edge-Top", "dof": 5, "total": -250.0}]), "panel"),
     # a material by its own numbers with its own shear moduli, plies of unequal thickness, no strengths
     "own material": (typed(angles=[90, 0, 30], symmetric="no", ply_thickness=[0.125, 0.2, 0.15], own_name="Shop-prepreg", own_E1=140000.0,
                            own_E2=9000.0, own_G12=5000.0, own_nu12=0.3, own_source="the shop's datasheet", G13=4800.0, G23=3300.0,
@@ -356,15 +389,19 @@ def test_what_the_one_model_cannot_state_of_a_plate_is_said_in_a_sentence_each(t
     box = [{"name": "Patch", "x0": 40.0, "x1": 80.0, "y0": 80.0, "y1": 120.0}]
     assert reasons("turned", supports=[{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}, {"region": "Edge-Top", "dofs": [4], "value": 0.01}],
                    loads=[]) == ("Support 2 turns Edge-Top by a stated angle, and a part's supports move translations only",)
-    assert reasons("box", regions=box, loads=[{"region": "Patch", "pressure": 0.01}, {"region": "Patch", "dof": 3, "total": -50.0}]) == (
-        "Load 1 is a pressure on Patch, part of the face, and a part's pressure is on a whole wall",
-        "Load 2 is on Patch, a box of the plate's own, and a part's supports and forces are on edges and holes")
+    assert reasons("box", regions=box, loads=[{"region": "Patch", "pressure": 0.01, "distribution": "sine"}, {"region": "Patch", "dof": 3, "total": -50.0}]) == (
+        "Load 1 is a sine pressure on Patch, part of the face, and a part's pressure on a piece of a wall is not a sine",
+        "Load 2 is a force spread over Patch, a box of the plate's own, and a part's forces are along edges or at points")
     assert reasons("face", supports=base["supports"] + [{"region": "Face", "dofs": [6]}], loads=[{"region": "Face", "dof": 3, "total": -50.0}]) == (
-        "Support 5 holds the whole face, and a part's supports are on edges and holes",
-        "Load 1 is a force spread over the whole face, and a part's forces are along edges or at points")
+        "Load 1 is a force spread over the whole face, and a part's forces are along edges or at points",)
+    assert reasons("tab", tab_length=30.0, loads=[{"region": "Tab-Top", "dof": 2, "total": 50.0}]) == (
+        "Load 1 is a force spread over Tab-Top, a band of the plate, and a part's forces are along edges or at points",)
+    lined = part_of(spec_of(base | {"tab_length": 30.0}, tmp_path, "lined.json"))
+    assert lined.drawn is not None and lined.element_size_mm == 10.0 and lined.left_out == (
+        "its tab lines, which nothing is held or pressed on: a part's mesh is cut only where a piece is stated",)
     assert reasons("moment", supports=[{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}],
-                   loads=[{"region": "Edge-Top", "dof": 4, "total": 2.0}]) == (
-        "Load 1 is a moment on Edge-Top, which the plate engine does not offer yet, so it is not carried to a part",)
+                   loads=[{"region": "Face", "dof": 4, "total": 2.0}]) == (
+        "Load 1 is a moment spread over the whole face, and a part's moments are along edges",)
     assert reasons("followed", nonlinear_geometry=True) == (
         "Its shape is followed as the load rises (large displacements), which a part's setup has no word for",)
     every = part_of(spec_of(base | {"criteria": "all"}, tmp_path, "all.json"))
@@ -419,7 +456,24 @@ def test_what_a_plate_cannot_state_of_a_coupon_and_the_one_model_of_that_plate_i
                                            "overhang": 10.0}, tmp_path, "bent.json"))
     assert bent[0] is None and bent[1][0].startswith("It is a bending coupon: ")
     plate, _ = coupon_as_plate(spec_of(TAPE, tmp_path, "screen.json"))
-    assert part_of(plate).reasons == (
-        "Support 1 is on Tab-Bottom, a band of the plate, and a part's supports and forces are on edges and holes",
-        "Support 2 is on Tab-Top, a band of the plate, and a part's supports and forces are on edges and holes",
-        "Support 3 is on Tab-Top, a band of the plate, and a part's supports and forces are on edges and holes")
+    # the screen's own tension coupon, gripped over its tabs and pulled by a stated movement, is a part the one model states whole:
+    # each grip a piece of the wall's area (ADR-0187 amendment 2), the top one moved (ADR-0193 amendment 2)
+    found = part_of(plate)
+    assert found.reasons == () and found.drawn is not None
+    if gmsh_available() is None:
+        return
+    mapped = read_part_map(draw_part(read_drawn_part(found.drawn), tmp_path / "coupon.step"))
+    stated = setup_of(plate, mapped)
+    assert [(p["name"], "within_mm" in p) for p in stated["pieces"]] == [("Tab-Bottom", True), ("Tab-Top", True)]
+    assert [(s["on"], s["holds"], s.get("moves_mm")) for s in stated["supports"]] == [
+        ([{"piece": "C1"}], "clamped", None), ([{"piece": "C2"}], "clamped", [0.0, pytest.approx(plate.supports[2].value * 1e3), 0.0])]
+    back = plate_of(mapped, stated, element_size_mm=found.element_size_mm)
+    assert back.reasons == ()
+    # read back as a plate it is the coupon's own problem but for its mesh, whose rows at the gauge one element size does not state
+    again = spec_of(back.values, tmp_path, "back.json")
+    assert found.left_out[-1] == "its mesh, which is seeded in a way one element size does not state"
+    assert [(s.region, s.dofs, s.value) for s in again.supports] == [("Tab-Bottom", [1, 2, 3, 4, 5, 6], 0.0), ("Tab-Top", [1, 3, 4, 5, 6], 0.0),
+                                                                    ("Tab-Top", [2], pytest.approx(plate.supports[2].value))]
+    assert (again.geometry.length, again.geometry.width, again.geometry.tab_length) == pytest.approx(
+        (plate.geometry.length, plate.geometry.width, plate.geometry.tab_length))
+    assert (again.layup.angles, again.layup.symmetric, again.loads) == (plate.layup.angles, plate.layup.symmetric, [])

@@ -29,8 +29,13 @@ What is carried, and how:
   symmetry plane the translation along its normal and the turns about the other two axes, and a simply supported edge the
   displacement out of the plate, the one along the edge and the turn about the in-plane normal to the edge (2, 3, 4 on the left and
   right edges, 1, 3, 5 on the bottom and top), as `part_solve.held_directions` holds it;
+- a piece of the wall's area (ADR-0187 amendment 2), held or pressed: the whole wall is Face; a band across the whole width at an end,
+  with no name or a tab's, is that tab, and its length the plate's tab length; any other box is a region of the plate's own, by the
+  piece's name (amendment 34);
 - an edge force: each component of the total is a force along that freedom on its edge; a total over several edges is shared by
   their lengths, as the part spreads it evenly per unit length;
+- a moment on edges: each component of its total, in N mm, is a total on the turn about that axis (freedoms 4 to 6) of its edge,
+  shared as a force is (amendment 35);
 - a pressure in kPa is the plate's in MPa, positive when it pushes on the upper side.
 
 What makes a model no plate is said in a sentence each (`reasons`): more or other than one flat wall, a wall that is no rectangle
@@ -51,6 +56,7 @@ from typing import Any
 from anisotropy_engine.library import library_material
 
 from .intake import FORM_VERSION, PLIES
+from .spec import ABAQUS_NAME, RESERVED_REGIONS, region_bounds
 from .part_setup import DEFAULT_CRITERION, MATERIAL_ID, check_part_setup, held_freedoms
 from .tension_input import PLATE_INPUT, PLATE_TEST, transverse_estimates
 
@@ -209,9 +215,41 @@ def plate_of(part_map: dict, setup: dict, element_size_mm: float | None = None) 
     if element_size_mm is not None:
         values["element_size"] = element_size_mm
 
+    regions: list[dict] = []
+    named: dict[str, str] = {}
+
+    def area_of(piece: dict) -> str:
+        """The plate's region a piece of the wall's area is (ADR-0187 amendment 2): the whole face; a band across the plate at an end, a
+        tab; any other box, a region of the plate's own by the piece's name."""
+        if piece["id"] in named:
+            return named[piece["id"]]
+        box = piece.get("within_mm")
+        if box is None:
+            name = "Face"
+        else:
+            bx0, bx1 = (min(max(box[k][0] - x0, 0.0), width) for k in (0, 1))
+            by0, by1 = (min(max(box[k][1] - y0, 0.0), length) for k in (0, 1))
+            said = piece.get("name")
+            across = bx0 < SIZE_TOLERANCE_MM and width - bx1 < SIZE_TOLERANCE_MM
+            tab = None
+            if across and said in (None, "Tab-Bottom", "Tab-Top") and 0.0 < by1 - by0 < length / 2:
+                tab = "Tab-Bottom" if by0 < SIZE_TOLERANCE_MM else "Tab-Top" if length - by1 < SIZE_TOLERANCE_MM else None
+            if tab is not None and abs(values.setdefault("tab_length", _plain(by1 - by0)) - (by1 - by0)) < SIZE_TOLERANCE_MM:
+                name = tab
+            else:
+                taken = {r["name"] for r in regions}
+                name = said if said and ABAQUS_NAME.match(said) and said not in RESERVED_REGIONS and not said.startswith(("Probe-", "RF-", "Pin-")) and said not in taken else f"Area-{piece['id']}"
+                if bx1 - bx0 <= 0.0 or by1 - by0 <= 0.0:
+                    reasons.append(f"{piece['id']}'s box holds none of the plate's area")
+                regions.append({"name": name, "x0": _plain(bx0), "x1": _plain(bx1), "y0": _plain(by0), "y1": _plain(by1)})
+        named[piece["id"]] = name
+        return name
+
     def edge_of(entry: dict, owner: str, force: bool = False) -> str | None:
         if "piece" in entry:
             piece = next(p for p in setup.get("pieces") or [] if p["id"] == entry["piece"])
+            if "edge" not in piece and "hole" not in piece:
+                return area_of(piece)
             if piece.get("within_mm") is not None:
                 reasons.append(f"{owner} is on a piece of an edge, and a plate's supports and loads are on whole edges")
                 return None
@@ -250,23 +288,30 @@ def plate_of(part_map: dict, setup: dict, element_size_mm: float | None = None) 
         elif load["is"] == "pressure" and ("varies" in load or "acts" in load):
             reasons.append(f"{load['id']} varies along a line or acts along a direction (ADR-0169 amendment 12), and a plate's pressure is "
                            "uniform or a sine along its own normal")
-        elif load["is"] == "edge moment":  # the plate's own moment load is not checked against a hand calculation yet, nor offered on its page
-            reasons.append(f"{load['id']} is a moment on an edge, which the plate engine does not offer yet")
         elif load["is"] == "pressure":
             on_top = (load["pushes_on"] == "side_a") == side_a_up
             pressure = load["pressure_kPa"] * MPA_PER_KPA * (1.0 if on_top else -1.0)
             sine = {"distribution": "sine"} if load.get("distribution", "uniform") == "sine" else {}
-            loads.append({"region": "Face", "pressure": pressure, **sine})
+            for entry in load["on"]:  # a wall is the whole face; a piece of its area, the region that piece is
+                name = "Face" if isinstance(entry, str) else edge_of(entry, load["id"])
+                if name is not None:
+                    loads.append({"region": name, "pressure": pressure, **sine})
         else:
             names = [edge_of(entry, load["id"], force=True) for entry in load["on"]]
             if any(name is None for name in names):
                 continue
+            if any(name not in lengths for name in names):  # a piece of the wall's area: the setup's check refuses a force there
+                reasons.append(f"{load['id']} is on a piece of the wall's area, and a plate's forces and moments from a part are on whole edges")
+                continue
+            # a moment on edges (ADR-0193 amendment 3) is a total on the turns about the part's axes, the plate's freedoms 4 to 6, in N mm
+            moment = load["is"] == "edge moment"
             whole = sum(lengths[name] for name in names)
             for name in names:
                 share = lengths[name] / whole
                 loads.extend({"region": name, "dof": dof, "total": component * share}
-                             for dof, component in enumerate(load["force_N"], start=1) if component != 0.0)
-    values["supports"], values["loads"], values["regions"] = supports, loads, []
+                             for dof, component in enumerate(load["moment_N_mm" if moment else "force_N"], start=4 if moment else 1)
+                             if component != 0.0)
+    values["supports"], values["loads"], values["regions"] = supports, loads, regions
     left_out = tuple(words for key, words in (("probes", "its probes, the points where the part's solve reads a displacement"),
                                               ("refine", "where its mesh is made finer")) if setup.get(key))
     if reasons:
@@ -320,36 +365,39 @@ def part_of(spec) -> AsPart:
     if spec.layup is None:
         reasons.append("Its material is isotropic with no plies, and a part's setup states plies")
     boxes = {region.name for region in spec.regions}
-    tabs = ("Tab-Bottom", "Tab-Top", "Gauge")
+    tabs = ("Tab-Bottom", "Tab-Top")
+    used: set[str] = set()
 
     def place(region: str, what: str) -> None:
+        """A force on a part of the face: a part's forces are along edges or at points. A support or a pressure there is a piece of the
+        wall's area (ADR-0187 amendment 2)."""
         if region in boxes:
-            reasons.append(f"{what} is on {region}, a box of the plate's own, and a part's supports and forces are on edges and holes")
+            reasons.append(f"{what} is a force spread over {region}, a box of the plate's own, and a part's forces are along edges or at points")
         elif region in tabs:
-            reasons.append(f"{what} is on {region}, a band of the plate, and a part's supports and forces are on edges and holes")
+            reasons.append(f"{what} is a force spread over {region}, a band of the plate, and a part's forces are along edges or at points")
 
     for k, support in enumerate(spec.supports, start=1):
         what = f"Support {k}"
         if support.value and support.dofs[0] > 3:
             reasons.append(f"{what} turns {support.region} by a stated angle, and a part's supports move translations only")
-        if support.region == "Face":
-            reasons.append(f"{what} holds the whole face, and a part's supports are on edges and holes")
-        place(support.region, what)
+        used.add(support.region)
     for k, load in enumerate(spec.loads, start=1):
         what = f"Load {k}"
         if load.pressure is not None:
-            if load.region != "Face":
-                reasons.append(f"{what} is a pressure on {load.region}, part of the face, and a part's pressure is on a whole wall")
+            if load.region != "Face" and load.distribution == "sine":
+                reasons.append(f"{what} is a sine pressure on {load.region}, part of the face, and a part's pressure on a piece of a wall "
+                               "is not a sine")
+            used.add(load.region)
             continue
-        if load.dof > 3:
-            reasons.append(f"{what} is a moment on {load.region}, which the plate engine does not offer yet, so it is not carried to a part")
         if load.region in ("Face", "Hole"):
-            reasons.append(f"{what} is a force spread over {'the whole face' if load.region == 'Face' else 'the hole'}, and a part's "
-                           "forces are along edges or at points")
+            reasons.append(f"{what} is a {'moment' if load.dof > 3 else 'force'} spread over {'the whole face' if load.region == 'Face' else 'the hole'}, "
+                           f"and a part's {'moments are along edges' if load.dof > 3 else 'forces are along edges or at points'}")
         place(load.region, what)
     asked = list(spec.output.fpf_criteria)
     if len(asked) > 1 or any(name not in PART_CRITERIA for name in asked):
         left_out.append("its criteria but the first the part's own check judges: a part's setup states one, maximum stress or Tsai-Hill")
+    if geometry.tab_length and not used & set(tabs):
+        left_out.append("its tab lines, which nothing is held or pressed on: a part's mesh is cut only where a piece is stated")
     if reasons:
         return AsPart(None, tuple(reasons), tuple(left_out))
     width, length = _plain(geometry.width / MM), _plain(geometry.length / MM)
@@ -360,9 +408,23 @@ def part_of(spec) -> AsPart:
         size = _plain(mesh.element_size / MM)
     elif mesh.ny and mesh.nx and mesh.y_seeds is None and max(1, round(geometry.width / (geometry.length / mesh.ny))) == mesh.nx:
         size = _plain(geometry.length / mesh.ny / MM)  # rows and columns an element size gives again, as the form states them
+    elif _tab_size(spec) is not None:
+        size = _plain(_tab_size(spec) / MM)  # rows seeded by segment so that a node row lies on each tab line, from one element size
     else:
         left_out.append("its mesh, which is seeded in a way one element size does not state")
     return AsPart(drawn, (), tuple(left_out), size)
+
+
+def _tab_size(spec) -> float | None:
+    """The element size a tabbed plate's rows were seeded from (`intake`: the rows of each tab and of the length between them, and the
+    columns, each the nearest whole number of that size), or None when its seeds are another mesh's."""
+    mesh, g = spec.mesh, spec.geometry
+    tab = g.tab_length
+    if not tab or mesh.y_seeds is None or len(mesh.y_seeds) != 3 or not mesh.nx:
+        return None
+    size = (g.length - 2 * tab) / mesh.y_seeds[1]
+    rows = lambda span: max(1, round(span / size))  # noqa: E731
+    return size if [rows(tab), rows(g.length - 2 * tab), rows(tab)] == list(mesh.y_seeds) and rows(g.width) == mesh.nx else None
 
 
 def setup_of(spec, part_map: dict) -> dict[str, Any]:
@@ -387,6 +449,16 @@ def setup_of(spec, part_map: dict) -> dict[str, Any]:
     if wall.get("holes") and any(support.region == "Hole" for support in spec.supports):
         pieces.append({"id": "C1", "wall": wall["id"], "hole": wall["holes"][0]["id"]})  # a hole is held as a piece: the whole of it
         where["Hole"] = {"piece": "C1"}
+    level = wall["centre_mm"][2]
+    areas = [name for name in ("Face", "Tab-Bottom", "Tab-Top", *(r.name for r in spec.regions))
+             if any(s.region == name for s in spec.supports) or any(ld.region == name and ld.pressure is not None and name != "Face" for ld in spec.loads)]
+    for name in areas:  # a part of the face that is held or pressed is a piece of the wall's area (ADR-0187 amendment 2), by the region's name
+        piece: dict[str, Any] = {"id": f"C{len(pieces) + 1}", "name": name, "wall": wall["id"]}
+        if name != "Face":
+            bx0, bx1, by0, by1 = (_plain(bound / MM) for bound in region_bounds(spec, name))
+            piece["within_mm"] = [[_plain(x0 + bx0), _plain(y0 + by0), level], [_plain(x0 + bx1), _plain(y0 + by1), level]]
+        pieces.append(piece)
+        where[name] = {"piece": piece["id"]}
 
     layup, material = spec.layup, spec.material
     angles = list(layup.angles)
@@ -429,15 +501,20 @@ def setup_of(spec, part_map: dict) -> dict[str, Any]:
         supports.append(entry)
     forces: dict[str, list[float]] = {}
     loads: list[dict[str, Any]] = []
+    moments: dict[str, list[float]] = {}
     for load in spec.loads:
-        if load.pressure is None:
+        if load.pressure is None and load.dof <= 3:
             forces.setdefault(load.region, [0.0, 0.0, 0.0])[load.dof - 1] += load.total
+        elif load.pressure is None:  # a total on a turn is a moment, N m in SI (ADR-0054 amendment 3): the part's is in N mm
+            moments.setdefault(load.region, [0.0, 0.0, 0.0])[load.dof - 4] += load.total / MM
     for region, force in forces.items():
         loads.append({"id": f"L{len(loads) + 1}", "is": "edge force", "on": [where[region]], "force_N": [_plain(f) for f in force]})
+    for region, moment in moments.items():
+        loads.append({"id": f"L{len(loads) + 1}", "is": "edge moment", "on": [where[region]], "moment_N_mm": [_plain(m) for m in moment]})
     for load in spec.loads:
         if load.pressure is not None:
             on_top = load.pressure > 0  # a plate's pressure is positive pressing on its top face
-            loads.append({"id": f"L{len(loads) + 1}", "is": "pressure", "on": [wall["id"]], "pressure_kPa": _plain(abs(load.pressure) / KPA),
+            loads.append({"id": f"L{len(loads) + 1}", "is": "pressure", "on": [wall["id"] if load.region == "Face" else where[load.region]], "pressure_kPa": _plain(abs(load.pressure) / KPA),
                           "pushes_on": "side_a" if on_top == side_a_up else "side_b",
                           **({"distribution": "sine"} if load.distribution == "sine" else {})})
     setup["supports"], setup["loads"] = supports, loads
