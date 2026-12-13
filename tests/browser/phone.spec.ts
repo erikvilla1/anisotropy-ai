@@ -51,14 +51,19 @@ test("every page fits a phone's screen with no sideways scroll and no script err
   await context.close();
 });
 
-test("on a phone the menu opens with a tap and Team login leads to the workspace, where a tap answers the chat", async ({ browser, browserName }, info) => {
+test("on a phone the menu opens with a tap, and Team login at the page's foot leads to the workspace, where a tap answers the chat", async ({ browser, browserName }, info) => {
   const context = await phone(browser, browserName, info);
   const page = await context.newPage();
   await page.goto("/");
   await page.getByRole("button", { name: "Open menu" }).tap();
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(nav).toBeVisible();
-  await nav.getByRole("link", { name: "Team login" }).tap(); // the sign-in's address, which passes on to the workspace (ADR-0228)
+  await page.getByRole("button", { name: "Close menu" }).tap();
+  await expect(nav).toBeHidden();
+  // The team's way in is in the footer's last row (ADR-0228 amendment 1): the sign-in's address, which passes on to the workspace.
+  const login = page.locator(".an-footer").getByRole("link", { name: "Team login" });
+  await login.scrollIntoViewIfNeeded();
+  await login.tap();
   await expect(page).toHaveURL(/\/workspace\/?$/, { timeout: 15_000 });
   await page.goto("/workspace/fea?for=coupon");
   const question = page.getByTestId("chat-question");

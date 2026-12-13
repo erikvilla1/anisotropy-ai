@@ -3,8 +3,8 @@
  * to this file and nothing else. The rules for the words are docs/brain/voice.md's: plain, specific, no number that nothing
  * backs, no customer named.
  *
- * To add a service: add an entry to `services`. `figure` picks the drawing beside it (components/site/figures); a service
- * without a drawing of its own takes "laminate". To add an industry: add an entry to `industries` the same way. */
+ * To add a service: add an entry to `services`. `picture` names its photograph in lib/site-media.ts (`servicePictures`); a
+ * service without one of its own takes "laminate". To add an industry: add an entry to `industries` the same way. */
 
 export const company = {
   name: "Anisotropy",
@@ -13,35 +13,30 @@ export const company = {
   location: "San Diego, CA",
 } as const;
 
-/** The page's sections, in order. Each is one ply of the page's layup (components/site/layup-rail.tsx): eight sections, laid up
- * balanced and symmetric, [0/+45/90/−45]s. `nav` puts the section in the header. */
+/** The page's sections, in order. `nav` puts the section in the header and the footer. */
 export type SectionId = "top" | "problem" | "services" | "repair" | "industries" | "approach" | "team" | "contact";
-export type Section = { id: SectionId; label: string; angle: 0 | 45 | 90 | -45; nav?: boolean };
+export type Section = { id: SectionId; label: string; nav?: boolean };
 export const sections: readonly Section[] = [
-  { id: "top", label: "Overview", angle: 0 },
-  { id: "problem", label: "The problem", angle: 45 },
-  { id: "services", label: "Services", angle: 90, nav: true },
-  { id: "repair", label: "Repair, step by step", angle: -45 },
-  { id: "industries", label: "Industries", angle: -45, nav: true },
-  { id: "approach", label: "Approach", angle: 90, nav: true },
-  { id: "team", label: "Team", angle: 45, nav: true },
-  { id: "contact", label: "Contact", angle: 0, nav: true },
+  { id: "top", label: "Overview" },
+  { id: "problem", label: "The problem" },
+  { id: "services", label: "Services", nav: true },
+  { id: "repair", label: "A repair, start to finish" },
+  { id: "industries", label: "Industries", nav: true },
+  { id: "approach", label: "Approach", nav: true },
+  { id: "team", label: "Team", nav: true },
+  { id: "contact", label: "Contact", nav: true },
 ];
 
 export const hero = {
   eyebrow: "Composites engineering",
-  title: ["Hand us the", "composites problem."],
+  title: ["Hand us the", "composites", "problem."],
   lede: "Anisotropy is an engineering team that works only on composite structures. We find the damage, size it, design the repair and show the analysis behind it, for aerospace and defense.",
   primary: { label: "Talk to an engineer", href: "#contact" },
   secondary: { label: "See what we do", href: "#services" },
-  /** The four beats the figure plays, each a word of the line under it and a caption on the figure. */
-  beats: [
-    { word: "Inspect", caption: "Indication found between plies 3 and 4" },
-    { word: "Analyze", caption: "Stress around the crack front, ply by ply" },
-    { word: "Repair", caption: "Stepped cutout, one ledge per ply" },
-    { word: "Prove", caption: "Patch bonded, re-inspected, loads carried" },
-  ],
-  figure: "Laminate in section, eight plies",
+  /** What the team does, in four words, under the hero. */
+  beats: ["Inspect", "Analyze", "Repair", "Prove"],
+  /** What the object beside the title is, for a reader who cannot see it. */
+  object: "The Anisotropy mark, a triangle of three beams, as a carbon fiber laminate",
 } as const;
 
 export const problem = {
@@ -68,7 +63,7 @@ export const problem = {
   ],
 } as const;
 
-export type FigureId = "step-patch" | "wing" | "nde" | "laminate";
+export type PictureId = "step-patch" | "wing" | "nde" | "laminate";
 export type Service = {
   id: string;
   /** The short tag over the name. */
@@ -77,8 +72,8 @@ export type Service = {
   text: string;
   /** What the client gets back. */
   deliverables: readonly string[];
-  figure: FigureId;
-  /** The figure's caption. */
+  picture: PictureId;
+  /** What the photograph shows, in a line under it. */
   caption: string;
 };
 
@@ -90,8 +85,8 @@ export const services: readonly Service[] = [
     name: "Step-patch repair",
     text: "Stepped and scarf repairs for damaged laminates. We set the cutout and the step geometry, lay out the patch ply by ply and analyze the bondline that has to carry the load.",
     deliverables: ["Repair design", "Ply-by-ply patch schedule", "Bondline stress analysis"],
-    figure: "step-patch",
-    caption: "Stepped repair, plan view. Each ring is one ply.",
+    picture: "step-patch",
+    caption: "A stepped cutout in a carbon laminate: one ledge for every ply.",
   },
   {
     id: "wing-repair",
@@ -99,8 +94,8 @@ export const services: readonly Service[] = [
     name: "Wing and structural repair",
     text: "Damage on wing skins, control surfaces and fins, assessed against what the structure has to carry. You get a repair that fits the part and its loads, not a generic patch.",
     deliverables: ["Damage assessment", "Repair drawing", "Substantiating analysis"],
-    figure: "wing",
-    caption: "Wing box, skin panel between ribs.",
+    picture: "wing",
+    caption: "A wing box with its skin cut away: ribs, spars and stringers.",
   },
   {
     id: "nde",
@@ -108,8 +103,8 @@ export const services: readonly Service[] = [
     name: "Nondestructive evaluation",
     text: "Finding and sizing what the surface hides: delaminations, disbonds, porosity. We turn the inspection into an engineering answer, not just a picture.",
     deliverables: ["Inspection planning", "Defect sizing", "Disposition support"],
-    figure: "nde",
-    caption: "Ultrasonic C-scan with its A-scan trace.",
+    picture: "nde",
+    caption: "An ultrasonic probe on a carbon panel: seeing under the surface.",
   },
 ];
 
@@ -118,23 +113,23 @@ export const servicesIntro = {
   lede: "Three kinds of work today. The list grows with the problems clients bring, so if yours is composite and structural, ask.",
 } as const;
 
+export type RepairPicture = "scan" | "cutout" | "patch" | "inspect" | "analysis";
 export const repair = {
   title: "A step-patch repair, start to finish.",
-  lede: "The work we are asked about most, drawn in section. Scroll to follow one repair from the first scan to the last calculation.",
+  lede: "The work we are asked about most. Scroll to follow one repair from the first scan to the last calculation.",
   steps: [
-    { name: "Map the damage", text: "Inspection sets the boundary: how wide, how deep, which plies." },
-    { name: "Step the cutout", text: "Damaged material comes out one ply at a time, leaving a ledge on every ply to bond to." },
-    { name: "Lay up the patch", text: "Repair plies go back in the orientation of the plies they replace, over a film of adhesive." },
-    { name: "Cure and inspect", text: "Heat and vacuum consolidate the patch. A second inspection checks the bond." },
-    { name: "Show it holds", text: "Analysis of the stepped bondline shows where the load transfers, step by step." },
+    { name: "Map the damage", text: "Inspection sets the boundary: how wide, how deep, which plies.", picture: "scan" },
+    { name: "Step the cutout", text: "Damaged material comes out one ply at a time, leaving a ledge on every ply to bond to.", picture: "cutout" },
+    { name: "Lay up the patch", text: "Repair plies go back in the orientation of the plies they replace, over a film of adhesive.", picture: "patch" },
+    { name: "Cure and inspect", text: "Heat and vacuum consolidate the patch. A second inspection checks the bond.", picture: "inspect" },
+    { name: "Show it holds", text: "Analysis of the stepped bondline shows where the load transfers, step by step.", picture: "analysis" },
   ],
-} as const;
+  /** Under the last picture, where the colours are a calculation and not a photograph. */
+  analysisNote: "Stress around a cutout, from the classical solution. Illustrative.",
+} as const satisfies { title: string; lede: string; steps: readonly { name: string; text: string; picture: RepairPicture }[]; analysisNote: string };
 
 export type IndustryFigure = "aircraft" | "satellite" | "fin";
 export type Industry = { id: string; name: string; text: string; parts: readonly string[]; figure: IndustryFigure };
-/** What the two pictures of an industry are called under them: the render of the structure, and our drawing of its
- * composite parts. */
-export const industryCaptions = { render: "Studio render", drawing: "Composite parts, drawn" } as const;
 export const industriesIntro = {
   title: "Aerospace and defense, where composites carry the load.",
   lede: "One sector, on purpose. These are the structures we take on.",
@@ -210,5 +205,5 @@ export const material = {
 export const footer = {
   /** The way in for the team: the internal software, behind the sign-in. */
   teamLogin: { label: "Team login", href: "/login" },
-  note: "The drawings and renders on this site are made to explain the work. None shows a customer's part.",
+  note: "The pictures on this site are renders made to explain the work. None shows a customer's part or a real aircraft.",
 } as const;

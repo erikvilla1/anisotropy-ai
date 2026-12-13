@@ -78,3 +78,34 @@ For the old pages: `/about`, `/services` and its five pages and `/industries` we
 - The comparison to Anduril or PhysicsX is made again about the new page.
 - The page's largest picture takes more than 2.5 s to show on a phone connection (Largest Contentful Paint), measured on the hosted site once it is public.
 - The team needs a second public page within a month, which would say one page was too little.
+
+## Amendment 1, 2026-12-13 (the page is drawn again from the logo out: ink on mist grey, the triangle as a live object, photographs large, no green, "Team login" at the foot)
+
+**Context.** Kai Saucedo reviewed the page as built on 2026-12-13 and rejected its look as a whole: "it is still reallly reallly AI SLOP"; "green is not a tertiary color for us. the gradient's cool used sparingly."; "lets make the team login not the main button there, it should be located somewhere in the bottom or somewhere more discrete."; "the portaits is shit."; "its like the entirety. it feels like ai slop, it feels boring, it feels to plain and black and unoriginal, it feels like the visuals are doing shit or arent as big of a focus, it feels like corners were cut."; "non negotiables are the logo and the text. so that could be the starting point, build off that aesthetic and vibe there and get creative." With it he showed the rail of plies and a portrait card as examples of what is wrong, and the home page's blue card with the contour colours in its corners (`app/home.css`, `.home-feed-card`) as "cool used sparingly". The words, the eight sections and the rollout of this record are not in question.
+
+**Options considered.**
+1. Keep the sheet on black and change the parts named (the portraits, the green, the button). Rejected: the review says it is the whole and not the parts.
+2. A new look led by a generated film or picture behind the headline. Rejected for the reason this record already gives: it is the pattern the site was compared to.
+3. Draw the page out from the logo, which is fixed: an ink outline of an impossible triangle on mist grey, with the name in bold capitals of Inter. Chosen.
+
+For the page's first picture: a generated still of the triangle, or the triangle built and drawn live. The live one is chosen because it can answer the scroll and the pointer, and because the triangle closing only from one direction is itself the point the page makes about direction. A still drawn from the same scene stands in for it where it cannot be drawn.
+
+**Decision.** Drafted; not yet confirmed by the founder.
+- **Grounds and colour.** The logo's two colours are the page's: mist grey `#D1D5DB`, ink `#0F1115`, and a near-white for the sections between. Black is kept for the sections that are photographs. There is no green. The analysis's blue and its contour colours appear in two places only: the contact card, which is the old changelog card's gradient, and the last picture of the repair, which is a calculation. Buttons turn that blue under the pointer.
+- **Type.** Inter only, the name's own face: titles bold and tight, labels in small bold capitals behind the logo's triangle. No monospace, no numbered figures, no rail, no line screens.
+- **The first stage.** The statement stands beside the logo's triangle built as three beams of carbon laminate (`components/site/tribar.tsx`, three.js). At rest it is the logo. As the page scrolls through the problem it turns and its corner comes apart, then its plies part; the pointer turns it a little and it settles back.
+- **Pictures.** Every service, every step of the repair and every industry has a photograph that fills its room (generated renders, as before; `lib/site-media.ts`). The repair is five pictures that fill the window, played by the scroll. The industries are three tall plates; one is open at a time.
+- **Team.** The five portraits are cut from their backgrounds and set the same way (`scripts/team-photos.py`): grey, the head the same size and in the same place, on the mist ground. Nothing in a face is changed.
+- **The way in for the team.** "Team login" is a plain link in the footer's last row and nowhere else. The header's one button is "Talk to an engineer", to the contact section.
+- **Where the live object is drawn.** Only where the graphics hardware draws WebGL. A browser without WebGL, one that draws it in software (`lib/site-graphics.ts`), one whose first frames come slower than 15 a second, and a visitor who asks for reduced motion keep the still or the closed triangle.
+
+**As built.** `app/site.css` is rewritten; `components/site/home.tsx`, `hero.tsx`, `repair-sequence.tsx`, `industries.tsx` and `components/site-shell.tsx` are redrawn; `components/site/figures/`, `layup-rail.tsx` and `micrograph.ts` are deleted. `scripts/site-fields.py` draws the two stress fields (the contour over the repair's last picture and the lines on the software card) from the textbook solution for a plate with a round hole (Kirsch); they are pictures and the page calls the first one illustrative. The header keeps its height (76 px, 64 px on a phone), so the pages kept from before are not moved.
+
+**Evidence.**
+- The review: Kai Saucedo's two messages of 2026-12-13, quoted under Context.
+- `npm test`: 1137 tests, 1136 pass, 0 fail, 1 skipped. `npm run typecheck` and `npm run typecheck:worker`: exit 0. `NEXT_PUBLIC_ANISOTROPY_API_URL=http://127.0.0.1:8000 npm run build`: exit 0.
+- Browser checks, Chromium only (`playwright.site.config.ts`): the whole suite on a build before the last photographs and the repair's layout, 245 tests, 224 passed, 19 skipped, 2 failed. The two expected the kept pages' header and footer in the old black (`expansion.spec.ts`, `research.spec.ts`) and now hold the new colours. On the final build `site`, `team`, `expansion`, `research` and `shell`: 51 passed, 0 failed. `phone`, `intro` and `portfolio` passed in the whole run and were not run again after it.
+- The live object in software: headless Chromium (SwiftShader) drew it at 2 frames a second and the page scrolled at that rate; `failIfMajorPerformanceCaveat` alone did not refuse it, so the renderer's name is read too. With the object left out the page scrolled at 60 frames a second there.
+- Looked at by screenshot at 1440 by 900 and 390 by 844, every section, with the object drawn in software for the pictures.
+- UNVERIFIED: WebKit and Firefox (they run in CI only). The live object's frame rate on a machine with graphics hardware: not measured, no such machine here. Whether the look answers the review: Kai had not seen it when this was written. The photographs are generated renders; that each shows its subject correctly is the author's judgment and no engineer has checked them.
+

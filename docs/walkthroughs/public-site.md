@@ -34,7 +34,7 @@ Check in a private window:
 
 - `https://anisotropy.dev/` opens the home page and stays at `/`.
 - `https://anisotropy.dev/early-access` opens and passes on to `/`.
-- "Team login" shows Cloudflare's sign-in, and after it the workspace opens.
+- "Team login", in the last row at the page's foot, shows Cloudflare's sign-in, and after it the workspace opens.
 - `https://anisotropy.dev/workspace`, `/library` and `/api/healthz` are refused without a sign-in.
 
 Signed in, in an ordinary window: the workspace works as before.

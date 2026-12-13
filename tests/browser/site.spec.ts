@@ -5,8 +5,9 @@ import { team } from "../../lib/team";
 import { pageErrors } from "./page-errors";
 import { closedSite, openWhileClosed, seenOpening, type ClosedSite } from "./site";
 
-// The public site (ADR-0228): one page that says who Anisotropy is, what it takes on and for whom, with the team's way in
-// to the internal software and no list to join. Runs against the built site. What the drawings draw is not read here.
+// The public site (ADR-0228, redrawn in its amendment 1): one page that says who Anisotropy is, what it takes on and for
+// whom, with the team's way in to the internal software at its foot and no list to join. Runs against the built site. What
+// the pictures show is not read here.
 
 const IDS = sections.map((section) => section.id);
 /** Where a section's top is in the window. */
@@ -27,6 +28,7 @@ const arrivedAt = (page: Page, id: string) => {
     }, { message: `the page at #${id}` })
     .toBe(true);
 };
+const main_ = (page: Page) => page.locator("main#main");
 /** Everything the page logs as an error, and every error its scripts throw. */
 function problems(page: Page): string[] {
   const found: string[] = [];
@@ -57,10 +59,9 @@ test("the home page is the company's eight sections in order, under one statemen
   await expect(page).toHaveTitle("Anisotropy | Composites engineering");
   // one statement, the page's only first heading
   await expect(page.locator("h1")).toHaveCount(1);
-  await expect(page.locator("#top h1")).toContainText(hero.title[0]);
-  await expect(page.locator("#top h1")).toContainText(hero.title[1]);
+  for (const line of hero.title) await expect(page.locator("#top h1")).toContainText(line);
   await expect(page.locator("#top")).toContainText(hero.lede);
-  // the eight sections, in the layup's order, each named by its own heading
+  // the eight sections, in the page's order, each named by its own heading
   expect(await page.locator("main#main section[id]").evaluateAll((all) => all.map((section) => section.id))).toEqual(IDS);
   for (const id of IDS) {
     const section = page.locator(`#${id}`);
@@ -77,10 +78,24 @@ test("the home page is the company's eight sections in order, under one statemen
   await expect(page.locator("#industries .an-industry h3")).toHaveText(industries.map((industry) => new RegExp(industry.name)));
   await expect(page.locator("#team .an-person")).toHaveCount(team.length);
   await expect(page.locator("#contact form")).toHaveCount(1);
-  // every drawing has its plate and a caption; what is in them is the drawings' own business
-  const plates = page.locator("main#main figure.an-plate");
-  expect(await plates.count()).toBeGreaterThanOrEqual(services.length + 2);
-  for (const plate of await plates.all()) expect(((await plate.locator("figcaption").textContent()) ?? "").trim()).toMatch(/^Fig\. \d\d/);
+  // The pictures carry the page (the lead's review of 2026-12-13): the hero's object, a photograph for every service with
+  // a line under it, one for every step of the repair and a plate for every industry. Each says what it is to a reader who
+  // cannot see it. What is in them is the pictures' own business.
+  await expect(page.locator(".an-stage .an-object")).toHaveAttribute("role", "img");
+  await expect(page.locator(".an-stage .an-object")).toHaveAttribute("aria-label", hero.object);
+  const photographs = page.locator("#services figure.an-service-picture");
+  await expect(photographs).toHaveCount(services.length);
+  for (const [index, service] of services.entries()) {
+    await expect(photographs.nth(index).locator("figcaption")).toHaveText(service.caption);
+    expect(((await photographs.nth(index).locator("img, video").first().evaluate((picture) => picture.getAttribute("alt") ?? picture.getAttribute("aria-label"))) ?? "").trim().length, service.id).toBeGreaterThan(0);
+  }
+  await expect(page.locator("#repair figure.an-repair-picture")).toHaveCount(repair.steps.length);
+  await expect(page.locator("#repair figure.an-repair-picture").last().locator("figcaption")).toHaveText(repair.analysisNote);
+  await expect(page.locator("#industries .an-industry-picture")).toHaveCount(industries.length);
+  // nothing of the first drawing of the page: no numbered figures, no rail of plies, no line screens
+  await expect(page.locator(".an-plate, .an-rail, .an-kicker, .an-mono")).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Sections" })).toHaveCount(0);
+  await expect(main_(page)).not.toContainText(/\bFig\. \d/);
   // The company sells engineering now: no email list, no early access, no demo of a product, no workspace or resources on offer.
   const main = page.locator("main#main");
   await expect(main).not.toContainText(/early access|join the list|sign up|waitlist|request a demo|free trial/i);
@@ -105,14 +120,16 @@ test("the hero's two buttons and the header's links take the page to their secti
   await expect(talk).toHaveAttribute("href", /#contact$/);
   await talk.click();
   await arrivedAt(page, "contact");
-  // the header's links, each from the section before it
+  // the header's links and, for the contact section, its button, each from the section before it
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   for (const item of primaryNav) {
     const id = item.href.slice(2);
     // the header leaves on the way down: a small move up brings it back with its links
     await page.mouse.move(720, 500);
     await page.mouse.wheel(0, -60);
-    await nav.getByRole("link", { name: item.label, exact: true }).click();
+    const link = id === "contact" ? page.locator(".an-header > .an-cta") : nav.getByRole("link", { name: item.label, exact: true });
+    if (id === "contact") await expect(link).toHaveText(hero.primary.label);
+    await link.click();
     await expect(page, item.label).toHaveURL(new RegExp(`/#${id}$`));
     await arrivedAt(page, id);
   }
@@ -131,11 +148,20 @@ test("a link in the header or the footer works a second time: a visitor who went
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   // on the page itself each is a plain link to the place, which the browser follows as often as it is pressed
-  await expect(nav.getByRole("link", { name: "Contact", exact: true })).toHaveAttribute("href", "#contact");
-  await nav.getByRole("link", { name: "Contact", exact: true }).click();
+  await expect(nav.getByRole("link", { name: "Approach", exact: true })).toHaveAttribute("href", "#approach");
+  await nav.getByRole("link", { name: "Approach", exact: true }).click();
+  await arrivedAt(page, "approach");
+  await backUp(page);
+  await nav.getByRole("link", { name: "Approach", exact: true }).click();
+  await arrivedAt(page, "approach");
+  // the header's button too
+  await backUp(page);
+  const talk = page.locator(".an-header > .an-cta");
+  await expect(talk).toHaveAttribute("href", "#contact");
+  await talk.click();
   await arrivedAt(page, "contact");
   await backUp(page);
-  await nav.getByRole("link", { name: "Contact", exact: true }).click();
+  await talk.click();
   await arrivedAt(page, "contact");
   // the footer's, from the page's foot
   const foot = page.locator(".an-footer").getByRole("link", { name: "Team", exact: true });
@@ -147,7 +173,8 @@ test("a link in the header or the footer works a second time: a visitor who went
   await arrivedAt(page, "team");
   // on a page kept from before the same links lead to the home page at the place
   await page.goto("/library");
-  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Contact", exact: true })).toHaveAttribute("href", "/#contact");
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Approach", exact: true })).toHaveAttribute("href", "/#approach");
+  await expect(page.locator(".an-header > .an-cta")).toHaveAttribute("href", "/#contact");
 });
 
 test("the hero's button works a second time too", async ({ page }) => {
@@ -173,6 +200,12 @@ test("the logo takes the home page to its top, and the address gives up the plac
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator("#top h1")).toBeVisible();
+  // the name at the page's foot does the same
+  await page.goto("/#team");
+  await arrivedAt(page, "team");
+  await page.locator(".an-footer .an-footer-name").click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page).toHaveURL(/\/$/);
   // from a page kept from before it is the way to the home page
   await page.goto("/library");
   await page.locator(".an-header .wordmark").click();
@@ -180,24 +213,97 @@ test("the logo takes the home page to its top, and the address gives up the plac
   expect(new URL(page.url()).pathname).toBe("/");
 });
 
-test("the layup rail lists the eight sections as plies and marks the one in the window", async ({ page }) => {
+test("the hero's object is the logo's triangle: a still picture from the first paint, and the page's scroll through the stage plays it", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const rail = page.getByRole("navigation", { name: "Sections" });
-  expect(await rail.locator("a").evaluateAll((links) => links.map((link) => link.getAttribute("href")))).toEqual(IDS.map((id) => `#${id}`));
-  for (const id of ["services", "team"]) {
-    await page.locator(`#${id}`).evaluate((section) => window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY + 40, behavior: "instant" }));
-    await expect(rail.locator(`a[href="#${id}"]`), id).toHaveAttribute("aria-current", "true");
-    await expect(rail.locator("a[aria-current]"), id).toHaveCount(1);
-  }
+  const stage = page.locator(".an-stage");
+  const object = stage.locator(".an-object");
+  // The still is one of the build's own pictures, drawn before any script and in a browser without WebGL; the live scene
+  // is drawn over it where there is one, and what it draws is its own business.
+  const still = object.locator("img.an-object-still");
+  await expect(still).toHaveAttribute("src", /^\/_next\/static\/media\/tribar\.[\w-]+\.webp$/);
+  await expect.poll(() => still.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+  // beside the statement, in the window, and large: it is the page's first picture
+  const [title, box] = [(await page.locator("#top h1").boundingBox())!, (await object.boundingBox())!];
+  expect(box.x).toBeGreaterThanOrEqual(title.x + title.width - 4);
+  expect(box.x + box.width).toBeLessThanOrEqual(1440);
+  expect(box.width).toBeGreaterThan(1440 * 0.4);
+  expect(box.height).toBeGreaterThan(900 * 0.6);
+  // The stage says how far the page is through it: nothing at the top, all of it by the time the problem has been read.
+  const through = () => stage.evaluate((element) => Number((element as HTMLElement).style.getPropertyValue("--stage-p")));
+  await expect.poll(through).toBe(0);
+  await page.locator("#problem").evaluate((section) => window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY, behavior: "instant" }));
+  await expect.poll(through).toBeGreaterThan(0.3);
+  // held in the window while the problem is read beside it
+  const held = (await object.boundingBox())!;
+  expect(held.y).toBeGreaterThanOrEqual(-1);
+  expect(held.y + held.height).toBeLessThanOrEqual(901);
+  await page.locator(".an-band").evaluate((band) => window.scrollTo({ top: band.getBoundingClientRect().top + window.scrollY - window.innerHeight, behavior: "instant" }));
+  await expect.poll(through).toBeGreaterThan(0.99); // the window scrolls by whole pixels, so the stage's end is read to a pixel
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect.poll(through).toBe(0);
 });
 
-test("Team login is the one way to the internal software: it leads to the sign-in's address, which passes on to the workspace", async ({ page }) => {
+test("the repair plays with the scroll: the section holds the window, the step in play is the open one, and a press on a step goes to it", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const login = page.locator(".an-header > .an-login");
+  const track = page.locator("#repair .an-repair-track");
+  await expect(track).toHaveAttribute("data-live", "");
+  const steps = page.locator("#repair .an-repair-step");
+  const playing = () => steps.evaluateAll((all) => all.map((step, index) => (step.hasAttribute("data-on") ? index : -1)).filter((index) => index >= 0));
+  // at the section's top the first step plays, alone, and its picture is the one shown
+  await track.evaluate((element) => window.scrollTo({ top: element.getBoundingClientRect().top + window.scrollY, behavior: "instant" }));
+  await expect.poll(playing).toEqual([0]);
+  await expect(page.locator("#repair .an-repair-picture[data-on]")).toHaveCount(1);
+  await expect(steps.nth(0).getByRole("button")).toHaveAttribute("aria-current", "step");
+  // the stage fills the window and stays in it while the track passes
+  const stage = page.locator("#repair .an-repair-stage");
+  expect(await stage.evaluate((element) => { const box = element.getBoundingClientRect(); return [Math.round(box.top), Math.round(box.height) >= window.innerHeight - 1]; })).toEqual([0, true]);
+  // a press on a later step takes the page to where it plays
+  const last = repair.steps.length - 1;
+  await steps.nth(last).getByRole("button", { name: repair.steps[last].name }).click();
+  await expect.poll(playing).toEqual([last]);
+  expect(await stage.evaluate((element) => Math.round(element.getBoundingClientRect().top))).toBe(0);
+  await expect(page.locator("#repair .an-repair-picture").nth(last)).toHaveAttribute("data-on", "");
+  // and the scroll back up plays it backwards
+  await steps.nth(1).getByRole("button", { name: repair.steps[1].name }).click();
+  await expect.poll(playing).toEqual([1]);
+});
+
+test("an industry's plate opens under the pointer, at a press and at the keyboard's focus, one at a time", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const plates = page.locator("#industries .an-industry");
+  await plates.first().scrollIntoViewIfNeeded();
+  const open = () => plates.evaluateAll((all) => all.map((plate, index) => (plate.hasAttribute("data-on") ? index : -1)).filter((index) => index >= 0));
+  await expect.poll(open).toEqual([0]);
+  await expect(plates.nth(0).getByRole("button")).toHaveAttribute("aria-expanded", "true");
+  // a press on the second's name
+  await plates.nth(1).getByRole("button", { name: industries[1].name }).click();
+  await expect.poll(open).toEqual([1]);
+  await expect(plates.nth(1).getByRole("button")).toHaveAttribute("aria-expanded", "true");
+  await expect(plates.nth(0).getByRole("button")).toHaveAttribute("aria-expanded", "false");
+  await expect(plates.nth(1).locator(".an-industry-more")).toContainText(industries[1].text);
+  // the open plate is the wide one
+  const widths = await plates.evaluateAll((all) => all.map((plate) => plate.getBoundingClientRect().width));
+  await expect.poll(async () => { const now = await plates.evaluateAll((all) => all.map((plate) => plate.getBoundingClientRect().width)); return now[1] > now[0] * 1.5 && now[1] > now[2] * 1.5; }).toBe(true);
+  expect(widths).toHaveLength(industries.length);
+  // the keyboard: the focus on the third's name opens it
+  await plates.nth(2).getByRole("button").focus();
+  await expect.poll(open).toEqual([2]);
+});
+
+test("Team login is the one way to the internal software, at the page's foot: it leads to the sign-in's address, which passes on to the workspace", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  // once on the page, in the footer's last row, and not in the header (the lead's review of 2026-12-13)
+  await expect(page.locator("a[href='/login']")).toHaveCount(1);
+  await expect(page.locator(".an-header")).not.toContainText("Team login");
+  const login = page.locator(".an-footer .an-footer-row .an-team-login");
   await expect(login).toHaveText("Team login");
   await expect(login).toHaveAttribute("href", "/login");
   // a plain link, so the browser loads the address and the hosted site's sign-in can ask
@@ -258,10 +364,10 @@ test.describe("on a phone", () => {
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "Main navigation" });
     await expect(nav).toBeHidden();
-    await expect(page.locator(".an-header > .an-login")).toBeHidden();
+    await expect(page.locator(".an-header > .an-cta")).toBeHidden();
     await page.getByRole("button", { name: "Open menu" }).click();
     await expect(nav).toBeVisible();
-    await expect(nav.getByRole("link")).toHaveText([...primaryNav.map((item) => item.label), "Team login"]);
+    await expect(nav.getByRole("link")).toHaveText([...primaryNav.filter((item) => item.href !== "/#contact").map((item) => item.label), hero.primary.label]);
     await page.getByRole("button", { name: "Close menu" }).click();
     await expect(nav).toBeHidden();
     await expect(page.getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
@@ -270,8 +376,13 @@ test.describe("on a phone", () => {
       expect(box.x, part).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width, part).toBeLessThanOrEqual(390);
     }
-    // the rail of plies is a wide window's: a phone has no room for it
-    await expect(page.getByRole("navigation", { name: "Sections" })).toBeHidden();
+    // the object stands under the statement, as wide as the screen allows and inside it
+    const object = (await page.locator(".an-stage .an-object").boundingBox())!;
+    const words = (await page.locator("#top .an-hero-actions").boundingBox())!;
+    expect(object.y).toBeGreaterThanOrEqual(words.y + words.height);
+    expect(object.x).toBeGreaterThanOrEqual(0);
+    expect(object.x + object.width).toBeLessThanOrEqual(390);
+    expect(object.width).toBeGreaterThan(390 * 0.8);
     // a tap on one of the menu's links folds the menu and takes the page to the section
     await page.getByRole("button", { name: "Open menu" }).click();
     await nav.getByRole("link", { name: "Team", exact: true }).click();
@@ -290,7 +401,7 @@ test("the contact form sends nothing: it writes an email to the company's one ad
   expect(await form.evaluate((element: HTMLFormElement) => [element.getAttribute("action"), element.method])).toEqual([null, "get"]);
   // one address, the words of its own mailto link, beside the form
   await expect(page.locator("#contact a[href^='mailto:']")).toHaveCount(1);
-  await expect(page.getByRole("link", { name: "chvalerio@ucsd.edu" })).toHaveAttribute("href", "mailto:chvalerio@ucsd.edu");
+  await expect(page.locator("#contact").getByRole("link", { name: "chvalerio@ucsd.edu" })).toHaveAttribute("href", "mailto:chvalerio@ucsd.edu");
   // it will not write an email with a field missing
   await form.getByRole("button", { name: contact.submit }).click();
   await expect(form.getByRole("link", { name: "open the email here" })).toHaveCount(0);
@@ -366,7 +477,7 @@ test.describe("the address the closed site sent visitors to", () => {
     expect(failed.filter((request) => !question.includes(request) && !/^GET \/_next\/static\/media\/[^/]+\.mp4$/.test(request))).toEqual([]);
     // every loop is one of the build's own files, and the closed site hands each one over
     const loops = await page.locator("main#main video").evaluateAll((all) => all.map((video) => new URL((video as HTMLVideoElement).src).pathname));
-    expect(loops).toHaveLength(industries.length + 1);
+    expect(loops.length).toBeGreaterThanOrEqual(industries.length + 1);
     expect(loops.filter((path) => !/^\/_next\/static\/media\/[^/]+\.mp4$/.test(path))).toEqual([]);
     expect(await page.evaluate((paths) => Promise.all(paths.map((path) => fetch(path, { method: "HEAD" }).then((answer) => answer.status))), loops)).toEqual(loops.map(() => 200));
     // A header link is a place on this page, so the address the rule holds back is not asked for: the page goes to the section.
@@ -389,7 +500,7 @@ test.describe("the address the closed site sent visitors to", () => {
     expect(sentBack.filter((request) => request !== "HEAD /")).toEqual([]);
     // Team login leads to the sign-in's address, which the rule leaves to the sign-in.
     expect(openWhileClosed("/login")).toBe(true);
-    await expect(page.locator(".an-header .an-login").first()).toHaveAttribute("href", "/login");
+    await expect(page.locator(".an-footer .an-team-login")).toHaveAttribute("href", "/login");
     expect(errors).toEqual([]);
   });
 
@@ -447,11 +558,16 @@ test.describe("for a visitor who asks for reduced motion", () => {
     await expect(page.locator(".an-opening")).toBeHidden();
     await expect(page.locator("#top h1")).toBeVisible();
     await scrollThrough(page);
-    // nothing marked to rise in is left transparent or moved
+    // nothing marked to rise in is left transparent or moved, and no photograph is left covered
     const waiting = await page.locator("main#main [data-reveal]").evaluateAll((all) => all.filter((element) => { const style = getComputedStyle(element); return Number(style.opacity) < 1 || (style.transform !== "none" && style.transform !== "matrix(1, 0, 0, 1, 0, 0)"); }).length);
     expect(waiting).toBe(0);
-    await expect(page.locator("#repair .an-repair-track")).toHaveAttribute("data-static", "");
+    expect(await page.locator("main#main [data-reveal='picture'] .an-picture").evaluateAll((all) => all.filter((picture) => getComputedStyle(picture).clipPath !== "none").length)).toBe(0);
+    // the repair holds nothing: its steps are a plain list, all open, under the pictures
+    await expect(page.locator("#repair .an-repair-track")).not.toHaveAttribute("data-live", "");
+    expect(await page.locator("#repair .an-repair-stage").evaluate((stage) => getComputedStyle(stage).position)).not.toBe("sticky");
     await expect(page.locator("#repair .an-repair-step[data-on]")).toHaveCount(repair.steps.length);
+    // the object is the still triangle, and the stage's scroll does not play it
+    expect(await page.locator(".an-stage").evaluate((stage) => getComputedStyle(stage).getPropertyValue("--stage-p").trim())).toMatch(/^(|0|0\.0+)$/);
     expect(errors).toEqual([]);
   });
 });
@@ -470,6 +586,10 @@ test.describe("in a browser with scripting off", () => {
       expect(await title.evaluate((element) => Number(getComputedStyle(element).opacity)), id).toBe(1);
     }
     await expect(page.locator("#contact a[href^='mailto:']")).toBeVisible();
-    await expect(page.locator(".an-header .an-login").first()).toHaveAttribute("href", "/login");
+    await expect(page.locator(".an-footer .an-team-login")).toHaveAttribute("href", "/login");
+    // the object is its still picture, and the repair's steps are all there to read
+    await expect(page.locator(".an-stage .an-object-still")).toBeVisible();
+    await expect(page.locator("#repair .an-repair-step")).toHaveCount(repair.steps.length);
+    for (const step of await page.locator("#repair .an-repair-step p").all()) await expect(step).toBeVisible();
   });
 });

@@ -3,11 +3,12 @@ import { teamIntro } from "../../lib/site-content";
 import { team } from "../../lib/team";
 import { seenOpening } from "./site";
 
-// The team section of the home page (ADR-0228, components/site/home.tsx): who the team is, the programme it is part of, and
-// the five portraits. Until then the team was the About page's last band (components/team-band.tsx, ADR-0077 amendment 73).
+// The team section of the home page (ADR-0228 and its amendment 1, components/site/home.tsx): who the team is, the
+// programme it is part of, and the five portraits. Until then the team was the About page's last band
+// (components/team-band.tsx, ADR-0077 amendment 73).
 
 /** Whether the first `count` cards have risen in and stand still (app/site.css, [data-reveal]; components/site/motion.tsx):
- * each has been let in, and its style no longer names a move or a fade. Before it is let in a card stands 22 px low and
+ * each has been let in, and its style no longer names a move or a fade. Before it is let in a card stands 26 px low and
  * clear, and all of them equally so, which is why the cards' places alone do not say that the rise is over. */
 function risen(page: Page, count: number): Promise<boolean> {
   return page.locator("#team .an-person").evaluateAll((all, count) => all.slice(0, count).every((card) => {
@@ -25,17 +26,17 @@ test("the team section says who the team is as a whole, with the programme's mar
   // Said of the team as a whole, as the lead gave it (ADR-0077 amendment 61), and of no one by name.
   await expect(section.locator(".an-lede")).toHaveText(teamIntro.text);
   await expect(section.locator(".an-lede")).toContainText("two are pursuing PhDs in structural engineering, two hold a BS in structural engineering and one a BS in mechanical engineering");
-  // The Basement's mark stands beside the cohort, once on the page, with its name for a screen reader, drawn in white on
-  // the black sheet (ADR-0081 amendment 3 drew it in black on the grey band).
+  // The Basement's mark stands beside the cohort, once on the page, with its name for a screen reader, in its own black on
+  // the page's light ground (ADR-0228 amendment 1; turned white on the black sheet until then).
   await expect(section.locator(".an-cohort span")).toHaveText("Part of the Fall 2026 Launchpad cohort");
   const mark = section.locator(".an-cohort img");
   await expect(mark).toHaveCount(1);
   await expect(mark).toHaveAttribute("alt", "UC San Diego, The Basement");
   await expect(mark).toHaveAttribute("src", /^\/_next\/static\/media\/uc-san-diego-the-basement\.[\w-]+\.png$/);
-  expect(await mark.evaluate((image) => getComputedStyle(image).filter)).toContain("invert(1)");
+  expect(await mark.evaluate((image) => getComputedStyle(image).filter)).toBe("none");
   await mark.scrollIntoViewIfNeeded();
   await expect.poll(() => mark.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(684);
-  expect(await mark.evaluate((image) => Math.round(image.getBoundingClientRect().height))).toBe(30);
+  expect(await mark.evaluate((image) => Math.round(image.getBoundingClientRect().height))).toBe(34);
   await expect(page.locator("img[src*='uc-san-diego-the-basement']")).toHaveCount(1);
   for (const part of [".an-head", ".an-cohort"]) await expect(section.locator(part)).not.toContainText(/seats?\b|decides|spending|repository|\bCEO\b/i);
   await expect(section.locator(".an-team-grid")).not.toContainText(/PhD|\bBS\b/);
@@ -44,7 +45,7 @@ test("the team section says who the team is as a whole, with the programme's mar
   await expect(page.locator("main")).not.toContainText(/two seats each|From university to industry/i);
 });
 
-test("the team's cards show the five portraits in the lead's order, each drawn in grey under a ply's line screen until the pointer is on it, with the name a link to the person's profile (ADR-0077 amendments 29 and 35)", async ({ page }) => {
+test("the team's cards show the five portraits in the lead's order as one set: the same frame, the same grey, nothing laid over them, with the name a link to the person's profile (ADR-0077 amendments 29 and 35, ADR-0228 amendment 1)", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/");
@@ -70,22 +71,17 @@ test("the team's cards show the five portraits in the lead's order, each drawn i
   await expect.poll(() => portraits.evaluateAll((images) => images.map((image) => (image as HTMLImageElement).naturalWidth))).toEqual([800, 800, 800, 800, 800]);
   expect(await portraits.evaluateAll((images) => images.every((image) => new URL((image as HTMLImageElement).src).pathname.startsWith("/_next/static/media/")))).toBe(true);
   expect(await portraits.evaluateAll((images) => images.map((image) => image.getAttribute("alt")))).toEqual(team.map((person) => `Portrait of ${person.name}`));
-  // Grey with the line screen over it; under the pointer the card's portrait is in colour and the screen is gone.
-  // The pointer starts off the cards: a browser run with its window (Firefox, playwright.config.ts) otherwise has its screen's
-  // pointer wherever the screen left it, which can be over a card.
-  await page.mouse.move(0, 0);
-  const tone = (index: number) => portraits.nth(index).evaluate((image) => getComputedStyle(image).filter);
-  const screen = (index: number) => cards.nth(index).locator(".an-person-frame").evaluate((frame) => Number(getComputedStyle(frame, "::after").opacity));
-  await expect.poll(() => tone(2)).toContain("grayscale(1)");
-  expect(await screen(2)).toBe(1);
-  // The pointer is put on a card that stands still (`risen` above). On a card still rising, Playwright finds the card not
-  // stable and tries again, and from its second try on it scrolls the card with the card's own scrollIntoView, which this
-  // site draws as a smooth scroll (app/globals.css, scroll-behavior): the pointer is put where the card was, the page
-  // scrolls on by up to 300 px, and the pointer is left off the card. Chromium's run on CI failed this way on 2026-12-12.
-  await cards.nth(2).hover();
-  await expect.poll(() => tone(2)).toContain("grayscale(0)");
-  await expect.poll(() => screen(2)).toBe(0);
-  expect(await tone(0)).toContain("grayscale(1)");
+  // One set (the lead's review of 2026-12-13): every portrait is the same size of file, cut the same way by
+  // scripts/team-photos.py, and stands in the same frame, four wide to five tall, filled edge to edge. The grey is in the
+  // files themselves: the page lays no filter and no screen over them.
+  expect(await portraits.evaluateAll((images) => images.map((image) => (image as HTMLImageElement).naturalHeight))).toEqual([1000, 1000, 1000, 1000, 1000]);
+  const frames = await cards.locator(".an-person-frame").evaluateAll((all) => all.map((frame) => { const box = frame.getBoundingClientRect(); return [Math.round(box.width), Math.round(box.height)]; }));
+  expect(new Set(frames.map((frame) => frame.join("x"))).size).toBe(1);
+  expect(Math.abs(frames[0][1] / frames[0][0] - 1.25)).toBeLessThan(0.01);
+  expect(frames[0][0]).toBeGreaterThan(200);
+  expect(await portraits.evaluateAll((images) => images.map((image) => { const [box, frame] = [image.getBoundingClientRect(), image.parentElement!.getBoundingClientRect()]; return Math.abs(box.width - frame.width) < 1 && Math.abs(box.height - frame.height) < 1; }))).toEqual([true, true, true, true, true]);
+  expect(await portraits.evaluateAll((images) => images.map((image) => getComputedStyle(image).filter))).toEqual(["none", "none", "none", "none", "none"]);
+  expect(await cards.locator(".an-person-frame").evaluateAll((all) => all.map((frame) => getComputedStyle(frame, "::after").content))).toEqual(["none", "none", "none", "none", "none"]);
   // The name goes to that person's LinkedIn profile, in a new tab, and says so (amendment 35).
   const profiles = ["christopher-valerio-916116225", "erik-villa-4b329b261", "tabassum-zaman-51659a264", "jusung-park-a46b43226", "kaisaucedo"];
   for (let index = 0; index < profiles.length; index++) {

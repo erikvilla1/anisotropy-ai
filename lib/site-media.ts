@@ -13,7 +13,19 @@ import fighter from "@/public/assets/site/fighter.webp";
 import satellite from "@/public/assets/site/satellite.webp";
 import rocketAft from "@/public/assets/site/rocket-aft.webp";
 import tows from "@/public/assets/site/carbon-tows.webp";
-import type { IndustryFigure } from "@/lib/site-content";
+import micrographWide from "@/public/assets/site/micrograph-wide.webp";
+import stepCutout from "@/public/assets/site/step-cutout.webp";
+import stepCutoutDeep from "@/public/assets/site/step-cutout-deep.webp";
+import stepPatch from "@/public/assets/site/step-patch.webp";
+import stepTop from "@/public/assets/site/step-top.webp";
+import wingBox from "@/public/assets/site/wing-box.webp";
+import utProbe from "@/public/assets/site/ut-probe.webp";
+import utProbeClose from "@/public/assets/site/ut-probe-close.webp";
+import utGantry from "@/public/assets/site/ut-gantry.webp";
+import tribar from "@/public/assets/site/tribar.webp";
+import analysis from "@/public/assets/site/repair-analysis.webp";
+import lines from "@/public/assets/site/field-lines.webp";
+import type { IndustryFigure, PictureId, RepairPicture } from "@/lib/site-content";
 
 type Picture = { src: string; width: number; height: number };
 
@@ -35,6 +47,8 @@ const loop = {
   satellite: new URL("../public/assets/site/satellite.mp4", import.meta.url).href,
   rocketAft: new URL("../public/assets/site/rocket-aft.mp4", import.meta.url).href,
   tows: new URL("../public/assets/site/carbon-tows.mp4", import.meta.url).href,
+  wingBox: new URL("../public/assets/site/wing-box.mp4", import.meta.url).href,
+  utProbe: new URL("../public/assets/site/ut-probe.mp4", import.meta.url).href,
 };
 
 /** A generated studio render of a structure, on true black so it stands on the page without a frame. `video` is a silent
@@ -48,3 +62,32 @@ export const renders: Readonly<Record<IndustryFigure, Render>> = {
 };
 /** Unidirectional carbon fiber tows under raking light: the band under the problem. */
 export const carbonTows: Render = { ...tows, video: loop.tows, alt: "Carbon fiber tows running in one direction, a band of light across them" };
+
+/** The photograph beside each service (lib/site-content.ts names it by `picture`). `laminate` is for a service that has
+ * none of its own yet. */
+export const servicePictures: Readonly<Record<PictureId, Render>> = {
+  "step-patch": { ...stepCutoutDeep, alt: "A carbon fiber laminate with a round stepped cutout: ring-shaped ledges going down ply by ply" },
+  wing: { ...wingBox, video: loop.wingBox, alt: "A section of a composite wing box with its upper skin cut away: ribs, spars and stringers inside" },
+  nde: { ...utProbe, video: loop.utProbe, alt: "An ultrasonic probe on its wedge, coupled to a carbon fiber panel, its cable leading away" },
+  laminate: { ...micrographWide, alt: "A carbon fiber laminate in section, ply over ply" },
+};
+
+/** The photograph for each step of the repair (lib/site-content.ts names it by `picture`). The cutout and the patch are
+ * the same panel from the same place, so the one gives way to the other; the last step's is the picture the analysis is
+ * drawn over, the repair seen from straight above. */
+export const repairPictures: Readonly<Record<RepairPicture, Render>> = {
+  scan: { ...utGantry, alt: "A scanning frame carrying an ultrasonic probe over a carbon fiber panel" },
+  cutout: { ...stepCutout, alt: "A carbon fiber panel with a round stepped cutout, one ledge for every ply" },
+  patch: { ...stepPatch, alt: "The same cutout with the first repair ply being laid in and the stack of patch plies beside it" },
+  inspect: { ...utProbeClose, alt: "An ultrasonic probe's clear wedge on a carbon fiber surface, close up" },
+  analysis: { ...stepTop, alt: "The stepped repair from straight above: concentric rings in a square carbon fiber panel" },
+};
+
+/** The hero's object at rest, as a still: what stands in its place until the live scene has drawn, and where it cannot. */
+export const tribarStill: Picture = tribar;
+/** The analysis drawn over the repair's last photograph: a stress field around the repair, in the brand's contour colours,
+ * clear where there is nothing to show. */
+export const repairAnalysis: Picture = analysis;
+/** The same kind of field as fine white lines on a clear ground: the picture on the dark card under "Our own software".
+ * Both fields are drawn by scripts/site-fields.py from the textbook solution for a plate with a round hole. */
+export const fieldLines: Picture = lines;

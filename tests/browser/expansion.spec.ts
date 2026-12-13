@@ -64,11 +64,11 @@ test("the pages the site had before are gone: their addresses get the 404 page, 
   }
 });
 
-test("a page kept from before is white under the header's black bar, and its footer is black (ADR-0077 amendment 69, ADR-0228)", async ({ page }) => {
+test("a page kept from before is white under the header's bar, which is the logo's grey, and its footer is the logo's ink (ADR-0077 amendment 69, ADR-0228 amendment 1)", async ({ page }) => {
   for (const address of ["/library", "/data", "/no-such-page"]) {
     await page.goto(address);
-    await expect(page.locator(".an-header.is-plain"), address).toHaveCSS("background-color", "rgb(0, 0, 0)");
-    await expect(page.locator(".an-footer"), address).toHaveCSS("background-color", "rgb(0, 0, 0)");
+    await expect(page.locator(".an-header.is-plain"), address).toHaveCSS("background-color", "rgb(209, 213, 219)");
+    await expect(page.locator(".an-footer"), address).toHaveCSS("background-color", "rgb(15, 17, 21)");
     await expect(page.locator("main"), address).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await expect(page.locator("main h1").first(), address).toHaveCSS("color", "rgb(17, 17, 17)");
     // The bar keeps its room: the page's first line starts under it, not behind it.

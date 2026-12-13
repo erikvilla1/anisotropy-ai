@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Menu, X } from "lucide-react";
-import { headerLinksToProjects, isAppPath, isCanvasPath, isPublicPath, primaryNav, shownSocialLinks, isBarePath } from "@/lib/site-nav";
+import { headerLinksToProjects, isAppPath, isCanvasPath, isPublicPath, primaryNav, sectionHref, shownSocialLinks, isBarePath } from "@/lib/site-nav";
 import { AT_TOP, headerAfterFocus, headerAfterLock, headerAfterScroll, type HeaderMemory, type HeaderPage } from "@/components/header-scroll";
-import { company, footer } from "@/lib/site-content";
+import { company, footer, hero } from "@/lib/site-content";
+import { CONTACT } from "@/lib/contact-mail";
 import "@/app/site.css";
 
 /** The logo (ADR-0080): the triangle, then the name, both drawn by `app/brand.css` from the vector files in
@@ -45,19 +46,24 @@ function toPageTop(event: MouseEvent<HTMLAnchorElement>) {
  * for nothing. The router's link does neither: it does not move for an address that has not changed, and behind the
  * hosted site's old redirect rule it changes the address and leaves the page where it was. On any other page the link
  * leads to the home page at that place. */
-function SectionLink({ item, onHome, onClick }: { item: { label: string; href: string }; onHome: boolean; onClick?: () => void }) {
+function SectionLink({ item, onHome, onClick, className, children }: { item: { label: string; href: string }; onHome: boolean; onClick?: () => void; className?: string; children?: ReactNode }) {
   if (onHome)
     return (
-      <a href={item.href.slice(1)} onClick={onClick}>
+      <a className={className} href={item.href.slice(1)} onClick={onClick}>
         {item.label}
+        {children}
       </a>
     );
   return (
-    <Link href={item.href} onClick={onClick}>
+    <Link className={className} href={item.href} onClick={onClick}>
       {item.label}
+      {children}
     </Link>
   );
 }
+
+/** The contact section's address, which the header's button leads to. */
+const CONTACT_HREF = sectionHref("contact");
 
 const MENU_ID = "site-menu";
 
@@ -131,13 +137,13 @@ function useHeaderScroll(header: RefObject<HTMLElement | null>, active: boolean)
   }, [header, active]);
 }
 
-/** The header (ADR-0228): the logo, the page's sections and the team's way in. The site is one page, so each item is a
- * place on it; on any other page the same items lead back to it. "Team login" is the one way to the internal software: an
- * address behind the sign-in, which passes a signed-in browser on to the workspace (app/login). It is a plain link, so the
- * browser loads it and the sign-in can ask. On narrow screens the items fold into a menu: its button comes before it, so
- * the next Tab after opening reaches the links; opening moves the focus to the first link, Escape closes it and returns to
- * the button, and a press outside the header, the focus leaving it or a change of page closes it. The workspace keeps its
- * own header: the logo and the ways back. */
+/** The header (ADR-0228 amendment 1): the logo, the page's sections and the way to an engineer. The site is one page, so
+ * each item is a place on it; on any other page the same items lead back to it. The button at the right is the contact
+ * section, the one thing the page asks of a visitor; the team's way in to the internal software is not here but at the
+ * foot of the page (the footer). On narrow screens the items fold into a menu: its button comes before it, so the next Tab
+ * after opening reaches the links; opening moves the focus to the first link, Escape closes it and returns to the button,
+ * and a press outside the header, the focus leaving it or a change of page closes it. The workspace keeps its own header:
+ * the logo and the ways back. */
 export function SiteHeader() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -196,21 +202,24 @@ export function SiteHeader() {
       </header>
     );
   // On the public page the header lies over the page's top and has no ground until it comes back as the bar; on a page kept
-  // from before, which is light, it is a black bar from the start (`is-plain`).
+  // from before it is a bar from the start (`is-plain`).
+  const onHome = isPublicPath(pathname);
+  const places = primaryNav.filter((item) => item.href !== CONTACT_HREF);
+  const talk = (
+    <SectionLink item={{ label: hero.primary.label, href: CONTACT_HREF }} onHome={onHome} onClick={close} className="an-cta">
+      <ArrowRight size={15} aria-hidden="true" />
+    </SectionLink>
+  );
   return (
-    <header ref={header} className={isPublicPath(pathname) ? "an-header" : "an-header is-plain"}>
+    <header ref={header} className={onHome ? "an-header" : "an-header is-plain"}>
       <Wordmark onClick={close} />
       <nav id={MENU_ID} ref={menu} className={`an-nav ${open ? "open" : ""}`} aria-label="Main navigation">
-        {primaryNav.map((item) => (
-          <SectionLink item={item} key={item.href} onHome={isPublicPath(pathname)} onClick={close} />
+        {places.map((item) => (
+          <SectionLink item={item} key={item.href} onHome={onHome} onClick={close} />
         ))}
-        <a className="an-login" href={footer.teamLogin.href}>
-          {footer.teamLogin.label} <ArrowRight size={15} aria-hidden="true" />
-        </a>
+        {talk}
       </nav>
-      <a className="an-login" href={footer.teamLogin.href}>
-        {footer.teamLogin.label} <ArrowRight size={15} aria-hidden="true" />
-      </a>
+      {talk}
       <button
         ref={toggle}
         type="button"
@@ -234,45 +243,43 @@ function backToTop(event: MouseEvent<HTMLAnchorElement>) {
   document.querySelector<HTMLElement>(".an-header .wordmark")?.focus({ preventScroll: true });
 }
 
-/** The footer (ADR-0228): a drawing's title block. The logo and what the company is at the left, then where it is, the
- * page's sections and the company's pages elsewhere (lib/site-nav.ts, each in a new tab, so each with the north-east
- * arrow); under them one row with the year, the team's way in and the way back to the top. Absent in the workspace, which
- * is an app. */
+/** The footer (ADR-0228 amendment 1): the page's dark foot. The name, large, across the whole width; under it what the
+ * company is and where, the page's sections, the company's pages elsewhere (lib/site-nav.ts, each in a new tab, so each
+ * with the north-east arrow) and the address to write to; and a last quiet row with the year, the note on the pictures,
+ * the team's way in to the internal software and the way back to the top. "Team login" is here and nowhere else on the
+ * page: an address behind the sign-in, which passes a signed-in browser on to the workspace (app/login). It is a plain
+ * link, so the browser loads it and the sign-in can ask. Absent in the workspace, which is an app. */
 export function SiteFooter() {
   const pathname = usePathname();
   if (isAppPath(pathname) || isBarePath(pathname)) return null;
   const elsewhere = shownSocialLinks();
+  const onHome = isPublicPath(pathname);
   return (
     <footer className="an-footer">
-      <div className="an-block">
-        <div className="an-block-brand">
-          <Wordmark />
-          <p className="an-mono">
-            {company.descriptor} · {company.location}
+      <Link className="an-footer-name" href="/" aria-label="Anisotropy home" onClick={onHome ? toPageTop : undefined}>
+        <i className="an-footer-mark" aria-hidden="true" />
+        <span>Anisotropy</span>
+      </Link>
+      <div className="an-footer-grid">
+        <div className="an-footer-brand">
+          <p>
+            {company.descriptor}
+            <br />
+            <span>{company.location}</span>
           </p>
         </div>
         <div>
-          <span className="an-mono an-block-label">Sheet</span>
+          <span className="an-footer-label">Site</span>
           <ul>
-            {primaryNav.slice(0, 3).map((item) => (
+            {primaryNav.map((item) => (
               <li key={item.href}>
-                <SectionLink item={item} onHome={isPublicPath(pathname)} />
+                <SectionLink item={item} onHome={onHome} />
               </li>
             ))}
           </ul>
         </div>
         <div>
-          <span className="an-mono an-block-label">&nbsp;</span>
-          <ul>
-            {primaryNav.slice(3).map((item) => (
-              <li key={item.href}>
-                <SectionLink item={item} onHome={isPublicPath(pathname)} />
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <span className="an-mono an-block-label">Elsewhere</span>
+          <span className="an-footer-label">Elsewhere</span>
           <ul aria-label="Anisotropy elsewhere">
             {elsewhere.map((link) => (
               <li key={link.label}>
@@ -283,18 +290,25 @@ export function SiteFooter() {
             ))}
           </ul>
         </div>
-        <div className="an-block-row an-mono">
-          <span>© {new Date().getFullYear()} Anisotropy</span>
-          <span>Layup [0/+45/90/−45]s</span>
-          <a href={footer.teamLogin.href}>
-            {footer.teamLogin.label} <ArrowRight size={13} aria-hidden="true" />
-          </a>
-          <a href="#main" onClick={backToTop}>
-            Back to top <ArrowUp size={13} aria-hidden="true" />
-          </a>
+        <div>
+          <span className="an-footer-label">Write to us</span>
+          <ul>
+            <li>
+              <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>
+            </li>
+          </ul>
         </div>
       </div>
-      <p className="an-mono an-footer-note">{footer.note}</p>
+      <div className="an-footer-row">
+        <span>© {new Date().getFullYear()} Anisotropy</span>
+        <span className="an-footer-note">{footer.note}</span>
+        <a className="an-team-login" href={footer.teamLogin.href}>
+          {footer.teamLogin.label}
+        </a>
+        <a href="#main" onClick={backToTop}>
+          Back to top <ArrowUp size={13} aria-hidden="true" />
+        </a>
+      </div>
     </footer>
   );
 }

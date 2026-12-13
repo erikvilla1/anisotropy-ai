@@ -19,7 +19,7 @@ import { bannedIn } from "../lib/studio-copy";
 const tsxIn = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
   .filter((entry) => entry.isFile() && entry.name.endsWith(".tsx"))
   .map((entry) => join(dir, entry.name).split("\\").join("/"));
-/** The public site: its pages, its shell, every component of the page and its drawings, and the words themselves. */
+/** The public site: its pages, its shell, every component of the page and the words themselves. */
 const SITE_FILES = [
   "app/page.tsx",
   "app/early-access/page.tsx",
@@ -27,7 +27,6 @@ const SITE_FILES = [
   "app/login/page.tsx",
   "components/site-shell.tsx",
   ...tsxIn("components/site"),
-  ...tsxIn("components/site/figures"),
   "lib/site-content.ts",
   "lib/team.ts",
 ];
@@ -101,10 +100,9 @@ test("an empty media slot renders nothing, a picture keeps its space, and a clip
 });
 
 test("the public site names no internal tool, record or old product name, and Abaqus only as the input file they export", () => {
-  // the page's own parts are all read: its sections, its hero, its form and its drawings
-  for (const part of ["home", "hero", "industries", "repair-sequence", "contact-form", "layup-rail", "opening"])
+  // the page's own parts are all read: its sections, its hero and the object in it, its form and its opening
+  for (const part of ["home", "hero", "tribar", "industries", "repair-sequence", "contact-form", "opening"])
     assert.ok(SITE_FILES.includes(`components/site/${part}.tsx`), `components/site/${part}.tsx`);
-  assert.ok(SITE_FILES.filter((file) => file.startsWith("components/site/figures/")).length >= 3, "the drawings");
   for (const file of MARKETING_FILES) {
     for (const text of wordsOf(file)) {
       // Erik's decision D18 of 2026-11-12: the site says "Abaqus input file (.inp)" and never names the reference solver.

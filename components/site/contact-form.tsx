@@ -23,22 +23,22 @@ export function SiteContactForm({ to }: { to: string }) {
     <form className="an-form" onSubmit={write}>
       <div className="an-form-pair">
         <label className="an-field">
-          <span className="an-mono">Full name</span>
+          <span>Full name</span>
           <input name="name" type="text" autoComplete="name" required maxLength={120} />
         </label>
         <label className="an-field">
-          <span className="an-mono">
+          <span>
             Company <i>optional</i>
           </span>
           <input name="company" type="text" autoComplete="organization" maxLength={120} />
         </label>
       </div>
       <label className="an-field">
-        <span className="an-mono">Email address</span>
+        <span>Email address</span>
         <input name="email" type="email" autoComplete="email" required maxLength={200} />
       </label>
       <div className="an-field">
-        <label className="an-mono" htmlFor="an-message">
+        <label htmlFor="an-message">
           Message
         </label>
         <textarea id="an-message" name="message" rows={4} required maxLength={MESSAGE_MAX} aria-describedby="an-message-help" />

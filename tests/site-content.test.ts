@@ -8,21 +8,20 @@ import { SEEN_KEY } from "../lib/site-opening";
 import { team } from "../lib/team";
 
 // The public site's words (ADR-0228): lib/site-content.ts holds every one, so a change of wording, a new service or a new
-// industry is an edit to that file. These tests hold the file to what the page's drawing relies on (eight sections in a
-// symmetric layup, a figure for every entry) and to the voice's rules (docs/brain/voice.md).
+// industry is an edit to that file. These tests hold the file to what the page relies on (eight sections, a photograph for
+// every service, repair step and industry) and to the voice's rules (docs/brain/voice.md).
 
 const home = readFileSync("components/site/home.tsx", "utf8");
 const drawn = `${home}\n${readFileSync("components/site/hero.tsx", "utf8")}`;
+const media = readFileSync("lib/site-media.ts", "utf8");
+/** The names a table of pictures in lib/site-media.ts has an entry for. */
+function picturesIn(table: string): string[] {
+  const body = new RegExp(`export const ${table}\\b[^=]*= \\{([\\s\\S]*?)\\n\\};`).exec(media)?.[1] ?? "";
+  return [...body.matchAll(/^\s*(?:"([\w-]+)"|(\w+)):/gm)].map((match) => match[1] ?? match[2]);
+}
 
-test("the page has eight sections, one per ply of a balanced, symmetric layup, [0/+45/90/-45]s", () => {
+test("the page has eight sections, in the order a visitor reads them, and draws every one", () => {
   assert.deepEqual(sections.map((section) => section.id), ["top", "problem", "services", "repair", "industries", "approach", "team", "contact"]);
-  const angles = sections.map((section) => section.angle);
-  assert.deepEqual(angles, [0, 45, 90, -45, -45, 90, 45, 0]);
-  assert.deepEqual([...angles].reverse(), angles, "symmetric about the mid-plane");
-  assert.equal(angles.filter((angle) => angle === 45).length, angles.filter((angle) => angle === -45).length, "balanced");
-  // the hero's figure and the footer say the same layup in words
-  assert.match(hero.figure, /eight plies/);
-  assert.match(readFileSync("components/site-shell.tsx", "utf8"), /Layup \[0\/\+45\/90\/−45\]s/);
   for (const section of sections) {
     assert.ok(section.label.trim().length > 0, section.id);
     assert.match(drawn, new RegExp(`id="${section.id}"`), `the page draws no section with the id ${section.id}`);
@@ -37,38 +36,58 @@ test("every link the words carry leads to a section of the page, and the team's 
   }
   assert.deepEqual(footer.teamLogin, { label: "Team login", href: "/login" });
   assert.ok(existsSync(join("app", "login", "page.tsx")), "app/login/page.tsx");
-  // the header has room for five items beside the logo and the team's way in
+  // the header has room for five items beside the logo
   assert.ok(sections.filter((section) => section.nav).length <= 5);
 });
 
-test("every service has a name, what the client gets back and a drawing the page knows; every industry too", () => {
-  const figures = /const SERVICE_FIGURES\b.*?= \{([^}]*)\}/.exec(home)?.[1] ?? "";
-  const known = [...figures.matchAll(/(?:"([\w-]+)"|(\w+)):/g)].map((match) => match[1] ?? match[2]);
-  assert.ok(known.length >= 3, `the page's drawings by name: ${known.join(", ")}`);
+test("the team's way in is in the footer and nowhere in the header, whose one button leads to the contact section", () => {
+  // The lead's review of 2026-12-13 (ADR-0228 amendment 1): "Team login" is not the header's button; it sits low on the page.
+  const shell = readFileSync("components/site-shell.tsx", "utf8");
+  const at = shell.indexOf("export function SiteFooter");
+  assert.ok(at > 0, "components/site-shell.tsx has a footer");
+  const [above, foot] = [shell.slice(0, at).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""), shell.slice(at)];
+  assert.doesNotMatch(above, /teamLogin|Team login|\/login/, "the header names the team's way in");
+  assert.equal((foot.match(/footer\.teamLogin\.href/g) ?? []).length, 1, "the footer links to the sign-in once");
+  assert.match(above, /label: hero\.primary\.label, href: CONTACT_HREF/, "the header's button is the hero's first link, to the contact section");
+  assert.equal(hero.primary.href, "#contact");
+});
+
+test("every service has a name, what the client gets back and a photograph the page has; every repair step and industry too", () => {
+  const known = picturesIn("servicePictures");
+  assert.ok(known.length >= 3, `the services' photographs by name: ${known.join(", ")}`);
   assert.ok(services.length >= 1);
   assert.equal(new Set(services.map((service) => service.id)).size, services.length, "the services' ids are unique");
   for (const service of services) {
     for (const words of [service.tag, service.name, service.text, service.caption]) assert.ok(words.trim().length > 0, service.id);
     assert.ok(service.deliverables.length >= 1 && service.deliverables.every((item) => item.trim().length > 0), `${service.id}: what the client gets back`);
-    assert.ok(known.includes(service.figure), `${service.id}: no drawing named "${service.figure}"`);
+    assert.ok(known.includes(service.picture), `${service.id}: lib/site-media.ts has no photograph named "${service.picture}"`);
     assert.match(service.id, /^[a-z][a-z-]*$/, `${service.id}: an id the page can use as an address`);
     // a service's id is a place on the page too, and must not take a section's
     assert.ok(!sections.some((section) => section.id === service.id), `${service.id} is a section's id`);
   }
-  const industryFigures = readFileSync("components/site/industries.tsx", "utf8");
+  const steps = picturesIn("repairPictures");
+  for (const step of repair.steps) assert.ok(steps.includes(step.picture), `${step.name}: lib/site-media.ts has no photograph named "${step.picture}"`);
+  // the repair ends on the picture the analysis is drawn over, and says in words that the colours are a calculation
+  assert.equal(repair.steps.at(-1)?.picture, "analysis");
+  assert.ok(repair.analysisNote.trim().length > 0);
+  const plates = picturesIn("renders");
   assert.ok(industries.length >= 1);
   assert.equal(new Set(industries.map((industry) => industry.id)).size, industries.length, "the industries' ids are unique");
   for (const industry of industries) {
     for (const words of [industry.name, industry.text]) assert.ok(words.trim().length > 0, industry.id);
     assert.ok(industry.parts.length >= 1, `${industry.id}: its parts`);
-    assert.ok(["aircraft", "satellite", "fin"].includes(industry.figure), `${industry.id}: no drawing named "${industry.figure}"`);
-    assert.match(industryFigures, new RegExp(`\\b${industry.figure}\\b`), `components/site/industries.tsx draws no "${industry.figure}"`);
+    assert.ok(plates.includes(industry.figure), `${industry.id}: lib/site-media.ts has no render named "${industry.figure}"`);
   }
+  assert.match(readFileSync("components/site/industries.tsx", "utf8"), /renders\[industry\.figure\]/);
+  // every picture a table names is a file the build has (a missing import fails the build, a missing file fails here first)
+  for (const [, file] of media.matchAll(/from "@\/(public\/assets\/[^"]+)"/g)) assert.ok(existsSync(file), file);
+  for (const [, file] of media.matchAll(/new URL\("\.\.\/(public\/assets\/[^"]+)"/g)) assert.ok(existsSync(file), file);
 });
 
-test("the lists the page plays have the length it draws: four beats in the hero, five steps of the repair, four of the approach", () => {
+test("the lists the page plays have the length it draws: three lines of title and four beats in the hero, five steps of the repair, four of the approach", () => {
   assert.equal(hero.beats.length, 4);
-  assert.equal(hero.title.length, 2);
+  assert.equal(hero.title.length, 3);
+  for (const words of [...hero.title, ...hero.beats, hero.object]) assert.ok(words.trim().length > 0);
   assert.equal(repair.steps.length, 5);
   assert.equal(approach.steps.length, 4);
   for (const step of [...repair.steps, ...approach.steps]) assert.ok(step.name.trim().length > 0 && step.text.trim().length > 0, step.name);
@@ -76,7 +95,7 @@ test("the lists the page plays have the length it draws: four beats in the hero,
 
 /** Every word of the file a visitor can read: each string under its exports, without the addresses and the keys of the code. */
 function wordsOf(value: unknown, key = ""): string[] {
-  if (typeof value === "string") return ["id", "href", "figure"].includes(key) && !/\s/.test(value) ? [] : [value];
+  if (typeof value === "string") return ["id", "href", "figure", "picture"].includes(key) && !/\s/.test(value) ? [] : [value];
   if (Array.isArray(value)) return value.flatMap((item) => wordsOf(item, key));
   if (value !== null && typeof value === "object") return Object.entries(value).flatMap(([name, item]) => wordsOf(item, name));
   return [];
@@ -96,21 +115,13 @@ test("the words follow the voice: no exclamation mark, no hype, no emoji, and no
   }
 });
 
-test("the words carry no number: only a ply's place in the hero's figure and the year of the cohort (voice: no number that nothing backs)", () => {
-  // A number in marketing copy needs a record behind it (ADR-0028). The two kinds allowed are not claims: which plies of
-  // the hero's drawing an indication lies between, and the year of the cohort the team is part of.
-  const allowed = [/\bplies \d and \d\b/g, /\b(Fall|Spring|Summer|Winter) 20\d\d\b/g];
+test("the words carry no number but the year of the cohort (voice: no number that nothing backs)", () => {
+  // A number in marketing copy needs a record behind it (ADR-0028). The year of the cohort the team is part of is not a claim.
+  const allowed = [/\b(Fall|Spring|Summer|Winter) 20\d\d\b/g];
   for (const text of words) {
     const rest = allowed.reduce((left, pattern) => left.replace(pattern, ""), text);
     assert.doesNotMatch(rest, /\d/, `a number: "${text}"`);
     assert.doesNotMatch(rest, /%|\bx faster\b|\btimes (faster|stronger|lighter|cheaper)\b/i, `a measured claim: "${text}"`);
-  }
-  // the plies named are plies of the layup, next to each other
-  for (const beat of hero.beats) {
-    const named = /\bplies (\d) and (\d)\b/.exec(beat.caption);
-    if (!named) continue;
-    const [lower, upper] = [Number(named[1]), Number(named[2])];
-    assert.ok(lower >= 1 && upper <= sections.length && upper === lower + 1, beat.caption);
   }
 });
 
@@ -131,7 +142,6 @@ test("the company is named once, and every portrait on the team has its picture 
   assert.equal(hero.eyebrow, company.descriptor);
   // lib/site-media.ts imports each portrait so the build serves it from the folder the sign-in lets through; a person
   // whose photo is not listed there would be drawn without one
-  const media = readFileSync("lib/site-media.ts", "utf8");
   for (const person of team) if (person.photo) assert.ok(media.includes(`"${person.photo}":`), `${person.name}: ${person.photo} is not in lib/site-media.ts`);
 });
 

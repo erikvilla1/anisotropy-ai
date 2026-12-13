@@ -104,8 +104,10 @@ test("mobile navigation and workspaces fit the screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("button", { name: "Open menu" }).click();
-  // The team's way in, inside the header's folded navigation: the sign-in's address passes on to the workspace (ADR-0228).
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Team login" }).click();
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+  await page.getByRole("button", { name: "Close menu" }).click();
+  // The team's way in, at the page's foot: the sign-in's address passes on to the workspace (ADR-0228 amendment 1).
+  await page.locator(".an-footer").getByRole("link", { name: "Team login" }).click();
   await expect(page).toHaveURL(/\/workspace\/?$/, { timeout: 15_000 });
   await page.getByTestId("workspace-tiles").locator("[data-workspace=fea]").click();
   await expect(page).toHaveURL(/\/workspace\/fea\/?$/);

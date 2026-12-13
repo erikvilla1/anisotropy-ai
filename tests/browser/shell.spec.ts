@@ -1,24 +1,25 @@
 import { test, expect, type Page } from "@playwright/test";
 import { wheel } from "./wheel";
 import { primaryNav, shownSocialLinks } from "../../lib/site-nav";
-import { company, footer as footerWords } from "../../lib/site-content";
+import { company, footer as footerWords, hero } from "../../lib/site-content";
 import { seenOpening } from "./site";
 
-// The site's shell (ADR-0228; the rules it keeps are ADR-0077 amendment 16's and ADR-0058 amendment 2's): the 404 page, the
-// titles, the folded menu's keyboard order, the footer's title block, Back to top and the workspace header's way back to the
-// projects. Runs against the built site.
+// The site's shell (ADR-0228 and its amendment 1; the rules it keeps are ADR-0077 amendment 16's and ADR-0058 amendment
+// 2's): the 404 page, the titles, the folded menu's keyboard order, the footer, Back to top and the workspace header's way
+// back to the projects. Runs against the built site.
 //
 // And the header on scroll: it leaves as the page goes down and comes back as a bar at the window's top as soon as the page
 // goes up (components/header-scroll.ts, components/site-shell.tsx). `data-scroll` on the header says where it is: absent at
 // the page's top, "away" or "hidden" while it is out of sight above the window, "shown" while it is the bar. The header is
-// fixed to the window on every page: over the public page's top it has no ground until it comes back as the bar, and on a
-// page kept from before, which is light, it is a black bar from the start and the page keeps its room.
+// fixed to the window on every page: over the public page's top it has no ground until it comes back as the bar, in the
+// logo's mist grey with the page showing through, and on a page kept from before it is a mist bar from the start and the
+// page keeps its room.
 
 const HEADER_TALL = 76; // app/site.css: --an-header-h, 64 px up to a 700 px window
 const HEADER_TALL_PHONE = 64;
 const CLEAR = "rgba(0, 0, 0, 0)";
-const BLACK = "rgb(0, 0, 0)";
-const GLASS = "rgba(0, 0, 0, 0.82)";
+const MIST = "rgb(209, 213, 219)"; // app/site.css: --an-mist, the logo's grey
+const GLASS = "rgba(209, 213, 219, 0.86)";
 /** A page kept from before, long enough to scroll: the materials library. */
 const KEPT = "/library";
 
@@ -98,42 +99,55 @@ test("every page's title is its name and the site's, and the home's says what th
   }
 });
 
-test("the header lists the page's sections and the team's way in, and the footer is a title block with the same (ADR-0228)", async ({ page }) => {
+test("the header lists the page's sections and one button, to an engineer; the footer has the name, the same sections and the team's way in (ADR-0228 amendment 1)", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  // the header's own links, in the page's order, standing at the right before the team's way in
+  const places = primaryNav.filter((item) => item.href !== "/#contact");
+  // the header's own links, in the page's order, standing at the right before the button
   const row = await nav.evaluate((element) => {
     const links = [...element.querySelectorAll(":scope > a")].filter((a) => a.getBoundingClientRect().width > 0);
     const boxes = links.map((a) => a.getBoundingClientRect());
     return { names: links.map((a) => a.textContent?.trim()), hrefs: links.map((a) => a.getAttribute("href")), off: (boxes[0].left + boxes[boxes.length - 1].right) / 2 - window.innerWidth / 2 };
   });
-  expect(row.names).toEqual(primaryNav.map((item) => item.label));
-  expect(row.names).toEqual(["Services", "Industries", "Approach", "Team", "Contact"]);
+  expect(row.names).toEqual(places.map((item) => item.label));
+  expect(row.names).toEqual(["Services", "Industries", "Approach", "Team"]);
   // on the page itself each is a plain link to its place, which the browser follows without asking the server for anything
-  expect(row.hrefs).toEqual(["#services", "#industries", "#approach", "#team", "#contact"]);
-  expect(primaryNav.map((item) => item.href)).toEqual(row.hrefs.map((href) => `/${href}`));
+  expect(row.hrefs).toEqual(["#services", "#industries", "#approach", "#team"]);
+  expect(places.map((item) => item.href)).toEqual(row.hrefs.map((href) => `/${href}`));
   expect(row.off).toBeGreaterThan(100);
-  // The one way to the internal software: "Team login", a plain link to the address behind the sign-in. The header draws
-  // it once on a wide window; the copy inside the folded menu is not drawn there.
-  const login = header(page).locator(":scope > .an-login");
-  await expect(login).toBeVisible();
-  await expect(login).toHaveText("Team login");
-  await expect(login).toHaveAttribute("href", "/login");
-  await expect(nav.locator(".an-login")).toBeHidden();
+  // The header's one button is the page's one ask: the way to an engineer, the contact section. The header draws it once
+  // on a wide window; the copy inside the folded menu is not drawn there.
+  const talk = header(page).locator(":scope > .an-cta");
+  await expect(talk).toBeVisible();
+  await expect(talk).toHaveText(hero.primary.label);
+  await expect(talk).toHaveAttribute("href", "#contact");
+  await expect(nav.locator(".an-cta")).toBeHidden();
   await expect(page.locator(".an-menu-toggle")).toBeHidden();
-  // nothing of the header the site had before: no Workspace button, no Resources, no About, no panel of service pages
-  for (const name of ["Workspace", "Resources", "About", "Contact us", "Early access"]) await expect(header(page).getByRole("link", { name, exact: true })).toHaveCount(0);
+  // The team's way in is not in the header (the lead's review of 2026-12-13), and nothing of the header the site had
+  // before is: no Workspace button, no Resources, no About, no panel of service pages.
+  await expect(header(page).locator("a[href='/login']")).toHaveCount(0);
+  for (const name of ["Team login", "Workspace", "Resources", "About", "Contact us", "Early access"]) await expect(header(page).getByRole("link", { name, exact: true })).toHaveCount(0);
   await expect(page.locator(".site-header, .services-menu, .services-panel, .header-cta")).toHaveCount(0);
 
-  // The footer: the logo and what the company is, the page's sections, the company's pages elsewhere, each in a new tab
-  // (ADR-0077 amendment 60), and one row with the year, the layup, the team's way in and the way back to the top.
+  // The footer: the name across the page, what the company is and where, the page's sections, the company's pages
+  // elsewhere, each in a new tab (ADR-0077 amendment 60), the address to write to, and one quiet row with the year, the
+  // note on the pictures, the team's way in and the way back to the top.
   const foot = page.locator(".an-footer");
   await foot.scrollIntoViewIfNeeded();
-  await expect(foot.locator(".an-block-brand .wordmark")).toHaveAttribute("href", "/");
-  await expect(foot.locator(".an-block-brand p")).toHaveText(`${company.descriptor} · ${company.location}`);
-  expect(await foot.locator(".an-block > div:not(.an-block-brand):not(.an-block-row) a[href^='#']").evaluateAll((links) => links.map((a) => [a.textContent?.trim(), a.getAttribute("href")]))).toEqual(
+  const name = foot.locator(".an-footer-name");
+  await expect(name).toHaveAttribute("href", "/");
+  await expect(name).toHaveAccessibleName("Anisotropy home");
+  await expect(name).toHaveText("Anisotropy");
+  // the name is the footer's picture: it runs most of the page's width, inside the window
+  const wide = await name.evaluate((element) => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, share: box.width / window.innerWidth }; });
+  expect(wide.left).toBeGreaterThanOrEqual(0);
+  expect(wide.right).toBeLessThanOrEqual(1440);
+  expect(wide.share).toBeGreaterThan(0.75);
+  await expect(foot.locator(".an-footer-brand p")).toContainText(company.descriptor);
+  await expect(foot.locator(".an-footer-brand p")).toContainText(company.location);
+  expect(await foot.locator(".an-footer-grid a[href^='#']").evaluateAll((links) => links.map((a) => [a.textContent?.trim(), a.getAttribute("href")]))).toEqual(
     primaryNav.map((item) => [item.label, item.href.slice(1)]),
   );
   const elsewhere = foot.getByRole("list", { name: "Anisotropy elsewhere" }).getByRole("link");
@@ -144,10 +158,14 @@ test("the header lists the page's sections and the team's way in, and the footer
     await expect(elsewhere.nth(index)).toHaveAttribute("rel", "noopener noreferrer");
     await expect(elsewhere.nth(index)).toHaveAccessibleName(`Anisotropy on ${link.label} (opens in a new tab)`);
   }
-  const last = foot.locator(".an-block-row");
+  await expect(foot.locator(".an-footer-grid a[href^='mailto:']")).toHaveCount(1);
+  const last = foot.locator(".an-footer-row");
   await expect(last).toContainText(`© ${new Date().getFullYear()} Anisotropy`);
-  await expect(last).toContainText("Layup [0/+45/90/−45]s");
-  await expect(last.getByRole("link", { name: footerWords.teamLogin.label })).toHaveAttribute("href", "/login");
+  // the team's way in: here, once on the page, a plain link in the row's own small type and not a button
+  const login = last.getByRole("link", { name: footerWords.teamLogin.label });
+  await expect(login).toHaveAttribute("href", "/login");
+  await expect(page.locator("a[href='/login']")).toHaveCount(1);
+  expect(await login.evaluate((link) => { const style = getComputedStyle(link); return [style.backgroundColor, style.borderTopWidth, parseFloat(style.fontSize) <= 14]; })).toEqual(["rgba(0, 0, 0, 0)", "0px", true]);
   await expect(last.getByRole("link", { name: "Back to top" })).toBeVisible();
   await expect(foot.locator(".an-footer-note")).toHaveText(footerWords.note);
   // no tagline of the product the site sold, no release stage, no list to join
@@ -155,7 +173,8 @@ test("the header lists the page's sections and the team's way in, and the footer
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   // on a page kept from before, the same items lead to the home page at their places
   await page.goto(KEPT);
-  expect(await page.getByRole("navigation", { name: "Main navigation" }).locator(":scope > a:not(.an-login)").evaluateAll((links) => links.map((a) => a.getAttribute("href")))).toEqual(primaryNav.map((item) => item.href));
+  expect(await page.getByRole("navigation", { name: "Main navigation" }).locator(":scope > a:not(.an-cta)").evaluateAll((links) => links.map((a) => a.getAttribute("href")))).toEqual(places.map((item) => item.href));
+  await expect(header(page).locator(":scope > .an-cta")).toHaveAttribute("href", "/#contact");
 });
 
 test.describe("on a phone", () => {
@@ -173,10 +192,11 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("button", { name: "Close menu" })).toHaveAttribute("aria-expanded", "true");
     await expect(nav).toBeVisible();
     await expect(nav.getByRole("link", { name: "Services", exact: true })).toBeFocused();
-    // the five sections and the team's way in, each row tall enough for a finger
-    await expect(nav.getByRole("link")).toHaveText([...primaryNav.map((item) => item.label), "Team login"]);
+    // the sections and, last, the way to an engineer, each tall enough for a finger; the team's way in is not among them
+    await expect(nav.getByRole("link")).toHaveText([...primaryNav.filter((item) => item.href !== "/#contact").map((item) => item.label), hero.primary.label]);
     for (const link of await nav.getByRole("link").all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await expect(nav.getByRole("link", { name: "Team login" })).toHaveAttribute("href", "/login");
+    await expect(nav.getByRole("link", { name: hero.primary.label })).toHaveAttribute("href", "#contact");
+    await expect(nav.locator("a[href='/login']")).toHaveCount(0);
     // the menu hangs from the header and covers the window under it, with nothing wider than the screen
     const hang = await nav.evaluate((element) => Math.round(element.getBoundingClientRect().top));
     expect(Math.abs(hang - (await bar(page)).bottom)).toBeLessThanOrEqual(2);
@@ -190,7 +210,7 @@ test.describe("on a phone", () => {
     await expect(nav).toBeHidden();
     // Tab past the menu's last link and out of the header, into the page, closes it too
     await page.getByRole("button", { name: "Open menu" }).click();
-    await nav.getByRole("link", { name: "Team login" }).focus();
+    await nav.getByRole("link", { name: hero.primary.label }).focus();
     for (let presses = 0; presses < 3 && (await page.evaluate(() => Boolean(document.activeElement?.closest(".an-header")))); presses++) await page.keyboard.press("Tab");
     expect(await page.evaluate(() => Boolean(document.activeElement?.closest(".an-header")))).toBe(false);
     await expect(nav).toBeHidden();
@@ -283,12 +303,12 @@ test("Back to top takes the focus to the top with the page", async ({ page }) =>
   }
 });
 
-test("on a page kept from before the header leaves as the page scrolls down and comes back as a black bar on the way up, wherever the page is", async ({ page }) => {
+test("on a page kept from before the header leaves as the page scrolls down and comes back as a bar on the way up, wherever the page is", async ({ page }) => {
   await page.goto(KEPT);
-  // At the page's top it is a black bar over the white page (ADR-0077 amendment 69), fixed to the window, and the page
-  // starts under it.
+  // At the page's top it is a bar in the logo's grey over the white page, fixed to the window, and the page starts
+  // under it.
   const atTop = await bar(page);
-  expect(atTop).toEqual({ top: 0, bottom: HEADER_TALL, position: "fixed", ground: BLACK, state: "top" });
+  expect(atTop).toEqual({ top: 0, bottom: HEADER_TALL, position: "fixed", ground: MIST, state: "top" });
   const before = await places(page);
   expect(before[0]).toBeGreaterThanOrEqual(HEADER_TALL);
   await page.mouse.move(720, 500);
@@ -301,12 +321,12 @@ test("on a page kept from before the header leaves as the page scrolls down and 
   await wheel(page, -3);
   await expect.poll(() => pageY(page)).toBe(1197);
   await expect(header(page)).toHaveAttribute("data-scroll", "away");
-  // Up: the bar slides in at the window's top, black, over the page, with the page nowhere near its top.
+  // Up: the bar slides in at the window's top, over the page, with the page nowhere near its top.
   await wheel(page, -100);
   await expect(header(page)).toHaveAttribute("data-scroll", "shown");
   expect(await header(page).evaluate((element) => getComputedStyle(element).transitionProperty)).toContain("transform");
   await barIn(page);
-  expect(await bar(page)).toEqual({ top: 0, bottom: HEADER_TALL, position: "fixed", ground: BLACK, state: "shown" });
+  expect(await bar(page)).toEqual({ top: 0, bottom: HEADER_TALL, position: "fixed", ground: MIST, state: "shown" });
   expect(await pageY(page)).toBe(1097);
   expect(await barOnTop(page)).toBe(true);
   // Nothing in the page has moved for it.
@@ -439,7 +459,7 @@ test.describe("for a visitor who asks for reduced motion", () => {
     await wheel(page, -100);
     await expect(header(page)).toHaveAttribute("data-scroll", "shown");
     await expect(header(page)).toHaveCSS("transition-property", "none");
-    expect(await bar(page)).toMatchObject({ top: 0, bottom: HEADER_TALL, position: "fixed", ground: BLACK });
+    expect(await bar(page)).toMatchObject({ top: 0, bottom: HEADER_TALL, position: "fixed", ground: MIST });
     await wheel(page, 100);
     await expect(header(page)).toHaveAttribute("data-scroll", "hidden");
     expect((await bar(page)).bottom).toBeLessThanOrEqual(0);
@@ -475,8 +495,8 @@ test.describe("on the public page", () => {
     await expect.poll(() => pageY(page)).toBe(300);
     await expect(header(page)).toHaveAttribute("data-scroll", "away");
     expect((await bar(page)).bottom).toBeLessThanOrEqual(0);
-    // Up a little: the bar, over what the window shows, with the page still off its top: dark glass, so the links read
-    // over whatever is under it.
+    // Up a little: the bar, over what the window shows, with the page still off its top: the logo's grey with the page
+    // showing through it, so the links read over whatever is under it.
     await wheel(page, -100);
     await barIn(page);
     await expect.poll(async () => (await bar(page)).ground).toBe(GLASS);
