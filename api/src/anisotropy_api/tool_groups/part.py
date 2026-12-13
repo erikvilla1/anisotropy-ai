@@ -61,7 +61,9 @@ STEPS: tuple[Tool, ...] = (
          words=('Hold edges, clamped (every translation and turn held), pinned (the translations held), simply supported (held out of '
                 "the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it) or held "
                 'in the freedoms the sentence names alone; it takes the place of the support those edges had.'),
-         takes={'edges': 'the edge groups, by id',
+         takes={'edges': ('the edge groups, by id: an end, the free edges of a wall, one edge of a wall\'s own outline (edge-W1-E2, '
+                          'such as a curved lower edge) or the bore of one hole (hole-W1-H1) a bolt, a pin or a spar goes through; a '
+                          'bore is clamped, pinned or held, never simply supported'),
                 'walls': 'the walls whose edges in those groups are held, or null for all of them',
                 'holds': 'clamped, pinned or simply supported, as the sentence says, in these words or the supports library\'s: an edge '
                           'that rests or sits on a support, or is latched, is simply supported; one gripped, fixed, built in or bolted '
@@ -73,7 +75,7 @@ STEPS: tuple[Tool, ...] = (
                             'about them), such as ["z"] for out-of-plane only on a wall lying in x and y; [] for any other kind and tool'}),
     Tool(group=GROUP, name='force', kind='changes', fits=PART, doors=PART_PLANNER, carries='force',
          words='A force on edges, the total spread evenly along them; it takes the place of a force on the same edges along the same axis.',
-         takes={'edges': 'the edge groups, by id',
+         takes={'edges': 'the edge groups, by id (never a hole\'s bore)',
                 'walls': 'the walls whose edges in those groups carry it, or null for all of them',
                 'value': 'the force as the sentence writes it; null only when the sentence asks the load that buckles the part (a '
                          'buckling step after it) or the load at which its first ply fails (a solve after it) and gives no size of that '
@@ -93,7 +95,7 @@ STEPS: tuple[Tool, ...] = (
     Tool(group=GROUP, name='moment', kind='changes', fits=PART, doors=PART_PLANNER, carries='moment',
          words=('A moment (a couple) on edges, such as a bending moment at a free end, the total spread evenly along them; it takes the '
                 'place of a moment on the same edges about the same axis.'),
-         takes={'edges': 'the edge groups, by id',
+         takes={'edges': 'the edge groups, by id (never a hole\'s bore)',
                 'walls': 'the walls whose edges in those groups carry it, or null for all of them',
                 'value': 'the moment as the sentence writes it',
                 'unit': 'the unit written beside it, such as in-lb, lbf·in, ft-lb, N·m or N·mm',
