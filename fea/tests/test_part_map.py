@@ -662,17 +662,30 @@ def test_a_file_of_curves_alone_is_refused_for_having_no_solid_and_no_surface(dr
 
 
 @needs_gmsh
-def test_a_file_whose_faces_no_product_names_is_refused_saying_so_not_as_empty(drawn):
-    """Some older exporters write a solid's faces with no product naming its shape: the kernel reads such a file as empty, and the
-    refusal says the faces are there and why none was read (made here from a box with its SHAPE_DEFINITION_REPRESENTATION left out)."""
-    step = drawn.write(lambda occ: occ.addBox(0, 0, 0, 100, 50, 2))
+@pytest.mark.parametrize("build", [lambda occ: occ.addBox(0, 0, 0, 100, 50, 2), lambda occ: occ.addRectangle(0, 0, 0, 100, 50)],
+                         ids=["solid", "surface"])
+def test_a_file_whose_faces_no_product_names_is_read_as_the_same_part(drawn, build):
+    """Some older exporters write a solid's faces with no product naming its shape, and the kernel reads such a file as empty
+    (amendment 5 said so). Amendment 17: it is read from a copy that adds a nameless product for the shape, and is the same part as
+    the file with its product (made here by leaving out a plate's, and a sheet's, SHAPE_DEFINITION_REPRESENTATION); no name is read.
+    A file whose faces no representation holds is still refused saying why."""
+    step = drawn.write(build)
     text = step.read_text(encoding="ascii")
     orphan = step.with_name("orphan.step")
     orphan.write_text("\n".join(line for line in text.splitlines() if "SHAPE_DEFINITION_REPRESENTATION" not in line) + "\n", encoding="ascii")
-    assert refusal(orphan) == ("The file states 6 faces, and none of them could be read: no product in the file names the shape its faces "
-                               "make (it has no SHAPE_DEFINITION_REPRESENTATION), and a shape is read through the product that names it. "
-                               "Nothing was read from it")
-    assert read_part_map(step)["bodies"][0]["is"] in ("walls", "block")  # the same box, its product kept, reads
+    before = orphan.read_bytes()
+    named, kept = read_part_map(orphan), read_part_map(step)
+    assert named["walls"] == kept["walls"] and [b["is"] for b in named["bodies"]] == [b["is"] for b in kept["bodies"]]
+    assert named["walls"][0]["size_mm"] == [100.0, 50.0] and named["names_read"] is False and named["unit_checked"] is True
+    assert orphan.read_bytes() == before  # the file itself is not changed
+    held = step.with_name("loose.step")
+    held.write_text("\n".join(line for line in text.splitlines()
+                              if "SHAPE_DEFINITION_REPRESENTATION" not in line and "SHAPE_REPRESENTATION(" not in line) + "\n",
+                    encoding="ascii")
+    faces = 6 if named["bodies"][0]["is"] != "surfaces" else 1
+    assert refusal(held) == (f"The file states {faces} face{'s' if faces > 1 else ''}, and none of them could be read: no product in the "
+                             "file names the shape its faces make (it has no SHAPE_DEFINITION_REPRESENTATION), and a shape is read "
+                             "through the product that names it. Nothing was read from it")
 
 
 # --- the drawing beside the map (amendment 3) -------------------------------------------------------------------------------------
