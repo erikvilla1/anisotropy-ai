@@ -233,14 +233,16 @@ def _words_of(entry: Any) -> list[str]:
 
 
 def joined(words: list[Any], sentence: str, others: list[str], most: int = MAX_QUOTES) -> list[Any]:
-    """A stage's quotes, at most `most` of them (amendment 20). A list that quotes each value of a written list alone ("E1 135 GPa",
-    "E2 9 GPa", ...) carries more quotes than a stage may; the model, told so, quotes the run of the sentence that holds them. Code
-    does that here, with no second call: quotes that stand next to each other in the sentence with the fewest characters between them
-    (", " before " and ") are joined into the one span of the sentence from the first's start to the last's end, then those a little
-    further apart, until no more than `most` are left. A join never takes in words that another stage quotes (`others`), nor makes a
-    quote longer than `MAX_QUOTE`. The words carried are then the sentence's own, in its order. When a quote is not the sentence's
-    words as written, or no join is left that keeps those rules, the quotes are given back as they came, for the checks to refuse."""
-    if len(words) <= most or not all(isinstance(q, str) and q.strip() for q in words):
+    """A stage's quotes, at most `most` of them (amendment 20). Two quotes the sentence writes with only a space between them are one
+    phrase cut in two ("2 kN" and "at x=200" of "2 kN at x=200"), and are always one quote. A list that quotes each value of a written
+    list alone ("E1 135 GPa", "E2 9 GPa", ...) carries more quotes than a stage may; the model, told so, quotes the run of the sentence
+    that holds them. Code does that here, with no second call: quotes that stand next to each other in the sentence with the fewest
+    characters between them (", " before " and ") are joined into the one span of the sentence from the first's start to the last's
+    end, then those a little further apart, until no more than `most` are left. A join never takes in words that another stage quotes
+    (`others`), nor makes a quote longer than `MAX_QUOTE`. The words carried are then the sentence's own, in its order. When a quote is
+    not the sentence's words as written, or no join is left that keeps those rules, the quotes are given back as they came, for the
+    checks to refuse; a stage whose quotes no space joins keeps them as the model gave them."""
+    if len(words) < 2 or not all(isinstance(q, str) and q.strip() for q in words):
         return words
     spans: list[tuple[int, int]] = []
     for quote in words:
@@ -255,6 +257,15 @@ def joined(words: list[Any], sentence: str, others: list[str], most: int = MAX_Q
         return (max(run[1], after[1]) - run[0] <= MAX_QUOTE
                 and not any(a < after[0] and b > run[1] for a, b in held))  # no word another stage quotes lies between them
 
+    phrases = [spans[0]]  # a phrase cut at a space is one quote, however many quotes the stage has
+    for after in spans[1:]:
+        if not sentence[phrases[-1][1]:after[0]].strip() and joins(phrases[-1], after):
+            phrases[-1] = (phrases[-1][0], max(phrases[-1][1], after[1]))
+        else:
+            phrases.append(after)
+    if len(phrases) == len(spans) and len(spans) <= most:
+        return words
+    spans = phrases
     while len(spans) > most:
         gaps = [after[0] - run[1] for run, after in zip(spans, spans[1:]) if joins(run, after)]
         if not gaps:

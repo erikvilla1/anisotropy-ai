@@ -757,6 +757,21 @@ def test_a_stage_that_quotes_each_value_of_a_list_alone_carries_the_runs_of_the_
     assert orchestrator.joined(EACH_ALONE[:8], TENSION, []) == EACH_ALONE[:8], "eight are left as the model gave them"
 
 
+def test_quotes_written_with_only_a_space_between_are_one_phrase_however_few_the_stage_carries():
+    """ADR-0191 amendment 20: a terse request quoted word group by word group carries its phrases whole ("3 kN at x=150"), and a list
+    split at commas keeps its quotes; a word another stage quotes between two quotes keeps them apart."""
+    terse = "AS4/3501-6 [45/-45]s all walls, clamp x=0, 3 kN at x=150, solve"
+    pieces = ["AS4/3501-6", "[45/-45]s", "all walls", "clamp x=0", "3 kN", "at x=150", "solve"]
+    assert orchestrator.joined(pieces, terse, []) == ["AS4/3501-6 [45/-45]s all walls", "clamp x=0", "3 kN at x=150", "solve"]
+    assert orchestrator.joined(["clamp x=0", "solve"], terse, []) == ["clamp x=0", "solve"]
+    assert orchestrator.joined(["AS4/3501-6", "all walls"], terse, ["[45/-45]s"]) == ["AS4/3501-6", "all walls"]
+    checked = orchestrator.check_stages(
+        {"question": None, "stages": [{"agents": ["layup", "fea"], "does": "Set the layup, the support and the load, then solve",
+                                       "words": pieces, "from_result": False}]}, terse, "part")
+    assert checked.reasons == []
+    assert checked.stages[0]["words"] == ["AS4/3501-6 [45/-45]s all walls", "clamp x=0", "3 kN at x=150", "solve"]
+
+
 def test_a_join_takes_in_no_word_another_stage_quotes_nor_makes_a_quote_too_long_nor_reads_a_quote_not_written():
     others = ["v12 0.3"]
     words = [q for q in EACH_ALONE if q not in others]
