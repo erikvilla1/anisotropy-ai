@@ -70,6 +70,29 @@ export function unplacedGoesTo(text: string, ask: WorkspaceAsk, opts: { startOnM
   return saysNoWord(text) || isQuestion(text.trim()) ? "fea" : "model";
 }
 
+/** What the deployment says of the start (the API's `/v1/assistant`): a model reads (`proposes`), the agents work in stages, plates and
+ * every unplaced statement start on the one model; and whether the plate's page is offered. */
+export type StartSays = { modelReads: boolean; staged: boolean; platesOnModel: boolean; startOnModel: boolean; plates: boolean };
+
+/** The first way the start box takes with a statement (`ask`, from `routeWorkspace`), once it names no design of the library: the
+ * part's page, falling back to a template's first draft ("part-or-draft", a plate that starts on the one model) or to where the words
+ * place it ("part"); a template's first draft ("draft"); the section the words name ("open"); or, naming none, the one model, the FEA
+ * assistant or the pick of a section. The start box (`components/workspace/chooser.tsx`) does what this says, and the rewording bank
+ * (`tests/rewordings.test.ts`) holds its many phrasings of each test to it, so the words decide one place in code. */
+export function startWay(text: string, ask: WorkspaceAsk, says: StartSays): "part-or-draft" | "draft" | "part" | "open" | "model" | "fea" | "pick" {
+  // a plate with its sizes starts on the one model where the deployment says so, drawn and set up by the stages (ADR-0206 amendment 16),
+  // and a plate held or loaded at a point or a corner starts there on every deployment: the plate's page cannot state that place (amendment 27)
+  const onModel = plateStartsOnModel(text, ask, { platesOnModel: says.platesOnModel, plates: says.plates })
+    || (says.modelReads && plateNeedsAPart(text, ask, { plates: says.plates }));
+  if (says.staged && onModel) return "part-or-draft";
+  if (ask.route === "draft") return "draft";
+  if (says.modelReads && startsAPart(text, ask)) return "part";
+  if (ask.route === "workspace-open") return "open";
+  // a statement that names no section: where the deployment says so it is worked on the one model, or answered by the FEA assistant
+  // when it is a question, and no pick of a section is shown (ADR-0206 amendment 33)
+  return unplacedGoesTo(text, ask, { startOnModel: says.staged && says.startOnModel });
+}
+
 const HELD_OR_LOADED = /\b(loads?|loaded|forces?|mass(es)?|weights?|pull(s|ed)?|push(es|ed)?|press(es|ed)?|h[ua]ng(s|ing)?|carr(y|ies|ying)|held|fixed|pinned|clamped|bolted|supported|rest(s|ing)?)\b|\d\s*(k?N|lbf?|kgf?|kg)\b/i;
 const AT_A_POINT = /\b(at|on|from|to|off|under|near|by)\s+(?:(?:a|an|one|two|three|four|the|each|its|every|all|both)\s+)?(?:[a-z-]+\s+){0,2}?(corners?|point|points)\b/i;
 const POINT_LOAD = /\b(point|concentrated|lumped)\s+(loads?|forces?|mass(es)?|weights?|supports?)\b/i;
