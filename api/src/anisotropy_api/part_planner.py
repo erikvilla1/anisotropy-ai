@@ -4225,7 +4225,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     # number the view showed by the word it names it by ("the hole of 16 mm", ADR-0139 amendment 1)
     # The view read here is the one with no past job in it (ADR-0222 amendment 5): a number only a past job wrote is not one the
     # question may write, so a question back can carry nothing of a past job's setup.
-    out, steps = _opened(raw, sentence, " ".join(group.words for group in offer.groups.values()), shown_numbers(part_view(sentence, offer)))
+    # (an edge's or a hole's own group, amendment 20, is not text a question may copy: its sizes stand in the view by their words)
+    ends = " ".join(group.words for group in offer.groups.values() if not group.id.startswith(("edge-", "hole-")))
+    out, steps = _opened(raw, sentence, ends, shown_numbers(part_view(sentence, offer)))
     material_asked = material_question(sentence, offer)
     if material_asked is not None:  # in the server's words, whatever the model planned or asked (ADR-0171 amendment 5)
         return Checked(question=material_asked, unread=out.unread)
