@@ -287,6 +287,9 @@ export function bucklingWords(result: PartResult, map: PartMap): BucklingWords |
 }
 type BucklingMode = NonNullable<PartResult["buckling"]>["modes"][number];
 
+/** Said under a solve's answer shown while its second solver's check still runs (ADR-0170 amendment 3). */
+export const SECOND_RUNNING = "A second solver is still checking this answer.";
+
 /** The second solver's check's name in the part-result (`part_shell.twin_check`, ADR-0182 amendment 4). */
 export const TWIN_CHECK = "twin";
 

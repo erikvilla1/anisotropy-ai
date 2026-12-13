@@ -83,6 +83,17 @@ test("the results panel: the largest displacement and where, each wall's lowest 
   for (const line of [words.displacement, words.balance.line, words.basis, ...words.walls.map((w) => w.mode)]) assert.deepEqual(bannedIn(line), [], line);
 });
 
+test("a running solve's early answer is read while it runs and never once it has ended; a done solve's result is not an early one (ADR-0170 amendment 3)", () => {
+  const done = PANEL.polls.at(-1) as { result: PartResult };
+  const running = readPartSolve({ ...PANEL.polls[1], state: "running", stage: "twin", result: null, early: done.result });
+  assert.equal(running.result, null);
+  assert.deepEqual(running.early, done.result);
+  assert.equal(solveWords(running).startsWith("Checking with a second solver"), true);
+  assert.equal(readPartSolve({ ...PANEL.polls[1], state: "running", early: { walls: "none" } }).early, null);  // not a part-result: no early answer
+  assert.equal(readPartSolve(PANEL.polls[1]).early ?? null, null);
+  assert.equal(readPartSolve({ ...done, early: done.result }).early, undefined);
+});
+
 test("the second solver's check is said in the product's words: checked, differs, or not checked and why; never with a tool or a count", () => {
   // ADR-0182 amendment 4: our shell answers a part with no hole, and the job adds CalculiX's check of it on the same mesh, `twin`
   const map = mapOf(WING);
