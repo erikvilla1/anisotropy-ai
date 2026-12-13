@@ -246,7 +246,7 @@ def test_a_force_with_no_size_is_refused_outside_a_buckling_load_asked_or_in_a_u
     assert "reference" not in next(s for s in given.steps if s["tool"] == "force")["change"], "a size the sentence gives is the load"
 
 
-# ------------------------------------------- practice re-score 2: a moment, held freedoms, a load found, the middle read (amendment 18)
+# ------------------------------------------- practice re-score 2: a moment, held freedoms, a load found, the middle read (amendment 19)
 # Each on the made-up panel, 200 by 80 mm, lying in x and y (`skin-panel-surface`): the ends at x = 0 and 200 mm, its long edges at
 # y = 0 and 80 mm, its two holes on y = 40 mm at x = 50 and 150 mm.
 

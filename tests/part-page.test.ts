@@ -813,7 +813,7 @@ test("a ratio asked by a criterion's name is the ratio, and a stated factor of s
   assert.ok(partPlanAnswer("what is the margin?", result, map).more.includes("No margin of safety is worked out here: no factor of safety is stated."));
 });
 
-test("a criterion named before the ratio it judges is the criterion, and a level asked to be reached is a verdict (ADR-0171 amendment 18)", () => {
+test("a criterion named before the ratio it judges is the criterion, and a level asked to be reached is a verdict (ADR-0171 amendment 19)", () => {
   const map = mapOf(WING), result = resultOf(WING); // its lowest strength ratio is 16.9 by maximum stress, on W2
   const reach = partPlanAnswer("Does the lowest maximum-stress strength ratio reach the factor of safety of 1.5?", result, map);
   assert.equal(reach.heading, "Yes: it holds at a factor of safety of 1.5");
@@ -824,7 +824,7 @@ test("a criterion named before the ratio it judges is the criterion, and a level
   assert.equal(partPlanAnswer("what is the maximum stress?", result, map).heading, "The largest stress is not in this result yet"); // a stress still is
 });
 
-test("a load at failure asked in a pull's words is the load answer, on a reference load in the unit asked (ADR-0171 amendment 18)", () => {
+test("a load at failure asked in a pull's words is the load answer, on a reference load in the unit asked (ADR-0171 amendment 19)", () => {
   const result = resultOf(PANEL_STRESSES), map = mapOf(PANEL_STRESSES); // first ply failure at 6.07 x the load stated, (12,140, 0, 0) N
   const pull = partPlanAnswer("At what total pull does the first ply fail?", result, map);
   assert.equal(pull.heading, "First ply failure at (12,140, 0, 0) N on L1");

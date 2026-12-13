@@ -250,7 +250,7 @@ STRESS_UNITS = {"MPa": Decimal(1), "GPa": Decimal(1000), "kPa": Decimal("0.001")
 
 # The words that name a support's kind, a criterion, a direction along z, a pull and a push. Nothing is set that the sentence does not say.
 HOLD_STEMS = {
-    # a fastening said solid, rigid or firm ("bolted solidly", "rigidly riveted") holds as a clamp (ADR-0171 amendment 18)
+    # a fastening said solid, rigid or firm ("bolted solidly", "rigidly riveted") holds as a clamp (ADR-0171 amendment 19)
     "clamped": r"\b(?:clamp\w*|fix(?:ed|es|ing)?|built[\s-]*in|encastr\w*|cantilever\w*"
                r"|(?:bolt|rivet|screw|fasten|attach|mount|weld|bond|glu)\w*\s+(?:\w+\s+)?(?:solid|rigid|firm|tight)(?:ly)?\b"
                r"|(?:solid|rigid|firm|tight)ly\s+(?:bolt|rivet|screw|fasten|attach|mount|weld|bond|glu)\w*)",
@@ -287,7 +287,7 @@ def _hold_named() -> dict[str, re.Pattern]:
 
 
 HOLD_NAMED = _hold_named()  # the words that name each support kind a hold step may set: our stems and the supports library's
-# An edge held in chosen freedoms, in words (ADR-0171 amendment 18): the freedoms said held or free ("out-of-plane only", "held in z",
+# An edge held in chosen freedoms, in words (ADR-0171 amendment 19): the freedoms said held or free ("out-of-plane only", "held in z",
 # "built in against rotation but free to slide in the plane"); and the words a step's kind must not go against: a clamp holds every
 # freedom, a pin every translation, and a simple support also holds an edge along its own line
 HELD_NAMED = re.compile(r"\bonly\b|\bfree\s+to\b|\bfree(?:ly)?\s+(?:in|along|across)\b|\brestrain\w*|\bprevent\w*|\bheld\s+(?:in|along|against)\b"
@@ -317,11 +317,11 @@ ROOT_WORDS = re.compile(r"\b(root|tip)s?\b")
 # deflection", "the displacement at the free end", "how far does the tip move", "how much will the free end deflect"); a largest
 # deflection asked beside a load at the tip is not one
 _TIP = r"(?:the\s+|its\s+)?(?:tip|free[\s-]+end)"
-_MOVES = r"(?:deflect|displace|move|sag|drop|rotat|droop|dip|flex|bow|sink|deform)"  # ADR-0171 amendment 18: droop, dip, flex, bow
+_MOVES = r"(?:deflect|displace|move|sag|drop|rotat|droop|dip|flex|bow|sink|deform)"  # ADR-0171 amendment 19: droop, dip, flex, bow
 TIP_MOVES = re.compile(rf"\b(?:tip|free[\s-]+end)(?:'s)?\s+(?:will\s+|would\s+)?{_MOVES}\w*"
                        rf"|\b(?:deflection|displacement|movement|sag|drop|droop)s?\s+(?:at|of)\s+{_TIP}\b"
                        rf"|\bhow\s+far\s+(?:does\s+|do\s+|will\s+|would\s+)?{_TIP}\b")
-# How far the middle of a panel moves, asked in words (ADR-0171 amendment 18): "the centre deflection", "the deflection at mid-span",
+# How far the middle of a panel moves, asked in words (ADR-0171 amendment 19): "the centre deflection", "the deflection at mid-span",
 # "how much does it flex in the middle"
 _MIDDLE = r"(?:the\s+|its\s+|their\s+)?(?:cent(?:re|er)|mid[\s-]*(?:span|point|dle|length|width)|middle)(?:\s+of\s+(?:the\s+|its\s+)?\w+)?"
 MIDDLE_MOVES = re.compile(rf"\b(?:cent(?:re|er)|cent(?:ral|re[\s-]+point|er[\s-]+point)|mid[\s-]*(?:span|point|dle|length|width)|middle)\s+"
@@ -1215,7 +1215,7 @@ def part_schema(offer: Offer) -> dict[str, Any]:
                                                   "required": ["what", "text"], "additionalProperties": False}},
         "at": {"type": "array", "items": text},
         "distribution": {"type": "string", "enum": ["", *DISTRIBUTIONS]},
-        "freedoms": {"type": "array", "items": {"type": "string", "enum": list(FREEDOMS)}}})  # never null: [] for none (ADR-0171 am. 18)
+        "freedoms": {"type": "array", "items": {"type": "string", "enum": list(FREEDOMS)}}})  # never null: [] for none (ADR-0171 am. 19)
     schema["properties"]["service"] = _nullable({"type": "string", "enum": list(part_services.SERVICE_IDS)})
     schema["required"] = [*schema["required"], "service"]
     return schema
@@ -1716,7 +1716,7 @@ def units_written(sentence: str) -> list[tuple[str, str] | str]:
 # The load a plan finds on a reference load of 1 (ADR-0171 amendments 16 and 18), in the line's words: what the factor on it is
 FOUND_ON = {"buckling": "the buckling factor on it is the load that buckles the part",
             "failure": "the strength ratio on it is the load at which the first ply fails"}
-# A load at which the part fails, asked of a static check with no size of it given (ADR-0171 amendment 18): "at what total pull does the
+# A load at which the part fails, asked of a static check with no size of it given (ADR-0171 amendment 19): "at what total pull does the
 # first ply fail", "how much can it take", "its failure load"; found on a reference load as a buckling load is
 _LOAD_WORD = r"(?:load|pull|push|force|tension|compression|pressure|moment|weight)"
 FAILURE_LOAD_ASKED = re.compile(
@@ -1783,7 +1783,7 @@ def _reference(args: dict[str, Any], edges: list[Edge], where: str, sentence: st
 
 
 def _pressure_reference(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, finds: str) -> Typed:
-    """A reference pressure for a pressure the sentence asks for and gives no size of (ADR-0171 amendment 18): 1 of the pressure unit
+    """A reference pressure for a pressure the sentence asks for and gives no size of (ADR-0171 amendment 19): 1 of the pressure unit
     the sentence writes, or 1 kPa where it writes none, on the side given; the factor on it is that pressure, in that unit."""
     text = str(args.get("unit") or "").strip()
     named = unit_named(text) if text else None
@@ -1857,7 +1857,7 @@ def _freedom_words(freedoms: list[str]) -> str:
 
 def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, quote: str, offer: Offer, out: Typed) -> Typed:
     """A support on edges: clamped, pinned or simply supported as the sentence names it (`HOLD_NAMED`), or held in the freedoms it names
-    alone (ADR-0171 amendment 18): "out-of-plane only" is the walls' normal, "built in against rotation but free to slide in the plane"
+    alone (ADR-0171 amendment 19): "out-of-plane only" is the walls' normal, "built in against rotation but free to slide in the plane"
     every freedom but the two in-plane translations. A kind the step's own words go against is refused, naming what they say: a clamp
     or a pin of an edge they leave free to slide, a clamp of one free to turn, a simple support (which also holds each edge along its
     own line) of edges held out of plane only."""
@@ -1913,7 +1913,7 @@ def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, qu
     return out
 
 
-# A moment's units (ADR-0171 amendment 18), by their factor to N·mm: a force unit and a length unit joined, in either order ("in-lb",
+# A moment's units (ADR-0171 amendment 19), by their factor to N·mm: a force unit and a length unit joined, in either order ("in-lb",
 # "lbf·in", "N·m", "N m", "Nm", "ft-lb", "inch-pounds")
 MOMENT_UNITS = {"N·mm": Decimal(1), "N·m": Decimal(1000), "kN·m": Decimal(10) ** 6, "kN·mm": Decimal(1000),
                 "lbf·in": Decimal(repr(LBF)) * Decimal(repr(INCH)) * 1000, "lbf·ft": Decimal(repr(LBF)) * Decimal(repr(INCH)) * 12000}
@@ -1950,7 +1950,7 @@ def moments_beside(sentence: str, number: Decimal) -> list[str | None]:
 
 
 def _moment(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, offer: Offer, out: Typed) -> Typed:
-    """A moment on edges (ADR-0171 amendment 18), spread along them as the setup's edge moment spreads it (ADR-0193 amendment 3): its
+    """A moment on edges (ADR-0171 amendment 19), spread along them as the setup's edge moment spreads it (ADR-0193 amendment 3): its
     size as the sentence writes it with a moment's unit beside it ("3 in-lb", "2 N·m"), about the axis given by the right-hand rule. The
     sentence must name a moment, a couple or a torque; one it says bends the part out of its plane is not about a wall's own normal."""
     text = _plain(sentence)
@@ -2136,7 +2136,7 @@ def _middle_of(wall: dict[str, Any]) -> list[float] | None:
 
 def _middle_probe(sentence: str, offer: Offer, index: int) -> tuple | None:
     """A probe at the middle of a panel, when the sentence asks how far its middle moves ("the centre deflection", "how much it flexes
-    in the middle") and no step reads a point (ADR-0171 amendment 18): the middle of the one wall the sentence names, or of the part's one
+    in the middle") and no step reads a point (ADR-0171 amendment 19): the middle of the one wall the sentence names, or of the part's one
     wall, where it is a flat rectangle with no hole there (`_middle_of`); else no probe, and the answer is the largest displacement."""
     found = MIDDLE_MOVES.search(_plain(sentence))
     if found is None or "probe" not in tools_on_offer(offer) or offer.span is not None:
@@ -3793,7 +3793,7 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
       material completed with stated strengths, that material made one of the setup's own first (in place of one of the same name);
     - `hold`: a support, its edges taken out of every other support (an edge is held one way); held in chosen freedoms with its `freedoms`;
     - `force`: an edge force, in place of a force on the same edges along the same axis;
-    - `moment`: an edge moment (ADR-0193 amendment 3), in place of a moment on the same edges about the same axis (ADR-0171 amendment 18);
+    - `moment`: an edge moment (ADR-0193 amendment 3), in place of a moment on the same edges about the same axis (ADR-0171 amendment 19);
     - `point force`: a force at a point of one wall, in place of a force at the same point along the same axis;
     - `probe`: a point of a wall where the solve reads the displacement and the plies' stresses, at the heights it names too, unless
       the setup reads that point already (then its heights are added to it);
@@ -4098,7 +4098,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     stated: dict[str, Any] | None = None  # the ply material a material step states, for a layup after it
     bond_asked: str | None = None  # an adhesive's values a bond needs and the sentence does not give, asked back (ADR-0171 amendment 9)
     # a buckling load asked for with no size given is found on a reference load (amendment 16), as is a load at which the first ply
-    # fails, asked of a static check (amendment 18)
+    # fails, asked of a static check (amendment 19)
     tools = {s.get("tool") for s in steps if isinstance(s, dict)}
     finds_load = ("buckling" if "buckling" in tools and BUCKLING_ASKED.search(_plain(sentence))
                   else "failure" if tools & {"solve", "study"} and FAILURE_LOAD_ASKED.search(_plain(sentence)) else None)

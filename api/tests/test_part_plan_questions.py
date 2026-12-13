@@ -340,7 +340,7 @@ ANSWERS: dict[str, dict | None] = {
              step("buckling", "what running load in N/mm buckles it?"),
              step("answer", "what running load in N/mm buckles it?", question="What running load in N/mm buckles it?")),
     # an end moment, a fastening said solid, edges held out of plane only, a load at failure found on a reference load and the middle
-    # of a panel read (ADR-0171 amendment 18)
+    # of a panel read (ADR-0171 amendment 19)
     "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, and a pure bending moment of 20 in-lb at the end at x = 200 bends "
     "the panel out of its plane: solve":
         plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
