@@ -8,6 +8,8 @@ computes a result (ADR-0001) and nothing here calls the model itself: the caller
 - The edge groups are the server's (`_edge_groups`), so the model never sees an edge: the ends of the part along x, y and z (the edges
   whose middle lies at the part's lowest or highest coordinate, which lie wholly in that end), and each wall's free edges (those that
   meet no other wall). Two walls' edges along one seam are one edge (`canonical`); a step may keep only the edges of the walls it names.
+  Each free edge of a wall's own outline that is not a group alone, and each hole's bore, is a group of its own too (amendment 20); a
+  hold on a bore is written as the setup's piece of that whole hole.
 - `part_view`: what the model sees: the sentence, the services (`part_services.py`), the part's kind and axes, each wall by its id,
   role, shape, size, position and side A, the edge groups, the directions, the materials, the setup as it stands and the tools. Never a
   name, a note, an email, a source or another project (R-11): a wall's or a body's name the sentence itself writes is matched here
@@ -119,6 +121,10 @@ ALIGNED_DEGREES = 1.0  # a direction this close to x, y or z is said as that axi
 # highest coordinate there (and a micrometre): a middle at the extreme puts the whole edge in that end. The share covers a body's box in
 # the map standing a little off its faces, as the kernel's boxes do (0.03 mm on the example wing's ribs, 422 mm across).
 END_SHARE = 1e-3
+# a part's own outline edges and holes offered one by one (ADR-0171 amendment 20), when it has at most this many of each: past it the
+# part's ends and free edges alone, as before, so a part of many walls is not shown a long list
+MOST_NAMED_EDGES = 24
+MOST_NAMED_HOLES = 24
 LINES = {"check": "Check the setup before the solve",
          "check design": "Check the setup before the design",
          "check repair": "Check the setup before the repair",
@@ -451,6 +457,8 @@ class Edge:
     centre_mm: tuple[float, float, float] | None
     meets: tuple[str, ...] | None  # a surface's edge: the walls it meets; None for a solid's, whose every side face is free
     face: int | None  # a solid's edge: its face in the file
+    shape: str | None = None  # line, curve or arc, as the wall's outline loop draws it; None where the map does not say
+    hole: bool = False  # a hole's bore (ADR-0171 amendment 20): `id` is the hole's (H1), `length_mm` its rim's, `centre_mm` its centre
 
     @property
     def key(self) -> tuple[str, str]:
@@ -475,6 +483,7 @@ class Wall:
     normal: tuple[float, float, float] | None  # out of side A, for a flat wall
     side_a: str | None  # outer (a curved wall's) or upward (a flat one's), as the map says
     edges: list[Edge]
+    holes: list[Edge] = field(default_factory=list)
 
 
 @dataclass
@@ -688,11 +697,20 @@ def read_offer(part_map: dict[str, Any], setup: dict[str, Any]) -> Offer:
         role = entry.get("role") if isinstance(entry.get("role"), dict) else {}
         side_a = entry.get("side_a") if isinstance(entry.get("side_a"), dict) else {}
         size = entry.get("size_mm") if isinstance(entry.get("size_mm"), list) else []
+        drawn = {piece.get("edge"): piece.get("is") for loop in entry.get("loops") or [] if isinstance(loop, dict)
+                 for piece in loop.get("pieces") or [] if isinstance(piece, dict) and piece.get("edge")}
+        edges = [dataclasses.replace(e, shape=_text(drawn.get(e.id))) for e in edges]
+        holes = []
+        for hole in entry.get("holes") or []:
+            if isinstance(hole, dict) and isinstance(hole.get("id"), str):
+                across = _finite(hole.get("diameter_mm"))
+                holes.append(Edge(wall=wall_id, id=hole["id"], length_mm=math.pi * across if across else 0.0,
+                                  centre_mm=_vec(hole.get("centre_mm")), meets=None, face=None, shape=_text(hole.get("is")), hole=True))
         walls[wall_id] = Wall(id=wall_id, name=_text(entry.get("name")), drawn_as=str(entry.get("drawn_as")), shape=_text(shape.get("is")),
                               role=_text(role.get("is")), size_mm=[v for v in (_finite(s) for s in size) if v is not None],
                               thickness_mm=_finite(entry.get("thickness_mm")), along=_vec(entry.get("along")),
                               centre_mm=_vec(entry.get("centre_mm")), normal=_vec(entry.get("normal")),
-                              side_a=_text(side_a.get("is")), edges=edges)
+                              side_a=_text(side_a.get("is")), edges=edges, holes=holes)
     kind = part_map.get("kind") if isinstance(part_map.get("kind"), dict) else {}
     axes = [{"direction": d, "size_mm": _finite(a.get("size_mm"))} for a in (part_map.get("axes") or []) if isinstance(a, dict)
             for d in [_vec(a.get("direction"))] if d is not None and _unit(d) is not None][:3]
@@ -819,7 +837,60 @@ def _edge_groups(part_map: dict[str, Any], walls: dict[str, Wall], span: int | N
         words = (f"every edge of {wall.id}, none meeting another wall" if len(free) == len(wall.edges) else
                  f"the free edge of {wall.id}, meeting no other wall" if len(free) == 1 else f"the free edges of {wall.id}, meeting no other wall")
         groups[f"free-{wall.id}"] = EdgeGroup(f"free-{wall.id}", words, free, [wall.id])
+    # each free edge of a wall's own outline, and each hole's bore, a place of its own (ADR-0171 amendment 20): a rib held at its spar
+    # holes, a curved outline held along its lower edge. An edge already a group alone is not offered twice.
+    own = [edge for wall in walls.values() for edge in wall.edges if edge.free
+           and frozenset([canonical[edge.key]]) not in seen]
+    if len(own) <= MOST_NAMED_EDGES:
+        for edge in own:
+            groups[f"edge-{edge.wall}-{edge.id}"] = EdgeGroup(f"edge-{edge.wall}-{edge.id}", _edge_words(edge, walls[edge.wall]), [edge],
+                                                              [edge.wall])
+    bores = [hole for wall in walls.values() for hole in wall.holes]
+    for hole in bores:
+        canonical[hole.key] = hole.key
+    if len(bores) <= MOST_NAMED_HOLES:
+        for hole in bores:
+            groups[f"hole-{hole.wall}-{hole.id}"] = EdgeGroup(f"hole-{hole.wall}-{hole.id}", _hole_words(hole), [hole], [hole.wall])
     return groups, canonical
+
+
+def _side_of(edge: Edge, wall: Wall) -> str | None:
+    """The side of a flat wall an edge of it lies on, as +x, -y, ...: the axis in the wall's plane along which the edge's middle stands
+    farthest out from the wall's centre, measured against the farthest any of its edges stands that way; None where no one axis does
+    clearly, or the wall is not flat."""
+    if wall.normal is None or wall.centre_mm is None or edge.centre_mm is None or _unit(wall.normal) is None:
+        return None
+    normal = _unit(wall.normal)
+    shares = []
+    for k in range(3):
+        if abs(normal[k]) > 0.5:
+            continue
+        reach = max((abs(e.centre_mm[k] - wall.centre_mm[k]) for e in wall.edges if e.centre_mm is not None), default=0.0)
+        if reach > 1e-9:
+            shares.append(((edge.centre_mm[k] - wall.centre_mm[k]) / reach, k))
+    shares.sort(key=lambda share: -abs(share[0]))
+    if not shares or abs(shares[0][0]) < 0.5 or (len(shares) > 1 and abs(shares[0][0]) - abs(shares[1][0]) < 0.2):
+        return None
+    share, k = shares[0]
+    return ("+" if share > 0 else "-") + AXES[k]
+
+
+def _edge_words(edge: Edge, wall: Wall) -> str:
+    """A wall's own edge in the server's words: its id, how it is drawn, its length, the side of the wall it lies on and, for a straight
+    one, its middle (a curve's middle in the map is its centre of length, off the curve)."""
+    drawn = {"line": "a straight edge", "curve": "a curved edge", "arc": "an arc"}.get(edge.shape or "", "an edge")
+    side = _side_of(edge, wall)
+    words = f"edge {edge.id} of {wall.id}, {drawn} {_mm(edge.length_mm)} mm long" + (f", on its {side} side" if side else "")
+    if edge.shape == "line" and edge.centre_mm is not None:
+        words += f", its middle at ({', '.join(_mm(v) for v in edge.centre_mm)}) mm"
+    return words
+
+
+def _hole_words(hole: Edge) -> str:
+    """A hole's bore in the server's words: its id, its kind, its size across and its centre."""
+    across = f", {_mm(hole.length_mm / math.pi)} mm across" if hole.shape == "round" and hole.length_mm > 0 else ""
+    centre = f", its centre at ({', '.join(_mm(v) for v in hole.centre_mm)}) mm" if hole.centre_mm is not None else ""
+    return f"the bore of hole {hole.id} of {hole.wall} ({hole.shape or 'a hole'}{across}{centre})"
 
 
 def _directions(axes: list[dict[str, Any]], walls: dict[str, Wall], wing: bool, span: int | None) -> dict[str, dict[str, Any]]:
@@ -829,6 +900,9 @@ def _directions(axes: list[dict[str, Any]], walls: dict[str, Wall], wing: bool, 
     for k, axis in enumerate(AXES):
         out[axis] = {"words": f"along {axis}", "short": f"along {axis}", "vector": [1.0 if j == k else 0.0 for j in range(3)]}
     roles = ["the length", "the width", "the thickness"]
+    if not wing and walls and all(w.shape == "flat" for w in walls.values()) and any(e.shape == "curve" for w in walls.values() for e in w.edges):
+        # a flat part cut to a free curve, a rib's airfoil: its length is the chord an engineer names (ADR-0171 amendment 20)
+        roles[0] = "the chord, its length"
     if wing:
         order = sorted(range(len(axes)), key=lambda n: (0 if span is not None and _axis_of(axes[n]["direction"]) in (f"+{AXES[span]}", f"-{AXES[span]}") else 1, n))
         roles = [None] * len(axes)
@@ -1025,9 +1099,18 @@ def _setup_view(setup: dict[str, Any]) -> dict[str, Any]:
     regions = [{"id": r.get("id"), "walls": list(r.get("walls") or []), "plies": len(r.get("plies") or []),
                 "materials": sorted({str(p.get("material")) for p in r.get("plies") or [] if isinstance(p, dict)}),
                 "zero_degrees": r.get("zero_degrees")} for r in setup.get("regions") or [] if isinstance(r, dict)]
-    supports = [{"id": s.get("id"), "holds": s.get("holds"), "edges": len(s.get("on") or []),
-                 "walls": list(dict.fromkeys(p.get("wall") for p in s.get("on") or [] if isinstance(p, dict)))}
-                for s in setup.get("supports") or [] if isinstance(s, dict)]
+    pieces = _pieces(setup)
+    supports = []
+    for s in setup.get("supports") or []:
+        if not isinstance(s, dict):
+            continue
+        on = [p for p in s.get("on") or [] if isinstance(p, dict)]
+        entry = {"id": s.get("id"), "holds": s.get("holds"), "edges": len(on),
+                 "walls": list(dict.fromkeys(w for p in on for w in [p.get("wall") or (pieces.get(p.get("piece")) or {}).get("wall")] if w))}
+        bores = [k[1] for p in on for k in [_key(p, pieces)] if k[0] != "piece" and str(k[1]).startswith("H")]
+        if bores:
+            entry["holes"] = bores  # the bores it holds (ADR-0171 amendment 20)
+        supports.append(entry)
     loads = []
     for load in setup.get("loads") or []:
         if not isinstance(load, dict):
@@ -1481,7 +1564,7 @@ def _one_per_seam(edges: list[Edge], offer: Offer) -> list[Edge]:
 
 
 def _pairs(edges: list[Edge]) -> list[dict[str, str]]:
-    return [{"wall": edge.wall, "edge": edge.id} for edge in edges]
+    return [{"wall": edge.wall, "hole" if edge.hole else "edge": edge.id} for edge in edges]
 
 
 def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: str, offer: Offer) -> list[str]:
@@ -1663,6 +1746,11 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
     if not edges:
         out.reasons.append(f"a {'support' if tool == 'hold' else 'force' if tool == 'force' else 'moment' if tool == 'moment' else 'step freeing edges'} "
                            "names the edge groups it goes on")
+        return out
+    bores = [edge.id for edge in edges if edge.hole]
+    if bores and tool in ("force", "moment"):
+        out.reasons.append(f"a {tool} is not put on a hole's bore here: a pin's or a bolt's load bears on part of the bore, and one spread "
+                           f"evenly round {_id_words(bores)} would not be it; put the {tool} on an edge")
         return out
     if tool == "free":
         out.change, out.line = {"action": "free", "on": _pairs(edges)}, f"Free {where}"
@@ -1868,6 +1956,10 @@ def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, qu
         out.reasons.append("a support is clamped, pinned, simply supported or held in chosen freedoms, and this one names none of them")
         return out
     normal = _normal_axis(edges, offer)
+    if holds == "simply supported" and any(edge.hole for edge in edges):
+        out.reasons.append("a hole's bore is clamped, pinned or held in chosen freedoms; a simple support holds an edge along its own line, "
+                           "which a bore has not")
+        return out
     if holds != "held":
         if not HOLD_NAMED[holds].search(text):
             out.reasons.append(f"the sentence does not say the edges are {holds}; a support is set only as the sentence names it")
@@ -2030,6 +2122,10 @@ def _probe_on_edge(args: dict[str, Any], wall: str, sentence: str, offer: Offer,
     if reasons:
         out.reasons += reasons
         return out
+    if len(edges) == 1 and (edges[0].hole or edges[0].shape == "curve"):
+        out.reasons.append(f"{'a hole' if edges[0].hole else 'a curved edge'} has no middle on the wall in the map: give the probe's point "
+                           "as x, y and z")
+        return out
     if len(edges) != 1 or edges[0].centre_mm is None:
         out.reasons.append(f"{wall} has {len(edges)} edges in {' or '.join(offer.groups[g].words for g in args['edges'] if g in offer.groups)}: "
                            "a probe at an edge's middle names a group holding one edge of its wall, or gives its point as x, y and z")
@@ -2078,7 +2174,8 @@ def _tip_probe(sentence: str, setup: dict[str, Any], offer: Offer, index: int) -
     quote = tip_asked(sentence)
     if quote is None or "probe" not in tools_on_offer(offer) or offer.span is not None or _quote_reason(quote, sentence):
         return None
-    held = {offer.canonical.get((p.get("wall"), p.get("edge")), (p.get("wall"), p.get("edge")))
+    pieces = _pieces(setup)
+    held = {offer.canonical.get(_key(p, pieces), _key(p, pieces))
             for s in setup.get("supports") or [] if isinstance(s, dict) for p in s.get("on") or [] if isinstance(p, dict)}
 
     def held_edges(group: EdgeGroup) -> int:
@@ -3743,8 +3840,19 @@ def _same_point(a: Any, b: list[float]) -> bool:
     return isinstance(a, list) and len(a) == 3 and math.dist([float(v) for v in a], b) <= 1e-3
 
 
-def _keys(on: list[dict[str, str]]) -> set[tuple[str, str]]:
-    return {(p["wall"], p["edge"]) for p in on}
+def _key(place: dict[str, Any], pieces: dict[str, dict[str, Any]] | None = None) -> tuple[str, str]:
+    """Where an `on` entry holds or loads: its wall and its edge's or hole's id; a piece of a whole edge or hole (ADR-0187) as that edge
+    or hole, any other piece (part of one, or of a wall's area) by its own id."""
+    if "piece" in place:
+        piece = (pieces or {}).get(place["piece"]) or {}
+        if "within_mm" not in piece and piece.get("wall") and (piece.get("edge") or piece.get("hole")):
+            return piece["wall"], piece.get("edge") or piece["hole"]
+        return "piece", str(place["piece"])
+    return place.get("wall"), place.get("edge") or place.get("hole")
+
+
+def _keys(on: list[dict[str, str]], pieces: dict[str, dict[str, Any]] | None = None) -> set[tuple[str, str]]:
+    return {_key(p, pieces) for p in on}
 
 
 def _take(items: list[dict[str, Any]], drop: Callable[[dict[str, Any], list], list | None], emptied: list[str],
@@ -3765,9 +3873,9 @@ def _take(items: list[dict[str, Any]], drop: Callable[[dict[str, Any], list], li
     return kept
 
 
-def _off_edges(on: set[tuple[str, str]], item: dict[str, Any], before: list) -> list:
-    """A support's edges without those named."""
-    return [p for p in before if (p["wall"], p["edge"]) not in on]
+def _off_edges(on: set[tuple[str, str]], pieces: dict[str, dict[str, Any]], item: dict[str, Any], before: list) -> list:
+    """A support's edges, holes and pieces without those named."""
+    return [p for p in before if _key(p, pieces) not in on]
 
 
 def _off_pressed_walls(walls: set[str], item: dict[str, Any], before: list) -> list:
@@ -3775,14 +3883,39 @@ def _off_pressed_walls(walls: set[str], item: dict[str, Any], before: list) -> l
     return before if item.get("is") != "pressure" else [w for w in before if w not in walls]
 
 
-def _off_loads(on: set[tuple[str, str]], walls: set[str], item: dict[str, Any], before: list) -> list | None:
-    """A pressure's walls without those named; a force that acts on an edge named, or on a wall named, goes whole."""
+def _off_loads(on: set[tuple[str, str]], walls: set[str], pieces: dict[str, dict[str, Any]], item: dict[str, Any], before: list) -> list | None:
+    """A pressure's walls without those named (a piece it presses kept); a force that acts on an edge named, or on a wall named, goes
+    whole."""
     if item.get("is") == "pressure":
-        return [w for w in before if w not in walls]
+        return [w for w in before if not isinstance(w, str) or w not in walls]
     if item.get("is") == "point force":
         return None if item.get("wall") in walls else before
-    hit = any((p["wall"], p["edge"]) in on or p["wall"] in walls for p in before)
+    hit = any(_key(p, pieces) in on or (p.get("wall") or (pieces.get(p.get("piece")) or {}).get("wall")) in walls
+              for p in before if isinstance(p, dict))
     return None if hit else before
+
+
+def _pieces(setup: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {c["id"]: c for c in setup.get("pieces") or [] if isinstance(c, dict) and isinstance(c.get("id"), str)}
+
+
+def _hole_pieces(on: list[dict[str, str]], setup: dict[str, Any], made_ids: list[str]) -> list[dict[str, str]]:
+    """A step's `on` as a support holds it: each hole's bore as the setup's piece of that whole hole (ADR-0187), the piece the setup
+    has already when it has one, else a new one (C1, C2, ...) added to its `pieces`; an edge as it is."""
+    out = []
+    for place in on:
+        if "hole" not in place:
+            out.append(dict(place))
+            continue
+        pieces = setup.setdefault("pieces", [])
+        same = next((c for c in pieces if isinstance(c, dict) and c.get("wall") == place["wall"] and c.get("hole") == place["hole"]
+                     and "within_mm" not in c), None)
+        if same is None:
+            same = {"id": _next_id(pieces, "C", made_ids), "wall": place["wall"], "hole": place["hole"]}
+            pieces.append(same)
+            made_ids.append(same["id"])
+        out.append({"piece": same["id"]})
+    return out
 
 
 def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, list[str]]]]:
@@ -3873,13 +4006,13 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                 made_ids.append(ident)
         elif action in ("hold", "free"):
             on = _keys(change["on"])
-            supports[:] = _take(supports, partial(_off_edges, on), emptied, changed)
+            supports[:] = _take(supports, partial(_off_edges, on, _pieces(new)), emptied, changed)
             if action == "free":
                 if not emptied and not changed:
                     raise ChangeRefused(index, "no support holds those edges, so there is nothing to free")
             else:
                 ident = _next_id(setup.get("supports") or [], "S", made_ids)
-                supports.append({"id": ident, "on": [dict(p) for p in change["on"]], "holds": change["holds"],
+                supports.append({"id": ident, "on": _hole_pieces(change["on"], new, made_ids), "holds": change["holds"],
                                  **({"freedoms": list(change["freedoms"])} if change["holds"] == "held" else {})})
                 made.append(ident)
                 made_ids.append(ident)
@@ -3954,7 +4087,7 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                 new["f12_star"] = change["f12_star"]
         elif action == "unload":
             on, walls = _keys(change.get("on") or []), set(change.get("walls") or [])
-            loads[:] = _take(loads, partial(_off_loads, on, walls), emptied, changed)
+            loads[:] = _take(loads, partial(_off_loads, on, walls, _pieces(new)), emptied, changed)
             if not emptied and not changed:
                 raise ChangeRefused(index, "no load acts there, so there is nothing to take off")
         else:
@@ -4061,6 +4194,20 @@ def _second_run(first: str | None, then: str) -> str:
     if "repair" in (first, then):
         return "a repair begins with its own solve of the part as set up, so the plan holds no solve or design beside it"
     return "a design ends with its own solve, which checks it, so the plan holds no solve beside it"
+
+
+ZERO_SAID = re.compile(r"(?<![\d.])0\s*(?:°|º|deg\w*)|\bzero\s+deg\w*")
+
+
+def _zero_read(quote: str, typed: list["Typed | None"], offer: Offer) -> bool:
+    """Whether words left unread name 0 degrees along a direction that a kept layup step set: "with 0 deg along the chord" beside a
+    layup whose 0 degrees lie along the part's chord."""
+    if not ZERO_SAID.search(_plain(quote)):
+        return False
+    set_along = [r["zero_degrees"] for t in typed if t is not None and t.change and t.change.get("action") == "layup"
+                 for r in t.change.get("regions") or [] if isinstance(r.get("zero_degrees"), list)]
+    return any(d["vector"] is not None and any(_parallel(d["vector"], v) and _dot(d["vector"], v) > 0 for v in set_along)
+               and _direction_named(ident, quote, offer) for ident, d in offer.directions.items())
 
 
 def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: Checker) -> Checked:
@@ -4190,6 +4337,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     total = len(planned) + (1 if solved_at is not None else 0)  # the check the software adds before the solve
     if total > MAX_STEPS:
         out.reasons.append(f"the plan has {total} steps with the check the software adds; a plan has at most {MAX_STEPS}")
+    # words naming the 0 degree direction a kept layup step set are read, whatever the model listed (ADR-0171 amendment 20)
+    out.unread = [u for u in out.unread if not _zero_read(str(u.get("quote") or ""), [entry[2] for entry in planned], offer)]
     out.reasons += run_leaves_out(out.unread, ran=solved_at is not None, changes=any(entry[2] is not None for entry in planned),
                                   refused=bool(out.reasons))
     if out.reasons:

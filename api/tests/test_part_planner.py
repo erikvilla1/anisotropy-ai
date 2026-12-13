@@ -83,18 +83,22 @@ def test_the_wings_edge_groups_are_its_ends_and_two_walls_edges_along_one_seam_a
     assert wing.canonical[("W5", "E1")] == ("W1", "E4") and wing.canonical[("W5", "E2")] == ("W2", "E4"), "the root rib's edges are the skins'"
 
 
-def test_a_plates_edge_groups_are_its_four_ends_and_its_free_edges():
+def test_a_plates_edge_groups_are_its_four_ends_its_free_edges_and_each_holes_bore():
     groups = groups_of("plate-two-holes")
     assert [(g["id"], g["is"], g["edges"], g["length_mm"]) for g in groups.values()] == [
         ("end-x-low", "the end at x = 0 mm", 1, 80.0), ("end-x-high", "the end at x = 200 mm", 1, 80.0),
         ("end-y-low", "the end at y = 0 mm", 1, 200.0), ("end-y-high", "the end at y = 80 mm", 1, 200.0),
-        ("free-W1", "every edge of W1, none meeting another wall", 4, 560.0)]
+        ("free-W1", "every edge of W1, none meeting another wall", 4, 560.0),
+        ("hole-W1-H1", "the bore of hole H1 of W1 (round, 10 mm across, its centre at (50, 40, 3) mm)", 1, 31.4),
+        ("hole-W1-H2", "the bore of hole H2 of W1 (round, 16 mm across, its centre at (150, 40, 3) mm)", 1, 50.3)]
+    # each of its four edges is an end alone, so none is offered again by its own id (ADR-0171 amendment 20)
     assert "end-z-low" not in groups, "a plate 3 mm thick has no ends across its thickness: its edges' middles lie at mid-thickness"
 
 
 def test_a_tees_stiffener_top_is_an_end_and_a_solids_two_walls_keep_their_own_edges():
     groups = groups_of("t-joint")
-    assert list(groups) == ["end-x-low", "end-x-high", "end-y-low", "end-y-high", "end-z-high", "free-W1", "free-W2"]
+    assert list(groups) == ["end-x-low", "end-x-high", "end-y-low", "end-y-high", "end-z-high", "free-W1", "free-W2",
+                            "edge-W1-E2", "edge-W1-E3", "edge-W2-E1", "edge-W2-E2"], "an edge sharing an end with another wall's is its own too"
     assert (groups["end-z-high"]["is"], groups["end-z-high"]["walls"], groups["end-z-high"]["edges"]) == ("the end at z = 44 mm", ["W2"], 1)
     assert (groups["end-y-low"]["walls"], groups["end-y-low"]["edges"]) == (["W1", "W2"], 2), "a solid's walls each have their part of a face"
     tee = offer("t-joint")
