@@ -525,7 +525,11 @@ FAILS = (way(False, 0.5), way(False, 0.5))
 def test_memory_stays_on_only_where_something_improves_and_nothing_gets_worse():
     stays = memory_measure.stays_on
     assert stays(measure(*[SAME] * 9, (way(False, 0.5), way(True, 1.0, 3)))) == (True, "with memory on, 10 of 10 problems pass whole against 9, and none got worse")
-    assert stays(measure(*[SAME] * 9, (way(False, 0.25), way(False, 0.5))))[0], "the grades are higher"
+    assert stays(measure(*[SAME] * 6, *[(way(False, 0.25), way(False, 0.5))] * 4))[0], "the grades are higher by a whole problem's worth"
+    assert stays(measure(*[SAME] * 9, (way(False, 0.25), way(False, 0.5)))) == (
+        False, "with memory on, the grades sum to 9.50 against 9.25: a rise of less than one whole problem's worth (1.00) is not counted as a "
+               "gain, and no more problems pass and the rounds are no fewer"), "one step of one problem is what one attempt varies by"
+    assert not stays(measure(*[SAME] * 7, *[(way(False, 0.25), way(False, 0.5))] * 3))[0], "three steps are still less than a problem"
     assert stays(measure(*[SAME] * 9, (way(True, 1.0, 3), way(True, 1.0, 1))))[0], "fewer rounds to pass"
     assert stays(measure(*[SAME] * 5, *[FAILS] * 5)) == (False, "with memory on nothing improved: no more problems pass, the grades are no higher and the rounds no fewer")
     for worse in ((way(True, 1.0, 1), way(False, 0.75)), (way(False, 0.5), way(False, 0.25)), (way(True, 1.0, 1), way(True, 1.0, 2))):
@@ -573,7 +577,14 @@ def test_the_repositorys_own_measure_if_any_is_one_the_rule_reads():
     if not memory_measure.FILE.is_file():
         assert memory_measure.measured() == (False, memory_measure.NOT_MEASURED)  # as it stands: memory at the start was never measured
         return
-    memory_measure.checked(json.loads(memory_measure.FILE.read_text(encoding="utf-8")))
+    measure_kept = memory_measure.checked(json.loads(memory_measure.FILE.read_text(encoding="utf-8")))
+    # the measure of 2026-12-13 (amendment 9): 23 problems, 22 the same both ways, one a step higher and none worse: not shown to help
+    assert (measure_kept["measured_at"], len(measure_kept["problems"])) == ("2026-12-13", 23)
+    assert memory_measure.measured() == (
+        False, "with memory on, the grades sum to 11.00 against 10.75: a rise of less than one whole problem's worth (1.00) is not counted "
+               "as a gain, and no more problems pass and the rounds are no fewer")
+    with pytest.raises(RuntimeError, match="cannot be on: with memory on, the grades sum to 11.00 against 10.75"):
+        load_settings({RECORDING_VARIABLE: "on", DATABASE_VARIABLE: TEST_URL, PAST_JOBS_AT_START_VARIABLE: "on"})
 
 
 # --------------------------------------------------------------------------- gate 5: agents do not write their own lessons

@@ -1,0 +1,306 @@
+{
+ "schema": "anisotropy.memory-measure.v1",
+ "measured_at": "2026-12-13",
+ "git_commit": "cd14eec7bf9384d29d5d4afcd16c92f2e3d51fee",
+ "problems": [
+  {
+   "id": "access-cover-pressure",
+   "off": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   },
+   "on": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   }
+  },
+  {
+   "id": "c-channel-tip-load",
+   "off": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   },
+   "on": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   }
+  },
+  {
+   "id": "cantilever-panel-tsai-hill",
+   "off": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   },
+   "on": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   }
+  },
+  {
+   "id": "compression-panel-built-in-sides",
+   "off": {
+    "passed": false,
+    "grade": 0.25,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.25,
+    "rounds": null
+   }
+  },
+  {
+   "id": "deck-panel-quarter-model",
+   "off": {
+    "passed": false,
+    "grade": 0.75,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.75,
+    "rounds": null
+   }
+  },
+  {
+   "id": "drain-panel-centre-hole",
+   "off": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   },
+   "on": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   }
+  },
+  {
+   "id": "electronics-cover-wind",
+   "off": {
+    "passed": false,
+    "grade": 0.75,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.75,
+    "rounds": null
+   }
+  },
+  {
+   "id": "floor-panel-on-beams",
+   "off": {
+    "passed": false,
+    "grade": 0.75,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.75,
+    "rounds": null
+   }
+  },
+  {
+   "id": "hatch-hinged-suction",
+   "off": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   },
+   "on": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   }
+  },
+  {
+   "id": "inspection-plate-edge-hole",
+   "off": {
+    "passed": false,
+    "grade": 0.5,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.5,
+    "rounds": null
+   }
+  },
+  {
+   "id": "sensor-bracket-nine-g",
+   "off": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   }
+  },
+  {
+   "id": "shelf-corner-mass",
+   "off": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.25,
+    "rounds": null
+   }
+  },
+  {
+   "id": "skin-bay-buckling-imperial",
+   "off": {
+    "passed": false,
+    "grade": 0.25,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.25,
+    "rounds": null
+   }
+  },
+  {
+   "id": "strap-two-open-holes",
+   "off": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   }
+  },
+  {
+   "id": "strip-end-moment-inlb",
+   "off": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   }
+  },
+  {
+   "id": "strip-length-ratio",
+   "off": {
+    "passed": false,
+    "grade": 0.75,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.75,
+    "rounds": null
+   }
+  },
+  {
+   "id": "tie-strip-first-failure-pull",
+   "off": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   }
+  },
+  {
+   "id": "held-back-03",
+   "off": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   },
+   "on": {
+    "passed": true,
+    "grade": 1.0,
+    "rounds": 1
+   }
+  },
+  {
+   "id": "held-back-05",
+   "off": {
+    "passed": false,
+    "grade": 0.25,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.25,
+    "rounds": null
+   }
+  },
+  {
+   "id": "held-back-06",
+   "off": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   }
+  },
+  {
+   "id": "held-back-07",
+   "off": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.0,
+    "rounds": null
+   }
+  },
+  {
+   "id": "held-back-08",
+   "off": {
+    "passed": false,
+    "grade": 0.25,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.25,
+    "rounds": null
+   }
+  },
+  {
+   "id": "held-back-10",
+   "off": {
+    "passed": false,
+    "grade": 0.25,
+    "rounds": null
+   },
+   "on": {
+    "passed": false,
+    "grade": 0.25,
+    "rounds": null
+   }
+  }
+ ]
+}
