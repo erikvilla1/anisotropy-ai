@@ -330,8 +330,19 @@ def stray_numbers(text: str, sentence: str, shown: Shown = NONE_SHOWN) -> list[s
     """The numbers the text writes that the sentence does not, as written (a sign may come from the words: a push is a negative force).
     With `shown`, a number the product showed the model is no stray where the text names it by the word the product named it by ("the
     hole of 16 mm" when the part was shown with a 16 mm hole): never by another word ("16 kN"), and never bare (ADR-0139 amendment 1)."""
-    written = _numbers(sentence)
+    written = _numbers(sentence) | comma_numbers(sentence)
     return [setup_tools._written(n) for n, word in named_numbers(text) if n not in written and (word is None or (n, word) not in shown)]
+
+
+# a number written with a decimal comma ("135,5 GPa", "0,15 mm"): digits, one comma, digits, with no space, and no part of a list
+# written the same way ("0,45,90") or of a layup in brackets or between slashes ("[0,90]s")
+_COMMA_NUMBER = re.compile(r"(?<![\w,.\[/])(\d+),(\d+)(?![\w,.\]/]|\s*,\s*\d)")
+
+
+def comma_numbers(sentence: str) -> set[Decimal]:
+    """The numbers a sentence writes with a decimal comma, read with a point (ADR-0139 amendment 3): what a model's words may write
+    for them ("135.5" for "135,5"). Never a value a step sets: a step's value is still read from the sentence as the planner reads it."""
+    return {Decimal(f"{whole}.{part}") for whole, part in _COMMA_NUMBER.findall(sentence)}
 
 
 # what names a number: the word right after it, or, in a list or a size, the word after the list's last number (ADR-0139 amendment 1)
