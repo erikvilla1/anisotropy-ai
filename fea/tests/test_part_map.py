@@ -347,6 +347,33 @@ def test_a_cross_and_a_fin_on_a_tube_are_not_a_box_beam_or_a_bent_strip(drawn):
 
 
 @needs_gmsh
+@pytest.mark.parametrize("blades", [
+    ((48.5, 3, 30), (78.5, -20, 20)),  # a blade on each face, apart
+    ((18.5, 3, 30), (78.5, 3, 30), (48.5, -20, 20)),  # two on one face, one on the other between them
+])
+def test_a_skin_with_walls_standing_on_both_its_faces_apart_is_measured_whole(drawn, blades):
+    """ADR-0167 amendment 16: a skin with blades standing on both its faces at different places, one solid, has neither face whole:
+    each lacks the feet of the blades standing on it, where the other face runs on under them. Its outline at its mid-surface is the
+    two faces' together: 100 mm wide, its holes alone loops inside it. Before, it was one face's larger strip with a loop for the
+    other strip, its area the mean of its faces' and its ends 97 mm long."""
+    def build(occ):
+        skin, _ = occ.fuse([(3, occ.addBox(0, 0, 0, 400, 100, 3))], [(3, occ.addBox(0, y, z, 400, 3, h)) for y, z, h in blades])
+        occ.cut(skin, [(3, occ.addCylinder(300, 30, -1, 0, 0, 5, 4))])
+    mapped = read_part_map(drawn.write(build))
+    skin = mapped["walls"][0]
+    hole = 16 * math.pi
+    assert skin["area_mm2"] == pytest.approx(40000 - hole)
+    assert skin["centre_mm"] == pytest.approx([(40000 * 200 - hole * 300) / (40000 - hole), (40000 * 50 - hole * 30) / (40000 - hole), 1.5])
+    assert skin["size_mm"] == pytest.approx([400, 100])
+    assert [(loop["is"], loop.get("hole")) for loop in skin["loops"]] == [("outline", None), ("hole", "H1")]
+    assert sorted(piece["edge"] for piece in skin["loops"][0]["pieces"]) == ["E1", "E2", "E3", "E4"]
+    assert sorted(edge["length_mm"] for edge in skin["edges"]) == pytest.approx([100, 100, 400, 400])
+    ends = sorted(edge["centre_mm"] for edge in skin["edges"] if edge["length_mm"] < 200)
+    assert [v for end in ends for v in end] == pytest.approx([0, 50, 1.5, 400, 50, 1.5])  # each end's middle, where before it was its face's
+    assert mapped["kind"]["is"] == "stiffened panel" and len(mapped["walls"]) == len(blades) + 1
+
+
+@needs_gmsh
 def test_skins_with_webs_standing_between_them_round_cells_are_a_box_beam_of_skins_and_webs(drawn):
     """ADR-0167 amendment 11: two parallel skins with webs standing between them, closing round at least one cell, are a box beam:
     its skins running past its webs (a wing box's covers past its spars), more than one cell, a skin drawn in pieces where a web
