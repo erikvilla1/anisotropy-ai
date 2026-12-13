@@ -429,7 +429,7 @@ def test_sizes_are_set_grown_and_shrunk_as_the_sentence_writes_them_and_the_sum_
     assert first["from"] == RIB_DESIGN["recipe"] and first["description"]["sizes"] == {**RIB_DESIGN["recipe"]["sizes"], **sizes} and drawn == [first["description"]]
     assert first["design"] == {"id": "flat-wing-rib", "sizes": first["description"]["sizes"]} and first["sha256"] == part_start.description_digest(first["description"])
     assert RIB_DESIGN["recipe"]["sizes"]["hole_count"] == 3, "the description the part was drawn from is not changed by a plan"
-    assert checked.steps[0]["line"].startswith("Change the rear spar hole's centre from the leading edge, on the chord line from 292.5 mm to 312.5 mm")
+    assert checked.steps[0]["line"].startswith("Change the rear spar hole's centre from the leading edge from 292.5 mm to 312.5 mm")  # a size is named up to its first comma
     assert "from 3 to 4" in checked.steps[1]["line"] and checked.steps[1]["quote"] == "four lightening holes instead of three"
 
 
@@ -629,3 +629,11 @@ def test_a_fraction_or_a_middle_that_is_not_the_statements_own_is_refused_with_t
 def test_the_hole_step_says_how_a_fraction_and_the_middle_are_given():
     words = part_start.TOOL_WORDS["hole"]
     assert "a fraction of an inch as written" in words and "across is middle" in words and "along is middle for one at mid-length" in words
+
+
+def test_a_plans_line_names_a_size_up_to_its_first_comma_unless_two_sizes_would_then_read_the_same():
+    about = {"chord_mm": {"is": "the chord, leading edge to trailing edge, along x"}, "depth_mm": {"is": "the depth of the web"},
+             "pad_x_mm": {"is": "the pad's centre, along x"}, "pad_y_mm": {"is": "the pad's centre, along y"}}
+    assert part_start.size_short("chord_mm", about) == "the chord" and part_start.size_short("depth_mm", about) == "the depth of the web"
+    assert part_start.size_short("pad_x_mm", about) == "the pad's centre, along x", "two sizes would read the same: each keeps its whole role"
+

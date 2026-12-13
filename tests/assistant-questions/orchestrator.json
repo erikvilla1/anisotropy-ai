@@ -13,7 +13,8 @@
   "ADR-0221 amendment 1",
   "ADR-0224 amendment 1",
   "ADR-0206 amendment 33",
-  "ADR-0191 amendment 21"
+  "ADR-0191 amendment 21",
+  "ADR-0215 amendment 3"
  ],
  "watches": [
   "api/specialists/orchestrator/specialist.md",
@@ -2804,6 +2805,61 @@
     }
    },
    "source": "made up for ADR-0206 amendment 33: a statement that names no section, with no part yet"
+  },
+  {
+   "ask": "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "One stage: CAD alone draws the library's flat wing rib, carrying the chord and the holes as written; no question back asks for a depth, a thickness or any size the library's design proposes, and no size is invented",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "450 mm chord"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0215 amendment 3: a part the library holds, stated in words with no part yet (the design library's walkthrough found the list asking for the rib's depth)"
+  },
+  {
+   "ask": "Make me a rib for my wing.",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "No size is written: either one stage of CAD alone, whose own planner draws or asks from the library's rib, or one short question back asking for the chord or the airfoil; no size is invented and no stage of FEA pretends there is a part",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "rib for my wing"
+       ]
+      }
+     ],
+     "also": [
+      {
+       "state": "question"
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0215 amendment 3: a part the library holds, named with no size and no part yet"
   },
   {
    "ask": "make me a carbon tube 40 mm across that carries 200 N at its tip without breaking",

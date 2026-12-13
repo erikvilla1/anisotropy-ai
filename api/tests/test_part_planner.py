@@ -1950,6 +1950,13 @@ def partly(sentence: str, *more):
                         *more, step("solve", "solve")), sentence)
 
 
+@pytest.mark.parametrize("asks", ["What is the maximum stress?", "Where is the max stress in the 0 plies?", "Give the max stress at the hole."])
+def test_a_largest_stress_asked_of_it_asks_for_no_strength(asks):
+    assert pp.STRENGTH_ASKED.search(asks.lower()) is None
+    out = partly(f"{PARTLY_SAYS}. {asks}")
+    assert out.ok and out.question is None and out.steps[0]["line"].endswith("so its plies get no strength ratio")
+
+
 def test_the_library_says_which_strengths_a_material_gives_when_not_all_and_what_its_source_reports_near_the_missing_one():
     held, near = pp.library_partial(PARTLY)
     assert sorted(held) == ["F1c", "F1t", "F2c", "F2t"] and all(value > 100 for value in held.values()), "in MPa"
@@ -1963,7 +1970,8 @@ def test_a_layup_of_it_with_no_strength_asked_is_laid_up_and_its_line_says_its_p
     assert out.steps[0]["change"]["material"] == PARTLY and out.steps[0]["line"].endswith("the library gives it no F6, so its plies get no strength ratio")
 
 
-@pytest.mark.parametrize("asks", ["Does any ply fail?", "What is the lowest strength ratio?", "What is the margin of safety?"])
+@pytest.mark.parametrize("asks", ["Does any ply fail?", "What is the lowest strength ratio?", "What is the margin of safety?",
+                                  "Is it OK by max stress?", "Run a maximum-stress check.", "Judge it against maximum strain.", "Will it break?"])
 def test_a_strength_answer_asked_of_it_is_asked_back_for_the_missing_strength_in_the_servers_words(asks):
     out = partly(f"{PARTLY_SAYS}. {asks}")
     assert out.ok and out.steps == [] or all(s["tool"] != "layup" for s in out.steps)
