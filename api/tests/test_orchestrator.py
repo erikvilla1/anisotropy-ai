@@ -1292,6 +1292,56 @@ def test_a_statement_that_is_a_coupon_test_is_answered_done_with_the_coupon_page
     assert set(kept) == set(body) and (kept["state"], kept["opens"], kept["ask"]) == ("done", "coupon", BEND_TEST), f"run with {WRITE_CONTRACT}=1"
 
 
+RIB = "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars."
+RIB_FOUND = [{"design": "flat-wing-rib", "name": "Flat wing rib", "kind": "plate", "words": "A flat rib of a wing: one web cut to the "
+              "wing's airfoil, with round holes for two tube spars.", "why": ["The words name it: \"wing rib\"."], "score": 0.83,
+              "yours": False, "named": "wing rib", "sizes": [{"name": "chord_mm", "role": "the chord", "value": 450.0, "unit": "mm"}]}]
+
+
+def test_before_a_part_is_held_the_library_designs_close_to_the_sentence_are_shown_by_name_with_the_rule_that_the_cad_stage_draws_one():
+    """ADR-0215 amendment 3: told only of a flat panel and its holes, the list asked a wing rib's "depth"; shown the designs, a size
+    the sentence leaves out is proposed by the design, not asked. Their sizes are the cad agent's own stage's, never this view's."""
+    before = orchestrator.stages_view(RIB, "part", part_held=False, designs=RIB_FOUND)
+    assert before["library_designs"] == {"rule": orchestrator.LIBRARY_DESIGNS_RULE,
+                                         "designs": [{"name": "Flat wing rib", "is": RIB_FOUND[0]["words"]}]}
+    assert "450.0" not in json.dumps(before["library_designs"]) and "chord_mm" not in json.dumps(before["library_designs"])
+    assert "no reason to ask" in orchestrator.LIBRARY_DESIGNS_RULE and "cad agent's stage" in orchestrator.LIBRARY_DESIGNS_RULE
+    # none found, or a part held (its designs are the sized part's, amendment 3 changes nothing there): no such key, the view as before
+    assert orchestrator.stages_view(RIB, "part", part_held=False, designs=[]) == orchestrator.stages_view(RIB, "part", part_held=False)
+    assert orchestrator.stages_view(RIB, "part", designs=RIB_FOUND) == orchestrator.stages_view(RIB, "part")
+    assert "library_designs" not in orchestrator.stages_view(RIB, "part", part_held=False)
+
+
+@needs_test_database
+def test_a_statement_with_no_part_shows_the_list_the_library_designs_its_words_find_and_a_held_part_does_not_look(parts_api, monkeypatch):  # noqa: F811
+    """ADR-0215 amendment 3: the requests route finds the designs as the cad agent's stage does (`_designs_for`) and the model that
+    lists the stages is shown them by name; with a part held nothing is looked up."""
+    from part_check import empty, part_map
+    from test_part_planner import WING_ASK, WING_PLAN
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    looked: list[str] = []
+
+    def designs_for(request, actor, statement):
+        looked.append(statement)
+        return RIB_FOUND, {"flat-wing-rib": {}}
+
+    monkeypatch.setattr("anisotropy_api.main._designs_for", designs_for)
+    model = scripted(monkeypatch, listed(stage(["cad"], "Draw the library's flat wing rib with a 450 mm chord and three holes",
+                                               ["450 mm chord", "three holes and interfaces for two spars"])))
+    asked = parts_api.client.post("/v1/part-requests", json={"ask": RIB})
+    assert asked.status_code == 200, asked.text
+    assert (asked.json()["state"], [s["agents"] for s in asked.json()["stages"]]) == ("staged", [["cad"]])
+    shown = json.loads(model.asked[0]["messages"][0]["content"])
+    assert looked == [RIB] and shown["library_designs"]["designs"] == [{"name": "Flat wing rib", "is": RIB_FOUND[0]["words"]}]
+
+    looked.clear()
+    words = [step["quote"] for step in WING_PLAN["steps"]]
+    model = scripted(monkeypatch, listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve", words)))
+    held = parts_api.client.post("/v1/part-requests", json={"ask": WING_ASK, "part_map": part_map("product-wing"), "setup": empty()})
+    assert held.status_code == 200, held.text
+    assert looked == [] and "library_designs" not in json.loads(model.asked[0]["messages"][0]["content"])
+
+
 @needs_test_database
 def test_a_statement_with_no_part_is_staged_with_the_shape_first_drawn_on_the_engineers_word_and_then_worked_on_the_drawn_part(parts_api, monkeypatch, tmp_path):  # noqa: F811
     from anisotropy_api.schemas import PartDrawingResponse

@@ -239,11 +239,14 @@ def orchestrator_answer(assistant: Any, question: dict[str, Any]) -> dict[str, A
     """What the orchestrator makes of a bank question, as the requests route would (ADR-0191): for a sentence, its list of stages, a
     question back or a refusal, after one call and one more with the reasons; for a stage that waited on a result, what it does once
     the bank's facts are there. Nothing is kept, planned or run: the route keeps a request in the database, which this run has none of."""
-    from anisotropy_api import orchestrator
+    from anisotropy_api import orchestrator, part_start
 
     if question["route"] == "stages":
-        return orchestrator_bank.staged_as_got(orchestrator.make_stages(assistant, question["ask"], question["project"], [], question.get("part_held", True),
-                                                                         sized=question.get("sized", False)))
+        held = question.get("part_held", True)
+        # before a part is held, the library's designs close to the sentence are shown as the requests route shows them (ADR-0215 am. 3)
+        designs = None if held or question["project"] != "part" else part_start.library_for(question["ask"])[0]
+        return orchestrator_bank.staged_as_got(orchestrator.make_stages(assistant, question["ask"], question["project"], [], held,
+                                                                         sized=question.get("sized", False), designs=designs))
     stages = orchestrator_bank.given_stages(question, orchestrator.check_stages)
     chosen, reason = orchestrator.make_next(assistant, question["ask"], stages, len(stages), [])
     return orchestrator_bank.next_as_got(chosen, reason)
