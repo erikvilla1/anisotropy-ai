@@ -79,6 +79,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
                       new_pairing_code, new_token, ours_of,
                       token_digest)
 from .uploads import tool_command as upload_command
+from .vitals import LoopWatch, vitals
 from .schemas import (
     DesignSearch,
     SetupSearchJob,
@@ -292,7 +293,12 @@ async def lifespan(app: FastAPI):
     # The connector's one route passes on its upload token alone only when the settings say so (ADR-0094 step 5).
     app.state.connector_uploads = settings.connector_uploads
     app.state.access_verifier = access_verifier(settings.access) if settings.access.on else None
+    # what the process can tell of itself when it stops answering: a hold of its event loop, with the code that holds it (ADR-0056
+    # amendment 13)
+    app.state.loop_watch = LoopWatch()
+    app.state.loop_watch.start()
     yield
+    app.state.loop_watch.stop()
     app.state.live.close()
     app.state.access_verifier = None
     app.state.connector_uploads = False
@@ -335,12 +341,12 @@ async def healthz() -> dict[str, str]:
 
 
 @app.get("/version")
-async def running_version(request: Request) -> dict[str, str | None]:
+async def running_version(request: Request) -> dict[str, Any]:
     """The commit this container runs and its packages' versions: what the check after a deploy reads to know the deployed code
     answers, not a container left from before it (ADR-0114, ADR-0056 amendment 10). Not a run; behind Access like every route but
-    /healthz."""
+    /healthz. With them the process's vitals: when it started, its memory and its event loop's longest hold (ADR-0056 amendment 13)."""
     return {"git_commit": getattr(request.app.state, "git_commit", None), "api_version": version("anisotropy-api"),
-            "engine_version": version("anisotropy-engine")}
+            "engine_version": version("anisotropy-engine"), "vitals": vitals(getattr(request.app.state, "loop_watch", None))}
 
 
 @app.exception_handler(RequestValidationError)
