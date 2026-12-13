@@ -76,7 +76,7 @@ def free_motions(rows: np.ndarray) -> np.ndarray:
 def load_resultant(model, setup, centre: np.ndarray, size: float) -> tuple[np.ndarray, float]:
     """The loads' resultant as the work they do per unit of q, (6,): the total force and the total moment about the centre over L; and
     the loads' own size, the sum of each one's force and moment over L, against which a work is small."""
-    from .part_solve import acceleration_traction, pressure_shape
+    from .part_solve import acceleration_traction, pressed, pressure_shape
     from .part_shell import element_means
 
     nodes = model.mesh.nodes
@@ -107,7 +107,7 @@ def load_resultant(model, setup, centre: np.ndarray, size: float) -> tuple[np.nd
             force = pieces.sum(axis=0)
             moment = np.cross(middle[on] - centre, pieces).sum(axis=0)
         else:  # a pressure, positive pushing on side A, toward side B: against the normal
-            mask = np.isin(model.wall_of, list(load.on))
+            mask = pressed(model, load)
             on = np.flatnonzero(mask)
             shape = pressure_shape(model.mesh, load, mask)  # a sine or a line: each element carries its mean over it
             means = np.ones(on.size) if shape is None else element_means(corners[on], shape)

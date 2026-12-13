@@ -59,6 +59,7 @@ import numpy as np
 from .calculix import CalculixError, parse_dat, run_calculix
 from .part_solve import (
     MM,
+    pressed,
     MPA,
     PRINTED_DIGITS,
     SCHEMA,
@@ -147,6 +148,9 @@ def check_solid(model: PartModel, setup: Setup, part_map: dict) -> None:
             raise PartSolveRefused(f"Wall {wall['id']} joins another wall, and solid walls that join need connections a solve does not "
                                    "make yet: solve the part as shells")
     for support in setup.supports:
+        if any(ident in model.areas for _, ident in support.on):  # ADR-0187 amendment 2
+            raise PartSolveRefused(f"Support {support.id} holds a piece of a wall's area, which a solid wall does not take yet: solve the "
+                                   "part as shells")
         if support.holds == "simply supported":  # its directions are the wall's normal and the edge's line (ADR-0169 amendment 8)
             raise PartSolveRefused(f"Support {support.id} is simply supported, which a solid wall does not take yet: hold its edges in "
                                    "chosen freedoms, or solve the part as shells")
@@ -292,7 +296,7 @@ def solid_loads(model: PartModel, solid: SolidModel, setup: Setup) -> Applied:
             for face in faces:
                 np.add.at(nodal, face, face_forces(solid.nodes[face], traction))
         elif load.kind == "pressure":
-            mask = np.isin(model.wall_of, list(load.on))
+            mask = pressed(model, load)
             shape = pressure_shape(mesh, load, mask)  # a sine or a line, at each Gauss point of the face (ADR-0169 am. 9, 12)
             for e in np.flatnonzero(mask).tolist():
                 r = int(model.region_of[e])
