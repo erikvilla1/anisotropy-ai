@@ -609,8 +609,8 @@
    "takes": {
     "edges": "the edge groups, by id",
     "walls": "the walls whose edges in those groups carry it, or null for all of them",
-    "value": "the force as the sentence writes it",
-    "unit": "the unit written beside it; a load the sentence gives per unit of width (such as \"150 N per mm of width\") keeps its per-length unit (N/mm), and the software multiplies it by the edges' length",
+    "value": "the force as the sentence writes it; null only when a buckling step after it finds the load that buckles the part and the sentence gives no size of that load",
+    "unit": "the unit written beside it; a load the sentence gives per unit of width (such as \"150 N per mm of width\") keeps its per-length unit (N/mm), and the software multiplies it by the edges' length. With a null value, the unit the sentence asks the load in (such as lbf/in): the software states 1 of it, and the buckling factor on it is that load",
     "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z"
    },
    "input": null,
@@ -873,7 +873,7 @@
    "doors": [
     "part_planner"
    ],
-   "words": "Solve the part as the changes before it leave it, then find the lowest factors on its loads that buckle it, when the sentence asks whether or where the part buckles, its buckling load or its buckling factor: the lowest factor (the part buckles under its loads times that factor) and where each mode moves most, with the static answer beside it. A compression the sentence asks the buckling of is stated as a force or pressure step before it, at the size the sentence writes. It stands in place of the solve. The software checks the setup first.",
+   "words": "Solve the part as the changes before it leave it, then find the lowest factors on its loads that buckle it, when the sentence asks whether or where the part buckles, its buckling load or its buckling factor: the lowest factor (the part buckles under its loads times that factor) and where each mode moves most, with the static answer beside it. A compression the sentence asks the buckling of is stated as a force or pressure step before it, at the size the sentence writes; when it asks the load that buckles the part and gives none, as a force step with a null value in the unit it asks. It stands in place of the solve. The software checks the setup first.",
    "takes": {},
    "input": null,
    "route": null,

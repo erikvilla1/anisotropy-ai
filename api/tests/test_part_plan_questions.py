@@ -316,6 +316,29 @@ ANSWERS: dict[str, dict | None] = {
              step("hold", "fix x=0", edges=["end-x-low"], holds="clamped"),
              step("force", "500 N down at x=300", edges=["end-x-high"], value="500", unit="N", direction="-z"),
              step("solve", "solve")),
+    # how far the tip moves, read at the free end's middle by the software when the model plans no point (ADR-0171 amendment 15)
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the end at x = 200 down with 200 N and solve: what is the tip "
+    "deflection?":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "push the end at x = 200 down with 200 N", edges=["end-x-high"], value="200", unit="N", direction="-z"),
+             step("solve", "solve"),
+             step("answer", "what is the tip deflection?", question="What is the tip deflection?")),
+    # one end of two alike, taken as the end at the low side and asked nothing (ADR-0171 amendment 15)
+    "IM7/8552 [0/90]2s on all walls, fix one end of the beam to the wall, hang 200 N down from the other end and solve":
+        plan(step("layup", "IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "fix one end of the beam to the wall", edges=["end-x-low"], holds="clamped"),
+             step("force", "hang 200 N down from the other end", edges=["end-x-high"], value="200", unit="N", direction="-z"),
+             step("solve", "solve")),
+    # a buckling load asked with no size, found on a reference load of 1 of the unit asked (ADR-0171 amendment 16)
+    "Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges and compress the panel along x on the end at x = 200: what "
+    "running load in N/mm buckles it?":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported"),
+             step("force", "compress the panel along x on the end at x = 200", edges=["end-x-high"], value=None, unit="N/mm",
+                  direction="-x"),
+             step("buckling", "what running load in N/mm buckles it?"),
+             step("answer", "what running load in N/mm buckles it?", question="What running load in N/mm buckles it?")),
 }
 
 
