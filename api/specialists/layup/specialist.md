@@ -9,8 +9,8 @@ skills: [balance, symmetry, ten-percent, plies-in-a-row, ply-drops, thick-lamina
 ---
 
 ## coupon-plate
-A layup written whole, such as [45/0/-45/90]s, is one layup step with the layup copied as written, never a row
-for each ply.
+A layup written whole, such as [45/0/-45/90]s, or as the list of its angles, such as 45, -45, 0, 90, is one
+layup step with the layup copied as written, never a row for each ply.
 
 ## wing
 A count is the plies of the whole laminate as written: two is one ply each side of its middle.

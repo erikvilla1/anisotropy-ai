@@ -79,6 +79,7 @@ from .uploads import (CONNECTOR_NOTE, LOCAL_UPLOADS, MAX_BUNDLE_BYTES, MAX_TOKEN
                       new_pairing_code, new_token, ours_of,
                       token_digest)
 from .uploads import tool_command as upload_command
+from .vitals import LoopWatch, vitals
 from .schemas import (
     DesignSearch,
     SetupSearchJob,
@@ -292,7 +293,12 @@ async def lifespan(app: FastAPI):
     # The connector's one route passes on its upload token alone only when the settings say so (ADR-0094 step 5).
     app.state.connector_uploads = settings.connector_uploads
     app.state.access_verifier = access_verifier(settings.access) if settings.access.on else None
+    # what the process can tell of itself when it stops answering: a hold of its event loop, with the code that holds it (ADR-0056
+    # amendment 13)
+    app.state.loop_watch = LoopWatch()
+    app.state.loop_watch.start()
     yield
+    app.state.loop_watch.stop()
     app.state.live.close()
     app.state.access_verifier = None
     app.state.connector_uploads = False
@@ -335,12 +341,12 @@ async def healthz() -> dict[str, str]:
 
 
 @app.get("/version")
-async def running_version(request: Request) -> dict[str, str | None]:
+async def running_version(request: Request) -> dict[str, Any]:
     """The commit this container runs and its packages' versions: what the check after a deploy reads to know the deployed code
     answers, not a container left from before it (ADR-0114, ADR-0056 amendment 10). Not a run; behind Access like every route but
-    /healthz."""
+    /healthz. With them the process's vitals: when it started, its memory and its event loop's longest hold (ADR-0056 amendment 13)."""
     return {"git_commit": getattr(request.app.state, "git_commit", None), "api_version": version("anisotropy-api"),
-            "engine_version": version("anisotropy-engine")}
+            "engine_version": version("anisotropy-engine"), "vitals": vitals(getattr(request.app.state, "loop_watch", None))}
 
 
 @app.exception_handler(RequestValidationError)
@@ -7106,8 +7112,9 @@ def read_result_question(asked: ResultQuestionRequest, actor: Actor, request: Re
 def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Request, response: Response) -> ResultAnswerResponse:
     """A question about a result answered in words (ADR-0102): from the fact sheet of the result the page shows and the sections of our
     theory pages the question's words find. The model's answer is kept only when every number in it is the sheet's or the question's
-    (the explanation's guard, ADR-0052), and the sections it rests on come back by name. With no model, or an answer set aside, no prose
-    comes back and the sections found do, so the page says where to read. Recorded with the question, the digest of the facts, the
+    (the explanation's guard, ADR-0052), is whole and says where its value stands (ADR-0102 amendment 10), and the sections it rests on
+    come back by name. An answer cut short or read at another place is asked for once more. With no model, or an answer set aside, no
+    prose comes back and the sections found do, so the page says where to read. Recorded with the question, the digest of the facts, the
     sections found and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
     facts = model_view_of_facts(asked.facts)
@@ -7121,11 +7128,17 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
         return [TheorySource(id=s.id, document=s.document, title=s.title) for s in sections]
 
     def compute() -> ResultAnswerResponse:
-        reading = _billed(calls, assistant.answer_question(answer_view(asked.question, facts, found), answer_schema([s.id for s in found])))
+        view, schema = answer_view(asked.question, facts, found), answer_schema([s.id for s in found])
+        reading = _billed(calls, assistant.answer_question(view, schema))
         if reading.raw is None:
             return ResultAnswerResponse(run_id=None, writer=reading.writer, model=None, prose=[], sources=named(found), covered=False, withheld=False,
                                         reason=reading.reason)
         kept = answer_guard(reading.raw, asked.question, facts, found)
+        if kept.again:  # set aside for a reason the model can mend (ADR-0102 amendment 10): asked once more, with that answer and why
+            refused = {"answer": str(reading.raw.get("answer", "")), "reason": kept.reason}
+            second = _billed(calls, assistant.answer_question({**view, "refused": refused}, schema))
+            if second.raw is not None:
+                reading, kept = second, answer_guard(second.raw, asked.question, facts, found)
         if not kept.prose:  # set aside by the guard: no prose of the model's is shown, and the page says where to read
             return ResultAnswerResponse(run_id=None, writer="template", model=None, prose=[], sources=named(found), covered=False,
                                         withheld=kept.withheld, reason=kept.reason)

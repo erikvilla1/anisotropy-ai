@@ -86,3 +86,10 @@ def to_si(value: float, kind: str, units: str | None) -> float:
 def from_si(value: float, kind: str, units: str | None) -> float:
     """One SI value of the given kind, back in the stated units."""
     return value / unit_factors(units)[kind]
+
+
+def load_from_si(value: float, dof: int, units: str | None) -> float:
+    """A concentrated load in SI back in the stated units: a force on a translation (dofs 1 to 3), a moment, force times length, on a
+    turn (dofs 4 to 6): 1 N m is 1000 N mm."""
+    factors = unit_factors(units)
+    return value / (factors["force"] if dof <= 3 else factors["force"] * factors["length"])

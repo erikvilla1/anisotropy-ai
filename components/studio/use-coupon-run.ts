@@ -7,6 +7,7 @@ import {
 } from "@/lib/studio-api";
 import type { StudioValues } from "@/lib/studio-form";
 import { liveKey } from "@/lib/studio-live";
+import type { StatedUnset } from "@/lib/stated-unset";
 
 /** A coupon's run: the setup check, the job, its polling and its files, in one place for the chat and the form (ADR-0062). Every number
  * shown comes from the fea package through the API (ADR-0051); this hook only asks and keeps the answers. `check` and `solve` throw a
@@ -49,6 +50,10 @@ export type CouponRun = {
   /** Everything gone: a new coupon. */
   reset(): void;
   setProblem(text: string): void;
+  /** What a message stated that its card did not apply (ADR-0088 amendment 12): while a row of it is unchanged the page does not say the
+   * setup is ready to run. */
+  unset: StatedUnset[];
+  setUnset(next: StatedUnset[]): void;
 };
 
 /** What the stage shows, and the assistant answers from (ADR-0099): the newer of our live answer and the full run's fields (ADR-0086),
@@ -61,6 +66,7 @@ export function shownResults(run: Pick<CouponRun, "fields" | "live" | "liveAt" |
 export function useCouponRun(apiBaseUrl: string, projectId: string | null = null): CouponRun {
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<CheckAnswer | null>(null);
+  const [unset, setUnset] = useState<StatedUnset[]>([]);
   const [job, setJob] = useState<JobStatus | null>(null);
   const [fields, setFields] = useState<Fields | null>(null);
   const [explanation, setExplanation] = useState<Explanation | null>(null);
@@ -170,6 +176,7 @@ export function useCouponRun(apiBaseUrl: string, projectId: string | null = null
   }, []);
   const reset = useCallback(() => {
     setChecked(null); setJob(null); setFields(null); setExplanation(null); setLoadedJob(null); setProblem(""); fieldsLoaded.current = null; readFor.current = null;
+    setUnset([]);
     checkedKey.current = null;
     liveAbort.current?.abort("reset"); liveAbort.current = null; setLive(null); setLiveFor(null); setLiving(false);
   }, []);
@@ -209,5 +216,5 @@ export function useCouponRun(apiBaseUrl: string, projectId: string | null = null
   }, [job, apiBaseUrl, tick]);
 
   return { checking, checked, job, fields, explanation, loadedJob, problem, live, liveFor, living, liveAt, fieldsAt, solveLive, dropLive, cancelLive, check, solve,
-    follow, clearChecked, clearResults, reset, setProblem };
+    follow, clearChecked, clearResults, reset, setProblem, unset, setUnset };
 }

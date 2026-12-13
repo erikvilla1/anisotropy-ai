@@ -204,7 +204,12 @@ ANSWER_SYSTEM = (
     "from the mid-plane, so a negative z is below it. Name an interface by the two plies either side of it and its z, as the sheet "
     "prints them, and take the one the question names (for example, on four plies the lowest interface lies between plies 1 and 2, "
     "below the mid-plane). Give every value with its sign as the sheet prints it; where the sheet gives a value at two places with "
-    "opposite signs, give both, each with its place. Do not use markdown." + VOICE + VERDICT
+    "opposite signs, give both, each with its place. "
+    # whole, and read where asked (ADR-0102 amendment 10): an answer trailed off with another interface's value and no place
+    "Never trail off: every sentence ends whole, with no ellipsis. When the question asks for a value at a place, say where the value "
+    "you give is read, and give the value of the place asked, not the largest elsewhere. When the view holds 'refused', an earlier "
+    "answer of yours to this question was set aside for the reason given there: answer again so that the reason no longer holds. "
+    "Do not use markdown." + VOICE + VERDICT
 )
 
 

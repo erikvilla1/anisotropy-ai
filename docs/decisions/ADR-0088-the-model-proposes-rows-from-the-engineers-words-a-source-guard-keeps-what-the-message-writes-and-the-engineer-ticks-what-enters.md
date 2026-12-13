@@ -1,6 +1,6 @@
 # ADR-0088: The model proposes rows from the engineer's words; a source guard keeps only what the message writes, and the engineer ticks what enters
 
-- Status: Proposed; since amendment 2 the page reads the mesh from a message itself: a written element size, and "finer" or "coarser" as half or twice the size held; since amendment 3 each stated ply's angle is a row of its own; since amendment 4 the ply thickness takes one number or one per ply row; since amendment 5 a coupon's force, travel and ply thickness are amounts, so a direction word adds no sign; since amendment 6 a part that names no value is answered in words that fit every page; since [ADR-0061](ADR-0061-a-coupon-is-stated-in-the-unit-system-the-engineer-picks-and-its-decks-stay-in-the-deck-system.md) amendment 2 a value in the other unit system is converted by the engine's constants and shown as written, not dropped
+- Status: Proposed; since amendment 2 the page reads the mesh from a message itself: a written element size, and "finer" or "coarser" as half or twice the size held; since amendment 3 each stated ply's angle is a row of its own; since amendment 4 the ply thickness takes one number or one per ply row; since amendment 5 a coupon's force, travel and ply thickness are amounts, so a direction word adds no sign; since amendment 6 a part that names no value is answered in words that fit every page; since [ADR-0061](ADR-0061-a-coupon-is-stated-in-the-unit-system-the-engineer-picks-and-its-decks-stay-in-the-deck-system.md) amendment 2 a value in the other unit system is converted by the engine's constants and shown as written, not dropped; since amendment 10 a count of part of the stack ("the outer N plies") is no check on the layup; since amendment 11 a load per unit of width said in words ("for each mm") is read as one; since amendment 12 a value the message states that its card did not apply keeps the setup from being called ready to run
 - Date: 2026-11-10
 - Decided by: Founder, 2026-11-10 (asked how the chat should read free text, chose "Model proposes, user confirms (Recommended)": the model reads the message and proposes rows and panels, every value appears in a confirm card before it enters the model, and the engine computes every number; the plan of that day, part 6, approved; "ok sounds good continue") | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/proposals.py` (`source_guard`, `unit_named`, `model_view_of_form`), `api/src/anisotropy_api/assistant.py` (`propose`, `PROPOSE_SYSTEM`, `PROPOSAL_SCHEMA`), `api/src/anisotropy_api/main.py` (`POST /v1/workspace/proposals`, `GET /v1/workspace/assistant`), `lib/proposals.ts`, `components/studio/proposal-card.tsx`, `components/studio/coupon-chat.tsx`, `components/studio/laminate-chat.tsx`, [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0048](ADR-0048-the-assistant-drives-tested-jobs-built-after-one-command-per-job-and-an-api-job.md), [ADR-0052](ADR-0052-the-assistant-explains-from-a-fact-sheet-through-one-provider-interface-with-a-number-guard.md), [ADR-0055](ADR-0055-the-studio-opens-on-a-guided-chat-that-fills-the-same-form-rows-and-the-full-form-stays-one-click-away.md), [ADR-0060](ADR-0060-the-chat-solves-laminate-problems-through-the-case-solver-with-every-value-in-its-own-unit.md), [ADR-0061](ADR-0061-a-coupon-is-stated-in-the-unit-system-the-engineer-picks-and-its-decks-stay-in-the-deck-system.md), [ADR-0087](ADR-0087-optional-physics-is-a-condition-the-engineer-calls-up-and-the-first-is-a-temperature-change-in-the-laminate-calculator-which-alone-grows-itself-to-failure.md), risk R-11
@@ -223,3 +223,52 @@
 - A ply's properties through the thickness that the model could not set (E3, ν13, ν23) are said to be unused, "each ply is taken in plane stress", in place of "not something you can set here yet" (`unreadLines`).
 
 **Evidence.** `api/tests/test_proposal_thickness_and_angles.py`: 40 passed, among them a property over 200 random unsymmetric stacks: the turned layup's A, B and D matrices equal those of the stated fibres to 1e-12, and a silent copy differs on more than 150 of them. `tests/proposals.test.ts` and `tests/angle-axis.test.ts` (the same table of axes as the API's): passed. Bank `plate`: six made-up questions. Whole API suite: 2011 passed, 428 skipped (no test database). No real-model evidence yet. Each row's words must fit the API's limit on them (`ShortText`, 200 characters), or the API refuses the whole request: `tests/proposals.test.ts` checks every row offered for every test a coupon can be, and on a laminate, against the limit read from `schemas.py`.
+
+## Amendment 10, 2026-12-13 (a count of part of the stack is no check on the layup; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-13, from a problem stated whole whose plies had two thicknesses: the message listed every ply's angle and gave the thickness of the thin plies as a group ("the outer N plies are ... mm each"). Amendment 7's check read that group's N as the laminate's count of plies, so the right layup was dropped ("the layup builds M plies and the message says N") and the chat asked for a layup the message had already given.
+
+**Options.** (1) Drop the check. Rejected: it still catches a half read as the whole, or a whole mirrored again. (2) Ask the model which count is the laminate's. Rejected: a count is a word the page can read, and the guard decides nothing by the model's word. (3) Read only a count of the whole laminate as one: a word before the count that picks some plies out (outer, inner, middle, top, bottom, first, last, other, remaining, ...), or words after it that place them or give them one angle ("on each face", "nearest the core", "at 45 degrees", "of ±45"), make it a count of part of the stack, which checks nothing (chosen). "8 plies at 0.125 mm each" is still the laminate's count: a thickness after "at" is no angle.
+
+**Decision.** `plies_stated` (`api/src/anisotropy_api/proposals.py`) skips a count with `PART_BEFORE` in the words just before it or `PART_AFTER` just after it. The check of amendment 7 and the split of a total thickness over the plies (amendment 9) read the same count, so both change together. A count skipped is a check not made: nothing is refused that was kept before.
+
+**Evidence.** `api/tests/test_proposals.py`: the counts a message states, with nine made-up counts of part of a stack, and a seven-ply layup kept beside "the outer six plies are 0.2 mm each" while "a laminate of eight plies" beside it still drops it; the files that use the guard: 449 passed. Bank `coupon-setup`: one made-up question, a count of part of the stack beside a layup listed whole. No real-model evidence yet: the model's words are unchanged, only the guard's.
+
+## Amendment 11, 2026-12-13 (a load per unit of width said in words is read as one; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-13, from a bending problem stated whole: its load was written as a force "for every millimetre" of the specimen's width. Amendment 8 reads a line load written "N/mm", "N per mm" or "N per unit of width", so the row reader's model gave the unit as written and the source guard refused it as "not a unit the engine knows". The stated load was left out, and the run used the form's default loading.
+
+**Options.**
+1. *Have the model convert the unit.* Rejected: the model never converts (ADR-0144, step 4); a value and its unit are copied as written.
+2. *Read the unit by what its words mean (chosen).* "for every", "for each", "every", "each" and "a" between a force and a length say the same as "per", as the page already read "a" and "each".
+
+**Decision.** Option 2. `line_load_unit` (`api/src/anisotropy_api/proposals.py`) reads a force, then "/", "per", "for every", "for each", "every", "each" or "a", then a length, as a load per unit of width; the planner's unit reader (`units_beside`) uses the same function. The page's own reader (`forceOf`, `lib/studio-chat.ts`) takes "for every" and "for each" too. A word after them that is not a length ("each side", "an hour") is no line load.
+
+**Evidence.**
+- `api/tests/test_proposals.py`: five wordings read as a force and a length, five that are not refused, and a made-up strip whose force is written "for each millimetre of its width" kept as the total across its width.
+- `tests/studio-chat.test.ts`: three wordings each read as 60 N across a 30 mm width.
+
+## Amendment 12, 2026-12-13 (a value the message states that its card did not apply keeps the setup from being called ready to run; not yet confirmed by the founder)
+
+**Context.** This was found on the live site on 2026-12-13, from a bending problem stated whole. The card read every row but the load and listed the load under "Not applied", folded under the card. After Apply all, every check passed and the chat said "Ready to run", and so did the line under the project's name. The run used the form's default nose travel, a load the engineer never chose, and nothing on the page said so after the card.
+
+**Options.**
+1. *Leave the card's "Not applied" list as the only word on it.* Rejected: it is folded, and the next line the engineer reads says the opposite.
+2. *Refuse to run while a stated value is unset.* Rejected: the engineer may mean to run at the setup's own value, and the page never blocks a run the checks pass.
+3. *Keep what the card did not apply beside the setup, and say it where the page would say ready (chosen).* A run stays one click away, under words that say what it runs with.
+
+**Decision.** Option 3, in `lib/stated-unset.ts`:
+- `statedUnset` keeps each row the guard refused that the applied rows do not set, with why and the rows it would have set as they stood. A force or a travel sets the loading's kind and amount, and a layup sets the ply rows. A layup the page could not read is kept too.
+- A row the message never stated is not kept: one not on offer, one proposed twice, or one whose quote does not say what the model read into it (the stack's mirror). A quote not found word for word in the message is kept, since a model may have paraphrased a stated value.
+- `stillUnset` drops one once any of its rows changes, in the model tree or by a later message.
+
+The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon clears it. While one stands and the checks pass:
+- the chat's check is titled "One value from your message is not set" (`checkTitle`);
+- the check lists each value with why, and says a run uses the setup's own value there;
+- its first button opens where the value is set ("Set load"), and the run button reads "Run without it";
+- the line under the project's name says "Set the load your message states first: a run now uses the setup's own." (`ProjectStatus`, `fea-workspace.tsx`).
+
+**Evidence.**
+- `npx tsx --test tests/stated-unset.test.ts`: 6 passed. It covers what is kept and what is not, a mirror ticked alone, the release on a changed row, the names, and the titles.
+- `tests/browser/studio.spec.ts`, "a load the message states and its card does not apply …", run on `next dev` in Chromium: passed. A made-up card leaves its load unapplied: the check passes but is not called ready, and the line under the name says so. Said again in words the reader takes, the load is set and the setup is ready to run.
+- `npm test`: 1139 tests, 1138 passed, 1 skipped. `npm run typecheck` is clean.

@@ -50,7 +50,8 @@ def as_got(proposed: Any, case: dict[str, Any]) -> dict[str, Any]:
     from anisotropy_api import verification
 
     got: dict[str, Any] = {"state": proposed.state, "question": proposed.question, "reason": proposed.reason, "writer": proposed.writer,
-                           "targets": [], "article": {"loads": [], "supports": 0}, "lines": [], "rounds": []}
+                           "targets": [], "article": {"loads": [], "supports": 0}, "lines": [], "rounds": [],
+                           "answer": getattr(proposed, "answer", None)}  # a refused answer in the model's own words, for the report
     if proposed.rule is None:
         return got
     kept = verification.read_rule(proposed.rule, case["result"])
@@ -147,7 +148,8 @@ def shown(got: dict[str, Any] | None) -> str:
     if got is None:
         return "nothing"
     if got["state"] != "proposed":
-        return f"{got['state']}: {got.get('question') or got.get('reason') or ''}".strip()
+        said = f" The model's answer: {json.dumps(got['answer'], ensure_ascii=False)[:600]}" if got["state"] == "refused" and got.get("answer") else ""
+        return f"{got['state']}: {got.get('question') or got.get('reason') or ''}".strip() + said
     rounds = "; ".join(f"round {n}: {r['state']}" + (f", suspects {', '.join(r['suspects'])}" if r["suspects"] else "")
                        + (f", offers {r['fix']}" if r["fix"] else "") for n, r in enumerate(got["rounds"], 1))
     return " ".join(got["lines"]) + (f" Then {rounds}." if rounds else "")
