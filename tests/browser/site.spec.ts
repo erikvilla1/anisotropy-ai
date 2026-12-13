@@ -253,8 +253,10 @@ test("the repair plays with the scroll: the section holds the window, the step i
   await expect(track).toHaveAttribute("data-live", "");
   const steps = page.locator("#repair .an-repair-step");
   const playing = () => steps.evaluateAll((all) => all.map((step, index) => (step.hasAttribute("data-on") ? index : -1)).filter((index) => index >= 0));
-  // at the section's top the first step plays, alone, and its picture is the one shown
-  await track.evaluate((element) => window.scrollTo({ top: element.getBoundingClientRect().top + window.scrollY, behavior: "instant" }));
+  // at the section's top the first step plays, alone, and its picture is the one shown. The track's top falls between two
+  // pixels (5362.81 at this width) and WebKit scrolls to the whole pixel below, which is 0.8 px short of the track: the
+  // stage is then not yet held and reads 1. So the window is put on the first whole pixel inside the track, in every browser.
+  await track.evaluate((element) => window.scrollTo({ top: Math.ceil(element.getBoundingClientRect().top + window.scrollY), behavior: "instant" }));
   await expect.poll(playing).toEqual([0]);
   await expect(page.locator("#repair .an-repair-picture[data-on]")).toHaveCount(1);
   await expect(steps.nth(0).getByRole("button")).toHaveAttribute("aria-current", "step");
