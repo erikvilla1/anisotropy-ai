@@ -97,6 +97,25 @@ test("on a blank coupon a problem stated whole is planned however it asks for it
   assert.equal(routeMessage(asked[1], blank({ modelReads: false })).route, "patterns");
 });
 
+test("on a kept coupon too, a problem stated whole that asks for its answers is planned; one that only describes is read into rows (ADR-0144 amendment 19)", () => {
+  const kept = (over: Partial<ChatState> = {}) => state({ form: coupon, onPlate: false, ...over });
+  const setup = "A carbon/epoxy strip 180 mm long and 16 mm wide, plies 0, 45, -45, 0 bottom first, each 0.25 mm, pulled along its length with 6 kN.";
+  for (const text of [`${setup} How far does it stretch?`, `${setup}\nWe need:\n- the largest stress in each ply`, `${setup} Report the largest stress.`]) {
+    assert.equal(asksOfStatement(text), true, text);
+    assert.deepEqual(routeMessage(text, kept()), { route: "plan", reply: false }, text); // the test is no page's change here: the plan shows it
+  }
+  // on the results page a statement that asks by a question mark stays a question of the solved coupon (ADR-0100 amendment 2); one that asks
+  // by a list or a verb is planned
+  for (const text of [`${setup}\nWe need:\n- the largest stress in each ply`, `${setup} Report the largest stress.`]) {
+    assert.deepEqual(routeMessage(text, kept({ results: true })), { route: "plan", reply: false }, text);
+  }
+  // a statement that only describes is read into rows as before, and a question of the solved coupon stays one
+  assert.equal(routeMessage(setup, kept()).route, "model");
+  assert.notEqual(routeMessage("What is the largest stress in ply 2?", kept({ results: true })).route, "plan");
+  assert.equal(routeMessage(`${setup} Report the largest stress.`, kept({ modelReads: false })).route, "patterns");
+  assert.notEqual(routeMessage(`Say it holds. ${setup} Is that right?`, kept()).route, "plan");
+});
+
 test("a message of several layups is planned, however they are listed and whether or not it names a run, on a kept or a blank coupon (ADR-0144 amendment 13)", () => {
   const kept = (over: Partial<ChatState> = {}) => state({ form: coupon, onPlate: false, ...over });
   const blank = (over: Partial<ChatState> = {}) => kept({ form: { ...blankForm(), date: "2026-12-09" }, ready: false, kept: false, blank: true, ...over });

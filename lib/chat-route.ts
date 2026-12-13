@@ -289,7 +289,7 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // a change and a run or an answer in one sentence is planned by the API, where a model reads and the project is kept there (ADR-0144):
   // the plan is shown before anything changes. A reply to the plan's own question is planned again with the sentence it answers
   if (s.kept && s.modelReads && s.api && !s.readOnly) {
-    if (asksPlan(text, s.form, s.plate, s.here) || statesCases(text)) return { route: "plan", reply: false };
+    if (asksPlan(text, s.form, s.plate, s.here) || statesCases(text) || (statesSetup(text, s.form, s.results) && asksStatement(text))) return { route: "plan", reply: false };
     if (s.planAsks && !isQuestion(text) && !DROPS.test(text)) return { route: "plan", reply: true };
   }
   // a problem stated whole on a blank coupon, with what to run or report, is planned too: the planner sets it up and runs it as one

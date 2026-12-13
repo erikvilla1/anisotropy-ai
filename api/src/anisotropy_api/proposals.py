@@ -284,8 +284,9 @@ def _row_value(row: dict[str, Any], value: str, unit_text: str | None, quote: st
     return _plain(value).lstrip("+"), None
 
 
-# A load per unit of width as typed after a number (amendment 8): "N/mm", "N per mm", "N per mm of width", "lbf/in", "kN per m".
-_LINE_LOAD = re.compile(r"^\s*([a-z]+)\s*(?:/|per\s+(?:unit\s+of\s+)?)\s*([a-z]+)\b")
+# A load per unit of width as typed after a number (amendment 8): "N/mm", "N per mm", "N per mm of width", "lbf/in", "kN per m", and as
+# words say it, "N for each mm of width", "lbf for every inch", "N every mm", "N a mm" (ADR-0088 amendment 11)
+_LINE_LOAD = re.compile(r"^\s*([a-z]+)\s*(?:/|per\s+(?:unit\s+of\s+)?|(?:for\s+)?(?:every|each)\s+|an?\s+)\s*([a-z]+)\b")
 
 
 def line_load_unit(text: str) -> tuple[str, str] | None:

@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from anisotropy_api.assistant import PROPOSAL_SCHEMA, ClaudeAssistant, TemplateAssistant
 from anisotropy_api.main import app
-from anisotropy_api.proposals import model_view_of_form, plies_stated, source_guard, unit_named
+from anisotropy_api.proposals import line_load_unit, model_view_of_form, plies_stated, source_guard, unit_named
 from anisotropy_api.schemas import OfferedRow
 from anisotropy_api.setup_tools import layup_parts
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
@@ -193,6 +193,22 @@ def test_a_force_written_per_unit_of_width_is_kept_as_the_total_across_the_width
                                                                                "width, and no width is stated; give the width, or the total force"}]
     total = kept("pushed with 120 N, 3 N per mm of width", [proposal("force", "120", "N", "pushed with 120 N")], rows=FORCE_ROWS)
     assert [(p["value"], p.get("across")) for p in total.proposals] == [("120", None)], "a total written as a total is kept as it is"
+
+
+def test_a_load_per_unit_of_width_said_in_words_is_read_as_one():
+    """Amendment 11: a load per unit of width said in words ("for each millimetre of width", "every inch") is the same line load as
+    "N/mm": the unit the model copies as written is read by what it means, and a unit that is no length after the words is no line load."""
+    for unit, line in [("N for each millimetre of its width", ("N", "mm")), ("N every mm", ("N", "mm")), ("lbf for every inch", ("lbf", "in")),
+                       ("N a mm of width", ("N", "mm")), ("kN for each metre", ("kN", "m"))]:
+        assert line_load_unit(unit) == line, unit
+    for unit in ("N each side", "N and 2 mm", "N an hour", "N, 2 mm", "N for every test"):
+        assert line_load_unit(unit) is None, unit
+    message = "A strip 40 mm wide, pushed down with 3 N for each millimetre of its width"
+    quote = "pushed down with 3 N for each millimetre of its width"
+    out = kept(message, [proposal("force", "3", "N for each millimetre of its width", quote), proposal("width", "40", "mm", "40 mm wide")],
+               rows=FORCE_ROWS)
+    force = next(p for p in out.proposals if p["key"] == "force")
+    assert (force["value"], force["unit"], force["written_unit"], force["across"]) == ("120", "N", "N/mm", "40 mm")
 
 
 def test_a_plys_angle_is_kept_in_degrees_and_anything_else_is_dropped():
