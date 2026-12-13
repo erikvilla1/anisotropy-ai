@@ -1144,11 +1144,31 @@ def test_a_plate_starts_on_the_one_model_only_where_the_deployment_says_on_and_s
     scripted(monkeypatch, GOOD)  # a model reads, so stages are worked
     client = staged.client
     assert client.get("/v1/workspace/assistant").json() | {"model": None} == {
-        "proposes": True, "provider": "anthropic", "model": None, "checked": True, "stages": True, "plates_on_model": False}
+        "proposes": True, "provider": "anthropic", "model": None, "checked": True, "stages": True, "plates_on_model": False, "start_on_model": False}
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, plates_on_model=True))
     assert client.get("/v1/workspace/assistant").json()["plates_on_model"] is True
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=False))
     assert client.get("/v1/workspace/assistant").json()["plates_on_model"] is False, "no stages, no start on the one model"
+
+
+@needs_test_database
+def test_a_statement_that_names_no_section_starts_on_the_one_model_only_where_the_deployment_says_on_and_stages_are_worked(staged, monkeypatch):
+    from anisotropy_api.settings import START_ON_MODEL_VARIABLE
+    base = {"ANISOTROPY_RUN_RECORDS": "on", "DATABASE_URL": "postgresql://u:p@localhost/x"}
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on"}).start_on_model is False
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on", START_ON_MODEL_VARIABLE: "off"}).start_on_model is False
+    assert load_settings({**base, ORCHESTRATOR_VARIABLE: "on", START_ON_MODEL_VARIABLE: " On "}).start_on_model is True
+    with pytest.raises(RuntimeError, match="must be 'on' or 'off'"):
+        load_settings({**base, ORCHESTRATOR_VARIABLE: "on", START_ON_MODEL_VARIABLE: "yes"})
+    with pytest.raises(RuntimeError, match=f"set {ORCHESTRATOR_VARIABLE}=on"):
+        load_settings({**base, START_ON_MODEL_VARIABLE: "on"})
+    scripted(monkeypatch, GOOD)  # a model reads, so stages are worked
+    client = staged.client
+    assert client.get("/v1/workspace/assistant").json()["start_on_model"] is False
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, start_on_model=True))
+    assert client.get("/v1/workspace/assistant").json()["start_on_model"] is True
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=False))
+    assert client.get("/v1/workspace/assistant").json()["start_on_model"] is False, "no stages, the pick stays"
 
 
 def test_agents_plan_alone_only_where_the_deployment_says_on_and_the_orchestrator_is_on():

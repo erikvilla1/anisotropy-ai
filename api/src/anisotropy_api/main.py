@@ -6989,7 +6989,8 @@ def workspace_assistant(request: Request) -> AssistantInfo:
     stages = proposes and bool(getattr(settings, "orchestrator", False))
     return AssistantInfo(proposes=proposes, provider=assistant.name if proposes else None, model=model,
                          checked=None if model is None else model in CHECKED_MODELS, stages=stages,
-                         plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)))
+                         plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)),
+                         start_on_model=stages and bool(getattr(settings, "start_on_model", False)))
 
 
 @app.get("/v1/coupon-tests", response_model=CouponTests)

@@ -1239,7 +1239,10 @@ export type AssistantInfo = { proposes: boolean; provider: string | null; model:
   stages?: boolean;
   /** a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16); absent or false, it is
    * drafted on the plate's own page as before */
-  plates_on_model?: boolean };
+  plates_on_model?: boolean;
+  /** a statement that names no section starts on the one model, with no pick of a section (ADR-0206 amendment 33); absent or false,
+   * the three sections are offered as before */
+  start_on_model?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
