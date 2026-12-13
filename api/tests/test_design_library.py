@@ -43,7 +43,8 @@ def test_our_designs_read_and_each_file_is_named_for_its_design():
     found = design_library.ours()
     assert [d["id"] for d in found] == ["angle-bracket", "box-spar", "c-channel", "double-lap-joint", "doubler-on-skin",
                                         "flat-wing-rib", "hat-stringer", "i-beam", "l-shaped-plate", "lightened-plate",
-                                        "single-lap-joint", "t-stiffener", "tube-spar", "z-stiffener"]
+                                        "single-lap-joint", "t-stiffener", "tube-spar", "wing-rib-box-spar", "wing-rib-spar-caps",
+                                        "z-stiffener"]
     for design in found:
         if design["source"] == "ours":
             assert design["licence"] == "ours" and design["model"] is None  # no usual setup until it can be cited
