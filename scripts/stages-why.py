@@ -38,6 +38,11 @@ CASES = [
 ]
 
 
+# The coupon planner's first plan, on a fresh bending or tension coupon (the content a new project's form starts from).
+PLANS = [({"form": {"test": "three-point bending"}, "plate": None}, CASES[0][2]),
+         ({"form": {"test": "tension"}, "plate": None}, CASES[1][2])]
+
+
 class Keeper:
     """The real client, keeping each answer's usage for the spend record."""
 
@@ -66,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--budget", type=float, default=0.25)
     parser.add_argument("--out", type=Path, default=ROOT / "speed-probe")
+    parser.add_argument("--plans", action="store_true", help="the coupon planner's first plan instead of the stage list")
     args = parser.parse_args(argv)
     import anthropic
 
@@ -78,6 +84,26 @@ def main(argv: list[str] | None = None) -> int:
     spent = Decimal(0)
     args.out.mkdir(parents=True, exist_ok=True)
     lines, refused = [], 0
+    if args.plans:
+        from anisotropy_api import planner
+        for n, (content, sentence) in enumerate(PLANS, 1):
+            if spent > Decimal(str(args.budget)) * Decimal("0.6"):
+                lines.append(f"stopped before plan case {n}: ${spent:.3f} spent")
+                break
+            reading = assistant.plan(planner.plan_view(sentence, content, None, None), planner.plan_schema(content))
+            if reading.call is not None and reading.call.cost_usd is not None:
+                spent += reading.call.cost_usd
+            if reading.raw is None:
+                lines.append(f"plan case {n}: no reading ({reading.reason})")
+                continue
+            checked = planner.check_plan(reading.raw, sentence, content, None)
+            refused += not checked.ok
+            lines.append(f"plan case {n}: {'KEPT' if checked.ok else 'REFUSED'}; "
+                         f"{len(reading.raw.get('steps') or [])} steps; {reading.call.output_tokens if reading.call else '?'} output tokens")
+            for reason in checked.reasons:
+                lines.append(f"    reason: {reason}")
+            lines.append("    plan: " + json.dumps(reading.raw, ensure_ascii=False)[:3000])
+        args.runs = 0
     for run in range(args.runs):
         for n, (kind, held, sentence) in enumerate(CASES, 1):
             if spent > Decimal(str(args.budget)) * Decimal("0.85"):
