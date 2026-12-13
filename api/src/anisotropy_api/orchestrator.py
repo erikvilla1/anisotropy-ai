@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from . import account, specialists, tool_list
+from . import account, setup_tools, specialists, tool_list
 from .planner import MAX_QUESTION, _billed, _quote_reason, asked_back_reason, quotes, reason_of, stray_numbers, verdict_stated
 from .proposals import MAX_QUOTE, _plain
 
@@ -81,10 +81,15 @@ NO_PART_YET = ("No part is drawn or brought in yet. The cad agent's stage comes 
 # then ends with no stage, and the part's page carries the whole statement to that page. A closed list, each with what it takes, in
 # the words the model is shown; a page leaves it once its work is stated on the one model (ADR-0206 amendment 31).
 OPENS: dict[str, str] = {
-    "coupon": ("A test of a specimen by a test method: a strip cut from a laminate and loaded as a test machine loads it, in "
-               "tension, compression, in-plane shear, open-hole tension, or three- or four-point bending on supports, with its sizes, "
-               "layup and load stated. The coupon page sets the test up: the one model has no test method's supports or fixture."),
+    "coupon": ("A test of a specimen by a test method: a strip cut from a laminate and loaded as a test machine loads it (pulled, "
+               "pushed, sheared, or bent on supports), with its sizes, layup and load stated. The one model has no test method's "
+               "supports or fixture. The coupon page sets up the tests it runs (`runs`) and says plainly which others it does not run yet."),
 }
+
+
+def pages_runs(page: str) -> list[str]:
+    """What a page of its own runs today, as the model is shown it beside what the page takes: the coupon tests the workspace runs."""
+    return setup_tools.coupon_tests() if page == "coupon" else []
 OPENS_RULE = ("Some work has a page of its own still: when the sentence is plainly one of these, set opens to its page, give no "
               "stage and ask no question, and the whole sentence goes to that page. A part to be drawn, held and loaded is worked "
               "here, whatever its shape or load: then opens is null.")
@@ -203,7 +208,8 @@ def stages_view(sentence: str, kind: str, refused: dict[str, Any] | None = None,
                             "tools_of_any_working_stage": shared_tools(kind)}
     if not part_held:
         view["no_part_yet"] = NO_PART_YET
-        view["pages_of_their_own"] = {"rule": OPENS_RULE, "pages": [{"page": page, "takes": takes} for page, takes in OPENS.items()]}
+        view["pages_of_their_own"] = {"rule": OPENS_RULE, "pages": [{"page": page, "takes": takes, "runs": pages_runs(page)}
+                                                                    for page, takes in OPENS.items()]}
     if sized:
         view["part_is_a_design"] = PART_IS_A_DESIGN
     if refused is not None:

@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import text
 
 from anisotropy_api import main as main_module
-from anisotropy_api import orchestrator, specialists, tool_list, trace_spans
+from anisotropy_api import orchestrator, setup_tools, specialists, tool_list, trace_spans
 from anisotropy_api import planner_kinds as kinds
 from anisotropy_api.assistant import EFFORT, ClaudeAssistant, LimitedAssistant, TemplateAssistant
 from anisotropy_api.main import RUN_ID_HEADER, app
@@ -1222,7 +1222,9 @@ OPEN_PAGE = {"stages": [], "question": None, "opens": "coupon"}
 def test_before_a_part_the_lister_is_shown_the_pages_of_their_own_and_may_open_one_with_no_stage_and_no_question():
     from test_part_start import PANEL
     before, held = orchestrator.stages_view(BEND_TEST, "part", part_held=False), orchestrator.stages_view(BEND_TEST, "part")
-    assert before["pages_of_their_own"] == {"rule": orchestrator.OPENS_RULE, "pages": [{"page": "coupon", "takes": orchestrator.OPENS["coupon"]}]}
+    assert before["pages_of_their_own"] == {"rule": orchestrator.OPENS_RULE, "pages": [
+        {"page": "coupon", "takes": orchestrator.OPENS["coupon"], "runs": setup_tools.coupon_tests()}]}
+    assert "three-point bending" in setup_tools.coupon_tests(), "the model is told what the coupon page runs, read from its own list"
     assert "pages_of_their_own" not in held and "opens" not in json.dumps(orchestrator.stages_schema("part"))
     assert "pages_of_their_own" not in orchestrator.stages_view(BEND_TEST, "part", sized=True) and "pages_of_their_own" not in orchestrator.stages_view(ASK, "wing")
     schema = orchestrator.stages_schema("part", part_held=False)
