@@ -1890,9 +1890,10 @@ export type PartResultCheck = { name: string; passed: boolean; says: string; wal
   run?: boolean; why?: string; not_compared?: string };
 export const PART_SOLVE_STATES = ["queued", "running", "done", "failed", "stopped"] as const;
 /** A part's solve as it stands (ADR-0170): its stage while it runs (check, mesh, solve, read, then settle, the study of a part's holes, refine, the study of its displacement, or twin, the second solver's check), its result once done, why it was
- * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). */
+ * refused once failed (`problem`, one sentence), or what to do after a stop (`message`). `early` is its answer while its second solver's
+ * check still runs (ADR-0170 amendment 3): the numbers its result will hold, with no second solver's check and no standing yet. */
 export type PartSolve = { job_id: string; state: (typeof PART_SOLVE_STATES)[number]; stage: string | null; stages_done: string[]; stages: string[];
-  message: string | null; result: PartResult | null; problem: string | null };
+  message: string | null; result: PartResult | null; problem: string | null; early?: PartResult | null };
 /** What a part's design step asks for (ADR-0173's request `design`: the target, the material, the ply, the most plies, the angles and the
  * regions), as the server wrote it. The page reads none of it: it sends it back with the design as it is. */
 export type PartDesignAsk = Record<string, unknown>;
@@ -1960,7 +1961,8 @@ function readPartJob<T>(payload: unknown, what: string, result: (r: unknown) => 
 
 /** A part's solve as `/v1/part-solves` answers it, checked: its id and state are needed; a result is read when the solve is done. */
 export function readPartSolve(payload: unknown): PartSolve {
-  return readPartJob(payload, "the part's solve", partResult);
+  const job = readPartJob(payload, "the part's solve", partResult);
+  return job.state === "running" && isObject(payload) ? { ...job, early: partResult(payload.early) } : job;
 }
 
 const numberOrNull = (v: unknown): number | null => (finite(v) ? v : null);
