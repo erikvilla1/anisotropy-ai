@@ -320,3 +320,47 @@ def test_a_sheet_with_no_hole_is_fitted_by_its_straight_edges_alone(tmp_path):
     found = match_design(TRAPEZOID, theirs, tmp_path / "ours.step")
     assert found["fits"] and found["changeable"], found["why_not"]
     assert found["sizes"] == pytest.approx(asked, abs=2e-3)
+
+
+def on_camber_line(design, naca):
+    """The design with its airfoil of these digits and every cutout placed from its camber line (ADR-0213 amendment 5)."""
+    out = copy.deepcopy(design)
+    for move in out["moves"]:
+        if move["move"] == "cutout":
+            move["from"] = "camber"
+        else:
+            move["outline"]["naca"] = naca
+    return out
+
+
+@pytest.mark.parametrize("naca", ["0012", "2412"])
+def test_a_rib_whose_holes_sit_on_its_camber_line_is_matched_by_the_sums_or_cambered_by_drawing_it(tmp_path, naca):
+    # ADR-0213 amendment 5: an uncambered airfoil's camber line is its chord, so its holes are fitted by the sums as before; on a
+    # cambered one each hole's height follows the airfoil's formula, which no sum gives, so the design is fitted by drawing it
+    design = on_camber_line(RIB, naca)
+    asked = {"chord_mm": 600, "front_spar_at_mm": 120, "rear_spar_at_mm": 400, "spar_d_mm": 25, "hole_d_mm": 18, "hole_count": 4, "hole_pitch_mm": 50}
+    theirs = moved(drawn_at(design, asked, tmp_path / "theirs.step"), about([0, 1, 0], 90), [0, 0, 1200])
+    found = match_design(design, theirs, tmp_path / "ours.step")
+    assert found["fits"] and found["changeable"], found["why_not"]
+    assert found["sizes"] == pytest.approx({name: float(value) for name, value in asked.items()}, abs=2e-3)
+    summed = fit_sizes(design, theirs)
+    if naca == "0012":
+        assert summed.sizes == pytest.approx({name: float(value) for name, value in asked.items()}, abs=2e-3)
+    else:
+        assert summed.sizes is None and "measured from its airfoil's camber line, which no sum of the sizes gives" in summed.reasons[0]
+
+
+def test_a_rib_notched_on_both_surfaces_for_a_spars_caps_is_matched_by_its_holes(tmp_path):
+    # a notch is no hole of the part, so a notch placed from a surface is not looked for: the holes give the sizes, the notches' own
+    # sizes stay as the design has them, and the part drawn again at those sizes is the file
+    design = copy.deepcopy(RIB)
+    design["sizes"].update({"cap_width_mm": 24, "cap_depth_mm": 5})
+    design["moves"] += [{"id": f"cap-{line}", "move": "cutout", "in": "web", "from": line,
+                         "shape": {"is": "rectangle", "width_mm": {"size": "cap_width_mm"}, "height_mm": {"size": "cap_depth_mm", "times": 2}},
+                         "at_mm": [{"size": "rear_spar_at_mm"}, 0]} for line in ("upper", "lower")]
+    asked = {"chord_mm": 520, "front_spar_at_mm": 110, "rear_spar_at_mm": 330, "spar_d_mm": 22, "hole_d_mm": 16, "hole_count": 3, "hole_pitch_mm": 45}
+    theirs = moved(drawn_at(design, asked, tmp_path / "theirs.step"), about([1, 2, 3], 37), [250, -80, 33.3])
+    found = match_design(design, theirs, tmp_path / "ours.step")
+    assert found["fits"] and found["changeable"], found["why_not"]
+    assert found["sizes"] == pytest.approx({**{name: float(value) for name, value in asked.items()}, "cap_width_mm": 24, "cap_depth_mm": 5}, abs=2e-3)
+    assert {"cap_width_mm", "cap_depth_mm"} <= set(found["kept"])

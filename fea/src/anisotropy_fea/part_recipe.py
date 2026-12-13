@@ -44,7 +44,10 @@ recipe and the model record keeps as `drawn`:
     centre}, centred `at_mm` [x, y], a rectangle's or a polygon's corners rounded as an outline's are (`corner_radius_mm`,
     `corner_radii_mm`). One wholly inside its wall and clear of the wall's edges is a hole; one that crosses the outline
     is a notch, and changes the outline. `repeat` {count, step_mm: [dx, dy]} makes a row of the same cutout, each copy its own
-    feature (`id.1`, `id.2`, ...). Cutouts lie apart from each other. A cutout may be `in` a flange before it (ADR-0226 amendment
+    feature (`id.1`, `id.2`, ...). Cutouts lie apart from each other. A cutout in a sheet cut to an airfoil may state `from`
+    (ADR-0213 amendment 5): `camber`, `upper` or `lower`; its y is then measured from that line of the airfoil (its camber line, its
+    upper or its lower surface, `airfoil_line`) at its centre's x, each copy's at its own x, within the chord: a rib's holes on its
+    camber line and a spar cap's notch on a surface stay there as the airfoil and its chord change. A cutout may be `in` a flange before it (ADR-0226 amendment
     6): then `at_mm` and the shape lie in the flange's own axes, u along the edge it stands on, from the end it runs from toward +z,
     else +y, else +x, and v up the flange from that edge (where the walls would meet drawn sharp), as x and y lie in a sheet. A
     cutout in a flange is a hole, wholly inside its flat, clear of its edges and its bends. A cutout may be `in` a wall of a profile
@@ -113,6 +116,7 @@ from __future__ import annotations
 import copy
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -139,7 +143,14 @@ NAME_LONGEST = 64
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 IDENT = re.compile(r"[a-z][a-z0-9-]*")
 KINDS = {"_mm": "length", "_count": "count", "_degrees": "angle", "_percent": "percent"}
+# an airfoil sheet's lines a cutout's centre may be placed from, across the chord (ADR-0213 amendment 5), and their names in words
+LINES = {"camber": "camber line", "upper": "upper surface", "lower": "lower surface"}
 AREA_SHARE = 1e-9  # a built area agrees with the description's arithmetic to this share of its wall's outline
+# an airfoil's outline cut by a notch (ADR-0213 amendment 5): the map integrates a free curve along it in a fixed number of stretches
+# (`part_map.FREE_SPANS`), so the outline whole and the same curve cut in pieces at a notch differ by that integration's own error,
+# about 1e-7 of the area (a NACA 2412 rib of 450 mm cut by two notches: 8.5e-4 mm2 of 16 662 mm2); a cutout lost or cut twice is
+# thousands of times more
+CUT_CURVE_SHARE = 1e-6
 READ_MM = 1e-5  # a place or a size read back from the file agrees with the one built to this: the map keeps 1e-6 mm
 THROUGH_MM = 1e-6  # an airfoil's spline passes through each point it states within this
 BEND_MM = 1e-3  # a solid's bend is a cylinder tangent to the mid-surfaces of the two flat walls it joins to this (`as_mid_surface`)
@@ -1106,6 +1117,49 @@ def _laid(raw: Any, ident: str, outline: Outline, reader: _Reader, sheets: list[
     return Sheet(ident, outline, under.id, on["side"], gap, {"terms": copy.deepcopy(used["terms"]), "plus": used["plus"]}, at)
 
 
+def airfoil_line(outline: Outline, line: str, x_over_c: float) -> float:
+    """The height of an airfoil outline's camber line, or of its upper or lower surface, at a chord position, as a share of its chord
+    (ADR-0213 amendment 5): a NACA airfoil's from its formula, a surface where it passes over that position as it is drawn (laid off
+    square to the camber line); an airfoil of points' straight between its points, its camber line halfway between its surfaces."""
+    from anisotropy_engine.wing.airfoil import Airfoil
+
+    foil = (Airfoil(name=f"NACA {outline.naca}", naca=outline.naca) if outline.naca is not None
+            else Airfoil(name="stated", upper=outline.upper, lower=outline.lower))
+    if line == "camber":
+        return foil.camber_height(x_over_c)
+    upper, lower = foil.surface_heights(x_over_c)
+    return upper if line == "upper" else lower
+
+
+def _from_line(found: dict, ident: str, sheets: list[Sheet]) -> Callable[..., tuple[float, float]]:
+    """Where a cutout's centre lies, from its `at_mm`: as stated, or with `from` (ADR-0213 amendment 5) its y measured from its airfoil
+    sheet's camber line, upper surface or lower surface at the centre's own x, so that a hole stays on the camber line and a notch on
+    a surface whatever the airfoil's camber, thickness or chord."""
+    if "from" not in found:
+        return lambda at, copy_of=None: at
+    what = f"The cutout {ident}"
+    line = found["from"]
+    if not isinstance(line, str) or line not in LINES:
+        raise RecipeRefused(f"{what} is placed from {str(line)[:NAME_LONGEST]}: a cutout is placed from its airfoil's camber line "
+                            "(camber), upper surface (upper) or lower surface (lower)")
+    words = LINES[line]
+    sheet = next((sheet for sheet in sheets if sheet.id == found["in"]), None)
+    if sheet is None or sheet.outline.is_ != "airfoil":
+        raise RecipeRefused(f"{what} is placed from the {words} of {str(found['in'])[:NAME_LONGEST]}, which is no sheet cut to an "
+                            "airfoil")
+    chord = sheet.outline.chord_mm
+
+    def placed(at: tuple[float, float], copy_of: int | None = None) -> tuple[float, float]:
+        x = at[0] - sheet.at[0]
+        if not 0 <= x <= chord:
+            which = what if copy_of is None else f"{what} (copy {copy_of})"
+            raise RecipeRefused(f"{which} has its centre at x = {_mm(at[0])}, off its airfoil's chord ({_mm(sheet.at[0])} to "
+                                f"{_mm(sheet.at[0] + chord)}), where its {words} has no height")
+        return at[0], at[1] + sheet.at[1] + chord * airfoil_line(sheet.outline, line, x / chord)
+
+    return placed
+
+
 def _turn_degrees(one: np.ndarray, two: np.ndarray) -> float:
     cosine = float(np.dot(one, two) / (np.linalg.norm(one) * np.linalg.norm(two)))
     return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
@@ -1161,7 +1215,7 @@ def read_recipe(description: Any) -> Recipe:
             outline = _outline(found["outline"], reader, ident)
             sheets.append(Sheet(ident, outline) if "on" not in found else _laid(found["on"], ident, outline, reader, sheets))
         elif kind == "cutout":
-            found = _keys(move, f"The cutout {ident}", ("id", "move", "in", "shape", "at_mm"), ("repeat",))
+            found = _keys(move, f"The cutout {ident}", ("id", "move", "in", "shape", "at_mm"), ("repeat", "from"))
             own = {w.id for w in walls if isinstance(w, Flange)} | {f"{w.id}.{k}" for w in walls if isinstance(w, Swept)
                                                                      and w.move == "profile" for k in range(1, _segments(w) + 1)}
             if found["in"] not in {sheet.id for sheet in sheets} | own:
@@ -1171,16 +1225,17 @@ def read_recipe(description: Any) -> Recipe:
             at = reader.pair(found["at_mm"], f"The cutout {ident}'s centre", ident, "at_mm")
             z = next((sheet.z for sheet in sheets if sheet.id == found["in"]), 0.0)
             walled = found["in"] in own
+            line = _from_line(found, ident, sheets)
             if "repeat" not in found:
-                cuts.append(Cut(ident, ident, found["in"], shape, at, z, walled))
+                cuts.append(Cut(ident, ident, found["in"], shape, line(at), z, walled))
             else:
                 repeat = _keys(found["repeat"], f"The cutout {ident}'s repeat", ("count", "step_mm"))
                 count = reader.count(repeat["count"], f"The cutout {ident}'s count", ident, "repeat.count")
                 step = reader.pair(repeat["step_mm"], f"The cutout {ident}'s step", ident, "repeat.step_mm")
                 if count > 1 and math.hypot(*step) < SMALLEST_MM:
                     raise RecipeRefused(f"The cutout {ident} repeats {count} times with no step, so its copies are one place")
-                cuts += [Cut(ident, f"{ident}.{k}", found["in"], shape, (at[0] + (k - 1) * step[0], at[1] + (k - 1) * step[1]), z, walled)
-                         for k in range(1, count + 1)]
+                cuts += [Cut(ident, f"{ident}.{k}", found["in"], shape, line((at[0] + (k - 1) * step[0], at[1] + (k - 1) * step[1]), k), z,
+                             walled) for k in range(1, count + 1)]
         elif kind == "flange":
             walls.append(_flange(move, ident, reader, {sheet.id for sheet in sheets} | {w.id for w in walls if isinstance(w, Flange)}))
         elif kind == "profile":
@@ -1586,7 +1641,8 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
             raise RecipeRefused(f"The cutouts crossing the outline of the sheet {sheet.id} ({crossing}) cut it into {len(surfaces)} pieces; "
                                 "a sheet is drawn as one piece")
         area = _area_and_centre(gmsh, surfaces[0])[0]  # as the map reads it
-        if abs(area - (outline_area - removed)) > AREA_SHARE * outline_area:
+        share = CUT_CURVE_SHARE if notches and sheet.outline.is_ == "airfoil" else AREA_SHARE
+        if abs(area - (outline_area - removed)) > share * outline_area:
             raise ShapeError(f"The sheet {sheet.id} was not built with the area of its outline less its cutouts")
         made.append(_Wall(sheet.id, "sheet", True, area, surfaces[0], holes_cut=holes, notches=notches, normal=np.array([0.0, 0.0, 1.0]),
                           outline=sheet.outline, offset=np.array([*sheet.at, sheet.z]), web=web))
