@@ -472,14 +472,16 @@ def test_the_founders_wing_request_end_to_end(staged, monkeypatch):
 
 @needs_test_database
 def test_a_list_refused_twice_is_refused_with_the_reasons_and_a_question_is_asked_back(staged, monkeypatch):
-    bad = listed(stage(["fea"], "Run the check on 12 plies", ["tell me what governs"]))
+    # (a fault of a stage's line alone no longer refuses a second list, amendment 19: this list's words are not the sentence's)
+    bad = listed(stage(["fea"], "Run the check", ["tell me which of the 12 plies governs"]))
     model = scripted(monkeypatch, bad, bad, listed(question="Which part should carry the plies?"))
     client = staged.client
     pid = project(client, {"wing": capped()}, kind="wing")
     body = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()
     assert (body["state"], body["stages"], body["withheld"], body["calls"]) == ("refused", [], True, 2)
-    assert "its line writes 12, which the sentence does not" in body["reason"]
-    assert json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"] == ["stage 1: its line writes 12, which the sentence does not"]
+    assert "is not words of the sentence" in body["reason"]
+    told = json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"]
+    assert len(told) == 1 and told[0].startswith("stage 1: ") and "is not words of the sentence" in told[0]
     asked = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()
     assert (asked["state"], asked["question"], asked["stages"]) == ("question", "Which part should carry the plies?", [])
     moved = client.post(f"/v1/projects/{pid}/requests/{asked['id']}/advance").json()
@@ -728,6 +730,31 @@ def test_a_list_that_leaves_a_stated_quantity_in_no_stage_is_asked_again_with_wh
     assert len(told) == 1 and told[0].startswith("the stages leave out [0/45/-45/90]2s, 350 N, 12 mm: "), "named as written, in order; not the 3"
     refused = client.post(f"/v1/projects/{pid}/requests", json={"ask": said}).json()
     assert refused["state"] == "refused" and refused["stages"] == [] and "[0/45/-45/90]2s, 350 N, 12 mm" in refused["reason"]
+
+
+def test_a_second_list_whose_only_fault_is_a_stages_line_is_kept_with_a_line_code_writes():
+    """ADR-0191 amendment 19: a plain request is not refused for the card's label."""
+    said = "clamp the lower edge, push the upper edge with 3 kN and tell me if it holds"
+    verdict = listed(stage(["fea"], "Clamp, push and it holds", [said]))
+    first = orchestrator.check_stages(verdict, said, "plate")
+    assert not first.ok and "states a verdict" in first.reasons[0], "the first list is refused for it, so the model is asked again"
+    kept = orchestrator.check_stages(verdict, said, "plate", plain_lines=True)
+    assert kept.ok and kept.stages[0]["does"] == "FEA works on this part of your sentence" and kept.stages[0]["words"] == [said]
+    both = orchestrator.check_stages(listed(stage(["layup", "fea"], "x" * 200, [said])), said, "plate", plain_lines=True)
+    assert both.ok and both.stages[0]["does"] == "Layup and FEA work on this part of your sentence"
+    other = orchestrator.check_stages(listed(stage(["fea"], "It holds", ["words not of the sentence"])), said, "plate", plain_lines=True)
+    assert not other.ok, "any other fault still refuses the list"
+
+
+@needs_test_database
+def test_a_plain_request_whose_line_states_a_verdict_twice_is_staged_and_not_refused(staged, monkeypatch):
+    said = "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds"
+    verdict = listed(stage(["fea"], "Clamp, pull and it holds", [said]))
+    model = scripted(monkeypatch, verdict, verdict)
+    client = staged.client
+    body = client.post(f"/v1/projects/{project(client, PLATE)}/requests", json={"ask": said}).json()
+    assert body["state"] == "staged" and len(model.asked) == 2 and body["stages"][0]["does"] == "FEA works on this part of your sentence"
+    assert "states a verdict" in json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"][0]
 
 
 def test_what_a_list_leaves_out_counts_the_answer_carried_and_not_a_size_of_the_part_held():

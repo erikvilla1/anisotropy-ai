@@ -162,7 +162,11 @@ STEPS: tuple[Tool, ...] = (
                 'unit': 'the unit written beside it, or null'}),
     Tool(group=GROUP, name='layup', kind='changes', fits=('coupon', 'plate'), doors=PLANNER, carries='layup',
          words="Set the whole layup at once, bottom ply first: every ply's angle and whether it is mirrored about the mid-plane.",
-         takes={'value': 'the layup exactly as the sentence writes it, brackets and all, such as [45/0/-45/90]s or [±45/0₂]s'}),
+         # a list of angles is read as the bracketed layup is (setup_tools.layup_parts); a row for each ply would crowd the plan past
+         # its most steps (ADR-0144 amendment 17)
+         takes={'value': 'the layup exactly as the sentence writes it, brackets and all, such as [45/0/-45/90]s or [±45/0₂]s, '
+                         'or the list of its angles, bottom ply first, such as 45, -45, 0, 90, copied as written without the word '
+                         'degrees'}),
     Tool(group=GROUP, name='run', kind='starts_run', fits=('coupon', 'plate'), doors=PLANNER, carries='run',
          words='Run the analysis of the model as it then stands, after every change before it.',
          takes={}),
