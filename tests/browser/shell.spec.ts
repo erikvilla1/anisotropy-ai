@@ -299,7 +299,11 @@ test("Back to top takes the focus to the top with the page", async ({ page }) =>
     expect(new URL(page.url()).hash, path).toBe("");
     // The logo that took the focus is the header's at the page's top, not the bar that comes back on the way up.
     await expect(header(page), path).not.toHaveAttribute("data-scroll", /.+/);
-    expect(await bar(page), path).toMatchObject({ top: 0, position: "fixed", state: "top" });
+    // The press brings the bar in with the focus, and it slides for half a second: about 340 ms to its last half pixel.
+    // A browser whose scroll to the top is shorter than that has the page at the top while the bar is still a pixel
+    // short (WebKit read -1 on both tries, 2026-12-13; the "-0" above was the same slide a moment later). So it is read
+    // once it has come to rest, and must rest at the window's edge.
+    await expect.poll(async () => { const { top, position, state } = await bar(page); return { top, position, state }; }, path).toEqual({ top: 0, position: "fixed", state: "top" });
   }
 });
 
