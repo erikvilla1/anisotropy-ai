@@ -71,7 +71,10 @@ How a description is written (`rebuild`):
   along the part from where it starts, and `across_mm` across the wall from its end where its segment runs toward +z, else +x, each
   half the part's length or the wall's width where it is centred (the wall's width as the sizes that place its ends make it); a family
   of holes is one shape whatever wall each is in, and its places on each wall are its rows there. An arc cut
-  in two or more pieces, as the description's own slot is drawn, is read as one.
+  in two or more pieces, as the description's own slot is drawn, is read as one. A hole of a part cut to an airfoil whose centre lies
+  on its camber line (amendment 23, `_on_camber`) is placed `from` it (ADR-0213 amendment 5): its x along the chord, its y 0 from the
+  camber line, so it stays on that line as the airfoil's camber, thickness or chord changes; holes so placed in equal steps along the
+  chord are a row whatever the line's curve.
 - Names say what each size is, so that the API can say it in words from the name alone (`rebuilt_part.size_role`, ADR-0226): a kind
   of hole (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind, a number when a family is placed
   in more than one row or one by one, then what it is.
@@ -86,7 +89,7 @@ import copy
 import functools
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -103,8 +106,9 @@ HALF_TURN = 180.0
 DIGITS = 4  # a size is stated to a tenth of a micrometre
 MOST_WALLS = 12  # walls of a part rebuilt as a sheet and the flanges on it
 SAME_PART_MM = 0.01  # how near the description drawn again must lie to the file for its sizes to be offered (part_fit's)
-KIND_ORDER = ("round", "slot", "rectangle", "polygon")
-KIND_WORD = {"round": "hole", "slot": "slot", "rectangle": "cutout", "polygon": "cutout"}
+KIND_ORDER = ("round", "slot", "rectangle", "polygon", "notch")
+# a notch: a rectangle cut into an airfoil's surface, centred on it (amendment 23), by its width along the chord and its depth
+KIND_WORD = {"round": "hole", "slot": "slot", "rectangle": "cutout", "polygon": "cutout", "notch": "notch"}
 PLATE = "plate"
 
 __all__ = ["SAME_PART_MM", "Rebuilt", "prove", "rebuild", "rebuild_part", "size_unit"]
@@ -675,14 +679,16 @@ def _corner_radii(corners: np.ndarray, radii: list[float], sizes: _Sizes) -> lis
             for k in range(n)]
 
 
-def _outline(loop: Any, frame: _Frame, sizes: _Sizes) -> tuple[dict[str, Any], dict[str, dict[str, Any] | None]]:
-    """The sheet's outline, with the origin set on its box; and the sizes a hole's place may be half of (`width`, `length`)."""
+def _outline(loop: Any, frame: _Frame, sizes: _Sizes,
+             notches: list[_Hole] | None = None) -> tuple[dict[str, Any], dict[str, dict[str, Any] | None]]:
+    """The sheet's outline, with the origin set on its box; and the sizes a hole's place may be half of (`width`, `length`). The
+    notches an airfoil's surfaces are cut by (`_airfoil`) are added to `notches`, placed as the holes are."""
     pieces = _pieces(loop, frame, "The outline")
     if len(pieces) == 1 and pieces[0].is_ == "arc" and abs(abs(pieces[0].turn) - 360.0) <= SAME_DEGREES:
         frame.origin = frame.origin + pieces[0].centre
         return {"is": "circle", "diameter_mm": sizes.size("diameter_mm", 2 * pieces[0].radius)}, {"x": None, "y": None}
     if any(piece.is_ == "curve" for piece in pieces):
-        return _airfoil(pieces, frame, sizes), {"x": None, "y": None}
+        return _airfoil(pieces, frame, sizes, notches if notches is not None else []), {"x": None, "y": None}
     corners, radii = _corners(pieces, "Its outline")
     low = corners.min(axis=0)
     frame.origin = frame.origin + low
@@ -790,7 +796,50 @@ def _round_chord(off: Callable[[float, float], np.ndarray], far: float, turn: fl
     return far, turn, chord
 
 
-def _airfoil(pieces: list[_Piece], frame: _Frame, sizes: _Sizes) -> dict[str, Any]:
+def _line_runs(pieces: list[_Piece]) -> list[list[int]]:
+    """The straight pieces of a closed outline in runs of pieces that follow each other, each run's pieces in order round it."""
+    n = len(pieces)
+    start = next((k for k in range(n) if pieces[k].is_ != "line"), None)
+    if start is None:
+        return [list(range(n))]
+    runs: list[list[int]] = []
+    for k in ((start + i) % n for i in range(1, n + 1)):
+        if pieces[k].is_ != "line":
+            continue
+        if runs and runs[-1][-1] == (k - 1) % n:
+            runs[-1].append(k)
+        else:
+            runs.append([k])
+    return runs
+
+
+def _notch(sides: list[_Piece], laid: Callable[[np.ndarray], np.ndarray], foil: Any, chord: float) -> _Hole:
+    """A run of straight pieces between two curves of an airfoil's outline read as a notch cut into its surface (amendment 23), as the
+    description draws one (ADR-0213 amendment 5): a rectangle placed `from` the upper or the lower surface at its centre's x, centred
+    on it, so it cuts in half its height. In the description's axes (`laid`: a point of the file's to them, fractions of the chord) its
+    sides run square to the chord, into the airfoil, and its bottom along the chord; its width is its bottom's, its depth how far that
+    lies inside the surface at its middle. Any other run of straight pieces is said, never guessed."""
+    said = ("Its airfoil's outline is cut by straight edges that are no notch, which is rebuilt only as a rectangle cut square into "
+            "its upper or lower surface today")
+    if len(sides) != 3:
+        raise _NotRead(said)
+    points = [chord * laid(np.asarray(p)) for p in (sides[0].start, sides[1].start, sides[2].start, sides[2].end)]
+    p0, p1, p2, p3 = points
+    if (abs(p0[0] - p1[0]) > SAME_MM or abs(p2[0] - p3[0]) > SAME_MM or abs(p1[1] - p2[1]) > SAME_MM
+            or abs(p1[0] - p2[0]) <= SAME_MM):
+        raise _NotRead(said)
+    x, bottom = (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2
+    upward = p0[1] > bottom and p3[1] > bottom
+    if not (upward or (p0[1] < bottom and p3[1] < bottom)) or not 0.0 < x < chord:
+        raise _NotRead(said)
+    upper, lower = (chord * height for height in foil.surface_heights(x / chord))
+    depth = upper - bottom if upward else bottom - lower
+    if depth <= SAME_MM:
+        raise _NotRead(said)
+    return _Hole("a notch", "notch", (abs(p2[0] - p1[0]), depth), np.asarray([x, 0.0]), line="upper" if upward else "lower")
+
+
+def _airfoil(pieces: list[_Piece], frame: _Frame, sizes: _Sizes, notches: list[_Hole]) -> dict[str, Any]:
     """An outline of curves read as a NACA four-digit airfoil: its trailing edge the straight piece that closes it (an open trailing
     edge) or the one corner where its pieces meet at an angle (a closed one). The formula's airfoil, drawn as its definition draws it
     (`_naca_line`), has the middle of its trailing edge on its chord, at its end: that middle is laid on the file's, and the chord's
@@ -799,20 +848,23 @@ def _airfoil(pieces: list[_Piece], frame: _Frame, sizes: _Sizes) -> dict[str, An
     (`_naca_digits`) and either way up. The nearest airfoil names the outline; where the file's curves meet at its nose, the chord
     runs from that point (a file drawn through the definition's points has one there). The axes turn to the description's: the nose the
     origin, x along the chord, y toward the upper surface (the axes turned half a turn about x where the camber lies the other way).
-    Anything else is said, never guessed."""
+    Anything else is said, never guessed. Straight edges in runs of three between its curves are notches cut into its surfaces
+    (amendment 23, `_notch`), added to `notches`; the airfoil is fitted to its curves alone."""
     from scipy.optimize import least_squares
 
     curved = ("Its outline has curved edges that are no NACA four-digit airfoil, and an outline is rebuilt from straight edges, rounded "
               "corners, whole circles and NACA four-digit airfoils today")
-    lines = [piece for piece in pieces if piece.is_ == "line"]
-    if any(piece.is_ == "arc" for piece in pieces) or len(lines) > 1:
+    runs = _line_runs(pieces)
+    ends = [run[0] for run in runs if len(run) == 1]  # an open trailing edge; a notch's sides are a run of three
+    cut = [[pieces[k] for k in run] for run in runs if len(run) > 1]
+    if any(piece.is_ == "arc" for piece in pieces) or len(ends) > 1:
         raise _NotRead(curved)
-    if lines:
-        first = (pieces.index(lines[0]) + 1) % len(pieces)
-        tail = (lines[0].start + lines[0].end) / 2
+    if ends:
+        first = (ends[0] + 1) % len(pieces)
+        tail = (pieces[ends[0]].start + pieces[ends[0]].end) / 2
     else:
-        sharp = [k for k in range(len(pieces))
-                 if math.degrees(math.acos(max(-1.0, min(1.0, float(_tangent(pieces[k - 1], True) @ _tangent(pieces[k], False))))))
+        sharp = [k for k in range(len(pieces)) if pieces[k - 1].is_ != "line" and pieces[k].is_ != "line"
+                 and math.degrees(math.acos(max(-1.0, min(1.0, float(_tangent(pieces[k - 1], True) @ _tangent(pieces[k], False))))))
                  >= SHARP_DEGREES]
         if len(sharp) != 1:
             raise _NotRead(curved)
@@ -821,16 +873,20 @@ def _airfoil(pieces: list[_Piece], frame: _Frame, sizes: _Sizes) -> dict[str, An
     # the curves in turn from one end of the trailing edge round to the other; the point farthest from its middle is near the nose
     curves = [piece for piece in pieces[first:] + pieces[:first] if piece.is_ != "line"]
     chain = np.vstack([piece.samples() for piece in curves])
-    joints = [piece.end for piece in curves[:-1]]  # where one curve of the outline ends and the next begins
+    joints = [piece.end for piece, after in zip(curves[:-1], curves[1:], strict=True)  # where one curve of the outline ends and the
+              if float(np.linalg.norm(piece.end - after.start)) <= SAME_MM]  # next begins (not across a notch)
     reach = np.linalg.norm(chain - tail, axis=1)
     at = int(np.argmax(reach))
     turn0, chord0 = math.atan2(*(tail - chain[at])[::-1]), float(reach[at])
 
-    def laid(turn: float, chord: float, sign: float) -> np.ndarray:
-        # the traced points in the formula's axes, the middle of the trailing edge at (1, 0) and the chord running `turn` in the file
+    def laid(turn: float, chord: float, sign: float, point: np.ndarray | None = None) -> np.ndarray:
+        # the traced points (or one `point`) in the formula's axes, the middle of the trailing edge at (1, 0) and the chord running
+        # `turn` in the file
         along = np.array([math.cos(turn), math.sin(turn)])
         across = np.array([-along[1], along[0]])
-        return np.column_stack([(chain - tail) @ along / chord + 1.0, sign * ((chain - tail) @ across) / chord])
+        at = chain if point is None else np.atleast_2d(point)
+        out = np.column_stack([(at - tail) @ along / chord + 1.0, sign * ((at - tail) @ across) / chord])
+        return out if point is None else out[0]
 
     best: tuple[float, str, float, float, float] | None = None
     for sign in (1.0, -1.0):
@@ -867,6 +923,11 @@ def _airfoil(pieces: list[_Piece], frame: _Frame, sizes: _Sizes) -> dict[str, An
                        f"{far * chord:.3g} mm from it), and an outline is rebuilt from straight edges, rounded corners, whole circles and "
                        "NACA four-digit airfoils today")
     along = np.array([math.cos(turn), math.sin(turn)])
+    if cut:
+        from anisotropy_engine.wing.airfoil import naca4
+
+        foil = naca4(digits)
+        notches += [_notch(sides, lambda point: laid(turn, chord, sign, point), foil, chord) for sides in cut]
     frame.origin = frame.origin + tail - chord * along
     frame.turn(along)
     if sign < 0:
@@ -887,6 +948,7 @@ class _Hole:
     centre: np.ndarray
     radius: float = 0.0  # a rectangle's corners rounded alike; a polygon's rounded corners, all to this radius
     rounded: tuple[bool, ...] = ()  # a polygon's corners that are rounded, in the order of its offsets
+    line: str | None = None  # the airfoil line its centre's y is measured from (`_on_camber`): None, from the chord
 
 
 def _hole(loop: Any, frame: _Frame | _Plane) -> _Hole:
@@ -976,6 +1038,7 @@ class _Placed:
     step: np.ndarray | None = None
     rows: int = 1
     row_step: np.ndarray | None = None
+    line: str | None = None  # the airfoil line the holes' y is measured from (`_Hole.line`)
 
 
 def _row(centres: np.ndarray) -> _Placed | None:
@@ -1068,7 +1131,9 @@ def _families(walled: list[list[_Hole]]) -> list[_Family]:
         for letter, family in zip(_letters(len(kin)), kin, strict=True):
             family.stem = word + (f"_{letter}" if letter else "")
             for w in sorted({w for w, _ in family.holes}):
-                family.groups += [(w, place) for place in _placements(np.asarray([h.centre for v, h in family.holes if v == w]))]
+                for line in sorted({h.line for v, h in family.holes if v == w}, key=lambda line: line or ""):
+                    centres = np.asarray([h.centre for v, h in family.holes if v == w and h.line == line])
+                    family.groups += [(w, replace(place, line=line)) for place in _placements(centres)]
     return [family for kin in by_word.values() for family in kin]
 
 
@@ -1091,16 +1156,36 @@ def _cutouts(families: list[_Family], wall: int, into: str, sizes: _Sizes, centr
             if place.count > 1:
                 count = sizes.size(f"{prefix}_count", place.count)
                 repeat = {"count": count, "step_mm": _step(place.step, prefix, sizes, axes)}
+            line = {"from": place.line} if place.line else {}
             if place.rows == 1:
-                moves.append({"id": ident, "move": "cutout", "in": into, "shape": copy.deepcopy(family.shape), "at_mm": [x, y],
+                moves.append({"id": ident, "move": "cutout", "in": into, **line, "shape": copy.deepcopy(family.shape), "at_mm": [x, y],
                               **({"repeat": repeat} if repeat else {})})
                 continue
             between = _step(place.row_step, f"{prefix}_row", sizes, axes)
             for r in range(place.rows):
                 at = [_plus(x, between[0], r), _plus(y, between[1], r)]
-                moves.append({"id": f"{ident}-row-{r + 1}", "move": "cutout", "in": into, "shape": copy.deepcopy(family.shape), "at_mm": at,
-                              **({"repeat": copy.deepcopy(repeat)} if repeat else {})})
+                moves.append({"id": f"{ident}-row-{r + 1}", "move": "cutout", "in": into, **line, "shape": copy.deepcopy(family.shape),
+                              "at_mm": at, **({"repeat": copy.deepcopy(repeat)} if repeat else {})})
     return moves
+
+
+def _on_camber(holes: list[_Hole], sizes: _Sizes) -> list[_Hole]:
+    """The holes of a part cut to an airfoil, each whose centre lies within `SAME_MM` of its camber line placed from that line (ADR-0226
+    amendment 23, the description's `from`, ADR-0213 amendment 5): its y the height above the line, which is 0, so a rib's spar and
+    lightening holes stay on the camber line as its camber, thickness or chord changes, and a row of them along the chord is one row
+    however the line curves. A hole off the line stays placed from the chord: where it was meant to be is not read from one hole."""
+    from anisotropy_engine.wing.airfoil import naca4
+
+    from .part_recipe import NACA_SHARES, naca_digits
+
+    chord = float(sizes.values["chord_mm"])
+    foil = naca4(naca_digits(*(sizes.values[key] for key in NACA_SHARES), "Its outline"))
+    placed = []
+    for hole in holes:
+        x, y = float(hole.centre[0]), float(hole.centre[1])
+        above = y - chord * foil.camber_height(x / chord) if 0.0 <= x <= chord else math.inf
+        placed.append(replace(hole, centre=np.asarray([x, above, *hole.centre[2:]]), line="camber") if abs(above) <= SAME_MM else hole)
+    return placed
 
 
 def _plus(base: Any, step: Any, times: int) -> Any:
@@ -1132,6 +1217,9 @@ def _shape(hole: _Hole, stem: str, sizes: _Sizes) -> dict[str, Any]:
         if hole.radius > 0:
             shape["corner_radius_mm"] = sizes.size(f"{stem}_corner_radius_mm", hole.radius)
         return shape
+    if hole.kind == "notch":  # centred on the surface it is placed from, so cut in half its height: its depth (amendment 23)
+        return {"is": "rectangle", "width_mm": sizes.size(f"{stem}_width_mm", hole.dims[0]),
+                "height_mm": {"size": sizes.size(f"{stem}_depth_mm", hole.dims[1])["size"], "times": 2}}
     shape = {"is": "polygon", "points_mm": [[hole.dims[k], hole.dims[k + 1]] for k in range(0, len(hole.dims), 2)]}
     if hole.radius > 0:
         radius = sizes.size(f"{stem}_corner_radius_mm", hole.radius)
@@ -2019,7 +2107,8 @@ def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
         if len(outer) != 1:
             raise _NotRead("Its outline is not traced as one closed loop")
         sizes = _Sizes()
-        outline, centred = _outline(outer[0], frame, sizes)
+        notches: list[_Hole] = []
+        outline, centred = _outline(outer[0], frame, sizes, notches)
         holes = [_hole(loop, frame) for loop in loops if isinstance(loop, dict) and loop.get("is") == "hole"]
         off = [hole for hole in holes if float(np.linalg.norm(hole.centre)) > SAME_MM]
         if outline["is"] == "circle" and off:
@@ -2027,6 +2116,8 @@ def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
             # through the centre runs along x and the description does not depend on how the file was turned
             frame.turn(max(off, key=lambda hole: round(float(np.linalg.norm(hole.centre)) / SAME_MM)).centre)
             holes = [_hole(loop, frame) for loop in loops if isinstance(loop, dict) and loop.get("is") == "hole"]
+        if outline["is"] == "airfoil":
+            holes = _on_camber(holes, sizes) + notches
         found = _standing(standing, wall, outline, frame, sizes, set_in) if standing else []
         families = _families([holes] + [f.holes for f in found])
         moves = [{"id": PLATE, "move": "sheet", "outline": outline}, *_cutouts(families, 0, PLATE, sizes, centred)]
@@ -2056,6 +2147,15 @@ def rebuild(part_map: Any, tabs_set_in: bool = True) -> Rebuilt:
         digits = naca_digits(*(description["sizes"][key] for key in NACA_SHARES), "Its outline")
         notes += (f"Its outline is the NACA {digits} airfoil, {description['sizes']['chord_mm']:g} mm chord, as the four-digit "
                   "formula draws it.",)
+        lines = {move.get("from") for move in description["moves"]}
+        surfaces = [surface for surface in ("upper", "lower") if surface in lines]
+        placed = ((["its holes on the airfoil's camber line"] if "camber" in lines else [])
+                  + ([f"its notches in its {' and '.join(surfaces)} surface{'s' if len(surfaces) > 1 else ''}"] if surfaces else []))
+        if placed:
+            one = len(placed) == 1 and len(surfaces) < 2
+            said = " and ".join(placed)
+            notes += (f"{said[0].upper()}{said[1:]} are placed from {'that line' if one else 'those lines'}, so they stay on "
+                      f"{'it' if one else 'them'} when the camber, thickness or chord changes.",)
     read = next((w for w in given["walls"] if isinstance(w, dict) and w.get("id") == wall.get("id")), wall)
     thickness = read.get("thickness_mm") if read.get("drawn_as") == "solid" else None
     sharp = _thick(given) if given is not part_map else ()

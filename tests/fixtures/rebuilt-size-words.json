@@ -694,6 +694,41 @@
    ],
    "role": "the spacing between the rows of holes B, along the part (y)",
    "unit": "mm"
+  },
+  {
+   "name": "notch_width_mm",
+   "beside": [
+    "chord_mm"
+   ],
+   "role": "the width of the notch, along the chord (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "notch_depth_mm",
+   "beside": [
+    "chord_mm",
+    "notch_1_count"
+   ],
+   "role": "the depth of the notch, in from the airfoil's surface at its middle",
+   "unit": "mm"
+  },
+  {
+   "name": "notch_1_x_mm",
+   "beside": [
+    "chord_mm",
+    "notch_1_count"
+   ],
+   "role": "where the first notch 1's centre is, along the chord from the nose (x)",
+   "unit": "mm"
+  },
+  {
+   "name": "notch_2_count",
+   "beside": [
+    "chord_mm",
+    "notch_2_count"
+   ],
+   "role": "how many notches 2 in a row",
+   "unit": "count"
   }
  ]
 }
