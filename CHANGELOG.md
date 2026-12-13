@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- The orchestrator's question back asks one thing (a second question after the first is dropped by code), and its stage lines are told to be in its own correctly spelled words, to say a written value as written and to offer no work the sentence did not ask for (ADR-0191 amendment 22): four wording weaknesses from the answer checker's run; two made-up questions added (100).
 - A test of a specimen said in any words, typed before any part, reaches the coupon page: the agents' stage list may answer that the sentence is a page's own work, and the part's page carries the whole sentence there, with no call more (ADR-0191 amendment 21, proposed). The start box's words stay as a fast path.
 - An answer about a result gives the value asked for in its first sentence, which the page shows as the heading (ADR-0102 amendment 11, proposed): an answer that gives it only in the folded details stands and is asked for once more, and the second answer is shown only when it mends that.
 - The number guard reads a typographic minus as a sign, and a number written with no sign may be a fact's size (ADR-0052 amendment 2, proposed): a deflection written "−1.85 mm" or "1.85 mm down" is no longer withheld as a number the results do not hold.
