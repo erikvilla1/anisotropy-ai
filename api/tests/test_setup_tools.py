@@ -253,6 +253,28 @@ def test_a_coupon_takes_rows_but_no_supports_or_loads():
     assert "supports and loads on named regions are a plate's" in refused.refused[0]["reason"]
 
 
+def test_a_coupons_test_may_be_changed_to_another_coupon_test_and_the_rows_after_it_are_that_tests():
+    """ADR-0144 amendment 20: a coupon's test is set by a change as the page's `withTest` sets it, a standard that does not cover the new
+    test back to none with its specimen and the Size from its size wrote; the rows after it are read for the new test. A test the
+    workspace does not run, the plate's, or a plate's own test is refused; a row of another test says to set the test first."""
+    graded = {**COUPON, "form": {**COUPON["form"], "standard": "ASTM D3039/D3039M-17", "specimen": "", "size_from": "ASTM D3039/D3039M-17, Table 2"}}
+    made = tools.change_setup(graded, [{"action": "row", "key": "test", "value": "three-point bending"},
+                                       {"action": "row", "key": "span", "value": "200"}])
+    assert made.ok, made.refused
+    form = made.content["form"]
+    assert (form["test"], form["standard"], form["size_from"], form["span"]) == ("three-point bending", "none", "", "200")
+    assert made.done[0].startswith("Test: unnotched tension → three-point bending (ASTM D3039/D3039M-17 covers unnotched tension")
+    assert graded["form"]["test"] == "unnotched tension", "made on a copy"
+    assert tools.change_setup(COUPON, [{"action": "row", "key": "test", "value": "unnotched tension"}]).done == ["Test: unnotched tension, as the setup has it"]
+    for value, reason in [("four-point bending", "is not a test this workspace runs on a coupon"), ("plate", "is not a test this workspace runs"),
+                          ("", "a blank test is not a test")]:
+        refused = tools.change_setup(COUPON, [{"action": "row", "key": "test", "value": value}])
+        assert not refused.ok and reason in refused.refused[0]["reason"], (value, refused.refused)
+    first = tools.change_setup(COUPON, [{"action": "row", "key": "span", "value": "200"}, {"action": "row", "key": "test", "value": "three-point bending"}])
+    assert "Support span (mm) is not a row of a unnotched tension: it is a row of a three-point bending, so set the Test first" in first.refused[0]["reason"]
+    assert "Test is set on the page" in tools.change_setup(PLATE, [{"action": "row", "key": "test", "value": "three-point bending"}]).refused[0]["reason"]
+
+
 def test_no_changes_or_too_many_are_refused():
     assert tools.change_setup(PLATE, []).refused == [{"change": 0, "reason": "no change was given"}]
     assert "at most 24 changes" in tools.change_setup(PLATE, [PULLED[0]] * 25).refused[0]["reason"]

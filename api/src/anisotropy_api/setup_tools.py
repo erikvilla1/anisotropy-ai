@@ -59,7 +59,8 @@ OPEN_HOLE_TEST = "open-hole tension"
 BENDING_TESTS = ("three-point bending", "four-point bending")
 FOUR_POINT_TEST = "four-point bending"
 DOGBONE_TEST = "unnotched tension"
-# Rows a change may not make: the test and the unit system change what every other row means, and the page changes them itself.
+# Rows a change may not make: the test and the unit system change what every other row means, and the page changes them itself. The test
+# is the one exception, by `_test_change`: a coupon's test set to another coupon test the workspace runs (ADR-0144 amendment 20)
 FIXED_ROWS = frozenset({"test", "units"})
 # The rows that say an own ply material is given: its name, or a constant alone, which the package names (ADR-0090 amendment 3)
 OWN_SAID = ("own_name", "own_E1", "own_E2", "own_G12", "own_nu12")
@@ -88,6 +89,19 @@ def _field(key: str) -> dict[str, Any] | None:
 
 def plate_test() -> str:
     return form_definition().get("plate", {}).get("test", "plate")
+
+
+def coupon_tests() -> list[str]:
+    """The tests a change may make a coupon (ADR-0144 amendment 20): those the workspace runs (`enabled`, as the page's `isTestEnabled`
+    offers them), never the plate, which is held and loaded on its own regions, nor the fibre tow, which has its own form."""
+    runs = (form_definition().get("enabled") or {}).get("tests", ())
+    tow = (form_definition().get("tow") or {}).get("test")
+    return [t for t in (_field("test") or {}).get("words", []) if t in runs and t not in (plate_test(), tow)]
+
+
+def tests_showing(key: str, form: dict[str, str]) -> list[str]:
+    """The coupon tests whose form shows a row, as `_visible` decides it for each."""
+    return [t for t in coupon_tests() if _visible(key, {**form, "test": t})]
 
 
 def _text(value: Any) -> str:
@@ -508,10 +522,14 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
     f = _field(key)
     if f is None:
         return f"{key or 'the row'} is not a row of the form"
+    if key == "test":
+        return _test_change(change, form, f)
     if key in FIXED_ROWS or key in HIDDEN_KEYS or key.endswith(HIDDEN_ENDINGS):
         return f"{f['label']} is set on the page, not by a change"
     if not _visible(key, form):
-        return f"{f['label']} is not a row of a {_text(form.get('test')) or 'model with no test yet'}"
+        others = tests_showing(key, form) if _text(form.get("test")) not in (plate_test(), (form_definition().get("tow") or {}).get("test")) else []
+        return (f"{f['label']} is not a row of a {_text(form.get('test')) or 'model with no test yet'}"
+                + (f": it is a row of a {' or a '.join(others)}, so set the Test first" if others else ""))
     raw = change.get("value")
     text = "" if raw is None else _text(raw).strip().replace("−", "-")
     labels = unit_labels(form)
@@ -601,6 +619,31 @@ def _row_change(change: dict[str, Any], form: dict[str, str]) -> tuple[str, str]
         return before, f"{label}: {before or 'blank'}{given}, as the setup has it"
     form[key] = new
     return new, f"{label}: {before or 'blank'} → {new or 'blank'}" + (f" ({per})" if per else "") + given
+
+
+def _test_change(change: dict[str, Any], form: dict[str, str], f: dict[str, Any]) -> tuple[str, str] | str:
+    """A coupon's test set to another coupon test the workspace runs (ADR-0144 amendment 20), as the page's `withTest` sets it: a standard
+    that does not cover the new test goes back to none, with its specimen and a Size from that its size wrote. The rows the new test shows
+    are set by the changes after it; those it hides keep their values, as on the page."""
+    now = _text(form.get("test")).strip()
+    tow = (form_definition().get("tow") or {}).get("test")
+    if now in (plate_test(), tow):
+        return f"{f['label']} is set on the page, not by a change, on a {now}"
+    test = _text(change.get("value")).strip()
+    offered = coupon_tests()
+    if test not in offered:
+        return f"{test or 'a blank test'} is not a test this workspace runs on a coupon; it runs {', '.join(offered)}"
+    if test == now:
+        return now, f"{f['label']}: {now}, as the setup has it"
+    form["test"] = test
+    line = f"{f['label']}: {now or 'blank'} → {test}"
+    standard = _standard(form)
+    if standard and test not in standard.get("tests", []):
+        none = form_definition()["standards"]["none"]
+        said = _text(form.get("size_from"))
+        form.update(standard=none, specimen="", size_from="" if said.startswith(f"{standard['designation']}, ") else said)
+        line += f" ({standard['designation']} covers {' and '.join(standard.get('tests', []))}, not {test}: the Standard row is back to {none})"
+    return test, line
 
 
 def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Changed:
