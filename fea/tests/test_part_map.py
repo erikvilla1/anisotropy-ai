@@ -347,6 +347,33 @@ def test_a_cross_and_a_fin_on_a_tube_are_not_a_box_beam_or_a_bent_strip(drawn):
 
 
 @needs_gmsh
+@pytest.mark.parametrize("blades", [
+    ((48.5, 3, 30), (78.5, -20, 20)),  # a blade on each face, apart
+    ((18.5, 3, 30), (78.5, 3, 30), (48.5, -20, 20)),  # two on one face, one on the other between them
+])
+def test_a_skin_with_walls_standing_on_both_its_faces_apart_is_measured_whole(drawn, blades):
+    """ADR-0167 amendment 16: a skin with blades standing on both its faces at different places, one solid, has neither face whole:
+    each lacks the feet of the blades standing on it, where the other face runs on under them. Its outline at its mid-surface is the
+    two faces' together: 100 mm wide, its holes alone loops inside it. Before, it was one face's larger strip with a loop for the
+    other strip, its area the mean of its faces' and its ends 97 mm long."""
+    def build(occ):
+        skin, _ = occ.fuse([(3, occ.addBox(0, 0, 0, 400, 100, 3))], [(3, occ.addBox(0, y, z, 400, 3, h)) for y, z, h in blades])
+        occ.cut(skin, [(3, occ.addCylinder(300, 30, -1, 0, 0, 5, 4))])
+    mapped = read_part_map(drawn.write(build))
+    skin = mapped["walls"][0]
+    hole = 16 * math.pi
+    assert skin["area_mm2"] == pytest.approx(40000 - hole)
+    assert skin["centre_mm"] == pytest.approx([(40000 * 200 - hole * 300) / (40000 - hole), (40000 * 50 - hole * 30) / (40000 - hole), 1.5])
+    assert skin["size_mm"] == pytest.approx([400, 100])
+    assert [(loop["is"], loop.get("hole")) for loop in skin["loops"]] == [("outline", None), ("hole", "H1")]
+    assert sorted(piece["edge"] for piece in skin["loops"][0]["pieces"]) == ["E1", "E2", "E3", "E4"]
+    assert sorted(edge["length_mm"] for edge in skin["edges"]) == pytest.approx([100, 100, 400, 400])
+    ends = sorted(edge["centre_mm"] for edge in skin["edges"] if edge["length_mm"] < 200)
+    assert [v for end in ends for v in end] == pytest.approx([0, 50, 1.5, 400, 50, 1.5])  # each end's middle, where before it was its face's
+    assert mapped["kind"]["is"] == "stiffened panel" and len(mapped["walls"]) == len(blades) + 1
+
+
+@needs_gmsh
 def test_skins_with_webs_standing_between_them_round_cells_are_a_box_beam_of_skins_and_webs(drawn):
     """ADR-0167 amendment 11: two parallel skins with webs standing between them, closing round at least one cell, are a box beam:
     its skins running past its webs (a wing box's covers past its spars), more than one cell, a skin drawn in pieces where a web
@@ -635,17 +662,30 @@ def test_a_file_of_curves_alone_is_refused_for_having_no_solid_and_no_surface(dr
 
 
 @needs_gmsh
-def test_a_file_whose_faces_no_product_names_is_refused_saying_so_not_as_empty(drawn):
-    """Some older exporters write a solid's faces with no product naming its shape: the kernel reads such a file as empty, and the
-    refusal says the faces are there and why none was read (made here from a box with its SHAPE_DEFINITION_REPRESENTATION left out)."""
-    step = drawn.write(lambda occ: occ.addBox(0, 0, 0, 100, 50, 2))
+@pytest.mark.parametrize("build", [lambda occ: occ.addBox(0, 0, 0, 100, 50, 2), lambda occ: occ.addRectangle(0, 0, 0, 100, 50)],
+                         ids=["solid", "surface"])
+def test_a_file_whose_faces_no_product_names_is_read_as_the_same_part(drawn, build):
+    """Some older exporters write a solid's faces with no product naming its shape, and the kernel reads such a file as empty
+    (amendment 5 said so). Amendment 17: it is read from a copy that adds a nameless product for the shape, and is the same part as
+    the file with its product (made here by leaving out a plate's, and a sheet's, SHAPE_DEFINITION_REPRESENTATION); no name is read.
+    A file whose faces no representation holds is still refused saying why."""
+    step = drawn.write(build)
     text = step.read_text(encoding="ascii")
     orphan = step.with_name("orphan.step")
     orphan.write_text("\n".join(line for line in text.splitlines() if "SHAPE_DEFINITION_REPRESENTATION" not in line) + "\n", encoding="ascii")
-    assert refusal(orphan) == ("The file states 6 faces, and none of them could be read: no product in the file names the shape its faces "
-                               "make (it has no SHAPE_DEFINITION_REPRESENTATION), and a shape is read through the product that names it. "
-                               "Nothing was read from it")
-    assert read_part_map(step)["bodies"][0]["is"] in ("walls", "block")  # the same box, its product kept, reads
+    before = orphan.read_bytes()
+    named, kept = read_part_map(orphan), read_part_map(step)
+    assert named["walls"] == kept["walls"] and [b["is"] for b in named["bodies"]] == [b["is"] for b in kept["bodies"]]
+    assert named["walls"][0]["size_mm"] == [100.0, 50.0] and named["names_read"] is False and named["unit_checked"] is True
+    assert orphan.read_bytes() == before  # the file itself is not changed
+    held = step.with_name("loose.step")
+    held.write_text("\n".join(line for line in text.splitlines()
+                              if "SHAPE_DEFINITION_REPRESENTATION" not in line and "SHAPE_REPRESENTATION(" not in line) + "\n",
+                    encoding="ascii")
+    faces = 6 if named["bodies"][0]["is"] != "surfaces" else 1
+    assert refusal(held) == (f"The file states {faces} face{'s' if faces > 1 else ''}, and none of them could be read: no product in the "
+                             "file names the shape its faces make (it has no SHAPE_DEFINITION_REPRESENTATION), and a shape is read "
+                             "through the product that names it. Nothing was read from it")
 
 
 # --- the drawing beside the map (amendment 3) -------------------------------------------------------------------------------------
