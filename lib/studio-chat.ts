@@ -356,6 +356,26 @@ const PROPERTY_VALUE = new RegExp(String.raw`(?:(?:in[\s-]?plane\s+|interlaminar
   + String.raw`|(?:(?:transverse|longitudinal)\s+)?(?:compressi(?:ve|on)|tensile|tension|flexural|bending)(?:\s+${PROPERTY_WORD})+)`
   + String.raw`(?:\s*\([^)]{0,12}\))?(?:\s+[a-z]\w{0,5}(?=\s*[=:]))?\s*(?:of|=|:|is|≈|~)?\s*-?(?:\d+(?:\.\d+)?|\.\d+)\s*(?:[kmg]?pa|psi|ksi|msi)\b`, "gi");
 
+/** Whether a message states a hole through its coupon: "a 6 mm hole", "hole diameter 5 mm", "Ø6"; not "no hole" or "without a hole". */
+const holed = (text: string) => /\bholes?\b|[øØ]\s*\d/.test(text.replace(/\b(?:no|without(?:\s+an?)?|free\s+of)\s+holes?\b|\bhole[\s-]?free\b/g, " "));
+
+/** What a beam rests on in a bending test, by the names engineers give them. */
+const SUPPORTS = String.raw`(?:supports?|rollers?|pins?|knife[\s-]?edges?|cylinders?|anvils?)`;
+/** Whether a message states a beam on two supports a distance apart, which is the three-point bending test however it is named: "a span
+ * of 88 mm", "two rollers 64 mm apart", "simply supported over 88 mm". Two loading noses make it four-point bending, which is named or asked. */
+const onSupports = (text: string) => new RegExp(String.raw`\bspan\b|\b${SUPPORTS}\b[^.;]{0,80}?\bapart\b|\bsupported\s+(?:over|across)\s+\d`).test(text)
+  && !/\b(?:two|2)\s+(?:loading\s+)?noses\b|\bloading\s+noses\b|\bload(?:ing)?[\s-]+span\b/.test(text);
+
+/** The test a message states without naming it, for a coupon with no test yet: a beam on two supports a distance apart is bent at three
+ * points, and a strip pulled is the tension test, with a hole the open-hole one. A coupon that has its test keeps it: "pull it 1 mm" or
+ * "span 64" changes a load or a size, not the test. */
+export function impliedTest(text: string): string | null {
+  const t = ` ${text.toLowerCase().replace(PROPERTY_VALUE, (found) => " ".repeat(found.length))} `;
+  if (onSupports(t)) return "three-point bending";
+  if (/\bpull(?:s|ed|ing)?\b/.test(t) && !/\bpush(?:es|ed|ing)?\b|\bcompress/.test(t)) return holed(t) ? OPEN_HOLE_TEST : "unnotched tension";
+  return null;
+}
+
 /** What a typed message states, as form rows, with a few words for each thing understood; the numbers are read in the coupon's units
  * (mm-MPa unless another is given). Unknown words are left alone. */
 export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows: StudioForm; understood: string[] } {
@@ -369,13 +389,14 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
 
   const asked = t.replace(PROPERTY_VALUE, (found) => " ".repeat(found.length)); // a strength's name is no test asked for
   const test = /\btows?\b|d4018|fib(?:re|er)\s+tow/.test(asked) ? TOW_TEST // the fibre tow test (ADR-0074): its rows are the tow panels'
-    : /open[\s-]?hole|\boht\b|d5766|c1869/.test(asked) ? OPEN_HOLE_TEST
+    : /open[\s-]?hole|\boht\b|d5766|c1869|(?<![\w-])notched\s+(?:tension|tensile)/.test(asked) ? OPEN_HOLE_TEST
     : /four[\s-]?point|4[\s-]?point|\b4pb\b/.test(asked) ? FOUR_POINT_TEST
     : /three[\s-]?point|3[\s-]?point|\b3pb\b|d7264|d790|\bflexur(?:e|al)\s+test/.test(asked) ? "three-point bending"
     : /compress|d6641|d3410|d695/.test(asked) ? "unnotched compression"
     : /in[\s-]?plane shear|\bshear test|d3518|\biplss?\b/.test(asked) ? "in-plane shear"
     : /\bplate\b/.test(asked) ? PLATE_TEST
-    : /tension|tensile|d3039|\bunt\b/.test(asked) ? "unnotched tension" : "";
+    // a strip pulled with a hole through it is the open-hole test, however its test is named; one said to be unnotched stays plain
+    : /tension|tensile|d3039|\bunt\b/.test(asked) ? (holed(asked) && !/unnotched/.test(asked) ? OPEN_HOLE_TEST : "unnotched tension") : "";
   if (test) set("test", test, `test: ${test}`);
   // a standard of our list by its short name (d3039, c1869): the row takes the listed designation, or nothing for one we do not check (ADR-0072)
   const code = /\b(?:astm\s*)?([cd]\d{4}m?)\b/i.exec(text)?.[1].toLowerCase();
@@ -450,10 +471,15 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
   if (tab !== undefined) set("tab_length", tab, tab === "0" ? "no tabs" : `${tab} ${u.length} tabs`);
   const hole = single(`${NUM}\\s*${L}\\s*(?:diameter\\s*)?hole|hole\\s*(?:diameter\\s*)?(?:of|=|:|ø)?\\s*${NUM}|[øØ]\\s*${NUM}`);
   if (hole) set("hole_diameter", hole, `hole ${hole} ${u.length}`);
-  // the supports' distance in plain words too (ADR-0055 amendment 4): "two supports 80 mm apart", "rollers 60 mm apart"
-  const span = single(`(?:support\\s*)?span\\s*(?:of|=|:)?\\s*${NUM}|${NUM}\\s*${L}\\s*(?:support\\s*)?span|(?:supports?|rollers?)\\b[^.;]{0,80}?\\b${NUM}\\s*${L}\\s*apart\\b`);
+  // the supports' distance in plain words too (ADR-0055 amendment 4): "two supports 80 mm apart", "rollers 60 mm apart", "pins 64 mm apart",
+  // "simply supported over 88 mm"
+  // "N mm span" is not read where the number is already a named size's: in "ply thickness 0.25 mm span 88 mm" the span is 88
+  const SIZED = String.raw`(?<!(?:thickness|(?:each|per|every)\s+ply|width|length|diameter)\s*(?:of|=|:|is)?\s*)`;
+  const span = single(`(?:support\\s*)?span\\s*(?:of|=|:)?\\s*${NUM}|${SIZED}(?<![\\w.])${NUM}\\s*${L}\\s*(?:support\\s*)?span|${SUPPORTS}\\b[^.;]{0,80}?\\b${NUM}\\s*${L}\\s*apart\\b|supported\\s+(?:over|across)\\s+${NUM}\\s*${L}`);
   if (span) set("span", span, `span ${span} ${u.length}`);
-  const thickness = single(`${NUM}\\s*${L}\\s*(?:per\\s*)?ply|ply\\s*thickness\\s*(?:of|=|:)?\\s*${NUM}`);
+  // a ply's thickness however it is put: "0.2 mm per ply", "ply thickness 0.2 mm", "0.25 mm plies", "plies 0.15 mm thick", "each ply 0.25 mm"
+  const thickness = single(`${NUM}\\s*${L}\\s*(?:thick\\s*)?(?:(?:per|each)\\s*)?(?:ply|plies)\\b|ply\\s*thickness\\s*(?:of|=|:)?\\s*${NUM}`
+    + `|(?:each|every|per)?\\s*\\b(?:ply|plies)\\s*(?:of|are|is|=|:|at)?\\s*${NUM}\\s*${L}`);
   if (thickness) set("ply_thickness", thickness, `ply thickness ${thickness} ${u.length}`);
 
   const force = forceOf(t, F, L, rows.width);
@@ -567,6 +593,9 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
   const named = isSwitchRequest(text) ? unitsNamed(text) : statedSystem(text, current);
   if (named === null || named === current) {
     const read = readMessage(text, current);
+    // a coupon with no test yet takes the test its statement makes without naming it (the rewording bank, ADR-0121 amendment 18)
+    const implied = read.rows.test || (form.test ?? "").trim() ? null : impliedTest(text);
+    if (implied) { read.rows.test = implied; read.understood.unshift(`test: ${implied}`); }
     const mesh = readMesh(text, form); // the mesh is read against the form: "finer" starts from the size it holds (ADR-0088 amendment 2)
     const ply = readPlyAngle(text, form);
     return { rows: { ...read.rows, ...mesh?.rows, ...ply?.rows }, understood: [...read.understood, ...(mesh?.understood ?? []), ...(ply?.understood ?? [])],
