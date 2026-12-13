@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A part's support moved by a stated amount is read as a plate, and a plate's moved edge as a part's support, byte for byte (ADR-0206 amendment 32, proposed); an edge moment stays refused in both directions, with the reason.
 - The planners fold into the agents as a step of the model tree plan with a stated order and proof (plate and coupon, joint, repair, wing, the two start planners, then the part frame), and no new per-page planner is added meanwhile (ADR-0206 amendment 31; plan only, nothing built).
 - An answer in words about a result must be whole and read where it was asked (ADR-0102 amendment 10, proposed): an answer that trails off is set aside; a value asked at a place must say where it is read; where the question names one interface of the sheet, the answer must name it and give no other interface's value without naming that one. Each such answer is asked for once more with the reason, and the page says why an answer set aside is not shown.
 - A coupon's plan may set its test (ADR-0144 amendment 20, proposed): a bending problem stated on a tension coupon, its test named in none of the page's words, is planned with the test first and its span and load after it. A test stands only where the sentence names it or the plan's own rows give it, such as a support span, which only a bending coupon has. A standard that does not cover the new test goes back to none, as on the page.
