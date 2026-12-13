@@ -1018,6 +1018,76 @@ def past_jobs_shown(past_jobs: list[dict[str, Any]] | None) -> list[dict[str, An
     return [{key: job.get(key) for key in PAST_JOB_KEYS} for job in past_jobs or [] if isinstance(job, dict)]
 
 
+# A sentence that leans on a past job (ADR-0222 amendment 8): it points at one by its name ("the same layup as my hatch panel job") or
+# back in time ("like last time"). Nothing of a past job is copied onto a part, so what such a sentence comes to is said in the server's
+# own words, whatever the model wrote: the model was shown the past job, and its words about it are never the engineer's to read.
+PAST_JOB = "past_job"  # the server's own reason for words left unread because they lean on a past job; the model never gives it
+_POINTS_BACK = re.compile(r"\blast time\b|\b(?:last|previous|earlier|past|old|other|closed)\s+(?:job|project)s?\b")
+_ASKS_ABOUT = re.compile(r"^\W*(?:what|which|how|did|does|do|was|were|is|are|where|when|who|show|tell|list|give me)\b")
+_TO_USE = re.compile(r"\b(?:same|like|copy|copied|reuse|use|apply|set (?:it|this|them) up|again)\b")
+_CLAUSE = re.compile(r"[,;]|\b(?:then|but)\b")
+# what a sentence may want of a past job's setup, by the words of the clause that points at it, and how each is asked for
+_PAST_TOPICS = (
+    (re.compile(r"\b(?:lay-?ups?|laminates?|pl(?:y|ies)|stack(?:ing)?|materials?)\b"), "its layup (material and angles)"),
+    (re.compile(r"\b(?:supports?|supported|hold|holds|held|clamp(?:s|ed)?|pin(?:s|ned)?|fix(?:ed)?|boundary|bcs?|constraints?)\b"),
+     "the edges to hold and how (clamped, pinned or simply supported)"),
+    (re.compile(r"\b(?:loads?|loaded|loading|forces?|pressures?|pull(?:s|ed)?|push(?:es|ed)?|press(?:es|ed)?|moments?|torques?)\b"),
+     "each load's size and where it acts"),
+)
+NOT_COPIED = "Nothing is copied from a past job onto this part: only what this message writes is planned."
+PAST_JOB_NOT_READ_OUT = ("A past job's setup and results are not read out here: open that job from your projects to see them. "
+                         "Only what this message writes is planned for this part.")
+WRITES_A_NUMBER = "the question back writes "  # how `planner.asked_back_reason` begins the reason for a number the sentence does not write
+QUESTION_NOT_KEPT = ("This message could not be planned from its own words. Write out what to set up here (the layup, the edges to hold "
+                     "and each load), and it is planned again.")
+
+
+def _names_past_job(plain: str, jobs: list[dict[str, Any]]) -> re.Match[str] | None:
+    """Where plain words point at one of the jobs shown by its name: "as the vent cover", "like my hatch panel", "the vent cover job".
+    The name alone points at nothing: a part may be a vent cover itself."""
+    for job in jobs:
+        name = _plain(job["name"]) if isinstance(job.get("name"), str) else ""
+        if not name:
+            continue
+        named = r"\s+".join(re.escape(word) for word in name.split())
+        found = re.search(rf"\b(?:as|like|from)\s+(?:(?:the|my|our|your|that)\s+)?{named}\b|\b{named}(?:'s)?\s+(?:job|project)s?\b", plain)
+        if found:
+            return found
+    return None
+
+
+def leans_on_past(words: str, jobs: list[dict[str, Any]]) -> bool:
+    """Whether words lean on a past job: they point at one of the jobs shown by its name, or back in time at a job."""
+    plain = _plain(words)
+    return bool(_POINTS_BACK.search(plain) or _names_past_job(plain, jobs))
+
+
+def past_job_answer(sentence: str, jobs: list[dict[str, Any]]) -> Planned:
+    """What a sentence that leans on a past job comes to when no step could be planned from its own words, in the server's words
+    (ADR-0222 amendment 8). A sentence that asks about the past job is told where that job is read: nothing of it is read out beside
+    another part. One that asks to use it is told nothing is copied and asked for what it pointed at, written out: the layup, the
+    supports or the loads by the words of the clause that points, and all three when it names none ("set it up like last time")."""
+    plain = _plain(sentence)
+    if _ASKS_ABOUT.search(plain) and not _TO_USE.search(plain):
+        return Planned("refused", reason=PAST_JOB_NOT_READ_OUT, writer="template")
+    pointing = " ".join(clause for clause in _CLAUSE.split(plain) if leans_on_past(clause, jobs))
+    asks = [ask for topic, ask in _PAST_TOPICS if topic.search(pointing)] or [ask for _, ask in _PAST_TOPICS]
+    return Planned("question", question=f"{NOT_COPIED} What should this part have: {_listed(asks)}?", writer="template")
+
+
+def beside_past_jobs(made: Planned, sentence: str, jobs: list[dict[str, Any]]) -> Planned:
+    """A plan made with past jobs shown, as it is answered (ADR-0222 amendment 8). Where the sentence leans on a past job and no step
+    came of it, the server's own words (`past_job_answer`) in place of the model's question or of the checks' reasons, which may
+    write what the model read in the past job. Where steps were planned, the words left unread that lean on a past job say so
+    (`PAST_JOB`), not that they lean on an earlier message. A sentence that leans on none is answered as it was."""
+    if not jobs or not leans_on_past(sentence, jobs):
+        return made
+    if made.state in ("question", "refused") and not made.steps:
+        return past_job_answer(sentence, jobs)
+    unread = [{**part, "reason": PAST_JOB} if leans_on_past(part["quote"], jobs) else part for part in made.unread]
+    return dataclasses.replace(made, unread=unread)
+
+
 def part_view(sentence: str, offer: Offer, refused: dict[str, Any] | None = None, past_jobs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """What the model is shown (see the module). With `refused`, the plan it gave before and why the server refused it. With
     `past_jobs` (ADR-0222 amendment 5), the engineer's own closed jobs on parts like this one and the rule on them."""
@@ -3803,8 +3873,19 @@ def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker
     root = root_of(sentence, offer)
     if root is not None and root[0] == "open":
         return Planned("question", question=root_question(offer), writer="template")
-    return plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused, past_jobs), schema=part_schema(offer),
-                     check=lambda raw: check_part_plan(raw, sentence, offer, checker), system=specialist.instructions)
+    jobs = past_jobs_shown(past_jobs)
+
+    def check(raw: dict[str, Any]) -> Checked:
+        judged = check_part_plan(raw, sentence, offer, checker)
+        # beside past jobs, a question back refused for a number the sentence does not write is not shown with that number: it may be
+        # a past job's (ADR-0222 amendment 8). The model's one more try is still given the reason as it is.
+        if jobs and any(reason.startswith(WRITES_A_NUMBER) for reason in judged.reasons):
+            judged.said = QUESTION_NOT_KEPT
+        return judged
+
+    made = plan_with(assistant, calls, view=lambda refused: part_view(sentence, offer, refused, past_jobs), schema=part_schema(offer),
+                     check=check, system=specialist.instructions)
+    return beside_past_jobs(made, sentence, jobs)
 
 
 def part_digest(part_map: dict[str, Any], setup: dict[str, Any]) -> str:

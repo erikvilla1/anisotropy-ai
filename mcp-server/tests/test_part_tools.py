@@ -478,3 +478,16 @@ def test_find_past_jobs_sends_the_words_and_a_held_parts_map_and_answers_no_valu
     assert len(sent) == 3  # a part not held is refused here, before the API
     assert none["jobs"] == [] and "No past job of yours is close" in none["how_to_answer"]
     assert "No part 'p99' is held" in missing
+
+
+def test_the_stand_in_answers_a_find_asked_with_the_parts_words_alone_as_it_answers_the_whole_sentence(call):
+    """A client may send the part's words alone where the bank holds the engineer's whole sentence (the real-model check of 2026-12-13
+    sent "web plate with lightening holes"): the stand-in answers with the sentence's own answer, and words of no sentence it holds
+    are still not in it."""
+    whole, short, none, other = call(("find_past_jobs", {"words": "Have I solved a web plate with lightening holes before?"}),
+                                     ("find_past_jobs", {"words": "web plate with lightening holes"}),
+                                     ("find_past_jobs", {"words": "gearbox housing casting for a lathe"}),
+                                     ("find_past_jobs", {"words": "a keel bulb fairing"}))
+    assert short == whole and whole["jobs"][0]["name"] == "Floor web plate"
+    assert none["jobs"] == [] and "No past job of yours is close" in none["how_to_answer"]
+    assert "not in this stand-in" in json.dumps(other)

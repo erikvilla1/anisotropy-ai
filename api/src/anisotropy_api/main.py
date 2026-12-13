@@ -7166,6 +7166,9 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
         return [TheorySource(id=s.id, document=s.document, title=s.title) for s in sections]
 
     def compute() -> GeneralAnswerResponse:
+        if past_jobs.asks_about_past_jobs(asked.question):  # no page looks past jobs up yet: said so, and no model is asked (ADR-0222 amendment 8)
+            return GeneralAnswerResponse(run_id=None, writer="template", model=None, prose=list(past_jobs.NOT_LOOKED_UP_HERE), sources=[],
+                                         covered=False, withheld=False, reason=None, start=None)
         reading = _billed(calls, assistant.answer_general(general_view(asked.question, found, kinds), general_schema([s.id for s in found], kinds)))
         if reading.raw is None:
             return GeneralAnswerResponse(run_id=None, writer=reading.writer, model=None, prose=[], sources=named(found), covered=False, withheld=False,
