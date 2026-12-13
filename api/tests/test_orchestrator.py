@@ -740,6 +740,49 @@ def test_what_a_list_leaves_out_counts_the_answer_carried_and_not_a_size_of_the_
     assert orchestrator.check_carried(kept, "Tell me what governs in step 2.").ok, "a sentence that states no quantity leaves none out"
 
 
+# A made-up statement that lists its values with commas, and the list a model gave for it: each value quoted alone (2026-12-13).
+TENSION = ("Tension coupon 250 mm long and 25 mm wide, [0/90]2s, 0.15 mm plies, E1 135 GPa, E2 9 GPa, G12 5 GPa, v12 0.3, "
+           "Xt 2000 MPa, Xc 1100 MPa, Yt 60 MPa, Yc 190 MPa, S 90 MPa, pulled to 10 kN. What is the strain and does any ply fail?")
+EACH_ALONE = ["250 mm long", "25 mm wide", "[0/90]2s", "0.15 mm plies", "E1 135 GPa", "E2 9 GPa", "G12 5 GPa", "v12 0.3", "Xt 2000 MPa",
+              "Xc 1100 MPa", "Yt 60 MPa", "Yc 190 MPa", "S 90 MPa", "pulled to 10 kN", "What is the strain and does any ply fail?"]
+
+
+def test_a_stage_that_quotes_each_value_of_a_list_alone_carries_the_runs_of_the_sentence_that_hold_them():
+    """ADR-0191 amendment 20: more quotes than a stage carries are joined by code into the sentence's own runs, closest first, and the
+    list is kept with no second call."""
+    found = orchestrator.check_carried(orchestrator.check_stages(listed(stage(["layup", "fea"], "Set up the coupon, pull it and answer",
+                                                                              EACH_ALONE)), TENSION, "plate"), TENSION)
+    assert found.ok, found.reasons
+    assert found.stages[0]["words"] == ["250 mm long", TENSION[TENSION.index("25 mm wide"):]], "a written list becomes one quote"
+    assert orchestrator.joined(EACH_ALONE[:8], TENSION, []) == EACH_ALONE[:8], "eight are left as the model gave them"
+
+
+def test_a_join_takes_in_no_word_another_stage_quotes_nor_makes_a_quote_too_long_nor_reads_a_quote_not_written():
+    others = ["v12 0.3"]
+    words = [q for q in EACH_ALONE if q not in others]
+    kept = orchestrator.joined(words, TENSION, others)
+    assert len(kept) <= orchestrator.MAX_QUOTES and all(w in TENSION and "v12 0.3" not in w for w in kept), kept
+    two = orchestrator.check_stages(listed(stage(["layup"], "Lay up the coupon", words), stage(["fea"], "Pull it and answer", others,
+                                                                                                    from_result=True)), TENSION, "plate")
+    assert two.ok and two.stages[1]["words"] == others, two.reasons
+    apart = (" " + "x" * 401 + " ").join(f"{n} mm" for n in range(10))
+    far = [f"{n} mm" for n in range(10)]
+    assert orchestrator.joined(far, apart, []) == far, "no join may be longer than a quote may be"
+    refused = orchestrator.check_stages(listed(stage(["fea"], "Run it", far)), apart, "plate")
+    assert not refused.ok and "carries 10 quotes; a stage carries 8 at most" in refused.reasons[0]
+    unwritten = [*EACH_ALONE[:-1], "what is the strain"]
+    assert orchestrator.joined(unwritten, TENSION, []) == unwritten, "a quote not written so is given back, for the checks to refuse"
+
+
+@needs_test_database
+def test_a_list_that_quotes_each_value_alone_is_staged_on_the_first_call(staged, monkeypatch):
+    model = scripted(monkeypatch, listed(stage(["layup", "fea"], "Set up the coupon, pull it and answer", EACH_ALONE)))
+    client = staged.client
+    body = client.post(f"/v1/projects/{project(client, PLATE)}/requests", json={"ask": TENSION}).json()
+    assert body["state"] == "staged" and len(model.asked) == 1, body
+    assert body["stages"][0]["words"] == ["250 mm long", TENSION[TENSION.index("25 mm wide"):]]
+
+
 @needs_test_database
 def test_a_request_is_its_projects_owners_and_a_plate_is_planned_in_one_stage(staged, monkeypatch):
     sentence = "clamp the bottom edge, pull the top edge with 2 kN and tell me if it holds"
