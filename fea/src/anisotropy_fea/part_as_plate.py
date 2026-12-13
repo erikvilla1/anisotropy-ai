@@ -236,7 +236,12 @@ def plate_of(part_map: dict, setup: dict, element_size_mm: float | None = None) 
                 dofs = [2, 3, 4] if name in ("Edge-Left", "Edge-Right") else [1, 3, 5]
             else:
                 dofs = [freedom + 1 for freedom in held_freedoms(support)]
-            supports.append({"region": name, "dofs": dofs})
+            # a held translation moved by a stated amount (ADR-0193 amendment 2) is a plate's support of that one freedom with its value
+            moves = support.get("moves_mm") or [0.0, 0.0, 0.0]
+            still = [dof for dof in dofs if dof > 3 or moves[dof - 1] == 0.0]
+            if still:
+                supports.append({"region": name, "dofs": still})
+            supports.extend({"region": name, "dofs": [dof], "value": moves[dof - 1]} for dof in dofs if dof <= 3 and moves[dof - 1] != 0.0)
     loads: list[dict] = []
     lengths = {edges[edge["id"]]: edge["length_mm"] for edge in wall["edges"]}
     for load in setup["loads"]:
@@ -245,6 +250,8 @@ def plate_of(part_map: dict, setup: dict, element_size_mm: float | None = None) 
         elif load["is"] == "pressure" and ("varies" in load or "acts" in load):
             reasons.append(f"{load['id']} varies along a line or acts along a direction (ADR-0169 amendment 12), and a plate's pressure is "
                            "uniform or a sine along its own normal")
+        elif load["is"] == "edge moment":  # the plate's own moment load is not checked against a hand calculation yet, nor offered on its page
+            reasons.append(f"{load['id']} is a moment on an edge, which the plate engine does not offer yet")
         elif load["is"] == "pressure":
             on_top = (load["pushes_on"] == "side_a") == side_a_up
             pressure = load["pressure_kPa"] * MPA_PER_KPA * (1.0 if on_top else -1.0)
@@ -323,8 +330,8 @@ def part_of(spec) -> AsPart:
 
     for k, support in enumerate(spec.supports, start=1):
         what = f"Support {k}"
-        if support.value:
-            reasons.append(f"{what} moves {support.region} by a stated amount, and a part's supports hold still")
+        if support.value and support.dofs[0] > 3:
+            reasons.append(f"{what} turns {support.region} by a stated angle, and a part's supports move translations only")
         if support.region == "Face":
             reasons.append(f"{what} holds the whole face, and a part's supports are on edges and holes")
         place(support.region, what)
@@ -335,7 +342,7 @@ def part_of(spec) -> AsPart:
                 reasons.append(f"{what} is a pressure on {load.region}, part of the face, and a part's pressure is on a whole wall")
             continue
         if load.dof > 3:
-            reasons.append(f"{what} is a moment on {load.region}, and a part's loads are forces and pressures")
+            reasons.append(f"{what} is a moment on {load.region}, which the plate engine does not offer yet, so it is not carried to a part")
         if load.region in ("Face", "Hole"):
             reasons.append(f"{what} is a force spread over {'the whole face' if load.region == 'Face' else 'the hole'}, and a part's "
                            "forces are along edges or at points")
@@ -403,8 +410,11 @@ def setup_of(spec, part_map: dict) -> dict[str, Any]:
         setup["pieces"] = pieces
 
     held: dict[str, set[int]] = {}
+    moved: dict[str, list[float]] = {}
     for support in spec.supports:  # an edge is held by one support, so a plate's several on one region are one
         held.setdefault(support.region, set()).update(support.dofs)
+        if support.value:  # one freedom moved by its value: the support's moves_mm along that axis (ADR-0193 amendment 2)
+            moved.setdefault(support.region, [0.0, 0.0, 0.0])[support.dofs[0] - 1] = _plain(support.value / MM)
     supports = []
     for k, (region, dofs) in enumerate(held.items(), start=1):
         entry: dict[str, Any] = {"id": f"S{k}", "on": [where[region]]}
@@ -414,6 +424,8 @@ def setup_of(spec, part_map: dict) -> dict[str, Any]:
             entry["holds"] = "pinned"
         else:
             entry.update(holds="held", freedoms=[FREEDOM_NAMES[d - 1] for d in sorted(dofs)])
+        if region in moved:
+            entry["moves_mm"] = moved[region]
         supports.append(entry)
     forces: dict[str, list[float]] = {}
     loads: list[dict[str, Any]] = []

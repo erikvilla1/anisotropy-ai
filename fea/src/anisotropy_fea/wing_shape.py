@@ -404,6 +404,26 @@ def _cut(occ, surface: int, axis: int, values: list[float], box) -> list[int]:
     return sorted(pieces, key=middle)
 
 
+def _bands(gmsh, surface: int, stretches: list[tuple[float, float]]) -> list[int]:
+    """A surface drawn along the span from its root edge, drawn again as one band a stretch: the root edge moved to the stretch's
+    start and drawn to its end. A band's end is then the root edge's own curve moved along the span, the curve a rib at that station
+    is drawn from too, where a cut by a plane leaves a curve of its own that a mesher of the written file cannot tell is the rib's
+    (a seam at a rib's station left the skins beside it without elements). The surface itself is removed."""
+    occ = gmsh.model.occ
+    occ.synchronize()
+    at_root = [tag for dim, tag in gmsh.model.getBoundary([(2, surface)], oriented=False)
+               if max(abs(occ.getBoundingBox(1, tag)[1]), abs(occ.getBoundingBox(1, tag)[4])) < 1e-6]
+    if len(at_root) != 1:
+        raise ShapeError(f"A face drawn along the span has {len(at_root)} edges at the root, not one")
+    bands = []
+    for start, end in stretches:
+        edge = occ.copy([(1, at_root[0])])
+        occ.translate(edge, 0, start, 0)
+        bands.append(next(tag for dim, tag in occ.extrude(edge, 0, end - start, 0) if dim == 2))
+    occ.remove([(2, surface)], recursive=True)
+    return bands
+
+
 def _span_label(start: float, end: float) -> str:
     """A stretch of the span by its ends, fractions of the half span: "root to 40 %", "40 % to tip"."""
     def at(f: float) -> str:
@@ -429,7 +449,7 @@ def _build(gmsh, wing: Wing, section: Section, stations: tuple[float, ...]) -> l
 
     def along_span(label: str, kind: str, layup: Layup, surface: int) -> None:
         stretches = layup.stretches()
-        pieces = _cut(occ, surface, 1, [start * span for start, _, _ in stretches[1:]], box)
+        pieces = [surface] if len(stretches) == 1 else _bands(gmsh, surface, [(start * span, end * span) for start, end, _ in stretches])
         for (start, end, stack), piece in zip(stretches, pieces):
             name = label if len(stretches) == 1 else f"{label}, {_span_label(start, end)}"
             offset = layup_thickness(stack) / 2 - depth if kind in ("skin", "cap") else 0.0

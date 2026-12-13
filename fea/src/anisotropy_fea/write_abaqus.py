@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from .femodel import FEModel, section_shear_stiffness
 from .spec import follows_shape
-from .units import deck_units_of, from_si
+from .units import deck_units_of, from_si, load_from_si
 
 SECTION_POINTS = 3  # Simpson integration points per layer, Abaqus's default for a composite shell; the middle of layer k is point 3k - 1
 
@@ -115,7 +115,6 @@ def write_abaqus(model: FEModel, units: str | None = None, opening: bool = False
     units = units or deck_units_of(model.spec.units)  # a deck is written in a deck system, whatever the coupon is stated in (ADR-0061)
     length = lambda v: from_si(v, "length", units)  # noqa: E731
     stress = lambda v: from_si(v, "stress", units)  # noqa: E731
-    force = lambda v: from_si(v, "force", units)  # noqa: E731
     mesh, spec, material = model.mesh, model.spec, model.material
     out: list[str] = ["*Heading"]
     if opening:
@@ -209,7 +208,7 @@ def write_abaqus(model: FEModel, units: str | None = None, opening: bool = False
     if model.loads:
         out.append("*Cload")
         for load in model.loads:
-            out.append(f"{load.target}, {load.dof}, {number(force(load.value))}")
+            out.append(f"{load.target}, {load.dof}, {number(load_from_si(load.value, load.dof, units))}")  # a moment on dofs 4 to 6
     if model.pressures:
         out.append("** On a shell element the P label of *Dload is positive along the element normal (+z here). The spec's pressure is positive against it, pressing on the top face, so it is written here with the opposite sign.")
         out.append("*Dload")
