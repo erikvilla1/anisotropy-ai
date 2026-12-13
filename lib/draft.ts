@@ -6,7 +6,7 @@
  * the day's planned requests, the start box opens the work as before (ADR-0124). Pure: `tests/draft.test.ts` runs it in Node. */
 
 import type { Plan } from "./studio-api";
-import { asksToStart, readIntent, readJoint, readRepair, sectionOf, type WorkTarget } from "./work-intent";
+import { asksToStart, readIntent, readJoint, readRepair, sectionOf, statesValues, type WorkTarget } from "./work-intent";
 
 /** The templates a draft starts from, as the API names them, and the CAD page each is made on. */
 export const DRAFT_TEMPLATES = ["coupon", "plate", "wing", "repair", "repair_on_top"] as const;
@@ -55,7 +55,7 @@ export function draftOutcome(plan: Plan): DraftOutcome {
 export const withAnswer = (sentence: string, answer: string): string => `${sentence.trim().replace(/[.\s]+$/, "")}. ${answer.trim()}`;
 
 /** Another coupon test than the unnotched tension coupon the template makes: FEA sets those up (ADR-0118). */
-const OTHER_TEST = /\b(open[- ]hole|notch(ed)?|filled[- ]hole|compression|compressive|shear|bend(ing)?|flex(ure|ural)|(three|four|3|4)[- ]point|d5766|d6484|d6641|d3518|d7264|d7078|d638)\b/i;
+const OTHER_TEST = /\b(open[- ]hole|notch(ed)?|filled[- ]hole|compression|compressive|shear|bend(ing)?|flex(ure|ural)|(three|four|3|4)[- ]point|rollers?|loading[- ]nose|(two|2) supports|d5766|d6484|d6641|d3518|d7264|d7078|d638)\b/i;
 const PLATE = /\b(flat )?(plates?|panels?)\b/i;
 const REPAIR_WORDS = /\b(patch(es)?|repairs?)\b/i;
 /** More than the part's name: a number, a layup, or words of what to analyse. "I want to test some coupons" opens the section as before. */
@@ -96,7 +96,7 @@ export function routeWorkspace(text: string, opts: { modelReads: boolean; plates
   if (readRepair(text)) return { route: "workspace-open", target: "fea" }; // the FEA assistant opens the repair's page, or answers about it (ADR-0135)
   if (readJoint(text)) return { route: "workspace-open", target: "fea" }; // and the bonded joint's, with the sentence (ADR-0184 amendment 3)
   const intent = readIntent(text);
-  if (intent?.start) return { route: "workspace-open", target: intent.target };
+  if (intent && (intent.start || statesValues(text))) return { route: "workspace-open", target: intent.target }; // a problem stated with its numbers too
   if (intent && sectionOf(intent.target) === "fea") return { route: "workspace-open", target: "fea" };
   return { route: "workspace-pick" };
 }
