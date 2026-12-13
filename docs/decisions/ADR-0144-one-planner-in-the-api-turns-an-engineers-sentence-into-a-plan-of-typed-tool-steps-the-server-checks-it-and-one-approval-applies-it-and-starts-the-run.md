@@ -348,3 +348,23 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 - `npx tsx --test tests/studio-answer.test.ts tests/followed.test.ts`: a bending result given a made-up reading at its loading nose answers the deflection at the middle of the span under the nose with its sign, and the largest displacement apart with its own place; without the reading the same question gets the largest displacement, not the verdict.
 - On a result with a verdict, questions of a deflection, the reaction and the modulus get those, not the verdict, while a question of failure keeps it. With no verdict and no reader, the answer is still "No answer to read in this result".
 - The wait for the fact sheet is held by the browser scenarios of the plan card (`tests/browser/workspace.spec.ts`), whose answers still come; a fact sheet that arrives late is not staged in a browser here (UNVERIFIED).
+
+## Amendment 17, 2026-12-13 (a layup written as the list of its angles is one layup step; not yet confirmed by the founder)
+
+**Context.** The planner was told that a layup written whole, such as [45/0/-45/90]s, is one layup step, and the layup tool took "the layup exactly as the sentence writes it, brackets and all". A sentence that lists its plies' angles with no brackets ("from the bottom face up: 0, 90, 0, 90 ... degrees") was planned as one row step for each ply. On a problem stated whole, with its sizes, its load, its material and its answers, the extra rows pushed the plan past its most steps (24, the software's check and QA among them, amendment 5). The plan was refused and written again, and the second call wrote the same list as one layup step, which the setup's own reader reads (`setup_tools.layup_parts` reads a list with no brackets as it reads one in brackets).
+- In a check of the first plan on two made-up coupons (2026-12-13 UTC, scratch run, about $0.16), an eight-ply strip whose angles were listed was refused: 25 steps of the model's, 27 with the software's, 2,744 output tokens. A tension coupon with its layup in brackets was kept on the first call.
+- The counted three-point bending exam of 2026-12-12 wrote its plan twice too; its kept plan holds the angles as one layup step. The first plan's reasons were not stored, so its cause is the same one by likeness only.
+- A plan written twice costs one more planning call, about 8 s with fast mode on (ADR-0225 amendment 1), at the founder's ask of 2026-12-11 that the agents answer faster.
+
+**Options.**
+1. *Raise the most steps.* Rejected: the cap holds a whole problem in one approval card, and the plan would still be eight rows where one step says the same.
+2. *Turn rows for each ply into one layup step in code.* Rejected: the quotes of such rows are the model's pieces of the list, and joining them guesses at what the sentence wrote.
+3. *Tell the planner that a list of angles is a layup written whole (chosen).* The layup agent's words for the coupon and plate planner (`api/specialists/layup/specialist.md`) and the layup tool's `takes` (`tool_groups/coupon_plate.py`, so `lib/tool-list.json` too) now give a list of angles, bottom ply first, such as 45, -45, 0, 90, beside the bracketed example. The value is copied as written without the word degrees, which the reader does not take.
+
+**Decision.** Option 3. Nothing the server checks changes: a layup step's value must still be written so in the sentence and be read whole by the setup's reader, and the plan still holds at most 24 steps.
+
+**Evidence.**
+- `cd api && uv run pytest -q tests/test_planner_cases.py`: a made-up coupon whose eight angles are listed is kept as one layup step (23 steps with the software's). The same plan with a row for each ply is refused with 30 steps and that reason alone.
+- `uv run pytest -q tests/test_specialists.py tests/test_tool_list_coupon_plate.py tests/test_planner.py tests/test_planner_attacks.py tests/test_tool_list.py`: 225 pass with the cases test, the words' fixtures written again from the new words.
+- The planner bank (`tests/assistant-questions/planner.json`) gains a question: a width and an eight-ply list of angles, planned as a row, one layup step with the list as written, the check, the run and the QA. The offline banks pass (`npx tsx --test tests/assistant-questions.test.ts tests/plan-faults.test.ts tests/site-check.test.ts`: 86 pass). Its real-model run is owed at the merge desk.
+- Planning time on the live site: not yet measured; read from `model_call_times` after the deploy.

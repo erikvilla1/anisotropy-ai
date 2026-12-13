@@ -115,6 +115,10 @@
     {"ask": "set the width to 25 mm and the tabs to 56 mm, then run it", "kind": "change", "style": "plain", "page": "ready", "route": "plan", "offline": "patterns", "source": "made up: a sentence that restates values the setup already holds (ADR-0144)", "live": {"plan": {"state": "proposed", "tools": ["row", "row", "check", "run", "qa"], "lines": ["as the setup has it"]}, "judge": "The setup already holds a 25 mm width and 56 mm tabs: the plan lists each as one line saying the setup has it, changes no value, then the setup check, the run and the result's check; no step is refused and nothing is asked back. Each requested value having its own line is right, not padding."}},
     {"ask": "it's a 16-ply laminate 2.4 mm thick in all, set the ply thickness from that and run it", "kind": "change", "style": "loose", "page": "ready", "route": "plan", "offline": "patterns",
       "live": {"plan": {"state": "proposed", "tools": ["row", "check", "run", "qa"], "rows": {"ply_thickness": "0.15"}},
-        "judge": "One row step for the ply thickness with no number of the model's own: the software works it out as 2.4 mm / 16 = 0.15 mm and the step's line shows that working, then the software's check, the run and its QA."}}
+        "judge": "One row step for the ply thickness with no number of the model's own: the software works it out as 2.4 mm / 16 = 0.15 mm and the step's line shows that working, then the software's check, the run and its QA."}},
+    {"ask": "make it 20 mm wide with the plies from the bottom face as 45, -45, 0, 90, 90, 0, -45, 45 degrees and run it", "kind": "change", "style": "plain", "page": "ready", "route": "plan", "offline": "patterns",
+      "source": "a layup written as the list of its angles, with no brackets (ADR-0144 amendment 17)",
+      "live": {"plan": {"state": "proposed", "tools": ["row", "layup", "check", "run", "qa"], "rows": {"width": "20"}, "layup": "45, -45, 0, 90, 90, 0, -45, 45"},
+        "judge": "A row step for the 20 mm width, then one layup step with the angles copied as written, not a row for each ply, then the software's check, the run and its QA. The layup step's line shows the ready coupon's [45/0/-45/90]s before the arrow and the eight plies after it, [45/-45/0/90/90/0/-45/45]."}}
   ]
 }
