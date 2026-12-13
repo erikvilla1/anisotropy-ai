@@ -154,7 +154,30 @@ def fail(text: str) -> int:
     if SUMMARY:
         with open(SUMMARY, "a", encoding="utf-8") as out:
             out.write(f"- **Failed:** {text}\n")
+    said_vitals()
     return 1
+
+
+VITALS: list[str] = []  # the API's address once the check knows it
+
+
+def said_vitals() -> None:
+    """The API's vitals as it gives them at the end of the check, passed or not (ADR-0056 amendment 13): a start after the check's
+    first answer is a restart, and a hold of its event loop names the code that held it. Said in the log only; never a failure."""
+    if not VITALS:
+        return
+    try:
+        status, body, _ = call(VITALS[0] + "/version", timeout=30.0)
+        got = json.loads(body).get("vitals") if status == 200 else None
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        print(f"  the API's vitals were not read: {type(exc).__name__}", flush=True)
+        return
+    if not isinstance(got, dict):
+        print(f"  the API gives no vitals (answered {status})", flush=True)
+        return
+    held = got.get("loop_held_longest") or {}
+    print(f"  the API's vitals: started {got.get('started_at')}, memory {json.dumps(got.get('memory'))}, longest loop hold "
+          + (f"{held.get('seconds')} s at {held.get('at')} in {(held.get('where') or ['?'])[-1].strip()}" if held else "none"), flush=True)
 
 
 MOVED = (301, 302, 303, 307, 308)
@@ -198,6 +221,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=900.0, help="seconds to wait for the coupon job")
     args = parser.parse_args()
     site, api = args.site.rstrip("/"), args.site.rstrip("/") + "/api"
+    VITALS.append(api)
     if SUMMARY:
         with open(SUMMARY, "a", encoding="utf-8") as out:
             out.write(f"### The check of {site}\n\n")
@@ -338,6 +362,7 @@ def main() -> int:
         step(f"The job's fields read as JSON from the API itself ({len(body):,} bytes): no store link.")
     else:
         return fail(f"GET the job's fields answered {status}: {body[:400].decode('utf-8', 'replace')}")
+    said_vitals()
     return 0
 
 
