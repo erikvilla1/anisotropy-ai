@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import math
 import re
+import tempfile
 import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -262,7 +263,24 @@ def _read(step_path: Path | str, most_triangles: int | None) -> tuple[dict, dict
         except Exception as exc:  # the kernel's own failure: a plain refusal, the cause chained for the log
             raise PartMapRefused(NOT_READ) from exc
         if not gmsh.model.getEntities(2) and (unread := _unread_faces(plain)):
-            raise PartMapRefused(unread)
+            named = _named(data, plain)  # faces no product names: read again from a copy that names their shape (amendment 17)
+            if named is None:
+                raise PartMapRefused(unread)
+            names = False
+            gmsh.option.setNumber("Geometry.OCCImportLabels", 0)
+            gmsh.model.remove()
+            gmsh.model.add("part-map")
+            with tempfile.TemporaryDirectory() as folder:
+                copy = Path(folder) / "named.step"
+                copy.write_bytes(named)
+                try:
+                    with _quiet():
+                        gmsh.model.occ.importShapes(str(copy), highestDimOnly=False)
+                    gmsh.model.occ.synchronize()
+                except Exception as exc:
+                    raise PartMapRefused(NOT_READ) from exc
+            if not gmsh.model.getEntities(2):
+                raise PartMapRefused(unread)
         checked = _unit_checked(gmsh, plain, factor)  # before the map, which cuts the surfaces where they meet and adds corners
         try:
             mapped, drawing = _map(gmsh, names, most_triangles)
@@ -297,6 +315,42 @@ def _unread_faces(plain: bytes) -> str | None:
            ": no product in the file names the shape its faces make (it has no SHAPE_DEFINITION_REPRESENTATION), and a shape is read "
            "through the product that names it")
     return f"The file states {_count(faces, 'face')}, and none of them could be read{why}. Nothing was read from it"
+
+
+# The representations that hold a shape's geometry, which a product names (`_named`); a bare SHAPE_REPRESENTATION is named only where
+# the file holds none of these.
+_HOLDS_SHAPE = re.compile(rb"#(\d+)\s*=\s*(ADVANCED_BREP_SHAPE_REPRESENTATION|FACETED_BREP_SHAPE_REPRESENTATION|"
+                          rb"MANIFOLD_SURFACE_SHAPE_REPRESENTATION|GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION|"
+                          rb"SHAPE_REPRESENTATION)\s*\(")
+_ENTITY_ID = re.compile(rb"#(\d+)\s*=")
+_FILE_END = re.compile(rb"ENDSEC\s*;\s*END-ISO-10303-21\s*;\s*$")
+
+
+def _named(data: bytes, plain: bytes) -> bytes | None:
+    """A file whose faces no product names (no SHAPE_DEFINITION_REPRESENTATION, as some older exporters write it, `_unread_faces`) with
+    a product added for each representation of its shape (ADR-0167 amendment 17): the kernel reads a shape only through the product
+    that names it, and the product states nothing of the shape, only that it is a part. The products are nameless, each its own
+    entities at numbers after the file's last, written before the file's data ends. None where a product names a shape already, the
+    file holds no representation of one, or its text does not end as a file does."""
+    if b"SHAPE_DEFINITION_REPRESENTATION" in plain or not _FILE_END.search(plain):
+        return None
+    held = [(int(n), kind) for n, kind in _HOLDS_SHAPE.findall(plain)]
+    shapes = [n for n, kind in held if kind != b"SHAPE_REPRESENTATION"] or [n for n, _ in held]
+    if not shapes or len(shapes) > MOST_BODIES:
+        return None
+    end = data.rfind(b"END-ISO-10303-21")
+    end = data.rfind(b"ENDSEC", 0, end)
+    if end < 0:
+        return None
+    at = 1 + max(int(n) for n in _ENTITY_ID.findall(plain))
+    added = [f"#{at}=APPLICATION_CONTEXT('');", f"#{at + 1}=PRODUCT_CONTEXT('',#{at},'mechanical');",
+             f"#{at + 2}=PRODUCT_DEFINITION_CONTEXT('',#{at},'design');"]
+    for k, shape in enumerate(shapes):
+        n = at + 3 + 5 * k
+        added += [f"#{n}=PRODUCT('','','',(#{at + 1}));", f"#{n + 1}=PRODUCT_DEFINITION_FORMATION('','',#{n});",
+                  f"#{n + 2}=PRODUCT_DEFINITION('','',#{n + 1},#{at + 2});", f"#{n + 3}=PRODUCT_DEFINITION_SHAPE('','',#{n + 2});",
+                  f"#{n + 4}=SHAPE_DEFINITION_REPRESENTATION(#{n + 3},#{shape});"]
+    return data[:end] + "\n".join(added).encode("ascii") + b"\n" + data[end:]
 
 
 def _names_safe(plain: bytes) -> bool:
