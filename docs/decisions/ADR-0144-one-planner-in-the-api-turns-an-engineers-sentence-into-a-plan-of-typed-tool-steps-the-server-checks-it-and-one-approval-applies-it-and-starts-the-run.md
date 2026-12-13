@@ -386,3 +386,18 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 - The whole page suite: `npx tsx --test tests/*.test.ts`, 1,131 tests, none failing; no bank question changed its route.
 - The planner bank (`tests/assistant-questions/planner.json`) gains a made-up question: a request ending in a question mark and a list of the two values needed. Its real-model check is the merge desk's.
 - The statement found on the live site now reaches the planner with its test set (checked privately; the statement is not in the repository).
+
+## Amendment 19, 2026-12-13 (a problem stated whole on a kept coupon is planned too when it asks for its answers; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-13, from a bending problem stated whole in the start box. Its sizes made the start box draft a part in CAD first, and the rest of the words reached the coupon page on a project that already held the part's sizes. So the coupon was not blank, amendment 18 did not apply, and the kept coupon's route plans only on `asksPlan`'s words. The statement was read into rows; one row (the load) was refused, the run solved the default load, and none of its questions was answered. A coupon that holds a setup is just as often where an engineer states a new problem.
+
+**Options.**
+1. *Count a coupon as blank when its rows came from a CAD draft.* Rejected: the coupon then holds rows the engineer applied, and a blank coupon's route sets the test before the plan is shown.
+2. *Keep amendment 18 for blank coupons only.* Rejected: the same statement is answered on one coupon and not on another, depending on how the engineer arrived.
+3. *Plan a kept coupon's statement that states a setup and asks for its answers, read as amendment 18 reads them (chosen).* The plan shows every change before anything changes, as every kept plan does. The page sets no test first on a kept coupon: a test the statement names is the plan's to show.
+
+**Decision.** Option 3. `routeMessage` (`lib/chat-route.ts`) plans a kept coupon's message where `statesSetup` and `asksOfStatement` both hold, beside `asksPlan` and `statesCases`. On the results page a statement that asks by a question mark stays a question of the solved coupon (ADR-0100 amendment 2); one that asks by a list or a verb ("Report the largest stress") is planned. A statement that only describes is read into rows as before.
+
+**Evidence.**
+- `tests/plan-route.test.ts`: three made-up ways of asking are planned on a kept coupon, two of them on the results page too; a statement that only describes is read into rows; a question of the solved coupon is not planned; words to be said are no ask.
+- Two coupon-setup bank questions (a stated coupon asking for the largest stress in each ply, on the setup and the results page) now go to the planner, where they were read into rows; their judges ask for one plan with a run and the answer read from the new result. Their real-model check is the merge desk's.
