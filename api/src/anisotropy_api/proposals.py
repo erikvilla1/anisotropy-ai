@@ -337,9 +337,22 @@ PLY_COUNT = re.compile(r"\b(\d+|" + "|".join(sorted(COUNT_WORDS, key=len, revers
                        re.IGNORECASE)
 
 
+# A count of part of the stack says how many of those plies there are, not how many the laminate has (amendment 10): a word before the
+# count that picks some plies out ("the outer six plies", "the remaining 3 plies"), or words after it that place them or give them one
+# angle ("four plies on each face", "two plies at 45 degrees", "three plies nearest the core"); "8 plies at 0.125 mm" is still the count.
+PART_BEFORE = re.compile(r"\b(?:outer(?:most)?|inner(?:most)?|middle|mid|central|centre|center|core|surface|face|top|bottom|upper|lower|first"
+                         r"|last|other|remaining|next|adjacent|outside|inside|cover|extra|additional)\s+$", re.IGNORECASE)
+PART_AFTER = re.compile(r"^\s*(?:(?:on|at|in)\s+(?:each|either|both|every|the\s+(?:top|bottom|outside|inside|middle|centre|center|core|surfaces?"
+                        r"|faces?|ends?))\b|(?:each|either)\s+(?:side|face|surface)\b|(?:near(?:est)?|closest|next)\b"
+                        r"|(?:of|at)\s+(?:±|\+/?-|[-+]?\d+(?:\.\d+)?\s*(?:°|º|deg(?:rees?)?\b)))",
+                        re.IGNORECASE)
+
+
 def plies_stated(message: str) -> int | None:
-    """The one count of plies a message states ("seven plies", "a 16-ply laminate"), or None where it states none or several."""
-    counts = {int(m.group(1)) if m.group(1).isdigit() else COUNT_WORDS[m.group(1).lower()] for m in PLY_COUNT.finditer(message)}
+    """The one count of plies a message states for the whole laminate ("seven plies", "a 16-ply laminate"), or None where it states none
+    or several. A count of part of the stack ("the outer six plies are 0.2 mm each") is not one (`PART_BEFORE`, `PART_AFTER`)."""
+    counts = {int(m.group(1)) if m.group(1).isdigit() else COUNT_WORDS[m.group(1).lower()] for m in PLY_COUNT.finditer(message)
+              if not PART_BEFORE.search(message[max(0, m.start() - 40):m.start()]) and not PART_AFTER.match(message[m.end():m.end() + 40])}
     counts.discard(0)
     return counts.pop() if len(counts) == 1 else None
 
