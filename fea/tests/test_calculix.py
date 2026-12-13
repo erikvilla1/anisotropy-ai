@@ -88,6 +88,36 @@ def test_parse_dat_refuses_malformed_rows():
         parse_dat("nothing here\n")
 
 
+def test_a_block_of_plain_rows_is_read_at_once_into_the_block_row_by_row_reading_gives(monkeypatch):
+    """A block whose rows are numbers alone is read as one table (`_plain_rows`); the block is the one the rows read one by one give,
+    to the last bit, and a block with a tag, a word or rows of different counts is still read row by row, with its own refusals."""
+    import anisotropy_fea.calculix as module
+
+    real = (FIXTURES / "small-coupon-ccx.dat.txt").read_text(encoding="utf-8")
+    made = (" displacements (vx,vy,vz) for set N and time  0.1000000E+01\n\n"
+            "         1  1.000000E-03 -2.5E+00  .5\n         2  +3.  1e-300  -0.0\n        17  6.02214076E+23  4.9E-324  1.7976931348623157E+308\n\n"
+            " stresses (elem, integ.pnt.,sxx,syy,szz,sxy,sxz,syz) for set E and time  0.2000000E+01\n\n"
+            "         3   1  1.0  2.0  3.0  4.0  5.0  6.0\n         3   2  0.1  0.2  0.3  0.4  0.5  0.6\n\n"
+            " total force (fx,fy,fz) for set N and time  0.1000000E+01\n\n        1.5  -2.5  3.5\n")
+    for text in (real, made):
+        at_once = parse_dat(text)
+        monkeypatch.setattr(module, "_plain_rows", lambda rows, id_count: None)
+        by_row = parse_dat(text)
+        monkeypatch.undo()
+        assert len(at_once.blocks) == len(by_row.blocks) > 0
+        for a, b in zip(at_once.blocks, by_row.blocks, strict=True):
+            assert (a.quantity, a.components, a.set_name, a.time, a.header, a.tags) == (b.quantity, b.components, b.set_name, b.time, b.header, b.tags)
+            assert a.ids.dtype == b.ids.dtype and a.ids.shape == b.ids.shape and np.array_equal(a.ids, b.ids)
+            assert a.values.dtype == b.values.dtype and a.values.shape == b.values.shape and a.values.tobytes() == b.values.tobytes()
+    assert module._plain_rows(["  1  2.0  3.0", "  2  4.0  5.0"], 1).tolist() == [[1.0, 2.0, 3.0], [2.0, 4.0, 5.0]]
+    for rows in (["  1  2.0  tag"], ["  1  2.0  nan"], ["  1  2.0  inf"], ["  1  2.0", "  2  3.0  4.0"], ["  1  2.0  1e"], ["  1"], []):
+        assert module._plain_rows(rows, 1) is None, rows  # each is the row by row reading's to take or refuse
+    with pytest.raises(CalculixError, match="ragged rows"):
+        parse_dat(" displacements (vx,vy,vz) for set N and time  0.1000000E+01\n\n         1  1.0  2.0\n         2  1.0  2.0  3.0\n")
+    with pytest.raises(CalculixError, match="line 4: too few numbers"):
+        parse_dat(" displacements (vx,vy,vz) for set N and time  0.1000000E+01\n\n         1  1.0  2.0\n         2\n")
+
+
 def test_conventions_file_is_complete_and_what_the_mapper_implements():
     conventions = load_conventions(paths.CONVENTIONS)
     assert conventions["layer_order"] == "first-line-bottom" and conventions["shear_strain"] == "tensor"

@@ -23,6 +23,7 @@ from anisotropy_fea.part_field import FILE as FIELD_FILE
 from anisotropy_fea.part_field import OUTPUT_KEY as FIELD_KEY
 from anisotropy_fea.part_files import ABAQUS_FILE, ANSYS_FILE
 from anisotropy_fea.part_job import MOST_ELEMENTS, OUTPUT_KEY, REPORT, STAGES, main, read_request
+from anisotropy_fea.stopwatch import PIECES, pieces, reset, timed
 from anisotropy_fea.part_settle import DISPLACEMENT_CHECK
 from anisotropy_fea.part_map import read_part_map
 from anisotropy_fea.part_shell import SOLVER
@@ -105,7 +106,13 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
     progress = read(tmp_path / "progress.json")
     assert list(STAGES) == ["check", "mesh", "solve", "read", "settle", "refine", "study", "cases", "twin"]
     assert progress["stage"] is None and progress["done"] == ["check", "mesh", "solve", "read", "refine", "twin"], "a part with no hole has no holes' study"
-    assert set(progress["timings"]) == {"check_s", "mesh_s", "solve_s", "read_s", "refine_s", "twin_s"}
+    stages = {"check_s", "mesh_s", "solve_s", "read_s", "refine_s", "twin_s"}
+    assert stages <= set(progress["timings"]) and set(progress["timings"]) - stages <= set(PIECES)
+    spent = {piece: seconds for piece, seconds in progress["timings"].items() if piece in PIECES}  # what the stages' seconds went on
+    assert {"geometry_mesh_s", "assemble_s", "equation_solve_s", "read_answer_s", "corner_check_s", "calculix_deck_s", "calculix_run_s",
+            "calculix_read_s", "twin_compare_s", "standing_s", "model_files_s", "result_field_s"} == set(spent) == set(PIECES)
+    assert all(seconds >= 0.0 for seconds in spent.values()) and sum(spent.values()) <= outcome["seconds"] + 0.1 * len(spent)
+    assert all(piece.endswith("_s") for piece in PIECES), "the page's steps leave out a timing whose name ends _s"
 
 
 @needs_gmsh
@@ -348,3 +355,18 @@ def test_the_headline_of_a_solve_with_no_strength_ratio_says_why():
     assert headline(answer) == ("Solved: the largest displacement is 1.5 mm on wall W1; M1 states no strengths, so its plies have no "
                                 "strength ratio")
     assert headline({**answer, "strength_ratios_missing": None}).endswith("; no ply is stressed")
+
+
+def test_a_piece_inside_another_is_the_outer_ones_and_a_name_that_is_no_piece_is_refused():
+    reset()
+    with timed("corner_check_s"):
+        with timed("assemble_s"):  # one more solve's assembly: the check's seconds, counted once
+            pass
+    with timed("model_files_s"):
+        pass
+    assert list(pieces()) == ["corner_check_s", "model_files_s"] and all(seconds >= 0.0 for seconds in pieces().values())
+    with pytest.raises(ValueError, match="No piece 'lunch_s'"):
+        with timed("lunch_s"):
+            pass
+    reset()
+    assert pieces() == {}

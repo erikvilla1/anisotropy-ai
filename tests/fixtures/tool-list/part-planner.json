@@ -129,7 +129,7 @@
    }
   ],
   "buckling": [
-   "Solve the part as the changes before it leave it, then find the lowest factors on its loads that buckle it, when the sentence asks whether or where the part buckles, its buckling load or its buckling factor: the lowest factor (the loads times it buckle the part) and where each mode moves most, with the static answer beside it. A compression the sentence asks the buckling of is stated as a force or pressure step before it, at the size the sentence writes. It stands in place of the solve. The software checks the setup first.",
+   "Solve the part as the changes before it leave it, then find the lowest factors on its loads that buckle it, when the sentence asks whether or where the part buckles, its buckling load or its buckling factor: the lowest factor (the part buckles under its loads times that factor) and where each mode moves most, with the static answer beside it. A compression the sentence asks the buckling of is stated as a force or pressure step before it, at the size the sentence writes. It stands in place of the solve. The software checks the setup first.",
    {}
   ],
   "design": [

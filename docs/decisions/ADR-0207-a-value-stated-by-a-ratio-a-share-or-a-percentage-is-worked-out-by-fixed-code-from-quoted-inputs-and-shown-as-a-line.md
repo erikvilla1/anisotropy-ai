@@ -1,6 +1,6 @@
 # ADR-0207: A value stated by a ratio, a share or a percentage is worked out by fixed code from quoted inputs and shown as a line; the model never does arithmetic
 
-- Status: Accepted
+- Status: Accepted; the start of a part from words takes it, with a ratio written as a multiple, a count's whole and plies counted in a layup, since amendment 1 (proposed)
 - Date: 2026-12-09
 - Decided by: Founder, 2026-12-09 ("Yes, computed and shown": "The software does the arithmetic and the plan shows it, like h = 100 mm / 4 = 25 mm, for the engineer to approve.", on the benchmark researcher's card) | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md), `api/src/anisotropy_api/derived.py`, `api/src/anisotropy_api/planner.py`, `api/specialists/planners/coupon-plate/specialist.md`, `api/tests/test_derived.py`, `api/tests/test_planner_derived.py`
@@ -44,3 +44,45 @@ A step whose value the sentence fixes by a relation of values it writes gives no
 
 - A plan whose derived value is not what the engineer meant: a ratio read the wrong way round, or a size taken for the wrong side. Every such case is a direction the names did not decide, and means the reading must ask more often.
 - The real-model check shows the model computing values beside `derived`, or naming `derived` for values the sentence writes outright.
+
+## Amendment 1, 2026-12-12 (the start of a part from words; a multiple, a count's whole, plies counted in a layup)
+
+**Context.** The practice set's strip ("a strip whose length is 40 times its thickness", the thickness from the plies listed, each at
+one thickness) stopped at the start of a part from words: "the panel step: it names no length" (FINDINGS, "Shape planner: a size
+given as a multiple", 2026-12-11, re-scored 2026-12-12). The start (`part_start.py`, ADR-0206 amendment 1) copied every size as
+written and had no `derived`; and two of the strip's relations were not in this record: "40 times its thickness" names its sizes
+around the number, not as "L/t", and a laminate's thickness is a count of plies times each ply's, the inverse of a share. The count
+itself was not written: the plies are listed one by one.
+
+**Options.** (1) Let the start leave such a size unread and the engineer type it: one more message for every size stated this way,
+and the first reply already asks for nothing else. (2) A separate thickness argument on the panel and arithmetic in the start's own
+code: a second place that works values out, with its own words. (3) The same routine and the same rule as the coupon and plate
+planner: the model names each value under `derived` and quotes its inputs; `derived.derive` works it out; the step's line shows the
+working. Chosen: one place does arithmetic, and the engineer sees the same kind of line on every page.
+
+**Decision.**
+- `part_start` answers with `derived`: the values, in order, each a name (a ratio's is its own), a relation and its quotes. A size of
+  a panel or a hole that is one is given as "@name" with no unit; it takes the unit of its working, which must be a length. Each
+  step's line ends with the working of its own sizes, every earlier value each was worked out from with it
+  ("Draw a flat panel 72 mm long and 25 mm wide (thickness = 12 × 0.2 mm = 2.4 mm, 12 plies counted in [0/90]3s; length = 30 × 2.4 mm
+  = 72 mm)"), and the quotes of every input are placed. A value no size takes is refused; so is a name given twice, and any value
+  beside a library design (a design takes the sizes the statement writes). A value whose words leave it open is refused with "state
+  nothing and ask the engineer", and the model's one more try asks.
+- A fourth relation, `whole`: a count of equal parts, then the size of each; their whole, named by the model ("16 plies", "each
+  0.125 mm": thickness = 16 × 0.125 mm = 2 mm).
+- A count (of `share` or `whole`) may be the plies as the statement lists them ("0, 45, -45, 90", "[0/90]2s"): the setup's own
+  layup reader (`setup_tools.layup_parts`) counts them, the mirror too, and the line says so ("8 plies counted in [0/90]2s"). One
+  number with no bracket stays a count, never one ply at that angle.
+- A ratio may be written as a multiple: the size named before the number over the size named after "times" ("length is 40 times
+  its thickness", "span = 20 × the depth"; "×" only before its, the or their, so "300 × 200 mm" stays two sizes); or by the words of
+  its sizes ("40 times as long as it is thick": length over thickness). "It", "which" or "that" before the number names no size and
+  is asked. A size written "2 mm thick" is named a thickness as well, and a value named in words by its last word too ("laminate
+  thickness" is a thickness).
+- The coupon and plate planner's words still describe three relations, so its schema offers those three (`planner.RELATIONS`); it
+  takes `whole` when its words say it, with its own bank's check.
+
+**Evidence.** `api/tests/test_derived.py` (the multiple, the count's whole, plies counted with the mirror, a one-ply bracket, a
+value named in words); `api/tests/test_part_start.py` (a strip and its hole worked out, each step's working, the placed quotes;
+ten refusals; a worked value in kN is no size; the schema within structured outputs' limits); the part-start bank +4 made-up
+questions (78), each plainest answer passing the guards to the description wanted. Real-model check: owed at the merge desk
+(part-start bank, the four new questions). The practice strip itself is not in the repo or the bank.

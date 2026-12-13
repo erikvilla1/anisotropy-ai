@@ -37,7 +37,6 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from . import setup_tools, specialists, tool_list
-from .derived import INPUTS as DERIVED_INPUTS
 from .derived import Derived, NotDerived, derive, inputs_of
 from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, UNREAD_REASONS, _plain, _squash, line_load_unit,
                         numbers_written, unit_named)
@@ -50,6 +49,8 @@ MAX_UNREAD = 5
 MAX_NOTE = 400
 MAX_REASONS = 5  # the reasons a refused plan's answer gives the engineer; the model's one more try is given every one
 MAX_VALUE = 120  # a step's value as written: a number, a choice, a material's id or a mesh's list of numbers
+# The relations this planner's words describe (ADR-0207): `whole` (amendment 1) is offered where the words that say it are (`part_start`)
+RELATIONS = ("ratio", "share", "percent")
 MAX_UNIT = 16  # a unit that does not read as one (`reads_as_unit`); a unit that does is taken however long the sentence writes it
 TOO_LONG = "the value or the unit given is longer than any a step takes"
 STATES = ("proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped")
@@ -236,7 +237,7 @@ def plan_schema(content: dict[str, Any]) -> dict[str, Any]:
     }
     # a value the sentence fixes by a relation of values it writes: the relation and the quotes of its inputs, in its order; the server
     # computes the value and shows the working (ADR-0207)
-    derived = {"type": "object", "properties": {"relation": {"type": "string", "enum": list(DERIVED_INPUTS)},
+    derived = {"type": "object", "properties": {"relation": {"type": "string", "enum": list(RELATIONS)},
                                                 "inputs": {"type": "array", "items": text}},
                "required": ["relation", "inputs"], "additionalProperties": False}
     step = {"type": "object", "properties": {"tool": {"type": "string", "enum": tool_names(content)}, "args": args, "quote": text,

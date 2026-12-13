@@ -62,6 +62,7 @@ from .part_shell import SOLVER, second_solver_check, twin_not_run
 from .part_size_study import solve_study
 from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
 from .part_standing import standing_of
+from .stopwatch import pieces, reset, timed
 from .wing_shape import ShapeError
 
 STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, REFINE_STAGE, STUDY_STAGE, CASES_STAGE, "twin")  # what `part_solve.solve`
@@ -200,6 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--most", type=int, default=MOST_ELEMENTS, help=f"refuse a part of more elements than this, fewer past 8 plies (default {MOST_ELEMENTS:,})")
     args = parser.parse_args(argv)
     began = time.monotonic()
+    reset()  # the pieces timed are this job's alone
     done: list[str] = []
     timings: dict[str, float] = {}
     clock: dict = {"stage": None, "at": began}
@@ -211,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
             timings[f"{clock['stage']}_s"] = round(now - clock["at"], 1)
         clock.update(stage=stage, at=now)
         _write(args.progress, {"stage": stage, "done": list(done), "stages": list(STAGES), "outputs": {}, "coupon": None, "attempt": None,
-                               "timings": dict(timings)})
+                               "timings": {**timings, **pieces()}})  # the stages' seconds, then what they were spent on (`stopwatch`)
 
     def end(status: str, message: str, outputs: dict | None = None, summary: dict | None = None) -> int:
         progress(None)
@@ -286,19 +288,22 @@ def main(argv: list[str] | None = None) -> int:
             except Exception:
                 traceback.print_exc()
                 answer["checks"].append({**twin_not_run("it stopped on a fault of its own"), "name": BUCKLING_TWIN})
-    standing = standing_of(answer, part_map, setup)  # the answer's own checks read into one standing (ADR-0186 amendment 1)
+    with timed("standing_s"):
+        standing = standing_of(answer, part_map, setup)  # the answer's own checks read into one standing (ADR-0186 amendment 1)
     if standing is not None:
         answer["standing"] = standing
     _write(report, answer)
     outputs = {OUTPUT_KEY: str(report.resolve())}
     try:  # the model as an Abaqus and an Ansys file (ADR-0180): a solve whose files cannot be written is still a solve
-        outputs.update({key: str(path.resolve()) for key, path in write_files(solved, args.out).items()})
+        with timed("model_files_s"):
+            outputs.update({key: str(path.resolve()) for key, path in write_files(solved, args.out).items()})
     except Exception:
         traceback.print_exc()
     try:  # each element's and node's values for the page's 3D view (ADR-0223): a solve whose field cannot be written is still a solve
         shown = size_study["samples"][size_study["shown"]] if size_study is not None else None
-        outputs[FIELD_KEY] = str(write_field(solved, args.out, shows=None if shown is None else {
-            "swept": "size", "size": size_study["size"], "value": shown["value"], "unit": size_study["unit"]}).resolve())
+        with timed("result_field_s"):
+            outputs[FIELD_KEY] = str(write_field(solved, args.out, shows=None if shown is None else {
+                "swept": "size", "size": size_study["size"], "value": shown["value"], "unit": size_study["unit"]}).resolve())
     except Exception:
         traceback.print_exc()
     outputs.update({key: str(path.resolve()) for key, path in sample_fields.items()})  # each sample's, for the study's slider
