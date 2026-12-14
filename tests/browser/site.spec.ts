@@ -618,8 +618,14 @@ test("the page's own script takes the words' entrance over and leaves the mark t
   // refreshed in the middle of the stage, the frame that stands there is drawn and the hero's sign is not
   await toStage(page, 0.2);
   await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "1");
+  const place = await page.evaluate(() => window.scrollY);
   await page.reload();
-  await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "1");
+  // The browser puts a reloaded page back where it was, and the stage is read there. The two are read together, so a run
+  // that fails says which did not happen: WebKit's run of 2026-12-14 on ff3fcda read frame 0 here, twice, and nothing
+  // said where the page was.
+  const after = () =>
+    page.evaluate((was) => ({ back: Math.abs(window.scrollY - was) <= 1, y: Math.round(window.scrollY), frame: document.querySelector<HTMLElement>(".an-stage")!.dataset.frame }), place);
+  await expect.poll(after).toMatchObject({ back: true, frame: "1" });
   await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
   await expect.poll(() => shown(page, "#top .an-hero-inner")).toBe(0);
   await expect(page.locator(".an-stage .an-scroll")).toHaveCSS("opacity", "0");
