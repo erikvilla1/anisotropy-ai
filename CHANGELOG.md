@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- The site starts a statement that names no section on the one model, or answers it when it is a question, with no pick of a section: `ANISOTROPY_START_ON_MODEL` is on in `wrangler.jsonc` (ADR-0206 amendment 38; the founder's choice of 2026-12-13, after the AI check passed).
 - `scripts/create-check-writer.py` makes the login `check_writer`, or gives it a new password: it may insert into `model_calls` and nothing else, for the runs that keep what they spent (`CHECK_COST_DATABASE_URL`, ADR-0120 amendment 3). Until now it was made by hand and had no way to be re-keyed; the cost reader's login step takes `read_only=False` for it.
 - A part held nowhere under loads that balance one another, such as a tie pulled from both ends by its fittings, is solved held only against moving as a whole, with a note saying so (ADR-0169 amendment 17, proposed); the part page says a largest fibre stress that is the same in tension and in compression once, with both places (ADR-0172 amendment 14). One question joins the part bank.
 - Two orchestrator bank questions (a tube with one size; a tube spar) say in their judge sentence that a CAD line proposing the sizes not given for approval, naming no value, meets them (ADR-0191 amendment 26; no question weakened).
