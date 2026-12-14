@@ -7910,7 +7910,7 @@
     "judge": "States one flat panel 280 mm by 190 mm with no hole and asks nothing back: how far it bows is the question the part's agents answer once it is drawn, never asked back of the engineer; the rivets, the clamped edges and the airflow are left to the agents and are not listed as unread",
     "shown": []
    },
-   "source": "made up for a question back that asks the statement's own result (ADR-0206 amendment 36), 2026-12-14"
+   "source": "made up for a question back that asks the statement's own result (ADR-0206 amendment 37), 2026-12-14"
   }
  ]
 }

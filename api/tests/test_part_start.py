@@ -681,7 +681,7 @@ def test_a_plans_line_names_a_size_up_to_its_first_comma_unless_two_sizes_would_
     "Does it buckle under the load?",
 ])
 def test_a_question_back_that_asks_for_a_result_is_the_agents_work_and_is_refused(question):
-    # the shape's planner asks only what the shape needs; a result is worked out once the part is drawn (ADR-0206 amendment 36)
+    # the shape's planner asks only what the shape needs; a result is worked out once the part is drawn (ADR-0206 amendment 37)
     statement = "A flat access cover, 300 x 180 mm, bolted all round, under 3 kPa: how far does it bow at the middle? " + question
     checked = part_start.check_start(started(question=question), statement)
     assert not checked.ok and not checked.question and checked.said is None

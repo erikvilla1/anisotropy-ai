@@ -432,7 +432,7 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
     return out
 
 
-# What a question back of the shape's planner may not ask (ADR-0206 amendment 36): a result. It asks only what the shape needs, where
+# What a question back of the shape's planner may not ask (ADR-0206 amendment 37): a result. It asks only what the shape needs, where
 # the statement's sizes fit two readings; how far the part moves, its stresses, whether it fails or buckles and its frequencies are the
 # part's agents' to work out once it is drawn, from the same statement, never asked back of the engineer who asked them.
 # A word a shape's own question may hold (a twisted blade; is it safe to read a size so) is not on the list.
