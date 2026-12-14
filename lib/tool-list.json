@@ -1161,8 +1161,8 @@
    "takes_for": {}
   },
   {
-   "id": "coupon_plate.row",
-   "name": "row",
+   "id": "coupon_plate.setting",
+   "name": "setting",
    "group": "coupon_plate",
    "kind": "changes",
    "fits": [
@@ -1172,9 +1172,87 @@
    "doors": [
     "planner"
    ],
-   "words": "Set a row of the form, by its key: a size, the material, a ply's angle, the element size.",
+   "words": "Set a row of how the model is tested and meshed, by its key: the test and its standard, the loading type and its value, the grips, the strain measurement, the element size.",
    "takes": {
-    "key": "the row's key, from those listed",
+    "key": "the row's key, from the rows listed with this tool",
+    "value": "the value as the sentence writes it, or a choice of the row's",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "row",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.size",
+   "name": "size",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Set a row of the coupon's or the plate's size, by its key: a length, a width, a thickness, a span, a hole's diameter, the tabs.",
+   "takes": {
+    "key": "the row's key, from the rows listed with this tool",
+    "value": "the value as the sentence writes it, or a choice of the row's",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "row",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.material",
+   "name": "material",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Set a row of the ply material or of the failure check, by its key: the library material, an own material's constants, G13 and G23, the failure criterion.",
+   "takes": {
+    "key": "the row's key, from the rows listed with this tool",
+    "value": "the value as the sentence writes it, or a choice of the row's",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "row",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.stack",
+   "name": "stack",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Set a row of the plies, by its key: one ply's angle, whether the stack is mirrored, the ply thickness.",
+   "takes": {
+    "key": "the row's key, from the rows listed with this tool",
     "value": "the value as the sentence writes it, or a choice of the row's",
     "unit": "the unit written beside it, or null"
    },

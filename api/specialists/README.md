@@ -36,8 +36,9 @@ project it plans for, its tools in the order the model is shown them, the agents
 
 - `specialist.md`: front matter `name`, `shown_as`, `does`, `model`, `effort`, `tools` (ids), `skills`; then its words for each
   planner under a line `## <planner>`.
-- A tool is owned by one agent at most. A tool no agent owns yet is its planner's own (the coupon's `row`, which holds the
-  material and more, stays with its planner).
+- A tool is owned by one agent at most. A tool no agent owns yet would be its planner's own; since ADR-0210 amendment 3 none
+  is left: the coupon's and plate's old `row` is four steps, `material` (Composite), `size` (CAD), `stack` (Layup) and `setting`
+  (FEA), each setting only its owner's rows (`planner.row_tool`).
 - Optimization is read-only: it owns only tools of the kind `reads`, and no planner is made of it yet (the orchestrator gives it a
   stage of its own). Composite started read-only too and took a part's `material` and `criterion` (ADR-0210 amendment 2). An agent with no words has no `## <planner>` section.
 - Report (ADR-0192) is read-only too, and part of no planner: it is asked in a call of its own (`specialists.AGENT_CALLS`), whose
