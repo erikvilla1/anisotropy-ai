@@ -51,7 +51,7 @@ const NOT_IN_TEMPLATE: [RegExp, string][] = [
   [/\b(?:oval|elliptic(?:al)?|square|rectangular|not round)\b/, "Only round outlines, or a strip across the panel, for now. A flush repair is round or a strip cut straight across the panel; a patch on top is round or a strip across the panel."],
   [/\bcurved?\b|\bcurvature\b|\bcylinder\b/, "A curved laminate isn't in the template yet. The laminate is flat here."],
   [/\bbacking\b|\bdoubler\b|\bboth (?:faces|sides)\b|\bunderneath\b/, "A backing isn't in the template yet. The repair is made from the top face, with no backing or second patch."],
-  [/\boff[- ]?cent(?:re|er)\b|\bmove the (?:repair|patch|hole|damage)\b|\bnear the edge\b|\bat the edge\b/, "The repair stays at the panel's middle for now. Moving it isn't in the template yet. To bring the edges closer to it, say “make the panel narrower”."],
+  [/\boff[- ]?cent(?:re|er)\b|\bmove the (?:repair|patch|hole|damage)\b|\bnear the edge\b|\bat the edge\b/, "The repair stays at the panel's middle for now. Moving it isn't in the template yet. To bring the edges closer to it, say “make the panel smaller”."],
 ];
 const THICKNESS = /\b(thick(?:er|ness)?|thin(?:ner)?)\b/;
 const REMOVE = /\b(remove|removing|delete|drop|get rid of|lose|without|no)\b|\btake\b.*\b(?:out|away|off)\b|\boff\b/;
@@ -210,6 +210,28 @@ function readSteps(clause: string, shape: RepairShapeMap): Read {
   return null;
 }
 
+const PANEL_SIZE = /\b(?:bigger|larger|smaller|enlarge[sd]?|grow|shrink)\b/;
+/** "make the panel bigger", "the panel 20 % larger", "the panel 50 mm smaller": a panel said bigger or smaller, with neither its length nor
+ * its width named, is both, changed alike (ADR-0157 amendment 1); asked how much where the clause gives no amount. Null for any other. */
+function panelAlike(clause: string, shape: RepairShapeMap, named: string[]): Read {
+  const sizes = ["panel_length", "panel_width"];
+  if (named.length || !/\bpanel\b/.test(clause) || !PANEL_SIZE.test(clause) || !sizes.every((k) => sizeOf(shape, k))) return null;
+  const grow = GROW.test(clause), shrink = SHRINK.test(clause);
+  if (grow === shrink) return null;
+  const sign: 1 | -1 = shrink ? -1 : 1;
+  const word = shrink ? "smaller" : "bigger";
+  const percent = /(\d+(?:\.\d+)?)\s*%/.exec(clause);
+  if (percent) {
+    const factor = percentFactor(percent[1], sign);
+    return factor === null ? { refused: "That leaves no panel." } : { changes: sizes.map((size) => ({ action: "scale", size, factor: Number(factor) })) };
+  }
+  const amount = new RegExp(String.raw`${LEN}\s*(?:bigger|larger|smaller)\b`).exec(clause) ?? new RegExp(String.raw`\bby\s+${LEN}`).exec(clause);
+  if (amount) return { changes: sizes.map((size) => ({ action: "add", size, value: Number(amount[1]) * sign, ...unitPart(amount[2]) })) };
+  if (/\d/.test(clause)) return null;
+  const e = examples(shape);
+  return { ask: `How much ${word}, in its length and its width alike? For example: “the panel 10 % ${word}” or “the panel ${e.amount} ${word}”.` };
+}
+
 /** A size changed by one clause: by a percent or a factor, by an amount, or to a value. */
 function readSize(clause: string, shape: RepairShapeMap): Read {
   const e = examples(shape);
@@ -227,6 +249,8 @@ function readSize(clause: string, shape: RepairShapeMap): Read {
     const unit = unitPart(both[2] ?? both[4]);
     return { changes: [{ action: "set", size: "panel_length", value: Number(both[1]), ...unit }, { action: "set", size: "panel_width", value: Number(both[3]), ...unit }] };
   }
+  const alike = panelAlike(clause, shape, named);
+  if (alike) return alike;
   // "each step 20 % longer", "the panel 10 % wider"
   const percent = /(\d+(?:\.\d+)?)\s*%/.exec(clause);
   if (percent) {
