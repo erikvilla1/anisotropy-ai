@@ -6,6 +6,7 @@ import { Grid, Line, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { PartDrawing } from "@/lib/studio-api";
 import { firstDisplay, markWords, nearestCorner, probeLines, scaleOf, showsWords, type Display, type PartField } from "@/lib/part-field";
+import { drawnCorners, drawnHoles, isWall, nearestPick, pickKey, type DrawnHole, type PartPick } from "@/lib/part-pick";
 import { FitCamera } from "@/components/studio/fit-camera";
 import { WebGLMissing, webglAvailable } from "@/components/studio/webgl-missing";
 import { useCanvasSlots } from "./canvas-slots";
@@ -21,12 +22,22 @@ const SPOT = "#f5a524"; // where it fails first (ADR-0172 amendment 8): the wing
 const PEAK = "#7cb7ff"; // where the largest fibre stress is (ADR-0172 amendment 9), apart from where it fails first
 const MARK = "#ffffff"; // the largest displacement's node, or where mode 1 moves most (ADR-0223)
 const LEGEND_ROOM = 200; // the field's legend's width beside the model, kept clear when the model is framed (ADR-0223)
+const PICKED = "#ffffff"; // a hole's rim, an edge or a corner pointed at or picked (ADR-0172 amendment 13)
+const POINTER_PX = 7; // how near a hole's rim or an edge, in pixels on the screen, a point on a wall picks it; a corner half as far again
 
 type Pointer = { x: number; y: number };
+type Pointed = ThreeEvent<PointerEvent> | ThreeEvent<MouseEvent>;
+
+/** The millimetres the pointer's reach covers where it meets the part: `POINTER_PX` pixels at the depth of the point hit. */
+function reach(event: Pointed): number {
+  const camera = event.camera as THREE.PerspectiveCamera;
+  const height = (event.nativeEvent.target as HTMLElement | null)?.clientHeight || window.innerHeight || 600;
+  return ((2 * event.distance * Math.tan(((camera.fov ?? 32) * Math.PI) / 360)) / height) * POINTER_PX;
+}
 
 function Wall({ id, positions, triangles, rgb, lit, touched, onPoint, onPick }: {
   id: string; positions: number[]; triangles: number[]; rgb: readonly [number, number, number]; lit: boolean; touched: boolean;
-  onPoint: (id: string | null, pointer: Pointer | null) => void; onPick: (event: ThreeEvent<MouseEvent>, id: string) => void;
+  onPoint: (event: Pointed | null, id: string) => void; onPick: (event: ThreeEvent<MouseEvent>, id: string) => void;
 }) {
   const geometry = useMemo(() => {
     const g = new THREE.BufferGeometry();
@@ -39,12 +50,54 @@ function Wall({ id, positions, triangles, rgb, lit, touched, onPoint, onPick }: 
   const colour = useMemo(() => new THREE.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace), [rgb]);
   return (
     <mesh geometry={geometry} onClick={(e) => onPick(e, id)}
-      onPointerMove={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; onPoint(id, { x: e.nativeEvent.clientX, y: e.nativeEvent.clientY }); }}
-      onPointerOut={() => { document.body.style.cursor = ""; onPoint(null, null); }}>
+      onPointerMove={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; onPoint(e, id); }}
+      onPointerOut={() => { document.body.style.cursor = ""; onPoint(null, id); }}>
       <meshStandardMaterial color={colour} side={THREE.DoubleSide} roughness={0.62} metalness={0} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1}
         emissive={lit ? POINTED : touched ? TOUCHED : "#000000"} emissiveIntensity={lit ? 0.16 : touched ? 0.22 : 0} />
     </mesh>
   );
+}
+
+/** The face a hole's rim bounds, drawn clear and lit faintly when the hole is pointed at or picked: a click inside the hole picks it
+ * (ADR-0172 amendment 13). Laid in the rim's own plane and cut into triangles there, so a rim of any shape is filled. */
+function HoleCap({ hole, lit, onPoint, onPick }: {
+  hole: DrawnHole; lit: boolean; onPoint: (event: Pointed | null, pick: PartPick) => void; onPick: (event: ThreeEvent<MouseEvent>, pick: PartPick) => void;
+}) {
+  const geometry = useMemo(() => capOf(hole.points), [hole.points]);
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+  if (!geometry) return null;
+  const pick = { wall: hole.wall, hole: hole.hole };
+  return (
+    <mesh geometry={geometry} renderOrder={2} onClick={(e) => onPick(e, pick)}
+      onPointerMove={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; onPoint(e, pick); }}
+      onPointerOut={() => { document.body.style.cursor = ""; onPoint(null, pick); }}>
+      <meshBasicMaterial color={PICKED} transparent opacity={lit ? 0.16 : 0} depthWrite={false} side={THREE.DoubleSide} />
+    </mesh>
+  );
+}
+
+/** A closed line's face: its points laid in their own plane (its normal by Newell's sum), cut into triangles there; null for a line of
+ * fewer than three points or none that spans a plane. */
+export function capOf(flat: readonly number[]): THREE.BufferGeometry | null {
+  const points: THREE.Vector3[] = [];
+  for (let i = 0; i + 2 < flat.length; i += 3) points.push(new THREE.Vector3(flat[i], flat[i + 1], flat[i + 2]));
+  if (points.length > 1 && points[0].distanceTo(points[points.length - 1]) < 1e-9) points.pop();
+  if (points.length < 3) return null;
+  const normal = new THREE.Vector3();
+  points.forEach((p, i) => {
+    const q = points[(i + 1) % points.length];
+    normal.x += (p.y - q.y) * (p.z + q.z); normal.y += (p.z - q.z) * (p.x + q.x); normal.z += (p.x - q.x) * (p.y + q.y);
+  });
+  if (normal.lengthSq() === 0) return null;
+  normal.normalize();
+  const u = new THREE.Vector3().crossVectors(normal, Math.abs(normal.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0)).normalize();
+  const v = new THREE.Vector3().crossVectors(normal, u);
+  const faces = THREE.ShapeUtils.triangulateShape(points.map((p) => new THREE.Vector2(p.dot(u), p.dot(v))), []);
+  if (!faces.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(points.flatMap((p) => [p.x, p.y, p.z])), 3));
+  g.setIndex(faces.flat());
+  return g;
 }
 
 function EdgeLine({ points }: { points: number[] }) {
@@ -99,7 +152,8 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
   drawing: PartDrawing;
   colours: Map<string, readonly [number, number, number]>;
   touched: { walls: Set<string>; edges: Set<string> } | null;
-  pointed: string | null; picked: string | null;
+  /** what the pointer is on and what was clicked: a wall, or a hole, an edge or a corner of one (ADR-0172 amendment 13) */
+  pointed: PartPick | null; picked: PartPick | null;
   ring?: PartRing | null;
   /** where it fails first, once solved: the point in the part's millimetres and its words */
   spot?: { at: [number, number, number]; words: string } | null;
@@ -111,8 +165,8 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
   shows?: string;
   /** a wall's name as the page writes it, for the probe */
   wallName?: (id: string) => string;
-  onPoint: (id: string | null, pointer: Pointer | null) => void;
-  onPick: (id: string | null, pointer: Pointer | null) => void;
+  onPoint: (pick: PartPick | null, pointer: Pointer | null) => void;
+  onPick: (pick: PartPick | null, pointer: Pointer | null) => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const spotLabel = useRef<HTMLDivElement>(null);
@@ -150,14 +204,20 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
   const size = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 1e-3);
   const centre: [number, number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
   const cell = niceStep(size / 20);
-  const pick = (event: ThreeEvent<MouseEvent>, id: string) => {
+  // a point on a wall picks the corner, the hole's rim or the edge within the pointer's reach there, else the wall (ADR-0172 amendment 13)
+  const near = (event: Pointed, wall: string): PartPick => nearestPick(drawing, wall, [event.point.x, event.point.y, event.point.z], reach(event));
+  const pick = (event: ThreeEvent<MouseEvent>, picked: PartPick) => {
     if (event.delta > 4) return; // a drag that turned the view, not a click
     event.stopPropagation();
-    onPick(id, { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY });
+    onPick(picked, { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY });
   };
+  const point = (event: Pointed | null, picked: PartPick) => onPoint(event ? picked : null, event ? { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY } : null);
+  const shownPicks = [pointed, picked].filter((p): p is PartPick => p !== null && !isWall(p));
+  const lit = (wall: string) => [pointed, picked].some((p) => p !== null && isWall(p) && p.wall === wall);
   return (
     <div ref={frame} className="studio-canvas part-model" data-testid="part-model" data-drawn="false" data-walls={drawing.walls.filter((w) => w.triangles.length).length}
-      data-picked={picked ?? ""} data-pointed={pointed ?? ""} data-touched={touched ? [...touched.walls].sort().join(" ") : ""}
+      data-picked={pickKey(picked)} data-pointed={pickKey(pointed)} data-touched={touched ? [...touched.walls].sort().join(" ") : ""}
+      data-holes={drawnHoles(drawing).length} data-corners={drawnCorners(drawing).length}
       data-colours={[...colours].map(([id, rgb]) => `${id} ${rgb.join(",")}`).join("; ")}
       data-ring={ring && circle ? `${ring.wall} ${ring.at.join(",")} ${ring.diameter}` : ""} data-spot={spot && strengthMarks ? spot.at.join(",") : ""}
       data-peak={peak && strengthMarks ? peak.at.join(",") : ""} data-field={field && display ? display : ""}
@@ -175,11 +235,16 @@ export function PartModel3D({ drawing, colours, touched, pointed, picked, ring =
         {field && display ? (
           <FieldMesh field={field} display={display} scale={scale} edges={edges}
             onProbe={(next) => { setProbe(next); document.body.style.cursor = next ? "crosshair" : ""; }}
-            onPick={(wall, event) => (wall ? pick(event, wall) : undefined)} />
+            onPick={(wall, event) => (wall ? pick(event, { wall }) : undefined)} />
         ) : drawing.walls.filter((w) => w.triangles.length).map((w) => (
           <Wall key={w.id} id={w.id} positions={w.positions} triangles={w.triangles} rgb={colours.get(w.id) ?? [128, 128, 128]}
-            lit={pointed === w.id || picked === w.id} touched={!!touched?.walls.has(w.id)} onPoint={onPoint} onPick={pick} />
+            lit={lit(w.id)} touched={!!touched?.walls.has(w.id)} onPoint={(event, wall) => point(event, event ? near(event, wall) : { wall })}
+            onPick={(event, wall) => pick(event, near(event, wall))} />
         ))}
+        {field ? null : drawnHoles(drawing).map((h) => (
+          <HoleCap key={`${h.wall}:${h.hole}`} hole={h} lit={shownPicks.some((p) => p.wall === h.wall && p.hole === h.hole)} onPoint={point} onPick={pick} />
+        ))}
+        {field ? null : shownPicks.map((p) => <Picked key={pickKey(p)} drawing={drawing} pick={p} size={size} />)}
         {drawing.edges.map((e) => (touched?.edges.has(`${e.wall}:${e.edge}`)
           ? <Line key={`${e.wall}:${e.edge}`} points={pointsOf(e.points)} color={TOUCHED} lineWidth={3} raycast={() => null} />
           : field ? null : <EdgeLine key={`${e.wall}:${e.edge}`} points={e.points} />))}
@@ -257,3 +322,23 @@ const pointsOf = (flat: number[]): [number, number, number][] => {
   for (let i = 0; i + 2 < flat.length; i += 3) out.push([flat[i], flat[i + 1], flat[i + 2]]);
   return out;
 };
+
+/** What is pointed at or picked, drawn over the part (ADR-0172 amendment 13): a hole's rim or an edge as a white line, a corner as a
+ * white point. */
+function Picked({ drawing, pick, size }: { drawing: PartDrawing; pick: PartPick; size: number }) {
+  if (pick.hole) {
+    const rim = drawnHoles(drawing).find((h) => h.wall === pick.wall && h.hole === pick.hole);
+    return rim ? <Line points={pointsOf(rim.points)} color={PICKED} lineWidth={2.5} depthTest={false} renderOrder={12} transparent raycast={() => null} /> : null;
+  }
+  if (pick.edge) {
+    return <>{drawing.edges.filter((e) => e.wall === pick.wall && e.edge === pick.edge).map((e, i) => (
+      <Line key={i} points={pointsOf(e.points)} color={PICKED} lineWidth={3} depthTest={false} renderOrder={12} transparent raycast={() => null} />
+    ))}</>;
+  }
+  const corner = pick.corner ? drawnCorners(drawing).find((c) => c.wall === pick.wall && c.edges[0] === pick.corner![0] && c.edges[1] === pick.corner![1]) : undefined;
+  return corner ? (
+    <mesh position={corner.at_mm as [number, number, number]} raycast={() => null} renderOrder={12}>
+      <sphereGeometry args={[0.008 * size, 16, 12]} /><meshBasicMaterial color={PICKED} depthTest={false} transparent />
+    </mesh>
+  ) : null;
+}
