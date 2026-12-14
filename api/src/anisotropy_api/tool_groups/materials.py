@@ -35,12 +35,15 @@ ALL = ("coupon", "plate", "wing", "repair", "part")
 # ------------------------------------------------------------------------------------------------- the material library
 
 MATERIAL_ID = {"type": "string", "description": "A material_id from list_materials, e.g. im7-8552"}
-DATASET = {"type": "string", "description": "A dataset_id of that material; leave out for its primary dataset"}
+DATASET = {"type": "string", "description": ("A dataset_id of that material; leave out for its primary dataset. A material tested cold, hot "
+                                              "or hot and wet has a dataset for each environment (list_materials gives each one's environment)")}
 
 LIBRARY: tuple[Tool, ...] = (
     Tool(group="materials", name="list_materials", kind="reads", fits=ALL, doors=("mcp",),
-         words="The materials of Anisotropy's library, each with its dataset, its source's rights class, and whether a coupon setup can "
-               "name it (the `library` row takes that id). Use material_values for a material's constants.",
+         words="The materials of Anisotropy's library, each with its dataset, the test environment its source measured it in (cold, room "
+               "temperature, hot, or hot and wet after moisture uptake), its source's rights class, and whether a coupon setup can name it "
+               "(the `library` row takes that id). Use material_values for a material's constants; for a part that runs hot and wet, name "
+               "the dataset measured hot and wet.",
          input={"type": "object", "properties": {}, "required": []},
          route=Route(method="GET", path="/v1/materials")),
     Tool(group="materials", name="material_values", kind="reads", fits=ALL, doors=("mcp",),

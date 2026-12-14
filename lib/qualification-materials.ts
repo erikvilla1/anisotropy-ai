@@ -115,7 +115,7 @@ const im7Rows: Im7Row[] = [
 ];
 export const qualifiedCarbonIM7: CitedMaterial = {
   id: "im7-8552", name: "IM7 / 8552", family: "Carbon / epoxy", architecture: "Unidirectional · autoclave",
-  datasetId: "ncamp-im7-8552-2019-rtd-measured-v1", dataset: "NCAMP 2019 · measured means",
+  datasetId: "ncamp-im7-8552-2019-rtd-measured-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2019 · measured means",
   conditions: im7Conditions, reviewedOn: "2026-10-10", recordRevision: "2026-10-10.1", elasticInputs,
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
   source: references["im7-data"],
@@ -149,7 +149,7 @@ const im7NormalizedValues: Record<string, { value: number; page: number; detail:
 const normalizedBasis = (basis: string) => basis === "Derived lamina mean" ? "Derived lamina mean · normalized" : "Normalized mean";
 export const qualifiedCarbonIM7Normalized: CitedMaterial = {
   ...qualifiedCarbonIM7,
-  datasetId: "ncamp-im7-8552-2019-rtd-normalized-v1", dataset: "NCAMP 2019 · normalized means", reviewedOn: "2026-12-02", recordRevision: "2026-12-02.1",
+  datasetId: "ncamp-im7-8552-2019-rtd-normalized-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2019 · normalized means", reviewedOn: "2026-12-02", recordRevision: "2026-12-02.1",
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12, with the fibre-dominated values normalized to the 0.0072 in nominal cured ply thickness as NCAMP reports them. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
   recordDetails: [
     qualifiedCarbonIM7.recordDetails![0], qualifiedCarbonIM7.recordDetails![1],
@@ -203,7 +203,7 @@ const im7BasisRows: NcampRow[] = [
 ];
 export const qualifiedCarbonIM7BBasis: CitedMaterial = {
   id: "im7-8552", name: "IM7 / 8552", family: "Carbon / epoxy", architecture: "Unidirectional · autoclave",
-  datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v1", dataset: "NCAMP 2019 · B-basis · measured E1t", strengthBasis: "B-basis",
+  datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2019 · B-basis · measured E1t", strengthBasis: "B-basis",
   conditions: im7Conditions, reviewedOn: "2026-11-20", recordRevision: "2026-11-20.1", elasticInputs,
   application: "Design strengths for the stated material and process at room temperature, dry: B-basis values, which at least 90 % of the material is expected to exceed with 95 % confidence. Two are B-estimates, marked as such. The moduli are the measured means.",
   source: references["im7-stats"],
@@ -223,7 +223,7 @@ export const qualifiedCarbonIM7BBasis: CitedMaterial = {
 // with its values, listed after this one, so a project that names it opens with the values it used.
 export const qualifiedCarbonIM7BBasisNormalized: CitedMaterial = {
   ...qualifiedCarbonIM7BBasis,
-  datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v2", dataset: "NCAMP 2019 · B-basis", reviewedOn: "2026-12-02", recordRevision: "2026-12-02.1",
+  datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v2", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2019 · B-basis", reviewedOn: "2026-12-02", recordRevision: "2026-12-02.1",
   application: "Design strengths for the stated material and process at room temperature, dry: B-basis values, which at least 90 % of the material is expected to exceed with 95 % confidence. Two are B-estimates, marked as such. The moduli are means: E1t normalized to the 0.0072 in ply, the others as measured.",
   recordDetails: [
     ...qualifiedCarbonIM7BBasis.recordDetails!,
@@ -240,7 +240,7 @@ export const qualifiedCarbonIM7BBasisNormalized: CitedMaterial = {
 const t650Conditions = "70 °F (21.1 °C), dry as fabricated. Solvay Cytec Cycom 5320-1 / T650 unidirectional tape, 145 g/m², nominal 33% resin content; NMS 532/5, NPS 85321 baseline cure cycle C.";
 export const qualifiedT650: CitedMaterial = {
   id: "t650-5320-1", name: "T650 / 5320-1", family: "Carbon / epoxy", architecture: "Unidirectional",
-  datasetId: "ncamp-t650-5320-1-2017-rtd-measured-v1", dataset: "NCAMP 2017 · measured means",
+  datasetId: "ncamp-t650-5320-1-2017-rtd-measured-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2017 · measured means",
   conditions: t650Conditions, reviewedOn: "2026-10-10", recordRevision: "2026-10-10.1", elasticInputs,
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
   source: references["t650-data"],
@@ -280,7 +280,7 @@ export const qualifiedT650: CitedMaterial = {
 const bt250Conditions = "70 °F (21.1 °C), dry as fabricated. TenCate BT250E-6 / IM7 GP 12k unidirectional tape, 148 g/m², nominal 33% resin content; NMS 250/1, NPS 81250.";
 export const qualifiedBT250: CitedMaterial = {
   id: "im7-bt250e-6", name: "IM7 / BT250E-6", family: "Carbon / epoxy", architecture: "Unidirectional",
-  datasetId: "ncamp-im7-bt250e-6-2017-rtd-measured-v1", dataset: "NCAMP 2017 · measured means",
+  datasetId: "ncamp-im7-bt250e-6-2017-rtd-measured-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2017 · measured means",
   conditions: bt250Conditions, reviewedOn: "2026-10-10", recordRevision: "2026-10-10.1", elasticInputs,
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
   source: references["bt250-data"],
@@ -320,7 +320,7 @@ export const qualifiedBT250: CitedMaterial = {
 const tc380Conditions = "70 °F (21.1 °C), dry as fabricated. Toray Advanced Composites TC380 / T1100GC 24K unidirectional tape, 120 g/m², nominal 35% resin content; NMS 380/1, NPS 83800.";
 export const qualifiedTC380: CitedMaterial = {
   id: "t1100gc-tc380", name: "T1100GC / TC380", family: "Carbon / epoxy", architecture: "Unidirectional",
-  datasetId: "ncamp-t1100gc-tc380-2025-rtd-measured-v1", dataset: "NCAMP 2025 · measured means",
+  datasetId: "ncamp-t1100gc-tc380-2025-rtd-measured-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2025 · measured means",
   conditions: tc380Conditions, reviewedOn: "2026-10-10", recordRevision: "2026-10-10.1", elasticInputs,
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
   source: references["tc380-data"],
@@ -363,7 +363,7 @@ const rta75 = "75 °F (23.9 °C), ambient";
 const ep2190Conditions = "75 °F (23.9 °C), ambient (60 to 80 °F, 65% RH maximum, 48 h minimum). Syensqo EP2190 / IMS65 24K unidirectional tape, 145 g/m², nominal 35% resin content; NMS 219/1, NPS 82190.";
 export const qualifiedEP2190: CitedMaterial = {
   id: "ims65-ep2190", name: "IMS65 / EP2190", family: "Carbon / epoxy", architecture: "Unidirectional",
-  datasetId: "ncamp-ims65-ep2190-2025-rta-measured-v1", dataset: "NCAMP 2025 · measured means",
+  datasetId: "ncamp-ims65-ep2190-2025-rta-measured-v1", environment: { code: "RTA", temperatureF: 75, moisture: "ambient" }, dataset: "NCAMP 2025 · measured means",
   conditions: ep2190Conditions, reviewedOn: "2026-10-10", recordRevision: "2026-10-10.1", elasticInputs,
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means at ambient room-temperature condition, not design allowables.",
   source: references["ep2190-data"],
@@ -453,6 +453,168 @@ export const nasaCarbonIM7: CitedMaterial = {
     symbol: propertySymbol(key), conditions: `Room temperature, quasi-static; ${detail}.`,
     evidence: `${label}; printed page ${sourcePage - 6}; ${detail}`,
   })),
+};
+
+// Four NCAMP systems entered on 2026-12-14 from their data reports (ADR-0229 amendment 1): the room-temperature measured column
+// is the record; the cold, hot and hot-wet columns are datasets of their own (lib/qualification-environments.json). Every value
+// was read from Table 2-1 and found again in the same environment's measured column of its individual test summary page.
+const backOut = "Table 2-1, measured column; derived from cross-ply tests with a back-out factor";
+
+// Cytec (formerly Advanced Composites Group) MTM45-1 / HTS40 12K unidirectional tape, NCAMP 2016 (Rev B) report.
+const rtd75dry = "75 °F (23.9 °C), dry as fabricated";
+export const qualifiedMTM45HTS40: CitedMaterial = {
+  id: "hts40-mtm45-1", name: "HTS40 / MTM45-1", family: "Carbon / epoxy", architecture: "Unidirectional",
+  datasetId: "ncamp-hts40-mtm45-1-2016-rtd-measured-v1", environment: { code: "RTD", temperatureF: 75, moisture: "dry" }, dataset: "NCAMP 2016 · measured means",
+  conditions: "75 °F (23.9 °C), dry. Cytec (formerly Advanced Composites Group) MTM45-1 / Tenax-E HTS40 F13 12K unidirectional tape, 145 g/m², 32% resin weight; ACGM 1001-14 or NMS 451/14, ACGP 1001-02 \"MH\" cure cycle.",
+  reviewedOn: "2026-12-14", recordRevision: "2026-12-14.1", elasticInputs,
+  application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means, not design allowables; both longitudinal strengths are back-calculated from cross-ply tests.",
+  source: references["mtm45-hts40-data"],
+  recordDetails: [
+    "Cytec (formerly Advanced Composites Group) MTM45-1 resin with Tenax-E HTS40 F13 12K fibre, procured to NMS 451/14; panels fabricated by Bell Helicopter and tested at NIAR; three prepreg lots.",
+    "Test environments are defined on p. 20: RTD is room temperature, dry, and the test summaries print 75 °F. Specimens for dry tests were dried at 160 °F for 120 to 130 h.",
+    "Measured and normalized columns are separate in the report (normalized by the nominal 0.0055 in cured ply thickness; measured average 0.00558 in, p. 22). This record uses the measured RTD column only.",
+    "Table 2-1 gives no direct longitudinal tensile strength: F1t is back-calculated from [0/90] cross-ply (UNT0) tests and F1c from cross-ply (UNC0) tests, each with the [0] modulus (p. 24). The tension Poisson ratio is printed on the longitudinal-tension page (p. 26), labelled ν21t there; it comes from the [0]16 tension test, so it is the major ratio ν12.",
+    "The report's ETD column holds only a short-beam strength, so no ETD dataset is kept. NCAMP states the data is not applicable when the material is not procured to NMS 451/14 (p. 8).",
+  ],
+  properties: ncampProperties([
+    ["E1t", "Longitudinal tensile modulus", 18.76, "Msi", 26, "ASTM D3039-00", "[0]16; 19 specimens, 3 lots", "Fibre direction", "Measured mean"],
+    ["E2t", "Transverse tensile modulus", 1.20, "Msi", 27, "ASTM D3039-00", "[90]16; 20 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["nu12", "Poisson ratio · tension", .318, "—", 26, "ASTM D3039-00", "[0]16; 19 specimens, 3 lots; printed as ν21t on the longitudinal-tension page", "Longitudinal–transverse", "Measured mean"],
+    ["G12", "In-plane shear modulus", .57, "Msi", 30, "ASTM D3518-94", "[+45/-45]2s; 20 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["E1c", "Longitudinal compressive modulus", 17.20, "Msi", 28, "ASTM D6641-01", "[0]16; 19 specimens, 3 lots", "Fibre direction", "Measured mean"],
+    ["E2c", "Transverse compressive modulus", 1.26, "Msi", 29, "Transverse compression; the page prints ASTM D3039-00", "[90]16; 19 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["nu12c", "Poisson ratio · compression", .350, "—", 28, "ASTM D6641-01", "[0]16; 19 specimens, 3 lots", "Longitudinal–transverse", "Measured mean"],
+    ["F1t-derived", "Longitudinal tensile strength · derived", 306.84, "ksi", 24, "UNT0 cross-ply tension; lamina back-calculation with the LT modulus", `${backOut}; [0/90] cross-ply, 19 specimens, 3 lots (p. 31)`, "Fibre direction", "Derived lamina mean"],
+    ["F2t", "Transverse tensile strength", 8.72, "ksi", 27, "ASTM D3039-00", "[90]16; 19 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["F1c-derived", "Longitudinal compressive strength · derived", 195.27, "ksi", 24, "UNC0 cross-ply compression; lamina back-calculation with the LC modulus", `${backOut}; cross-ply, 19 specimens, 3 lots (p. 35)`, "Fibre direction", "Derived lamina mean"],
+    ["F2c", "Transverse compressive strength", 28.29, "ksi", 29, "Transverse compression; the page prints ASTM D3039-00", "[90]16; 19 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["F12-offset", "Shear strength · 0.2% offset", 6.07, "ksi", 30, "ASTM D3518-94", "[+45/-45]2s; 20 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["F12-5pct", "Shear strength · at 5% strain", 10.18, "ksi", 30, "ASTM D3518-94", "[+45/-45]2s; 19 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["SBS", "Short-beam strength", 14.52, "ksi", 40, "ASTM D2344-00E1", "16 plies; 19 specimens, 3 lots", "Interlaminar test", "Measured mean"],
+    ["tply", "Nominal cured ply thickness", .0055, "in", 22, "Normalization CPT", "Nominal cured ply thickness used for normalization; measured average 0.00558 in", "Through thickness", "Reported nominal"],
+    ["density-LT", "Density · longitudinal-tension panels", 1.53, "g/cm³", 26, "Composite density, LT panel summary", "Longitudinal-tension panel summary; not a universal density for every tested panel", "Bulk", "Reported panel property"],
+    ["Vf-LT", "Fibre volume · longitudinal-tension panels", 59.31, "%", 26, "LT panel summary", "Longitudinal-tension panel summary; volume basis", "Bulk", "Reported panel property"],
+    ["Tg-dry", "Glass transition temperature · dry", 397.40, "°F", 24, "DMA (SRM 18-94)", "Dry; lamina summary. Tg is not a maximum service temperature", "Bulk", "Reported transition temperature"],
+    ["Tg-wet", "Glass transition temperature · wet", 332.59, "°F", 24, "DMA (SRM 18-94)", "Wet; lamina summary. Tg is not a maximum service temperature", "Bulk", "Reported transition temperature"],
+  ], rtd75dry),
+};
+
+// Newport Adhesives and Composites NCT4708 / MR60H 300 g/m² unidirectional tape, NCAMP 2011 (Rev A) report.
+export const qualifiedNCT4708: CitedMaterial = {
+  id: "mr60h-nct4708", name: "MR60H / NCT4708", family: "Carbon / epoxy", architecture: "Unidirectional",
+  datasetId: "ncamp-mr60h-nct4708-2011-rtd-measured-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2011 · measured means",
+  conditions: "70 °F (21.1 °C), dry as fabricated. Newport NCT4708 / MR60H unidirectional tape, 300 g/m², nominal 38% resin content; NMS 4708/1, NPS 4708.",
+  reviewedOn: "2026-12-14", recordRevision: "2026-12-14.1", elasticInputs,
+  application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
+  source: references["nct4708-data"],
+  recordDetails: [
+    "Newport Adhesives and Composites NB 4708 resin with Mitsubishi MR60H fibre, 300 g/m², NMS 4708/1 and NPS 4708; tested at NIAR under NCAMP supervision; three prepreg lots.",
+    "Test environments are defined on p. 23: RTD is 70 ± 10 °F, dry. Hot environments are at 180 °F.",
+    "Measured and normalized columns are separate in the report. Normalization uses 0.0126 in, the grand average cured ply thickness of the qualification panels (predicted 0.012 in, p. 29). This record uses the measured RTD column only.",
+    "Longitudinal compressive strength is back-calculated from [90/0/90]3 cross-ply (UNC0) tests by MIL-HDBK-17-1F equation 2.4.2.1 (d); Table 2-1 also prints equation (e), 193.32 ksi at RTD, which has no ETD value. Longitudinal tensile strength is the direct [0]4 test value; the table's cross-ply back-calculations are not entered.",
+    "NCAMP states the data is not applicable when the material is not procured to NMS 4708/1 (p. 9).",
+  ],
+  properties: ncampProperties([
+    ["E1t", "Longitudinal tensile modulus", 20.63, "Msi", 33, "ASTM D3039-00", "[0]4; 18 specimens, 3 lots", "Fibre direction", "Measured mean"],
+    ["E2t", "Transverse tensile modulus", 1.12, "Msi", 34, "ASTM D3039-00", "[90]8; 20 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["nu12", "Poisson ratio · tension", .337, "—", 33, "ASTM D3039-00", "[0]4; 18 specimens, 3 lots", "Longitudinal–transverse", "Measured mean"],
+    ["G12", "In-plane shear modulus", .55, "Msi", 37, "ASTM D3518-94", "[+45/-45]4s; 18 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["E1c", "Longitudinal compressive modulus", 18.80, "Msi", 35, "ASTM D6641-01", "[0]10; 18 specimens, 3 lots", "Fibre direction", "Measured mean"],
+    ["E2c", "Transverse compressive modulus", 1.23, "Msi", 36, "ASTM D6641-01e1", "[90]10; 18 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["nu12c", "Poisson ratio · compression", .355, "—", 35, "ASTM D6641-01", "[0]10; 18 specimens, 3 lots", "Longitudinal–transverse", "Measured mean"],
+    ["F1t", "Longitudinal tensile strength", 366.03, "ksi", 33, "ASTM D3039-00", "[0]4; 18 specimens, 3 lots", "Fibre direction", "Measured mean"],
+    ["F2t", "Transverse tensile strength", 5.75, "ksi", 34, "ASTM D3039-00", "[90]8; 18 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["F1c-derived", "Longitudinal compressive strength · derived", 196.12, "ksi", 31, "UNC0 cross-ply compression; MIL-HDBK-17-1F eq. 2.4.2.1 (d)", `${backOut}; [90/0/90]3 cross-ply, 18 specimens, 3 lots (p. 38)`, "Fibre direction", "Derived lamina mean"],
+    ["F2c", "Transverse compressive strength", 23.98, "ksi", 36, "ASTM D6641-01e1", "[90]10; 18 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["F12-offset", "Shear strength · 0.2% offset", 6.10, "ksi", 37, "ASTM D3518-94", "[+45/-45]4s; 18 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["F12-5pct", "Shear strength · at 5% strain", 7.80, "ksi", 37, "ASTM D3518-94", "[+45/-45]4s; 18 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["SBS", "Short-beam strength", 10.18, "ksi", 40, "ASTM D2344-00E1", "[0]21; 18 specimens, 3 lots", "Interlaminar test", "Measured mean"],
+    ["tply", "Nominal cured ply thickness", .0126, "in", 29, "Normalization CPT", "Grand average cured ply thickness of the qualification panels, used as the nominal for normalization; predicted 0.012 in", "Through thickness", "Reported nominal"],
+    ["density-LT", "Density · longitudinal-tension panels", 1.543, "g/cm³", 33, "Composite density, LT panel summary", "Longitudinal-tension panel summary; not a universal density for every tested panel", "Bulk", "Reported panel property"],
+    ["Vf-LT", "Fibre volume · longitudinal-tension panels", 54.33, "%", 33, "LT panel summary", "Longitudinal-tension panel summary; volume basis", "Bulk", "Reported panel property"],
+    ["Tg-dry", "Glass transition temperature · dry", 297.97, "°F", 31, "DMA (SRM 18-94)", "Dry; lamina summary. Tg is not a maximum service temperature", "Bulk", "Reported transition temperature"],
+    ["Tg-wet", "Glass transition temperature · wet", 238.81, "°F", 31, "DMA (SRM 18-94)", "Wet; lamina summary. Tg is not a maximum service temperature", "Bulk", "Reported transition temperature"],
+  ], rtd70),
+};
+
+// Toray 3960 / T1100GC 71E 24K unidirectional slit tape, NCAMP 2026 (Rev B) report. Room temperature is ambient (RTA), not dried.
+const rta70 = "70 °F (21.1 °C), ambient";
+export const qualified3960: CitedMaterial = {
+  id: "t1100g-3960", name: "T1100G / 3960", family: "Carbon / epoxy", architecture: "Unidirectional",
+  datasetId: "ncamp-t1100g-3960-2026-rta-measured-v1", environment: { code: "RTA", temperatureF: 70, moisture: "ambient" }, dataset: "NCAMP 2026 · measured means",
+  conditions: "70 °F (21.1 °C), ambient (tested as fabricated, kept in laboratory air). Toray 3960 / T1100GC 71E 24K unidirectional slit tape (0.25 inch), 192 g/m², nominal 33.5% resin content; NMS 397/3, NPS 83961.",
+  reviewedOn: "2026-12-14", recordRevision: "2026-12-14.1", elasticInputs,
+  application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means at ambient room-temperature condition, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
+  source: references["3960-data"],
+  recordDetails: [
+    "Toray 3960 resin with T1100G-24000-71E fibre, NMS 397/3 and NPS 83961; panels fabricated at the NIAR ATLAS lab and tested at NIAR; three prepreg lots.",
+    "Test environments are defined on p. 28: RTA is 70 ± 10 °F, ambient, meaning specimens tested as fabricated and stored in laboratory air, not dried. Hot environments are at 180 and 250 °F.",
+    "Measured and normalized columns are separate in the report. Normalization uses 0.0070 in, the panels' average thickness (theoretical 0.0072 in; measured average 0.007005 in, p. 32). This record uses the measured RTA column only.",
+    "Longitudinal compressive strength is back-calculated from [90/0/90] cross-ply (UNC0) tests with a back-out factor (§2.5.4, p. 39). Shear values are from ASTM D3518 [45/-45]4S tests; Table 2-1 also prints V-notched (ASTM D5379) shear values, not entered here.",
+    "Several hot environments were tested on one prepreg lot with six or seven specimens (pp. 37-41, 50). NCAMP states the data is not applicable when the material is not procured to NMS 397/3 (p. 10).",
+  ],
+  properties: ncampProperties([
+    ["E1t", "Longitudinal tensile modulus", 24.73, "Msi", 37, "ASTM D3039-17", "[0]6; 18 specimens, 3 lots", "Fibre direction", "Measured mean"],
+    ["E2t", "Transverse tensile modulus", 1.330, "Msi", 38, "ASTM D3039-17", "[90]12; 18 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["nu12", "Poisson ratio · tension", .3344, "—", 37, "ASTM D3039-17", "[0]6; 18 specimens, 3 lots", "Longitudinal–transverse", "Measured mean"],
+    ["G12", "In-plane shear modulus", .7338, "Msi", 41, "ASTM D3518-18", "[45/-45]4S; 18 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["E1c", "Longitudinal compressive modulus", 21.71, "Msi", 39, "ASTM D6641-16e2", "[0]14; 36 specimens, 3 lots", "Fibre direction", "Measured mean"],
+    ["E2c", "Transverse compressive modulus", 1.386, "Msi", 40, "ASTM D6641-16e2", "[90]14; 19 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["nu12c", "Poisson ratio · compression", .3492, "—", 39, "ASTM D6641-16e2", "[0]14; 18 specimens, 3 lots", "Longitudinal–transverse", "Measured mean"],
+    ["F1t", "Longitudinal tensile strength", 528.7, "ksi", 37, "ASTM D3039-17", "[0]6; 18 specimens, 3 lots", "Fibre direction", "Measured mean"],
+    ["F2t", "Transverse tensile strength", 9.399, "ksi", 38, "ASTM D3039-17", "[90]12; 18 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["F1c-derived", "Longitudinal compressive strength · derived", 280.8, "ksi", 39, "UNC0 cross-ply compression; lamina back-out factor (§2.5.4)", "[90/0/90] cross-ply; 18 specimens, 3 lots; measured RTA column", "Fibre direction", "Derived lamina mean"],
+    ["F2c", "Transverse compressive strength", 38.01, "ksi", 40, "ASTM D6641-16e2", "[90]14; 19 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["F12-offset", "Shear strength · 0.2% offset", 8.119, "ksi", 41, "ASTM D3518-18", "[45/-45]4S; 18 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["F12-5pct", "Shear strength · at 5% strain", 13.43, "ksi", 41, "ASTM D3518-18", "[45/-45]4S; 18 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["SBS", "Short-beam strength", 16.83, "ksi", 50, "ASTM D2344-16", "[0]14; 18 specimens, 3 lots", "Interlaminar test", "Measured mean"],
+    ["tply", "Nominal cured ply thickness", .0070, "in", 32, "Normalization CPT, §1.5.8", "Panel average thickness used as the nominal for normalization; theoretical 0.0072 in, measured average 0.007005 in", "Through thickness", "Reported nominal"],
+    ["density-LT", "Density · longitudinal-tension panels", 1.572, "g/cm³", 37, "Composite density, LT panel summary", "Longitudinal-tension panel summary; not a universal density for every tested panel", "Bulk", "Reported panel property"],
+    ["Vf-LT", "Fibre volume · longitudinal-tension panels", 57.86, "%", 37, "LT panel summary", "Longitudinal-tension panel summary; volume basis", "Bulk", "Reported panel property"],
+    ["resin-LT", "Resin content · longitudinal-tension panels", 34.05, "%", 37, "LT panel summary", "Longitudinal-tension panel summary; mass basis", "Bulk", "Reported panel property"],
+    ["Tg-dry", "Glass transition temperature · dry", 373.37, "°F", 33, "ASTM D7028", "Dry; lamina summary. Tg is not a maximum service temperature", "Bulk", "Reported transition temperature"],
+    ["Tg-wet", "Glass transition temperature · wet", 306.95, "°F", 33, "ASTM D7028", "Wet; lamina summary. Tg is not a maximum service temperature", "Bulk", "Reported transition temperature"],
+  ], rta70),
+};
+
+// Toray Cetex TC1225 (low-melt PAEK) / T700GC 12K unidirectional slit tape, NCAMP 2026 (Rev A) report. A thermoplastic; room
+// temperature is ambient (RTA). The report's 400 °F column is "for informational purposes only" and is not entered.
+export const qualifiedTC1225: CitedMaterial = {
+  id: "t700gc-tc1225", name: "T700GC / TC1225", family: "Carbon / PAEK", architecture: "Unidirectional · thermoplastic",
+  datasetId: "ncamp-t700gc-tc1225-2026-rta-measured-v1", environment: { code: "RTA", temperatureF: 70, moisture: "ambient" }, dataset: "NCAMP 2026 · measured means",
+  conditions: "70 °F (21.1 °C), ambient (kept in laboratory air, not dried). Toray Cetex TC1225 (low-melt PAEK) / T700GC 12K unsized-fibre unidirectional slit tape (0.25 inch), 145 g/m², nominal 34% resin content; NMS 122/2, NPS 81225 (automated fibre placement).",
+  reviewedOn: "2026-12-14", recordRevision: "2026-12-14.1", elasticInputs,
+  application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means at ambient room-temperature condition, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
+  source: references["tc1225-data"],
+  recordDetails: [
+    "Toray Cetex TC1225 low-melt PAEK thermoplastic with T700GC-12K fibre, NMS 122/2 and NPS 81225 (automated fibre placement); panels fabricated at the NIAR ATLAS lab and tested at NIAR; three prepreg lots.",
+    "Test environments are defined on p. 23: RTA is 70 ± 10 °F, ambient. Hot environments are at 275 °F; the report's 400 °F (ETA2) column is marked \"for informational purposes only\" (p. 29) and is not entered.",
+    "Measured and normalized columns are separate in the report. Normalization uses the theoretical 0.0054 in consolidated ply thickness; the measured average was 0.0055 in (p. 27). This record uses the measured RTA column only.",
+    "Longitudinal compressive strength is back-calculated from [90/0]4S cross-ply (UNC0) tests with a back-out factor (§2.5.4, p. 35). Table 2-1 also gives DSC Tg 292.66 °F and a peak melting temperature of 590.61 °F (p. 29).",
+    "The wet and hot-ambient columns at 275 °F were tested on one prepreg lot with six specimens for most properties (pp. 33-37, 45). NCAMP states the data is not applicable when the material is not procured to NMS 122/2 (p. 9).",
+  ],
+  properties: ncampProperties([
+    ["E1t", "Longitudinal tensile modulus", 19.65, "Msi", 33, "ASTM D3039-17", "[0]8; 19 specimens, 3 lots", "Fibre direction", "Measured mean"],
+    ["E2t", "Transverse tensile modulus", 1.316, "Msi", 34, "ASTM D3039-17", "[90]16; 18 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["nu12", "Poisson ratio · tension", .3499, "—", 33, "ASTM D3039-17", "[0]8; 19 specimens, 3 lots", "Longitudinal–transverse", "Measured mean"],
+    ["G12", "In-plane shear modulus", .6157, "Msi", 37, "ASTM D3518-18", "[45/-45]4S; 19 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["E1c", "Longitudinal compressive modulus", 17.44, "Msi", 35, "ASTM D6641-16e2", "[0]20; 18 specimens, 3 lots", "Fibre direction", "Measured mean"],
+    ["E2c", "Transverse compressive modulus", 1.386, "Msi", 36, "ASTM D6641-16e2", "[90]20; 18 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["nu12c", "Poisson ratio · compression", .3389, "—", 35, "ASTM D6641-16e2", "[0]20; 18 specimens, 3 lots", "Longitudinal–transverse", "Measured mean"],
+    ["F1t", "Longitudinal tensile strength", 400.0, "ksi", 33, "ASTM D3039-17", "[0]8; 23 specimens, 3 lots", "Fibre direction", "Measured mean"],
+    ["F2t", "Transverse tensile strength", 14.07, "ksi", 34, "ASTM D3039-17", "[90]16; 18 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["F1c-derived", "Longitudinal compressive strength · derived", 208.8, "ksi", 35, "UNC0 cross-ply compression; lamina back-out factor (§2.5.4)", "[90/0]4S cross-ply; 20 specimens, 3 lots; measured RTA column", "Fibre direction", "Derived lamina mean"],
+    ["F2c", "Transverse compressive strength", 32.86, "ksi", 36, "ASTM D6641-16e2", "[90]20; 18 specimens, 3 lots", "Transverse direction", "Measured mean"],
+    ["F12-offset", "Shear strength · 0.2% offset", 6.320, "ksi", 37, "ASTM D3518-18", "[45/-45]4S; 19 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["F12-5pct", "Shear strength · at 5% strain", 10.36, "ksi", 37, "ASTM D3518-18", "[45/-45]4S; 18 specimens, 3 lots", "1–2 plane", "Measured mean"],
+    ["SBS", "Short-beam strength", 15.40, "ksi", 45, "ASTM D2344-22", "[0]34; 19 specimens, 3 lots", "Interlaminar test", "Measured mean"],
+    ["tply", "Nominal cured ply thickness", .0054, "in", 27, "Normalization CPT, §1.5.8", "Theoretical consolidated ply thickness used for normalization; measured average 0.0055 in", "Through thickness", "Reported nominal"],
+    ["density-LT", "Density · longitudinal-tension panels", 1.587, "g/cm³", 33, "Composite density, LT panel summary", "Longitudinal-tension panel summary; not a universal density for every tested panel", "Bulk", "Reported panel property"],
+    ["Vf-LT", "Fibre volume · longitudinal-tension panels", 59.98, "%", 33, "LT panel summary", "Longitudinal-tension panel summary; volume basis", "Bulk", "Reported panel property"],
+    ["resin-LT", "Resin content · longitudinal-tension panels", 32.36, "%", 33, "LT panel summary", "Longitudinal-tension panel summary; mass basis", "Bulk", "Reported panel property"],
+    ["Tg-dry", "Glass transition temperature · ambient", 291.18, "°F", 29, "DMA, ASTM D7028", "As made, ambient moisture (DMA); lamina summary. Tg is not a maximum service temperature", "Bulk", "Reported transition temperature"],
+    ["Tg-wet", "Glass transition temperature · wet", 271.52, "°F", 29, "DMA, ASTM D7028", "Wet; lamina summary. Tg is not a maximum service temperature", "Bulk", "Reported transition temperature"],
+  ], rta70),
 };
 
 // NCAMP woven fabric records. Warp is axis 1, fill is axis 2. Measured RTD column only;
