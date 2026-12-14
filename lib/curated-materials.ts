@@ -319,8 +319,9 @@ export function materialDatasets(material: CitedMaterial): CitedMaterial[] {
  * the library page need not load the form to know which materials link there. tests/curated-materials.test.ts keeps the
  * two equal. */
 export const couponWorkspaceMaterialIds: ReadonlySet<string> = new Set([
-  "7781-5245c", "7781-ea9396", "agp370-3501-6s", "as4-3501", "as4-8552", "as4-8552s-pw", "as4-apc2", "hts40-tc250", "im6g-3501-6",
-  "im7-8552", "im7-977-3", "im7-bt250e-6", "ims65-ep2190", "m10e-3783", "t1100gc-tc380", "t650-5320-1", "t650-5320-1-pw", "x840-z60-pw",
+  "7781-5245c", "7781-ea9396", "agp370-3501-6s", "as4-3501", "as4-8552", "as4-8552s-pw", "as4-apc2", "hts40-mtm45-1", "hts40-tc250",
+  "im6g-3501-6", "im7-8552", "im7-977-3", "im7-bt250e-6", "ims65-ep2190", "m10e-3783", "mr60h-nct4708", "t1100g-3960", "t1100gc-tc380",
+  "t650-5320-1", "t650-5320-1-pw", "t700gc-tc1225", "x840-z60-pw",
 ]);
 
 // Original import stays intact in materials.ts. This disposition is an audit, not
