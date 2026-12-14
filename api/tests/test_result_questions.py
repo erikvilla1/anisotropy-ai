@@ -357,15 +357,15 @@ def test_a_plates_value_at_its_centre_or_a_point_and_a_height_through_the_thickn
     assert words.request["place"] == {"point": "centre", "through": {"z": "bottom"}}
     mm = at_place("S13 at x = 20, y = 30 at 1.5 mm below the mid-plane", place("point", quantity="S13", x="20", y="30", height="-1.5"), hole=False)
     assert mm.request["place"] == {"point": [20.0, 30.0], "through": {"z": -1.5}}
-    share = at_place("sigma_x at the centre at z = -3h/8", place("centre", quantity="sigma_x", height="-3h/8"), hole=False)
+    share = at_place("sigma_x in the centre at z = -3h/8", place("centre", quantity="sigma_x", height="-3h/8"), hole=False)
     assert share.request["place"]["through"] == {"fraction": -0.375}
 
 
 @pytest.mark.parametrize("message, where, reason", [
-    ("sigma_x at the centre at z = h/4", place("centre", quantity="sigma_x", height="h/2"), "the height holds 2"),
-    ("sigma_x at the centre at z = h", place("centre", quantity="sigma_x", height="h"), "outside the laminate"),
-    ("sigma_x at the centre at the quarter height", place("centre", quantity="sigma_x", height="quarter"), "is not a height"),
-    ("sigma_x at the centre at 2 mm", place("centre", quantity="sigma_x", height="3"), "the height holds 3"),
+    ("sigma_x in the centre at z = h/4", place("centre", quantity="sigma_x", height="h/2"), "the height holds 2"),
+    ("sigma_x in the centre at z = h", place("centre", quantity="sigma_x", height="h"), "outside the laminate"),
+    ("sigma_x in the centre at the quarter height", place("centre", quantity="sigma_x", height="quarter"), "is not a height"),
+    ("sigma_x in the centre at 2 mm", place("centre", quantity="sigma_x", height="3"), "the height holds 3"),
     ("stress along the load at x = 5, y = 5, z = h/4", place("point", x="5", y="5", height="h/4"), "the laminate's stress is the mean"),
     ("tau_xz at the centre", place("centre", quantity="tau_xz"), "no ply or height through the thickness is named"),
 ])

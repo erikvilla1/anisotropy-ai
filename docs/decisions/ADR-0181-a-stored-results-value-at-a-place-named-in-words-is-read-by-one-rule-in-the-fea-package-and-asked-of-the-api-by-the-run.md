@@ -76,7 +76,7 @@
 
 ## Amendment 2, 2026-12-09 (a plate's value at its centre and at a height through the thickness, asked in words)
 
-**Context.** Plate problems are asked of at the plate's centre and at heights through its thickness: the deflection at the centre, a ply's stress on the top or bottom surface or at a share of the thickness, the shear through the thickness on the mid-plane. The reader of this record could place each of them (a point, `"centre"`, a height `z`), but the model's typed request could not ask for them: its place quantities were the laminate's means, a ply's σ₁, σ₂ and τ₁₂ and the displacement's size, a ply's quantity needed a ply named, and a height could not be written. A height is most often given as a share of the thickness, which the model is not shown. In a live test the chat could not read a stress asked at a height at all.
+**Context.** Plate problems are asked of at the plate's centre and at heights through its thickness: the centre's deflection, a ply's stress on the top or bottom surface or at a share of the thickness, the shear through the thickness on the mid-plane. The reader of this record could place each of them (a point, `"centre"`, a height `z`), but the model's typed request could not ask for them: its place quantities were the laminate's means, a ply's σ₁, σ₂ and τ₁₂ and the displacement's size, a ply's quantity needed a ply named, and a height could not be written. A height is most often given as a share of the thickness, which the model is not shown. In a live test the chat could not read a stress asked at a height at all.
 
 **Options.**
 - The model converts a share of the thickness into millimetres. Rejected: the model is shown no size of the model, and a number it computes is not a number the message writes.

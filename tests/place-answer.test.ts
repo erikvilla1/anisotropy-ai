@@ -65,8 +65,8 @@ const reading = (answer: Record<string, unknown>) => readPlaceReading({ job_id: 
   frame: "x and y are the model's own coordinates in mm", axes: "the model's axes (x, y)", elements: [{ element: "P.1", centroid: [99.5, 99.5] }], ...answer }] });
 
 test("a plate's question at its centre, at a height or on its mid-plane is a place; a value asked of an element or ply is not", () => {
-  for (const asked of ["how far does it deflect at the centre", "sigma_x at the centre on the bottom surface (z = -h/2)", "sigma_y at the center at z = h/3",
-    "tau_yz at the middle of the edge y = 0, on the mid-plane", "w at the centre", "τxz on the mid-plane at x = 0, y = 30", "U3 at the centre"]) assert.ok(asksPlace(asked), asked);
+  for (const asked of ["how far does it deflect at the centre", "sigma_x in the centre on the bottom surface (z = -h/2)", "sigma_y at the center at z = h/3",
+    "tau_yz halfway along the edge y = 0, on the mid-plane", "w at the centre", "τxz on the mid-plane at x = 0, y = 30", "U3 at the centre"]) assert.ok(asksPlace(asked), asked);
   for (const asked of ["what is τxz in ply 2 at element 120", "sigma_x in ply 4", "move the load to the middle", "put the pressure on the top surface"]) {
     assert.ok(!asksPlace(asked), asked);
   }
