@@ -40,6 +40,8 @@ is solved once for each of its values, each as any setup is (`part_cases.solve_c
 case's, with every case's numbers as its `cases`. A setup with its own load cases (ADR-0169 amendment 13) is solved once for each
 (`part_cases.solve_load_cases`, the same stage); the answer is the governing case's, with every case beside it as its `load_cases`,
 and the twin, the standing and the files are that case's. Nothing here computes a result: `part_solve`, `part_shell` and the studies do.
+A done job's outcome also holds its `record` (`part_record.record_of`, ADR-0170 amendment 4): the part, the mesh that answered and the
+seconds in derived numbers, for what a later job can learn from it; never among the outputs, and stored nowhere by the service.
 """
 
 from __future__ import annotations
@@ -57,6 +59,7 @@ from .part_field import OUTPUT_KEY as FIELD_KEY
 from .part_field import write_field
 from .part_hole_study import SETTLE_STAGE
 from .part_mesh_study import STUDY_STAGE, study
+from .part_record import record_of
 from .part_modes import BUCKLING_TWIN, modes_twin_check
 from .part_settle import DISPLACEMENT_CHECK, REFINE_STAGE, settle
 from .part_shell import SOLVER, second_solver_check, twin_not_run
@@ -74,6 +77,7 @@ STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, REFINE_STAGE, STUDY_ST
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 EARLY = "part-result-early.json"
+RECORD_KEY = "record"  # the outcome's key for the job in derived numbers (`part_record`, ADR-0170 amendment 4)
 EARLY_KEY = "part_result_early"  # the key the progress lists the answer under while a second solver still checks it (ADR-0170
 # amendment 3): the part-result as the solve left it, with no second solver's check and no standing yet. The outcome never lists it
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
@@ -220,11 +224,13 @@ def main(argv: list[str] | None = None) -> int:
         _write(args.progress, {"stage": stage, "done": list(done), "stages": list(STAGES), "outputs": dict(early), "coupon": None, "attempt": None,
                                "timings": {**timings, **pieces()}})  # the stages' seconds, then what they were spent on (`stopwatch`)
 
-    def end(status: str, message: str, outputs: dict | None = None, summary: dict | None = None) -> int:
+    def end(status: str, message: str, outputs: dict | None = None, summary: dict | None = None, record: dict | None = None) -> int:
         progress(None)
+        if record is not None:
+            record["timings"] = {**timings, **pieces()}  # every stage has ended by now
         _write(args.result, {"status": status, "message": message, "result": message if status == "done" else None, "coupon": None,
                              "attempt": None, "outputs": outputs or {}, "documents": None, "seconds": round(time.monotonic() - began, 1),
-                             "summary": summary})
+                             "summary": summary, **({RECORD_KEY: record} if record is not None else {})})
         print(f"{status}: {message}", flush=True)
         return 0 if status == "done" else 2
 
@@ -322,7 +328,12 @@ def main(argv: list[str] | None = None) -> int:
                **({"cases": len(cases["cases"])} if cases is not None else {}),
                **({"samples": len(size_study["samples"]), "best": size_study["best"]} if size_study is not None else {}),
                **({"load_cases": len(load_cases["cases"]), "governing_case": load_cases["governing"]} if load_cases is not None else {})}
-    return end("done", headline(answer), outputs, summary)
+    try:  # the job in derived numbers, for what a later job can learn from it (amendment 4): a solve with no record is still a solve
+        record = record_of(part_map, setup, answer, {}, asked_size_mm=size if isinstance(size, (int, float)) else None)
+    except Exception:
+        traceback.print_exc()
+        record = None
+    return end("done", headline(answer), outputs, summary, record)
 
 
 if __name__ == "__main__":

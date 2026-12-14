@@ -119,6 +119,17 @@ def test_the_job_writes_the_part_result_the_solve_answers_and_its_stages_as_they
             "calculix_read_s", "twin_compare_s", "standing_s", "model_files_s", "result_field_s"} == set(spent) == set(PIECES)
     assert all(seconds >= 0.0 for seconds in spent.values()) and sum(spent.values()) <= outcome["seconds"] + 0.1 * len(spent)
     assert all(piece.endswith("_s") for piece in PIECES), "the page's steps leave out a timing whose name ends _s"
+    # the job in derived numbers (ADR-0170 amendment 4, `part_record`): in the outcome, never among the outputs a job files
+    record = outcome["record"]
+    assert record["schema"] == "anisotropy.part-job-record.v1" and "record" not in outcome["outputs"]
+    assert record["part"]["walls"] == 1 and record["part"]["narrowest_span_mm"] == 20.0 and record["part"]["holes"] == 0
+    assert record["layup"]["plies_most"] == len(CROSS_PLY) and record["layup"]["angle_share"]["other"] == 0.0
+    assert record["mesh"]["asked_size_mm"] == 10.0 and record["mesh"]["answered_size_mm"] == 4.44444 and record["mesh"]["elements"] == 2208
+    assert record["mesh"]["elements_across_narrowest"] == round(20.0 / 4.44444, 4)
+    assert record["study"]["settled"] and [m["elements"] for m in record["study"]["meshes"]] == [m["elements"] for m in settled["meshes"]]
+    assert record["checks"]["twin"] is True and record["standing"] == standing.get("verdict")
+    assert record["solver"] == {"name": SOLVER, "factors": "superlu"} and record["timings"] == progress["timings"]
+    assert "im7" not in json.dumps(record).lower() and "W1" not in json.dumps(record), "no material and no wall is named"
 
 
 @needs_gmsh
