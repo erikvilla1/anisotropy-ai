@@ -86,7 +86,7 @@ export function SizeStudyOffer() {
       </p>
     );
   }
-  const unit = about.unit === "degrees" ? "°" : about.unit;
+  const unit = about.unit === "degrees" ? "°" : about.unit === "percent" ? "%" : about.unit;
   return (
     <form className="part-study-form" data-testid="part-study-form" onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <label className="part-study-field part-study-wide">
@@ -186,7 +186,7 @@ export function SizeStudyDetails({ study, picked, onPick }: { study: SizeStudy; 
   const rows = studyRows(study);
   const buckling = study.samples.some((s) => s.numbers?.buckling_factor !== null && s.numbers?.buckling_factor !== undefined);
   const web = study.samples.some((s) => s.numbers?.web_mm !== null && s.numbers?.web_mm !== undefined);
-  const unit = study.unit === "degrees" ? "°" : study.unit;
+  const unit = study.unit === "degrees" ? "°" : study.unit === "percent" ? "%" : study.unit;
   return (
     <section className="studio-panel part-study-details" data-testid="part-study-details">
       <p className="cv-eyebrow">Study · {role}</p>
@@ -229,7 +229,7 @@ function StudyChart({ study, role, picked, onPick }: { study: SizeStudy; role: s
   const rows = studyRows(study);
   const solved = chart.points.filter((p) => p.y !== null);
   const line = solved.map((p, i) => `${i ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y!).toFixed(1)}`).join("");
-  const unit = study.unit === "degrees" ? "°" : study.unit;
+  const unit = study.unit === "degrees" ? "°" : study.unit === "percent" ? "%" : study.unit;
   const best = study.best === null ? null : study.samples[study.best];
   return (
     <svg className="part-study-chart" viewBox={`0 0 ${W} ${H}`} role="img" data-testid="part-study-chart"
