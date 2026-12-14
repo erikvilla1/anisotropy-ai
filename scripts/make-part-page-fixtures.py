@@ -35,6 +35,14 @@ shown sample's values by element and the last one's as GET /v1/part-solves/{id}/
 
     python scripts/make-part-page-fixtures.py --study
 
+With `--drawn` it writes what a hole picked on the design library's flat wing rib is named and changed from (ADR-0172 amendment 13):
+the rib drawn from its description with what each move became (POST /v1/part-drawings, its file left out), the drawn file read as the
+page reads it (POST /v1/part-maps, with the drawing's holes, edges and corners, ADR-0167 amendment 18), and the rib drawn again with its
+lightening holes 25 mm across (POST /v1/part-redrawings, kept to what the page reads of it), one file (flat-wing-rib-drawn.json). It
+needs no STEP file.
+
+    python scripts/make-part-page-fixtures.py --drawn
+
 With `--references` it writes what the part's chat is answered from for a question of rules or theory (ADR-0127 amendment 1): POST
 /v1/workspace/theory-sections with `about` "part", as the page asks it, for the bank's questions of the pages and one the pages do not
 cover (part-references.json). It needs no STEP file; `--api` names another address of the API.
@@ -171,6 +179,27 @@ def study() -> None:
     print("best", found["best"], "shown", found["shown"], polls[-1]["message"])
 
 
+def drawn() -> None:
+    """The library's flat wing rib drawn, read and drawn again at another size of its lightening holes, as the page asks each."""
+    design = json.loads(Path("library/designs/flat-wing-rib.json").read_text(encoding="utf-8"))
+    status, _, answer = asked("POST", "/v1/part-drawings", {"description": design["recipe"]})
+    assert status == 200 and answer["state"] == "drawn" and answer["features"], answer
+    _, _, read = asked("POST", "/v1/part-maps", {"file_base64": answer["file_base64"]})
+    assert read["state"] == "read", read
+    read["run_id"] = None
+    setup = {"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []}
+    status, _, again = asked("POST", "/v1/part-redrawings", {"description": design["recipe"], "sizes": {"hole_d_mm": 25}, "design": design["id"],
+                                                             "part_map": read["map"], "setup": setup})
+    assert status == 200 and again["state"] == "drawn", again
+    drawing = {key: answer[key] for key in ("state", "description", "map", "features")}
+    redrawn = {key: again[key] for key in ("state", "description", "setup", "not_found", "design", "map", "features")}
+    written("flat-wing-rib-drawn", "Answers of the API for the part page's browser test of a hole picked and changed (ADR-0172 amendment 13), "
+            "from the design library's flat wing rib: drawn (its file left out), read, and drawn again with its lightening holes 25 mm "
+            "across; written by scripts/make-part-page-fixtures.py --drawn from a running API", {"drawn": drawing, "read": read, "redrawn": redrawn})
+    print({h["id"]: h.get("diameter_mm") for h in read["map"]["walls"][0]["holes"]}, len(read["drawing"]["holes"]), len(read["drawing"]["corners"]),
+          sorted(answer["features"]), {h["id"]: h.get("diameter_mm") for h in again["map"]["walls"][0]["holes"]})
+
+
 def polled(started_with: dict, route: str = "/v1/part-repairs") -> list[dict]:
     """A job started and polled until it ends: each state and stage once, and the end; the run ids taken out. Polled often, since the
     check, the site and the hand working each take a second or two."""
@@ -247,6 +276,8 @@ if __name__ == "__main__":
         API = sys.argv[sys.argv.index("--api") + 1]
     if "--references" in sys.argv[1:]:
         references()
+    elif "--drawn" in sys.argv[1:]:
+        drawn()
     elif "--study" in sys.argv[1:]:
         study()
     elif "--field" in sys.argv[2:]:

@@ -287,6 +287,39 @@ def test_a_design_used_is_its_description_at_the_statements_sizes_with_where_eac
     assert carry["change"]["placed"] == ["450 mm chord", "three lightening holes of 1 in diameter", "three lightening holes of 1 in diameter"]
 
 
+NACA_STATEMENT = "Create a composite UAV wing rib, NACA 2412, with a 450 mm chord and interfaces for two spars."
+
+
+@pytest.mark.parametrize("shares, sizes", [
+    ((("camber_percent", "2"), ("camber_position_percent", "40"), ("thickness_percent", "12")), {"camber_percent": 2, "camber_position_percent": 40, "thickness_percent": 12}),
+    ((("camber_percent", "2"), ("camber_position_percent", "40")), {"camber_percent": 2, "camber_position_percent": 40}),  # 12 is the design's own
+])
+def test_a_naca_airfoil_named_by_its_digits_gives_the_library_ribs_three_shares_of_its_chord(shares, sizes):
+    # ADR-0215 amendment 4: the rib's airfoil is three sizes in percent of the chord, and a designation the statement writes gives them
+    raw = using(size("chord_mm", "450", "mm", "450 mm chord"), *(size(name, value, None, "NACA 2412") for name, value in shares))
+    drawn = []
+    checked = part_start.check_start(raw, NACA_STATEMENT, lambda description: drawn.append(description), SHOWN, RECIPES)
+    assert checked.ok, checked.reasons
+    change = checked.steps[0]["change"]
+    assert change["description"]["sizes"] == {**RIB_DESIGN["recipe"]["sizes"], "chord_mm": 450, **sizes} and drawn == [change["description"]]
+    assert change["sources"]["camber_percent"] == {"source": "said", "quote": "NACA 2412"}
+    assert " 2 %" in checked.steps[0]["line"] and " 40 %" in checked.steps[0]["line"], "a share is said in percent"
+
+
+@pytest.mark.parametrize("raw, says", [
+    (using(size("camber_percent", "4", None, "NACA 2412")), "4 is not a number the sentence writes"),  # not the designation's digit
+    (using(size("camber_percent", "2412", None, "NACA 2412")), "the size camber_percent is a share of the chord from 0 to 100 %, not 2412 %"),
+    (using(size("chord_mm", "450", "mm", "450 mm chord")), None),  # the designation given to no share is no number of a size: unread, not refused
+    (using(size("camber_percent", "2", None, "NACA 2412"), size("thickness_percent", "12", None, "450 mm chord")), "12 is not a number the sentence writes"),
+])
+def test_a_naca_share_the_designation_does_not_give_is_refused(raw, says):
+    checked = part_start.check_start(raw, NACA_STATEMENT, None, SHOWN, RECIPES)
+    if says is None:
+        assert checked.ok, checked.reasons
+    else:
+        assert not checked.ok and any(says in reason for reason in checked.reasons), checked.reasons
+
+
 @pytest.mark.parametrize("raw, says", [
     (using(design="tube-spar"), "the design 'tube-spar' is not one of the designs shown"),
     (using(quote="aircraft rib"), "the use_design step's quote its quote is not words of the sentence"),
@@ -375,7 +408,10 @@ def test_where_the_designs_own_lengths_do_not_fit_they_follow_the_largest_length
     sizes = checked.steps[0]["change"]["description"]["sizes"]
     own = RIB_DESIGN["recipe"]["sizes"]
     assert len(drawn) == 2 and drawn[0]["rear_spar_at_mm"] == own["rear_spar_at_mm"], "the design's own values are tried first"
-    assert sizes == {"chord_mm": 300, "hole_count": 3, **{name: round(own[name] * 300 / 450, 2) for name in own if name not in ("chord_mm", "hole_count")}}
+    # only lengths follow: the airfoil's shares of its chord stay as the design has them (ADR-0215 amendment 4)
+    assert sizes == {**own, "chord_mm": 300, "hole_count": 3,
+                     **{name: round(own[name] * 300 / 450, 2) for name in own if name.endswith("_mm") and name != "chord_mm"}}
+    assert sizes["thickness_percent"] == 12 and sizes["camber_percent"] == 0
     assert sizes["rear_spar_at_mm"] == 195 and sizes["hole_d_mm"] == 20
     change = checked.steps[0]["change"]
     assert change["design"]["sizes"] == sizes and change["sources"]["rear_spar_at_mm"] == {"source": "agent", "quote": None}

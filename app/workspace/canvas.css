@@ -538,6 +538,15 @@
 .part-repair-details .part-repair-table td { font-variant-numeric: tabular-nums; }
 .part-wall-readout { width: min(320px, calc(100% - 16px)); }
 .part-wall-readout p { margin: 6px 0 0; line-height: 1.5; color: #cfcfcf; }
+/* a picked hole's named sizes (ADR-0172 amendment 14): each its design's words over its value, its unit and Draw */
+.part-pick-sizes { display: grid; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--cv-hair); }
+.part-pick-size { display: grid; gap: 4px; margin: 0; }
+.part-pick-size label { color: #cfcfcf; font-size: 12.5px; line-height: 1.4; }
+.part-pick-size-row { display: flex; gap: 8px; align-items: center; }
+.part-pick-size-row input { width: 96px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text);
+  font-variant-numeric: tabular-nums; }
+.part-pick-unit { min-width: 2ch; color: var(--muted); font-size: 12.5px; }
+.part-pick-readout p.part-pick-note { color: var(--muted); font-size: 12.5px; }
 /* the file's name in the title's place, in the type of the wing's and the repair's name (not the small capitals of a title's label) */
 .cv-shell .cv-title > .part-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 0 2px 1px; color: var(--text);
   font-family: var(--font); font-size: 18px; font-weight: 600; letter-spacing: -0.012em; line-height: 1.25; text-transform: none; }

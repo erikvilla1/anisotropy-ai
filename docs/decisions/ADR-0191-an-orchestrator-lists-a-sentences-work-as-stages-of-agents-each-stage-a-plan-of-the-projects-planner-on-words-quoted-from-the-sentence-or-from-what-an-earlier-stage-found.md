@@ -325,3 +325,37 @@ Not changed here: a sentence that names a part of the library with no size, list
 
 **Evidence.** `cd api && uv run pytest -q tests/test_orchestrator.py tests/test_orchestrator_bank.py tests/test_specialists*.py tests/test_assistant_questions.py tests/test_practice_bank.py`: 303 passed, two new tests on made-up sentences (the Composite agent left out and kept; the Layup agent added before a part, and not added on a held part or where a stage names it). No evidence yet from a real model: one run of the orchestrator's bank is owed.
 
+## Amendment 25, 2026-12-14 (a question back may name the nearest thing done here, as a question and with no stage; not yet confirmed by the founder)
+
+**Context.** After amendment 24 the answer checker asked five questions again on main (run 49187645212). "send the wing results to my professor" got no stage and one question: sending is not done here, would a report to send oneself help. The bank's judge sentence forbade any offer of a report, so the answer was marked a fail.
+
+**Options.**
+1. Keep the sentence and take the offer out of the instructions. Rejected: the question says what is not done and what to ask instead, which is what the answer criteria ask of a refusal (ADR-0121); the fault amendment 22 named was work put in the ask's place or a second question, and neither happens here.
+2. **Chosen.** The judge sentence allows one question that names the one thing done here nearest the ask, and still forbids a report or check stage and any other work.
+
+**Decision.** The bank question's judge sentence is rewritten so; nothing the orchestrator is told changes. Amendment 24's example stands: an ask with nothing near it on offer (ordering material) is answered with what would be done on the part.
+
+**Evidence.** The checker's run above holds the answer; it grades it again from its store. No evidence yet beyond that one answer.
+
+## Amendment 26, 2026-12-14 (a CAD stage's line says the sizes not given are proposed; not yet confirmed by the founder)
+
+**Context.** In the same run (49187645212) two sentences stated a shape and left out a size it needs (a tube with no length, a spar with no wall thickness). The stages were right, but the CAD stage's line said nothing of the missing size, so the card read as if nothing was owed. The part start already proposes a size not given and shows it for approval (ADR-0215), and the line for a named library design already says so.
+
+**Options.**
+1. The list asks for the size before any stage. Rejected by the part start's owner: the CAD stage's own plan proposes the size, and asks only when it cannot.
+2. Code appends the words to the line. Rejected: code does not know which sizes a shape needs before the CAD stage plans.
+3. **Chosen.** The instructions say it: where a CAD stage draws a shape and the sentence does not write a size the shape needs, the line says the sizes not given are proposed for approval, names no value for them, and the list never asks for one.
+
+**Decision.** One sentence in `api/specialists/orchestrator/specialist.md`, with a made-up example (a channel). No bank question changes: the two questions' judges already read that no size is invented.
+
+**Evidence.** `tests/test_orchestrator.py -k words_are_the_fixtures` holds the new words. No evidence yet from a real model: the two questions are to be asked again.
+
+## Amendment 27, 2026-12-14 (amendment 24's two rules in the other order; not yet confirmed by the founder)
+
+**Context.** The answer checker's next run on main (49191721439) got a stage of the Layup, Composite and FEA agents for a part of a material family named in two words, with no constant, strength or criterion in the sentence. The model had named the Composite and FEA agents; amendment 24's first rule (the Composite agent leaves a stage that has the Layup agent and gives it no work) ran before its second (the Layup agent is added before a part is held), so the first found no Layup agent and left the Composite agent in.
+
+**Options.** Accept the Composite agent for a family name: rejected, a family name is no constant to work with, and the Layup agent's plan asks which material is meant. **Chosen:** run the second rule first.
+
+**Decision.** `orchestrator.settled_agents` adds the Layup agent, then settles the Composite agent. No word the orchestrator is told changes.
+
+**Evidence.** `tests/test_orchestrator.py`: a made-up stage of the Composite and FEA agents on a part not yet held comes out as the Layup and FEA agents. No evidence yet from a real model.

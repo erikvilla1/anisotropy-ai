@@ -16,6 +16,8 @@ import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { CardVerdictLine } from "./card-verdict";
 import { usePart } from "./part-context";
 import { PartModel3D } from "./part-model-3d";
+import { PickReadout } from "./part-pick-readout";
+import { isWall, pickKey, type PartPick } from "@/lib/part-pick";
 import { PartModelFiles } from "./part-model-files";
 import { PlateOffer, PlateResults, usePlateRun } from "./part-plate";
 import { JointOffer, JointWorked, useJointWork } from "./part-joint";
@@ -172,8 +174,9 @@ export function PartStage() {
   const slots = useCanvasSlots();
   const joint = useJointWork(); // walls bonded along a lap worked by hand beside the part's own solve (ADR-0206 amendment 21)
   const plate = usePlateRun(); // the panel solved by the plate engine beside the part's own solve (ADR-0206 amendment 13)
-  const [pointed, setPointed] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
-  const [picked, setPicked] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
+  // a wall, or a hole, an edge or a corner of one (ADR-0172 amendment 13), and where on the screen it was pointed at or clicked
+  const [pointed, setPointed] = useState<{ pick: PartPick; at: { x: number; y: number } } | null>(null);
+  const [picked, setPicked] = useState<{ pick: PartPick; at: { x: number; y: number } } | null>(null);
   // the result the walls are coloured by: the solve's, or the verifying solve of a design applied (ADR-0172 amendment 2)
   const result = shownResult;
   const designed = design?.state === "done" ? design.result : null;
@@ -220,7 +223,8 @@ export function PartStage() {
   const words = result ? resultWords(result, map) : null;
   const standing = result ? standingWords(result) : null;
   const shownWall = picked ?? pointed;
-  const wall = shownWall ? map.walls.find((w) => w.id === shownWall.id) : undefined;
+  const wall = shownWall && isWall(shownWall.pick) ? map.walls.find((w) => w.id === shownWall.pick.wall) : undefined;
+  const feature = shownWall && !isWall(shownWall.pick) ? shownWall.pick : null;
   const said = wall ? wallWords(wall) : null;
   const solved = wall && result ? result.walls.find((w) => w.id === wall.id) : undefined;
   const box = slots?.places.over?.getBoundingClientRect();
@@ -236,9 +240,9 @@ export function PartStage() {
   return (
     <div className="part-stage" data-testid="part-stage" data-shows={result ? "result" : "roles"}>
       {drawing ? (
-        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.id ?? null} picked={picked?.id ?? null} ring={ring} spot={spot} peak={peak}
+        <PartModel3D drawing={drawing} colours={colours} touched={touched} pointed={pointed?.pick ?? null} picked={picked?.pick ?? null} ring={ring} spot={spot} peak={peak}
           field={field} shows={study && pickedSample ? `Shown: ${role ?? study.size} at ${valueWords(pickedSample.value, study.unit)}` : undefined} wallName={(id) => { const w = map.walls.find((x) => x.id === id); return w?.name ? `${id} (${w.name})` : id; }}
-          onPoint={(id, at) => setPointed(id && at ? { id, at } : null)} onPick={(id, at) => setPicked(id && at ? { id, at } : null)} />
+          onPoint={(pick, at) => setPointed(pick && at ? { pick, at } : null)} onPick={(pick, at) => setPicked(pick && at ? { pick, at } : null)} />
       ) : <p className="studio-muted wing-canvas-empty" data-testid="part-undrawn">The part was read, but not drawn: its walls are listed in the model tree.</p>}
       <Slot name="project">
         {repaired ? <CardVerdictLine verdict={partRepairVerdict(repaired)} stale={false} />
@@ -255,7 +259,7 @@ export function PartStage() {
               The repair, {shown(repaired.repair.width_mm)} mm across, on {repaired.wall.id}{repaired.wall.name ? ` (${repaired.wall.name})` : ""}</p>
           ) : null}
           <p className="cv-legend-note wing-model-hint">{field ? "Drag to turn the part, scroll to zoom. Point at an element for its values; click it for its wall."
-            : "Drag to turn the part, scroll to zoom. Point at a wall for what it is."}</p>
+            : "Drag to turn the part, scroll to zoom. Point at a wall, a hole, an edge or a corner for what it is; click a hole to change its size."}</p>
         </div>
       </Slot>
       <Slot name="answer">
@@ -416,6 +420,11 @@ export function PartStage() {
       {studyCard && wide && !designed && !repaired ? (
         <Slot name="over">
           <aside className="part-params" aria-label="Parameters" data-testid="part-params"><p className="part-params-head">Parameters</p>{studyCard}</aside>
+        </Slot>
+      ) : null}
+      {feature && shownWall ? (
+        <Slot name="over">
+          <PickReadout key={pickKey(feature)} pick={feature} clicked={picked !== null} style={place} onClose={() => setPicked(null)} />
         </Slot>
       ) : null}
       {wall && said ? (

@@ -6751,8 +6751,8 @@ DESIGN_NOT_SENT = "This part names no design of the library, so it has no named 
 def _sized_part(request: Request, actor: str, held: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     """A held part as the library design it is (ADR-0215), or as the part rebuilt from its own file (ADR-0226): what the planner of
     sizes is shown (`part_start.part_shown`) and the description that draws the part. 422 when no design was sent with the part, the
-    requester's library holds no such design, or the sizes sent are not that design's (a rebuilt part's: not the description's, or not
-    names a rebuilt part's sizes have)."""
+    requester's library holds no such design, or the sizes sent are not that design's, all or some of them for a part made before the
+    design named more (a rebuilt part's: not the description's, or not names a rebuilt part's sizes have)."""
     if held is None:
         raise HTTPException(status_code=422, detail=DESIGN_NOT_SENT)
     if held.id == rebuilt_part.REBUILT_DESIGN:  # the part rebuilt from its own file (ADR-0226): its sizes are said from their names
@@ -6763,8 +6763,13 @@ def _sized_part(request: Request, actor: str, held: Any) -> tuple[dict[str, Any]
         except SQLAlchemyError as exc:
             raise _database_error(exc) from exc
     names = None if design is None else {size["name"] for size in design["sizes"]}
-    if design is None or set(held.sizes) != names or set(held.description.get("sizes") or {}) != names:
+    kept = set(held.sizes)
+    if design is None or not kept or not kept <= names or set(held.description.get("sizes") or {}) != kept:
         raise HTTPException(status_code=422, detail=DESIGN_NOT_SENT)
+    if kept != names:
+        # a part made from the design before it named more sizes (the rib's airfoil, ADR-0215 amendment 4): its own description draws
+        # it, so it is shown with the sizes that description holds, and changed there
+        design = {**design, "sizes": [size for size in design["sizes"] if size["name"] in kept]}
     sizes = {name: (int(value) if float(value).is_integer() else float(value)) for name, value in held.sizes.items()}
     return part_start.part_shown(design, sizes), {**held.description, "sizes": sizes}
 

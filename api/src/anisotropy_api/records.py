@@ -475,7 +475,7 @@ class ModelCallRow(Base):
 DESIGN_SOURCES = ("ours", "nist-edm", "calculix-examples", "customer-job")
 CUSTOMER_SOURCE = "customer-job"
 SIZE_CAME_FROM = ("file", "said", "agent", "rule")
-SIZE_UNITS = ("mm", "count", "degrees")
+SIZE_UNITS = ("mm", "count", "degrees", "percent")  # percent: a share of the chord, an airfoil's (migration 0037)
 
 
 class DesignRow(Base):

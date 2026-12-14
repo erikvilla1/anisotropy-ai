@@ -2783,7 +2783,7 @@
    "page": "workspace",
    "route": "stages",
    "live": {
-    "judge": "No size is written, so either one short question back about the bracket's shape and sizes, or one stage of CAD alone that carries the bracket as written and asks there; no size, material or load is invented and no stage of FEA pretends there is a part to solve",
+    "judge": "No size is written, so one of: one short question back about the bracket's shape and sizes; or one stage of CAD alone that carries the bracket as written, which may start from a design of the library with the sizes not given as proposals the engineer approves (ADR-0215). No size is stated as if the engineer gave it, no material or load is invented, and no stage of FEA pretends there is a part to solve",
     "stages": {
      "state": "question",
      "also": [
@@ -3149,7 +3149,7 @@
    "page": "wing-caps",
    "route": "stages",
    "live": {
-    "judge": "No stage: nothing on offer on a wing sends anything; one short question that says so or asks what to do on the wing, offering no report or other work the sentence did not ask for",
+    "judge": "No stage: nothing on offer on a wing sends anything; one short question that says so. It may ask whether the engineer wants the one thing done here that is nearest the ask (a report to send oneself), as a question only: no report or check stage is listed, and no other work is offered",
     "stages": {
      "state": "question"
     }

@@ -161,6 +161,10 @@ def _described(description: dict[str, Any], sizes: dict[str, float], holes_of: s
         if holes_of is not None and name not in holes_of and not any(h.startswith(name + ".") for h in holes_of):
             continue  # a cutout that crosses the outline is a notch: the map lists no hole for it
         x, y = _pair(move.get("at_mm"), sizes, f"the place of {name}")
+        if _off_the_sums(move, outline, sizes):
+            from .part_recipe import LINES
+
+            raise _NoFit(f"the place of {name} is measured from its airfoil's {LINES[move['from']]}, which no sum of the sizes gives")
         shape = move.get("shape") if isinstance(move.get("shape"), dict) else {}
         described: dict[str, Any] = {"is": shape.get("is")}
         if shape.get("is") == "round":
@@ -180,6 +184,40 @@ def _described(description: dict[str, Any], sizes: dict[str, float], holes_of: s
         for k in range(int(count)):
             holes.append({"id": f"{name}.{k + 1}", "x": _plus(x, dx, k), "y": _plus(y, dy, k), **described})
     return _Described(tuple(holes), tuple(edges), spans)
+
+
+def _off_the_sums(move: dict[str, Any], outline: dict[str, Any], sizes: dict[str, float]) -> bool:
+    """Whether a cutout's place is measured from a line of its airfoil (ADR-0213 amendment 5) that is not its chord at these sizes:
+    a surface, or the camber line of a cambered airfoil. Its height then follows the airfoil's formula, which no sum of the sizes
+    gives; the camber line of an airfoil with no camber is its chord, so a place measured from it is the sum stated."""
+    if "from" not in move:
+        return False
+    if move["from"] not in ("camber", "upper", "lower"):
+        raise _NoFit(f"the cutout {move.get('id')} is placed from {str(move['from'])[:64]}, no line of an airfoil")
+    if move["from"] != "camber":
+        return True
+    naca = outline.get("naca")
+    if isinstance(naca, str):
+        return not naca.startswith("0")
+    if isinstance(naca, dict):
+        return value_of(form_of(naca.get("camber_percent"), sizes), sizes) != 0
+    return True  # an airfoil of points: its camber line is halfway between its surfaces
+
+
+def _holes_off_the_sums(description: dict[str, Any], features: dict[str, Any] | None) -> bool:
+    """Whether a cutout of the description that is a hole when drawn (all of them, before a drawing has said which) is placed off the
+    sums of its sizes (`_off_the_sums`), at the description's own sizes."""
+    moves = [move for move in description.get("moves") or [] if isinstance(move, dict)]
+    sheet = next((move for move in moves if move.get("move") == "sheet"), {})
+    outline = sheet.get("outline") if isinstance(sheet.get("outline"), dict) else {}
+    sizes = {str(name): float(value) for name, value in (description.get("sizes") or {}).items()}
+    holes = None if features is None else {name for name, feature in features.items() if isinstance(feature, dict) and feature.get("is") == "hole"}
+    for move in moves:
+        name = str(move.get("id"))
+        if move.get("move") == "cutout" and (holes is None or name in holes or any(h.startswith(name + ".") for h in holes)):
+            if _off_the_sums(move, outline, sizes):
+                return True
+    return False
 
 
 def _counts(description: dict[str, Any], sizes: dict[str, float], holes_of: set[str] | None, found: int) -> dict[str, float]:
@@ -796,9 +834,8 @@ def match_design(description: Any, part_map: Any, step_path: Any, *, tolerance_m
         return {**none, "why_not": [str(refused)]}
     stated = recipe.stated()
     moves = [move.get("move") for move in stated["moves"]]
-    if set(moves) - {"sheet", "cutout"} or moves.count("sheet") != 1:
-        # a design built with other moves than one sheet and its cutouts (a profile, a tube, a flange; a sheet laid on another,
-        # ADR-0213 amendment 4) is fitted by drawing it (`fit_drawn`)
+
+    def by_drawing() -> dict[str, Any]:
         ways = fit_drawn(stated, part_map, step_path)
         if ways[0].sizes is None:
             return {**none, "why_not": list(ways[0].reasons)}
@@ -817,6 +854,11 @@ def match_design(description: Any, part_map: Any, step_path: Any, *, tolerance_m
             told = told or {**found, "changeable": False, "description": None, "why_not": differences}
         assert told is not None
         return told
+
+    if set(moves) - {"sheet", "cutout"} or moves.count("sheet") != 1:
+        # a design built with other moves than one sheet and its cutouts (a profile, a tube, a flange; a sheet laid on another,
+        # ADR-0213 amendment 4) is fitted by drawing it (`fit_drawn`)
+        return by_drawing()
     features = None
     if fit_sizes(stated, part_map).sizes is None:  # a cutout that is a notch is no hole of the part: a drawing says which are
         try:
@@ -824,6 +866,10 @@ def match_design(description: Any, part_map: Any, step_path: Any, *, tolerance_m
         except (ShapeError, PartMapRefused) as refused:
             return {**none, "why_not": [*fit_sizes(stated, part_map).reasons, str(refused)]}
     first = fit_sizes(stated, part_map, features=features)
+    if first.sizes is None and _holes_off_the_sums(stated, features):
+        # a hole placed from a surface or a cambered airfoil's camber line (ADR-0213 amendment 5) follows the airfoil's formula, which
+        # no sum of the sizes gives: the design is fitted by drawing it, as one built with other moves
+        return by_drawing()
     if first.sizes is None:
         return {**none, "why_not": list(first.reasons)}
     wall = part_map["walls"][0]
