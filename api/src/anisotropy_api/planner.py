@@ -759,10 +759,16 @@ def run_leaves_out(unread: list[dict[str, str]], *, ran: bool, changes: bool, re
 
 def _span_of(words: str, sentence: str) -> tuple[int, int] | None:
     """Where words copied from the sentence stand in it, compared as the quotes are (any case, any run of spaces, one kind of minus and
-    quote mark); None when they do not."""
+    quote mark), as whole words: words that begin or end with a letter or a digit are not found inside a longer word or number, so
+    "5 mm" is not the end of "15 mm" nor "1 mm" of "0.1 mm"; None when they do not stand there."""
     kinds = {"-": "[-−–]", "−": "[-−–]", "–": "[-−–]", '"': '["“”]', "“": '["“”]', "”": '["“”]', "'": "['’]", "’": "['’]"}
-    parts = [r"\s+" if ch.isspace() else kinds.get(ch, re.escape(ch)) for ch in re.sub(r"\s+", " ", words.strip())]
-    found = re.search("".join(parts), sentence, re.IGNORECASE) if parts else None
+    text = re.sub(r"\s+", " ", words.strip())
+    parts = [r"\s+" if ch.isspace() else kinds.get(ch, re.escape(ch)) for ch in text]
+    if not parts:
+        return None
+    start = r"(?<![\w.])" if text[0].isalnum() else ""  # a digit after a decimal point is inside a number
+    end = r"(?!\w|\.\d)" if text[-1].isalnum() else ""
+    found = re.search(start + "".join(parts) + end, sentence, re.IGNORECASE)
     return found.span() if found else None
 
 

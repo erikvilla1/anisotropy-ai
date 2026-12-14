@@ -87,3 +87,32 @@ def test_the_schema_takes_a_relation_and_its_quotes_and_stays_within_the_apis_li
     worked = item["properties"]["derived"]["anyOf"][0]
     assert worked["properties"]["relation"]["enum"] == ["ratio", "share", "percent"]
     assert worked["properties"]["inputs"] == {"type": "array", "items": {"type": "string"}}
+
+
+# ------------------------------------------------------------------------------------- a share in each of several cases (amendment)
+
+CASES_SENTENCE = ("A square panel 300 mm a side, six plies of equal thickness, [0/45/-45]s. Solve it at three total thicknesses: "
+                  "15 mm, 5 mm and 3 mm, and tell me the stress.")
+THICKNESSES = ["15 mm", "5 mm", "3 mm"]
+
+
+def case_share(case: str) -> dict:
+    return {"cases": THICKNESSES, "case": case, "question": None, "unread": [],
+            "steps": [with_derived("stack", "six plies of equal thickness", derived("share", case, "six plies of equal thickness"),
+                                   key="ply_thickness"),
+                      step("run", "tell me the stress")]}
+
+
+def test_each_case_of_several_totals_works_out_its_own_share_though_one_total_ends_another():
+    """A case's own words stay whole when the other cases' are taken out of the sentence: "5 mm" is not the end of "15 mm", so the
+    first case keeps its total, and each case works out its ply thickness from its own."""
+    for done, case, ply in (([], "15 mm", "2.5"), (["15 mm"], "5 mm", "0.833333333333"), (["15 mm", "5 mm"], "3 mm", "0.5")):
+        checked = planner.check_plan(case_share(case), CASES_SENTENCE, COUPON, done)
+        assert checked.ok, (case, checked.reasons)
+        assert checked.case == case and checked.steps[0]["change"]["value"] == ply
+
+
+def test_another_cases_words_are_taken_out_as_whole_words_only():
+    own = planner.own_words(CASES_SENTENCE, THICKNESSES, "15 mm")
+    assert "15 mm" in own and " 5 mm" not in own and "3 mm" not in own
+    assert planner.own_words("plies 0.1 mm or 1 mm thick", ["0.1 mm", "1 mm"], "0.1 mm") == "plies 0.1 mm or      thick"
