@@ -550,6 +550,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ### Fixed
 - A first draft hands FEA the engineer's own text from FEA's first words to its last, as written, with its line breaks, headings, list and the lead-in that says what the list is for, instead of its pieces joined by commas (ADR-0163 amendment 4).
+- A sentence planned as several cases takes the other cases' words out as whole words, so a case of 15 mm keeps its own words when another case is 5 mm, and a ply thickness worked out from each case's total is no longer refused (ADR-0144 amendment 21).
 - The part start gives its own reason for a question back that asks for a result, where the general rule of ADR-0139 amendment 4 finds it too; the two rules landed together and four tests on main disagreed about which reason comes first.
 - A question an agent asks back may not ask the engineer for a result of the analysis (how far it deflects, whether it fails): it is refused and the plan is made again, so the engineer's own question is not handed back to them (ADR-0139 amendment 4, `planner.asks_a_result`).
 - The orchestrator leaves the Composite agent out of a stage it had named in the Layup agent's place with no material work to do (ADR-0191 amendment 27).
