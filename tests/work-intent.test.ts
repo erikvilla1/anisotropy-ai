@@ -1,8 +1,10 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { besidesFea, readIntent, readJoint, readRepair, routeStart, saysMore, saysNoWord, sectionOf, statesValues, TARGET_TITLES } from "../lib/work-intent";
+import { besidesFea, nameAt, readIntent, readJoint, readRepair, routeStart, saysMore, saysNoWord, sectionOf, statesValues, TARGET_TITLES } from "../lib/work-intent";
 import { readWingAsk } from "../lib/wing-chat";
 import { privateAsked } from "../lib/chat-private";
+import { PART_TITLE } from "../lib/workspaces";
 import { HANDOFF_KEY, putHandoff, takeHandoff } from "../lib/handoff";
 import { MAX_MESSAGE } from "../lib/studio-api";
 import { ASKED_KINDS, COUPON_HREF, FEA_KINDS, SAID_KINDS, WORKSPACES, workspace } from "../lib/workspaces";
@@ -193,4 +195,28 @@ test("a message with no word to read is asked back about in fixed words, never s
   }
   for (const text of ["S4?", "E1", "why", "what is a mesh"]) assert.equal(saysNoWord(text), false, text);
   assert.equal(routeStart("why").route, "general");
+});
+
+test("a statement the words would send elsewhere that names a design of the library first is that part (ADR-0215 amendment 5)", () => {
+  // the name is the one the library's find calls its closest design by (`designNamed`); without it the words decide as before
+  const rib = "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.";
+  assert.deepEqual(routeStart(rib), { route: "set-up", kind: "wing" });
+  assert.deepEqual(routeStart(rib, "wing rib"), { route: "library-part" });
+  assert.deepEqual(routeStart("Wing-rib, 18 in chord, NACA 0012", "wing rib"), { route: "library-part" }); // a hyphen for the space
+  assert.deepEqual(routeStart("Make me a rib for my wing.", "rib"), { route: "library-part" });
+  // words before the name that ask for another kind of work keep it: a wing with ribs is a wing, a step file asks for CAD
+  assert.deepEqual(routeStart("a 2 m wing with ribs every 200 mm", "rib"), { route: "set-up", kind: "wing" });
+  assert.deepEqual(routeStart("I have a step file of a bracket", "bracket"), { route: "open", target: "cad" });
+  // a question, a search of the library or of past jobs, and a repair or a joint stay where they were answered
+  assert.deepEqual(routeStart("is there a rib design for a wing built on a box spar?", "rib"), { route: "general", named: "wing" });
+  assert.equal(routeStart("find me a design like a hat stringer", "hat stringer").route, "general");
+  assert.equal(routeStart("any closed job like a hat stringer in compression", "hat stringer").route, "general");
+  assert.deepEqual(routeStart("a bonded repair over a wing rib", "wing rib"), { route: "set-up", kind: "repair" });
+  // a name the statement does not say changes nothing
+  assert.deepEqual(routeStart(rib, "flat rib"), { route: "set-up", kind: "wing" });
+  assert.equal(nameAt("A Wing Rib", "wing rib"), 2);
+  assert.equal(nameAt("a ribbed panel", "rib"), 2); // as the start box reads a name: it may begin a longer word
+  assert.equal(nameAt("anything", null), -1);
+  // the page it opens is named as its own title names it, which the live check matches an answer that opens it to
+  assert.match(readFileSync("app/workspace/part/page.tsx", "utf8"), new RegExp(`title: "${PART_TITLE}"`));
 });

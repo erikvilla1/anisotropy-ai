@@ -53,9 +53,9 @@ SETUP_SCHEMA = "anisotropy.part-setup.v1"  # the part's setup (`fea/src/anisotro
 VALUE_NAME = re.compile(r"[a-z][a-z0-9_]*")
 ANSWERED_MODEL_KEYS = ("setup", "cites")  # what `view` answers of an example's model: its proof stays in the file
 # A size's unit is its name's ending, as the part description reads it (BUILD-BRIEF, contract details of 2026-12-10)
-UNIT_OF = {"_mm": "mm", "_count": "count", "_degrees": "degrees"}
+UNIT_OF = {"_mm": "mm", "_count": "count", "_degrees": "degrees", "_percent": "percent"}  # percent: ADR-0215 amendment 4
 OUR_ID = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
-SIZE_NAME = re.compile(r"[a-z][a-z0-9_]*_(mm|count|degrees)")
+SIZE_NAME = re.compile(r"[a-z][a-z0-9_]*_(mm|count|degrees|percent)")
 MOST_ID = 80
 MOST_SIZES = 64
 MOST_WORDS = 2000
@@ -98,13 +98,15 @@ def _size(found: Any, n: int) -> dict[str, Any]:
     size = _keys(found, f"size {n + 1}", SIZE_KEYS)
     name = size["name"]
     if not isinstance(name, str) or not SIZE_NAME.fullmatch(name):
-        raise DesignRefused(f"size {n + 1}'s name {name!r} is not lower-case words ending in _mm, _count or _degrees")
+        raise DesignRefused(f"size {n + 1}'s name {name!r} is not lower-case words ending in _mm, _count, _degrees or _percent")
     unit = next(unit for ending, unit in UNIT_OF.items() if name.endswith(ending))
     if size["unit"] != unit:
         raise DesignRefused(f"{name} is in {unit}, not {size['unit']!r}")
     value = _finite(size["value"], name)
     if unit == "count" and (value != int(value) or value < 1):
         raise DesignRefused(f"{name} is a count, a whole number of 1 or more, not {value:g}")
+    if unit == "percent" and not 0 <= value <= 100:
+        raise DesignRefused(f"{name} is a share in percent, from 0 to 100, not {value:g}")
     if size["came_from"] not in SIZE_CAME_FROM:
         raise DesignRefused(f"{name} came from {size['came_from']!r}, not one of {', '.join(SIZE_CAME_FROM)}")
     return {"name": name, "role": _text(size["role"], f"{name}'s role", 300), "value": int(value) if unit == "count" else value,
