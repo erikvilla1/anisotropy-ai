@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from anisotropy_engine.wing.airfoil import Airfoil
+
 from anisotropy_fea import part_map
 from anisotropy_fea.drawn_part import DrawnPartRefused, draw_part, read_drawn_part
 from anisotropy_fea.mesher import gmsh_available
@@ -365,6 +367,61 @@ def test_a_naca_airfoil_stated_by_its_camber_and_thickness_is_the_one_its_digits
     assert wall["area_mm2"] == pytest.approx(formula_area("4415", 300), abs=0.05)
     with pytest.raises(RecipeRefused, match=re.escape("has its camber largest 35 % of its chord from its nose")):
         with_sizes(recipe, {"camber_position_percent": 35})
+
+
+def camber_mm(chord, camber, position, x):
+    """The NACA four-digit camber line's height, in millimetres, at x millimetres from the nose of a chord: its definition's two
+    parabolas, written here again."""
+    m, p, s = camber / 100, position / 100, x / chord
+    return chord * (m / p**2 * (2 * p * s - s**2) if s < p else m / (1 - p) ** 2 * (1 - 2 * p + 2 * p * s - s**2))
+
+
+@needs_gmsh
+def test_a_cutout_placed_from_an_airfoils_camber_line_or_a_surface_stays_on_it_as_the_airfoil_and_its_chord_change(tmp_path):
+    # ADR-0213 amendment 5: a hole on a cambered rib's camber line, a row of them each on it at its own x, and a notch on each surface
+    # (where a spar's caps pass); the airfoil's numbers and its chord named sizes, so one changed moves them all with it
+    named = {"chord_mm": 300, "camber_percent": 2, "camber_position_percent": 40, "thickness_percent": 12}
+    described = part(sheet("web", **{"is": "airfoil", "chord_mm": {"size": "chord_mm"},
+                                     "naca": shares(*({"size": key} for key in ("camber_percent", "camber_position_percent",
+                                                                                "thickness_percent")))}),
+                     {**cutout("spar", [120, 0], "web", **{"is": "round", "diameter_mm": 16}), "from": "camber"},
+                     {**cutout("row", [60, 0], "web", {"count": 3, "step_mm": [100, 0]}, **{"is": "round", "diameter_mm": 10}), "from": "camber"},
+                     {**cutout("cap-top", [210, 0], "web", **{"is": "rectangle", "width_mm": 20, "height_mm": 6}), "from": "upper"},
+                     {**cutout("cap-bottom", [210, -1], "web", **{"is": "rectangle", "width_mm": 20, "height_mm": 6}), "from": "lower"},
+                     sizes=named)
+    recipe = read_recipe(described)
+    at = {cut.feature: cut.at for cut in recipe.cuts}
+    assert at["spar"] == pytest.approx((120, 6.0), abs=1e-9)  # where the camber is largest, 2 % of 300 mm
+    for k, x in enumerate((60, 160, 260), start=1):
+        assert at[f"row.{k}"] == pytest.approx((x, camber_mm(300, 2, 40, x)), abs=1e-9)
+    upper, lower = Airfoil(name="2412", naca="2412").surface_heights(0.7)
+    assert at["cap-top"] == pytest.approx((210, 300 * upper), abs=1e-9) and at["cap-bottom"] == pytest.approx((210, 300 * lower - 1), abs=1e-9)
+    drawn = draw_recipe(recipe, tmp_path / "2412.step")
+    (wall,) = drawn.part_map["walls"]
+    assert len(wall["holes"]) == 4 and drawn.features["cap-top"]["is"] == drawn.features["cap-bottom"]["is"] == "notch"
+    assert drawn.features["spar"]["centre_mm"] == pytest.approx([120, 6.0, 0], abs=1e-5)
+    assert sorted(name for name in drawn.edge_names["W1"].values() if ":" not in name) == ["lower/1", "lower/2", "trailing", "upper/1", "upper/2"]
+    # NACA 4415: the hole is still on the camber line, 4 % of the chord up
+    assert {cut.feature: cut.at for cut in with_sizes(recipe, {"camber_percent": 4, "thickness_percent": 15}).cuts}["spar"] == pytest.approx((120, 12.0))
+    # a longer chord: 120 mm from the nose is nearer it, where the line is lower
+    longer = {cut.feature: cut.at for cut in with_sizes(recipe, {"chord_mm": 400}).cuts}
+    assert longer["spar"] == pytest.approx((120, camber_mm(400, 2, 40, 120)), abs=1e-9) and longer["spar"][1] == pytest.approx(7.5)
+    # an airfoil with no camber: its camber line is its chord, so the place is the one stated
+    flat = with_sizes(recipe, {"camber_percent": 0, "camber_position_percent": 0})
+    assert {cut.feature: cut.at for cut in flat.cuts}["spar"] == (120, 0.0)
+
+
+def test_a_cutout_is_placed_from_an_airfoil_line_only_in_a_sheet_cut_to_an_airfoil_and_within_its_chord():
+    web = sheet("web", **{"is": "airfoil", "naca": "2412", "chord_mm": 300})
+    with pytest.raises(RecipeRefused, match=re.escape("is placed from the camber line of plate, which is no sheet cut to an airfoil")):
+        read_recipe(part(rectangle(), {**cutout("hole", [60, 100], **{"is": "round", "diameter_mm": 10}), "from": "camber"}))
+    with pytest.raises(RecipeRefused, match=re.escape("off its airfoil's chord (0 mm to 300 mm), where its camber line has no height")):
+        read_recipe(part(web, {**cutout("hole", [301, 0], "web", **{"is": "round", "diameter_mm": 10}), "from": "camber"}))
+    with pytest.raises(RecipeRefused, match=re.escape("copy 3")):  # a row running off the chord is refused at the copy that does
+        read_recipe(part(web, {**cutout("row", [100, 0], "web", {"count": 3, "step_mm": [110, 0]}, **{"is": "round", "diameter_mm": 10}),
+                               "from": "camber"}))
+    with pytest.raises(RecipeRefused, match=re.escape("is placed from middle: a cutout is placed from its airfoil's camber line")):
+        read_recipe(part(web, {**cutout("hole", [100, 0], "web", **{"is": "round", "diameter_mm": 10}), "from": "middle"}))
 
 
 @needs_gmsh

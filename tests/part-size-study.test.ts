@@ -100,4 +100,5 @@ test("the chart sets each sample by its value and mass on round ticks, and a sam
   assert.equal(field.elements.length / 4, raw.samples[3].numbers.elements);
   assert.equal(valueWords(32, "mm"), "32 mm");
   assert.equal(valueWords(15, "degrees"), "15°");
+  assert.equal(valueWords(12, "percent"), "12 %");
 });

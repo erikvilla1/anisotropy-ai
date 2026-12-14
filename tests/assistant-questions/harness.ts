@@ -28,7 +28,7 @@ import { ownWords, plateFromCoupon, readPlateEdit } from "../../lib/plate-edits"
 import { bannedIn, customerText, setWords } from "../../lib/studio-copy";
 import { routeStart, START_ROUTES, TARGET_TITLES, type StartRoute } from "../../lib/work-intent";
 import { privateAnswerOnStart } from "../../lib/chat-private";
-import { ASKED_KINDS } from "../../lib/workspaces";
+import { ASKED_KINDS, PART_TITLE } from "../../lib/workspaces";
 import { hasWork, newProject } from "../../lib/project-store";
 import { routeWingAsk, wingAnswer, workingAgain, WING_ROUTES, type WingAsk, type WingSaid } from "../../lib/wing-chat";
 import { repairAnswer, REPAIR_ROUTES, routeRepairAsk, type RepairAsk, type RepairHeld, type RepairSaid } from "../../lib/repair-chat";
@@ -197,6 +197,9 @@ export type Question = {
   after?: string[];
   /** On page "part" (a part read from a STEP file, ADR-0171): the part on the page, a map of tests/fixtures/part-agent/ by its name. */
   part?: string;
+  /** On page "start": the name the design library's find calls its closest design by in the question (its `named`, ADR-0214), which
+   * the FEA start asks before it routes a statement (ADR-0215 amendment 5); `api/tests/test_design_find.py` holds it to the find. */
+  named?: string;
   /** Route "start": the part the sentence is asked on, a library design by its id at the sizes the part has, when it changes a named
    * size of it (ADR-0215, `scripts/part_start_bank.py` `part_of`). */
   held?: { design: string; sizes: Record<string, number> };
@@ -662,6 +665,7 @@ export function startAnswer(routed: StartRoute): Said {
       : routed.kind === "repair" ? said("said", "Opens Patch repair", ["The repair's own page under FEA, with the repair this browser holds or the example."], { kind: "repair" })
       : routed.kind === "joint" ? said("said", "Opens Bonded joint", ["The joint's own page under FEA; a sentence that states the joint is planned there."], { kind: "joint" })
       : said("said", "Coupon test set up", ["The model tree on the left now holds a coupon's tabs."], { kind: routed.kind });
+    case "library-part": return said("said", `Opens ${PART_TITLE}`, ["The part's page, with the sentence: its agents start from the library's design."]);
     case "not-here": return said("said", "You are in FEA", ["Say what to analyse, or ask a question about it."]);
     case "open": return said("said", `Opens ${TARGET_TITLES[routed.target]}`);
     case "general": return said("general", "Answered in words from our theory pages", [], { named: routed.named });
@@ -757,7 +761,7 @@ export function talk(question: Question, modelReads: boolean): { route: AnyRoute
       continue;
     }
     if (question.page === "start") { // the FEA assistant of a blank project, which reads no setup (ADR-0124)
-      const routed = routeStart(text);
+      const routed = routeStart(text, question.named ?? null);
       last = { route: routed.route, said: startAnswer(routed), routed };
       continue;
     }

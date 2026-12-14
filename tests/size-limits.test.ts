@@ -23,6 +23,10 @@ test("marks are read whole or not at all: only the design's sizes, each fixed or
   // a kept design whose marks do not read is the design with none, never marks taken in part
   assert.deepEqual(readModelDesign({ id: "flat-wing-rib", sizes: VALUES, may_change: { hole_d_mm: { from: 20, to: 38 } } })?.may_change, { hole_d_mm: { from: 20, to: 38 } });
   assert.deepEqual(readModelDesign({ id: "flat-wing-rib", sizes: VALUES, may_change: { span_mm: false } }), { id: "flat-wing-rib", sizes: VALUES });
+  // an airfoil's shares of its chord are sizes too (ADR-0215 amendment 4); a size of no known ending is not
+  const shares = { ...VALUES, camber_percent: 2, camber_position_percent: 40, thickness_percent: 12 };
+  assert.deepEqual(readModelDesign({ id: "flat-wing-rib", sizes: shares }), { id: "flat-wing-rib", sizes: shares });
+  assert.equal(readModelDesign({ id: "flat-wing-rib", sizes: { ...VALUES, thickness_share: 12 } }), null);
 });
 
 test("a value outside what may change is held back in words; an unmarked size takes any value", () => {

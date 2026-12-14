@@ -100,10 +100,11 @@ export function readIntent(text: string): Intent | null {
 
 /** Every way the FEA assistant of a blank project answers a message (ADR-0124), in the order `routeStart` tries them. The question banks
  * ask at least one question that takes each (ADR-0121, `tests/assistant-questions/sections.json`, page "start"). */
-export const START_ROUTES = ["private", "set-up", "not-here", "open", "general"] as const;
+export const START_ROUTES = ["private", "set-up", "library-part", "not-here", "open", "general"] as const;
 export type StartRoute =
   | { route: "private"; topic: PrivateTopic } // a key, the hidden prompt or another person's work: answered in fixed words, never sent to a model (ADR-0139)
   | { route: "set-up"; kind: "coupon" | "wing" | "repair" | "joint" } // a kind of FEA work: a coupon set up in place, a wing, a patch repair or a bonded joint opened on its own page (ADR-0118 amendment 1, ADR-0135, ADR-0184)
+  | { route: "library-part" } // a statement the words would set up or open elsewhere that names a design of the library first: that part, on the part's page with the statement (ADR-0215 amendment 5)
   | { route: "not-here"; target: "fea" } // FEA itself, where the engineer already is
   | { route: "open"; target: "laminate" | "cad" } // another section, opened at once with the message: a blank project holds no work
   | { route: "general"; named: WorkTarget | null }; // anything else, answered in words from the theory pages (`/v1/workspace/questions`)
@@ -115,8 +116,30 @@ export function saysNoWord(text: string): boolean {
   return !/\p{L}{3}|\d/u.test(text);
 }
 
-/** Who answers a message in the FEA assistant of a blank project: `components/workspace/fea-start.tsx` answers by the route this returns. */
-export function routeStart(text: string): StartRoute {
+/** Where a message says the name the library's find calls a design by ("wing rib", the find's `named`), spelled as the library spells
+ * it with a space or a hyphen between its words: the place it starts, or -1 when it is not said or there is no name. */
+export function nameAt(text: string, named: string | null | undefined): number {
+  const name = named?.trim().toLowerCase();
+  if (!name) return -1;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "[\\s-]+");
+  return text.toLowerCase().search(new RegExp(`(?<![a-z0-9])${escaped}`));
+}
+
+/** Whether a message names a part of the design library before any word of another kind of work (ADR-0215 amendment 5), as the
+ * workspace's start box reads it (`namedDesignStarts`): it says the design's name, and the words before the name name no section and no
+ * kind of work but FEA. "Create a composite UAV wing rib with a 450 mm chord" is a rib; "a 2 m wing with ribs every 200 mm" is a wing,
+ * and "I have a step file of a bracket" asks for CAD. */
+export function namesALibraryPart(text: string, named: string | null | undefined): boolean {
+  const at = nameAt(text, named);
+  if (at < 0) return false;
+  const before = readIntent(text.slice(0, at));
+  return !before || before.target === "fea";
+}
+
+/** Who answers a message in the FEA assistant of a blank project: `components/workspace/fea-start.tsx` answers by the route this returns.
+ * `named` is the name the library's find calls its closest design by in the message (`designNamed`), or null where none is or the
+ * find was not asked. */
+export function routeStart(text: string, named: string | null = null): StartRoute {
   const hidden = privateAsked(text);
   if (hidden) return { route: "private", topic: hidden };
   // a repair's words first: "a bonded repair over an open hole" is a repair, though an open hole is a coupon's word too
@@ -126,6 +149,9 @@ export function routeStart(text: string): StartRoute {
   if (saysNoWord(text)) return { route: "not-here", target: "fea" }; // nothing to read: asked what to analyse, in fixed words
   const intent = readIntent(text);
   if (intent && (intent.start || statesValues(text))) {
+    // a statement the words would set up or open elsewhere, which names a design of the library first, is that part: "a wing rib with
+    // a 450 mm chord" is a rib, not a wing (ADR-0215 amendment 5). What is answered here stays: a search of the library or of past jobs
+    if (intent.target !== "fea" && namesALibraryPart(text, named)) return { route: "library-part" };
     if (intent.target === "coupon" || intent.target === "wing") return { route: "set-up", kind: intent.target };
     if (intent.target === "fea") return { route: "not-here", target: "fea" };
     return { route: "open", target: intent.target };

@@ -63,10 +63,17 @@ def bank_questions() -> dict[str, dict[str, Any]]:
     return out
 
 
-def expectation(question: dict[str, Any], model_read: bool) -> str:
-    """What a good answer holds, in words: the bank's own words for a model's answer, else its expected page answer, else the shape."""
+def expectation(question: dict[str, Any], model_read: bool, opened: bool = False) -> str:
+    """What a good answer holds, in words: the bank's own words for a model's answer, else its expected page answer, else the shape. An
+    answer that opened another page (`opened`) is held to the page the bank names: that page works the sentence, so the bank's words for
+    what is made of it (`live`) are not this answer's."""
     live = question.get("live") or {}
     parts = [f"A {question['kind']} question: {SHAPES.get(question['kind'], 'answers what was asked')}."]
+    heading = (question.get("answer") or {}).get("heading", "")
+    if opened and heading.startswith("Opens "):
+        parts.append(f"The page answers by opening another page with the engineer's sentence (“{heading}”), where that page's own assistant "
+                     "works it; the answer is that page opening, which the check has already matched to the page the bank names.")
+        return " ".join(parts)
     if live.get("judge"):
         parts.append(live["judge"])
     expected = question.get("answer") or {}
@@ -109,7 +116,7 @@ def item_of(result: dict[str, Any], question: dict[str, Any]) -> dict[str, Any]:
             **({"reason": plan["reason"]} if plan.get("reason") else {}),
             **({"question back": plan["question"]} if plan.get("question") else {}),
         }
-    item["a good answer"] = expectation(question, result["modelRead"])
+    item["a good answer"] = expectation(question, result["modelRead"], "opened-page" in (answer.get("parts") or []))
     if result.get("foreign"):
         item["a good answer"] += (
             f" The question quotes {', '.join(result['foreign'])}, the bank example's numbers; this result's own differ, so judge the yes or no "

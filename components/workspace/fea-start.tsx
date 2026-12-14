@@ -6,11 +6,12 @@ import { useRouter } from "next/navigation";
 import { ArrowUp, Boxes, MessagesSquare, Plus } from "lucide-react";
 import { putHandoff, takeHandoff } from "@/lib/handoff";
 import { MODEL_TREE } from "@/lib/model-tree";
-import { MAX_MESSAGE, answerGeneral, StudioError, type GeneralAnswer } from "@/lib/studio-api";
+import { MAX_MESSAGE, answerGeneral, assistantInfo, designNamed, StudioError, type GeneralAnswer } from "@/lib/studio-api";
 import { generalLines } from "@/lib/result-why";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
-import { carriedTo, readJoint, readRepair, routeStart, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
+import { asksToStart, carriedTo, kindOnly, readJoint, readRepair, routeStart, saysNoWord, statesValues, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
+import { putPartStart } from "@/lib/part-start";
 import { privateAnswerOnStart } from "@/lib/chat-private";
 import { ASKED_KINDS, FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, type FeaKind } from "@/lib/workspaces";
 import { tabStorage, useProject } from "@/components/studio/project-context";
@@ -158,13 +159,30 @@ export function FeaStartChat() {
     ) });
   }
 
-  function send(value = input) {
+  /** The name the library's find calls a design by in a statement (ADR-0215 amendment 5), where the deployment works a sentence as
+   * stages of agents with a model reading, as the start box asks it; null otherwise, or for a message that only picks a kind of work. */
+  async function libraryName(text: string): Promise<string | null> {
+    if (!apiBaseUrl || saysNoWord(text) || kindOnly(text) || !(asksToStart(text) || statesValues(text))) return null;
+    const info = await assistantInfo(apiBaseUrl);
+    return info?.stages === true && info.proposes ? designNamed(apiBaseUrl, text) : null;
+  }
+
+  async function send(value = input) {
     const text = value.trim();
     if (!text || busy.current) return;
     setInput("");
     add({ role: "user", text });
+    busy.current = true; setAsking(true);
+    let named: string | null = null;
+    try { named = await libraryName(text); } catch { named = null; } finally { busy.current = false; setAsking(false); }
     // who answers is a fixed order, in one place the question banks try (lib/work-intent.ts, ADR-0121)
-    const routed = routeStart(text);
+    let routed = routeStart(text, named);
+    // a part of the library goes whole to the part's page, whose agents state its shape (ADR-0215 amendment 5); a tab that keeps
+    // nothing cannot hand it there, so the fixed words read it as before
+    if (routed.route === "library-part") {
+      if (putPartStart(tabStorage(), { statement: text, file_base64: null })) { router.push(PART_HREF); return; }
+      routed = routeStart(text);
+    }
     switch (routed.route) {
       case "private": { // a key, the hidden prompt or another person's work: fixed words, no model sees it (ADR-0139)
         const { title, lines } = privateAnswerOnStart(routed.topic);
@@ -175,6 +193,7 @@ export function FeaStartChat() {
       case "not-here": notHereYet(); return;
       case "open": goTo(routed.target, carriedTo(routed.target, text), router.push); return; // nothing here is work yet: it opens at once
       case "general": void ask(text, routed.named); return;
+      case "library-part": return; // handed to the part's page above
     }
   }
 
@@ -186,12 +205,12 @@ export function FeaStartChat() {
     add({ role: "assistant", title: "What do you want to analyse?", testId: "fea-start-intro", body: (
       <><p>Ask anything about finite element analysis of composites, or tell me what to set up, e.g. “I want to test some coupons”.</p>
         <div className="chat-chips">
-          {SAID_KINDS.map((kind) => <button type="button" key={kind.id} data-testid="fea-start-chip" onClick={() => send(`Set up a ${feaKind(kind.id).title.toLowerCase()}`)}><Plus size={14} /> {kind.title}</button>)}
-          {QUESTIONS.map((q) => <button type="button" key={q} onClick={() => send(q)}>{q}</button>)}
+          {SAID_KINDS.map((kind) => <button type="button" key={kind.id} data-testid="fea-start-chip" onClick={() => void send(`Set up a ${feaKind(kind.id).title.toLowerCase()}`)}><Plus size={14} /> {kind.title}</button>)}
+          {QUESTIONS.map((q) => <button type="button" key={q} onClick={() => void send(q)}>{q}</button>)}
         </div></>
     ) });
     const carried = takeHandoff(tabStorage());
-    if (carried.prompt) send(carried.prompt);
+    if (carried.prompt) void send(carried.prompt);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { body.current?.scrollTo({ top: body.current.scrollHeight, behavior: "smooth" }); }, [entries, asking]);
@@ -210,10 +229,10 @@ export function FeaStartChat() {
         ))}
         {asking ? <div className="chat-assistant"><span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span><div><p className="chat-typing" data-testid="fea-start-reading">Reading your question…</p></div></div> : null}
       </div>
-      <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <textarea aria-label="Message the FEA assistant" rows={2} maxLength={MAX_MESSAGE} value={input} onChange={(e) => setInput(e.target.value)}
           placeholder="Ask about FEA, or say what to analyse, e.g. “I want to test some coupons”"
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <div className="composer-footer">
           <span className="chat-note">Enter to send</span>
           <button className="send-button" type="submit" disabled={!input.trim() || asking} aria-label="Send message"><ArrowUp size={18} /></button>

@@ -1,6 +1,6 @@
 # ADR-0157: The patch repair is shaped on its own CAD page, on the same repair, each typed shape change shown over the repair and made the repair's only on Apply
 
-- Status: Accepted (founder, 2026-12-04)
+- Status: Accepted (founder, 2026-12-04); a panel said bigger or smaller changes its length and width alike since amendment 1 (proposed)
 - Date: 2026-12-02
 - Decided by: Founder, 2026-12-01: "keep going", on slice 5 of the Claude Doc "CAD first, AI inside: the plan for wings, coupons and patch repairs", which reads: "The wing and the patch repair through slices 1 to 4." The plan's principles: "CAD first, then FEA", "drag or tell", "the AI inside". The words, the layout and every choice below are the drafter's; accepted: founder, 2026-12-04 ("Accept all six", on a decision card that named ADR-0155 amendment 1, ADR-0156, ADR-0157, ADR-0163, ADR-0165 and ADR-0063 amendment 5) | Drafted by: Claude Code
 - Related: [ADR-0151](ADR-0151-cad-reads-and-changes-a-repairs-shape-through-its-repair-file-by-typed-shape-changes-that-wrap-the-engines-repair-changes-and-the-engine-judges.md) (the repair's shape map and typed shape changes), [ADR-0156](ADR-0156-the-wing-is-shaped-on-its-own-cad-page-on-the-same-wing-project-each-typed-shape-change-shown-over-the-wing-and-kept-as-a-version-on-apply.md) (the wing's CAD page, built the same way), [ADR-0149](ADR-0149-the-cad-page-edits-the-project-fea-opens-shows-each-typed-shape-change-over-the-part-and-keeps-it-only-on-apply.md) (the CAD page for a coupon or a plate), [ADR-0154](ADR-0154-the-coupon-goes-from-cad-to-fea-on-one-project-feas-geometry-tab-shows-the-sizes-cad-holds-and-edit-in-cad-goes-back-to-the-same-part.md) (Send to FEA and "From CAD"), [ADR-0135](ADR-0135-a-stepped-patch-repair-is-worked-on-a-page-of-its-own-under-fea-by-hand-on-every-change-and-as-a-solved-slice-on-request-and-its-report-is-a-page-laid-out-for-paper.md) (the repair's page), [ADR-0136](ADR-0136-a-repairs-chat-reads-one-change-into-the-engines-form-and-previews-it-on-a-copy-and-a-sweep-names-the-smallest-repair-whose-adhesive-stays-elastic-at-a-load-with-that-pick-solved-as-a-slice.md) (the repair's chat previews a change on a copy), [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md) (question banks), [ADR-0001](ADR-0001-deterministic-engine.md), `lib/cad-repair.ts`, `lib/cad-repair-chat.ts`, `components/workspace/cad-repair.tsx`, `components/workspace/cad-repair-context.tsx`, `components/workspace/cad-repair-chat.tsx`, `components/studio/repair-canvas.tsx`, `app/workspace/cad/repair/page.tsx`
@@ -55,3 +55,22 @@
 - Engineers go back to the FEA page to change a step length or a hole, or ask the repair's FEA assistant for shape changes.
 - A change shown over the repair differs from the repair after Apply, or the FEA page's From CAD differs from CAD's sizes.
 - Engineers ask to undo an applied change: the repair then needs versions, as a wing has.
+
+## Amendment 1, 2026-12-14 (a panel said bigger or smaller, neither size named, changes its length and its width alike)
+
+**Context.** The repair's CAD assistant read "make the panel bigger" as nothing ("I couldn't read that"), because a panel has two sizes
+and the sentence names neither. The check names exactly that change when steps or a patch grow past the panel ("the panel must be longer
+and wider than that"), and the scarf and near-the-edge refusals now point to it (ADR-0149 amendment 1, the answer checker's sort of the
+site check of 2026-12-13).
+
+**Options.** (a) Ask which size, as "make the repair bigger" does: rejected, "the panel" is one thing and both of its sizes bound the
+repair. (b) Scale only the length: rejected, arbitrary. (c) Change both alike, by the percent or the amount said, and ask how much
+when none is said: chosen.
+
+**Decision.** In `lib/cad-repair-chat.ts` (`panelAlike`), a clause naming the panel, said bigger, larger, smaller, enlarged, grown or
+shrunk, and naming neither its length nor its width, becomes the same change to both: a percent scales both, an amount ("50 mm
+smaller", "by 2 in") adds it to both, and with no number it asks "How much bigger, in its length and its width alike?" with two
+examples that name the panel. "Wider", "longer" and the like keep naming one size. The drafter's choice; not founder-confirmed.
+
+**Evidence.** `tests/assistant-questions/cad-repair-shape.json`, three questions ("make the panel bigger", "make the panel 10% larger",
+"the panel 50 mm smaller"), held by `tests/assistant-questions.test.ts`.
