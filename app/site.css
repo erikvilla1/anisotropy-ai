@@ -374,6 +374,13 @@ body:has(> .an-header.is-plain) > .an-header {
 }
 
 /* ---------- motion: come in once ---------- */
+/* While the rule is being armed on a page that already stands drawn (components/site/motion.tsx), what it hides goes at
+ * once: nothing is drawn fading out. */
+.an-arming .an-site *,
+.an-arming .an-site *::before,
+.an-arming .an-site *::after {
+  transition: none !important;
+}
 @media (prefers-reduced-motion: no-preference) {
   .an-js [data-reveal] {
     opacity: 0;
@@ -676,18 +683,42 @@ html[data-an-seen] .an-stage {
     display: none;
   }
 }
-/* The object: the live scene over its still picture, and a soft shadow under both. */
+/* The object: the live scene over its still picture, and a soft shadow under both, in one frame. The frame is the
+ * scene's own (6.1 beam sides by 5.7: room for the triangle at every angle of its turn, components/site/tribar.tsx). On
+ * a narrow window it is the whole of the object's room. Beside the hero it is smaller than that room and stands lower in
+ * it (the lead's review of 2026-12-14: the triangle stood too close to the top, and too large): at most 86% of the
+ * column's width, and placed so that the triangle at rest, which reaches further up from its middle than down, is
+ * centred a little under the middle of the window's room below the header's bar. */
+.an-object-frame {
+  position: absolute;
+  inset: 0;
+}
+@media (min-width: 900px) {
+  .an-object {
+    container-type: size;
+  }
+  .an-object-frame {
+    --room: calc(100cqh - var(--an-header-h));
+    --wide: min(86cqw, var(--room) * 0.84 * 6.1 / 5.7);
+    --tall: calc(var(--wide) * 5.7 / 6.1);
+    inset: auto;
+    left: calc(50cqw - var(--wide) / 2);
+    top: calc(var(--an-header-h) + var(--room) / 2 - var(--tall) * var(--object-mid, 0.41));
+    width: var(--wide);
+    height: var(--tall);
+  }
+}
 .an-object canvas {
   display: block;
 }
-.an-object > div {
-  /* the scene's own frame */
+.an-object-frame > div {
+  /* the scene's canvas, in its frame */
   position: absolute !important;
   inset: 0;
   opacity: 0;
   transition: opacity 0.6s ease;
 }
-.an-object[data-ready] > div {
+.an-object[data-ready] .an-object-frame > div {
   opacity: 1;
 }
 .an-object-still {
@@ -701,6 +732,28 @@ html[data-an-seen] .an-stage {
 .an-object[data-ready] .an-object-still {
   opacity: 0;
 }
+/* The object as a photograph (ADR-0228 amendment 5): the still, and over it the loop, both held whole in the frame and
+ * shown through the still's own soft outline (components/site/hero.tsx sets the mask). It leans to the pointer as a
+ * picture does: the frame tilts a few degrees, the pointer's side toward the eye. */
+.an-object-photo {
+  position: absolute;
+  inset: 0;
+  display: block;
+  -webkit-mask: center / contain no-repeat;
+  mask: center / contain no-repeat;
+}
+.an-object-photo > video,
+.an-object-photo > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.an-object[data-kind="photo"] .an-object-frame {
+  /* the photograph's triangle has its middle a little lower in the frame than the live scene's */
+  --object-mid: 0.44;
+  transform: perspective(1400px) rotateY(calc(var(--lean-x, 0) * -4.5deg)) rotateX(calc(var(--lean-y, 0) * 3deg));
+}
 .an-object-shadow {
   position: absolute;
   left: 50%;
@@ -713,6 +766,12 @@ html[data-an-seen] .an-stage {
   /* under the logo only: the scene says how nearly the object is at rest (components/site/tribar.tsx) */
   opacity: var(--object-rest, 1);
   transition: opacity 0.5s ease;
+}
+@media (min-width: 900px) {
+  /* the frame fits the triangle closely here, so the shadow lies nearer the frame's foot to stay as far under it */
+  .an-object-shadow {
+    bottom: 8.5%;
+  }
 }
 /* The hero's parts come in after the opening. */
 @media (prefers-reduced-motion: no-preference) {
@@ -802,22 +861,24 @@ html[data-an-seen] .an-stage {
 }
 
 /* The section's label over the lines: only where the lines stand in a frame of their own (the held stage, below). */
-.an-problem-again {
+.an-problem-again,
+.an-problem-count {
   display: none;
 }
 
 /* ---------- the held stage ---------- */
 /* On a window wide and tall enough, and where motion is wanted, the stage does not run on like an article (the lead's
  * review of 2026-12-14, ADR-0228 amendment 4). The window is held while the stage is scrolled through, and the words
- * change in place beside the object: the hero, then the problem's statement, then its lines, each fading for the next.
+ * change in place beside the object: the hero, then the problem's statement, then its lines one at a time, each fading
+ * for the next.
  * components/site/hero.tsx says which frame stands (`data-frame`: 0, 1, 2) and which beat the scroll has reached
- * (`--beat`; lib/site-graphics.ts has the beats and this same media query); a line of the third frame comes in at its own
+ * (`--beat`; lib/site-graphics.ts has the beats and this same media query); a line of the third frame stands for its own
  * beat. The frames move in their own time, not with the scroll, so the page never rests on two frames at once. Without
  * the script (`an-js` is not set) none of this applies, and every word stands in a plain run. */
 @media (min-width: 900px) and (min-height: 620px) and (prefers-reduced-motion: no-preference) {
   .an-js .an-stage {
     /* the window, and after it the scroll the frames are played by */
-    height: 270svh;
+    height: 340svh;
     --beat: 0;
   }
   .an-js .an-stage > .an-object {
@@ -872,7 +933,8 @@ html[data-an-seen] .an-stage {
   }
   .an-js .an-stage[data-frame="1"] > .an-scroll,
   .an-js .an-stage[data-frame="2"] > .an-scroll {
-    opacity: 0;
+    /* over the sign's own entrance too: on a page refreshed at a later frame the sign does not come in and go */
+    opacity: 0 !important;
   }
 
   /* the problem's words: out of sight below until their frame, risen in while it stands, gone upward after it */
@@ -912,27 +974,60 @@ html[data-an-seen] .an-stage {
   .an-js .an-stage .an-problem-say .an-lede {
     font-size: clamp(1.08rem, 1.42vw, 1.4rem);
   }
-  /* the lines: each comes in at its own beat (`--k` is the line's place in the list), the first after the statement has gone */
+  /* the lines: one stands at a time, each at its own beat (`--k` is the line's place in the list). The lead, 2026-12-14,
+   * of the four standing together: "theres just too much text here" (ADR-0228 amendment 5). The line before has gone up
+   * and the next waits below; the one that comes waits for the one that goes. */
   .an-js .an-stage .an-headaches {
-    gap: clamp(20px, 4.2vh, 44px);
+    gap: 0;
     margin-top: clamp(22px, 4vh, 44px);
   }
-  .an-js .an-stage .an-headache[data-reveal] {
-    --shown: clamp(0, calc(var(--beat) - 1 - var(--k, 0)), 1);
-    opacity: var(--shown);
-    transform: translateY(calc((1 - var(--shown)) * 30px));
-    transition: opacity 0.6s ease, transform 1s var(--an-ease);
+  .an-js .an-stage .an-headache[data-reveal],
+  .an-js .an-stage .an-problem-count > span {
+    /* how many beats this line is from the one that stands: under 0 it is still to come, over 0 it has gone */
+    --from: calc(var(--beat) - 2 - var(--k, 0));
+    --away: clamp(0, max(var(--from), -1 * var(--from)), 1);
   }
-  .an-js .an-stage[data-frame="2"] .an-headache:first-child {
-    transition-delay: 0.3s;
+  .an-js .an-stage .an-headache[data-reveal] {
+    grid-area: 1 / 1;
+    opacity: calc(1 - var(--away));
+    transform: translateY(calc(clamp(-1, -1 * var(--from), 1) * 30px));
+    transition: opacity 0.4s ease, transform 0.9s var(--an-ease);
+    transition-delay: calc((1 - var(--away)) * 0.3s);
   }
   .an-js .an-stage .an-pain {
-    max-width: 26em;
-    font-size: clamp(1.08rem, min(1.75vw, 2.9vh), 1.62rem);
+    max-width: 13em;
+    font-size: clamp(1.9rem, min(3.6vw, 6.4vh), 3.8rem);
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: -0.042em;
   }
   .an-js .an-stage .an-relief {
-    margin-top: clamp(6px, 1.1vh, 10px);
-    font-size: clamp(0.94rem, 1.9vh, 1.02rem);
+    max-width: 27em;
+    margin-top: clamp(16px, 3vh, 30px);
+    font-size: clamp(1.02rem, min(1.36vw, 2.5vh), 1.3rem);
+  }
+  .an-js .an-stage .an-relief svg {
+    margin-top: 0.22em;
+  }
+  /* which of the lines stands: a dot for each, the standing one's in ink */
+  .an-js .an-stage .an-problem-count {
+    display: flex;
+    gap: 9px;
+    margin-top: clamp(22px, 4.4vh, 44px);
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+  .an-js .an-stage[data-frame="2"] .an-problem-count {
+    opacity: 1;
+    transition: opacity 0.7s ease 0.5s;
+  }
+  .an-js .an-stage .an-problem-count > span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--an-ink);
+    opacity: calc(0.2 + 0.8 * (1 - var(--away)));
+    transition: opacity 0.5s ease;
   }
 }
 
@@ -1999,9 +2094,6 @@ html[data-an-seen] .an-stage {
   line-height: 1.25;
   letter-spacing: -0.03em;
   color: var(--an-snow);
-}
-.an-footer-brand span {
-  color: var(--an-snow-faint);
 }
 .an-footer-label {
   display: block;

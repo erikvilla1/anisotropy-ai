@@ -8,9 +8,8 @@
 
 export const company = {
   name: "Anisotropy",
-  /** The line under the logo in the footer's title block and in the page's description. */
+  /** The line under the logo in the footer's title block. */
   descriptor: "Composites engineering",
-  location: "San Diego, CA",
 } as const;
 
 /** The page's sections, in order. `nav` puts the section in the header and the footer. */

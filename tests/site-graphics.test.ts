@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import * as content from "../lib/site-content";
-import { BEATS, beatAt, clockAfter, drawsInSoftware, frameAt, HELD, REST, ROUND, TURN, turnsAt } from "../lib/site-graphics";
+import { BEATS, beatAt, drawsInSoftware, frameAt, HELD, LEAN, leanAt } from "../lib/site-graphics";
 import { overDarkGround } from "../components/header-scroll";
 
 // The public page's live object is drawn only where the graphics hardware draws WebGL (ADR-0228 amendment 1). In software it
@@ -41,69 +41,54 @@ test("the stage asks before it mounts the scene, and the scene gives itself up i
   assert.match(scene, /<Pace onSlow=\{onSlow\} \/>/);
 });
 
-// The lead's reviews of 2026-12-14 (ADR-0228 amendments 2 and 4): the triangle stays whole and only rotates. It turns flat
-// to the screen, a third of the way round at a time, and a whole number of turns is the logo. At the hero it stands still;
-// it turns once the page has gone on.
+// The lead, 2026-12-14, after the turn of amendments 2 and 4: "the rotation animation looks stupid so get rid of it"
+// (ADR-0228 amendment 5). The object stands as the logo and leans to the pointer, and that is all it does.
 
-test("a turn of the hero's object is a third of the way round, slow out of rest and slow into it, and then it rests", () => {
-  assert.ok(Math.abs(TURN * 3 - 2 * Math.PI) < 1e-12, "three turns are once round: the logo is the same picture every third");
-  assert.equal(turnsAt(0), 0);
-  // round, never backwards, to exactly one turn
-  let last = 0;
-  for (let step = 1; step <= 200; step++) {
-    const turns = turnsAt((ROUND * step) / 200 - 1e-9);
-    assert.ok(turns >= last && turns <= 1 + 1e-9, `step ${step}: ${turns} after ${last}`);
-    last = turns;
-  }
-  assert.ok(Math.abs(last - 1) < 1e-6, `a turn ends on the logo: ${last}`);
-  assert.ok(Math.abs(turnsAt(ROUND / 2) - 0.5) < 1e-9);
-  // no jolt at either end: the first and last twentieth of a second move it by less than a thousandth of a turn
-  assert.ok(turnsAt(0.05) < 0.001);
-  assert.ok(1 - turnsAt(ROUND - 0.05) < 0.001);
-  // it rests as the logo for the whole of its rest, and the next beat is the same as the first, one turn on
-  for (const seconds of [ROUND, ROUND + 0.5, ROUND + REST - 0.001]) assert.equal(turnsAt(seconds), 1, `${seconds} s`);
-  const beat = ROUND + REST;
-  assert.equal(turnsAt(beat), 1);
-  assert.ok(Math.abs(turnsAt(beat + 2) - (1 + turnsAt(2))) < 1e-9);
-  // long enough to be read as the logo before it moves again, and slow enough to follow
-  assert.ok(REST >= 2 && ROUND >= 5);
-});
-
-test("the object's clock stands still at the hero, runs once the page is past it, and never leaves a turn half made", () => {
-  // at the hero, at rest: nothing moves, however long the page waits there
-  assert.equal(clockAfter(0, 0.1, false, false), 0);
-  assert.equal(clockAfter(ROUND + 1, 0.1, false, false), ROUND + 1);
-  // past the hero a turn begins at once
-  assert.ok(Math.abs(clockAfter(0, 0.1, true, false) - 0.1) < 1e-12);
-  assert.ok(Math.abs(clockAfter(2, 0.1, true, true) - 2.1) < 1e-12);
-  // the page comes back to the hero in the middle of a turn: the turn is finished, and the clock stops on its end
-  let clock = 2;
-  for (let frame = 0; frame < 400; frame++) clock = clockAfter(clock, 0.1, false, frame === 0);
-  assert.equal(clock, ROUND);
-  assert.equal(turnsAt(clock), 1, "it stopped as the logo");
-  // the page goes on again from a rest: the next turn begins at once, not after what was left of the rest
-  const again = clockAfter(clock, 0.1, true, false);
-  assert.ok(Math.abs(again - (ROUND + REST + 0.1)) < 1e-9, String(again));
-  assert.ok(turnsAt(again) > 1);
-  // while the page stays past the hero the rests are kept
-  assert.ok(Math.abs(clockAfter(ROUND + 1, 0.1, true, true) - (ROUND + 1.1)) < 1e-12);
-});
-
-test("the scene turns the object as one thing, about the line it is seen along, and only by its own clock", () => {
+test("the object does not turn: the scene sets one thing, the whole object's lean, and nothing about the page's scroll", () => {
   const scene = readFileSync("components/site/tribar.tsx", "utf8");
-  assert.match(scene, /clock\.current = clockAfter\(clock\.current, step, engaged, was\.current\)/);
-  assert.match(scene, /const engaged = !still && live\.engaged/);
-  // for a visitor who asks for reduced motion it stands as the logo
-  assert.match(scene, /const turns = still \? 0 : turnsAt\(clock\.current\)/);
-  // the turn is about the eye's line and nothing else: the pointer's nudge is the only tip out of the screen's plane
-  assert.match(scene, /setFromAxisAngle\(EYE, -turns \* TURN\)/);
-  assert.match(scene, /setFromAxisAngle\(UP, nudge\.current\.x \* [\d.]+\)/);
-  assert.match(scene, /setFromAxisAngle\(SIDE, nudge\.current\.y \* [\d.]+\)/);
-  assert.equal((scene.match(/turn\.current\.quaternion/g) ?? []).length, 1, "the group's turn is set in one place");
-  assert.doesNotMatch(scene, /live\.progress/, "the scroll turns nothing by itself");
-  // one group holds every beam, and the frame sets that group's turn and nothing of a beam's own
-  assert.equal((scene.match(/ref=\{turn\}/g) ?? []).length, 1);
+  assert.doesNotMatch(scene, /makeRotationAxis|turnsAt|clockAfter|live\.engaged|live\.progress/);
+  assert.equal((scene.match(/setFromAxisAngle/g) ?? []).length, 2, "the only turns are the two that lay beam Y and beam Z");
+  assert.match(scene, /const lean = leanAt\(nudge\.current\.x, nudge\.current\.y\)/);
+  assert.match(scene, /leaned\.current\.matrix\.copy\(FROM_SCREEN\)\.multiply\(leaning\)\.multiply\(TO_SCREEN\);/);
+  assert.equal((scene.match(/leaned\.current\.matrix\./g) ?? []).length, 1, "the group's place is set in one place");
+  // one group holds every beam, and the frame sets that group's lean and nothing of a beam's own
+  assert.equal((scene.match(/ref=\{leaned\}/g) ?? []).length, 1);
   assert.doesNotMatch(scene, /\bLAYUP\b|\bspread\b|live\.pose/, "the plies that parted are gone");
+  const graphics = readFileSync("lib/site-graphics.ts", "utf8");
+  assert.doesNotMatch(graphics, /turnsAt|clockAfter|\bROUND\b|\bREST\b|\bTURN\b/);
+  assert.doesNotMatch(readFileSync("components/site/hero.tsx", "utf8"), /engaged/);
+});
+
+// The lead's note of 2026-12-14 on the hero ("why is it split? its a penrose triangle so its all connected", ADR-0228
+// amendment 5): the triangle closes from one direction only, and a real tip toward the pointer opened its far corner by
+// about a beam's width. The lean that replaced the tip is written in the screen's frame (across, up, toward the eye).
+
+test("the lean to the pointer moves no point of the object by how near the eye it is, so the triangle stays closed", () => {
+  const at = (matrix: number[], point: [number, number, number]) => [0, 1, 2].map((row) => matrix[row * 3] * point[0] + matrix[row * 3 + 1] * point[1] + matrix[row * 3 + 2] * point[2]);
+  for (const [x, y] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [0.3, -0.8], [1, 0], [0, -1]]) {
+    const { matrix, widen } = leanAt(x, y);
+    assert.equal(matrix.length, 9);
+    // the two ends of the fake corner are one point on the screen and 4 * sqrt(3) apart in depth: they stay one point
+    const [far, near] = [at(matrix, [1.2, -0.7, -3.4]), at(matrix, [1.2, -0.7, 3.5])];
+    assert.equal(far[0], near[0], `across, pointer at ${x}, ${y}`);
+    assert.equal(far[1], near[1], `up, pointer at ${x}, ${y}`);
+    assert.ok(near[2] > far[2], "the nearer stays the nearer, so what covers what does not change");
+    // it leans no further than a small tip would, and the picture's size slopes by less than a twentieth over the object
+    assert.ok(matrix[0] > 0.98 && matrix[0] <= 1 && matrix[4] > 0.99 && matrix[4] <= 1);
+    assert.ok(Math.abs(widen[0]) * 3.5 < 0.06 && Math.abs(widen[1]) * 3.5 < 0.06);
+    // the side the pointer is on is the side drawn larger, and the faces turn to the light the same way
+    assert.equal(Math.sign(-widen[0]), Math.sign(x));
+    assert.equal(Math.sign(widen[1]), Math.sign(y));
+    assert.equal(Math.sign(-matrix[6]), Math.sign(x));
+    assert.equal(Math.sign(matrix[7]), Math.sign(y));
+  }
+  const rest = leanAt(0, 0);
+  assert.deepEqual([...rest.matrix, ...rest.widen].map((value) => value || 0), [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0], "with no pointer it is the logo, untouched");
+  assert.ok(LEAN.upright > 0 && LEAN.upright <= 0.2 && LEAN.level > 0 && LEAN.level <= LEAN.upright && LEAN.eye > 4);
+  // the scene has no piece that only a tip would show: the stub's inner face and cap were drawn for the tipped view
+  const scene = readFileSync("components/site/tribar.tsx", "utf8");
+  assert.doesNotMatch(scene, /stubInside|\bcap\b/);
+  assert.match(scene, /lens\[3\] = -lean\.widen\[0\];\s+lens\[7\] = -lean\.widen\[1\];/);
 });
 
 test("the triangle is one piece of cloth: each beam runs its whole length through the corner, and the cloth is laid by place", () => {
@@ -139,8 +124,74 @@ test("the held stage's beats: the hero first, then the problem's statement, then
   assert.ok(sheet.includes(`@media ${HELD} and (prefers-reduced-motion: no-preference) {`), "app/site.css holds the stage where lib/site-graphics.ts says");
   const stage = readFileSync("components/site/hero.tsx", "utf8");
   assert.match(stage, /window\.matchMedia\(HELD\)/);
-  assert.match(stage, /live\.engaged = beat > 0/, "the object turns from the first change of frame");
   assert.match(stage, /stage\.dataset\.frame = String\(frameAt\(beat\)\)/);
+});
+
+// The lead, 2026-12-14, of the problem's four lines standing together: "theres just too much text here" (ADR-0228
+// amendment 5). One line stands at a time, so each needs enough of the scroll to itself to be read.
+
+test("one line of the problem stands at a time, and each has a good share of the scroll to itself", () => {
+  const sheet = readFileSync("app/site.css", "utf8");
+  const tall = Number(/\.an-js \.an-stage \{[^}]*?height: (\d+)svh;/.exec(sheet)?.[1]);
+  assert.ok(tall >= 300 && tall <= 400, `the stage is ${tall}svh tall`);
+  const span = tall / 100 - 1; // the scroll the frames are played by, in windows
+  const lines = BEATS.slice(1);
+  for (let index = 0; index < lines.length; index++) {
+    const share = ((lines[index + 1] ?? 1) - lines[index]) * span;
+    assert.ok(share >= 0.38, `line ${index + 1} stands for ${share.toFixed(2)} of a window's height of scroll`);
+  }
+  // the lines lie in one place, and which stands is worked out from the beat: none before the third frame, one after
+  assert.match(sheet, /--from: calc\(var\(--beat\) - 2 - var\(--k, 0\)\);/);
+  assert.match(sheet, /--away: clamp\(0, max\(var\(--from\), -1 \* var\(--from\)\), 1\);/);
+  assert.match(sheet, /\.an-js \.an-stage \.an-headache\[data-reveal\] \{\s+grid-area: 1 \/ 1;\s+opacity: calc\(1 - var\(--away\)\);/);
+  const away = (beat: number, line: number) => Math.min(1, Math.abs(beat - 2 - line));
+  for (let beat = 0; beat <= BEATS.length; beat++) {
+    const standing = [0, 1, 2, 3].filter((line) => away(beat, line) === 0);
+    assert.deepEqual(standing, beat >= 2 ? [beat - 2] : [], `beat ${beat}`);
+  }
+  // off the held stage (a phone, reduced motion, no script) the four stand as a plain list
+  assert.match(sheet, /\.an-problem-again,\s+\.an-problem-count \{\s+display: none;/);
+});
+
+// The lead's recording of 2026-12-14 ("the text that animates here on this page glitches", ADR-0228 amendment 5): the
+// words were hidden for their entrance by the page's script, after the browser had already drawn them, so a refresh
+// showed them and took them away again. They are hidden before the first paint now.
+
+test("the page's words are made ready for their entrance before the first paint, and shown plainly if the script never comes", () => {
+  const layout = readFileSync("app/layout.tsx", "utf8");
+  assert.match(layout, /d\.classList\.add\("an-js"\)/, "a script in the head sets the mark the stylesheet hides by");
+  assert.match(layout, /if\(!d\.hasAttribute\("data-an-live"\)\)d\.classList\.remove\("an-js"\)/, "and takes it away if the page's script has not taken over");
+  assert.match(layout, /<script dangerouslySetInnerHTML=\{\{ __html: armScript \}\} \/>/);
+  assert.ok(layout.indexOf("armScript }}") < layout.indexOf("</head>"), "in the head, so before anything is drawn");
+  const wait = Number(/const ARM_WAIT = (\d+);/.exec(layout)?.[1]);
+  assert.ok(wait >= 4000 && wait <= 12000, `${wait} ms`);
+  const motion = readFileSync("components/site/motion.tsx", "utf8");
+  assert.match(motion, /root\.dataset\.anLive = ""/, "the page's script takes the mark over");
+  assert.doesNotMatch(motion, /classList\.remove\("an-js"\)/, "and never takes it away: a second run of the effect would show every word at once");
+  const sheet = readFileSync("app/site.css", "utf8");
+  assert.match(sheet, /\.an-arming \.an-site \*/, "where the mark was not set in time, the words are hidden without a fade");
+});
+
+// The lead, 2026-12-14, of the triangle drawn live: "it looks kinda cartoonish still" (ADR-0228 amendment 5). The hero
+// shows a studio photograph of the triangle, with a loop in which only the light moves.
+
+test("the hero's triangle is a photograph the build serves itself, and the live scene is shown only when the address asks", () => {
+  const media = readFileSync("lib/site-media.ts", "utf8");
+  assert.ok(media.includes('from "@/public/assets/site/tribar-photo.webp"'));
+  assert.ok(media.includes('new URL("../public/assets/site/tribar-photo.mp4", import.meta.url)'));
+  for (const name of ["tribar-photo.webp", "tribar-photo.mp4"]) assert.ok(existsSync(`public/assets/site/${name}`), name);
+  const stage = readFileSync("components/site/hero.tsx", "utf8");
+  assert.match(stage, /useState<"photo" \| "live">\("photo"\)/);
+  assert.match(stage, /if \(asksLive\(\)\) \{\s+setKind\("live"\);\s+if \(drawnByHardware\(\)\)/, "the scene is neither asked about nor mounted otherwise");
+  assert.match(stage, /get\("triangle"\) === "live"/);
+  assert.match(stage, /<LoopVideo render=\{tribarPhoto\} \/>/);
+  // the loop is shown through the still's own outline: no edge of a video's ground can show on the page's
+  assert.match(stage, /maskImage: `url\(\$\{tribarPhoto\.src\}\)`, WebkitMaskImage: `url\(\$\{tribarPhoto\.src\}\)`/);
+  const sheet = readFileSync("app/site.css", "utf8");
+  assert.match(sheet, /\.an-object\[data-kind="photo"\] \.an-object-frame \{[^}]*rotateY\(calc\(var\(--lean-x, 0\) \* -[\d.]+deg\)\) rotateX\(calc\(var\(--lean-y, 0\) \* [\d.]+deg\)\)/);
+  // it leans by a few degrees at most
+  const [across, down] = [/--lean-x, 0\) \* -([\d.]+)deg/.exec(sheet)?.[1], /--lean-y, 0\) \* ([\d.]+)deg/.exec(sheet)?.[1]].map(Number);
+  assert.ok(across > 0 && across <= 6 && down > 0 && down <= 6);
 });
 
 test("the bar is black where its middle line is inside one of the page's dark grounds", () => {

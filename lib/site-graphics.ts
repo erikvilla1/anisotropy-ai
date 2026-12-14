@@ -7,19 +7,33 @@ export function drawsInSoftware(renderer: string): boolean {
   return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer);
 }
 
-/** The hero object's own time, in seconds (ADR-0228 amendments 2 and 4): how long one turn takes, and how long it rests
- * as the logo before the next. */
-export const ROUND = 6;
-export const REST = 3;
-/** One turn of the hero's object, as an angle: a third of the way round. The object turns flat to the screen, about the
- * line it is seen along, and the logo's triangle is the same picture every third of the way: each beam lies where the
- * next one was. */
-export const TURN = (2 * Math.PI) / 3;
-/** The first stage's beats on a wide window, where the window is held while the stage plays (ADR-0228 amendment 4): how
- * far through the stage, from 0 to 1, each one begins. Before the first the hero stands; the first brings the problem's
- * statement in its place, and the object begins to turn; each of the rest brings one of the problem's lines, in a third
- * frame. */
-export const BEATS = [0.1, 0.42, 0.52, 0.62, 0.72] as const;
+/** The pointer's lean on the hero's object (ADR-0228 amendment 5): how far the object leans to a pointer at the window's
+ * edge, about the screen's upright and about its level (radians), and how far off the eye is taken to be for the lean's
+ * perspective, in beam sides. */
+export const LEAN = { upright: 0.14, level: 0.08, eye: 9 } as const;
+/** The lean for a pointer at (x, y), each from -1 to 1 across the window, as what it does to a point given in the
+ * screen's own frame (its level, its upright, toward the eye): nine numbers, row by row, and the two slopes of the
+ * picture's size across the screen.
+ *
+ * The logo's triangle closes only when seen from one direction, so the object is never turned out of it: a real tip of
+ * 0.14 radians moves its near corner a whole beam's side off the far one. The lean is a tip with that one part left out.
+ * Where a point is drawn does not depend on how near the eye it is (the first two rows have no third number), so the
+ * triangle is closed wherever the pointer is. What is kept of the tip: its faces turn to the light as a tipped object's
+ * would (the third row, which only the light reads), and the side that would come nearer is drawn a little larger
+ * (`widen`, which the camera reads). */
+export function leanAt(x: number, y: number): { matrix: number[]; widen: [number, number] } {
+  const a = x * LEAN.upright, b = y * LEAN.level;
+  return {
+    matrix: [Math.cos(a), 0, 0, 0, Math.cos(b), 0, -Math.sin(a), Math.sin(b), 1],
+    widen: [-Math.sin(a) / LEAN.eye, Math.sin(b) / LEAN.eye],
+  };
+}
+/** The first stage's beats on a wide window, where the window is held while the stage plays (ADR-0228 amendments 4 and
+ * 5): how far through the stage, from 0 to 1, each one begins. Before the first the hero stands; the first brings the
+ * problem's statement in its place; each of the rest brings one of the problem's lines, alone, in a third frame. A line
+ * stands alone, so each has a good stretch of the scroll to itself (about 42% of the window's height, of a stage 3.4
+ * windows tall: app/site.css), or a flick of the wheel would pass it unread. */
+export const BEATS = [0.07, 0.27, 0.445, 0.62, 0.795] as const;
 /** Which beat the stage is at when the page is that far through it: 0 at the hero, up to the number of beats. */
 export function beatAt(progress: number): number {
   let beat = 0;
@@ -32,31 +46,3 @@ export const frameAt = (beat: number) => Math.min(beat, 2);
  * stand whole beside the object. Elsewhere, and for a visitor who asks for reduced motion, the stage is a plain run of
  * words. */
 export const HELD = "(min-width: 900px) and (min-height: 620px)";
-
-const clamp = (x: number) => Math.min(1, Math.max(0, x));
-/** Slow out of rest and slow into it, with no jolt at either end. */
-const glide = (x: number) => {
-  const t = clamp(x);
-  return t * t * t * (t * (t * 6 - 15) + 10);
-};
-
-const BEAT = ROUND + REST;
-/** How far into its beat a time is: a beat is one turn and then a rest. */
-const into = (seconds: number) => seconds - Math.floor(seconds / BEAT) * BEAT;
-
-/** How far round the hero's object is, in turns, at a time of its own (components/site/tribar.tsx): it makes one turn,
- * rests, and makes the next, never back. A whole number of turns is the logo. */
-export function turnsAt(seconds: number): number {
-  return Math.floor(seconds / BEAT) + glide(into(seconds) / ROUND);
-}
-
-/** The object's own time one frame on. Its clock runs only while the page is past the hero (`engaged`). When the page
- * comes back to the hero it runs on to the end of a turn already begun and stops there, so the object is never left part
- * of the way round. When the page goes past the hero again a turn begins at once, not after what was left of a rest. */
-export function clockAfter(seconds: number, delta: number, engaged: boolean, wasEngaged: boolean): number {
-  const at = into(seconds);
-  const turning = at > 0 && at < ROUND;
-  if (!engaged) return turning ? Math.min(seconds + delta, seconds - at + ROUND) : seconds;
-  const from = wasEngaged || turning || at === 0 ? seconds : seconds - at + BEAT;
-  return from + delta;
-}

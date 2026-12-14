@@ -2,10 +2,11 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoopVideo } from "@/components/site/loop-video";
 import type { TribarLive } from "@/components/site/tribar";
 import { hero } from "@/lib/site-content";
 import { beatAt, drawsInSoftware, frameAt, HELD } from "@/lib/site-graphics";
-import { tribarStill } from "@/lib/site-media";
+import { tribarPhoto, tribarStill } from "@/lib/site-media";
 
 /* The object's own code (three.js and the scene) is fetched after the page is up, and never on the server. */
 const Tribar = dynamic(() => import("@/components/site/tribar"), { ssr: false });
@@ -33,20 +34,29 @@ function drawnByHardware(): boolean {
   }
 }
 
-/** The object of the page's first stage (ADR-0228 amendments 1 to 4): the logo's triangle, built as three beams of woven
- * carbon fiber and drawn live (components/site/tribar.tsx). It stands beside the hero, closed, as the logo draws it; a
- * nudge of the pointer tips it a little, and it settles back. Once the page has gone on to the section after the hero it
- * turns, flat to the screen and whole, a third of the way round at a time.
+/** How the page's address asks for the live scene in the photograph's place: `?triangle=live`. It is there so the two
+ * can be looked at side by side while the lead chooses (ADR-0228 amendment 5), and goes when he has. */
+const asksLive = () => new URLSearchParams(window.location.search).get("triangle") === "live";
+
+/** The object of the page's first stage (ADR-0228 amendments 1 to 5): the logo's triangle in carbon fiber. It stands
+ * beside the stage's words, closed, as the logo draws it; it leans a little to the pointer and settles back, and does
+ * nothing else.
+ *
+ * It is a studio photograph with a slow light over it (lib/site-media.ts, `tribarPhoto`). The lead, 2026-12-14, of the
+ * scene drawn live: "it looks kinda cartoonish still". The photograph leans as a picture does, tilted a few degrees
+ * toward the pointer (`--lean-x`, `--lean-y`; app/site.css), so nothing in it can come apart. The live scene
+ * (components/site/tribar.tsx) is kept behind `?triangle=live` until the lead has chosen between the two.
  *
  * This is the stage's frame for it, and the stage's own clock. It measures how far the page is through the stage and says
  * so to the stylesheet: on a wide window the stage is held and its words change in place, the hero for the problem's
  * statement and that for its lines (`data-frame` and `--beat`; lib/site-graphics.ts has the beats, app/site.css draws
- * them). It watches whether the object is in the window at all, follows the pointer, and mounts the scene once the page
- * has been drawn. Until the scene has drawn its first picture, and in a browser without WebGL or one that draws it too
- * slowly to keep the page smooth, a still picture of the closed triangle stands in its place. */
+ * them). It watches whether the object is in the window at all and follows the pointer. Where the live scene is asked
+ * for it mounts it once the page has been drawn; until the scene has drawn its first picture, and in a browser without
+ * WebGL or one that draws it too slowly to keep the page smooth, a still of the scene stands in its place. */
 export function StageObject() {
   const box = useRef<HTMLDivElement>(null);
-  const live = useMemo<TribarLive>(() => ({ progress: 0, engaged: false, seen: true, pointer: { x: 0, y: 0, at: -1e9 } }), []);
+  const live = useMemo<TribarLive>(() => ({ progress: 0, seen: true, pointer: { x: 0, y: 0, at: -1e9 } }), []);
+  const [kind, setKind] = useState<"photo" | "live">("photo");
   const [mount, setMount] = useState(false);
   const [ready, setReady] = useState(false);
   /** The scene drew too slowly for the page to stay smooth: it is taken away, and the still stands again. */
@@ -61,7 +71,6 @@ export function StageObject() {
     if (!element || !stage) return;
     const wide = window.matchMedia("(min-width: 900px)");
     const held = window.matchMedia(HELD);
-    const next = stage.querySelector<HTMLElement>(".an-problem");
     let frame = 0;
     const measure = () => {
       frame = 0;
@@ -76,22 +85,13 @@ export function StageObject() {
         live.progress = clamp((window.innerHeight * 0.09 - at.top) / (at.height * 0.8));
       }
       if (held.matches) {
-        // The window is held and the stage's words change in place: the object turns from the first change on.
+        // The window is held and the stage's words change in place.
         const beat = beatAt(live.progress);
-        live.engaged = beat > 0;
         stage.dataset.frame = String(frameAt(beat));
         stage.style.setProperty("--beat", String(beat));
       } else {
         delete stage.dataset.frame;
         stage.style.removeProperty("--beat");
-        if (wide.matches) {
-          // A wide window too short to hold: the object turns once the next section is well up beside it.
-          live.engaged = next ? next.getBoundingClientRect().top <= window.innerHeight * 0.55 : false;
-        } else {
-          // It is what comes after the hero here: it turns while nearly all of it is in the window.
-          const at = element.getBoundingClientRect();
-          live.engaged = at.top <= window.innerHeight - at.height * 0.9 && at.bottom >= at.height * 0.5;
-        }
       }
       stage.style.setProperty("--stage-p", live.progress.toFixed(4));
     };
@@ -104,9 +104,32 @@ export function StageObject() {
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(measure);
     };
+    // The photograph's lean: it follows the pointer while the pointer moves and lets go a little after it stops, as the
+    // live scene does (components/site/tribar.tsx). It runs only while there is a lean to draw.
+    const lean = { x: 0, y: 0, frame: 0, last: 0 };
+    const leanOn = (now: number) => {
+      lean.frame = 0;
+      const pointer = live.pointer;
+      if (!pointer) return;
+      const delta = Math.min(Math.max(now - lean.last, 0) / 1000, 0.1);
+      lean.last = now;
+      const idle = (performance.now() - pointer.at) / 1000;
+      const hold = idle < 0.7 ? 1 : Math.exp(-(idle - 0.7) * 2.4);
+      const follow = 1 - Math.exp(-delta * 4.5);
+      lean.x += (pointer.x * hold - lean.x) * follow;
+      lean.y += (pointer.y * hold - lean.y) * follow;
+      const settled = idle > 0.7 && Math.abs(lean.x) < 0.002 && Math.abs(lean.y) < 0.002;
+      element.style.setProperty("--lean-x", settled ? "0" : lean.x.toFixed(4));
+      element.style.setProperty("--lean-y", settled ? "0" : lean.y.toFixed(4));
+      if (!settled && live.seen) lean.frame = requestAnimationFrame(leanOn);
+    };
     const onPointer = (event: PointerEvent) => {
       if (event.pointerType !== "mouse") return;
       live.pointer = { x: (event.clientX / window.innerWidth) * 2 - 1, y: (event.clientY / window.innerHeight) * 2 - 1, at: performance.now() };
+      if (!lean.frame && live.seen) {
+        lean.last = performance.now();
+        lean.frame = requestAnimationFrame(leanOn);
+      }
     };
     const watch = new IntersectionObserver(([entry]) => {
       live.seen = entry.isIntersecting;
@@ -121,11 +144,16 @@ export function StageObject() {
       stage.addEventListener("focusin", onFocus);
     }
 
-    // The scene is mounted after the page's first pictures, and only where the graphics hardware draws WebGL.
+    // The live scene, where the address asks for it: mounted after the page's first pictures, and only where the
+    // graphics hardware draws WebGL.
     let wait = 0;
-    if (drawnByHardware()) wait = window.setTimeout(() => setMount(true), 60);
+    if (asksLive()) {
+      setKind("live");
+      if (drawnByHardware()) wait = window.setTimeout(() => setMount(true), 60);
+    }
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(lean.frame);
       window.clearTimeout(wait);
       watch.disconnect();
       window.removeEventListener("scroll", onScroll);
@@ -138,10 +166,22 @@ export function StageObject() {
   }, [live]);
 
   return (
-    <div ref={box} className="an-object" data-ready={ready ? "" : undefined} role="img" aria-label={hero.object}>
-      <span className="an-object-shadow" aria-hidden="true" />
-      <img className="an-object-still" src={tribarStill.src} width={tribarStill.width} height={tribarStill.height} alt="" decoding="async" />
-      {mount ? <Tribar live={live} onReady={() => setReady(true)} onSlow={giveUp} /> : null}
+    <div ref={box} className="an-object" data-kind={kind} data-ready={ready ? "" : undefined} role="img" aria-label={hero.object}>
+      {/* the object's own frame: app/site.css says where in the object's room it stands and how large */}
+      <div className="an-object-frame">
+        {kind === "photo" ? (
+          // the loop is shown through the still's own outline, so its ground can never be told from the page's
+          <span className="an-object-photo" style={{ maskImage: `url(${tribarPhoto.src})`, WebkitMaskImage: `url(${tribarPhoto.src})` }}>
+            <LoopVideo render={tribarPhoto} />
+          </span>
+        ) : (
+          <>
+            <span className="an-object-shadow" aria-hidden="true" />
+            <img className="an-object-still" src={tribarStill.src} width={tribarStill.width} height={tribarStill.height} alt="" decoding="async" />
+            {mount ? <Tribar live={live} onReady={() => setReady(true)} onSlow={giveUp} /> : null}
+          </>
+        )}
+      </div>
     </div>
   );
 }

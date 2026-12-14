@@ -202,3 +202,44 @@ For the page's first picture: a generated still of the triangle, or the triangle
 - Run in this session's container on the change as committed: `npm test` 1178 tests, 1177 pass, 0 fail, 1 skipped. `npm run typecheck` and `npm run typecheck:worker` exit 0. `uvx ruff@0.17.5 check scripts/site-weave.py scripts/team-photos.py` passed. `NEXT_PUBLIC_ANISOTROPY_API_URL=http://127.0.0.1:8000 npm run build` exit 0. The eight site browser specs in Chromium on that build: 72 tests, 72 passed. An earlier run in this round had 1 of 71 fail, `team.spec.ts` asking for a portrait at least 56 px wide where the shorter roster draws it 52 px; the spec was changed to the new size.
 - Looked at by screenshot: the stage's frames at 1440 by 900, the page's sections at 1440 by 900 and 390 by 844, and the triangle drawn in software at rest and at seven moments of a turn.
 - UNVERIFIED: how the triangle looks and how fast it draws on graphics hardware (every picture here was drawn in software). WebKit and Firefox (CI only). How the held stage feels under a real wheel or trackpad; it was stepped by script. Whether any of this is what Kai meant: he had not seen it when this was written.
+
+## Amendment 5, 2026-12-14 (the fourth review: the triangle is a photograph that never comes apart and does not turn, one line of the problem at a time, words hidden before the first paint, the logo's two parts further apart)
+
+**Context.** Kai Saucedo, 2026-12-14, in nine notes on amendment 4 run on his own machine, each with a screenshot or a recording:
+1. the hero's triangle with its far corner open: "why is it split? its a penrose triangle so its all connected.";
+2. the footer's line "San Diego, CA": "get rid of";
+3. the hero: "move the triangle down, its too close to top";
+4. the header's logo: "also add lil space between triangle and ANISOTROPY, it seems too close";
+5. a recording of a refresh: "the text that animates here on this page glitches, see. and fix";
+6. the hero: "prolly descale it too.";
+7. the problem's four lines: "okay the replacement of the long scroll of the first two sections is good. but now theres just too much text here.";
+8. "also the rotation animation looks stupid so get rid of it, and what else could we put there? ...";
+9. the triangle close up: "also idk if this should be final, it looks kinda cartoonish still".
+
+Asked what goes beside the problem in the turn's place (a picture for each problem on a black screen, the triangle standing still, or words only), he chose "A picture for each problem".
+
+**Causes found.**
+- The split (1). Amendment 4 tipped the object toward the pointer by a real turn of up to 0.14 rad. The triangle closes from one direction only, and that tip opens its far corner by about a beam's width. Seen in this session with the pointer held in a corner of the window; amendment 4's previews never moved the pointer.
+- The glitch (5). The mark that hides words for their entrance (`an-js`) was set by the page's script, after the browser had drawn the server's page. On a wide window the problem's words share the hero's place, so a refresh drew them over the hero and then faded them. Seen on amendment 4's build in a recording of a refresh.
+
+**Options considered.**
+- The pointer's lean (1). Not chosen: no answer to the pointer (note 7 of amendment 4 asked to keep it). Chosen at first: a lean that moves no point by its depth (`leanAt`), so the built triangle cannot open. Then note 9 replaced the built triangle with a photograph, which leans as one picture.
+- The triangle's look (9). Not chosen: more work on the live material; it had two rounds (amendments 3 and 4) and still read as drawn. Chosen: the studio render made for the hero on 2026-12-13 (`r2-07-hero-e`), which is a picture of a carbon laminate block, with its loop in which only the light moves.
+- Too much text (7). Not chosen: cutting or rewriting the lines (the wording is Kai's to settle). Not chosen: the four headings together with one answer open. Chosen: one line at a time.
+
+**Decision.** Drafted; not yet confirmed by the founder. The readings marked "mine" are the session's and were not confirmed by Kai when this was written.
+- **The triangle is a photograph.** The hero shows the studio render with its light loop, cut out with a soft edge so it lies on the page's ground with no frame. It does not turn (8). It leans to the pointer as a picture: the frame tilts by at most 4.5 degrees across and 3 up and down, the pointer's side nearer, and settles back (mine). The live scene of amendments 1 to 4 is kept behind `?triangle=live` so the two can be compared on a real graphics card, and goes once he has chosen (mine). In it the turn is removed and the lean is `leanAt`.
+- **Smaller and lower (3, 6).** Beside the hero the object's frame is at most 86% of its column's width and 84% of the room under the header, and stands with its middle a little under that room's middle (the numbers are mine).
+- **One line at a time (7).** On the held stage one of the problem's four lines stands at a time, in larger type, with four dots that say which (the dots are mine). The stage is 3.4 windows tall, from 2.7, so each line has about 0.42 of a window's height of scroll to itself. Off the held stage the four are the plain list they were.
+- **Words wait from the first paint (5).** A script in the page's head sets `an-js` before anything is drawn; the page's script takes it over. If that script has not come after 8 s the mark is taken away and every word stands plainly (the wait is mine).
+- **The logo (4).** The gap between the triangle and the name is 0.42 of the mark's height, from 0.26, wherever the lockup is drawn (the number, and changing it on every page, are mine).
+- **The footer (2).** The location line is gone; "Composites engineering" stays under the name (mine: the screenshot showed only the location). The page's description for search engines still names San Diego.
+- **A picture for each problem (8).** Chosen by Kai; not built in this change. Until it is, the triangle stands beside the problem's lines as it did.
+
+**As built.** `components/site/hero.tsx` (the photograph, its lean, `asksLive`), `lib/site-media.ts` (`tribarPhoto`), `public/assets/site/tribar-photo.webp` and `.mp4` (cut from `site-visuals/round2` in the project's files: the still at 1600 by 1440 with a soft-edged cut-out, the loop at 1500 by 1350, on the same pixels), `components/site/tribar.tsx` and `lib/site-graphics.ts` (`leanAt`; `TURN`, `turnsAt` and `clockAfter` removed; `BEATS`), `app/layout.tsx` (`armScript`), `components/site/motion.tsx`, `components/site/home.tsx` (the dots), `app/site.css`, `app/brand.css`, `components/site-shell.tsx`, `lib/site-content.ts`. Tests: `tests/site-graphics.test.ts`, `tests/browser/site.spec.ts`, `tests/browser/shell.spec.ts`.
+
+**Evidence.**
+- The asks: Kai Saucedo's messages of 2026-12-14, quoted under Context, and his answer on the decision card.
+- Run in this session's container on the change as committed: `npm test` 1180 tests, 1179 pass, 0 fail, 1 skipped. `npm run typecheck` and `npm run typecheck:worker` exit 0. `NEXT_PUBLIC_ANISOTROPY_API_URL=http://127.0.0.1:8000 npm run build` exit 0. The eight site browser specs in Chromium on that build: 77 tests, 77 passed.
+- Looked at by screenshot: the hero at 1440 by 900 and 390 by 844 with the photograph, at rest and with the pointer in two corners; the stage's six frames at 1440 by 900; the live scene (`?triangle=live`, drawn in software) with the pointer at the window's middle and four corners, closed in all five. A refresh filmed before and after the change: the words over the hero are gone.
+- UNVERIFIED: the page on Kai's machine (a real graphics card, a real wheel) and in WebKit and Firefox (CI only). Whether the loop's ground matches the page's in every browser; it is shown through the still's outline so that it need not. Whether the photograph, the lean, the dots and the sizes are what Kai meant: he had not seen them when this was written. `public/assets/site/tribar.webp`, the live scene's still, was not drawn again.

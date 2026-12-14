@@ -159,6 +159,12 @@ export function SiteHome() {
                 </li>
               ))}
             </ol>
+            {/* where one line stands at a time (the held stage): which of them it is */}
+            <p className="an-problem-count" aria-hidden="true">
+              {problem.headaches.map((item, index) => (
+                <span key={item.pain} style={css({ "--k": index })} />
+              ))}
+            </p>
           </div>
         </section>
       </div>

@@ -23,6 +23,7 @@ import utProbe from "@/public/assets/site/ut-probe.webp";
 import utProbeClose from "@/public/assets/site/ut-probe-close.webp";
 import utGantry from "@/public/assets/site/ut-gantry.webp";
 import tribar from "@/public/assets/site/tribar.webp";
+import tribarPhotograph from "@/public/assets/site/tribar-photo.webp";
 import weaveTone from "@/public/assets/site/weave-tone.webp";
 import weaveNormal from "@/public/assets/site/weave-normal.webp";
 import weaveGrain from "@/public/assets/site/weave-grain.png";
@@ -52,6 +53,7 @@ const loop = {
   tows: new URL("../public/assets/site/carbon-tows.mp4", import.meta.url).href,
   wingBox: new URL("../public/assets/site/wing-box.mp4", import.meta.url).href,
   utProbe: new URL("../public/assets/site/ut-probe.mp4", import.meta.url).href,
+  tribar: new URL("../public/assets/site/tribar-photo.mp4", import.meta.url).href,
 };
 
 /** A generated studio render of a structure, on true black so it stands on the page without a frame. `video` is a silent
@@ -86,7 +88,13 @@ export const repairPictures: Readonly<Record<RepairPicture, Render>> = {
   analysis: { ...stepTop, alt: "The stepped repair from straight above: concentric rings in a square carbon fiber panel" },
 };
 
-/** The hero's object at rest, as a still: what stands in its place until the live scene has drawn, and where it cannot. */
+/** The hero's object as a studio photograph (ADR-0228 amendment 5): a generated render of the logo's triangle as a block
+ * of carbon laminate, standing on the page's own ground colour. The still is cut out round the object and its shadow
+ * with a soft edge, so it lies on the ground without a frame; the loop is the same picture with only the light moving,
+ * and the page shows it through the still's own outline (components/site/hero.tsx). */
+export const tribarPhoto: Render = { ...tribarPhotograph, video: loop.tribar, alt: "A triangle of three square beams in carbon fiber laminate, each beam passing behind the next" };
+/** The object as the live scene draws it, at rest, as a still: what stands in the scene's place until it has drawn, and
+ * where it cannot (the page shows the scene only when it is asked for: components/site/hero.tsx). */
 export const tribarStill: Picture = tribar;
 /** The carbon cloth the live object is made of, as the three pictures its material reads (scripts/site-weave.py draws
  * them): how much light each point gives back, the cloth's relief, and the way the fibers run. Sixteen tows each way. */

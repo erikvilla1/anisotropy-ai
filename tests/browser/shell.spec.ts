@@ -145,8 +145,9 @@ test("the header lists the page's sections and one button, to an engineer; the f
   expect(wide.left).toBeGreaterThanOrEqual(0);
   expect(wide.right).toBeLessThanOrEqual(1440);
   expect(wide.share).toBeGreaterThan(0.75);
-  await expect(foot.locator(".an-footer-brand p")).toContainText(company.descriptor);
-  await expect(foot.locator(".an-footer-brand p")).toContainText(company.location);
+  // what the company does, and nothing under it (the lead, 2026-12-14, of the place's line under it: "get rid of")
+  await expect(foot.locator(".an-footer-brand p")).toHaveText(company.descriptor);
+  await expect(foot).not.toContainText("San Diego");
   expect(await foot.locator(".an-footer-grid a[href^='#']").evaluateAll((links) => links.map((a) => [a.textContent?.trim(), a.getAttribute("href")]))).toEqual(
     primaryNav.map((item) => [item.label, item.href.slice(1)]),
   );

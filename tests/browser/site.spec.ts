@@ -257,23 +257,35 @@ test("the logo takes the home page to its top, and the address gives up the plac
   expect(new URL(page.url()).pathname).toBe("/");
 });
 
-test("the hero's object is the logo's triangle: a still picture from the first paint, and the page's scroll through the stage plays it", async ({ page }) => {
+test("the hero's object is the logo's triangle as a photograph: there from the first paint, clear of the header, and held beside the stage's words", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const stage = page.locator(".an-stage");
   const object = stage.locator(".an-object");
-  // The still is one of the build's own pictures, drawn before any script and in a browser without WebGL; the live scene
-  // is drawn over it where there is one, and what it draws is its own business.
-  const still = object.locator("img.an-object-still");
-  await expect(still).toHaveAttribute("src", /^\/_next\/static\/media\/tribar\.[\w-]+\.webp$/);
-  await expect.poll(() => still.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+  // The photograph is one of the build's own pictures: a loop whose still is drawn before any script (ADR-0228 amendment
+  // 5). The live scene is not on the page unless its address asks for it.
+  await expect(object).toHaveAttribute("data-kind", "photo");
+  const loop = object.locator("video");
+  await expect(loop).toHaveAttribute("poster", /^\/_next\/static\/media\/tribar-photo\.[\w-]+\.webp$/);
+  await expect(loop).toHaveAttribute("src", /^\/_next\/static\/media\/tribar-photo\.[\w-]+\.mp4$/);
+  await expect(object.locator("canvas, img.an-object-still")).toHaveCount(0);
+  // the loop is shown through the still's own outline, so the video's ground cannot be told from the page's
+  expect(await object.locator(".an-object-photo").evaluate((photo) => getComputedStyle(photo).maskImage || getComputedStyle(photo).webkitMaskImage)).toMatch(/tribar-photo\.[\w-]+\.webp/);
   // beside the statement, in the window, and large: it is the page's first picture
   const [title, box] = [(await page.locator("#top h1").boundingBox())!, (await object.boundingBox())!];
   expect(box.x).toBeGreaterThanOrEqual(title.x + title.width - 4);
   expect(box.x + box.width).toBeLessThanOrEqual(1440);
   expect(box.width).toBeGreaterThan(1440 * 0.4);
   expect(box.height).toBeGreaterThan(900 * 0.6);
+  // The lead, 2026-12-14: "move the triangle down, its too close to top" and "prolly descale it too". Its frame is well
+  // under the header's bar, narrower than its column, and wholly in the window.
+  const frame = (await object.locator(".an-object-frame").boundingBox())!;
+  expect(frame.y).toBeGreaterThan(76 + 100);
+  expect(frame.y + frame.height).toBeLessThanOrEqual(900);
+  expect(frame.width).toBeLessThanOrEqual(box.width * 0.86 + 1);
+  expect(frame.x).toBeGreaterThan(box.x + 20);
+  expect(frame.x + frame.width).toBeLessThan(1440 - 20);
   // The stage says how far the page is through it: nothing at the top, all of it at its end.
   const through = () => stage.evaluate((element) => Number((element as HTMLElement).style.getPropertyValue("--stage-p")));
   await expect.poll(through).toBe(0);
@@ -287,6 +299,49 @@ test("the hero's object is the logo's triangle: a still picture from the first p
   await expect.poll(through).toBeGreaterThan(0.99); // the window scrolls by whole pixels, so the stage's end is read to a pixel
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await expect.poll(through).toBe(0);
+});
+
+test("the triangle leans to the pointer as one picture and settles back, and it never turns", async ({ page }) => {
+  // The lead, 2026-12-14: "why is it split? its a penrose triangle so its all connected", and of the turn: "get rid of it".
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const object = page.locator(".an-stage .an-object");
+  const frame = object.locator(".an-object-frame");
+  const lean = () => object.evaluate((element) => ["--lean-x", "--lean-y"].map((name) => Number((element as HTMLElement).style.getPropertyValue(name) || 0)));
+  /** The frame's turn in the screen's own plane, in degrees: nothing but a lean out of that plane is ever asked of it. */
+  const flatTurn = () => frame.evaluate((element) => { const at = new DOMMatrix(getComputedStyle(element).transform); return Math.abs(Math.atan2(at.m12, at.m11) * 180 / Math.PI); });
+  expect(await lean()).toEqual([0, 0]);
+  expect(await frame.evaluate((element) => getComputedStyle(element).transform)).toMatch(/^(none|matrix3d\(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,)/);
+  // the pointer in the window's bottom right corner: the picture leans that way, whole
+  for (let move = 0; move < 12; move++) {
+    await page.mouse.move(1380 + (move % 2), 850);
+    await page.waitForTimeout(60);
+  }
+  await expect.poll(async () => (await lean())[0]).toBeGreaterThan(0.3);
+  expect((await lean())[1]).toBeGreaterThan(0.2);
+  expect(Math.abs(await frame.evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).m13))).toBeGreaterThan(0.005);
+  expect(await flatTurn()).toBeLessThan(0.5);
+  // left alone it settles back into the logo
+  await expect.poll(lean, { timeout: 8_000 }).toEqual([0, 0]);
+  // further down the stage it is the same picture, unturned
+  await toStage(page, 0.5);
+  await page.waitForTimeout(700);
+  expect(await flatTurn()).toBeLessThan(0.5);
+});
+
+test("the live scene is still there to compare, when the address asks for it", async ({ page }) => {
+  // Kept while the lead chooses between the two (ADR-0228 amendment 5). This browser draws WebGL in software, so the
+  // scene itself is not mounted here and its still stands.
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?triangle=live");
+  const object = page.locator(".an-stage .an-object");
+  await expect(object).toHaveAttribute("data-kind", "live");
+  const still = object.locator("img.an-object-still");
+  await expect(still).toHaveAttribute("src", /^\/_next\/static\/media\/tribar\.[\w-]+\.webp$/);
+  await expect.poll(() => still.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+  await expect(object.locator("video")).toHaveCount(0);
 });
 
 /** The page is taken to a share of the way through the first stage, in one move. */
@@ -303,7 +358,7 @@ const shown = (page: Page, part: string) =>
     return seen;
   });
 
-test("the first stage is held, not scrolled like an article: the hero gives way to the problem's statement and that to its lines, in place", async ({ page }) => {
+test("the first stage is held, not scrolled like an article: the hero gives way to the problem's statement and that to its lines, one at a time, in place", async ({ page }) => {
   // The lead's review of 2026-12-14 (ADR-0228 amendment 4): a transition between the first two, not one long page.
   await seenOpening(page);
   const errors = problems(page);
@@ -335,33 +390,43 @@ test("the first stage is held, not scrolled like an article: the hero gives way 
   expect(title.y).toBeGreaterThan(76);
   expect(title.y + title.height).toBeLessThan(900);
 
-  // Further, and the lines take the statement's place one at a time, in the page's order.
+  // Further, and the lines take the statement's place, in the page's order, and one stands at a time (the lead,
+  // 2026-12-14, of the four together: "theres just too much text here"; ADR-0228 amendment 5).
   const lines = page.locator("#problem .an-headache");
   await expect(lines).toHaveCount(problem.headaches.length);
   const risen = () => lines.evaluateAll((all) => all.map((line) => Number(getComputedStyle(line).opacity) === 1));
-  await toStage(page, 0.47);
-  await expect(stage).toHaveAttribute("data-frame", "2");
-  await expect.poll(() => shown(page, "#an-problem-title")).toBe(0);
-  await expect.poll(risen).toEqual([true, false, false, false]);
-  await toStage(page, 0.58);
-  await expect.poll(risen).toEqual([true, true, false, false]);
-  await toStage(page, 0.9);
-  await expect.poll(risen).toEqual([true, true, true, true]);
-  expect(await tops()).toEqual([0, 0, 0]);
-  // all four are in the window, under the header and beside the object
-  for (const line of await lines.all()) {
+  const gone = () => lines.evaluateAll((all) => all.map((line) => Number(getComputedStyle(line).opacity) === 0));
+  const dots = page.locator("#problem .an-problem-count > span");
+  await expect(dots).toHaveCount(problem.headaches.length);
+  const places: number[] = [];
+  for (const [index, share] of [0.35, 0.53, 0.7, 0.9].entries()) {
+    await toStage(page, share);
+    await expect(stage).toHaveAttribute("data-frame", "2");
+    const standing = problem.headaches.map((_, line) => line === index);
+    await expect.poll(risen, { message: `line ${index + 1} stands` }).toEqual(standing);
+    await expect.poll(gone, { message: `and the other lines are not seen` }).toEqual(standing.map((stands) => !stands));
+    await expect.poll(() => shown(page, "#an-problem-title")).toBe(0);
+    expect(await tops()).toEqual([0, 0, 0]);
+    // it is in the window, under the header and beside the object, where the line before it stood
+    const line = lines.nth(index);
+    await expect(line).toContainText(problem.headaches[index].pain);
+    await expect(line).toContainText(problem.headaches[index].relief);
+    await expect.poll(() => line.evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).m42)).toBe(0);
     const box = (await line.boundingBox())!;
     expect(box.y).toBeGreaterThan(76);
     expect(box.y + box.height).toBeLessThanOrEqual(900);
     expect(box.x + box.width).toBeLessThanOrEqual(object.x + 4);
+    places.push(Math.round(box.y));
+    // and the dot for it is the one in ink
+    await expect.poll(() => dots.evaluateAll((all) => all.map((dot) => Number(getComputedStyle(dot).opacity) === 1))).toEqual(standing);
   }
-  await expect(lines.first()).toContainText(problem.headaches[0].pain);
+  expect(new Set(places).size, "every line stands at the same height").toBe(1);
 
   // Back up, and the frames come back the way they went.
   await toStage(page, 0.25);
   await expect(stage).toHaveAttribute("data-frame", "1");
   await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
-  await expect.poll(risen).toEqual([false, false, false, false]);
+  await expect.poll(gone).toEqual([true, true, true, true]);
   await toStage(page, 0);
   await expect(stage).toHaveAttribute("data-frame", "0");
   await expect.poll(() => shown(page, "#top h1")).toBe(1);
@@ -434,6 +499,58 @@ test("text comes in: the statement line by line when the page opens, a section's
   await expect(title).toHaveAttribute("data-in", "");
   await expect.poll(() => words.evaluateAll((all) => all.every((word) => new DOMMatrix(getComputedStyle(word).transform).m42 === 0))).toBe(true);
   await expect(title).toHaveCSS("opacity", "1");
+});
+
+test("a refresh draws no word before its turn: the words wait from the first paint, before the page's script has run", async ({ page }) => {
+  // The lead's recording of 2026-12-14 (ADR-0228 amendment 5): "the text that animates here on this page glitches". The
+  // words were hidden for their entrance by the page's script, after the browser had drawn them over the hero. Here the
+  // page's own script is kept from arriving, so the page stands as the browser first draws it.
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route(/\/_next\/static\/chunks\/.*\.js(\?.*)?$/, (route) => route.abort());
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const root = page.locator("html");
+  await expect(root).toHaveClass(/(^| )an-js( |$)/);
+  expect(await root.getAttribute("data-an-live")).toBeNull();
+  // the hero stands, and the problem's words, which share its place on a wide window, are not drawn over it
+  await expect.poll(() => shown(page, "#top h1")).toBe(1);
+  expect(await shown(page, "#an-problem-title")).toBe(0);
+  for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toHaveCSS("opacity", "0");
+  expect(await page.locator("#an-services-title .an-word > span").first().evaluate((word) => new DOMMatrix(getComputedStyle(word).transform).m42)).toBeGreaterThan(10);
+  // If the script never comes, nothing stays hidden: after a wait the page is the plain one, every word in a plain run.
+  await expect(root).not.toHaveClass(/an-js/, { timeout: 12_000 });
+  await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
+  for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toHaveCSS("opacity", "1");
+});
+
+test("the page's own script takes the words' entrance over and leaves the mark that hides them in place", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-an-live", "");
+  await expect(root).toHaveClass(/(^| )an-js( |$)/);
+  await expect(root).not.toHaveClass(/an-arming/);
+  // refreshed in the middle of the stage, the frame that stands there is drawn and the hero's sign is not
+  await toStage(page, 0.2);
+  await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "1");
+  await page.reload();
+  await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "1");
+  await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
+  await expect.poll(() => shown(page, "#top .an-hero-inner")).toBe(0);
+  await expect(page.locator(".an-stage .an-scroll")).toHaveCSS("opacity", "0");
+});
+
+test("the logo's triangle and its name stand a little apart in the header", async ({ page }) => {
+  // The lead, 2026-12-14: "add lil space between triangle and ANISOTROPY, it seems too close".
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const logo = page.locator(".an-header .wordmark");
+  const [mark, name] = [(await logo.locator(".brand-mark").boundingBox())!, (await logo.locator(".brand-name").boundingBox())!];
+  const gap = name.x - (mark.x + mark.width);
+  expect(gap).toBeGreaterThanOrEqual(mark.height * 0.4);
+  expect(gap).toBeLessThanOrEqual(mark.height * 0.55);
 });
 
 test("the repair plays with the scroll: the section holds the window, the step in play is the open one, and a press on a step goes to it", async ({ page }) => {
@@ -784,8 +901,10 @@ test.describe("in a browser with scripting off", () => {
     }
     await expect(page.locator("#contact a[href^='mailto:']")).toBeVisible();
     await expect(page.locator(".an-footer .an-team-login")).toHaveAttribute("href", "/login");
-    // the object is its still picture, and the repair's steps are all there to read
-    await expect(page.locator(".an-stage .an-object-still")).toBeVisible();
+    // the object is its photograph's still, the problem's lines are all there in a plain list, and so are the repair's steps
+    await expect(page.locator(".an-stage .an-object video")).toHaveAttribute("poster", /tribar-photo\.[\w-]+\.webp$/);
+    for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toBeVisible();
+    await expect(page.locator("#problem .an-problem-count")).toBeHidden();
     await expect(page.locator("#repair .an-repair-step")).toHaveCount(repair.steps.length);
     for (const step of await page.locator("#repair .an-repair-step p").all()) await expect(step).toBeVisible();
   });

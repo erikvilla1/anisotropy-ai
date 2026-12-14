@@ -303,11 +303,7 @@ export function SiteFooter() {
       </Link>
       <div className="an-footer-grid">
         <div className="an-footer-brand">
-          <p>
-            {company.descriptor}
-            <br />
-            <span>{company.location}</span>
-          </p>
+          <p>{company.descriptor}</p>
         </div>
         <div>
           <span className="an-footer-label">Site</span>
