@@ -64,7 +64,7 @@ export function readSizeStudy(raw: unknown): SizeStudy | null {
   return { size: raw.size, unit: typeof raw.unit === "string" ? raw.unit : "", values: samples.map((s) => s.value), rules, best, shown: raw.shown, samples };
 }
 
-const UNIT_WORDS: Record<string, string> = { mm: " mm", degrees: "°", "": "" };
+const UNIT_WORDS: Record<string, string> = { mm: " mm", degrees: "°", percent: " %", "": "" };
 /** A sample's value with its unit, at most four significant figures. */
 export const valueWords = (value: number, unit: string): string => `${shown(value, 4)}${UNIT_WORDS[unit] ?? ` ${unit}`}`;
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);

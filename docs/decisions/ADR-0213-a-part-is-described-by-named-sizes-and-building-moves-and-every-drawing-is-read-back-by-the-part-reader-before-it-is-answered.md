@@ -1,9 +1,9 @@
 # ADR-0213: A part is described by named sizes and building moves, and every drawing is read back by the part reader before it is answered
 
-- Status: Accepted (the founder approved the plan this record builds, 2026-12-10); flanges, profiles and tubes since amendment 1; a size change carries the setup since amendment 2; an airfoil coordinate file is read as it is since amendment 3; a sheet laid on another at a named gap since amendment 4; rounded corners of rectangles and polygons, outlines and cutouts, by [ADR-0226](ADR-0226-any-flat-part-read-from-a-file-is-rebuilt-as-named-sizes-and-drawn-again-to-prove-it.md) amendment 2; a flange joined by a round bend of a named radius (`bend_radius_mm`), its other sizes those of the part drawn sharp, by ADR-0226 amendment 5; a cutout in a flange, placed in the flange's own axes, by ADR-0226 amendment 6; a flange along part of a side (a tab), by its length and where its middle is, by ADR-0226 amendment 7; a NACA airfoil drawn through points laid off square to its camber line, as its definition draws it, by ADR-0226 amendment 8; a profile's section of several polylines, each branch standing on a segment before it (a tee: an I or T beam, a panel with blades, a wing box whose skins run past its spars), by ADR-0226 amendment 15; two polylines crossing, each whole or in two pieces where they cross (a cross), by ADR-0226 amendment 20; a branch along part of the length (`branches_along_mm`, a stiffener running out), by ADR-0226 amendment 21
+- Status: Accepted (the founder approved the plan this record builds, 2026-12-10); flanges, profiles and tubes since amendment 1; a size change carries the setup since amendment 2; an airfoil coordinate file is read as it is since amendment 3; a sheet laid on another at a named gap since amendment 4; rounded corners of rectangles and polygons, outlines and cutouts, by [ADR-0226](ADR-0226-any-flat-part-read-from-a-file-is-rebuilt-as-named-sizes-and-drawn-again-to-prove-it.md) amendment 2; a flange joined by a round bend of a named radius (`bend_radius_mm`), its other sizes those of the part drawn sharp, by ADR-0226 amendment 5; a cutout in a flange, placed in the flange's own axes, by ADR-0226 amendment 6; a flange along part of a side (a tab), by its length and where its middle is, by ADR-0226 amendment 7; a NACA airfoil drawn through points laid off square to its camber line, as its definition draws it, by ADR-0226 amendment 8; a profile's section of several polylines, each branch standing on a segment before it (a tee: an I or T beam, a panel with blades, a wing box whose skins run past its spars), by ADR-0226 amendment 15; two polylines crossing, each whole or in two pieces where they cross (a cross), by ADR-0226 amendment 20; a branch along part of the length (`branches_along_mm`, a stiffener running out), by ADR-0226 amendment 21; a cutout in an airfoil sheet placed from its camber line or a surface (`from`), so a rib's holes stay on its camber line and a spar cap's notch on its surface as the airfoil changes, since amendment 5
 - Date: 2026-12-10
 - Decided by: Founder, 2026-12-10 ("ok let's create the plan and i want it done fast so parallel agents deployed etc, make no mistakes", 12:04 PM PT, on the design library and parts-from-words build; "everything should be on and i approve the plan", 12:14 PM PT) | Drafted by: Claude Code
-- Related: [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (the v1 drawn part), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0208](ADR-0208-the-repair-agent-reads-its-repairs-own-checks-before-it-answers-and-a-skill-loads-for-each-situation-they-find.md) amendment 1 (the shape's rules of thumb), `fea/src/anisotropy_fea/part_recipe.py`, `fea/src/anisotropy_fea/part_replace.py`, `fea/src/anisotropy_fea/airfoil_file.py`, `fea/tests/test_part_recipe.py`, `fea/tests/test_part_replace.py`, `api/tests/test_part_drawing_api.py`
+- Related: [ADR-0215](ADR-0215-a-part-is-matched-to-a-library-design-by-fitting-the-designs-named-sizes-to-it-and-its-sizes-change-only-when-the-redrawn-part-is-the-same-part.md) (the fit to a file), [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (the v1 drawn part), [ADR-0167](ADR-0167-any-part-is-read-from-a-step-file-into-a-part-map-of-bodies-and-thin-walls-found-by-faces-that-face-each-other-across-the-material-thinnest-first-and-what-is-not-understood-is-listed-not-guessed.md) (the part map), [ADR-0208](ADR-0208-the-repair-agent-reads-its-repairs-own-checks-before-it-answers-and-a-skill-loads-for-each-situation-they-find.md) amendment 1 (the shape's rules of thumb), `fea/src/anisotropy_fea/part_recipe.py`, `fea/src/anisotropy_fea/part_replace.py`, `fea/src/anisotropy_fea/airfoil_file.py`, `fea/src/anisotropy_fea/part_fit.py`, `fea/tests/test_part_recipe.py`, `fea/tests/test_part_fit.py`, `fea/tests/test_part_replace.py`, `api/tests/test_part_drawing_api.py`
 - Area: fea, api
 
 ## Context
@@ -197,3 +197,65 @@ check, and carried to the gap of a 0.4 mm adhesive is ready again once its bond 
 matched from a file at their own sizes and a third larger, the gap included. The part-start bank holds five joint statements
 (single lap, double lap in inches, doubler, an SLJ in jargon whose thicknesses are not the gap, an overlap changed), held to the
 planner's guards by `api/tests/test_part_start_bank.py`; the real model has not been asked them yet.
+
+## Amendment 5, 2026-12-13 (a cutout placed from an airfoil's camber line or a surface; within the plan the founder approved)
+
+**Context.** The library's rib (ADR-0214) puts its spar and lightening holes at y = 0, on the chord line. That is the middle of
+the web only for an airfoil with no camber. On the live site the founder asked for "a composite UAV wing rib with a 450 mm chord,
+three holes and interfaces for two spars" (2026-12-13, 12:33 PM PT) and asked why the part drawn did not look like that rib. Part
+of the answer is that the rib's airfoil should be a size, so that a sentence naming NACA 2412 draws it. Drawn so, the rib's 30 mm
+holes cross its lower surface: from 54 % of the chord aft that surface is 14 mm below the chord, and the drawing is refused. Every
+number of a move is a sum of the named sizes (amendment 2), and the camber line's height is no sum of them: it is a product of the
+chord and the airfoil's camber, along two parabolas. The same is true of the surfaces, where a spar's caps pass through notches in
+the rib.
+
+**Options.**
+1. Keep the holes on the chord line and give the rib no cambered airfoil. Lost: the airfoil is the first thing an engineer changes
+   on a rib.
+2. Make each hole's height a named size of its own, and work it out from the camber when the airfoil changes. Lost: a code path for
+   one kind of part, and "Make it a NACA 4415" would leave the holes behind.
+3. **Chosen:** a cutout in an airfoil sheet may be placed from a line of that airfoil. Its y is then measured from that line at
+   the cutout's own x. This is how a CAD program places a rib's holes: on the camber line, or a set distance below a surface.
+
+**Decision.** A cutout `in` a sheet whose outline is an airfoil may state `from`: `camber` (its camber line), `upper` (its upper
+surface) or `lower` (its lower surface). Its `at_mm` y, which is still a number or a reference to the named sizes, is then measured
+from that line's height at the centre's x. Each copy of a repeated cutout is measured at its own x, so a row of holes follows the
+camber line.
+
+How a line's height is found (`part_recipe.airfoil_line`). For a NACA airfoil it comes from the formula: the camber line's own
+height, and a surface where it passes over that x as it is drawn (laid off square to the camber line, amendment 8 of ADR-0226). For
+an airfoil stated by points it is read straight between the points, with the camber line halfway between the surfaces. The height
+moves with the chord and the airfoil's three shares, so a size change (amendment 2) keeps the hole on its line.
+
+What is refused, each in words: a place from a line in a sheet that is no airfoil (a rectangle, a flange), a centre outside the
+chord (a row is named by the copy that runs off it), and a `from` that is none of the three. An airfoil with no camber has its
+chord as its camber line, so a hole placed from it lies where the same hole placed without `from` lies.
+
+A cutout that crosses the outline is a notch, as before, and a rectangle centred on a surface is the notch a spar cap sits in. The
+check that a cut sheet has its outline's area less its cutouts' (the opening of this record) holds such a sheet to
+`CUT_CURVE_SHARE` (1e-6 of its outline) in place of 1e-9. The reader integrates a free curve such as an airfoil's surface in a fixed
+number of stretches (`part_map.FREE_SPANS`), so the whole outline and the same curve cut in pieces at a notch differ by that
+integration's own error. A NACA 2412 rib of 450 mm cut by two notches differs by 8.5e-4 mm² in 16 662 mm²; that difference falls
+with more stretches (1.0 mm² at 64, 5.6e-3 mm² at 256), and a cutout lost or cut twice would be thousands of times more.
+
+The fit to a customer's file (ADR-0215, `part_fit.match_design`) solves the named sizes from sums of them. A hole placed from the
+camber line of an airfoil with no camber is still such a sum, so the library's rib is fitted as before. A hole placed from a surface
+or from a cambered camber line is no sum, so its design is fitted by drawing it (`fit_drawn`), as a design of several walls is. A
+notch is not looked for among a file's holes, so a notch placed from a surface leaves the fit by sums as it was.
+
+The part's agents never write a description of their own (they fill a design's sizes or change them), so nothing they read
+changes. Agreed with the "Make any STEP part editable by size" thread before it was built (2026-12-13). That thread will rebuild a
+hole on a rebuilt rib's camber line as placed from it, so that a rebuilt rib keeps its holes there when its airfoil changes.
+
+**Evidence.** `cd fea && uv run --extra mesh pytest tests/test_part_recipe.py tests/test_part_fit.py`:
+- `test_a_cutout_placed_from_an_airfoils_camber_line_or_a_surface_stays_on_it_as_the_airfoil_and_its_chord_change` covers a NACA
+  2412 of 300 mm, its shares and chord named sizes. The spar hole at 120 mm is 6.0 mm up, a row of three holes lies each at the
+  formula's height, and a notch sits on each surface. Drawn, it has 4 holes and 2 notches, the surfaces are named in pieces
+  (`upper/1`, `upper/2`), and the hole is read back 6.0 mm up. Changed to NACA 4415 the hole is 12.0 mm up. With a 400 mm chord
+  it is 7.5 mm up. With no camber it is where it was stated.
+- Four refusals are tested in words.
+- `test_a_rib_whose_holes_sit_on_its_camber_line_is_matched_by_the_sums_or_cambered_by_drawing_it` covers a NACA 0012 rib and a
+  NACA 2412 rib, each with every hole on its camber line, drawn at a 600 mm chord with a fourth lightening hole, turned and moved.
+  Both are matched and changeable at the sizes drawn. The sums fit the 0012 and say why they cannot fit the 2412.
+- `test_a_rib_notched_on_both_surfaces_for_a_spars_caps_is_matched_by_its_holes` is matched by its holes, with the notches' sizes
+  kept.

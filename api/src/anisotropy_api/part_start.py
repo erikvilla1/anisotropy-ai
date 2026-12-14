@@ -72,7 +72,10 @@ DESIGNS_RULE = ("These are designs of our library that may be the part the state
                 "has, asked for or not (its holes, its outline, its flanges): a plain panel, plate or strip with only the holes the "
                 "statement gives is stated with panel and hole, never as a design that has more. Never give a size the "
                 "statement does not write: the design's own value stays and is shown to the engineer as a proposal. A size the "
-                "statement gives that the design has no name for is listed under unread, never fitted to another size.")
+                "statement gives that the design has no name for is listed under unread, never fitted to another size. A NACA "
+                "four-digit airfoil the statement names by its digits gives three sizes of a design whose airfoil has them, each in "
+                "percent of the chord: its camber, where its camber is largest and its thickness (NACA 2412: 2, 40 and 12), each "
+                "quoting the digits.")
 ARGS = ("length", "length_unit", "width", "width_unit", "diameter", "diameter_unit", "centred", "across", "across_unit", "along", "along_unit")
 MOST_HOLES = 64  # `anisotropy_fea.drawn_part.MOST_HOLES`
 MOST_DERIVED = 8  # the values worked out for one statement's shape (ADR-0207 amendment 1)
@@ -317,6 +320,14 @@ def _design_size(entry: Any, about: dict[str, Any], statement: str) -> tuple[int
         if why is None and entry.get("unit") is not None and _plain(str(entry["unit"])) not in ANGLE_UNITS:
             why = f"the size {name} is an angle, and its unit {entry['unit']!r} is no unit of angle"
         return (_mm(angle), quote, None) if why is None else (None, None, why)
+    if about["unit"] == "percent":  # a share of the chord (ADR-0215 amendment 4), written, or given by the NACA digits the quote writes
+        share, why = _number(entry.get("value"), statement, f"the size {name}", named=True)
+        given = naca_share(name, quote)
+        if why and given is not None and _decimal(str(entry.get("value")).strip().rstrip("%").strip()) == given:
+            share, why = given, None
+        if why is None and not 0 <= share <= 100:
+            why = f"the size {name} is a share of the chord from 0 to 100 %, not {share:g} %"
+        return (_mm(share), quote, None) if why is None else (None, None, why)
     length, _, why = _length(entry.get("value"), entry.get("unit"), statement, name, quote)
     return (_mm(length), quote, None) if why is None else (None, None, f"the size {name}: {why}")
 
@@ -378,7 +389,10 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
     for quote in dict.fromkeys(quote for _, quote in said.values()):
         taken = [Decimal(str(numbers_written(str(next(e["value"] for e in args["sizes"] if e["name"] == name)))[0]))
                  for name, (_, q) in said.items() if q == quote and numbers_written(str(next(e["value"] for e in args["sizes"] if e["name"] == name)))]
-        left = [number for number in numbers_written(quote) if number not in taken]
+        # a NACA designation the quote writes is taken by the airfoil's shares it gives (ADR-0215 amendment 4): "NACA 2412" is 2, 40, 12
+        named = [Decimal("".join(digits)) for digits in NACA_DIGITS.findall(quote)
+                 if any(q == quote and naca_share(name, quote) is not None for name, (_, q) in said.items())]
+        left = [number for number in numbers_written(quote) if number not in taken and number not in named]
         if left:
             out.reasons.append(f"“{quote}” writes {', '.join(f'{n:g}' for n in left)}, which no size of the design takes: a size the "
                                "sentence writes is given to the size it is, or its words are not quoted for another size")

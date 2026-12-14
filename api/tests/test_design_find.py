@@ -60,7 +60,7 @@ def test_a_name_is_found_as_whole_words_and_the_earliest_counts(words, called, a
 def test_the_part_named_first_leads_though_another_is_named_after_it():
     found = find_designs("A flat rib for a NACA 2412 wing, chord 300 mm, with a hole for a 16 mm spar tube at 25 % chord")
     assert ids(found)[0] == "flat-wing-rib"
-    assert found[0]["why"][0] == 'The words name it: "rib".'
+    assert found[0]["why"][0] == 'The words name it: "flat rib".'  # the longest name where the part is first named (ADR-0214 am. 6)
     assert any("after the part named first" in line for item in found[1:] for line in item["why"])
 
 
@@ -69,7 +69,13 @@ def test_words_that_name_no_design_find_none_and_meaning_alone_finds_only_what_i
     assert find_designs("do you have a design for a drone motor arm?") == []
     assert find_designs("a cylindrical pressure vessel") == []
     assert ids(find_designs("an I-beam 2 m long")) == ["i-beam"]  # named since the I beam joined the library (ADR-0214 amendment 5)
-    assert ids(find_designs("make me a wing rib")) == ["flat-wing-rib"]
+    # every rib of the library is a wing rib by name (ADR-0214 amendment 6): meaning ranks the plain one first, and a rib's own
+    # interface, said, ranks its own version first
+    ribs = ids(find_designs("make me a wing rib"))
+    assert ribs[0] == "flat-wing-rib" and sorted(ribs[1:]) == ["wing-rib-box-spar", "wing-rib-spar-caps"]
+    assert ids(find_designs("is there a rib design for a wing built on a box spar?"))[0] == "wing-rib-box-spar"
+    assert ids(find_designs("a wing rib with notches top and bottom for the spar cap strips"))[0] == "wing-rib-spar-caps"
+    assert ids(find_designs("a box spar 800 long")) == ["box-spar", "tube-spar"], "a box spar is no rib"
 
 
 def test_a_found_design_says_what_it_is_and_its_sizes_and_never_its_recipe():
@@ -165,6 +171,18 @@ def test_the_mcp_stand_ins_answers_are_what_the_find_answers_the_banks_questions
                                                 "ANISOTROPY_WRITE_DESIGN_FIXTURES=1; read by the MCP server's stand-in API.",
                                        "answers": answers}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     assert json.loads(FIXTURE.read_text(encoding="utf-8"))["answers"] == answers
+
+
+@needs_meaning
+def test_the_name_a_bank_question_says_the_find_calls_its_design_by_is_the_finds():
+    # the FEA start routes a statement by the name the find calls its closest design in it (ADR-0215 amendment 5), and its bank
+    # questions say that name for the page's own tests (`named`): each is held to the find, so a change to the library shows there
+    said = [(path.name, q) for path in sorted(BANK.parent.glob("*.json"))
+            for q in json.loads(path.read_text(encoding="utf-8")).get("questions", []) if "named" in q]
+    assert len(said) >= 4
+    for bank, q in said:
+        found = find_designs(q["ask"], None, limit=1)
+        assert found and found[0]["named"] == q["named"], f"{bank}: {q['ask']!r} is named {found[0]['named'] if found else None!r}"
 
 
 # ------------------------------------------------------------------------------------------------------------- the route
