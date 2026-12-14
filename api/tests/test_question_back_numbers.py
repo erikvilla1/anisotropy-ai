@@ -116,7 +116,7 @@ def test_a_question_back_that_asks_the_engineer_for_a_result_is_refused_and_one_
     from anisotropy_api.planner import RESULT_ASKED_BACK
     sentence = "a lid 400 x 300 mm, clamped all round, under a pressure of 2 kPa"
     for asked in ("How far does the clamped lid deflect at its centre under the pressure?", "How much will the shelf sag under the books?",
-                  "Will the bracket fail under that load?", "Does the lid buckle?", "What is the maximum deflection at the centre of the lid?",
+                  "Will the bracket fail under that load?", "Does the lid buckle?", "What is the largest deflection in the middle of the lid?",
                   "What is the peak stress in the skin?"):
         assert asked_back_reason(asked, sentence) == RESULT_ASKED_BACK, asked
     for asked in ("How thick is the lid?", "What is the deflection limit you work to?", "What is the stress allowable to judge it by?",

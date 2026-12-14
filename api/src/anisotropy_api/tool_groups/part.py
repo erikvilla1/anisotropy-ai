@@ -135,7 +135,7 @@ STEPS: tuple[Tool, ...] = (
                          '"the free edge of the flange"), the one edge group holding that edge, with at []: the point is read at the '
                          "middle of the wall's edge there; null otherwise",
                 'quantities': 'each height through the thickness the sentence asks the stresses at, as {"what": "height", "text": copied '
-                              'exactly as written, such as "z = +h/4", "the top surface (z = +h/2)", "the mid-plane (z = 0)" or '
+                              'exactly as written, such as "z = -h/4", "the bottom face (z = -h/2)", "halfway through the thickness" or '
                               '"z = 0.5 mm"}; [] when it asks none'}),
     Tool(group=GROUP, name='bond_walls', kind='changes', fits=PART, doors=PART_PLANNER, carries='bond_walls',
          words=('Bond two walls face to face, such as a doubler on a skin, a flange on a web or one strap lapped on another: the wall '

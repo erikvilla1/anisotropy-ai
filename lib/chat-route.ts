@@ -189,8 +189,8 @@ const general = (text: string, s: ChatState): boolean => s.api && !s.results && 
  * the page anything that opens as a question of them (ADR-0100), and anywhere a question (ADR-0121 amendment 2). */
 export const asksUnread = (text: string, results: boolean): boolean => (results && ASKING.test(text)) || isQuestion(text);
 
-/** Whether the setup's patterns read a change in a message: a row it names as the setup already holds it changes nothing ("the deflection
- * at the centre of the plate" on a plate names the test as it is). */
+/** Whether the setup's patterns read a change in a message: a row it names as the setup already holds it changes nothing ("the sag
+ * in the middle of the panel" on a plate names the test as it is). */
 export const changesRows = (form: StudioForm, text: string): boolean =>
   Object.entries(applyMessage(form, text).rows).some(([key, value]) => form[key] !== value);
 

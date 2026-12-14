@@ -484,7 +484,7 @@ test("the stresses at a height through a point read are answered in the wall's d
         { asked: "0.25 of the thickness", height_mm: 0.36575, on_interface: true, transverse_shear_MPa: [1.234, 0.001],
           plies: [{ ply: 2, angle_degrees: 90, stress_MPa: [3.9, 20.5, -0.1], stress_wall_MPa: [20.5, 3.9, 0.1] },
             { ply: 3, angle_degrees: 0, stress_MPa: [256.1, 2.0, 0.1], stress_wall_MPa: [256.1, 2.0, 0.1] }] }] }] };
-  const read = partPlanAnswer("what is the normal stress sigma_x at the centre of the plate on the top surface?", result, map);
+  const read = partPlanAnswer("what is sigma_x in the middle of the panel on the top face?", result, map);
   assert.equal(read.state, "done");
   assert.equal(read.heading, "The stresses at the heights asked, in the wall's 0 and 90 degree directions:");
   assert.deepEqual(read.more, [
@@ -505,7 +505,7 @@ test("how far each value can be trusted is answered from the mesh study, value b
       number("tau_yz", false, "The tau_yz at P1 read 0, 0, 0 MPa: small beside the others read there, so its change is not judged.", true)],
     model: [{ kind: "theory limit", says: "The transverse shear at a point is estimated from its element's shear forces." }],
     settled: false, says: "" } };
-  const read = partPlanAnswer("how far can I trust each of these values?", result, map);
+  const read = partPlanAnswer("how far can each of these numbers be trusted?", result, map);
   assert.equal(read.heading, "1 of the 2 values followed has settled over 3 meshes.");
   assert.deepEqual(read.more, ["The lowest strength ratio read 2.008, 2.003, 2.002 and has settled.",
     "The sigma_x of ply 1 at P1 read 515.7, 507, 503.1 MPa and has not settled.",

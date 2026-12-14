@@ -1,6 +1,6 @@
 """Each ply's shear stress through the thickness of a shell (ADR-0053 amendment 2), from the element's shear forces by the plies'
 equilibrium under cylindrical bending: the parabola of a single material, zero on both free faces, the shear forces again when integrated,
-continuous across the plies, turned to each ply's fibre axes, and on a simply supported cross-ply plate under a sine load the closed form
+continuous across the plies, turned to each ply's fibre axes, and on a simply supported cross-ply plate loaded by a sine the closed form
 of the Navier solution's shear force."""
 
 import gzip
@@ -56,8 +56,8 @@ def test_the_stress_integrates_to_the_shear_forces_and_is_zero_on_both_faces(ang
 
 
 def test_on_the_cross_ply_plate_the_shear_at_an_edge_is_the_navier_solutions_and_turns_with_each_ply(tmp_path):
-    """The cross-ply Navier case stated as a plate (`test_varying_pressure`): at the element beside the middle of the edge x = 0, the
-    mid-plane tau_xz is the profile times the closed-form shear force Q_x of the Navier solution with transverse shear, read at the
+    """The cross-ply Navier case stated as a plate (`test_varying_pressure`): at the element beside the midpoint of the edge at x = 0, the
+    tau_xz halfway through the thickness is the profile times the closed-form shear force Q_x of the Navier solution with transverse shear, read at the
     element's centroid; the kernel's Q_x is the MITC4 element's, within 0.5 % on 32 elements a side. The 0 degree plies carry it as S13,
     the 90 degree plies as -S23, and the stress is the same on both sides of each interface."""
     spec = sine_plate()

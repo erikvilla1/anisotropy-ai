@@ -285,7 +285,7 @@ def typed(**more) -> dict:
 
 
 PLATES = {
-    # the lower half and a mirror of a library tape, every edge clamped, a pressure on the top face
+    # the lower half and a mirror of a library tape, every edge clamped, pressed on its top face
     "clamped and pressed": (typed(angles=[45, -45, 0, 90], symmetric="yes", ply_thickness=PLY_MM, library=MATERIAL, criteria="maximum stress",
                                   element_size=10.0, supports=[{"region": name, "dofs": [1, 2, 3, 4, 5, 6]}
                                                                for name in ("Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top")],
