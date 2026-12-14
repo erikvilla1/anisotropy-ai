@@ -5,6 +5,8 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A hole, an edge or a corner clicked on any part's model says what it is, as a wall's readout does: a hole's shape, size and centre, an edge's curve, length and the walls it joins, a corner's edges and angle; a hole of a part drawn from named sizes offers the sizes that draw it, with the design's words, and draws the part again at a value given there (ADR-0172 amendment 13, proposed).
+- A part's drawing draws a hole's rim with 48 sides where it had 12, so holes read as round, and names each edge's curve, each hole's rim and each corner for the page to pick (ADR-0167 amendment 18, proposed); the shape and its solve were already true circles.
 - The orchestrator's line for a CAD stage says the sizes a sentence does not give are proposed for approval, and the list never asks for one (ADR-0191 amendment 26).
 - The orchestrator's question bank lets a question back to an ask nothing here does name the nearest thing that is done, as a question and with no stage (ADR-0191 amendment 25); a report or check listed in the ask's place still fails.
 - The repair's CAD assistant reads "make the panel bigger", "the panel 10 % larger" and "the panel 50 mm smaller" as the same change to the panel's length and width, and asks how much where no amount is said; it read none of them before (ADR-0157 amendment 1, proposed). The near-the-edge refusal now points to "make the panel smaller". Three questions join the repair's CAD bank.

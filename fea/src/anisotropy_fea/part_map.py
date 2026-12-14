@@ -120,6 +120,11 @@ DRAWING_MOST_TRIANGLES = 60_000
 DRAWING_STEPS = 40  # the first try's largest triangle: the part's diagonal over this
 DRAWING_FINEST = 10  # and its smallest at most this many times smaller: a sharp trailing edge is not drawn in tenths of a millimetre
 DRAWING_CURVATURE = 12  # triangles per full turn of a curved face on every try but the last, so a wing's nose is drawn round
+# A circle (a hole's rim, a tube's end) is drawn with this many sides on the first try, half as many on each try after, never fewer
+# than `DRAWING_CIRCLE_LEAST` but on the last: 48 sides read as round on a page (12 read as a polygon), the shape itself is the
+# kernel's true circle whatever its drawing (ADR-0167 amendment 18).
+DRAWING_CIRCLE = 48
+DRAWING_CIRCLE_LEAST = 12
 DRAWING_TRIES = 5  # each try coarser than the one before (at least twice), the last with no refinement for curvature
 DRAWING_DIGITS = 2  # a drawing's coordinates to 0.01 mm
 DRAWING_GRID = 8  # a face the mesher leaves empty is drawn from a grid of this many cells each way over its parameters
@@ -1914,6 +1919,10 @@ class _Drawn:
     faces: dict[int, tuple[np.ndarray, np.ndarray]]  # a face's points (n, 3) and its triangles as indices into them (m, 3)
     lines: dict[int, np.ndarray]  # a curve's points in order (k, 3), a closed curve's first point repeated at its end
     size_mm: float  # the largest triangle's size the drawing was made at
+    # what each curve is (`_curve_kind`: straight, an arc and its radius, or another curve) and its two ends, each with the direction
+    # the curve leaves it in (`_curve_ends`), for the page to name what is picked: an edge, a hole, a corner (ADR-0167 amendment 18)
+    kinds: dict[int, tuple[str, float | None]] = field(default_factory=dict)
+    ends: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = field(default_factory=dict)
 
 
 _DRAWING_OPTIONS = ("Mesh.Algorithm", "Mesh.RecombineAll", "Mesh.MeshSizeFromPoints", "Mesh.MeshSizeFromCurvature", "Mesh.MeshSizeMin",
@@ -1945,7 +1954,7 @@ def _tessellate(gmsh, drawn: list[int], most: int) -> _Drawn:
             option.setNumber("Mesh.MeshSizeMax", size)
             option.setNumber("Mesh.MeshSizeMin", size / DRAWING_FINEST)
             option.setNumber("Mesh.MeshSizeFromCurvature", 0 if last else DRAWING_CURVATURE)
-            option.setNumber("Mesh.MinimumCirclePoints", 4 if last else 12)
+            option.setNumber("Mesh.MinimumCirclePoints", 4 if last else max(DRAWING_CIRCLE_LEAST, DRAWING_CIRCLE >> attempt))
             option.setNumber("Mesh.MinimumCurvePoints", 2 if last else 3)
             mesh.clear()
             try:
@@ -1990,7 +1999,41 @@ def _taken(gmsh, drawn: list[int], curves: list[int], size: float) -> _Drawn:
         if float(np.linalg.norm(ends[0] - ends[1])) <= TOUCH_MM and float(np.linalg.norm(points[0] - points[-1])) > TOUCH_MM:
             points = np.vstack([points, points[:1]])  # a closed curve (a hole's rim, a tube's end) drawn round to its start
         lines[curve] = points
-    return _Drawn(faces=faces, lines=lines, size_mm=size)
+    return _Drawn(faces=faces, lines=lines, size_mm=size, kinds={curve: _curve_kind(gmsh, curve, lines[curve]) for curve in curves},
+                  ends={curve: ends for curve in curves if (ends := _curve_ends(gmsh, curve)) is not None})
+
+
+def _curve_kind(gmsh, curve: int, points: np.ndarray) -> tuple[str, float | None]:
+    """What a curve is, as the page says it: "straight", "arc" (a piece of a circle, or a whole one) with its radius in mm, or "curve".
+    A circle is the kernel's own; a line is the kernel's, or any curve whose points lie on the line through its ends."""
+    model = gmsh.model
+    kind = model.getType(1, curve)
+    if kind == "Circle":
+        low, high = model.getParametrizationBounds(1, curve)
+        bent = float(model.getCurvature(1, curve, [(low[0] + high[0]) / 2])[0])
+        return ("arc", _mm(1 / bent)) if bent > 0 else ("curve", None)
+    if kind == "Line":
+        return "straight", None
+    way = points[-1] - points[0]
+    long = float(np.linalg.norm(way))
+    if long > TOUCH_MM and len(points) >= 2:
+        off = np.linalg.norm(np.cross(points - points[0], way / long), axis=1)
+        if float(off.max()) <= TOUCH_MM:
+            return "straight", None
+    return "curve", None
+
+
+def _curve_ends(gmsh, curve: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """A curve's start and end, and the unit directions it leaves each in (into the curve): None for a curve with no direction at an
+    end the kernel can give."""
+    model = gmsh.model
+    low, high = model.getParametrizationBounds(1, curve)
+    at = np.asarray(model.getValue(1, curve, [low[0], high[0]]), dtype=float).reshape(2, 3)
+    way = np.asarray(model.getDerivative(1, curve, [low[0], high[0]]), dtype=float).reshape(2, 3)
+    long = np.linalg.norm(way, axis=1)
+    if not np.all(long > 1e-12):
+        return None
+    return at[0], way[0] / long[0], at[1], -way[1] / long[1]
 
 
 def _grid(gmsh, tag: int, n: int = DRAWING_GRID) -> tuple[np.ndarray, np.ndarray]:
@@ -2039,10 +2082,12 @@ def _drawing(mapped: dict, drawn: _Drawn, solid_faces: dict[int, _Face], most: i
     whole wall, `_own_side`) and each surface as `positions` (x, y, z after
     each other, mm, to 0.01 mm) and `triangles` (three indices into them each), its faces' shared points written once; and each wall's
     edges as lines of points, one line a curve of the edge: a surface's edge is its curves, a solid wall's edge the curves its face
-    shares with the side drawn. At most
+    shares with the side drawn, each line saying what its curve is (`is`: straight, arc with its `radius_mm`, or curve); each hole's
+    rim as one closed line (`holes`); and each corner of a wall, where two of its edges meet at an angle (`corners`: the edges, the
+    point and the angle between them, ADR-0167 amendment 18). At most
     `most` triangles in all: where even the coarsest mesh holds more, the walls past the cap are listed with no triangles and the
     drawing says it is not `complete`, so the read is never refused for its drawing."""
-    walls, edges = [], []
+    walls, edges, holes, corners = [], [], [], []
     total, complete = 0, True
     for wall in mapped["walls"]:
         index: dict[tuple[float, float, float], int] = {}
@@ -2060,13 +2105,64 @@ def _drawing(mapped: dict, drawn: _Drawn, solid_faces: dict[int, _Face], most: i
         walls.append({"id": wall["id"], "positions": [v for point in index for v in point], "triangles": triangles})
         if wall["drawn_as"] == "mid-surface":
             lines = [(edge["id"], curve) for edge in wall["edges"] for curve in edge["curves"]]
+            rims = [(hole["id"], list(hole.get("curves") or [])) for hole in wall["holes"]]
         else:
             side = set().union(*(solid_faces[tag].curves for tag in sides[wall["id"]]))
             lines = [(edge["id"], curve) for edge in wall["edges"] for curve in sorted(solid_faces[edge["face"]].curves & side)]
+            rims = [(hole["id"], sorted(set().union(*(solid_faces[tag].curves for tag in hole["faces"])) & side)) for hole in wall["holes"]]
+        lines = [(edge, curve) for edge, curve in lines if curve in drawn.lines]
         for edge, curve in lines:
-            if curve in drawn.lines:
-                edges.append({"wall": wall["id"], "edge": edge, "points": [v for point in drawn.lines[curve] for v in _drawn_point(point)]})
-    return {"walls": walls, "edges": edges, "triangles": total, "size_mm": round(drawn.size_mm, DRAWING_DIGITS) + 0.0, "complete": complete}
+            kind, radius = drawn.kinds.get(curve, ("curve", None))
+            edges.append({"wall": wall["id"], "edge": edge, "points": [v for point in drawn.lines[curve] for v in _drawn_point(point)],
+                          "is": kind, **({"radius_mm": radius} if radius is not None else {})})
+        for hole, curves in rims:
+            rim = _chained([drawn.lines[curve] for curve in curves if curve in drawn.lines])
+            if rim is not None:
+                holes.append({"wall": wall["id"], "hole": hole, "points": [v for point in rim for v in _drawn_point(point)]})
+        corners += _corners(wall["id"], [(edge, drawn.ends[curve]) for edge, curve in lines if curve in drawn.ends])
+    return {"walls": walls, "edges": edges, "holes": holes, "corners": corners, "triangles": total,
+            "size_mm": round(drawn.size_mm, DRAWING_DIGITS) + 0.0, "complete": complete}
+
+
+def _chained(lines: list[np.ndarray]) -> np.ndarray | None:
+    """Lines laid end to end into one: each next the one whose start or end (then turned) touches the last point within `CHAIN_MM`;
+    None for no line, or lines that do not run on into each other."""
+    if not lines:
+        return None
+    left = list(lines[1:])
+    chain = [lines[0]]
+    while left:
+        end = chain[-1][-1]
+        found = next((n for n, line in enumerate(left) if min(float(np.linalg.norm(line[0] - end)),
+                                                              float(np.linalg.norm(line[-1] - end))) <= CHAIN_MM), None)
+        if found is None:
+            return None
+        line = left.pop(found)
+        chain.append(line if float(np.linalg.norm(line[0] - end)) <= CHAIN_MM else line[::-1])
+    return np.vstack([chain[0]] + [line[1:] for line in chain[1:]])
+
+
+def _corners(wall: str, ends: list[tuple[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]]) -> list[dict]:
+    """A wall's corners: each point where the ends of two of its edges meet within `CHAIN_MM`, with the angle between the directions
+    the two leave it in (90 at a square corner, small at a sharp point); edges that run on into each other within `SMOOTH_DEGREES`
+    (a side cut in two, a rounded corner's arc) make none. A closed curve has no end."""
+    tips = []
+    for edge, (start, leaves, end, arrives) in ends:
+        if float(np.linalg.norm(start - end)) > CHAIN_MM:
+            tips += [(edge, start, leaves), (edge, end, arrives)]
+    found: dict[tuple[float, float, float], dict] = {}
+    for i, (one, at, way) in enumerate(tips):
+        for two, other, other_way in tips[i + 1:]:
+            if one == two or float(np.linalg.norm(at - other)) > CHAIN_MM:
+                continue
+            angle = math.degrees(math.acos(max(-1.0, min(1.0, float(way @ other_way)))))
+            if angle >= 180 - SMOOTH_DEGREES:
+                continue
+            key = _drawn_point(at)
+            if key not in found:
+                found[key] = {"wall": wall, "edges": sorted({one, two}, key=lambda e: int(e[1:])), "at_mm": list(key),
+                              "angle_degrees": round(angle, DRAWING_DIGITS) + 0.0}
+    return sorted(found.values(), key=lambda c: [int(e[1:]) for e in c["edges"]])
 
 
 def _drawn_point(point: np.ndarray) -> tuple[float, float, float]:
