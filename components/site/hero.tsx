@@ -33,10 +33,11 @@ function drawnByHardware(): boolean {
   }
 }
 
-/** The object of the page's first stage (ADR-0228 amendment 1): the logo's triangle, built as three beams of carbon fiber
- * laminate and drawn live (components/site/tribar.tsx). It stands beside the hero, closed, as the logo draws it. As the page
- * scrolls on through the problem it turns and its corner opens, because the triangle only closes from one direction, and
- * then its plies part. A nudge of the pointer turns it a little too, and it settles back.
+/** The object of the page's first stage (ADR-0228 amendments 1 and 2): the logo's triangle, built as three beams of woven
+ * carbon fiber and drawn live (components/site/tribar.tsx). It stands beside the hero, closed, as the logo draws it, and
+ * every so often goes once round, whole: turned, it is three beams at right angles, because the triangle only closes from
+ * one direction. As the page scrolls on through the problem it goes round once more. A nudge of the pointer turns it a
+ * little while it rests, and it settles back.
  *
  * This is the stage's frame for it: it measures how far the page is through the stage, watches whether the object is in
  * the window at all, follows the pointer, and mounts the scene once the page has been drawn. Until the scene has drawn its
@@ -67,7 +68,7 @@ export function StageObject() {
         const span = at.height - window.innerHeight;
         live.progress = span > 0 ? clamp(-at.top / span) : 0;
       } else {
-        // Under the title: it stands closed until all of it is in the window, and plays as it leaves by the top.
+        // Under the title: the scroll turns it from when all of it is in the window until it has left by the top.
         const at = element.getBoundingClientRect();
         live.progress = clamp((window.innerHeight * 0.09 - at.top) / (at.height * 0.8));
       }

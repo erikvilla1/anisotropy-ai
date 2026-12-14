@@ -197,9 +197,11 @@ test.describe("on a phone", () => {
     for (const link of await nav.getByRole("link").all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expect(nav.getByRole("link", { name: hero.primary.label })).toHaveAttribute("href", "#contact");
     await expect(nav.locator("a[href='/login']")).toHaveCount(0);
-    // the menu hangs from the header and covers the window under it, with nothing wider than the screen
-    const hang = await nav.evaluate((element) => Math.round(element.getBoundingClientRect().top));
-    expect(Math.abs(hang - (await bar(page)).bottom)).toBeLessThanOrEqual(2);
+    // The menu hangs from the header and covers the window under it, with nothing wider than the screen. It comes down the
+    // last 8 px as it opens (app/site.css, .an-nav: 0.4 s), and it is visible from the first of them, so where it hangs is
+    // read until it has come to rest: read once, 5 to 80 ms after the press, it was 3 to 8 px short (measured frame by
+    // frame in Chromium, 2026-12-14).
+    await expect.poll(async () => Math.abs((await nav.evaluate((element) => Math.round(element.getBoundingClientRect().top))) - (await bar(page)).bottom)).toBeLessThanOrEqual(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(nav).toBeHidden();

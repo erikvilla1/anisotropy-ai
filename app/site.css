@@ -68,6 +68,7 @@ body:has(.an-site) {
   outline-offset: 4px;
 }
 .an-band :focus-visible,
+.an-night :focus-visible,
 .an-repair :focus-visible,
 .an-industry :focus-visible,
 .an-contact-card :focus-visible,
@@ -393,6 +394,23 @@ body:has(> .an-header.is-plain) > .an-header {
     opacity: 1;
   }
 }
+/* A section whose ground is the pictures' own black (ADR-0228 amendment 2): the renders are lit on black, so on black
+ * they have no frame and stand in the page itself. The page's inks are swapped for their light ones inside it. */
+.an-night {
+  background: #000000;
+  color: var(--an-snow);
+  --an-ink: var(--an-snow);
+  --an-ink-soft: var(--an-snow-dim);
+  /* a little lighter than the faint snow of a caption over a photograph: here it is small text that is read, and on
+   * black this is 5.4 to 1 */
+  --an-ink-faint: rgba(238, 240, 242, 0.54);
+  --an-rule: var(--an-rule-dark);
+  --an-rule-strong: rgba(255, 255, 255, 0.3);
+}
+.an-night ::selection {
+  background: var(--an-snow);
+  color: #000000;
+}
 /* Every photograph stands on black: the renders are lit on it. */
 .an-picture {
   position: relative;
@@ -404,6 +422,29 @@ body:has(> .an-header.is-plain) > .an-header {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+.an-night .an-picture {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 9%, #000 91%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 9%, #000 91%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 9%, #000 91%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 9%, #000 91%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .an-js .an-night [data-reveal="picture"] .an-picture {
+    clip-path: none;
+    opacity: 0;
+    transition: opacity 1.5s ease;
+    transition-delay: calc(var(--i, 0) * 80ms);
+  }
+  .an-js .an-night [data-reveal="picture"] .an-picture > * {
+    transform: scale(1.06);
+  }
+  .an-js .an-night [data-reveal="picture"][data-in] .an-picture {
+    opacity: 1;
+  }
+  .an-js .an-night [data-reveal="picture"][data-in] .an-picture > * {
+    transform: none;
+  }
 }
 
 /* ---------- the opening: the logo on black, with a film's dust, as the early-access page opened ---------- */
@@ -475,7 +516,7 @@ html[data-an-seen] .an-opening {
 
 /* ---------- the stage: the hero and the problem, beside the object ---------- */
 /* On a wide window the words run down the left and the object is held in the window at the right for as long as they
- * take: the stage's own scroll turns it, opens it and parts its plies (components/site/hero.tsx). On a narrow one the
+ * take: the stage's own scroll takes it once round, whole (components/site/hero.tsx). On a narrow one the
  * object stands between the hero and the problem. */
 .an-stage {
   position: relative;
@@ -620,7 +661,9 @@ html[data-an-seen] .an-stage {
   transform: translateX(-50%);
   background: radial-gradient(closest-side, rgba(15, 17, 21, 0.3), rgba(15, 17, 21, 0));
   filter: blur(10px);
-  opacity: calc(1 - var(--stage-p, 0) * 2.4);
+  /* under the logo only: the scene says how nearly the object is at rest (components/site/tribar.tsx) */
+  opacity: var(--object-rest, 1);
+  transition: opacity 0.5s ease;
 }
 /* The hero's parts come in after the opening. */
 @media (prefers-reduced-motion: no-preference) {
@@ -714,11 +757,22 @@ html[data-an-seen] .an-stage {
   height: 100%;
   object-fit: cover;
 }
+/* The band is where the page's ground goes from the logo's grey to the pictures' black, and it does it without an edge:
+ * the fiber comes out of the grey at its top and goes into black at its foot, where the services begin. */
+.an-band::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 1;
+  height: min(34%, 320px);
+  background: linear-gradient(180deg, rgb(209, 213, 219) 0%, rgba(209, 213, 219, 0.86) 14%, rgba(209, 213, 219, 0.56) 36%, rgba(209, 213, 219, 0.24) 62%, rgba(209, 213, 219, 0.07) 84%, rgba(209, 213, 219, 0) 100%);
+  pointer-events: none;
+}
 .an-band::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.1) 30%, rgba(0, 0, 0, 0.78) 100%);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.1) 30%, rgba(0, 0, 0, 0.7) 78%, #000000 100%);
   pointer-events: none;
 }
 .an-band-inner {
@@ -789,9 +843,7 @@ html[data-an-seen] .an-stage {
 }
 
 /* ---------- services ---------- */
-.an-services-section {
-  background: var(--an-paper);
-}
+/* On the pictures' own black (.an-night): each photograph stands in the page, with no frame. */
 .an-services {
   margin-top: clamp(48px, 8vh, 110px);
 }
@@ -1110,10 +1162,22 @@ html[data-an-seen] .an-stage {
 }
 
 /* ---------- industries ---------- */
-/* Three tall black plates side by side, each a studio render. The open one is the wide one. */
+/* Three tall plates side by side on the black ground, each a studio render, parted by a hairline. The open one is the
+ * wide one. The section's foot goes from black to the next section's paper without an edge. */
+.an-industries-section {
+  position: relative;
+  padding-bottom: 0;
+}
+.an-industries-section::after {
+  content: "";
+  display: block;
+  height: clamp(140px, 30vh, 300px);
+  margin-top: clamp(56px, 9vh, 120px);
+  background: linear-gradient(180deg, #000000 0%, rgba(0, 0, 0, 0.94) 12%, rgba(0, 0, 0, 0.78) 30%, rgba(0, 0, 0, 0.5) 52%, rgba(0, 0, 0, 0.22) 74%, rgba(0, 0, 0, 0.06) 90%, rgba(0, 0, 0, 0) 100%), var(--an-paper);
+}
 .an-industries {
   display: grid;
-  gap: 12px;
+  gap: 0;
   margin-top: clamp(40px, 7vh, 88px);
   padding-inline: var(--an-gutter);
 }
@@ -1122,6 +1186,9 @@ html[data-an-seen] .an-stage {
   background: #000000;
   color: var(--an-snow);
   overflow: hidden;
+}
+.an-industry + .an-industry {
+  border-top: 1px solid var(--an-rule-dark);
 }
 .an-industry-picture {
   position: relative;
@@ -1184,15 +1251,28 @@ html[data-an-seen] .an-stage {
   white-space: nowrap;
 }
 @media (min-width: 900px) {
+  /* The plates run to the screen's edges, so no render ends at an edge of its own; the outer plates' words keep the
+   * page's margin. */
   .an-industries {
     display: flex;
     height: clamp(520px, 80svh, 820px);
+    padding-inline: 0;
+  }
+  .an-industry:first-child .an-industry-words {
+    padding-left: var(--an-gutter);
+  }
+  .an-industry:last-child .an-industry-words {
+    padding-right: var(--an-gutter);
   }
   .an-industry {
     flex: 1 1 0;
     min-width: 0;
     cursor: pointer;
     transition: flex-grow 0.95s var(--an-ease);
+  }
+  .an-industry + .an-industry {
+    border-top: 0;
+    border-left: 1px solid var(--an-rule-dark);
   }
   .an-industry[data-on] {
     flex-grow: 3.3;
@@ -1368,23 +1448,49 @@ html[data-an-seen] .an-stage {
 }
 
 /* ---------- team ---------- */
-.an-team-grid {
+/* Kept plain (the review of 2026-12-14: "It's doing too much. Keep it simple"): who the team is on the left, and beside it
+ * a roster, one line a person: a small portrait, the name, what they do. Nothing moves and nothing is laid over anything. */
+.an-team {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 28px 12px;
-  margin-top: clamp(44px, 8vh, 100px);
+  gap: clamp(36px, 6vh, 64px);
 }
-@media (min-width: 760px) {
-  .an-team-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: clamp(12px, 1.4vw, 22px);
+.an-team-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(16px, 2.6vh, 26px);
+  align-content: start;
+}
+.an-team-head .an-title {
+  font-size: clamp(2rem, 3.3vw, 3.3rem);
+}
+.an-team-head .an-lede {
+  padding-bottom: 0;
+  font-size: clamp(1rem, 1.12vw, 1.12rem);
+}
+@media (min-width: 1000px) {
+  .an-team {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    column-gap: clamp(48px, 8vw, 150px);
+    align-items: start;
   }
 }
-/* A portrait: the person cut from their photograph, in grey, on one ground for all five. */
+.an-roster {
+  border-top: 1px solid var(--an-rule-strong);
+}
+.an-person {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  column-gap: 18px;
+  align-items: center;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--an-rule);
+}
+/* A portrait: the person cut from their photograph, in grey, on one flat ground for all five. */
 .an-person-frame {
+  grid-row: 1 / span 2;
   position: relative;
   aspect-ratio: 4 / 5;
-  background: linear-gradient(180deg, var(--an-mist-hi) 0%, var(--an-mist-lo) 100%);
+  background: var(--an-mist-hi);
   overflow: hidden;
 }
 .an-person-frame img {
@@ -1394,50 +1500,55 @@ html[data-an-seen] .an-stage {
   height: 100%;
   object-fit: cover;
   object-position: 50% 0%;
-  transition: transform 1.2s var(--an-ease);
-}
-.an-person:hover .an-person-frame img {
-  transform: scale(1.035);
 }
 .an-person h3 {
-  margin-top: 14px;
-  font-size: clamp(1rem, 1.3vw, 1.22rem);
+  align-self: end;
+  font-size: clamp(1.05rem, 1.3vw, 1.25rem);
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.2;
   letter-spacing: -0.03em;
 }
 .an-person h3 a {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
   color: inherit;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+  transition: text-decoration-color 0.25s ease;
 }
-.an-person h3 svg {
-  flex: none;
-  transform: translateY(2px);
-  opacity: 0.5;
-  transition: opacity 0.25s ease, transform 0.4s var(--an-ease);
-}
-.an-person h3 a:hover svg,
-.an-person h3 a:focus-visible svg {
-  opacity: 1;
-  transform: translate(2px, 0);
+.an-person h3 a:hover,
+.an-person h3 a:focus-visible {
+  text-decoration-color: currentColor;
 }
 .an-person > p {
-  margin-top: 4px;
-  font-size: 0.92rem;
+  align-self: start;
+  margin-top: 2px;
+  font-size: 0.95rem;
   line-height: 1.35;
   color: var(--an-ink-faint);
+}
+@media (min-width: 640px) {
+  .an-person {
+    grid-template-columns: 72px minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 24px;
+    padding: 16px 0;
+  }
+  .an-person-frame {
+    grid-row: auto;
+  }
+  .an-person h3,
+  .an-person > p {
+    align-self: center;
+    margin-top: 0;
+  }
 }
 .an-cohort {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 18px;
-  margin-top: clamp(40px, 7vh, 80px);
-  padding-top: 22px;
-  border-top: 1px solid var(--an-rule);
-  font-size: 0.95rem;
+  gap: 10px 16px;
+  margin-top: clamp(10px, 2vh, 22px);
+  font-size: 0.92rem;
   font-weight: 550;
   letter-spacing: -0.012em;
   color: var(--an-ink-soft);

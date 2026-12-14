@@ -31,12 +31,12 @@ export const hero = {
   eyebrow: "Composites engineering",
   title: ["Hand us the", "composites", "problem."],
   lede: "Anisotropy is an engineering team that works only on composite structures. We find the damage, size it, design the repair and show the analysis behind it, for aerospace and defense.",
-  primary: { label: "Talk to an engineer", href: "#contact" },
+  primary: { label: "Let's work", href: "#contact" },
   secondary: { label: "See what we do", href: "#services" },
   /** What the team does, in four words, under the hero. */
   beats: ["Inspect", "Analyze", "Repair", "Prove"],
   /** What the object beside the title is, for a reader who cannot see it. */
-  object: "The Anisotropy mark, a triangle of three beams, as a carbon fiber laminate",
+  object: "The Anisotropy mark, a triangle of three beams, in woven carbon fiber",
 } as const;
 
 export const problem = {

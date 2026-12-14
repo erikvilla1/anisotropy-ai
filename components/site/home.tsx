@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { ArrowDown, ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowDown, ArrowRight } from "lucide-react";
 import { StageObject } from "@/components/site/hero";
 import { Opening } from "@/components/site/opening";
 import { ArriveAtPlace } from "@/components/site/arrive-at-place";
@@ -65,17 +65,18 @@ function FiberBand() {
   );
 }
 
-/** The public site's one page (ADR-0228, redrawn in its amendment 1 from the logo out): who Anisotropy is, what it takes
- * on and for whom, read top to bottom. lib/site-content.ts holds every word and the sections' order.
+/** The public site's one page (ADR-0228, redrawn in its amendment 1 from the logo out; amendment 2 is the founder's second
+ * review): who Anisotropy is, what it takes on and for whom, read top to bottom. lib/site-content.ts holds every word and
+ * the sections' order.
  *
- *   the stage        the statement beside the logo's triangle as a carbon laminate; then the problem, while the triangle
- *                    turns, opens and parts into plies
- *   the band         carbon fiber, edge to edge, and the word the company is named for
- *   services         what we take on, each with its photograph
+ *   the stage        the statement beside the logo's triangle in woven carbon; then the problem, while the triangle,
+ *                    whole, goes round and closes into the logo again
+ *   the band         carbon fiber, edge to edge, and the word the company is named for; the ground goes to black here
+ *   services         what we take on, each with its photograph, on the photographs' own black
  *   the repair       one step-patch repair in five pictures, played by the scroll
- *   industries       aerospace and defense: aircraft, spacecraft, fins
+ *   industries       aerospace and defense: aircraft, spacecraft, fins, on black; the ground comes back to paper after
  *   approach         how an engagement runs, our own software, our own lab
- *   team             the five engineers
+ *   team             the five engineers, as a plain list
  *   contact          the form that writes an email
  *
  * A server component: the parts that move are client components of their own (components/site). */
@@ -148,7 +149,7 @@ export function SiteHome() {
 
       <FiberBand />
 
-      <section className="an-section an-services-section" id="services" aria-labelledby="an-services-title">
+      <section className="an-section an-services-section an-night" id="services" aria-labelledby="an-services-title">
         <div className="an-wrap">
           <Head id="services" title={servicesIntro.title} lede={servicesIntro.lede} />
           <div className="an-services">
@@ -193,7 +194,7 @@ export function SiteHome() {
         </RepairSequence>
       </section>
 
-      <section className="an-section an-industries-section" id="industries" aria-labelledby="an-industries-title">
+      <section className="an-section an-industries-section an-night" id="industries" aria-labelledby="an-industries-title">
         <div className="an-wrap">
           <Head id="industries" title={industriesIntro.title} lede={industriesIntro.lede} />
         </div>
@@ -234,9 +235,22 @@ export function SiteHome() {
       </section>
 
       <section className="an-section an-team-section" id="team" aria-labelledby="an-team-title">
-        <div className="an-wrap">
-          <Head id="team" title={teamIntro.title} lede={teamIntro.text} />
-          <ul className="an-team-grid">
+        <div className="an-wrap an-team">
+          <header className="an-head an-team-head">
+            <Label id="team" />
+            <h2 className="an-title" id="an-team-title" data-reveal>
+              {teamIntro.title}
+            </h2>
+            <p className="an-lede" data-reveal style={css({ "--i": 1 })}>
+              {teamIntro.text}
+            </p>
+            <p className="an-cohort" data-reveal style={css({ "--i": 2 })}>
+              <img src={basementMark.src} width={basementMark.width} height={basementMark.height} alt="UC San Diego, The Basement" loading="lazy" decoding="async" />
+              <span>{teamIntro.cohort}</span>
+            </p>
+          </header>
+          {/* The roster: one plain line for each person, a small portrait, the name and what they do. */}
+          <ul className="an-roster">
             {team.map((person, index) => {
               const portrait = person.photo ? portraits[person.photo] : undefined;
               return (
@@ -245,7 +259,7 @@ export function SiteHome() {
                   <h3>
                     {person.linkedin ? (
                       <a href={person.linkedin} target="_blank" rel="noopener noreferrer" aria-label={`${person.name} on LinkedIn (opens in a new tab)`}>
-                        {person.name} <ArrowUpRight size={15} aria-hidden="true" />
+                        {person.name}
                       </a>
                     ) : (
                       person.name
@@ -256,10 +270,6 @@ export function SiteHome() {
               );
             })}
           </ul>
-          <p className="an-cohort" data-reveal>
-            <img src={basementMark.src} width={basementMark.width} height={basementMark.height} alt="UC San Diego, The Basement" loading="lazy" decoding="async" />
-            <span>{teamIntro.cohort}</span>
-          </p>
         </div>
       </section>
 

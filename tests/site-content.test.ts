@@ -50,6 +50,8 @@ test("the team's way in is in the footer and nowhere in the header, whose one bu
   assert.equal((foot.match(/footer\.teamLogin\.href/g) ?? []).length, 1, "the footer links to the sign-in once");
   assert.match(above, /label: hero\.primary\.label, href: CONTACT_HREF/, "the header's button is the hero's first link, to the contact section");
   assert.equal(hero.primary.href, "#contact");
+  // The button's words are the lead's (2026-12-14, ADR-0228 amendment 2): "Let's work", in the hero and in the header.
+  assert.equal(hero.primary.label, "Let's work");
 });
 
 test("every service has a name, what the client gets back and a photograph the page has; every repair step and industry too", () => {

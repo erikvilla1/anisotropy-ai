@@ -106,6 +106,43 @@ test("the home page is the company's eight sections in order, under one statemen
   expect(errors).toEqual([]);
 });
 
+test("the services and the industries stand on the photographs' own black, with soft-edged pictures, and the page comes back to its light ground after them (ADR-0228 amendment 2)", async ({ page }) => {
+  // The lead's second review (2026-12-14): the pictures on black sections read better than black pictures on a light
+  // ground, and should look smoother. So from the band to the industries the ground is black, the words are the light
+  // ones, and a photograph has no frame: its edges go out into the ground.
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const BLACK = "rgb(0, 0, 0)";
+  const SNOW = "rgb(238, 240, 242)";
+  for (const id of ["services", "industries"]) {
+    const section = page.locator(`#${id}`);
+    await expect(section, id).toHaveCSS("background-color", BLACK);
+    await expect(section.locator("h2").first(), id).toHaveCSS("color", SNOW);
+  }
+  await expect(page.locator("#repair")).toHaveCSS("background-color", BLACK);
+  // every service's photograph lets the ground through at its four edges, and nothing else is laid over it
+  const pictures = page.locator("#services .an-service-picture .an-picture");
+  await expect(pictures).toHaveCount(services.length);
+  const masks = await pictures.evaluateAll((all) => all.map((picture) => { const style = getComputedStyle(picture); return style.maskImage || style.webkitMaskImage; }));
+  for (const mask of masks) expect((mask.match(/linear-gradient/g) ?? []).length).toBe(2);
+  // the service's words are read on black: its name in the light ink, what comes back too
+  await expect(page.locator("#services .an-service h3").first()).toHaveCSS("color", SNOW);
+  await expect(page.locator("#services .an-deliverables li").first()).toHaveCSS("color", SNOW);
+  // the industries' plates run to the window's two edges, so no render ends at an edge of its own
+  const plates = await page.locator("#industries .an-industry").evaluateAll((all) => all.map((plate) => { const box = plate.getBoundingClientRect(); return [Math.round(box.left), Math.round(box.right)]; }));
+  expect(plates[0][0]).toBe(0);
+  expect(plates[plates.length - 1][1]).toBe(await page.evaluate(() => document.documentElement.clientWidth));
+  // and the first plate's words keep the page's margin: they start where the section's title does
+  const [title, words] = await Promise.all(["#industries h2", "#industries .an-industry:first-child h3"].map((part) => page.locator(part).evaluate((element) => Math.round(element.getBoundingClientRect().left))));
+  expect(Math.abs(title - words)).toBeLessThanOrEqual(1);
+  // after the industries the ground comes back without an edge: a ramp at the section's foot, and the light sections after
+  expect(await page.locator("#industries").evaluate((section) => getComputedStyle(section, "::after").backgroundImage)).toMatch(/linear-gradient/);
+  await expect(page.locator("#approach")).toHaveCSS("background-color", "rgb(246, 247, 248)");
+  await expect(page.locator("#approach h2").first()).toHaveCSS("color", "rgb(15, 17, 21)");
+  await expect(page.locator("#team h2").first()).toHaveCSS("color", "rgb(15, 17, 21)");
+});
+
 test("the hero's two buttons and the header's links take the page to their sections", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
