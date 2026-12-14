@@ -243,3 +243,19 @@ Asked what goes beside the problem in the turn's place (a picture for each probl
 - Run in this session's container on the change as committed: `npm test` 1180 tests, 1179 pass, 0 fail, 1 skipped. `npm run typecheck` and `npm run typecheck:worker` exit 0. `NEXT_PUBLIC_ANISOTROPY_API_URL=http://127.0.0.1:8000 npm run build` exit 0. The eight site browser specs in Chromium on that build: 77 tests, 77 passed.
 - Looked at by screenshot: the hero at 1440 by 900 and 390 by 844 with the photograph, at rest and with the pointer in two corners; the stage's six frames at 1440 by 900; the live scene (`?triangle=live`, drawn in software) with the pointer at the window's middle and four corners, closed in all five. A refresh filmed before and after the change: the words over the hero are gone.
 - UNVERIFIED: the page on Kai's machine (a real graphics card, a real wheel) and in WebKit and Firefox (CI only). Whether the loop's ground matches the page's in every browser; it is shown through the still's outline so that it need not. Whether the photograph, the lean, the dots and the sizes are what Kai meant: he had not seen them when this was written. `public/assets/site/tribar.webp`, the live scene's still, was not drawn again.
+
+## Amendment 6, 2026-12-14 (the fifth review: the photograph of amendment 5 is rejected and the hero's triangle is the live scene again)
+
+**Context.** Kai Saucedo, 2026-12-14, of amendment 5's hero on his own machine, with a screenshot of the photograph alone: he rejected it, in one line and without specifics. Read (the session's and the project coordinator's reading, not his words): the render is a thick ring with ply edges and bevelled corners, not the logo's mark, whose bars are slim and pass over and under each other. Amendment 5's note 9, on the live scene, still stands: "it looks kinda cartoonish still".
+
+**Decision.** Drafted; not yet confirmed by the founder.
+- **The hero's triangle is the live scene again**, as amendment 5 left it: it does not turn and leans to the pointer by `leanAt`, so it cannot open. Its outline is the logo's own. Its still stands until the scene has drawn, and wherever WebGL is drawn in software.
+- **The photograph is off the page.** `?triangle=photo` puts a picture in the scene's place, for a picture that matches the mark; the one in the repository today is the rejected render and is to be replaced or removed (mine).
+- Not decided: what makes the triangle read as real carbon. The live material had two rounds (amendments 3 and 4); a studio render that matches the mark exactly is being tried next.
+
+**As built.** `components/site/hero.tsx` (`asksPhoto`; the live scene mounted by default). Tests: `tests/site-graphics.test.ts`, `tests/browser/site.spec.ts`.
+
+**Evidence.**
+- The ask: Kai Saucedo's message of 2026-12-14 with his screenshot.
+- Run in this session's container on the change: `npm test` 1182 tests, 1181 pass, 0 fail, 1 skipped. `npx tsc --noEmit` exit 0. `NEXT_PUBLIC_ANISOTROPY_API_URL=http://127.0.0.1:8000 npm run build` exit 0. `tests/browser/site.spec.ts` in Chromium on that build: 29 tests, 29 passed. The other site browser specs were not run again: the change touches the hero's object only.
+- UNVERIFIED: the page on Kai's machine; whether the reading above is what he meant.

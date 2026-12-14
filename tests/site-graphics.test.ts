@@ -172,18 +172,19 @@ test("the page's words are made ready for their entrance before the first paint,
   assert.match(sheet, /\.an-arming \.an-site \*/, "where the mark was not set in time, the words are hidden without a fade");
 });
 
-// The lead, 2026-12-14, of the triangle drawn live: "it looks kinda cartoonish still" (ADR-0228 amendment 5). The hero
-// shows a studio photograph of the triangle, with a loop in which only the light moves.
+// The lead, 2026-12-14, of the triangle drawn live: "it looks kinda cartoonish still" (ADR-0228 amendment 5), and the same
+// day he rejected the studio photograph put in its place (amendment 6). The hero shows the live scene again; a picture
+// stands in its place only where the address asks.
 
-test("the hero's triangle is a photograph the build serves itself, and the live scene is shown only when the address asks", () => {
+test("the hero's triangle is the scene drawn live, and a photograph the build serves itself is shown only when the address asks", () => {
   const media = readFileSync("lib/site-media.ts", "utf8");
   assert.ok(media.includes('from "@/public/assets/site/tribar-photo.webp"'));
   assert.ok(media.includes('new URL("../public/assets/site/tribar-photo.mp4", import.meta.url)'));
-  for (const name of ["tribar-photo.webp", "tribar-photo.mp4"]) assert.ok(existsSync(`public/assets/site/${name}`), name);
+  for (const name of ["tribar.webp", "tribar-photo.webp", "tribar-photo.mp4"]) assert.ok(existsSync(`public/assets/site/${name}`), name);
   const stage = readFileSync("components/site/hero.tsx", "utf8");
-  assert.match(stage, /useState<"photo" \| "live">\("photo"\)/);
-  assert.match(stage, /if \(asksLive\(\)\) \{\s+setKind\("live"\);\s+if \(drawnByHardware\(\)\)/, "the scene is neither asked about nor mounted otherwise");
-  assert.match(stage, /get\("triangle"\) === "live"/);
+  assert.match(stage, /useState<"photo" \| "live">\("live"\)/);
+  assert.match(stage, /if \(asksPhoto\(\)\) setKind\("photo"\);\s+else if \(drawnByHardware\(\)\)/, "the scene is not fetched where the photograph is asked for");
+  assert.match(stage, /get\("triangle"\) === "photo"/);
   assert.match(stage, /<LoopVideo render=\{tribarPhoto\} \/>/);
   // the loop is shown through the still's own outline: no edge of a video's ground can show on the page's
   assert.match(stage, /maskImage: `url\(\$\{tribarPhoto\.src\}\)`, WebkitMaskImage: `url\(\$\{tribarPhoto\.src\}\)`/);

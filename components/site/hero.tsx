@@ -34,29 +34,30 @@ function drawnByHardware(): boolean {
   }
 }
 
-/** How the page's address asks for the live scene in the photograph's place: `?triangle=live`. It is there so the two
- * can be looked at side by side while the lead chooses (ADR-0228 amendment 5), and goes when he has. */
-const asksLive = () => new URLSearchParams(window.location.search).get("triangle") === "live";
+/** How the page's address asks for the photograph in the live scene's place: `?triangle=photo`. It is there so the two
+ * can be looked at side by side while the lead chooses (ADR-0228 amendments 5 and 6), and goes when he has. */
+const asksPhoto = () => new URLSearchParams(window.location.search).get("triangle") === "photo";
 
-/** The object of the page's first stage (ADR-0228 amendments 1 to 5): the logo's triangle in carbon fiber. It stands
+/** The object of the page's first stage (ADR-0228 amendments 1 to 6): the logo's triangle in carbon fiber. It stands
  * beside the stage's words, closed, as the logo draws it; it leans a little to the pointer and settles back, and does
  * nothing else.
  *
- * It is a studio photograph with a slow light over it (lib/site-media.ts, `tribarPhoto`). The lead, 2026-12-14, of the
- * scene drawn live: "it looks kinda cartoonish still". The photograph leans as a picture does, tilted a few degrees
- * toward the pointer (`--lean-x`, `--lean-y`; app/site.css), so nothing in it can come apart. The live scene
- * (components/site/tribar.tsx) is kept behind `?triangle=live` until the lead has chosen between the two.
+ * It is the scene drawn live (components/site/tribar.tsx), whose outline is the logo's own. Amendment 5 put a studio
+ * photograph in its place because the lead had said of the live scene "it looks kinda cartoonish still"; he rejected
+ * that photograph the same day (amendment 6; read as: a thick ring with ply edges is not the logo's mark). A picture
+ * can be put in the scene's place with `?triangle=photo` (lib/site-media.ts, `tribarPhoto`); it leans as a picture
+ * does, tilted a few degrees toward the pointer (`--lean-x`, `--lean-y`; app/site.css).
  *
  * This is the stage's frame for it, and the stage's own clock. It measures how far the page is through the stage and says
  * so to the stylesheet: on a wide window the stage is held and its words change in place, the hero for the problem's
  * statement and that for its lines (`data-frame` and `--beat`; lib/site-graphics.ts has the beats, app/site.css draws
- * them). It watches whether the object is in the window at all and follows the pointer. Where the live scene is asked
- * for it mounts it once the page has been drawn; until the scene has drawn its first picture, and in a browser without
- * WebGL or one that draws it too slowly to keep the page smooth, a still of the scene stands in its place. */
+ * them). It watches whether the object is in the window at all and follows the pointer. It mounts the live scene once
+ * the page has been drawn; until the scene has drawn its first picture, and in a browser without WebGL or one that draws
+ * it too slowly to keep the page smooth, a still of the scene stands in its place. */
 export function StageObject() {
   const box = useRef<HTMLDivElement>(null);
   const live = useMemo<TribarLive>(() => ({ progress: 0, seen: true, pointer: { x: 0, y: 0, at: -1e9 } }), []);
-  const [kind, setKind] = useState<"photo" | "live">("photo");
+  const [kind, setKind] = useState<"photo" | "live">("live");
   const [mount, setMount] = useState(false);
   const [ready, setReady] = useState(false);
   /** The scene drew too slowly for the page to stay smooth: it is taken away, and the still stands again. */
@@ -104,8 +105,9 @@ export function StageObject() {
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(measure);
     };
-    // The photograph's lean: it follows the pointer while the pointer moves and lets go a little after it stops, as the
-    // live scene does (components/site/tribar.tsx). It runs only while there is a lean to draw.
+    // The photograph's lean, where the photograph is asked for: it follows the pointer while the pointer moves and lets
+    // go a little after it stops, as the live scene does by itself (components/site/tribar.tsx). It runs only while
+    // there is a lean to draw.
     const lean = { x: 0, y: 0, frame: 0, last: 0 };
     const leanOn = (now: number) => {
       lean.frame = 0;
@@ -144,13 +146,11 @@ export function StageObject() {
       stage.addEventListener("focusin", onFocus);
     }
 
-    // The live scene, where the address asks for it: mounted after the page's first pictures, and only where the
-    // graphics hardware draws WebGL.
+    // The live scene is mounted after the page's first pictures, and only where the graphics hardware draws WebGL. Where
+    // the address asks for the photograph, that stands instead and the scene is never fetched.
     let wait = 0;
-    if (asksLive()) {
-      setKind("live");
-      if (drawnByHardware()) wait = window.setTimeout(() => setMount(true), 60);
-    }
+    if (asksPhoto()) setKind("photo");
+    else if (drawnByHardware()) wait = window.setTimeout(() => setMount(true), 60);
     return () => {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(lean.frame);

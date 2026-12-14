@@ -7,7 +7,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { leanAt } from "@/lib/site-graphics";
 import { weave, WEAVE_TOWS } from "@/lib/site-media";
 
-/* The logo's triangle as an object (ADR-0228 amendments 1 to 5). The mark is a Penrose triangle: three square beams that
+/* The logo's triangle as an object (ADR-0228 amendments 1 to 6). The mark is a Penrose triangle: three square beams that
  * each meet the next at a right angle and still close into a triangle, which no solid can do. It can be built honestly,
  * though, and looked at from the one direction where it closes: along the diagonal of the three beams' axes. So:
  *

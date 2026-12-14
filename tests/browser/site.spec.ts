@@ -257,21 +257,20 @@ test("the logo takes the home page to its top, and the address gives up the plac
   expect(new URL(page.url()).pathname).toBe("/");
 });
 
-test("the hero's object is the logo's triangle as a photograph: there from the first paint, clear of the header, and held beside the stage's words", async ({ page }) => {
+test("the hero's object is the logo's triangle drawn live: a still of it from the first paint, clear of the header, and held beside the stage's words", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const stage = page.locator(".an-stage");
   const object = stage.locator(".an-object");
-  // The photograph is one of the build's own pictures: a loop whose still is drawn before any script (ADR-0228 amendment
-  // 5). The live scene is not on the page unless its address asks for it.
-  await expect(object).toHaveAttribute("data-kind", "photo");
-  const loop = object.locator("video");
-  await expect(loop).toHaveAttribute("poster", /^\/_next\/static\/media\/tribar-photo\.[\w-]+\.webp$/);
-  await expect(loop).toHaveAttribute("src", /^\/_next\/static\/media\/tribar-photo\.[\w-]+\.mp4$/);
-  await expect(object.locator("canvas, img.an-object-still")).toHaveCount(0);
-  // the loop is shown through the still's own outline, so the video's ground cannot be told from the page's
-  expect(await object.locator(".an-object-photo").evaluate((photo) => getComputedStyle(photo).maskImage || getComputedStyle(photo).webkitMaskImage)).toMatch(/tribar-photo\.[\w-]+\.webp/);
+  // The still is one of the build's own pictures, drawn before any script and in a browser without WebGL; the live scene
+  // is drawn over it where the graphics hardware draws it (ADR-0228 amendment 6). No photograph is on the page unless
+  // its address asks for one.
+  await expect(object).toHaveAttribute("data-kind", "live");
+  const still = object.locator("img.an-object-still");
+  await expect(still).toHaveAttribute("src", /^\/_next\/static\/media\/tribar\.[\w-]+\.webp$/);
+  await expect.poll(() => still.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+  await expect(object.locator("video, .an-object-photo")).toHaveCount(0);
   // beside the statement, in the window, and large: it is the page's first picture
   const [title, box] = [(await page.locator("#top h1").boundingBox())!, (await object.boundingBox())!];
   expect(box.x).toBeGreaterThanOrEqual(title.x + title.width - 4);
@@ -301,12 +300,22 @@ test("the hero's object is the logo's triangle as a photograph: there from the f
   await expect.poll(through).toBe(0);
 });
 
-test("the triangle leans to the pointer as one picture and settles back, and it never turns", async ({ page }) => {
-  // The lead, 2026-12-14: "why is it split? its a penrose triangle so its all connected", and of the turn: "get rid of it".
+test("a photograph stands in the scene's place when the address asks, and leans to the pointer as one picture", async ({ page }) => {
+  // Kept for a picture that matches the logo's mark, while the lead chooses (ADR-0228 amendments 5 and 6). Of the scene
+  // that came apart under the pointer he said, 2026-12-14: "why is it split? its a penrose triangle so its all
+  // connected", and of the turn: "get rid of it". (The live scene's own lean is tested in tests/site-graphics.test.ts:
+  // this browser draws WebGL in software, so the scene is not mounted here.)
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/?triangle=photo");
   const object = page.locator(".an-stage .an-object");
+  await expect(object).toHaveAttribute("data-kind", "photo");
+  const loop = object.locator("video");
+  await expect(loop).toHaveAttribute("poster", /^\/_next\/static\/media\/tribar-photo\.[\w-]+\.webp$/);
+  await expect(loop).toHaveAttribute("src", /^\/_next\/static\/media\/tribar-photo\.[\w-]+\.mp4$/);
+  await expect(object.locator("canvas, img.an-object-still")).toHaveCount(0);
+  // the loop is shown through the still's own outline, so the video's ground cannot be told from the page's
+  expect(await object.locator(".an-object-photo").evaluate((photo) => getComputedStyle(photo).maskImage || getComputedStyle(photo).webkitMaskImage)).toMatch(/tribar-photo\.[\w-]+\.webp/);
   const frame = object.locator(".an-object-frame");
   const lean = () => object.evaluate((element) => ["--lean-x", "--lean-y"].map((name) => Number((element as HTMLElement).style.getPropertyValue(name) || 0)));
   /** The frame's turn in the screen's own plane, in degrees: nothing but a lean out of that plane is ever asked of it. */
@@ -328,20 +337,6 @@ test("the triangle leans to the pointer as one picture and settles back, and it 
   await toStage(page, 0.5);
   await page.waitForTimeout(700);
   expect(await flatTurn()).toBeLessThan(0.5);
-});
-
-test("the live scene is still there to compare, when the address asks for it", async ({ page }) => {
-  // Kept while the lead chooses between the two (ADR-0228 amendment 5). This browser draws WebGL in software, so the
-  // scene itself is not mounted here and its still stands.
-  await seenOpening(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/?triangle=live");
-  const object = page.locator(".an-stage .an-object");
-  await expect(object).toHaveAttribute("data-kind", "live");
-  const still = object.locator("img.an-object-still");
-  await expect(still).toHaveAttribute("src", /^\/_next\/static\/media\/tribar\.[\w-]+\.webp$/);
-  await expect.poll(() => still.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
-  await expect(object.locator("video")).toHaveCount(0);
 });
 
 /** The page is taken to a share of the way through the first stage, in one move. */
@@ -901,8 +896,8 @@ test.describe("in a browser with scripting off", () => {
     }
     await expect(page.locator("#contact a[href^='mailto:']")).toBeVisible();
     await expect(page.locator(".an-footer .an-team-login")).toHaveAttribute("href", "/login");
-    // the object is its photograph's still, the problem's lines are all there in a plain list, and so are the repair's steps
-    await expect(page.locator(".an-stage .an-object video")).toHaveAttribute("poster", /tribar-photo\.[\w-]+\.webp$/);
+    // the object is its still picture, the problem's lines are all there in a plain list, and so are the repair's steps
+    await expect(page.locator(".an-stage .an-object-still")).toBeVisible();
     for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toBeVisible();
     await expect(page.locator("#problem .an-problem-count")).toBeHidden();
     await expect(page.locator("#repair .an-repair-step")).toHaveCount(repair.steps.length);
