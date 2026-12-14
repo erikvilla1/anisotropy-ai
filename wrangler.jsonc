@@ -83,6 +83,10 @@
             // amendments 11 and 36: step 0 of folding the planners into the agents, on once a practice run with it on scored no worse);
             // "off" or no line puts the part planner's words back
             "ANISOTROPY_AGENTS_PLAN": "on",
+            // a statement in the start box that names no section starts on the one model, or is answered when it is a question,
+            // with no pick of a section (ADR-0206 amendments 33 and 38: the founder chose "Yes, after the AI check passes" on
+            // 2026-12-13, and the check passed on 2026-12-14); "off" or no line puts the pick of a section back
+            "ANISOTROPY_START_ON_MODEL": "on",
             // the stage list and the planners' plans ask for fast mode, about 2.5 times faster at twice the price, and one request's
             // model calls may cost 0.60 USD where the API's own cap is 0.30, so a request of three stages in fast mode is not stopped
             // by it (ADR-0225 amendment 1: the founder chose "Turn it on, raise cap to $0.60" on 2026-12-11). No line, or an empty
