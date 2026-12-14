@@ -151,10 +151,12 @@ On the 1st of each month a scheduled session of Claude reads last month's views 
 
 ```powershell
 $env:DATABASE_URL_UNPOOLED = neon connection-string production
-uv run --project api python scripts/create-cost-reader.py
+uv run --project api python scripts/create-cost-reader.py | Select-Object -Last 1 | Set-Clipboard
 ```
 
-Paste the whole address it prints, from `postgresql://` to the end, into the project's cloud environment as `COST_READER_DATABASE_URL` (Project settings, Cloud environment, the gear), never into a chat, a file here or a GitHub log. The environment's network access must allow the address's host (the part after `@`, up to the `/`). A new session picks the address up.
+The address is its last line; the pipe puts it on the clipboard without showing it. Paste the whole of it, from `postgresql://` to the end, into the project's cloud environment as `COST_READER_DATABASE_URL` (Project settings, Cloud environment, the gear), never into a chat, a file here or a GitHub log. The environment's network access must allow the address's host (the part after `@`, up to the `/`). A new session picks the address up.
+
+The Assistant check, the practice runs and the speed probe keep what they spent as rows of source `check` (ADR-0120 amendment 3, `scripts/record-check-spend.py`) through a second login, `check_writer`, which may insert into `model_calls` and do nothing else. Make it, or replace its password, the same way with `scripts/create-check-writer.py`, and paste its address into the repository secret `CHECK_COST_DATABASE_URL`. Changing the secret alone leaves the old password working; the script replaces it.
 
 ## Run it
 
