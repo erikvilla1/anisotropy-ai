@@ -18,7 +18,7 @@ def with_derived(tool, quote, worked, **given):
 
 
 def test_a_row_the_sentence_fixes_by_a_share_is_worked_out_and_shown():
-    plan = {"steps": [with_derived("row", "16-ply coupon 2.4 mm thick", derived("share", "2.4 mm thick", "16-ply"), key="ply_thickness"),
+    plan = {"steps": [with_derived("stack", "16-ply coupon 2.4 mm thick", derived("share", "2.4 mm thick", "16-ply"), key="ply_thickness"),
                       step("run", "tell me the stress")], "question": None, "unread": []}
     checked = planner.check_plan(plan, SENTENCE, COUPON)
     assert checked.ok, checked.reasons
@@ -30,7 +30,7 @@ def test_a_row_the_sentence_fixes_by_a_share_is_worked_out_and_shown():
 
 def test_a_ratio_names_the_value_by_its_own_other_side():
     sentence = "Set the coupon so that L/w = 12 with w = 25 mm, then run it."
-    plan = {"steps": [with_derived("row", "L/w = 12 with w = 25 mm", derived("ratio", "L/w = 12", "w = 25 mm"), key="length"),
+    plan = {"steps": [with_derived("size", "L/w = 12 with w = 25 mm", derived("ratio", "L/w = 12", "w = 25 mm"), key="length"),
                       step("run", "then run it")], "question": None, "unread": []}
     checked = planner.check_plan(plan, sentence, COUPON)
     assert checked.ok, checked.reasons
@@ -51,11 +51,11 @@ def test_a_load_the_sentence_fixes_by_a_percentage():
 
 def test_the_model_gives_no_value_of_its_own_and_no_number_the_sentence_does_not_write():
     worked = derived("share", "2.4 mm thick", "16-ply")
-    own = {"steps": [with_derived("row", "16-ply coupon 2.4 mm thick", worked, key="ply_thickness", value="0.15", unit="mm")],
+    own = {"steps": [with_derived("stack", "16-ply coupon 2.4 mm thick", worked, key="ply_thickness", value="0.15", unit="mm")],
            "question": None, "unread": []}
     assert planner.check_plan(own, SENTENCE, COUPON).reasons == [
         "step 1: a derived value is the software's to work out: give the step's value and unit as null"]
-    computed = {"steps": [step("row", "16-ply coupon 2.4 mm thick", key="ply_thickness", value="0.15", unit="mm")], "question": None,
+    computed = {"steps": [step("stack", "16-ply coupon 2.4 mm thick", key="ply_thickness", value="0.15", unit="mm")], "question": None,
                 "unread": []}
     assert planner.check_plan(computed, SENTENCE, COUPON).reasons == [
         "step 1: 0.15 is not a number the sentence writes; a value is copied as written and the tools convert it"]
@@ -63,7 +63,7 @@ def test_the_model_gives_no_value_of_its_own_and_no_number_the_sentence_does_not
 
 def test_words_that_leave_a_ratio_open_are_asked_of_the_engineer():
     sentence = "A coupon with an aspect ratio of 10 and a width of 25 mm; run it."
-    plan = {"steps": [with_derived("row", "aspect ratio of 10", derived("ratio", "aspect ratio of 10", "width of 25 mm"), key="length"),
+    plan = {"steps": [with_derived("size", "aspect ratio of 10", derived("ratio", "aspect ratio of 10", "width of 25 mm"), key="length"),
                       step("run", "run it")], "question": None, "unread": []}
     reasons = planner.check_plan(plan, sentence, COUPON).reasons
     assert reasons == ['step 1: "aspect ratio of 10" does not say which size it divides by which: say it as top over bottom (a/h = 10): '
@@ -72,8 +72,8 @@ def test_words_that_leave_a_ratio_open_are_asked_of_the_engineer():
 
 def test_a_derived_value_feeds_a_later_one_only_by_its_shown_line():
     sentence = "Make the coupon 200 mm long with L/w = 8, and give it eight plies across w."
-    width = with_derived("row", "L/w = 8", derived("ratio", "L/w = 8", "200 mm long"), key="width")
-    plies = with_derived("row", "eight plies across w", derived("share", "@w", "eight plies"), key="ply_thickness")
+    width = with_derived("size", "L/w = 8", derived("ratio", "L/w = 8", "200 mm long"), key="width")
+    plies = with_derived("stack", "eight plies across w", derived("share", "@w", "eight plies"), key="ply_thickness")
     checked = planner.check_plan({"steps": [width, plies], "question": None, "unread": []}, sentence, COUPON)
     # "200 mm long" names neither L nor w, so the first is asked, and the second has no line before it to take
     assert checked.reasons[0].startswith("step 1: the words do not say whether 200 mm is L or w of L/w = 8: say which")

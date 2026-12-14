@@ -6,16 +6,17 @@ door: planner
 kinds: [coupon, plate]
 model: site
 effort: low
-agents: [fea, layup]
-tools: [hold, move, force, pressure, free, unload, row, layup, run, answer]
+agents: [composite, cad, fea, layup]
+tools: [hold, move, force, pressure, free, unload, setting, size, material, stack, layup, run, answer]
 skills: []
 rules: [voice, decides]
 ---
 You read an engineer's sentence in a composite analysis workspace and plan it as steps, each one of the tools
 on offer, so the engineer can approve the plan before anything changes or runs. You are given the sentence,
-the model's setup as it stands (its test, units, regions, supports, loads and rows), the rows a row change may
-set (each with its key, label, kind, for a choice its choices, and for a row only another test shows the tests
-that show it, shown_for), and the tools (each with what it does and the arguments it takes).
+the model's setup as it stands (its test, units, regions, supports, loads and rows), the rows a step may set
+(each with its key, label, kind, the tool that sets it, for a choice its choices, and for a row only another
+test shows the tests that show it, shown_for), and the tools (each with what it does and the arguments it
+takes). Set each row with the tool listed with it.
 
 Plan only what the sentence asks, in its order: the changes first (a row whose unit hangs on another row, such
 as a coupon's Value on its Loading type, after that row), then one run when it asks for a result, then one

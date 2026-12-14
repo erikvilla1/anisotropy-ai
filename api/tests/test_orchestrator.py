@@ -92,9 +92,10 @@ def test_the_model_sees_the_sentence_the_kind_and_the_agents_with_their_tools_an
     words = tool_list.step_words("wing_planner", kinds.WING_TOOLS, "wing")
     assert view["agents"][1]["tools"][0]["does"] == words["add_plies"][0], "a tool's sentence is the one its planner shows"
     coupon = orchestrator.stages_view("clamp it", "plate")
-    assert [(a["name"], a["only_reads"]) for a in coupon["agents"]] == [("fea", False), ("layup", False), ("report", True)], \
-        "on a plate the one read-only agent offered is the Report agent (ADR-0192 amendment 2)"
-    assert [t["name"] for t in coupon["tools_of_any_working_stage"]] == ["row"], "the planner's own tool is any working stage's"
+    assert [(a["name"], a["only_reads"]) for a in coupon["agents"]] == [
+        ("composite", False), ("cad", False), ("fea", False), ("layup", False), ("report", True)], \
+        "on a plate the one read-only agent offered is the Report agent (ADR-0192 amendment 2), and every row has its agent"
+    assert coupon["tools_of_any_working_stage"] == [], "every coupon step has its agent (ADR-0210 amendment 3)"
     schema = orchestrator.stages_schema("wing")
     assert schema["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"] == ["fea", "layup", "optimization", "report"]
     for made in (schema, orchestrator.next_schema()):

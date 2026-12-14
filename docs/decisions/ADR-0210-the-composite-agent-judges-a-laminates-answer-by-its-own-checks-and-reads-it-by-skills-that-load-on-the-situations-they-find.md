@@ -1,6 +1,6 @@
 # ADR-0210: The Composite agent judges a laminate's answer by its own checks, and reads it by skills that load on the situations they find
 
-- Status: Proposed; slice C1 of the Composite and Layup agents' skills; amendment 1 (slice C2, the Layup agent's checks and skills); amendment 2 (slice C1b, the Composite agent's steps on a part)
+- Status: Proposed; slice C1 of the Composite and Layup agents' skills; amendment 1 (slice C2, the Layup agent's checks and skills); amendment 2 (slice C1b, the Composite agent's steps on a part); amendment 3 (every coupon and plate row has one owner)
 - Date: 2026-12-09
 - Decided by: Founder, 2026-12-09 ("ok yes lets make them as smart as possible", his go to give the agents other than FEA skills, self-checks and an exam the way the FEA agent has them) | Drafted by: Claude Code
 - Related: [ADR-0186](ADR-0186-the-fea-agent-reads-a-parts-whole-model-before-it-acts-its-shape-layups-supports-and-loads-with-a-rigid-body-check-the-mesh-a-solve-will-make-and-what-is-missing.md) amendments 1 to 3 (the FEA agent's self-checks, skills and exam: the pattern), [ADR-0185](ADR-0185-each-agent-the-api-asks-a-model-through-is-a-folder-of-files-its-instructions-and-tools-in-a-specialist-md-read-by-one-harness-narrowing-the-one-tool-list-never-adding-to-it.md) (agents as files), [ADR-0183](ADR-0183-every-tool-a-model-may-be-offered-is-defined-once-in-one-list-in-the-api-with-the-words-each-door-shows-the-kinds-of-project-it-fits-and-the-route-or-typed-change-that-carries-it.md) (the one tool list), ADR-0060 (a laminate problem as the chat states it), ADR-0123 (the stack's design rules), `api/src/anisotropy_api/laminate_checks.py`, `api/tests/test_laminate_checks.py`, `tests/assistant-questions/composite-exam.json`
@@ -131,3 +131,44 @@ judge a material's values and the choice of criterion for those steps.
 The orchestrator names Composite for a sentence that only names a library material in a layup ("IM7/8552 [0/90]2s"), which is the
 Layup agent's step, or leaves Composite out of a sentence that states E1, E2, G12 and nu12; either shows in the orchestrator bank's
 part questions.
+
+## Amendment 3 (2026-12-14): every row of a coupon or a plate is set by the step of the agent that owns it
+
+- Decided by: Founder, 2026-12-14, on the card "Split the coupon's generic row step so every step has one owner?": "Split it
+  fully" (his words before it: "I need the structure to be viable and perfect and scalable").
+
+### Context
+
+On the coupon and plate pages one step, `row`, set any row of the form: the material, the sizes, a ply's angle, the test, the
+loading and the element size. No agent owned it, so it was every working stage's tool, and it was the one step in the product with
+no owner. The Composite agent owned the material on a part (amendment 2) but not on a coupon or a plate.
+
+### Decision
+
+- `row` becomes four steps, each setting only its owner's rows (`planner.row_tool`):
+  - `material`, the Composite agent's: the library material, an own material's constants, G13 and G23, the failure criterion and
+    Tsai-Wu's f12* (`planner.MATERIAL_KEYS`);
+  - `size`, the CAD agent's: the sizes of the coupon or the plate, the tabs, the spans, the hole, the specimen (`planner.SIZE_KEYS`);
+  - `stack`, the Layup agent's: one ply's angle, whether the stack is mirrored, the ply thickness (`planner.STACK_KEYS`, `ply_N`);
+  - `setting`, the FEA agent's: every other row, the test and its standard, the loading type and value, the grips, the strain
+    measurement and the mesh. A row the form gains later is FEA's until it is given to another owner.
+- The ply thickness is the Layup agent's, as it is on a part, where the layup step carries it.
+- Each is carried as the row change it was (`{"action": "row", ...}`), so the page, the setup's checks and an old plan's `row` steps
+  are unchanged. The model is shown each row with the tool that sets it, and a step that sets another owner's row is refused, naming
+  the step that sets it.
+- The coupon and plate planner is made of Composite, CAD, FEA and Layup; the orchestrator offers all four on a coupon or a plate, and
+  no tool is left as any working stage's.
+
+### Evidence
+
+- `api/tests/test_specialists.py`: every coupon and plate tool has one owner; `api/tests/test_planner*.py`: the plans the tests
+  script name the owner's step, and a step of another owner's row is refused; the planner's words fixture shows the one changed
+  sentence of the frame.
+- The banks' expected steps name the new tools (planner, attacks, coupon-setup); the orchestrator bank's width question is CAD and
+  FEA, and a new question puts a library material with Composite and FEA. Real-model checks of the coupon and plate planner's bank
+  and the orchestrator's coupon questions run at the merge desk.
+
+### How we will know it was wrong
+
+A real model sets a row with the wrong step often enough that coupon plans are refused where `row` planned them, seen in the coupon
+bank's real-model run; or the orchestrator leaves CAD or Composite out of a coupon sentence that sets a size or a material.

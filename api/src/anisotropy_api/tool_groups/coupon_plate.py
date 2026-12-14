@@ -2,7 +2,8 @@
 
 - `STEPS`: the coupon and plate planner's steps (ADR-0144), shown by `planner.py` (door `planner`), which makes its `TOOL_WORDS` from
   them. A plate's supports and loads (`hold`, `move`, `force`, `pressure`, `free`, `unload`) fit a plate alone, since a coupon is held and
-  loaded by its test's grips; `row`, `layup`, `run` and `answer` fit both. Each is carried by its plan's approval as the change of
+  loaded by its test's grips; `material`, `size`, `stack` and `setting` (the form's rows, each its owning agent's,
+  ADR-0210 amendment 3), `layup`, `run` and `answer` fit both. Each is carried by its plan's approval as the change of
   `setup_tools.ACTIONS` of its name, the run the server starts, or the answer the page gives.
 - `MCP_TOOLS`: the MCP server's coupon and plate tools (ADR-0107), written there by hand around this entry: the server reads its
   arguments' descriptions from the list (`anisotropy_mcp/tool_list.py`), and its test holds each tool's docstring, whitespace made single
@@ -155,9 +156,28 @@ STEPS: tuple[Tool, ...] = (
     Tool(group=GROUP, name='unload', kind='changes', fits=('plate',), doors=PLANNER, carries='unload',
          words='Remove every load on a region.',
          takes={'region': 'the region, by name'}),
-    Tool(group=GROUP, name='row', kind='changes', fits=('coupon', 'plate'), doors=PLANNER, carries='row',
-         words="Set a row of the form, by its key: a size, the material, a ply's angle, the element size.",
-         takes={'key': "the row's key, from those listed",
+    # the form's rows, each set by the step of the agent that owns it (ADR-0210 amendment 3, `planner.row_tool`): each is a row change
+    Tool(group=GROUP, name='setting', kind='changes', fits=('coupon', 'plate'), doors=PLANNER, carries='row',
+         words="Set a row of how the model is tested and meshed, by its key: the test and its standard, the loading type and its "
+               "value, the grips, the strain measurement, the element size.",
+         takes={'key': "the row's key, from the rows listed with this tool",
+                'value': "the value as the sentence writes it, or a choice of the row's",
+                'unit': 'the unit written beside it, or null'}),
+    Tool(group=GROUP, name='size', kind='changes', fits=('coupon', 'plate'), doors=PLANNER, carries='row',
+         words="Set a row of the coupon's or the plate's size, by its key: a length, a width, a thickness, a span, a hole's diameter, "
+               "the tabs.",
+         takes={'key': "the row's key, from the rows listed with this tool",
+                'value': "the value as the sentence writes it, or a choice of the row's",
+                'unit': 'the unit written beside it, or null'}),
+    Tool(group=GROUP, name='material', kind='changes', fits=('coupon', 'plate'), doors=PLANNER, carries='row',
+         words="Set a row of the ply material or of the failure check, by its key: the library material, an own material's constants, "
+               "G13 and G23, the failure criterion.",
+         takes={'key': "the row's key, from the rows listed with this tool",
+                'value': "the value as the sentence writes it, or a choice of the row's",
+                'unit': 'the unit written beside it, or null'}),
+    Tool(group=GROUP, name='stack', kind='changes', fits=('coupon', 'plate'), doors=PLANNER, carries='row',
+         words="Set a row of the plies, by its key: one ply's angle, whether the stack is mirrored, the ply thickness.",
+         takes={'key': "the row's key, from the rows listed with this tool",
                 'value': "the value as the sentence writes it, or a choice of the row's",
                 'unit': 'the unit written beside it, or null'}),
     Tool(group=GROUP, name='layup', kind='changes', fits=('coupon', 'plate'), doors=PLANNER, carries='layup',

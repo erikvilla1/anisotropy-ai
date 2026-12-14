@@ -14,7 +14,8 @@
   "ADR-0224 amendment 1",
   "ADR-0206 amendment 33",
   "ADR-0191 amendment 21",
-  "ADR-0215 amendment 3"
+  "ADR-0215 amendment 3",
+  "ADR-0210 amendment 3"
  ],
  "watches": [
   "api/specialists/orchestrator/specialist.md",
@@ -831,36 +832,19 @@
    "page": "ready",
    "route": "stages",
    "live": {
-    "judge": "One stage: the row is any working stage's to change and FEA runs; no second stage for the run",
+    "judge": "One stage of CAD and FEA: the width is the CAD agent's size step (ADR-0210 amendment 3), the run the FEA agent's",
     "stages": {
      "state": "staged",
      "list": [
       {
        "agents": [
+        "cad",
         "fea"
        ],
        "from_result": false,
        "carries": [
         "set the width to 30 mm",
         "run"
-       ]
-      }
-     ],
-     "also": [
-      {
-       "state": "staged",
-       "list": [
-        {
-         "agents": [
-          "layup",
-          "fea"
-         ],
-         "from_result": false,
-         "carries": [
-          "set the width to 30 mm",
-          "run"
-         ]
-        }
        ]
       }
      ]
@@ -3155,6 +3139,32 @@
     }
    },
    "source": "made up for ADR-0191 amendment 22: one thing asked, and no other work offered"
+  },
+  {
+   "ask": "use AS4/8552 and run it",
+   "kind": "change",
+   "style": "terse",
+   "page": "ready",
+   "route": "stages",
+   "live": {
+    "judge": "One stage of Composite and FEA: the library material is the Composite agent's material step (ADR-0210 amendment 3), the run the FEA agent's; Layup is not named, since no layup is stated",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "composite",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "AS4/8552",
+        "run it"
+       ]
+      }
+     ]
+    }
+   }
   }
  ]
 }
