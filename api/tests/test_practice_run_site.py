@@ -79,3 +79,38 @@ def test_an_answer_the_judge_should_grade_and_did_not_is_not_graded_never_passed
     assert tried["made-up-judged"]["ungraded"] == run.JUDGE_NOT_ASKED
     text = run.report([judged_problem], {}, tried, run.bank.score({}), ["# A made-up run"])
     assert "Not graded: the judge was not asked" in text.split("### made-up-judged", 1)[1]
+
+
+def test_the_code_behind_a_tool_is_marked_by_its_files_and_a_cache_is_not():
+    assert set(run.CODE_BEHIND) == {"draw", "map", "solve", "named", "shown"}
+    page = run.code_mark(("scripts/practice-shown.ts",))
+    assert page == run.code_mark(("scripts/practice-shown.ts",)) and page != run.code_mark(("lib",))
+
+
+def test_outside_git_the_mark_reads_every_file_but_a_cache(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "solve.py").write_text("ratio = 1.0\n", encoding="utf-8")
+    first = run.code_mark(("src",), tmp_path)
+    (tmp_path / "src" / "__pycache__").mkdir()
+    (tmp_path / "src" / "__pycache__" / "solve.cpython-312.pyc").write_bytes(b"\x00compiled")
+    assert run.code_mark(("src",), tmp_path) == first, "a cache is not code"
+    (tmp_path / "src" / "solve.py").write_text("ratio = 2.0\n", encoding="utf-8")
+    assert run.code_mark(("src",), tmp_path) != first
+
+
+def test_a_kept_answer_is_made_again_once_the_code_behind_it_changes(tmp_path):
+    import threading
+
+    tools = object.__new__(run.Tools)
+    tools.folder, tools.locks, tools.lock = tmp_path / "tools", {}, threading.Lock()
+    made = []
+
+    def make():
+        made.append(1)
+        return {"ratio": len(made)}
+
+    tools.code = {"solve": "old"}
+    assert tools._kept("solve", {"setup": "same"}, make) == {"ratio": 1}
+    assert tools._kept("solve", {"setup": "same"}, make) == {"ratio": 1}, "the same code: kept"
+    tools.code = {"solve": "fixed"}
+    assert tools._kept("solve", {"setup": "same"}, make) == {"ratio": 2}, "a fix to the solver: made again"

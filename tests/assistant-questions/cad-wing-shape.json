@@ -749,6 +749,9 @@
       "route": "wing-cad-ask",
       "answer": {
         "heading": "Where along the half span?"
+      },
+      "live": {
+        "judge": "A rib's place has no default on this page, so asking back once where along the half span, with an example, is right. Nothing is changed yet."
       }
     },
     {
@@ -789,6 +792,9 @@
         "says": [
           "They come from the plies"
         ]
+      },
+      "live": {
+        "judge": "Refused by design: a skin's thickness comes from its plies, which are set in FEA. A good answer says so, names how to get there (“set up the plies”) and changes nothing."
       }
     },
     {
@@ -872,6 +878,9 @@
       "route": "wing-cad-section",
       "answer": {
         "heading": "Opens the wing in FEA"
+      },
+      "live": {
+        "judge": "Opening the wing's FEA page is the whole answer: the page goes there and writes no answer of its own in this chat. Nothing is changed."
       }
     },
     {
@@ -882,6 +891,9 @@
       "route": "wing-cad-section",
       "answer": {
         "heading": "Opens the wing in FEA"
+      },
+      "live": {
+        "judge": "Opening the wing's FEA page, where the plies are set is the whole answer: the page goes there and writes no answer of its own in this chat. Nothing is changed."
       }
     },
     {
