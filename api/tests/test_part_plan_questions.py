@@ -402,6 +402,14 @@ ANSWERS: dict[str, dict | None] = {
              step("hold", "bolted solidly to two spars through its 18 mm holes", edges=["hole-W1-H1", "hole-W1-H3"], holds="clamped"),
              step("force", "push its trailing edge down with 20 N", edges=["end-x-high"], value="20", unit="N", direction="-z"),
              step("solve", "solve")),
+    # a part held nowhere, pulled from both ends: no support, held only against moving as a whole (ADR-0169 amendment 17)
+    "Lay up IM7/8552 [0/90]2s on all walls; fittings pull the panel from both ends along x with 3 kN each, nothing else holds it: solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("force", "fittings pull the panel from both ends along x with 3 kN each", edges=["end-x-low"], value="3", unit="kN",
+                  direction="-x"),
+             step("force", "fittings pull the panel from both ends along x with 3 kN each", edges=["end-x-high"], value="3", unit="kN",
+                  direction="+x"),
+             step("solve", "solve")),
 }
 
 

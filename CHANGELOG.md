@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A part held nowhere under loads that balance one another, such as a tie pulled from both ends by its fittings, is solved held only against moving as a whole, with a note saying so (ADR-0169 amendment 17, proposed); the part page says a largest fibre stress that is the same in tension and in compression once, with both places (ADR-0172 amendment 14). One question joins the part bank.
 - Two orchestrator bank questions (a tube with one size; a tube spar) say in their judge sentence that a CAD line proposing the sizes not given for approval, naming no value, meets them (ADR-0191 amendment 26; no question weakened).
 - A question back from the planner that draws a part stated in words is refused when it asks for a result, such as how far the part bends, its stress or whether it buckles, and the planner tries once more: such questions are the part's agents' to answer once it is drawn, so a statement that ends with its own question is drawn and not asked back (ADR-0206 amendment 37, proposed).
 - A hole, an edge or a corner clicked on any part's model says what it is, as a wall's readout does: a hole's shape, size and centre, an edge's curve, length and the walls it joins, a corner's edges and angle; a hole of a part drawn from named sizes offers the sizes that draw it, with the design's words, and draws the part again at a value given there (ADR-0172 amendment 13, proposed).

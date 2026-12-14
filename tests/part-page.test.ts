@@ -693,6 +693,23 @@ test("the largest stress is the part's largest along the fibres, with its wall, 
   assert.ok(partPlanAnswer("what is the max von mises stress?", resultOf(PANEL_STRESSES), mapOf(PANEL_STRESSES)).more.some((l) => l.startsWith("Von Mises is not a failure measure")));
 });
 
+test("a largest fibre stress the same in tension and in compression, as a bent laminate's two faces have it, is said once with both places", () => {
+  // the panel's own result with its compression peak made the size of its tension peak, on the other face (ADR-0172 amendment 14)
+  const result = resultOf(PANEL_STRESSES);
+  const bent = { ...result, walls: result.walls.map((w) => w.largest_stress?.sigma1_tension && w.largest_stress.sigma1_compression ? {
+    ...w, largest_stress: { ...w.largest_stress, sigma1_compression: { ...w.largest_stress.sigma1_compression, MPa: -w.largest_stress.sigma1_tension.MPa, ply: 8 } } } : w) };
+  const said = partPlanAnswer("what is the peak stress near the hole?", bent, mapOf(PANEL_STRESSES));
+  assert.equal(said.heading, "188.5 MPa along the fibres, the same in tension and in compression, on W1");
+  assert.equal(said.more[0], "In tension: W1 (Skin panel), ply 1 (0°), at the edge of hole H2; marked on the part.");
+  assert.equal(said.more[1], "In compression: W1 (Skin panel), ply 8 (90°), at the edge of hole H2.");
+  assert.ok(!said.more.some((l) => l.startsWith("Along the fibres")), "the fibre stress is not said again under the heading");
+  assert.deepEqual(said.mark, { wall: "W1", at_mm: [150.077901, 47.999621, 0.54864] });
+  // a compression peak a little smaller is the next line, as before
+  const near = { ...result, walls: result.walls.map((w) => w.largest_stress?.sigma1_tension && w.largest_stress.sigma1_compression ? {
+    ...w, largest_stress: { ...w.largest_stress, sigma1_compression: { ...w.largest_stress.sigma1_compression, MPa: -0.99 * w.largest_stress.sigma1_tension.MPa } } } : w) };
+  assert.equal(partPlanAnswer("what is the peak stress near the hole?", near, mapOf(PANEL_STRESSES)).heading, "188.5 MPa along the fibres, in tension, on W1");
+});
+
 test("a largest stress at a singular place is said not to be known from this model, at its place, with the mesh's value and what to do", () => {
   const said = partPlanAnswer("where is the max stress and how big is it?", resultOf(WING_STRESSES), mapOf(WING_STRESSES));
   assert.equal(said.heading, "At the joint where W1 meets W5: not known from this model");
