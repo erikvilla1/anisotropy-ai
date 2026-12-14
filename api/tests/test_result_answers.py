@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 
 from anisotropy_api.assistant import ANSWER_SYSTEM, ClaudeAssistant, TemplateAssistant, _sentences, model_view_of_facts
 from anisotropy_api.main import app
-from anisotropy_api.result_answers import (CUT_SHORT, MAX_ANSWER, NOT_WHERE_ASKED, SECTIONS_SHOWN, answer_guard, answer_schema, answer_view,
-                                           interfaces, named_interfaces)
+from anisotropy_api.result_answers import (CUT_SHORT, MAX_ANSWER, NOT_WHERE_ASKED, SECTIONS_SHOWN, VALUE_LATE, answer_guard, answer_schema,
+                                           answer_view, interfaces, named_interfaces, value_late)
 from anisotropy_api.schemas import MAX_MESSAGE
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 from anisotropy_api.theory import Section, find
@@ -158,6 +158,35 @@ def test_a_value_asked_at_a_place_must_say_where_it_is_read_and_one_asked_nowher
     assert answer_guard(raw(), QUESTION, SEEN, FOUND).prose  # "why does ply 4 fail first?" asks a reason, and the answer names ply 4 anyway
 
 
+LARGEST = "what is the largest shear through the thickness in a shear span, and where in the stack is it?"
+LATE = "It peaks at the mid-plane, between plies 2 and 3. There it is −3.513 MPa on the left and 3.513 MPa on the right."
+FIRST = "It is 3.513 MPa in size, at the mid-plane between plies 2 and 3. It is −3.513 MPa on the left and 3.513 MPa on the right."
+
+
+def test_an_answer_that_gives_the_asked_value_only_after_its_heading_stands_and_is_asked_once_more():
+    """Amendment 11: the page shows the first sentence as the heading and folds the rest, so a value asked for belongs in it."""
+    late = answer_guard(raw(LATE, sections=(), covered=False), LARGEST, BENT, [])
+    assert late.prose == tuple(_sentences(LATE)) and not late.withheld and late.again and late.reason == VALUE_LATE
+    first = answer_guard(raw(FIRST, sections=(), covered=False), LARGEST, BENT, [])
+    assert first.prose and not first.again and first.reason is None
+
+
+@pytest.mark.parametrize("answer, question, late", [
+    (LATE, LARGEST, True),
+    (LATE, "how large is the shear between the plies, and where?", True),
+    (FIRST, LARGEST, False),
+    # no value at all: the sheet does not hold it, which the answer says, and asking again would not mend it
+    ("The sheet gives no strain at failure. The theory pages do not explain it yet.", "what is the strain at failure?", False),
+    # a question that asks no value
+    (LATE, "where in the stack is the shear largest?", False),
+    (LATE, "why is the shear largest at the mid-plane?", False),
+    # ply numbers, coordinates and angles are no value
+    ("Ply 1 (0 degrees) at x 6.5, y 30. It carries 597.2 MPa.", "how large is the bottom ply's fibre stress?", True),
+])
+def test_a_value_is_late_only_when_one_was_asked_and_a_later_sentence_gives_it(answer, question, late):
+    assert value_late(answer, question) is late
+
+
 def test_a_number_the_results_do_not_hold_is_not_asked_again():
     kept = answer_guard(raw("Ply 4 fails first because its 73 MPa matrix strength is reached."), QUESTION, SEEN, FOUND)
     assert kept.withheld and not kept.again
@@ -286,6 +315,20 @@ def test_an_answer_set_aside_twice_is_no_answer_and_the_model_is_asked_only_twic
     stub = SequenceClient(json.dumps(raw("Ply 4 fails first because its 73 MPa matrix strength is reached.")))
     monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("m", client=stub), raising=False)
     assert client.post("/v1/workspace/result-answers", json=ASKED).json()["withheld"] is True and len(stub.calls) == 1  # a number is not asked again
+
+
+def test_an_answer_with_its_value_late_gives_way_only_to_one_with_nothing_to_mend(monkeypatch):
+    asked = {"question": LARGEST, "facts": BENT}
+    stub = SequenceClient(json.dumps({"answer": LATE, "covered": False, "sections": []}), json.dumps({"answer": FIRST, "covered": False, "sections": []}))
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("m", client=stub), raising=False)
+    body = client.post("/v1/workspace/result-answers", json=asked).json()
+    assert body["prose"] == list(_sentences(FIRST)) and body["withheld"] is False and body["reason"] is None and len(stub.calls) == 2
+    assert json.loads(stub.calls[1]["messages"][0]["content"])["refused"] == {"answer": LATE, "reason": VALUE_LATE}
+    for second in (LATE, "It is 3.513 MPa magnitude...", "It is 9.999 MPa."):  # late again, cut short, or a number of its own: the first stands
+        stub = SequenceClient(json.dumps({"answer": LATE, "covered": False, "sections": []}), json.dumps({"answer": second, "covered": False, "sections": []}))
+        monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("m", client=stub), raising=False)
+        body = client.post("/v1/workspace/result-answers", json=asked).json()
+        assert body["prose"] == list(_sentences(LATE)) and body["withheld"] is False and body["reason"] is None and len(stub.calls) == 2
 
 
 def test_a_question_no_page_holds_a_word_of_is_answered_from_the_sheet_alone(monkeypatch):

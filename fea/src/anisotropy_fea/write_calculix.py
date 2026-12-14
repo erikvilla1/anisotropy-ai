@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass
 
 from .femodel import FEModel, build_model
-from .units import deck_units_of, from_si
+from .units import deck_units_of, from_si, load_from_si
 from .write_abaqus import _rows, number
 
 REFERENCE_TEMPERATURE = 293.0  # K, the temperature the constants are stated at; CalculiX needs a value on the second line
@@ -210,7 +210,7 @@ def write_calculix(model: FEModel, units: str | None = None, el_print_coord: boo
     loads = [load for load in model.loads if load.target not in onto]
     if loads:
         out.append("*CLOAD")
-        out += [f"{load.target.rsplit('.', 1)[-1] if '.' in load.target else load.target}, {load.dof}, {number(from_si(load.value, 'force', units))}" for load in loads]
+        out += [f"{load.target.rsplit('.', 1)[-1] if '.' in load.target else load.target}, {load.dof}, {number(load_from_si(load.value, load.dof, units))}" for load in loads]  # a moment on dofs 4 to 6
     if model.pressures:
         out.append("** A CalculiX shell pressure is positive along the element normal (fea/checks/calculix-conventions.toml). The spec's pressure is positive against it, pressing on the top face, so it is written here with the opposite sign.")
         out.append("*DLOAD")

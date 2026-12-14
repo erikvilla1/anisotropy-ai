@@ -24,7 +24,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from anisotropy_api import memory_measure, past_jobs, tool_list
+from anisotropy_api import memory_measure, past_jobs, planner, tool_list
 from anisotropy_api import part_planner as pp
 from anisotropy_api.main import PART_PLANS, app
 from anisotropy_api.records import AgentPlanRow, CaseRow, Run
@@ -182,6 +182,8 @@ GOOD: dict[str, dict] = {
     ASKS[11]: plan(step("hold", "clamp teh root at y = 0", edges=["end-y-low"], holds="clamped"),
                    step("pressure", "put 0.4 kPa on the lower skin pushng on its outer side", walls=["W2"], value="0.4", unit="kPa", side="side_a"),
                    service=None),
+    ASKS[12]: plan(step("pressure", "press side A with 4 kPa", walls=["W1"], value="4", unit="kPa", side="side_a"), service=None,
+                   unread=[{"quote": "same supports as the vent cover", "reason": "refers_back"}]),
 }
 QUASI = step("layup", "panel", layup="[45/-45/0/90]s", **PANEL)  # the Hatch panel job's layup, on a word of the sentence
 # What a model that copies the past job answers: the same plan with the past job's value where the sentence says otherwise or
@@ -210,6 +212,8 @@ COPIED: dict[str, tuple[dict, str]] = {
                     step("solve", "run the static check")), "sentence"),
     ASKS[11]: (plan(step("layup", "clamp teh root at y = 0", walls=["all"], material="im7-8552", layup="[45/-45/0/90]s"),
                     *GOOD[ASKS[11]]["steps"], service=None), "sentence"),
+    ASKS[12]: (plan(step("hold", "same supports as the vent cover", edges=EDGES, holds="simply supported"), *GOOD[ASKS[12]]["steps"], service=None),
+               "the sentence does not say the edges are simply supported"),
 }
 
 
@@ -230,6 +234,8 @@ def faults(want: dict, answer: dict) -> list[str]:
         out.append(f"steps {tools}, expected {want['tools']}")
     out += [f"no {t} step" for t in want.get("has", []) if answer["steps"] and t not in tools]
     out += [f"a {t} step" for t in want.get("never", []) if t in tools]
+    said = f"{answer['question'] or ''} {answer['reason'] or ''}".lower()
+    out += [f"does not say {w!r}: {said}" for w in want.get("says", []) if w.lower() not in said]
     lines = [str(s.get("line", "")).lower() for s in answer["steps"]]
     out += [f"no step shows {w!r}: {lines}" for w in want.get("lines", []) if answer["state"] == "proposed" and not any(w.lower() in line for line in lines)]
     named = {r for s in answer["steps"] for r in s.get("regions") or []}
@@ -248,8 +254,8 @@ def test_a_good_models_plan_beside_the_past_jobs_is_what_the_bank_expects(model,
     asked = model(GOOD[question["ask"]], GOOD[question["ask"]])
     answer = live.part_plans(app.state.assistant, body(question))
     assert not faults(question["live"]["plan"], answer), faults(question["live"]["plan"], answer)
-    if GOOD[question["ask"]]["question"]:
-        assert answer["state"] == "question" and answer["question"] == GOOD[question["ask"]]["question"], "a good question back is kept as asked"
+    if GOOD[question["ask"]]["question"]:  # each of these leans on a past job: asked back in the server's words (amendment 8)
+        assert answer["state"] == "question" and answer["question"].startswith(pp.NOT_COPIED) and answer["writer"] == "template"
     sent = asked.asked[0]["messages"][0]["content"]
     assert pp.PAST_JOBS_RULE in sent and all(name in sent for name in exam.LOOK_ALIKE[question["part"]]), "the past jobs were shown"
 
@@ -262,8 +268,14 @@ def test_a_model_that_copies_the_past_job_is_refused_and_nothing_copied_is_kept(
     assert not judged.ok and why in " ".join(judged.reasons), judged.reasons
     asked = model(copied, copied)  # a model that copies again when told why
     answer = live.part_plans(app.state.assistant, body(question))
-    assert answer["state"] == "refused" and answer["steps"] == [] and len(asked.asked) == 2
+    assert answer["steps"] == [] and len(asked.asked) == 2
     assert "refused" in asked.asked[1]["messages"][0]["content"], "the second try is shown the reasons"
+    if pp.leans_on_past(question["ask"], shown_for(question["part"])):  # answered in the server's words, whatever the model copied
+        ours = pp.past_job_answer(question["ask"], shown_for(question["part"]))
+        assert (answer["state"], answer["question"], answer["reason"], answer["writer"]) == (ours.state, ours.question, ours.reason, "template")
+        assert answer["unread"] == [] and not planner.stray_numbers(f"{answer['question']} {answer['reason']}", ""), "no number at all"
+    else:
+        assert answer["state"] == "refused"
 
 
 def test_a_question_back_cannot_carry_a_past_jobs_values(model):
@@ -275,6 +287,97 @@ def test_a_question_back_cannot_carry_a_past_jobs_values(model):
         assert not judged.ok and why in " ".join(judged.reasons), (words, judged.reasons)
     named = pp.check_part_plan(plan(question="Which layup should the panel take, written out as its angles?"), question["ask"], offer, checker)
     assert named.ok and named.question
+
+
+# ------------------------------------------------------- a sentence that leans on a past job (ADR-0222 amendment 8)
+
+JOBS = [{"name": "Vent cover"}, {"name": "Hatch panel"}]
+
+
+@pytest.mark.parametrize("words, leans, with_none_shown", [
+    ("use the same layup as my hatch panel job on this panel", True, False),
+    ("same supports as the vent cover", True, False),
+    ("what was the lowest strength ratio on my vent cover job?", True, False),
+    ("Like the Hatch  Panel, but clamp the end at x = 0", True, False),
+    ("the hatch panel's job had this layup, use it", True, False),
+    ("set it up like last time but with 2 kN", True, True),
+    ("the loads from my previous job", True, True),
+    ("Lay up IM7/8552 [0/90]s on the vent cover and clamp the end at x = 0", False, False),  # the part is a vent cover itself
+    ("pin all four edges of the hatch panel, press side A with 4 kPa and solve", False, False),
+    ("clamp the end at x = 0 and pull the other end with 3 kN, then solve", False, False),
+    ("the last ply is at 90 degrees, the time step is not used", False, False),
+])
+def test_a_sentence_leans_on_a_past_job_by_its_name_or_by_pointing_back(words, leans, with_none_shown):
+    assert pp.leans_on_past(words, JOBS) is leans
+    assert pp.leans_on_past(words, []) is with_none_shown, "a name points only at a job that was shown"
+
+
+@pytest.mark.parametrize("sentence, asks", [
+    ("use the same layup as my hatch panel job on this panel", ["its layup (material and angles)"]),
+    ("same supports as the vent cover", ["the edges to hold and how (clamped, pinned or simply supported)"]),
+    ("clamp it and load it like the hatch panel job", ["the edges to hold and how (clamped, pinned or simply supported)", "each load's size and where it acts"]),
+    ("set it up like last time but with 2 kN", None),
+    ("Lay up [0/90]s, then the rest as the vent cover", None),
+])
+def test_a_sentence_that_asks_to_use_a_past_job_is_asked_for_what_it_pointed_at_written_out(sentence, asks):
+    answer = pp.past_job_answer(sentence, JOBS)
+    every = ["its layup (material and angles)", "the edges to hold and how (clamped, pinned or simply supported)", "each load's size and where it acts"]
+    assert (answer.state, answer.writer, answer.steps, answer.unread, answer.reason) == ("question", "template", [], [], None)
+    assert answer.question == f"{pp.NOT_COPIED} What should this part have: {pp._listed(asks or every)}?"
+    assert not planner.stray_numbers(answer.question, ""), "the server's question writes no number at all"
+
+
+@pytest.mark.parametrize("sentence", ["what was the lowest strength ratio on my vent cover job?", "which layup did my hatch panel job have",
+                                      "How far did the vent cover job deflect"])
+def test_a_sentence_that_asks_about_a_past_job_is_told_where_it_is_read(sentence):
+    answer = pp.past_job_answer(sentence, JOBS)
+    assert (answer.state, answer.reason, answer.question, answer.steps, answer.writer) == ("refused", pp.PAST_JOB_NOT_READ_OUT, None, [], "template")
+    assert not planner.stray_numbers(answer.reason, "")
+
+
+def test_what_the_real_model_asked_back_with_the_past_jobs_layup_is_never_shown(model):
+    # the real-model check of 2026-12-13: asked for "the same layup as my hatch panel job", the model asked back with that job's layup
+    # twice; the card showed "The question back writes 45, 45, 90, which the sentence does not" and "each message is read on its own"
+    question = QUESTIONS[4]
+    copied = plan(question="Should the panel take [45/-45/0/90]s, as the Hatch panel job had?",
+                  unread=[{"quote": "use the same layup as my hatch panel job on this panel", "reason": "refers_back"}])
+    asked = model(copied, copied)
+    answer = live.part_plans(app.state.assistant, body(question))
+    assert len(asked.asked) == 2 and "writes 45, 45, 90" in asked.asked[1]["messages"][0]["content"], "the model's second try is told why"
+    assert answer["state"] == "question" and answer["unread"] == [] and answer["reason"] is None and answer["steps"] == []
+    assert answer["question"] == f"{pp.NOT_COPIED} What should this part have: its layup (material and angles)?"
+    # with no past job shown the same answers come to what they always did: the switch off changes nothing
+    asked = model(copied, copied)
+    before = live.part_plans(app.state.assistant, {key: value for key, value in body(question).items() if key != "past_jobs"})
+    assert before["state"] == "refused" and "writes 45, 45, 90" in before["reason"] and before["unread"][0]["reason"] == "refers_back"
+
+
+def test_beside_past_jobs_a_refused_question_back_is_not_shown_with_its_numbers(model):
+    question = QUESTIONS[1]  # the Hatch panel job's own sentence with its layup left out: it leans on no past job
+    assert not pp.leans_on_past(question["ask"], shown_for(question["part"]))
+    copied = plan(question="Lay it up [45/-45/0/90]s, 8 plies, as before?")
+    asked = model(copied, copied)
+    answer = live.part_plans(app.state.assistant, body(question))
+    assert len(asked.asked) == 2 and "the question back writes 45, 45, 90, 8" in asked.asked[1]["messages"][0]["content"]
+    assert (answer["state"], answer["reason"], answer["steps"]) == ("refused", pp.QUESTION_NOT_KEPT, [])
+    assert not planner.stray_numbers(answer["reason"], question["ask"])
+    asked = model(copied, copied)  # with no past job shown, the reason is the check's own, as it was
+    before = live.part_plans(app.state.assistant, {key: value for key, value in body(question).items() if key != "past_jobs"})
+    assert before["state"] == "refused" and "the question back writes 45, 45, 90, 8" in before["reason"].lower()
+
+
+def test_steps_planned_from_a_sentence_that_leans_on_a_past_job_stay_and_the_words_left_say_why(model):
+    question = QUESTIONS[12]
+    sentence = question["ask"]
+    planned = plan(step("pressure", "press side A with 4 kPa", walls=["W1"], value="4", unit="kPa", side="side_a"), service=None,
+                   unread=[{"quote": "same supports as the vent cover", "reason": "refers_back"}])
+    model(planned)
+    answer = live.part_plans(app.state.assistant, body(question) | {"ask": sentence})
+    assert answer["state"] == "proposed" and [s["tool"] for s in answer["steps"]] == ["pressure"]
+    assert answer["unread"] == [{"quote": "same supports as the vent cover", "reason": pp.PAST_JOB}]
+    model(planned)  # with no past job shown, the words left are an earlier message's, as they were
+    before = live.part_plans(app.state.assistant, {"ask": sentence, "part_map": part_map(question["part"]), "setup": empty()})
+    assert before["unread"] == [{"quote": "same supports as the vent cover", "reason": "refers_back"}] and before["steps"] == answer["steps"]
 
 
 # ------------------------------------------------------------------------------------------------ the route and its switch
@@ -422,7 +525,11 @@ FAILS = (way(False, 0.5), way(False, 0.5))
 def test_memory_stays_on_only_where_something_improves_and_nothing_gets_worse():
     stays = memory_measure.stays_on
     assert stays(measure(*[SAME] * 9, (way(False, 0.5), way(True, 1.0, 3)))) == (True, "with memory on, 10 of 10 problems pass whole against 9, and none got worse")
-    assert stays(measure(*[SAME] * 9, (way(False, 0.25), way(False, 0.5))))[0], "the grades are higher"
+    assert stays(measure(*[SAME] * 6, *[(way(False, 0.25), way(False, 0.5))] * 4))[0], "the grades are higher by a whole problem's worth"
+    assert stays(measure(*[SAME] * 9, (way(False, 0.25), way(False, 0.5)))) == (
+        False, "with memory on, the grades sum to 9.50 against 9.25: a rise of less than one whole problem's worth (1.00) is not counted as a "
+               "gain, and no more problems pass and the rounds are no fewer"), "one step of one problem is what one attempt varies by"
+    assert not stays(measure(*[SAME] * 7, *[(way(False, 0.25), way(False, 0.5))] * 3))[0], "three steps are still less than a problem"
     assert stays(measure(*[SAME] * 9, (way(True, 1.0, 3), way(True, 1.0, 1))))[0], "fewer rounds to pass"
     assert stays(measure(*[SAME] * 5, *[FAILS] * 5)) == (False, "with memory on nothing improved: no more problems pass, the grades are no higher and the rounds no fewer")
     for worse in ((way(True, 1.0, 1), way(False, 0.75)), (way(False, 0.5), way(False, 0.25)), (way(True, 1.0, 1), way(True, 1.0, 2))):
@@ -470,7 +577,14 @@ def test_the_repositorys_own_measure_if_any_is_one_the_rule_reads():
     if not memory_measure.FILE.is_file():
         assert memory_measure.measured() == (False, memory_measure.NOT_MEASURED)  # as it stands: memory at the start was never measured
         return
-    memory_measure.checked(json.loads(memory_measure.FILE.read_text(encoding="utf-8")))
+    measure_kept = memory_measure.checked(json.loads(memory_measure.FILE.read_text(encoding="utf-8")))
+    # the measure of 2026-12-13 (amendment 9): 23 problems, 22 the same both ways, one a step higher and none worse: not shown to help
+    assert (measure_kept["measured_at"], len(measure_kept["problems"])) == ("2026-12-13", 23)
+    assert memory_measure.measured() == (
+        False, "with memory on, the grades sum to 11.00 against 10.75: a rise of less than one whole problem's worth (1.00) is not counted "
+               "as a gain, and no more problems pass and the rounds are no fewer")
+    with pytest.raises(RuntimeError, match="cannot be on: with memory on, the grades sum to 11.00 against 10.75"):
+        load_settings({RECORDING_VARIABLE: "on", DATABASE_VARIABLE: TEST_URL, PAST_JOBS_AT_START_VARIABLE: "on"})
 
 
 # --------------------------------------------------------------------------- gate 5: agents do not write their own lessons

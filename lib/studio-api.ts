@@ -1223,8 +1223,9 @@ export type Proposal = { key: string; label: string; value: string; unit: string
   /** Ply angles written counted from x, turned into the page's count from y, along the length (ADR-0088 amendment 9). */
   from_axis?: "x" | null };
 /** Words of the message the model proposed nothing for, and why, by name (ADR-0088 amendment 1); the page writes the sentence. The
- * last, `not_read`, is the server's own (ADR-0144 amendment 12): a step's value or unit it could not read as written, left out. */
-export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read"] as const;
+ * last two are the server's own: `not_read` (ADR-0144 amendment 12), a step's value or unit it could not read as written, left out;
+ * `past_job` (ADR-0222 amendment 8), words that lean on a past job, of which nothing is copied onto a part. */
+export const UNREAD_REASONS = ["not_offered", "no_value", "refers_back", "not_read", "past_job"] as const;
 /** The reason a reader gives when the person's calls to the model today reached the day's cap (ADR-0139), as the API writes it
  * (`DAILY_LIMIT_REASON` in api/src/anisotropy_api/assistant.py): the page then reads with its own patterns until midnight UTC. */
 export const DAILY_LIMIT_REASON = "the day's limit of free-text readings for this sign-in is reached";
@@ -1239,7 +1240,10 @@ export type AssistantInfo = { proposes: boolean; provider: string | null; model:
   stages?: boolean;
   /** a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16); absent or false, it is
    * drafted on the plate's own page as before */
-  plates_on_model?: boolean };
+  plates_on_model?: boolean;
+  /** a statement that names no section starts on the one model, with no pick of a section (ADR-0206 amendment 33); absent or false,
+   * the three sections are offered as before */
+  start_on_model?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";

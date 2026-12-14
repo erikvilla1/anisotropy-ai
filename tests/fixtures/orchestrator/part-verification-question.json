@@ -45,7 +45,8 @@
   "created_at": "2026-12-11T04:40:17.253988+00:00",
   "withheld": false,
   "run_id": "141dbe3c-1b53-4371-9248-eea49448bc77",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  },
  "proposed": {
   "id": "2dd5f48e-a422-4974-a1fe-fb4efa794ec9",
@@ -140,7 +141,8 @@
   "created_at": "2026-12-11T04:40:17.253988+00:00",
   "withheld": false,
   "run_id": "743fe88a-e698-477f-ac25-4643568af4d5",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  },
  "asked": {
   "id": "2dd5f48e-a422-4974-a1fe-fb4efa794ec9",
@@ -382,7 +384,8 @@
   "created_at": "2026-12-11T04:40:17.253988+00:00",
   "withheld": false,
   "run_id": "f881529f-ec5a-4dc5-8ed4-de0e2563f470",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  },
  "further": {
   "id": "2dd5f48e-a422-4974-a1fe-fb4efa794ec9",
@@ -753,7 +756,8 @@
   "created_at": "2026-12-11T04:40:17.253988+00:00",
   "withheld": false,
   "run_id": "bce8521b-ac35-48ea-8119-2e8bcd1c74c3",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  },
  "ended": {
   "id": "2dd5f48e-a422-4974-a1fe-fb4efa794ec9",
@@ -1258,6 +1262,7 @@
   "created_at": "2026-12-11T04:40:17.253988+00:00",
   "withheld": false,
   "run_id": "59981130-e8a6-491d-9770-b3725605be71",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  }
 }

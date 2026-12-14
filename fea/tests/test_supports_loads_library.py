@@ -87,7 +87,7 @@ def test_each_example_is_a_setup_our_check_answers_ready_and_holds_what_the_entr
 
 def test_no_gap_is_a_kind_the_setup_takes_and_none_is_promised_by_an_entry():
     names = {gap["id"] for gap in GAPS["gaps"]}
-    assert names == {"hydrostatic-pressure", "thermal-load", "contact", "bolt-preload", "elastic-foundation", "area-support"}
+    assert names == {"hydrostatic-pressure", "thermal-load", "contact", "bolt-preload", "elastic-foundation"}
     taken = {kind.replace(" ", "-") for kind in (*HOLDS, *LOAD_KINDS)}
     assert not names & taken
     for gap in GAPS["gaps"]:

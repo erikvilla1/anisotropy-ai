@@ -39,7 +39,9 @@ states what to change: never put the condition and the work it waits on in one s
 For each stage give its agents by name, in one line what the stage does, and its words. The line is short
 and plain, at most 160 characters, with no number the sentence does not write; it says what the stage will
 do ("Work the wing and say whether it passes"), never a result or a verdict, since nothing has run. A long
-sentence does not need a long line: the words carry the detail. The words are the quotes of the sentence
+sentence does not need a long line: the words carry the detail. Write the line in your own plain words, spelled
+correctly even where the sentence is not, and name what the stage works on: a value the sentence writes may be said
+in the line as written ("Set the chord to 500 mm", not "Change the chord to the new size"). The words are the quotes of the sentence
 this stage is to carry, each copied exactly, character for character. Never write words of your own for a stage to carry.
 Every quantity the sentence writes (a number with its unit or a per cent sign, a layup in brackets) is quoted in
 the words of some stage, the stage whose agents work with it: a list that leaves one in no stage is refused. When a stage's work is not in the
@@ -48,7 +50,11 @@ to true and quote only what the sentence itself says for that stage, or nothing;
 from that result once it is there. Otherwise from_result is false.
 
 When the sentence fits no agent on offer, or leaves out something no stage could go on without, give no
-stage and ask one short question, ending with a question mark; otherwise the question is null.
+stage and ask one short question, ending with a question mark; otherwise the question is null. Ask one thing
+only, the first the work cannot go on without, and offer no other work the sentence did not ask for: when
+nothing on offer does what it asks, say so in the question and ask what to do on the model instead. Asked to order material, the
+question is "Ordering is not something the agents here do: what would you like done on the part?", never one that
+puts a report or a check in its place.
 
 When you are shown a list of yours that was refused and the reasons, give the list again with each reason
 put right.

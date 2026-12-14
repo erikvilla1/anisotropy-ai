@@ -91,6 +91,7 @@ from .stopwatch import timed
 from .mesh import KernelError, _shear_of, _shear_profile, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     bonds_answer,
+    pressed,
     MESH_CHECK,
     MM,
     SCHEMA,
@@ -265,7 +266,7 @@ def our_loads(model: PartModel, setup: Setup, ours: OurShell) -> OurLoads:
             area = np.linalg.norm(np.cross(X[:, 2] - X[:, 0], X[:, 3] - X[:, 1]), axis=1) / 2
             np.add.at(put, shell.elements, (traction * area[:, None] / 4)[:, None, :])
         else:
-            on = np.isin(model.wall_of, list(load.on))
+            on = pressed(model, load)
             chosen = np.flatnonzero(on)
             shape = pressure_shape(model.mesh, load, on)
             # a sine (ADR-0169 amendment 9) or a line (amendment 12): each element carries the shape's mean over it

@@ -80,7 +80,8 @@
   "created_at": "2026-12-11T04:26:21.137220+00:00",
   "withheld": false,
   "run_id": "fc848c23-25f1-4933-a46f-6eb1d5aa86f8",
-  "not_placed": null
+  "not_placed": null,
+  "opens": null
  },
  "shape": {
   "id": "e1ab6ee3-f061-4572-9c3d-e3dfb35dfd46",
@@ -272,7 +273,8 @@
   "created_at": "2026-12-11T04:26:21.137220+00:00",
   "withheld": false,
   "run_id": "9283e7b4-aa10-4da8-8f2a-19fa5d21e5cf",
-  "not_placed": null
+  "not_placed": null,
+  "opens": null
  },
  "drawn": {
   "id": "e1ab6ee3-f061-4572-9c3d-e3dfb35dfd46",
@@ -480,7 +482,8 @@
   "created_at": "2026-12-11T04:26:21.137220+00:00",
   "withheld": false,
   "run_id": "78b0f55c-d046-40a0-a25f-0114848131c2",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  },
  "planned": {
   "id": "e1ab6ee3-f061-4572-9c3d-e3dfb35dfd46",
@@ -896,6 +899,7 @@
    "[45/0/-45/90]s",
    "0.125 mm",
    "12 kN"
-  ]
+  ],
+  "opens": null
  }
 }

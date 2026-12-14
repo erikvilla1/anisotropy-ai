@@ -72,19 +72,6 @@
    ],
    "says": "A support of a given stiffness (a spring, an elastic foundation) cannot be stated: a support holds a freedom fully or not at all.",
    "instead": "Bound the answer between the free and the fully held cases, or draw the supporting structure as walls of the part."
-  },
-  {
-   "id": "area-support",
-   "name": "A support over an area of a face",
-   "words": [
-    "area support",
-    "support on a face",
-    "patch support",
-    "face fixed",
-    "bonded pad"
-   ],
-   "says": "A support on an area inside a face cannot be stated yet: a support holds edges, holes and pieces of them.",
-   "instead": "Hold the edges of the area if it is drawn as its own wall, or the nearest edge pieces."
   }
  ],
  "source": {

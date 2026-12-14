@@ -141,6 +141,15 @@ test("a request asked before its part has the CAD agent's stage first, and is na
   assert.equal(modelToName(brought, "m-1", true), null);
 });
 
+test("a request asked before its part that is a page's own work names that page and lists nothing; any other page is read as none (ADR-0191 amendment 21)", () => {
+  const opened = JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-opens.json", "utf8")).opened;
+  const read = readAgentRequest(opened);
+  assert.deepEqual([read.state, read.opens, read.stages, read.question], ["done", "coupon", [], null]);
+  assert.equal(readAgentRequest({ ...opened, opens: "wing" }).opens, null, "a page the page does not know opens nothing");
+  assert.equal(readAgentRequest({ ...opened, opens: undefined }).opens, null, "an older answer opens nothing");
+  assert.equal(at("staged").opens, null);
+});
+
 test("a bonded joint's request is read with no project and its steps under FEA (ADR-0191 amendment 11)", () => {
   const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/joint-request.json", "utf8"));
   const planned = readAgentRequest(contract.planned);

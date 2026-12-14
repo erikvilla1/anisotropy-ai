@@ -45,7 +45,8 @@
   "created_at": "2026-12-11T04:40:16.211773+00:00",
   "withheld": false,
   "run_id": "e7dfa7ba-5790-4bcd-9cab-fb5b6c585ede",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  },
  "proposed": {
   "id": "dc459cc1-9f9c-4665-97d2-1e108d5cf1de",
@@ -132,7 +133,8 @@
   "created_at": "2026-12-11T04:40:16.211773+00:00",
   "withheld": false,
   "run_id": "bcf69176-bb51-42f1-8dd0-6a6862e6eb5d",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  },
  "fix": {
   "id": "dc459cc1-9f9c-4665-97d2-1e108d5cf1de",
@@ -401,7 +403,8 @@
   "created_at": "2026-12-11T04:40:16.211773+00:00",
   "withheld": false,
   "run_id": "9fb08bed-2f4e-47ce-902e-979e6a957bfc",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  },
  "approved": {
   "plan": {
@@ -932,6 +935,7 @@
   "created_at": "2026-12-11T04:40:16.211773+00:00",
   "withheld": false,
   "run_id": "c18d4806-faba-4d70-9a2e-5debbc6d0e7b",
-  "not_placed": []
+  "not_placed": [],
+  "opens": null
  }
 }

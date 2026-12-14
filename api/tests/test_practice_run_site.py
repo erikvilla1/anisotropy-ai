@@ -54,3 +54,63 @@ def test_an_attempt_stopped_at_the_budget_is_reported_as_not_ended():
 def test_the_spend_line_names_no_problem_and_rounds_to_cents():
     line = run.spent_line(0.4567, 0.8, 34, 5)
     assert line == "Spent $0.46 of $0.80: 34 requests sent, 5 answered from the store."
+
+
+def test_a_buckling_step_is_solved_as_the_parts_chat_sends_it_and_any_other_with_the_setup_as_it_stands():
+    from anisotropy_api.part_planner import buckling_setup
+
+    setup = {"regions": [], "supports": [], "loads": []}
+    assert run.solved_setup(setup, {"tool": "solve", "analysis": "buckling"}) == buckling_setup(setup)
+    assert run.solved_setup(setup, {"tool": "solve", "analysis": "buckling"})["analysis"] == "buckling"
+    assert run.solved_setup(setup, {"tool": "solve"}) is setup
+    chat = (ROOT / "components" / "workspace" / "part-chat.tsx").read_text(encoding="utf-8")
+    assert 'solveStep.analysis === "buckling" ? { ...approved.setup, analysis: "buckling", modes: BUCKLING_MODES }' in chat, \
+        "the page sends a buckling step so: the runner mirrors it"
+
+
+def test_an_answer_the_judge_should_grade_and_did_not_is_not_graded_never_passed():
+    judged_problem = {"id": "made-up-judged", "key": {"judge": "A good answer says how far the number can be trusted."}}
+    shown = {"id": "made-up-judged", "answers": [{"state": "done", "heading": "W1 has the lowest strength ratio, 7.9."}]}
+    assert run.judge_wanted(judged_problem, shown)
+    assert not run.judge_wanted({"id": "plain", "key": {}}, shown)
+    assert not run.judge_wanted(judged_problem, {"answers": [{"state": "failed", "heading": "Not answered"}]})
+    tried = {"made-up-judged": dict(shown)}
+    assert run.grades_of([judged_problem], tried, {}, {}, {}) == {}, "the budget ran out before the judge: no grade"
+    assert tried["made-up-judged"]["ungraded"] == run.JUDGE_NOT_ASKED
+    text = run.report([judged_problem], {}, tried, run.bank.score({}), ["# A made-up run"])
+    assert "Not graded: the judge was not asked" in text.split("### made-up-judged", 1)[1]
+
+
+def test_the_code_behind_a_tool_is_marked_by_its_files_and_a_cache_is_not():
+    assert set(run.CODE_BEHIND) == {"draw", "map", "solve", "named", "shown"}
+    page = run.code_mark(("scripts/practice-shown.ts",))
+    assert page == run.code_mark(("scripts/practice-shown.ts",)) and page != run.code_mark(("lib",))
+
+
+def test_outside_git_the_mark_reads_every_file_but_a_cache(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "solve.py").write_text("ratio = 1.0\n", encoding="utf-8")
+    first = run.code_mark(("src",), tmp_path)
+    (tmp_path / "src" / "__pycache__").mkdir()
+    (tmp_path / "src" / "__pycache__" / "solve.cpython-312.pyc").write_bytes(b"\x00compiled")
+    assert run.code_mark(("src",), tmp_path) == first, "a cache is not code"
+    (tmp_path / "src" / "solve.py").write_text("ratio = 2.0\n", encoding="utf-8")
+    assert run.code_mark(("src",), tmp_path) != first
+
+
+def test_a_kept_answer_is_made_again_once_the_code_behind_it_changes(tmp_path):
+    import threading
+
+    tools = object.__new__(run.Tools)
+    tools.folder, tools.locks, tools.lock = tmp_path / "tools", {}, threading.Lock()
+    made = []
+
+    def make():
+        made.append(1)
+        return {"ratio": len(made)}
+
+    tools.code = {"solve": "old"}
+    assert tools._kept("solve", {"setup": "same"}, make) == {"ratio": 1}
+    assert tools._kept("solve", {"setup": "same"}, make) == {"ratio": 1}, "the same code: kept"
+    tools.code = {"solve": "fixed"}
+    assert tools._kept("solve", {"setup": "same"}, make) == {"ratio": 2}, "a fix to the solver: made again"

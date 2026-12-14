@@ -4602,13 +4602,13 @@ def _request_output(request: Request, engine, kept) -> AgentRequestOutput:
                               question=kept.question, reason=kept.reason, writer=kept.writer, model=kept.model, calls=made,
                               most_calls=orchestrator.MAX_CALLS, most_stages=orchestrator.MAX_STAGES,
                               requests_left=_plans_left(request, engine, _email(request)), created_at=kept.created_at.isoformat(),
-                              withheld=kept.state == "refused")
+                              withheld=kept.state == "refused", opens=orchestrator.opens_of(kept.state, kept.reason))
 
 
 def _request_summary(body: BaseModel) -> dict[str, Any]:
     """A request as its run record keeps it: its state and each stage's agents, state and plan, never a plan's steps or a stage's facts,
     which their own rows keep."""
-    return {"id": body.id, "kind": body.kind, "state": body.state, "question": body.question, "reason": body.reason, "calls": body.calls,
+    return {"id": body.id, "kind": body.kind, "state": body.state, "question": body.question, "reason": body.reason, "opens": body.opens, "calls": body.calls,
             "stages": [{"n": s.n, "id": s.id, "agents": s.agents, "state": s.state, "plan": None if s.plan is None else s.plan.id, "run": s.run}
                        for s in body.stages]}
 
@@ -5169,9 +5169,11 @@ def _stages_for(request: Request, engine, actor: str, kind: str, ask: str, proje
 
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
-                    endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True, sized: bool = False) -> AgentRequestOutput:
+                    endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True, sized: bool = False,
+                    designs: list[dict[str, Any]] | None = None) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
-    before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body."""
+    before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body. `designs`: the
+    library's designs close to a part's sentence with no part yet, shown to the model that lists the stages (ADR-0215 amendment 3)."""
     _orchestrator_on(request)
     engine = _records_engine(request)
     calls: list[ModelCall] = []
@@ -5187,7 +5189,7 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
             part_map = getattr(request.state, "part_map", None)  # a length that is a size of the part held is the part's own
             made = _stages_for(request, engine, actor, kind, ask, project_id, lambda answer: orchestrator.make_stages(
                 _assistant(request, actor), ask, kind, calls, part_held, answer=answer, sized=sized,
-                sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None))
+                sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None, designs=designs))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
@@ -6855,8 +6857,10 @@ def work_a_part_request(actor: Actor, request: Request, response: Response,
         if held:
             _read_part(request, problem.part_map, problem.setup)
 
+    # before its part, the model that lists the stages is shown the library's designs close to the sentence (ADR-0215 amendment 3)
+    designs = None if held else _designs_for(request, actor, problem.ask)[0]
     return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS, project_id=model_id, part_held=held,
-                           sized=held and _is_sized(request, actor, problem.design))
+                           sized=held and _is_sized(request, actor, problem.design), designs=designs)
 
 
 @app.get(PART_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)
@@ -6989,7 +6993,8 @@ def workspace_assistant(request: Request) -> AssistantInfo:
     stages = proposes and bool(getattr(settings, "orchestrator", False))
     return AssistantInfo(proposes=proposes, provider=assistant.name if proposes else None, model=model,
                          checked=None if model is None else model in CHECKED_MODELS, stages=stages,
-                         plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)))
+                         plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)),
+                         start_on_model=stages and bool(getattr(settings, "start_on_model", False)))
 
 
 @app.get("/v1/coupon-tests", response_model=CouponTests)
@@ -7113,7 +7118,8 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
     """A question about a result answered in words (ADR-0102): from the fact sheet of the result the page shows and the sections of our
     theory pages the question's words find. The model's answer is kept only when every number in it is the sheet's or the question's
     (the explanation's guard, ADR-0052), is whole and says where its value stands (ADR-0102 amendment 10), and the sections it rests on
-    come back by name. An answer cut short or read at another place is asked for once more. With no model, or an answer set aside, no
+    come back by name. An answer cut short or read at another place is asked for once more; so is one that gives the value asked for
+    only after its first sentence, which stands unless the second answer mends it (amendment 11). With no model, or an answer set aside, no
     prose comes back and the sections found do, so the page says where to read. Recorded with the question, the digest of the facts, the
     sections found and the model's name when one wrote (ADR-0026)."""
     assistant = _assistant(request, actor)
@@ -7134,11 +7140,14 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
             return ResultAnswerResponse(run_id=None, writer=reading.writer, model=None, prose=[], sources=named(found), covered=False, withheld=False,
                                         reason=reading.reason)
         kept = answer_guard(reading.raw, asked.question, facts, found)
-        if kept.again:  # set aside for a reason the model can mend (ADR-0102 amendment 10): asked once more, with that answer and why
+        if kept.again:  # a reason the model can mend (ADR-0102 amendment 10): asked once more, with that answer and why
             refused = {"answer": str(reading.raw.get("answer", "")), "reason": kept.reason}
             second = _billed(calls, assistant.answer_question({**view, "refused": refused}, schema))
             if second.raw is not None:
-                reading, kept = second, answer_guard(second.raw, asked.question, facts, found)
+                mended = answer_guard(second.raw, asked.question, facts, found)
+                # an answer that stood (its value after the heading, amendment 11) gives way only to one that stands with nothing to mend
+                if not kept.prose or (mended.prose and not mended.again):
+                    reading, kept = second, mended
         if not kept.prose:  # set aside by the guard: no prose of the model's is shown, and the page says where to read
             return ResultAnswerResponse(run_id=None, writer="template", model=None, prose=[], sources=named(found), covered=False,
                                         withheld=kept.withheld, reason=kept.reason)
@@ -7165,6 +7174,9 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
         return [TheorySource(id=s.id, document=s.document, title=s.title) for s in sections]
 
     def compute() -> GeneralAnswerResponse:
+        if past_jobs.asks_about_past_jobs(asked.question):  # no page looks past jobs up yet: said so, and no model is asked (ADR-0222 amendment 8)
+            return GeneralAnswerResponse(run_id=None, writer="template", model=None, prose=list(past_jobs.NOT_LOOKED_UP_HERE), sources=[],
+                                         covered=False, withheld=False, reason=None, start=None)
         reading = _billed(calls, assistant.answer_general(general_view(asked.question, found, kinds), general_schema([s.id for s in found], kinds)))
         if reading.raw is None:
             return GeneralAnswerResponse(run_id=None, writer=reading.writer, model=None, prose=[], sources=named(found), covered=False, withheld=False,

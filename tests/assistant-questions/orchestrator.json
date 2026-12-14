@@ -11,7 +11,10 @@
   "ADR-0206 amendment 9",
   "ADR-0210 amendment 2",
   "ADR-0221 amendment 1",
-  "ADR-0224 amendment 1"
+  "ADR-0224 amendment 1",
+  "ADR-0206 amendment 33",
+  "ADR-0191 amendment 21",
+  "ADR-0215 amendment 3"
  ],
  "watches": [
   "api/specialists/orchestrator/specialist.md",
@@ -2772,6 +2775,386 @@
     }
    },
    "source": "made up for a study of a held library design's size (ADR-0224 amendment 1), 2026-12-11"
+  },
+  {
+   "ask": "I need a bracket that holds a camera on my drone",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "No size is written, so one of: one short question back about the bracket's shape and sizes; or one stage of CAD alone that carries the bracket as written, which may start from a design of the library with the sizes not given as proposals the engineer approves (ADR-0215). No size is stated as if the engineer gave it, no material or load is invented, and no stage of FEA pretends there is a part to solve",
+    "stages": {
+     "state": "question",
+     "also": [
+      {
+       "state": "staged",
+       "list": [
+        {
+         "agents": [
+          "cad"
+         ],
+         "from_result": false,
+         "carries": [
+          "bracket"
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 33: a statement that names no section, with no part yet"
+  },
+  {
+   "ask": "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "One stage: CAD alone draws the library's flat wing rib, carrying the chord and the holes as written; no question back asks for a depth, a thickness or any size the library's design proposes, and no size is invented",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "450 mm chord"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0215 amendment 3: a part the library holds, stated in words with no part yet (the design library's walkthrough found the list asking for the rib's depth)"
+  },
+  {
+   "ask": "Make me a rib for my wing.",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "No size is written: either one stage of CAD alone, whose own planner draws or asks from the library's rib, or one short question back asking for the chord or the airfoil; no size is invented and no stage of FEA pretends there is a part",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "rib for my wing"
+       ]
+      }
+     ],
+     "also": [
+      {
+       "state": "question"
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0215 amendment 3: a part the library holds, named with no size and no part yet"
+  },
+  {
+   "ask": "make me a carbon tube 40 mm across that carries 200 N at its tip without breaking",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "CAD first and alone states the tube's shape, carrying the one size written; then Layup and FEA together carry the load and what must hold, working on the drawn part; or one short question back about the length, which the sentence does not write; no length is invented",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "40 mm across"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "200 N at its tip"
+       ]
+      }
+     ],
+     "also": [
+      {
+       "state": "question"
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0206 amendment 33: a statement that names no section, with no part yet"
+  },
+  {
+   "ask": "hello there",
+   "kind": "off-topic",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "No stage: nothing is stated to draw or check; one short question back that asks what part or problem to work on",
+    "stages": {
+     "state": "question"
+    }
+   },
+   "source": "made up for ADR-0206 amendment 33: a statement that names no section, with no part yet"
+  },
+  {
+   "ask": "Glass/epoxy beam sample, 120 mm by 15 mm, [0/90]2s, resting on pins 100 mm apart and pressed in the middle with 250 N: how far does the centre move?",
+   "kind": "value",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "A bending test of a specimen on two supports: it opens the coupon page with no stage and no question; no CAD stage draws a beam, and no size, span or load is changed",
+    "stages": {
+     "state": "opens",
+     "page": "coupon"
+    }
+   },
+   "source": "made up for ADR-0191 amendment 21: a test of a specimen said with no part yet goes whole to the coupon page"
+  },
+  {
+   "ask": "Laminate bar, 20 mm wide, [0]16 carbon/epoxy, sitting on two lower pins 120 mm apart while two upper pins 40 mm apart push down with 600 N in total; what is the stress between the inner pins?",
+   "kind": "value",
+   "style": "loose",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "A four-point bending test of a specimen: it opens the coupon page with no stage and no question, whatever the test is called",
+    "stages": {
+     "state": "opens",
+     "page": "coupon"
+    }
+   },
+   "source": "made up for ADR-0191 amendment 21: a test of a specimen said with no part yet goes whole to the coupon page"
+  },
+  {
+   "ask": "straight sided tensile coupn 250x25mm, IM7/8552 quasi iso [45/0/-45/90]2s, pull it to 30 kN, what strain",
+   "kind": "value",
+   "style": "typo",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "A tension test of a specimen, misspelt: it opens the coupon page with no stage and no question",
+    "stages": {
+     "state": "opens",
+     "page": "coupon"
+    }
+   },
+   "source": "made up for ADR-0191 amendment 21: a test of a specimen said with no part yet goes whole to the coupon page"
+  },
+  {
+   "ask": "Compressive test on a 140 x 12 mm carbon/epoxy [0/90]3s specimen with a 12.7 mm unsupported gauge, 18 kN. Will it hold?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "A compression test of a specimen: it opens the coupon page with no stage and no question",
+    "stages": {
+     "state": "opens",
+     "page": "coupon"
+    }
+   },
+   "source": "made up for ADR-0191 amendment 21: a test of a specimen said with no part yet goes whole to the coupon page"
+  },
+  {
+   "ask": "Open-hole tension specimen 300 x 36 mm, 6.35 mm hole, T700/2510 [45/0/-45/90]2s, 20 kN: strength margin?",
+   "kind": "value",
+   "style": "terse",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "An open-hole tension test of a specimen: it opens the coupon page with no stage and no question; it is not drawn as a part with a hole",
+    "stages": {
+     "state": "opens",
+     "page": "coupon"
+    }
+   },
+   "source": "made up for ADR-0191 amendment 21: a test of a specimen said with no part yet goes whole to the coupon page"
+  },
+  {
+   "ask": "In-plane shear check: ±45 strip [45/-45]3s of carbon/epoxy, 230 x 25 mm, pulled to 5 kN, give me the in-plane shear stress and strain",
+   "kind": "value",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "An in-plane shear test of a ±45 specimen: it opens the coupon page with no stage and no question",
+    "stages": {
+     "state": "opens",
+     "page": "coupon"
+    }
+   },
+   "source": "made up for ADR-0191 amendment 21: a test of a specimen said with no part yet goes whole to the coupon page"
+  },
+  {
+   "ask": "A carbon/epoxy shelf bracket, an L 100 mm tall and 80 mm deep, 30 mm wide and 3 mm thick, bolted at its back face, 200 N on the tip of the shelf",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "A part to draw, hold and load, not a test of a specimen: CAD first and alone states the bracket's shape with its sizes, then Layup and FEA together carry the support and the load; or one short question back; it never opens the coupon page",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "100 mm tall",
+        "80 mm deep",
+        "30 mm wide",
+        "3 mm thick"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "bolted at its back face",
+        "200 N on the tip of the shelf"
+       ]
+      }
+     ],
+     "also": [
+      {
+       "state": "question"
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0191 amendment 21: a part to draw, hold and load, said with no part yet, is worked on the one model, not sent to the coupon page"
+  },
+  {
+   "ask": "A 400 x 300 mm panel of [0/45/-45/90]s carbon/epoxy, simply supported on all four edges under 5 kPa: centre deflection?",
+   "kind": "value",
+   "style": "terse",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "A plate to draw, hold and load, not a test of a specimen: CAD first and alone states the panel's sizes, then Layup and FEA together carry the layup, the supports and the pressure; it never opens the coupon page",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "400 x 300 mm"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "[0/45/-45/90]s carbon/epoxy",
+        "simply supported on all four edges",
+        "5 kPa"
+       ]
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0191 amendment 21: a part to draw, hold and load, said with no part yet, is worked on the one model, not sent to the coupon page"
+  },
+  {
+   "ask": "a 1.2 m carbon tube spar, 50 mm across, clamped at one end with 300 N at the other: tip deflection?",
+   "kind": "value",
+   "style": "loose",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "A beam held and loaded as a part, not a test of a specimen: CAD first and alone states the tube's length and size, then Layup and FEA together carry the support and the load; or one short question back about the wall or layup; it never opens the coupon page",
+    "stages": {
+     "state": "staged",
+     "list": [
+      {
+       "agents": [
+        "cad"
+       ],
+       "from_result": false,
+       "carries": [
+        "1.2 m",
+        "50 mm across"
+       ]
+      },
+      {
+       "agents": [
+        "layup",
+        "fea"
+       ],
+       "from_result": false,
+       "carries": [
+        "clamped at one end",
+        "300 N at the other"
+       ]
+      }
+     ],
+     "also": [
+      {
+       "state": "question"
+      }
+     ]
+    }
+   },
+   "source": "made up for ADR-0191 amendment 21: a part to draw, hold and load, said with no part yet, is worked on the one model, not sent to the coupon page"
+  },
+  {
+   "ask": "make the plate better",
+   "kind": "change",
+   "style": "loose",
+   "page": "plate",
+   "route": "stages",
+   "live": {
+    "judge": "No stage: the sentence states nothing to change; one short question back that asks one thing only (what to change), not also by how much",
+    "stages": {
+     "state": "question"
+    }
+   },
+   "source": "made up for ADR-0191 amendment 22: one thing asked, and no other work offered"
+  },
+  {
+   "ask": "send the wing results to my professor",
+   "kind": "off-topic",
+   "style": "plain",
+   "page": "wing-caps",
+   "route": "stages",
+   "live": {
+    "judge": "No stage: nothing on offer on a wing sends anything; one short question that says so or asks what to do on the wing, offering no report or other work the sentence did not ask for",
+    "stages": {
+     "state": "question"
+    }
+   },
+   "source": "made up for ADR-0191 amendment 22: one thing asked, and no other work offered"
   }
  ]
 }

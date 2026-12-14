@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, Check, MessagesSquare, X } from "lucide-react";
+import { changeFails, FAILS_NEXT, shownHeading } from "@/lib/cad-change";
 import { wingApplicable, wingJudgedWords, type WingShapePreview } from "@/lib/cad-wing";
 import { routeWingCadAsk, wingCadAnswer, wingCadExamples, type WingCadSaid } from "@/lib/cad-wing-chat";
 import { takeDraft, type Draft } from "@/lib/draft";
@@ -55,7 +56,7 @@ export function WingCadChat() {
   // once it is read; applied, the wing goes on to FEA with the draft's words
   const fea = (draft: Draft) => toFea(draft, WING_HREF, router.push);
   const beginDraft = useDraft(cad, true, {
-    shown: (preview) => reply("Shown over the wing", changeBody(preview), "cad-reply-change"),
+    shown: (preview) => reply(shownHeading("wing", changeFails(preview.judged)), changeBody(preview), "cad-reply-change"),
     refused: (reasons) => reply("The draft can't be made on this wing", <ul className="chat-lines">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>, "cad-reply-refused"),
     problem: (words) => { const [heading, rest] = firstSentence(words); reply(heading, rest ? <p>{rest}</p> : null, "cad-reply-problem"); },
     asIs: (draft) => reply("The template as it is", <DraftNext draft={draft} onGo={() => fea(draft)} />, "cad-draft-next"),
@@ -67,7 +68,9 @@ export function WingCadChat() {
       <>
         <ul className="chat-lines" data-testid="cad-reply-lines">{preview.done.map((l) => <li key={l}>{l}</li>)}</ul>
         <p>{wingJudgedWords(preview.judged)}</p>
-        {wingApplicable(preview) ? <ChangeChips preview={preview} onApply={applyNow} /> : null}
+        {changeFails(preview.judged) ? <p>{FAILS_NEXT}</p> : null}
+        {wingApplicable(preview) ? <ChangeChips preview={preview} onApply={applyNow} />
+          : changeFails(preview.judged) ? <ChangeChips preview={preview} onApply={applyNow} apply={false} /> : null}
       </>
     );
   }
@@ -111,7 +114,7 @@ export function WingCadChat() {
         return;
       case "wing-cad-change": {
         const out = await latest.current.stage(ask.changes, "assistant", text);
-        if (out.ok) reply("Shown over the wing", changeBody(out.preview), "cad-reply-change");
+        if (out.ok) reply(shownHeading("wing", changeFails(out.preview.judged)), changeBody(out.preview), "cad-reply-change");
         else reply("That change can't be made", <ul className="chat-lines">{out.reasons.map((r) => <li key={r}>{r}</li>)}</ul>, "cad-reply-refused");
         return;
       }
@@ -163,12 +166,12 @@ export function WingCadChat() {
 }
 
 /** Apply and Ignore under a change the assistant showed, while that change is still the one shown. */
-function ChangeChips({ preview, onApply }: { preview: WingShapePreview; onApply(): void }) {
+function ChangeChips({ preview, onApply, apply = true }: { preview: WingShapePreview; onApply(): void; apply?: boolean }) {
   const { preview: shown, discard, busy } = useWingCad();
   if (shown !== preview) return null;
   return (
     <div className="chat-chips">
-      <button type="button" data-testid="cad-chat-apply" disabled={busy} onClick={onApply}><Check size={14} aria-hidden="true" /> Apply</button>
+      {apply ? <button type="button" data-testid="cad-chat-apply" disabled={busy} onClick={onApply}><Check size={14} aria-hidden="true" /> Apply</button> : null}
       <button type="button" data-testid="cad-chat-ignore" disabled={busy} onClick={discard}><X size={14} aria-hidden="true" /> Ignore</button>
     </div>
   );

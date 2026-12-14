@@ -20,13 +20,14 @@ API's routes carry a request (`main.py`), and this module makes and checks what 
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from . import account, specialists, tool_list
+from . import account, setup_tools, specialists, tool_list
 from .planner import MAX_QUESTION, _billed, _quote_reason, asked_back_reason, quotes, reason_of, stray_numbers, verdict_stated
 from .proposals import MAX_QUOTE, _plain
 
@@ -74,6 +75,47 @@ SHAPE_AGENT = "cad"
 SHAPE_PLANNER = "part-start"
 NO_PART_YET = ("No part is drawn or brought in yet. The cad agent's stage comes first and alone: it states the part's shape from the "
                "sentence, and the part is drawn from it. The other agents' stages come after it and work on the drawn part.")
+
+
+# A part's request before its part, when the library holds designs close to its words (ADR-0215 amendment 3): the model that lists the
+# stages is shown each by its name and what it is, with the rule that the cad agent's stage draws one at the sizes the sentence gives and
+# proposes the rest from it. Told only of a flat panel and its holes, it read a wing rib as a panel with no depth and asked for one.
+LIBRARY_DESIGNS_RULE = ("The library holds these designs close to the sentence's words, each a whole part drawn at named sizes. When the "
+                        "part the sentence describes is one of them, the cad agent's stage draws that design: each size the sentence gives "
+                        "is set, and every size it leaves out is proposed from the design and shown to the engineer to change. A size "
+                        "the sentence leaves out is then no reason to ask: list the cad agent's stage.")
+
+
+def library_designs(found: list[dict[str, Any]] | None) -> list[dict[str, str]]:
+    """The library's designs a sentence with no part yet is shown beside the agents, from what `part_start.library_for` answers: each by
+    its name and what it is, nothing of its sizes (the cad agent's own stage is shown those)."""
+    return [{"name": str(entry["name"]), "is": str(entry["words"])} for entry in found or []]
+
+
+# A part's request before its part (amendment 21): a statement may be a kind of work that a page of its own still sets up, because the
+# one model cannot state it yet. The model that lists the stages may answer with that page's name (`opens`) and nothing else; the request
+# then ends with no stage, and the part's page carries the whole statement to that page. A closed list, each with what it takes, in
+# the words the model is shown; a page leaves it once its work is stated on the one model (ADR-0206 amendment 31).
+OPENS: dict[str, str] = {
+    "coupon": ("A test of a specimen by a test method: a strip cut from a laminate and loaded as a test machine loads it (pulled, "
+               "pushed, sheared, or bent on supports), with its sizes, layup and load stated. The one model has no test method's "
+               "supports or fixture. The coupon page sets up the tests it runs (`runs`) and says plainly which others it does not run yet."),
+}
+
+
+def pages_runs(page: str) -> list[str]:
+    """What a page of its own runs today, as the model is shown it beside what the page takes: the coupon tests the workspace runs."""
+    return setup_tools.coupon_tests() if page == "coupon" else []
+OPENS_RULE = ("Some work has a page of its own still: when the sentence is plainly one of these, set opens to its page, give no "
+              "stage and ask no question, and the whole sentence goes to that page. A part to be drawn, held and loaded is worked "
+              "here, whatever its shape or load: then opens is null.")
+# The reason a request that opens a page is kept with, one for each page: what the page and the run record read it by.
+OPENS_REASON: dict[str, str] = {page: f"the sentence is set up on the {page} page" for page in OPENS}
+
+
+def opens_of(state: str, reason: str | None) -> str | None:
+    """The page a request opened, read from how it was kept: a request that ended `done` with one of `OPENS_REASON`."""
+    return next((page for page, said in OPENS_REASON.items() if state == "done" and reason == said), None)
 
 
 # A held part that is a design of the library (`sized`, ADR-0215): the CAD agent is on offer with the one step that changes a named
@@ -175,13 +217,19 @@ def shared_tools(kind: str) -> list[dict[str, str]]:
     return [{"name": t, "does": words[t][0]} for t, owner in planner.owners().items() if owner is None and t in names]
 
 
-def stages_view(sentence: str, kind: str, refused: dict[str, Any] | None = None, part_held: bool = True, sized: bool = False) -> dict[str, Any]:
+def stages_view(sentence: str, kind: str, refused: dict[str, Any] | None = None, part_held: bool = True, sized: bool = False,
+                designs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """What the model is shown to choose the stages: the sentence, the kind of project, the most stages, the agents and the tools any
-    working stage has; with a list of its own that was refused, that list and the reasons. Nothing of the project itself."""
+    working stage has; with a list of its own that was refused, that list and the reasons. Nothing of the project itself. Before a part
+    is held, `designs` (what `part_start.library_for` finds for the sentence) are shown by name with `LIBRARY_DESIGNS_RULE`."""
     view: dict[str, Any] = {"sentence": sentence, "project": kind, "most_stages": MAX_STAGES, "agents": offer(kind, part_held, sized),
                             "tools_of_any_working_stage": shared_tools(kind)}
     if not part_held:
         view["no_part_yet"] = NO_PART_YET
+        view["pages_of_their_own"] = {"rule": OPENS_RULE, "pages": [{"page": page, "takes": takes, "runs": pages_runs(page)}
+                                                                    for page, takes in OPENS.items()]}
+        if designs:
+            view["library_designs"] = {"rule": LIBRARY_DESIGNS_RULE, "designs": library_designs(designs)}
     if sized:
         view["part_is_a_design"] = PART_IS_A_DESIGN
     if refused is not None:
@@ -196,8 +244,12 @@ def stages_schema(kind: str, part_held: bool = True, sized: bool = False) -> dic
                             "does": {"type": "string"},
                             "words": {"type": "array", "items": {"type": "string"}},
                             "from_result": {"type": "boolean"}}}
-    return {"type": "object", "additionalProperties": False, "required": ["stages", "question"],
-            "properties": {"stages": {"type": "array", "items": stage}, "question": {"anyOf": [{"type": "string"}, {"type": "null"}]}}}
+    schema = {"type": "object", "additionalProperties": False, "required": ["stages", "question"],
+              "properties": {"stages": {"type": "array", "items": stage}, "question": {"anyOf": [{"type": "string"}, {"type": "null"}]}}}
+    if not part_held:  # before a part is held, the sentence may be a page's own work (amendment 21)
+        schema["required"].append("opens")
+        schema["properties"]["opens"] = {"anyOf": [{"type": "string", "enum": list(OPENS)}, {"type": "null"}]}
+    return schema
 
 
 @dataclass
@@ -207,10 +259,50 @@ class Checked:
     stages: list[dict[str, Any]] = field(default_factory=list)
     question: str | None = None
     reasons: list[str] = field(default_factory=list)
+    opens: str | None = None  # the page whose own work the sentence is (amendment 21)
 
     @property
     def ok(self) -> bool:
         return not self.reasons
+
+
+def one_question(question: str) -> str:
+    """A question back that asks one thing (amendment 22). The model is told to ask one short question; where it asks a second after
+    the first ("Which ply should change? And by how much?"), the first is kept and the rest dropped, so the engineer answers one
+    thing and the stages are listed again on that answer. A second part that only goes on with the first's choice ("... the top
+    skin? Or the bottom?") is the same question and is kept whole."""
+    first, mark, rest = question.strip().partition("?")
+    if not mark or not rest.strip() or re.match(r"\s*(or|and\s+not)\b", rest, re.IGNORECASE):
+        return question.strip()
+    return first.strip() + "?"
+
+
+# what the Composite agent works with in a stage's words: a ply's constants or strengths, a stiffness or strength unit, a failure
+# criterion, or a question about a material (amendment 24)
+COMPOSITE_WORK = re.compile(r"\b(?:e[12]{1,2}|g(?:12|13|23)|nu\s*_?\s*12|v12|f(?:1t|1c|2t|2c|6|12)|[xy][tc]|s12)\b|ν|modul|stiffness|"
+                            r"strength|allowable|densit|\b(?:[kmg]?pa|[km]si|psi)\b|criteri|tsai|hashin|puck|"
+                            r"\bmax(?:imum)?[\s_-]*st(?:ress|rain)\b|material|\bply\s+propert|\bconstants?\b", re.IGNORECASE)
+LAYUP_AGENT, COMPOSITE_AGENT, SOLVE_AGENT = "layup", "composite", "fea"
+
+
+def settled_agents(listed: list[Any], offered: set[str], part_held: bool) -> list[Any]:
+    """Which agents a stage names, put right by code where the stages' own words decide it (amendment 24), so no second call is spent
+    on it. The Composite agent beside the Layup agent is left out of a stage whose words give it nothing to work with: a material
+    named by its name alone is the Layup agent's, from the library. Before a part is held, the part to be drawn has no layup: when a
+    stage runs the analysis and no stage names the Layup agent, that stage names it too, so its plan can lay the part up or ask for
+    the layup. A stage that is no object, or names agents in no list, is left for the checks to refuse."""
+    stages = [dict(entry) if isinstance(entry, dict) and isinstance(entry.get("agents"), list) else entry for entry in listed]
+    named = [entry for entry in stages if isinstance(entry, dict) and isinstance(entry.get("agents"), list)]
+    for entry in named:
+        agents = entry["agents"]
+        if COMPOSITE_AGENT in agents and LAYUP_AGENT in agents and not any(COMPOSITE_WORK.search(q) for q in _words_of(entry)):
+            entry["agents"] = [a for a in agents if a != COMPOSITE_AGENT]
+    if not part_held and LAYUP_AGENT in offered and not any(LAYUP_AGENT in entry["agents"] for entry in named):
+        for entry in named:
+            if SOLVE_AGENT in entry["agents"]:
+                entry["agents"] = [LAYUP_AGENT, *entry["agents"]]
+                break
+    return stages
 
 
 def _does_reason(does: Any, sentence: str) -> str | None:
@@ -232,6 +324,12 @@ def plain_line(shown: list[str]) -> str:
     verdict. The stage's words carry the work; the line only names it on the card."""
     who = shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
     return f"{who} {'works' if len(shown) == 1 else 'work'} on this part of your sentence"
+
+
+def answered_line(shown: list[str]) -> str:
+    """The line of a stage picked up again with the engineer's answer (amendment 23): the line written when the stages were listed
+    was written before the answer and may say what the answer changed, so code writes one that says only who works and on what."""
+    return f"{plain_line(shown)}, with your answer"
 
 
 def _words_of(entry: Any) -> list[str]:
@@ -296,13 +394,25 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
     stage only reads, and so needs no approval, is read from its agents here, never from the model. Before a part is held, the first
     stage is the CAD agent's alone and no other holds it: the part it states is drawn between it and the next, which is why the next
     working stage is not one stage with it. With `plain_lines`, a stage's line that fails its rules is replaced by `plain_line` and
-    is no reason to refuse the list: the model's second list is read so (`make_stages`)."""
+    is no reason to refuse the list: the model's second list is read so (`make_stages`). Before a part is held, the answer may instead
+    name a page of its own (`opens`, amendment 21), with no stage and no question; it is refused with either, and with a page not on
+    offer, on the first read and the second alike."""
     found = Checked()
     offered = {a["name"]: a for a in offer(kind, part_held, sized)}
     question = raw.get("question")
     listed = raw.get("stages")
     if not isinstance(listed, list):
         listed = []
+    opens = raw.get("opens")
+    if opens is not None:  # the sentence is a page's own work (amendment 21): that alone, and only where it was offered
+        if part_held or opens not in OPENS:
+            found.reasons.append(f"opens names {opens!r}, which is not a page on offer here" if isinstance(opens, str) and opens
+                                 else "opens names no page")
+        if listed or question is not None:
+            found.reasons.append("the list opens a page of its own and also lists stages or asks a question: it does one of the three")
+        if found.ok:
+            found.opens = opens
+        return found
     if question is not None:
         if not isinstance(question, str) or not question.strip():
             found.reasons.append("the question back has no words")
@@ -313,7 +423,7 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
             if listed:
                 found.reasons.append("the list holds stages and asks a question: it does one or the other")
         if found.ok:
-            found.question = question.strip()[:MAX_QUESTION]
+            found.question = one_question(question)[:MAX_QUESTION]
         return found
     if not listed:
         found.reasons.append(NO_STAGE)
@@ -321,6 +431,7 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
     if len(listed) > MAX_STAGES:
         found.reasons.append(f"the list has {len(listed)} stages; a request has {MAX_STAGES} at most")
         return found
+    listed = settled_agents(listed, set(offered), part_held)
     before_reads = False
     before_works = False
     before_shape = False
@@ -463,6 +574,7 @@ class Staged:
     writer: str = "template"
     model: str | None = None
     version: str | None = None  # the orchestrator's version that listed the stages, when they are picked up from an earlier request
+    opens: str | None = None  # the page the sentence goes to whole, when it is that page's own work (amendment 21)
 
 
 def _twice(assistant: Any, calls: list, view: Callable[[dict[str, Any] | None], dict[str, Any]], schema: dict[str, Any], system: str,
@@ -519,7 +631,7 @@ def resume(earlier: list[dict[str, Any]], answer: str | None) -> list[dict[str, 
     """The stages of a request that ended with a stage's question, picked up again with the engineer's answer (amendment 17), so the
     sentence is not listed again and no stage is worked twice: each stage that ended before the one that asked is kept as it ended (its
     plan, run and facts with it: its change stands on the model); the stage that asked starts again as it was listed, with the words
-    it was to be planned with and the answer after them (`answered`), and is planned at once, never chosen again from what the stages
+    it was to be planned with and the answer after them (`answered`) and a line code writes (`answered_line`, amendment 23), and is planned at once, never chosen again from what the stages
     before it found; the stages after it as listed. None when there is no answer, or the stage the request stands at is not a working
     stage whose plan asked: the sentence is then listed afresh (amendment 14)."""
     asked = current(earlier) if answer else None
@@ -536,28 +648,33 @@ def resume(earlier: list[dict[str, Any]], answer: str | None) -> list[dict[str, 
             if not any(quotes(answer, word) for word in fresh["words"]):
                 fresh["words"] = [*fresh["words"], answer]
             fresh["answered"] = answer
+            fresh["does"] = answered_line(fresh["shown"])
         stages.append(fresh)
     return stages
 
 
 def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held: bool = True, answer: str | None = None,
-                sized: bool = False, sizes_mm: list[Decimal] | None = None) -> Staged:
+                sized: bool = False, sizes_mm: list[Decimal] | None = None, designs: list[dict[str, Any]] | None = None) -> Staged:
     """The stages for a sentence on a project of that kind: `staged`, a `question` asked back, `refused` with why, or `unavailable`
     with no model (the page then asks the open page's planner as before). `answer` is the part of the sentence that answers a stage's
     question back, when it does (`answer_of`): the first working stage carries it (`carry_answer`). A list that leaves a quantity of
     the sentence in no stage is refused like any other fault of a list, so the model is asked once more with what it left out
-    (`check_carried`, amendment 16); `sizes_mm` are the held part's own lengths."""
+    (`check_carried`, amendment 16); `sizes_mm` are the held part's own lengths. Before a part is held, a sentence that is a page's own
+    work ends `done` with that page (`opens`) and its fixed reason, and no stage (amendment 21); `designs` are the library's designs
+    close to the sentence, shown by name before a part is held (ADR-0215 amendment 3)."""
     system = specialists.orchestrator().instructions("stages")
     def check(raw: dict[str, Any], plain_lines: bool = False) -> Checked:
         return check_carried(check_stages(raw, sentence, kind, part_held, sized, plain_lines), sentence, answer, sizes_mm)
 
     # the second list's lines are put right by code where they fail (amendment 19): a line is the card's label, never the work
-    reading, checked, reason = _twice(assistant, calls, lambda refused: stages_view(sentence, kind, refused, part_held, sized),
+    reading, checked, reason = _twice(assistant, calls, lambda refused: stages_view(sentence, kind, refused, part_held, sized, designs),
                                       stages_schema(kind, part_held, sized), system, check, "list", lambda raw: check(raw, True))
     if reading is None:
         return Staged("unavailable", reason=reason)
     if not checked.ok:
         return Staged("refused", reason=reason_of(checked.reasons))
+    if checked.opens is not None:  # the request ends here, well: the page takes the whole sentence (amendment 21)
+        return Staged("done", reason=OPENS_REASON[checked.opens], writer=reading.writer, model=reading.model, opens=checked.opens)
     if checked.question is not None:
         return Staged("question", question=checked.question, writer=reading.writer, model=reading.model)
     return Staged("staged", stages=carry_answer(checked.stages, answer), writer=reading.writer, model=reading.model)

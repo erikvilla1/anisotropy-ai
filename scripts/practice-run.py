@@ -101,6 +101,35 @@ def site_setting(name: str, text: str | None = None) -> str | None:
 
 # ----------------------------------------------------------------------------------------------------------------- the tools
 
+# The code each kept tool answer comes from (ADR-0212 amendment 5): an answer is kept under what was asked AND that code, so a fix to
+# the solver, the drawing, the page's own words or the library's find is made again at the next run, never replayed from a run of
+# older code. Paths from the repository's root; a folder stands for every file git tracks in it.
+CODE_BEHIND = {
+    "draw": ("fea/src", "api/src"),
+    "map": ("fea/src", "api/src"),
+    "solve": ("fea/src", "api/src", "api/specialists"),
+    "named": ("api/src", "library", "api/embedding-model.json"),
+    "shown": ("lib", "scripts/practice-shown.ts"),
+}
+
+
+def code_mark(paths: tuple[str, ...], root: Path = ROOT) -> str:
+    """A digest of the files under `paths` as they stand: each file git tracks there (every file, caches left out, where git cannot
+    say), by its path and its bytes."""
+    try:
+        listed = subprocess.run(["git", "ls-files", "-z", "--", *paths], cwd=root, check=True, capture_output=True).stdout
+        files = sorted(name for name in listed.decode("utf-8").split("\0") if name)
+    except (OSError, subprocess.CalledProcessError):
+        files = sorted(str(f.relative_to(root)) for path in paths for f in ([root / path] if (root / path).is_file() else (root / path).rglob("*"))
+                       if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc")
+    made = hashlib.sha256()
+    for name in files:
+        file = root / name
+        if file.is_file():  # a file git lists but the tree no longer holds is left out
+            made.update(name.encode("utf-8") + b"\0" + hashlib.sha256(file.read_bytes()).digest())
+    return made.hexdigest()
+
+
 class Tools:
     """What draws, reads and solves a part, and what the page decides itself, each answer kept in the store's folder by the digest of
     what was asked, so a replay round, or a rerun, repeats none of it."""
@@ -110,12 +139,13 @@ class Tools:
         from anisotropy_api.live import LiveSolver
 
         self.folder = folder / "tools"
+        self.code = {kind: code_mark(paths) for kind, paths in CODE_BEHIND.items()}  # once a run: the code stands still while it works
         self.live = LiveSolver(studio_command(), Path(tempfile.mkdtemp(prefix="practice-live-")), 0)
         self.locks: dict[str, threading.Lock] = {}
         self.lock = threading.Lock()
 
     def _kept(self, kind: str, asked: Any, make) -> Any:
-        path = self.folder / kind / f"{digest(asked)}.json"
+        path = self.folder / kind / f"{digest({'asked': asked, 'code': self.code[kind]})}.json"
         with self.lock:
             lock = self.locks.setdefault(str(path), threading.Lock())
         timing = path.with_name(f"{path.stem}.seconds")  # how long it took to make, beside it, for the report's time (ADR-0212 am. 2)
@@ -258,6 +288,7 @@ class Attempt:
         self.part: dict[str, Any] | None = None  # the map, the file and, for a drawn part, its description
         self.setup: dict[str, Any] | None = None  # the setup the page holds
         self.solve_asked: dict[str, Any] | None = None
+        self.solved: dict[str, Any] | None = None  # the setup the last solve was sent: a buckling step's has its analysis set to buckling
         self.asked_stages: list[dict[str, Any]] | None = None  # the stages of the request a stage's question ended (`main._stages_for`)
         self.at = "read"
         self.record: dict[str, Any] = {"id": problem["id"], "routed": None, "requests": [], "questions": [], "plans": [], "checks": [],
@@ -295,7 +326,7 @@ class Attempt:
             self.record["ended"] = f"the {self.at} broke"
         finally:
             LOCAL.sink = None
-        self.record["built"] = {"map": None if self.part is None else self.part["map"], "setup": self.setup,
+        self.record["built"] = {"map": None if self.part is None else self.part["map"], "setup": self.solved or self.setup,
                                 "part": None if self.part is None else self.part.get("description"), "solve": self.solve_asked}
         return self.record
 
@@ -400,7 +431,7 @@ class Attempt:
             self.record["cost_usd"] = round(self.record["cost_usd"] + float(spent[1]), 4)
 
     def _worked(self, ask: str, answer: str | None, calls: list[Any]) -> tuple[str | None, bool]:
-        from anisotropy_api import orchestrator
+        from anisotropy_api import orchestrator, part_start
 
         self.at = "read"
         from anisotropy_api import account
@@ -410,7 +441,8 @@ class Attempt:
         resumed = orchestrator.resume(self.asked_stages, answer) if self.asked_stages and answer else None
         self.asked_stages = None
         made = (orchestrator.Staged("staged", stages=resumed) if resumed is not None else
-                orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer, sizes_mm=sizes))
+                orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer, sizes_mm=sizes,
+                                         designs=None if self.part is not None else part_start.library_for(ask)[0]))
         request = {"ask": ask, "state": made.state, "question": made.question, "reason": made.reason,
                    "stages": [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"]} for s in made.stages]}
         self.record["requests"].append(request)
@@ -608,7 +640,7 @@ class Attempt:
             else:
                 planner.stop_at(steps, check_step["n"], part_planner.check_note(check))
         plan["steps"], plan["state"] = steps, planner.plan_state(steps)
-        self.setup = setup  # the page takes the setup the approval answers, stopped or not
+        self.setup, self.solved = setup, None  # the page takes the setup the approval answers, stopped or not
         self.record["checks"].append({"state": check.get("state"), "problems": [p.get("says") for p in check.get("problems") or []]})
         if plan["state"] == "stopped":
             return
@@ -620,7 +652,8 @@ class Attempt:
         if solve_step is not None and solve_step["state"] == "planned":
             self.at = "solve"
             self.solve_asked = {"mesh_study": solve_step.get("mesh_study") is True, "sweep": solve_step.get("sweep")}
-            job = self.tools.solve(self.part["file"], self.part["map"], setup, solve_step.get("mesh_study") is True, solve_step.get("sweep"))
+            self.solved = solved_setup(setup, solve_step)
+            job = self.tools.solve(self.part["file"], self.part["map"], self.solved, solve_step.get("mesh_study") is True, solve_step.get("sweep"))
             self.record["job"] = job
         self.at = "report"
         shown = self.tools.shown({"kind": "plan", "plan": {"id": "practice", "kind": "part", "ask": plan["ask"], "steps": steps,
@@ -742,12 +775,28 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
     return done, {}
 
 
+def solved_setup(setup: dict[str, Any], solve_step: dict[str, Any]) -> dict[str, Any]:
+    """The setup a plan's solve step is sent: a buckling step's with its analysis set to buckling, as the part's chat sends it
+    (`part-chat.tsx`, `part_planner.buckling_setup`); the page's own setup stays static (ADR-0171 amendment 11)."""
+    from anisotropy_api import part_planner
+
+    return part_planner.buckling_setup(setup) if solve_step.get("analysis") == "buckling" else setup
+
+
+JUDGE_NOT_ASKED = "the judge was not asked within the budget, so its answers are not graded"
+
+
+def judge_wanted(problem: dict[str, Any], attempt: dict[str, Any]) -> bool:
+    """Whether the judge grades this attempt: its key says what a good answer does, and the chat showed an answer."""
+    return bool((problem.get("key") or {}).get("judge")) and any(a.get("state") == "done" for a in attempt.get("answers") or [])
+
+
 def judged(problems: list[dict[str, Any]], tried: dict[str, Any], store: Store, spend: Spend, client: Any, batch: bool) -> dict[str, Any]:
     """The small judge's grade of the answers, for each problem whose key says what a good answer does."""
     items = {}
     for p in problems:
         shown = [a for a in tried[p["id"]].get("answers") or [] if a.get("state") == "done"]
-        if p["key"].get("judge") and shown:
+        if judge_wanted(p, tried[p["id"]]):
             items[p["id"]] = judge_request(JUDGE_MODEL, {"question": " ".join([p["ask"], *(p.get("replies") or [])]),
                                                          "the chat showed": [{"heading": a["heading"], "lines": a.get("more") or [], "note": a.get("note")} for a in shown],
                                                          "a good answer": p["key"]["judge"]})
@@ -768,10 +817,15 @@ def judged(problems: list[dict[str, Any]], tried: dict[str, Any], store: Store, 
 def grades_of(problems: list[dict[str, Any]], tried: dict[str, Any], models: dict[str, Any], references: dict[str, Any],
               grades_judged: dict[str, Any]) -> dict[str, Any]:
     """Each ended attempt's grade (`practice_bank.graded`) against its key's model and reference, by problem id; an attempt stopped at
-    the budget has none. Where the product's code broke, the step it broke in fails with the error."""
+    the budget has none, and neither has one the judge should grade and did not (the budget ran out before it was asked): it is marked
+    so and left out like one stopped, never passed for want of a judge. Where the product's code broke, the step it broke in fails with
+    the error."""
     grades = {}
     for p in problems:
         if tried[p["id"]].get("ungraded"):
+            continue
+        if judge_wanted(p, tried[p["id"]]) and p["id"] not in grades_judged:
+            tried[p["id"]]["ungraded"] = JUDGE_NOT_ASKED
             continue
         attempt = {**tried[p["id"]], "key_model": models[p["id"]], "reference": references[p["id"]], "judged": grades_judged.get(p["id"])}
         grade = bank.graded(attempt, p["key"])
@@ -805,8 +859,8 @@ def report(problems: list[dict[str, Any]], grades: dict[str, Any], tried: dict[s
     lines += ["", "## Each attempt", ""]
     for p in problems:
         t, g = tried.get(p["id"]) or {}, grades.get(p["id"])
-        if t.get("ungraded"):  # stopped at the budget: what it did is in the answers kept, not here
-            lines += [f"### {p['id']}", "", f"Not ended: {t['ungraded']}.", ""]
+        if t.get("ungraded"):  # stopped at the budget, or not judged: what it did is in the answers kept, not here
+            lines += [f"### {p['id']}", "", f"{'Not graded' if t['ungraded'] == JUDGE_NOT_ASKED else 'Not ended'}: {t['ungraded']}.", ""]
             continue
         lines += [f"### {p['id']}", "", f"Ended: {t.get('ended') or 'every stage ended'}. Calls to the model: {t.get('calls', 0)}."]
         for r in t.get("requests") or []:
@@ -895,8 +949,8 @@ def run() -> int:
     except OverBudget as exc:
         print(f"Stopped before sending: {exc}.", file=sys.stderr)
         return 3
+    grades = grades_of(working, tried, models, references, grades_judged)  # marks an attempt the judge did not grade as not graded
     stopped = [p["id"] for p in working if tried[p["id"]].get("ungraded")]
-    grades = grades_of(working, tried, models, references, grades_judged)
     score = bank.score(grades, {p["id"]: p.get("tags") or [] for p in working})
     at = datetime.now(timezone.utc)
     header = [f"# Practice run, {at:%Y-%m-%d %H:%M} UTC", "",
@@ -906,7 +960,7 @@ def run() -> int:
               f"{' (standard speed in a batch, where the site asks for fast mode)' if getattr(args, 'standard_for_batch', False) else ''}"
               f"; a request's cap ${args.cost_cap:.2f}; judge: {JUDGE_MODEL}. "
               f"{spent_line(spend.dollars, args.budget, len(store.sent), len(store.used - store.sent))}"
-              + (f" Stopped at the budget: {len(stopped)} attempts did not end and are not scored ({', '.join(stopped)}); a rerun takes"
+              + (f" Stopped at the budget: {len(stopped)} attempts are not scored ({', '.join(stopped)}); a rerun takes"
                  " the answers kept and asks only what is left." if stopped else "")]
     fit = bank.time_fit(store.timed_calls())
     text = report(working, grades, tried, score, header, fit)
@@ -921,7 +975,8 @@ def run() -> int:
     # the log names problems by id alone, and shows the score: the held-back problems' words stay in the private store
     print("\n".join(bank.score_table(score)))
     print("\n".join(f"{i}: {'right' if g['whole'] else 'wrong at ' + next(s for s in bank.STEPS if not g['steps'][s]['passed'])}" for i, g in grades.items()))
-    print("\n".join(f"{i}: not ended, stopped at the budget" for i in stopped))
+    print("\n".join(f"{i}: not graded, {JUDGE_NOT_ASKED}" if tried[i]["ungraded"] == JUDGE_NOT_ASKED else f"{i}: not ended, stopped at the budget"
+                    for i in stopped))
     print(bank.time_summary(tried, fit))  # no problem named, so the held-back run's log may show it
     print(spent_line(spend.dollars, args.budget, len(store.sent), len(store.used - store.sent)))  # the same: the cap's keeper needs it
     if args.log_report:  # the public set only: its words are public, and the report is otherwise in an artifact alone

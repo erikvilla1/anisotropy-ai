@@ -5,6 +5,7 @@ import asyncio
 import base64
 import importlib.util
 import json
+import re
 import sys
 from functools import cache
 from pathlib import Path
@@ -106,6 +107,22 @@ def fixture(name: str, folder: Path = STUDIO) -> dict:
 def design_answers() -> list[dict]:
     """The design library's find as the API answers the bank's questions (`tests/fixtures/design-library/find.json`, ADR-0214)."""
     return json.loads((REPO / "tests" / "fixtures" / "design-library" / "find.json").read_text(encoding="utf-8"))["answers"]
+
+
+def held_for_words(answers: list[dict], body: dict, same_part) -> dict | None:
+    """The answer a find's stand-in holds for the words sent: the one for those very words, else the one whose sentence holds every
+    word sent, the fewest words more. A client may send the part's words alone ("web plate with lightening holes") where the bank holds
+    the engineer's whole sentence ("Have I solved a web plate with lightening holes before?"): the real find puts the same job first
+    for both (api/tests/test_past_jobs.py), so the sentence's answer stands in. Words of no sentence held are not in the stand-in."""
+    on_part = [a for a in answers if same_part(a)]
+    words = body.get("words")
+    exact = [a for a in on_part if a["words"] == words]
+    if exact or not isinstance(words, str):
+        return exact[0] if exact else None
+    terms = lambda text: set(re.findall(r"[a-z0-9]+", text.lower()))  # noqa: E731
+    sent = terms(words)
+    within = [a for a in on_part if sent and sent <= terms(a["words"])]
+    return min(within, key=lambda a: len(terms(a["words"]) - sent)) if within else None
 
 
 @cache
@@ -272,18 +289,18 @@ class FakeApi:
             return httpx.Response(422, json={"detail": "not in this stand-in"})
         if path == "/v1/designs/find":  # the library's find (ADR-0214): the API's own answers to the bank's questions, written by
             # api/tests/test_design_find.py from the real find; a part's map is the stand-in's own map of the part asked
-            found = [a for a in design_answers() if a["words"] == body.get("words") and (a["part"] is None) == (body.get("part_map") is None)
-                     and (a["part"] is None or body["part_map"] == parts()[a["part"]]["read"]["map"])]
-            if not found:
+            found = held_for_words(design_answers(), body, lambda a: (a["part"] is None) == (body.get("part_map") is None)
+                                   and (a["part"] is None or body["part_map"] == parts()[a["part"]]["read"]["map"]))
+            if found is None:
                 return httpx.Response(422, json={"detail": "not in this stand-in"})
-            return httpx.Response(200, json={"run_id": None, "designs": found[0]["designs"]})
+            return httpx.Response(200, json={"run_id": None, "designs": found["designs"]})
         if path == "/v1/past-jobs/find":  # the find of past jobs (ADR-0222 amendment 3): the API's own answers to the bank's questions
             # over made-up closed jobs, written by api/tests/test_past_jobs.py from the real find; a part's map is the stand-in's own
-            found = [a for a in past_job_answers() if a["words"] == body.get("words") and (a["part"] is None) == (body.get("part_map") is None)
-                     and (a["part"] is None or body["part_map"] == parts()[a["part"]]["read"]["map"])]
-            if not found:
+            found = held_for_words(past_job_answers(), body, lambda a: (a["part"] is None) == (body.get("part_map") is None)
+                                   and (a["part"] is None or body["part_map"] == parts()[a["part"]]["read"]["map"]))
+            if found is None:
                 return httpx.Response(422, json={"detail": "not in this stand-in"})
-            return httpx.Response(200, json={"run_id": None, "jobs": found[0]["jobs"]})
+            return httpx.Response(200, json={"run_id": None, "jobs": found["jobs"]})
         if path.startswith("/v1/part-"):
             return self.part(request.method, path, body)
         if path == "/v1/workspace/theory-sections" and body.get("about") == "part":
