@@ -55,6 +55,9 @@ export const REPAIR_CAD_HREF = `${WORKSPACE_ROOT}/cad/repair`;
  * Reached by one entry, "Bring a part (STEP)", on the workspace's start and beside the FEA import. */
 export const PART_HREF = `${WORKSPACE_ROOT}/part`;
 export const PART_ENTRY = "Bring a part (STEP)";
+/** The part's page as its own title names it (app/workspace/part/page.tsx, written there as text for the site's title reader), and an
+ * answer that opens it ("Opens Part analysis"). */
+export const PART_TITLE = "Part analysis";
 
 /** A kind of FEA work. A coupon is set up in the FEA project itself; a wing is a project of its own kind (ADR-0122) worked on its own
  * page, `href`, under FEA (ADR-0118 amendment 1); a stepped patch repair is worked on its own page too, kept in the browser as its

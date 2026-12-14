@@ -22,7 +22,11 @@
    "kind": "command",
    "style": "plain",
    "page": "start",
-   "route": "set-up",
+   "named": "wing rib",
+   "route": "library-part",
+   "answer": {
+    "heading": "Opens Part analysis"
+   },
    "mcp": {
     "tool": "find_designs",
     "args": {
@@ -200,7 +204,11 @@
    "kind": "command",
    "style": "loose",
    "page": "start",
-   "route": "set-up",
+   "named": "rib",
+   "route": "library-part",
+   "answer": {
+    "heading": "Opens Part analysis"
+   },
    "mcp": {
     "tool": "find_designs",
     "args": {
@@ -219,7 +227,11 @@
    "kind": "command",
    "style": "units",
    "page": "start",
-   "route": "set-up",
+   "named": "wing rib",
+   "route": "library-part",
+   "answer": {
+    "heading": "Opens Part analysis"
+   },
    "mcp": {
     "tool": "find_designs",
     "args": {
