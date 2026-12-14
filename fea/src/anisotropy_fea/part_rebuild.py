@@ -266,8 +266,8 @@ def _part_of_side(wall: dict[str, Any], other: dict[str, Any]) -> bool:
 def _carried(part_map: Any) -> Any:
     """A part of solid walls meeting sharp (a T, an I, an angle, a box: machined, extruded or welded) as its mid-surfaces read it
     (amendment 19, `part_recipe.as_mid_surface`): each wall's side at a join carried to the other wall's mid-surface, as a surface
-    model drawn sharp meets there, a wall standing inside another's outline its stem (a tee). The map as it is where no solid's walls
-    meet sharp; a solid whose walls cannot be so carried is said."""
+    model drawn sharp meets there, a wall standing inside another's outline its stem (a tee), a blade through a skin a cross of four
+    pieces (amendment 22). The map as it is where no solid's walls meet sharp; a solid whose walls cannot be so carried is said."""
     from .part_recipe import as_mid_surface
 
     if not isinstance(part_map, dict):
@@ -284,7 +284,7 @@ def _carried(part_map: Any) -> Any:
     if any(isinstance(b, dict) and b.get("is") == "walls" and len(b.get("walls") or []) > 1 for b in carried.get("bodies") or []):
         raise _NotRead(f"Its walls {sharp[0]['wall']} and {sharp[0]['with']} meet at a sharp {sharp[0].get('is')} in a solid, and such a "
                        "solid is rebuilt where its walls are each flat, of one thickness and edged straight, and each two meet once, "
-                       "at a corner or one standing on the other inside its outline")
+                       "at a corner, one standing on the other inside its outline, or as a blade through a skin")
     return carried
 
 

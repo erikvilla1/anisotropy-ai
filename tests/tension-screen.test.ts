@@ -267,3 +267,19 @@ test("a question whether an open-hole coupon or a hole can be had is answered Ye
   assert.equal(applyMessage({}, "use ASTM D5766").rows.test, "open-hole tension");
   assert.equal(applyMessage({}, "use D3039").note, null);
 });
+
+test("a size asked of a setup whose row the engineer left blank is the one the software chose, as the setup shows it (site check cad-shape#10)", async () => {
+  const { aboutAsked, aboutAnswer } = await import("../lib/chat-about");
+  const text = "how long are the tabs?";
+  const topic = aboutAsked(text);
+  assert.equal(topic, "setup-value");
+  const inUse = valuesInUse({ items: [], designation: null, coupon_exists: false, attempts: 0, state: "ready", problems: [],
+    built: [{ row: "length", value: 250, reason: "Table 2" }, { row: "tab_length", value: 56, reason: "Table 2" }] });
+  const chosen = aboutAnswer(topic!, text, { form: reference, results: false, readOnly: false, inUse });
+  assert.equal(chosen.title, "Tab length: 56 mm");
+  assert.equal(chosen.lines[0], "Chosen by the software, as the setup shows it. Say a new tab length to change it.");
+  // the engineer's own value wins; with no check yet, nothing is said to be chosen
+  assert.equal(aboutAnswer(topic!, text, { form: { ...reference, tab_length: "50" }, results: false, readOnly: false, inUse }).title, "Tab length: 50 mm");
+  assert.equal(aboutAnswer(topic!, text, { form: reference, results: false, readOnly: false }).title, "No tab length yet");
+  assert.equal(aboutAnswer(topic!, text, { form: reference, results: false, readOnly: false, inUse: {} }).title, "No tab length yet");
+});

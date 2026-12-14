@@ -277,6 +277,34 @@ def one_question(question: str) -> str:
     return first.strip() + "?"
 
 
+# what the Composite agent works with in a stage's words: a ply's constants or strengths, a stiffness or strength unit, a failure
+# criterion, or a question about a material (amendment 24)
+COMPOSITE_WORK = re.compile(r"\b(?:e[12]{1,2}|g(?:12|13|23)|nu\s*_?\s*12|v12|f(?:1t|1c|2t|2c|6|12)|[xy][tc]|s12)\b|ν|modul|stiffness|"
+                            r"strength|allowable|densit|\b(?:[kmg]?pa|[km]si|psi)\b|criteri|tsai|hashin|puck|"
+                            r"\bmax(?:imum)?[\s_-]*st(?:ress|rain)\b|material|\bply\s+propert|\bconstants?\b", re.IGNORECASE)
+LAYUP_AGENT, COMPOSITE_AGENT, SOLVE_AGENT = "layup", "composite", "fea"
+
+
+def settled_agents(listed: list[Any], offered: set[str], part_held: bool) -> list[Any]:
+    """Which agents a stage names, put right by code where the stages' own words decide it (amendment 24), so no second call is spent
+    on it. The Composite agent beside the Layup agent is left out of a stage whose words give it nothing to work with: a material
+    named by its name alone is the Layup agent's, from the library. Before a part is held, the part to be drawn has no layup: when a
+    stage runs the analysis and no stage names the Layup agent, that stage names it too, so its plan can lay the part up or ask for
+    the layup. A stage that is no object, or names agents in no list, is left for the checks to refuse."""
+    stages = [dict(entry) if isinstance(entry, dict) and isinstance(entry.get("agents"), list) else entry for entry in listed]
+    named = [entry for entry in stages if isinstance(entry, dict) and isinstance(entry.get("agents"), list)]
+    for entry in named:
+        agents = entry["agents"]
+        if COMPOSITE_AGENT in agents and LAYUP_AGENT in agents and not any(COMPOSITE_WORK.search(q) for q in _words_of(entry)):
+            entry["agents"] = [a for a in agents if a != COMPOSITE_AGENT]
+    if not part_held and LAYUP_AGENT in offered and not any(LAYUP_AGENT in entry["agents"] for entry in named):
+        for entry in named:
+            if SOLVE_AGENT in entry["agents"]:
+                entry["agents"] = [LAYUP_AGENT, *entry["agents"]]
+                break
+    return stages
+
+
 def _does_reason(does: Any, sentence: str) -> str | None:
     if not isinstance(does, str) or not does.strip() or "\n" in does.strip():
         return "it says in no one line what it does"
@@ -296,6 +324,12 @@ def plain_line(shown: list[str]) -> str:
     verdict. The stage's words carry the work; the line only names it on the card."""
     who = shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
     return f"{who} {'works' if len(shown) == 1 else 'work'} on this part of your sentence"
+
+
+def answered_line(shown: list[str]) -> str:
+    """The line of a stage picked up again with the engineer's answer (amendment 23): the line written when the stages were listed
+    was written before the answer and may say what the answer changed, so code writes one that says only who works and on what."""
+    return f"{plain_line(shown)}, with your answer"
 
 
 def _words_of(entry: Any) -> list[str]:
@@ -397,6 +431,7 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
     if len(listed) > MAX_STAGES:
         found.reasons.append(f"the list has {len(listed)} stages; a request has {MAX_STAGES} at most")
         return found
+    listed = settled_agents(listed, set(offered), part_held)
     before_reads = False
     before_works = False
     before_shape = False
@@ -596,7 +631,7 @@ def resume(earlier: list[dict[str, Any]], answer: str | None) -> list[dict[str, 
     """The stages of a request that ended with a stage's question, picked up again with the engineer's answer (amendment 17), so the
     sentence is not listed again and no stage is worked twice: each stage that ended before the one that asked is kept as it ended (its
     plan, run and facts with it: its change stands on the model); the stage that asked starts again as it was listed, with the words
-    it was to be planned with and the answer after them (`answered`), and is planned at once, never chosen again from what the stages
+    it was to be planned with and the answer after them (`answered`) and a line code writes (`answered_line`, amendment 23), and is planned at once, never chosen again from what the stages
     before it found; the stages after it as listed. None when there is no answer, or the stage the request stands at is not a working
     stage whose plan asked: the sentence is then listed afresh (amendment 14)."""
     asked = current(earlier) if answer else None
@@ -613,6 +648,7 @@ def resume(earlier: list[dict[str, Any]], answer: str | None) -> list[dict[str, 
             if not any(quotes(answer, word) for word in fresh["words"]):
                 fresh["words"] = [*fresh["words"], answer]
             fresh["answered"] = answer
+            fresh["does"] = answered_line(fresh["shown"])
         stages.append(fresh)
     return stages
 

@@ -173,6 +173,18 @@ def test_the_mcp_stand_ins_answers_are_what_the_find_answers_the_banks_questions
     assert json.loads(FIXTURE.read_text(encoding="utf-8"))["answers"] == answers
 
 
+@needs_meaning
+def test_the_name_a_bank_question_says_the_find_calls_its_design_by_is_the_finds():
+    # the FEA start routes a statement by the name the find calls its closest design in it (ADR-0215 amendment 5), and its bank
+    # questions say that name for the page's own tests (`named`): each is held to the find, so a change to the library shows there
+    said = [(path.name, q) for path in sorted(BANK.parent.glob("*.json"))
+            for q in json.loads(path.read_text(encoding="utf-8")).get("questions", []) if "named" in q]
+    assert len(said) >= 4
+    for bank, q in said:
+        found = find_designs(q["ask"], None, limit=1)
+        assert found and found[0]["named"] == q["named"], f"{bank}: {q['ask']!r} is named {found[0]['named'] if found else None!r}"
+
+
 # ------------------------------------------------------------------------------------------------------------- the route
 
 
