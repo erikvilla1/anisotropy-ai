@@ -35,6 +35,7 @@ The `fea` job runs `sudo apt-get update && sudo apt-get install -y calculix-ccx`
 ## How the code finds the tools
 
 - `anisotropy_fea.calculix.find_ccx()` (chunk B): an explicit path argument, then `ANISOTROPY_CCX`, then `ccx` on `PATH`.
+- `ANISOTROPY_CCX_SOLVER` (optional): `spooles` or `pardiso`, the equation solver a run names in its deck while it runs; unset, the CalculiX build's own default solves (SPOOLES in Ubuntu's build, PaStiX in the Windows build PrePoMax ships). `pardiso` needs a CalculiX built with it (ADR-0056 amendment 14).
 - `anisotropy_fea.abaqus.find_abaqus()` (ADR-0045): an explicit path argument, then `ANISOTROPY_ABAQUS`, then `abaqus` on `PATH` (on Windows the `.bat` under `C:\SIMULIA\Commands`). `run_abaqus` solves a deck in the foreground (`abaqus job=<job> input=<job>.inp interactive ask_delete=OFF`) and reads the `.dat`, `.msg` and `.sta` for errors, since Abaqus exits with code 0 after an input error; `extract_fields` runs `fea/tools/abaqus_extract_fields.py` under `abaqus python`, which imports nothing of ours. Abaqus is optional: nothing in the pipeline needs it, and the tests that use it skip when it is absent.
 - Gmsh: `anisotropy_fea.mesher.gmsh_available()` returns the version or None; `gmsh_open_hole_plate` raises `MeshError` with the install command when the package is missing.
 
