@@ -23,6 +23,9 @@ import utProbe from "@/public/assets/site/ut-probe.webp";
 import utProbeClose from "@/public/assets/site/ut-probe-close.webp";
 import utGantry from "@/public/assets/site/ut-gantry.webp";
 import tribar from "@/public/assets/site/tribar.webp";
+import weaveTone from "@/public/assets/site/weave-tone.webp";
+import weaveNormal from "@/public/assets/site/weave-normal.webp";
+import weaveGrain from "@/public/assets/site/weave-grain.png";
 import analysis from "@/public/assets/site/repair-analysis.webp";
 import lines from "@/public/assets/site/field-lines.webp";
 import type { IndustryFigure, PictureId, RepairPicture } from "@/lib/site-content";
@@ -85,6 +88,10 @@ export const repairPictures: Readonly<Record<RepairPicture, Render>> = {
 
 /** The hero's object at rest, as a still: what stands in its place until the live scene has drawn, and where it cannot. */
 export const tribarStill: Picture = tribar;
+/** The carbon cloth the live object is made of, as the three pictures its material reads (scripts/site-weave.py draws
+ * them): how much light each point gives back, the cloth's relief, and the way the fibers run. Sixteen tows each way. */
+export const weave: Readonly<Record<"tone" | "normal" | "grain", Picture>> = { tone: weaveTone, normal: weaveNormal, grain: weaveGrain };
+export const WEAVE_TOWS = 16;
 /** The analysis drawn over the repair's last photograph: a stress field around the repair, in the brand's contour colours,
  * clear where there is nothing to show. */
 export const repairAnalysis: Picture = analysis;

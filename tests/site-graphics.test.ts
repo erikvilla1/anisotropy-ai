@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { drawsInSoftware, REST, ROUND, turnsAt } from "../lib/site-graphics";
 
 // The public page's live object is drawn only where the graphics hardware draws WebGL (ADR-0228 amendment 1). In software it
@@ -88,4 +88,34 @@ test("the scene turns the object as one thing: one turn for all of it, from the 
   assert.doesNotMatch(scene, /\bLAYUP\b|\bspread\b|live\.pose/, "the plies that parted are gone");
   // for a visitor who asks for reduced motion it stands as the logo
   assert.match(scene, /const turns = still \? 0 : turnsAt\(/);
+});
+
+// The lead's third ask (2026-12-14, ADR-0228 amendment 3): the carbon is to look like the real thing. The cloth is three
+// pictures of one surface that scripts/site-weave.py bakes, and the scene lays them on the beams.
+
+test("the triangle's cloth is three baked pictures the build serves itself, and the scene is told their scale", () => {
+  const media = readFileSync("lib/site-media.ts", "utf8");
+  for (const name of ["weave-tone.webp", "weave-normal.webp", "weave-grain.png"]) {
+    assert.ok(media.includes(`from "@/public/assets/site/${name}"`), `${name} is imported, so the build serves it from the folder the sign-in lets through`);
+    assert.ok(existsSync(`public/assets/site/${name}`), name);
+  }
+  const scene = readFileSync("components/site/tribar.tsx", "utf8");
+  assert.doesNotMatch(scene, /["'`]\/assets\//, "the scene fetches no picture by a path of its own");
+  // the pictures hold as many tows as the script drew, and the scene scales them by that number
+  const baked = Number(/^TOWS = (\d+)/m.exec(readFileSync("scripts/site-weave.py", "utf8"))?.[1]);
+  const told = Number(/^export const WEAVE_TOWS = (\d+);/m.exec(media)?.[1]);
+  const laid = Number(/^const TOWS = (\d+);/m.exec(scene)?.[1]);
+  assert.equal(told, baked);
+  assert.match(scene, /repeat\.setScalar\(TOWS \/ WEAVE_TOWS\)/);
+  // a 2x2 twill repeats every four tows: a whole number of repeats to a picture and to a beam's side
+  assert.equal(baked % 4, 0);
+  assert.equal(laid % 4, 0);
+});
+
+test("the scene is shown only once its cloth is on it, and its pace is watched from then", () => {
+  const scene = readFileSync("components/site/tribar.tsx", "utf8");
+  assert.match(scene, /if \(carbon\) onCloth\?\.\(\)/, "the stage is told the scene is ready by the cloth, not by the canvas");
+  assert.match(scene, /\{carbon \? \(/, "and no beam is drawn bare before it");
+  assert.match(scene, /\{dressed \? <Pace onSlow=\{onSlow\} \/> : null\}/);
+  assert.doesNotMatch(scene, /onCreated/);
 });

@@ -134,3 +134,28 @@ For the page's first picture: a generated still of the triangle, or the triangle
 - Browser checks, Chromium only (`playwright.site.config.ts`; `site`, `team`, `shell`, `intro`, `phone`, `expansion`, `research`, `portfolio`): 69 tests, 67 passed, 2 failed on the first run. The two were the team's list (the test did not bring the fifth line far enough into the window for it to be let in) and the phone menu's read described above; both specs were corrected and the two tests then passed 4 runs of 4 each. The other 67 were not run again after that; only the two spec files changed.
 - Looked at by screenshot: the triangle at rest and through a turn with the scene drawn in software (1440 by 900, and 390 by 844), and every section from top to foot at both sizes.
 - UNVERIFIED: WebKit and Firefox (CI only). The scene's frame rate on a machine with graphics hardware, as in amendment 1. Whether these changes answer the review: Kai had not seen them when this was written. The reading of "the pix are black" above.
+
+## Amendment 3, 2026-12-14 (the triangle's carbon is made to look like the real thing: a baked twill, fibers that mirror the light across themselves, a clear coat, a studio's soft boxes)
+
+**Context.** Kai Saucedo, 2026-12-14, of amendment 2's triangle: "Make the carbon fiber triangle look hyper realistic". Amendment 2's cloth was drawn at run time on canvases and lit by a few plain lights. The triangle's shape, its turn and the rest of amendment 2 stand.
+
+**Options considered.**
+- A film of the turn rendered ahead (a path tracer, or the generated clips in the project's files). Not chosen: the object follows the scroll and the pointer, and a film would have to be scrubbed to do that.
+- Keep the run-time cloth and change only the lights. Not chosen: that cloth had no relief of its own to light.
+- Bake the cloth once as the pictures a physically based material reads, and light the scene with a studio drawn in code. Chosen. Nothing is a photograph, so nothing is licensed.
+
+**Decision.** Drafted; not yet confirmed by the founder.
+- **The cloth.** `scripts/site-weave.py` builds a 2x2 twill as a surface (two families of tows, each over two and under two, the higher one seen; each tow wanders, varies in width and tone and carries streaks) and writes three pictures of it that repeat at their edges, 16 tows by 16 at 1024 px: its tone, its relief as a normal map, and the direction across its fibers. They are static imports in `lib/site-media.ts`. A beam's side takes 24 tows.
+- **The material.** The fibers are a metal that mirrors the light drawn out across each tow (three.js's physical material with anisotropy), under a clear coat that follows the weave slightly.
+- **The light.** A studio made in code and given to the scene as its environment: soft boxes placed where the three families of tows and the three kinds of face mirror the eye at rest, two rim lights, and a low band of wall light so no face goes black as the object turns. The room is mirrored as a room of a size, not one infinitely far away, so a flat face shows a soft box's light falling off across it; depth is left out of that, so the corner that closes the illusion stays seamless. One light still moves slowly round, so the sheen moves at rest.
+- **When it is shown.** The scene tells the stage it is ready once its three pictures have loaded, not before; until then, and if they fail, the still stands. The still (`public/assets/site/tribar.webp`) is drawn again from this scene. The face the stub's cut leaves is closed with the same cloth.
+
+**As built.** `scripts/site-weave.py`, `public/assets/site/weave-tone.webp`, `weave-normal.webp`, `weave-grain.png` (245 kB together), `lib/site-media.ts` (`weave`, `WEAVE_TOWS`), `components/site/tribar.tsx`, `public/assets/site/tribar.webp`. Tests: `tests/site-graphics.test.ts` (the three pictures are imported and exist, the scale the scene is told matches the script, the scene is ready only with its cloth).
+
+**Evidence.**
+- The ask: Kai Saucedo's message of 2026-12-14, quoted under Context.
+- `npm test`: 1170 tests, 1169 pass, 0 fail, 1 skipped. `npm run typecheck` and `npm run typecheck:worker`: exit 0. `uvx ruff@0.17.5 check scripts/site-weave.py`: all checks passed. `NEXT_PUBLIC_ANISOTROPY_API_URL=http://127.0.0.1:8000 npm run build`: exit 0. Running the script again wrote the same three files, byte for byte.
+- Browser checks, Chromium only (`playwright.site.config.ts`; the same eight specs as amendment 2): 69 tests, 69 passed.
+- Looked at by screenshot, the scene drawn in software: at rest and at five moments of the turn at 1440 by 900 (device scale 1 and 2), and on a phone's window (390 by 844).
+- UNVERIFIED: how it looks and how fast it draws where the graphics hardware draws it; every picture here was drawn in software. The material costs more to draw than amendment 2's, and the scene still gives way to the still under 15 frames a second. WebKit and Firefox (CI only). Whether it is what Kai meant by "hyper realistic": he had not seen it when this was written.
+

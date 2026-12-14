@@ -2,10 +2,10 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer } from "@react-three/drei";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { turnsAt } from "@/lib/site-graphics";
+import { weave, WEAVE_TOWS } from "@/lib/site-media";
 
 /* The logo's triangle as an object (ADR-0228 amendments 1 and 2). The mark is a Penrose triangle: three square beams that
  * each meet the next at a right angle and still close into a triangle, which no solid can do. It can be built honestly,
@@ -22,15 +22,20 @@ import { turnsAt } from "@/lib/site-graphics";
  * The object is one rigid thing and stays whole (amendment 2): it rests as the logo, then goes once round the screen's
  * upright, which shows what it is made of, and closes into the logo again. The page's scroll takes it round once more.
  *
- * Each beam is woven carbon: a 2x2 twill, drawn once (weavePictures), its tows running along and across the beam under a
- * clear coat. Beams Y and Z are beam X turned by a third and two thirds of a turn about the view's direction, so the
- * picture has the triangle's own three-fold symmetry. */
+ * Each beam is woven carbon, made to look like the real thing (amendment 3): a 2x2 twill whose tows run along and across
+ * the beam, under a coat of clear resin, lit by a photographer's soft boxes. The cloth is three pictures of one surface
+ * (scripts/site-weave.py); the fibers are a metal that draws the light out across themselves, so the two families of tows
+ * take the light differently and trade places as the object turns. Beams Y and Z are beam X turned by a third and two
+ * thirds of a turn about the view's direction, so the picture has the triangle's own three-fold symmetry. */
 
 const W = 1; // a beam's side
 const L = 5.1; // the triangle's side, corner to corner
 const RUN = L - W; // a beam's own length: the corner belongs to the beam that leaves it
-/** Tows across a beam's side: the cloth's scale. Three repeats of the twill, which repeats every four tows. */
-const TOWS = 12;
+/** Tows across a beam's side: the cloth's scale. Six repeats of the twill, which repeats every four tows; a real 3K cloth
+ * on a bar this size would have a few more, and these still read as tows on a laptop's screen. */
+const TOWS = 24;
+/** The rounding of a beam's edges, as a share of its side: what catches the light along every edge. */
+const EDGE = 0.036;
 /** How much of the canvas's half width the object may take while it turns. */
 const ROOM = 0.95;
 /** The view's direction, from the object to the eye, and the screen's up for it: with this up, beam X lies level. */
@@ -89,116 +94,173 @@ function halfWidth(yaw: number): number {
 /** The smaller of two sizes, without the corner where one takes over from the other. */
 const softMin = (a: number, b: number, sharp = 22) => -Math.log(Math.exp(-sharp * a) + Math.exp(-sharp * b)) / sharp;
 
-/** Woven carbon, drawn once: a 2x2 twill, twelve tows each way. Three pictures of the same cloth: its tone (every tow a
- * bundle of fine fibers, darker where it dives under the next), its relief (a tow is a flattened rope, high along its
- * middle), and the direction its fibers run at each point, which is what makes the light break one way on the tows that
- * run along the beam and the other way on those that cross it (the material's anisotropy map: red and green hold the
- * direction, blue how strongly). */
-function weavePictures() {
-  const size = 512;
-  const cell = size / TOWS;
-  const make = () => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = size;
-    return canvas;
-  };
-  const tone = make(), relief = make(), grain = make();
-  const pens = [tone, relief, grain].map((canvas) => canvas.getContext("2d"));
-  if (pens.some((pen) => !pen)) return { tone, relief, grain };
-  const [tonePen, reliefPen, grainPen] = pens as CanvasRenderingContext2D[];
-  const toneData = tonePen.createImageData(size, size), reliefData = reliefPen.createImageData(size, size), grainData = grainPen.createImageData(size, size);
-  // A small fixed generator, so every visit draws the same cloth: one number for a tow, one for a fiber in it.
-  const chance = (a: number, b: number) => {
-    const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
-    return x - Math.floor(x);
-  };
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const i = Math.floor(x / cell), j = Math.floor(y / cell);
-      const fx = x / cell - i - 0.5, fy = y / cell - j - 0.5;
-      const step = (((i - j) % 4) + 4) % 4;
-      // Over two, under two, one tow on at each row: steps 0 and 1 show the tow that runs down the picture, 2 and 3 the
-      // one that runs across it.
-      const down = step < 2;
-      const across = down ? fx : fy; // from the tow's middle, -0.5 to 0.5
-      const along = down ? ((1 - step) + fy + 0.5) / 2 : ((step - 2) + fx + 0.5) / 2; // through the stretch that shows, 0 to 1
-      const tow = down ? i : TOWS + j;
-      const crown = Math.sqrt(Math.max(0, 1 - 3.6 * across * across));
-      const lift = Math.pow(Math.sin(Math.PI * along), 0.4);
-      const height = crown * (0.42 + 0.58 * lift);
-      const fiber = chance(tow + 1, Math.floor((across + 0.5) * 22));
-      const edge = Math.min(1, (0.5 - Math.abs(across)) / 0.09);
-      const end = Math.min(1, Math.min(along, 1 - along) / 0.07);
-      // The tows that run down the picture are drawn lighter than those that cross it, as the eye sees a twill: two
-      // tones in a diagonal step. The light then moves that difference about (the grain, below).
-      const shade = (down ? 1 : 0.58) * (0.7 + 0.3 * height) * (0.74 + 0.26 * fiber) * (0.93 + 0.07 * chance(tow, 7)) * (0.42 + 0.58 * edge) * (0.5 + 0.5 * end);
-      const at = (y * size + x) * 4;
-      const grey = Math.round(255 * Math.min(1, shade));
-      toneData.data[at] = toneData.data[at + 1] = toneData.data[at + 2] = grey;
-      toneData.data[at + 3] = 255;
-      const high = Math.round(255 * height * (0.9 + 0.1 * fiber));
-      reliefData.data[at] = reliefData.data[at + 1] = reliefData.data[at + 2] = high;
-      reliefData.data[at + 3] = 255;
-      // The light is drawn out across the fibers, so the direction kept is the one across the tow.
-      grainData.data[at] = down ? 255 : 128;
-      grainData.data[at + 1] = down ? 128 : 255;
-      grainData.data[at + 2] = 255;
-      grainData.data[at + 3] = 255;
+/** The studio the object stands in, as the picture of everything round it that a shiny thing mirrors: a dim room and a
+ * few soft boxes, each a patch of light that is full inside `inner` degrees of its middle and gone by `outer`. They are
+ * placed by where they are for the eye (to the right, up, toward the eye), because the eye does not move; the object
+ * turns under them.
+ *
+ * Where they are is worked out from the logo. A fiber draws the light out across itself, so a tow shines when there is
+ * light in the direction the eye's own would go if it bounced off a rod laid along the tow. For the three ways the tows
+ * run (along x, y and z) those are three places in front of the object: to the right, up to the left, and down to the
+ * left. A different light in each gives every face two tones, since each face has tows of two of the three kinds, and
+ * gives the three kinds of face three different pairs. The clear coat over the cloth is a plain mirror, and mirrors three
+ * places a little behind the object; a rim light in two of them lays a sheen on the faces that look up and to the left. */
+const STUDIO: readonly { at: [number, number, number]; inner: number; outer: number; power: number }[] = [
+  { at: [-0.62, 0.74, 0.26], inner: 7, outer: 40, power: 0.95 }, // the key: tows along z
+  { at: [0.9, 0.2, 0.38], inner: 6, outer: 36, power: 0.4 }, // the fill: tows along x
+  { at: [-0.47, -0.82, 0.33], inner: 10, outer: 50, power: 0.075 }, // the floor's own light: tows along y
+  { at: [0.36, 0.9, -0.25], inner: 3, outer: 17, power: 3.6 }, // rim, mirrored by the coat of the faces that look up
+  { at: [-0.9, 0.2, -0.38], inner: 3, outer: 15, power: 2.2 }, // rim, mirrored by the coat of the faces that look left
+  { at: [-0.35, 0.4, 0.85], inner: 6, outer: 34, power: 0.42 }, // up and left of the camera: a face turned to the eye
+  { at: [0, 0, 1], inner: 10, outer: 75, power: 0.14 }, // round the camera, wide and low
+  { at: [0, 1, 0.2], inner: 20, outer: 100, power: 0.06 }, // the ceiling
+];
+const ROOM_LIGHT = 0.026;
+/** The studio's walls: a low band of light all the way round at the eye's height, gone by WALL_RISE degrees above and
+ * below it. Without it a face that mirrors the room between two soft boxes goes black as the object turns. */
+const WALL_LIGHT = 0.085;
+const WALL_RISE = 34;
+/** How far away the soft boxes are, in beam sides. The room is mirrored as a room of this size about the object, and
+ * not as one infinitely far away: so a flat face does not mirror one tone from edge to edge, but a soft box's light
+ * falling off across it, as a face a hand's breadth from a soft box does. */
+const ROOM_RADIUS = 5.2;
+
+function studio(): THREE.DataTexture {
+  const width = 256, height = 128;
+  const data = new Uint16Array(width * height * 4);
+  const lights = STUDIO.map((light) => ({
+    to: new THREE.Vector3().addScaledVector(SIDE, light.at[0]).addScaledVector(UP, light.at[1]).addScaledVector(EYE, light.at[2]).normalize(),
+    full: Math.cos((light.inner * Math.PI) / 180),
+    none: Math.cos((light.outer * Math.PI) / 180),
+    power: light.power,
+  }));
+  const one = THREE.DataUtils.toHalfFloat(1);
+  const way = new THREE.Vector3();
+  const wallGone = Math.sin((WALL_RISE * Math.PI) / 180);
+  for (let y = 0; y < height; y += 1) {
+    const rise = ((y + 0.5) / height - 0.5) * Math.PI;
+    for (let x = 0; x < width; x += 1) {
+      const round = ((x + 0.5) / width - 0.5) * 2 * Math.PI;
+      way.set(Math.cos(round) * Math.cos(rise), Math.sin(rise), Math.sin(round) * Math.cos(rise));
+      const off = clamp(1 - Math.abs(way.dot(UP)) / wallGone);
+      let light = ROOM_LIGHT + WALL_LIGHT * off * off * (3 - 2 * off);
+      for (const box of lights) {
+        const part = clamp((way.dot(box.to) - box.none) / (box.full - box.none));
+        light += box.power * part * part * (3 - 2 * part);
+      }
+      const at = (y * width + x) * 4;
+      data[at] = data[at + 1] = data[at + 2] = THREE.DataUtils.toHalfFloat(light);
+      data[at + 3] = one;
     }
   }
-  tonePen.putImageData(toneData, 0, 0);
-  reliefPen.putImageData(reliefData, 0, 0);
-  grainPen.putImageData(grainData, 0, 0);
-  return { tone, relief, grain };
+  const picture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
+  picture.mapping = THREE.EquirectangularReflectionMapping;
+  picture.colorSpace = THREE.LinearSRGBColorSpace;
+  picture.minFilter = picture.magFilter = THREE.LinearFilter;
+  picture.needsUpdate = true;
+  return picture;
 }
 
-/** The one light that moves is a point of light, so its sheen falls off across a face. For it alone every surface is taken
- * to lie in the plane of the screen through the object's middle: then the stub at the fake corner, which is nearer the eye
- * than the beam it runs into, is lit exactly as that beam is, and the corner stays closed. */
-const FLAT_TO_LIGHT = (shader: { fragmentShader: string }) => {
-  shader.fragmentShader = shader.fragmentShader.replace(
-    "#include <lights_fragment_begin>",
-    THREE.ShaderChunk.lights_fragment_begin.replace("vec3 geometryPosition = - vViewPosition;", "vec3 geometryPosition = vec3( - vViewPosition.xy, -40.0 );"),
-  );
+/** Two things the material is told that three.js does not do by itself, both so that the logo stays closed.
+ *
+ * The one light that moves is a point of light, so its sheen falls off across a face. For it every surface is taken to lie
+ * in the plane of the screen through the object's middle: then the stub at the fake corner, which is nearer the eye than
+ * the beam it runs into, is lit exactly as that beam is.
+ *
+ * And the room is mirrored as a room of a size (ROOM_RADIUS) about that same plane: the mirrored ray leaves the point of
+ * the screen it is drawn at, and what it shows is where it meets the room's wall. Depth is left out here too, for the
+ * same reason. */
+const IN_THE_STUDIO = (shader: { fragmentShader: string }) => {
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      "#include <lights_fragment_begin>",
+      THREE.ShaderChunk.lights_fragment_begin.replace("vec3 geometryPosition = - vViewPosition;", "vec3 geometryPosition = vec3( - vViewPosition.xy, -40.0 );"),
+    )
+    .replace(
+      "#include <envmap_physical_pars_fragment>",
+      THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+        "reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );",
+        `{
+				vec3 fromHere = vec3( - vViewPosition.xy, 0.0 );
+				float along = dot( fromHere, reflectVec );
+				float reach = - along + sqrt( max( 0.0, along * along - dot( fromHere, fromHere ) + ${(ROOM_RADIUS * ROOM_RADIUS).toFixed(2)} ) );
+				reflectVec = normalize( fromHere + reach * reflectVec );
+			}
+			reflectVec = transformDirectionByInverseViewMatrix( reflectVec, viewMatrix );`,
+      ),
+    );
 };
 
-/** The cloth as a material, and the same again cut by the stub's plane. */
-function useCarbon(cut: THREE.Plane) {
-  return useMemo(() => {
-    const pictures = weavePictures();
-    const cloth = (picture: HTMLCanvasElement, colour: boolean) => {
-      const texture = new THREE.CanvasTexture(picture);
+type Cloth = { tone: THREE.Texture; normal: THREE.Texture; grain: THREE.Texture };
+
+/** The cloth's three pictures, fetched once. Until they are all here there is nothing to draw, and the still stands. */
+function useCloth(): Cloth | null {
+  const [cloth, setCloth] = useState<Cloth | null>(null);
+  const sharpest = useThree((state) => state.gl.capabilities.getMaxAnisotropy());
+  useEffect(() => {
+    let gone = false;
+    const loader = new THREE.TextureLoader();
+    const lay = (texture: THREE.Texture, colour: boolean) => {
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      texture.anisotropy = 8;
+      // the pictures hold WEAVE_TOWS tows each way, and a beam's side takes TOWS of them
+      texture.repeat.setScalar(TOWS / WEAVE_TOWS);
+      // the faces lie at a slant to the eye, where a plainly filtered cloth goes to mush
+      texture.anisotropy = Math.min(16, sharpest);
       texture.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       return texture;
     };
+    Promise.all([loader.loadAsync(weave.tone.src), loader.loadAsync(weave.normal.src), loader.loadAsync(weave.grain.src)])
+      .then(([tone, normal, grain]) => {
+        const made = { tone: lay(tone, true), normal: lay(normal, false), grain: lay(grain, false) };
+        if (gone) Object.values(made).forEach((texture) => texture.dispose());
+        else setCloth(made);
+      })
+      .catch(() => undefined); // without its cloth the scene draws nothing and the still stays
+    return () => {
+      gone = true;
+    };
+  }, [sharpest]);
+  useEffect(() => () => {
+    if (cloth) Object.values(cloth).forEach((texture) => texture.dispose());
+  }, [cloth]);
+  return cloth;
+}
+
+/** The cloth as a material, and the same again cut by the stub's plane.
+ *
+ * The fibers are drawn as a metal, which is how carbon looks: it gives back almost no light of its own colour, only what
+ * it mirrors, and it mirrors it drawn out across the fibers (anisotropy, by the grain picture). So a tow is light where a
+ * soft box stands across it and near black where none does. Over the cloth is the resin: a clear coat, smooth but not
+ * glass, that follows the weave very slightly, as a cured laminate's face does. */
+function useCarbon(cloth: Cloth | null, cut: THREE.Plane) {
+  return useMemo(() => {
+    if (!cloth) return null;
     const whole = new THREE.MeshPhysicalMaterial({
-      color: "#565a62",
-      map: cloth(pictures.tone, true),
-      bumpMap: cloth(pictures.relief, false),
-      bumpScale: 0.3,
-      metalness: 0,
-      ior: 1.9,
-      roughness: 0.48,
-      anisotropy: 0.5,
-      anisotropyMap: cloth(pictures.grain, false),
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.2,
-      envMapIntensity: 1,
+      color: "#6c6f74",
+      map: cloth.tone,
+      metalness: 1,
+      roughness: 0.4,
+      normalMap: cloth.normal,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      anisotropy: 0.9,
+      anisotropyMap: cloth.grain,
+      clearcoat: 1,
+      clearcoatRoughness: 0.17,
+      clearcoatNormalMap: cloth.normal,
+      clearcoatNormalScale: new THREE.Vector2(0.05, 0.05),
     });
-    whole.onBeforeCompile = FLAT_TO_LIGHT;
+    whole.onBeforeCompile = IN_THE_STUDIO;
     const stub = whole.clone();
-    stub.onBeforeCompile = FLAT_TO_LIGHT;
+    stub.onBeforeCompile = IN_THE_STUDIO;
     stub.clippingPlanes = [cut];
     return { whole, stub };
-  }, [cut]);
+  }, [cloth, cut]);
 }
 
 /** A beam's shape, in the beam's own frame: it runs along x from 0, and is W by W across. The cloth is laid flat on each
  * of its faces at the same scale, its tows along and across the beam, a whole number of them to a side. */
 function beamShape(length: number) {
-  const shape = new RoundedBoxGeometry(length, W, W, 3, 0.028);
+  const shape = new RoundedBoxGeometry(length, W, W, 5, EDGE);
   const position = shape.attributes.position, uv = shape.attributes.uv;
   const perFace = position.count / 6;
   for (let index = 0; index < position.count; index += 1) {
@@ -213,7 +275,7 @@ function beamShape(length: number) {
   return shape;
 }
 
-function Object3D({ live }: { live: TribarLive }) {
+function Object3D({ live, onCloth }: { live: TribarLive; onCloth?: () => void }) {
   const turn = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const sweep = useRef<THREE.PointLight>(null);
@@ -223,10 +285,43 @@ function Object3D({ live }: { live: TribarLive }) {
   /* The stub's cut: the plane x - y = W in the object's own frame, kept in the world's frame every frame. */
   const cut = useMemo(() => new THREE.Plane(), []);
   const own = useMemo(() => new THREE.Plane(new THREE.Vector3(-1, 1, 0).normalize(), W / Math.SQRT2), []);
-  const carbon = useCarbon(cut);
+  const cloth = useCloth();
+  const carbon = useCarbon(cloth, cut);
   const shape = useMemo(() => beamShape(RUN), []);
-  const stubInside = useMemo(() => new THREE.MeshBasicMaterial({ color: "#1c1e22", side: THREE.BackSide, clippingPlanes: [cut] }), [cut]);
-  const { camera, size, gl, invalidate } = useThree();
+  const stubInside = useMemo(() => new THREE.MeshBasicMaterial({ color: "#0b0c0e", side: THREE.BackSide, clippingPlanes: [cut] }), [cut]);
+  /* The face the cut leaves on the stub, closed with the same cloth: a rectangle, a beam's side one way and its diagonal
+   * the other, in the cut's own plane. From the logo's direction it is seen edge-on, so it is not seen. */
+  const cap = useMemo(() => {
+    const face = new THREE.PlaneGeometry(W * Math.SQRT2 - EDGE, W - EDGE);
+    const uv = face.attributes.uv;
+    for (let index = 0; index < uv.count; index += 1) uv.setXY(index, uv.getX(index) * Math.SQRT2, uv.getY(index));
+    const along = new THREE.Vector3(1, 1, 0).normalize(), across = new THREE.Vector3(0, 0, 1), out = new THREE.Vector3(1, -1, 0).normalize();
+    // the plane's own x, y and normal are (along, across, along x across), and the last must point out of the stub
+    const facing = new THREE.Vector3().crossVectors(along, across);
+    if (facing.dot(out) < 0) along.negate();
+    face.applyMatrix4(new THREE.Matrix4().makeBasis(along, across, new THREE.Vector3().crossVectors(along, across)));
+    face.translate(1.5 * W, 0.5 * W, 0.5 * W);
+    return face;
+  }, []);
+  const { camera, size, gl, scene, invalidate } = useThree();
+
+  /* The studio, turned into the blurred copies of itself a rough surface mirrors, and given to the scene as its light. */
+  useLayoutEffect(() => {
+    const picture = studio();
+    const maker = new THREE.PMREMGenerator(gl);
+    const room = maker.fromEquirectangular(picture);
+    scene.environment = room.texture;
+    picture.dispose();
+    maker.dispose();
+    invalidate();
+    return () => {
+      scene.environment = null;
+      room.dispose();
+    };
+  }, [gl, scene, invalidate]);
+  useEffect(() => {
+    if (carbon) onCloth?.();
+  }, [carbon, onCloth]);
 
   useLayoutEffect(() => {
     gl.localClippingEnabled = true;
@@ -290,26 +385,22 @@ function Object3D({ live }: { live: TribarLive }) {
       <group ref={turn}>
         <group matrix={MIRROR} matrixAutoUpdate={false}>
           <group ref={body} position={[-PIVOT.x, -PIVOT.y, -PIVOT.z]}>
-            <mesh geometry={shape} material={carbon.whole} />
-            <mesh geometry={shape} material={carbon.whole} position={[RUN, 0, 0]} quaternion={THIRD} />
-            <mesh geometry={shape} material={carbon.whole} position={[RUN, RUN, 0]} quaternion={TWO_THIRDS} />
-            {/* the stub that closes the corner; where the cut opens it, its inside is drawn dark and flat, as a cut face */}
-            <mesh geometry={shape} material={carbon.stub} position={[RUN, RUN, RUN]}>
-              <mesh geometry={shape} material={stubInside} />
-            </mesh>
+            {carbon ? (
+              <>
+                <mesh geometry={shape} material={carbon.whole} />
+                <mesh geometry={shape} material={carbon.whole} position={[RUN, 0, 0]} quaternion={THIRD} />
+                <mesh geometry={shape} material={carbon.whole} position={[RUN, RUN, 0]} quaternion={TWO_THIRDS} />
+                {/* the stub that closes the corner; where the cut opens it, its inside is drawn dark and flat, as a cut face */}
+                <mesh geometry={shape} material={carbon.stub} position={[RUN, RUN, RUN]}>
+                  <mesh geometry={shape} material={stubInside} />
+                  <mesh geometry={cap} material={carbon.whole} />
+                </mesh>
+              </>
+            ) : null}
           </group>
         </group>
       </group>
       <pointLight ref={sweep} intensity={16} decay={2} color="#ffffff" />
-      <Environment resolution={256}>
-        <color attach="background" args={["#474a52"]} />
-        {/* Each of the three kinds of face the eye sees mirrors one part of the room: the faces that look left, the faces
-            that look up and to the right, the faces that look down and to the right. A light in each part, of its own
-            strength, gives the three their three tones: light, middle and dark, as a drawing of a solid would. */}
-        <Lightformer form="rect" intensity={1.3} color="#ffffff" position={[-8.6, 1.7, 1.7]} scale={[13, 13, 1]} onUpdate={(self) => self.lookAt(0, 0, 0)} />
-        <Lightformer form="rect" intensity={0.8} color="#eef1f6" position={[1.7, 1.7, -8.6]} scale={[13, 13, 1]} onUpdate={(self) => self.lookAt(0, 0, 0)} />
-        <Lightformer form="rect" intensity={0.34} color="#d1d5db" position={[1.7, -8.6, 1.7]} scale={[13, 13, 1]} onUpdate={(self) => self.lookAt(0, 0, 0)} />
-      </Environment>
     </>
   );
 }
@@ -341,6 +432,16 @@ function Pace({ onSlow }: { onSlow?: () => void }) {
  * draws it too slowly to keep the page smooth (`onSlow`), keeps the still picture under it (components/site/hero.tsx). */
 export default function Tribar({ live, onReady, onSlow }: { live: TribarLive; onReady?: () => void; onSlow?: () => void }) {
   const [loop, setLoop] = useState<"always" | "never">("always");
+  /** The cloth's pictures are here and the object is drawn in them: only then is the scene shown, and its pace watched. */
+  const [dressed, setDressed] = useState(false);
+  const told = useRef(onReady);
+  useEffect(() => {
+    told.current = onReady;
+  }, [onReady]);
+  const onCloth = useMemo(() => () => {
+    setDressed(true);
+    told.current?.();
+  }, []);
   useEffect(() => {
     const watch = window.setInterval(() => setLoop(live.seen ? "always" : "never"), 300);
     return () => window.clearInterval(watch);
@@ -352,12 +453,11 @@ export default function Tribar({ live, onReady, onSlow }: { live: TribarLive; on
       dpr={[1, 2]}
       gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
       camera={{ position: [40, 40, 40], near: 0.1, far: 200, zoom: 100 }}
-      onCreated={() => onReady?.()}
       style={{ position: "absolute", inset: 0 }}
       aria-hidden="true"
     >
-      <Object3D live={live} />
-      <Pace onSlow={onSlow} />
+      <Object3D live={live} onCloth={onCloth} />
+      {dressed ? <Pace onSlow={onSlow} /> : null}
     </Canvas>
   );
 }
