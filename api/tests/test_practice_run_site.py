@@ -164,3 +164,52 @@ def test_a_plate_with_its_sizes_goes_whole_to_the_parts_page_where_the_deploymen
     with pytest.raises(run.Ended, match="first draft"):  # the switch off: a first draft on the plate's page, as before
         drafted._front_door("A 400 x 300 mm plate ...", [])
     assert box.asked[-1]["platesOnModel"] is False
+
+
+def made_up_request(words: int) -> dict:
+    return {"model": "claude-opus-5-5", "max_tokens": 800, "messages": [{"role": "user", "content": "word " * words}]}
+
+
+def test_a_round_that_does_not_fit_the_budget_whole_asks_the_requests_that_fit_cheapest_first(tmp_path):
+    from assistant_live_common import Spend, Store
+
+    store = Store(tmp_path)
+    wanted = {"long": made_up_request(4000), "short": made_up_request(10), "middle": made_up_request(1500)}
+    each = {key: Spend.estimate(params, True) for key, params in wanted.items()}
+    spend = Spend(each["short"] + each["middle"] + 0.001)
+    assert list(run.fitting(wanted, store, spend, True)) == ["short", "middle"], "the cheapest that fit, never the whole round"
+    store.put("short", {"made": "up"})
+    assert list(run.fitting(wanted, store, Spend(each["middle"] + 0.001), True)) == [], "one request alone is held to its full price"
+    assert run.fitting(wanted, store, Spend(100.0), True) == {}, "a round that fits whole is not cut"
+
+
+def test_the_runner_asks_what_fits_works_on_and_names_the_attempt_that_never_fits(tmp_path, monkeypatch):
+    from assistant_live_common import Capture, Spend, Store
+
+    store = Store(tmp_path)
+    requests = {"one": made_up_request(10), "two": made_up_request(6000)}
+
+    class Asking(run.Attempt):
+        def run(self):
+            key = self.problem["id"]
+            if store.get(key) is None:
+                raise Capture(key, requests[key])
+            return {"id": key, "ended": "answered"}
+
+    def resolve(client, wanted, store, spend, *, batch):  # as the real one, with each answer costing a part of its estimate
+        missing = {k: p for k, p in wanted.items() if store.get(k) is None}
+        estimate = sum(Spend.estimate(p, batch and len(missing) > 1) for p in missing.values())
+        spend.reserve(estimate, len(missing))
+        spend.release(estimate)
+        for key in missing:
+            store.put(key, {"made": "up"})
+        spend.dollars += estimate / 3
+
+    monkeypatch.setattr(run, "resolve", resolve)
+    budget = Spend.estimate(requests["one"], False) + 0.0001
+    assert Spend.estimate(requests["one"], True) + Spend.estimate(requests["two"], True) > budget, "the whole round does not fit"
+    args = argparse.Namespace(model="claude-opus-5-5", cost_cap=0.3, fast_features="", agents_plan=False, plates_on_model=False,
+                              start_on_model=False, jobs=1, dry_run=False, batch=True)
+    done, _ = run.attempts([{"id": "one"}, {"id": "two"}], store, Spend(budget), None, None, args, Asking)
+    assert done["one"] == {"id": "one", "ended": "answered"}, "the request that fits is asked and its attempt works on"
+    assert "stopped at the budget" in done["two"]["ungraded"], "the one that never fits is named, not scored"

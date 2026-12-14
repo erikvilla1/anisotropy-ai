@@ -794,15 +794,40 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
             return done, {}
         if args.dry_run:
             return done, {k: p for k, p in wanted.items() if store.get(k) is None}
-        try:
-            resolve(client, wanted, store, spend, batch=args.batch)
-        except OverBudget as exc:  # the attempts that ended are graded; the others are named, not scored
-            for problem in problems:
-                done.setdefault(problem["id"], {"id": problem["id"], "ungraded": f"stopped at the budget before it ended ({exc})"})
-            return done, {}
+        asked: dict[str, dict[str, Any]] = wanted
+        while True:
+            try:
+                resolve(client, asked, store, spend, batch=args.batch)
+                break
+            except OverBudget as exc:
+                # a round that does not fit whole asks the requests that fit, and the attempts left wait a round (ADR-0212 amendment 7)
+                asked = fitting(asked, store, spend, args.batch)
+                if asked:
+                    print(f"round {n + 1}: the round's estimate passes the budget; asking the {len(asked)} requests that fit", flush=True)
+                    continue
+                for problem in problems:  # nothing fits: the attempts that ended are graded; the others are named, not scored
+                    done.setdefault(problem["id"], {"id": problem["id"], "ungraded": f"stopped at the budget before it ended ({exc})"})
+                return done, {}
     for problem in problems:
         done.setdefault(problem["id"], {"id": problem["id"], "ended": f"not ended after {MOST_ROUNDS} rounds", "requests": [], "questions": []})
     return done, {}
+
+
+def fitting(wanted: dict[str, dict[str, Any]], store: Store, spend: Spend, batch: bool) -> dict[str, dict[str, Any]]:
+    """The requests of a round not answered yet that fit what is left of the budget on their estimates, cheapest first (ADR-0212
+    amendment 7). The estimates are on the high side (no prompt cache, a long answer), so a round refused whole may fit in part; the
+    budget is still never passed, as each part is reserved on its estimate. One request alone is not batched, so it is held to its
+    full price. Strictly fewer than the requests not answered, so asking again ends."""
+    missing = sorted((Spend.estimate(params, batch), key) for key, params in wanted.items() if store.get(key) is None)
+    left, total, part = spend.budget - spend.dollars - spend.reserved, 0.0, {}
+    for estimate, key in missing:
+        if total + estimate > left:
+            break
+        total += estimate
+        part[key] = wanted[key]
+    if len(part) == 1 and Spend.estimate(next(iter(part.values())), False) > left:
+        return {}
+    return part if len(part) < len(missing) else {}
 
 
 def solved_setup(setup: dict[str, Any], solve_step: dict[str, Any]) -> dict[str, Any]:
