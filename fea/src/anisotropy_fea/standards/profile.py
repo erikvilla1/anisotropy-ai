@@ -227,5 +227,5 @@ def is_tape(subject: Subject) -> bool | None:
 
 
 # The library's families by matrix: every family a record carries must be in one of the two (tests/test_standards.py holds it).
-POLYMER_FAMILIES = ("Carbon / epoxy", "Glass / epoxy", "Carbon / PEEK", "Carbon / cyanate ester")
-OTHER_FAMILIES = ("Sandwich cores",)
+POLYMER_FAMILIES = ("Carbon / epoxy", "Glass / epoxy", "Carbon / PEEK", "Carbon / PAEK", "Carbon / cyanate ester")
+OTHER_FAMILIES = ("Sandwich cores", "Structural adhesive")

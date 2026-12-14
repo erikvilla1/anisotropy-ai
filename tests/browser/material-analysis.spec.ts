@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 test("curated lookup has dated original references, dual units and no classroom fallback", async ({ page }) => {
   await page.goto("/library");
-  await expect(page.getByText("26 materials", { exact: true })).toBeVisible();
+  await expect(page.getByText("48 materials", { exact: true })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "English / imperial converted" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "SI / metric as printed" })).toBeVisible();
   await expect(page.locator(".units-note")).toContainText("Converted values are calculated from the printed values");
@@ -89,7 +89,7 @@ test("carbon qualification exports its complete elastic set and supporting speci
 
 test("IM7 / 8552 offers the NASA 2023 dataset beside the NCAMP record without changing the material count", async ({ page }) => {
   await page.goto("/library");
-  await expect(page.getByText("26 materials", { exact: true })).toBeVisible();
+  await expect(page.getByText("48 materials", { exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: "Search materials" }).fill("IM7 / 8552");
   await expect(page.getByRole("heading", { name: "IM7 / 8552", exact: true })).toBeVisible();
   await expect(page.locator('[data-property="E1t"]')).toContainText("22.99 Msi"); // the normalized means, listed first (ADR-0164)
@@ -143,4 +143,16 @@ test("the dissertation's values link only to a search, which says it is one (dec
   const links = page.locator('.cited-properties a[href*="escholarship.org"]');
   await expect(links).toHaveCount(1);
   await expect(links).toContainText("Search escholarship.org");
+});
+
+test("a structural adhesive shows its shear values and offers its hot-wet dataset (ADR-0230)", async ({ page }) => {
+  await page.goto("/library");
+  await page.getByRole("textbox", { name: "Search materials" }).fill("FM 300");
+  await expect(page.getByRole("heading", { name: "FM 300", exact: true }).first()).toBeVisible();
+  await expect(page.locator('[data-property="tau-apparent"]')).toContainText("6.8042 ksi");
+  await expect(page.locator('[data-property="G-adhesive"]')).toContainText("0.1150 Msi");
+  await page.getByRole("combobox", { name: "Property dataset" }).selectOption("faa-ar-02-97-fm-300-2002-etw-measured-v1");
+  await expect(page.locator('[data-property="tau-apparent"]')).toContainText("5.0003 ksi");
+  await expect(page.locator('[data-property="G-adhesive"]')).toContainText("0.0826 Msi");
+  await expect(page.locator('[data-property="tau-apparent"] a')).toHaveAttribute("href", /dot_94272_DS1\.pdf#page=21$/);
 });
