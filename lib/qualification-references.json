@@ -359,5 +359,53 @@
     "url": "https://quicksearch.dla.mil/qsDocDetails.aspx?ident_number=53882",
     "accessed": "2026-10-10",
     "rights": "public-domain"
+  },
+  "mtm45-hts40-data": {
+    "id": "ncamp-hts40-mtm45-1-data",
+    "title": "Cytec (formerly Advanced Composites Group) MTM45-1/HTS(12K)-145-32%RW 12K HTS5631 unidirectional · qualification material property data report",
+    "publisher": "Wichita State University · NIAR / NCAMP",
+    "date": "2016-03-25",
+    "revision": "CAM-RP-2009-010 · Rev B",
+    "page": 24,
+    "role": "Measured property data",
+    "url": "https://www.wichita.edu/industry_and_defense/NIAR/Research/cytec-mtm45-1/12K-HTS5631-Unidirectional-HTS40-2.pdf",
+    "accessed": "2026-12-14",
+    "rights": "open-publisher"
+  },
+  "nct4708-data": {
+    "id": "ncamp-mr60h-nct4708-data",
+    "title": "Newport Adhesives and Composites NCT4708 MR60H 300gsm 38% RC unidirectional · qualification material property data report",
+    "publisher": "Wichita State University · NIAR / NCAMP",
+    "date": "2011-08-19",
+    "revision": "CAM-RP-2010-041 · Rev A",
+    "page": 31,
+    "role": "Measured property data",
+    "url": "https://www.wichita.edu/industry_and_defense/NIAR/Research/newport-nct4708/4708-Unitape-2.pdf",
+    "accessed": "2026-12-14",
+    "rights": "open-publisher"
+  },
+  "3960-data": {
+    "id": "ncamp-t1100g-3960-data",
+    "title": "Toray 3960/T1100GC 71E Gr 192 RC 33.5% 24K unidirectional slit tape (0.25 inch) · qualification material property data report",
+    "publisher": "Wichita State University · NIAR / NCAMP",
+    "date": "2026-01-02",
+    "revision": "CAM-RP-2023-002 · Rev B",
+    "page": 33,
+    "role": "Measured property data",
+    "url": "https://www.wichita.edu/industry_and_defense/NIAR/Documents/Toray-3960-T1100G-Uni-Qualification-CAM-RP-2023-002-RevB-MPDR-1.2.2026.pdf",
+    "accessed": "2026-12-14",
+    "rights": "open-publisher"
+  },
+  "tc1225-data": {
+    "id": "ncamp-t700gc-tc1225-data",
+    "title": "Toray Cetex TC1225 (LM PAEK) T700GC 145 gsm 34% RC unsized fiber unidirectional slit tape (0.25 inch) · qualification material property data report",
+    "publisher": "Wichita State University · NIAR / NCAMP",
+    "date": "2026-02-24",
+    "revision": "CAM-RP-2025-016 · Rev A",
+    "page": 29,
+    "role": "Measured property data",
+    "url": "https://www.wichita.edu/industry_and_defense/NIAR/Documents/Toray-TC1225-LM-PAEK-T700GC-UNI-Qualification-CAM-RP-2025-016-RevA-2.24.2026-MPDR-Final.pdf",
+    "accessed": "2026-12-14",
+    "rights": "open-publisher"
   }
 }

@@ -139,6 +139,30 @@
    "woven": false
   },
   {
+   "id": "hts40-mtm45-1",
+   "name": "HTS40 / MTM45-1",
+   "strengths": true,
+   "woven": false
+  },
+  {
+   "id": "mr60h-nct4708",
+   "name": "MR60H / NCT4708",
+   "strengths": true,
+   "woven": false
+  },
+  {
+   "id": "t1100g-3960",
+   "name": "T1100G / 3960",
+   "strengths": true,
+   "woven": false
+  },
+  {
+   "id": "t700gc-tc1225",
+   "name": "T700GC / TC1225",
+   "strengths": true,
+   "woven": false
+  },
+  {
    "id": "as4-8552s-pw",
    "name": "AS4 PW / 8552S",
    "strengths": false,

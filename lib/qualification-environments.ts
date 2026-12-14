@@ -5,7 +5,8 @@ import { propertySymbol } from "./property-symbols";
 // The cold, hot and hot-wet columns of the NCAMP reports whose room-temperature column the library already holds (ADR-0229).
 // Each environment is a dataset of its own beside the room-temperature record, from the same report: its values are the measured
 // means of the report's Table 2-1 for that environment, each cited to the individual test summary page that prints the same value
-// in the same environment's column (the back-calculated longitudinal compression, printed only in Table 2-1, is cited there).
+// in the same environment's column (a longitudinal strength back-calculated from cross-ply tests, printed only in Table 2-1, is
+// cited there).
 // lib/qualification-environments.json holds the values exactly as printed; tests/qualification-environments.test.ts holds every
 // environment to its room-temperature record (labels, units, methods, the source) so the two cannot drift apart.
 
@@ -54,7 +55,7 @@ function environmentDataset(base: CitedMaterial, report: Report, environment: En
     const like = key === "F12-max" ? shear : byKey.get(key);
     if (!like) throw new Error(`${base.datasetId}: no room-temperature property to take ${key}'s label from`);
     const value = Number(printed);
-    const derived = key === "F1c-derived";
+    const derived = key === "F1c-derived" || key === "F1t-derived";
     return {
       key, value, unit: like.unit, symbol: key === "F12-max" ? propertySymbol("F12") : like.symbol ?? propertySymbol(key),
       label: key === "F12-max" ? shearMax.label : like.label, basis: key === "F12-max" ? shearMax.basis : like.basis,

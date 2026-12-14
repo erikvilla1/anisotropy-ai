@@ -1,6 +1,6 @@
 # ADR-0229: A qualification report's cold, hot and hot-wet columns are datasets of their own beside its room-temperature record, each marked with its test environment
 
-- Status: Proposed
+- Status: Proposed; four systems new to the library entered the same way since amendment 1
 - Date: 2026-12-14
 - Decided by: Founder, 2026-12-13 ("Yes let's start it", on the card "Material library first": NCAMP systems, hot/wet and cold values, each value with its page, as a data PR; and "Ok I approve" for reading nine NCAMP reports) | Drafted by: Claude Code
 - Related: [ADR-0018](ADR-0018-source-rights-classes.md), [ADR-0020](ADR-0020-material-library-as-engine-input.md), [ADR-0126](ADR-0126-a-wings-margins-use-the-b-basis-strengths-of-the-materials-public-qualification-report-kept-as-a-dataset-of-their-own-beside-its-means.md), [ADR-0164](ADR-0164-im7-8552-defaults-to-ncamps-normalized-means-fibre-dominated-values-normalized-to-the-nominal-ply-the-measured-means-kept-as-a-dataset.md), [ADR-0211](ADR-0211-every-agent-searches-one-shelf-our-pages-the-librarys-materials-in-words-and-our-own-worked-examples-ranked-by-words-each-result-with-its-source.md), `lib/qualification-environments.ts`, `lib/qualification-environments.json`, `engine/src/anisotropy_engine/library.py`, `api/src/anisotropy_api/theory.py`
@@ -47,3 +47,34 @@ Every material in the library held values at room temperature only. A part that 
 
 - A value in an environment dataset differs from its report's page (the tests hold the printed figures; a reader of the PDF finds the difference).
 - An agent checks a part said to run hot and wet with the room-temperature dataset when this one exists (a bank question or a practice run shows it).
+
+## Amendment 1, 2026-12-14 (four NCAMP systems new to the library, entered the same way; a longitudinal tensile strength backed out of cross-ply tests)
+
+**Context.** The founder's card asked for NCAMP systems as well as hot/wet and cold values. Four of the nine reports read for this
+record describe systems the library did not hold: HTS40 / MTM45-1 (CAM-RP-2009-010 Rev B), MR60H / NCT4708 (CAM-RP-2010-041 Rev A),
+T1100G / 3960 (CAM-RP-2023-002 Rev B) and T700GC / TC1225, a low-melt PAEK thermoplastic (CAM-RP-2025-016 Rev A). Each states its data
+is "intended for general distribution to the public". The HTS40 / MTM45-1 report gives no direct longitudinal tensile strength: its
+Table 2-1 (p. 24) gives F1t only as a back-out from [0/90] cross-ply tests with the [0] modulus.
+
+**Options.** (a) Enter each as a room-temperature record (the measured RTD or RTA column) with its other environments as datasets of
+their own, as the decision does for the five systems already held. (b) Enter the room-temperature record only: rejected, the founder
+asked for the hot/wet and cold values. (c) Leave HTS40 / MTM45-1 without strengths, as F1t has no direct value: rejected, the report's
+back-out is its own lamina value and the library already takes F1c from the same kind of back-out (`F1c-derived`).
+
+**Decision.** (a). The four records are `lib/qualification-materials.ts` `qualifiedMTM45HTS40`, `qualifiedNCT4708`, `qualified3960` and
+`qualifiedTC1225`, with 13 environment datasets in `lib/qualification-environments.json` (176 values). A back-calculated longitudinal
+tensile strength is kept as `F1t-derived` ("Derived lamina mean") and the engine reads F1 from it when no `F1t` exists, as it reads F1c
+from `F1c-derived` (`engine/src/anisotropy_engine/library.py`). The TC1225 report's 400 °F column is marked "for informational purposes
+only" (p. 29) and is not entered; HTS40 / MTM45-1's ETD column holds only a short-beam strength and is not entered. The MR60H / NCT4708
+back-out has two equations in Table 2-1; the record takes MIL-HDBK-17-1F eq. 2.4.2.1 (d), the one printed for every environment, and
+names (e) in its details. V-notched shear values (ASTM D5379) of the 3960 report are not entered; the shear values are ASTM D3518's,
+as for every other NCAMP record. The bank question "a toughened carbon tape" no longer pins IM7 / 8552: no library record says
+"toughened", so which carbon tape the words find first is not a fact the search can know; it now checks that a unidirectional
+carbon/epoxy material is found, as its live judge asks.
+
+**Evidence.** Every value was read from Table 2-1 by word position and found again in the same environment's measured column of its
+individual test summary page (a back-out printed only in Table 2-1 is cited there); no mismatch. `tests/curated-materials.test.ts`
+("the four NCAMP systems entered in December 2026 …") holds key values, each report's SHA-256, and that no normalized value is exported;
+`engine/tests/test_library.py` holds the F1t back-out and an ambient record's hot-wet dataset. Run 2026-12-14: `npx tsx --test
+tests/*.test.ts` 1168 pass; engine `tests/test_library.py` 20 passed; API library, shelf, wing and repair tests pass; MCP server 427
+passed, 3 skipped.

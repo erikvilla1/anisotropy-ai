@@ -11,15 +11,15 @@ from anisotropy_engine.units import DEG_F, INCH, PSI
 CASES = Path(__file__).parents[1] / "validation" / "cases"
 
 
-def test_library_file_is_a_schema_1_export_with_the_26_public_materials():
+def test_library_file_is_a_schema_1_export_with_the_30_public_materials():
     data = load_library()
     assert data["schemaVersion"] == 1
     ids = {d["materialId"] for d in data["datasets"]}
-    assert len(ids) == 26
+    assert len(ids) == 30
     assert len({d["datasetId"] for d in data["datasets"]}) == len(data["datasets"])
     summaries = list_datasets()
     assert {s["material_id"] for s in summaries} == ids
-    assert sum(s["primary"] for s in summaries) == 26
+    assert sum(s["primary"] for s in summaries) == 30
 
 
 def test_im7_8552_measured_means_convert_printed_units_to_si():
@@ -147,6 +147,25 @@ def test_a_shear_maximum_before_5_percent_strain_gives_f6_when_the_report_has_no
     cold = library_material("im7-8552", "ncamp-im7-8552-2019-ctd-measured-v1")
     assert cold.value("F6").key == "F12-max"
     assert cold.lamina.strengths.F6 == pytest.approx(16.56 * 1e3 * PSI)
+
+
+def test_a_cross_ply_back_out_gives_f1t_when_the_report_has_no_direct_tensile_strength():
+    # ADR-0229 amendment 1: HTS40 / MTM45-1 (NCAMP CAM-RP-2009-010 Rev B) gives F1t only from [0/90] cross-ply tests, Table 2-1 p. 24
+    m = library_material("hts40-mtm45-1")
+    assert m.value("F1t").key == "F1t-derived" and m.value("F1t").basis == "Derived lamina mean"
+    assert m.lamina.strengths.F1t == pytest.approx(306.84 * 1e3 * PSI)
+    hot_wet = library_material("hts40-mtm45-1", "ncamp-hts40-mtm45-1-2016-etw2-measured-v1")  # 250 °F wet
+    assert hot_wet.lamina.strengths.F1t == pytest.approx(317.64 * 1e3 * PSI)
+    assert hot_wet.lamina.E2 < m.lamina.E2
+
+
+def test_an_ambient_room_temperature_record_keeps_its_hot_wet_dataset_beside_it():
+    # T1100G / 3960 (NCAMP CAM-RP-2023-002 Rev B): RTA is 70 °F in laboratory air; ETW2 is 250 °F after moisture equilibrium
+    rta = find_dataset("t1100g-3960", "ncamp-t1100g-3960-2026-rta-measured-v1")
+    assert rta["environment"] == {"code": "RTA", "temperatureF": 70, "moisture": "ambient"}
+    etw2 = library_material("t1100g-3960", "ncamp-t1100g-3960-2026-etw2-measured-v1")
+    assert etw2.lamina.E2 == pytest.approx(0.6996 * 1e6 * PSI)
+    assert etw2.value("F2c").page == 40 and etw2.value("F2c").source_value == 15.45
 
 
 def test_datasets_without_an_elastic_input_set_are_refused_with_the_reason():

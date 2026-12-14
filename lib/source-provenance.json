@@ -173,5 +173,25 @@
     "sha256": "1f90f7f2520da6c4fd8e192b95b0f0f1baca86e42ef02a480038ed5e26896686",
     "verification": "Original publisher PDF downloaded; cover and Table 3-1 (p. 33) visually checked; distribution sentence on p. 9.",
     "rightsEvidence": "NCAMP states the data \"is intended for general distribution to the public\" (report p. 9) and the cover carries Distribution Statement A. Linked, not copied."
+  },
+  "ncamp-hts40-mtm45-1-data": {
+    "sha256": "d98632558d2ae5ac63e2b22ab5ff8cbe8a5eab5906bdc255aaaecdf7e3c4f5bc",
+    "verification": "Original publisher PDF downloaded; cover, p. 8 distribution statement, environment definitions (p. 20), CPT (p. 22), Table 2-1 (p. 24), pp. 26-31, 35 and 40 read; every value checked in its environment's measured column of the test summary.",
+    "rightsEvidence": "NCAMP states the data \"is intended for general distribution to the public\" (report p. 8). Linked, not copied."
+  },
+  "ncamp-mr60h-nct4708-data": {
+    "sha256": "beea83a89e6c6a5d479346bd5becf377490b2d0c58594de9d851b035729713ff",
+    "verification": "Original publisher PDF downloaded; cover, p. 9 distribution statement, environment definitions (p. 23), CPT (p. 29), Table 2-1 (p. 31), pp. 33-40 read; every value checked in its environment's measured column of the test summary.",
+    "rightsEvidence": "NCAMP states the data \"is intended for general distribution to the public\" (report p. 9). Linked, not copied."
+  },
+  "ncamp-t1100g-3960-data": {
+    "sha256": "574a0368c89bc3c2d72b6ce9c3fa7e4112bdffdf4768a9ef6dc7575a7d9555b6",
+    "verification": "Original publisher PDF downloaded; cover, p. 10 distribution statement, environment definitions (p. 28), CPT (p. 32), Table 2-1 (p. 33), pp. 37-41 and 50 read; every value checked in its environment's measured column of the test summary.",
+    "rightsEvidence": "NCAMP states the data \"is intended for general distribution to the public\" (report p. 10) and the cover carries Distribution Statement A. Linked, not copied."
+  },
+  "ncamp-t700gc-tc1225-data": {
+    "sha256": "6738354802ac8888d8720341f5e8036e32efc2fd8fab570e9703328bec40417e",
+    "verification": "Original publisher PDF downloaded; cover, p. 9 distribution statement, environment definitions (p. 23), CPT (p. 27), Table 2-1 (p. 29), pp. 33-37 and 45 read; every value checked in its environment's measured column of the test summary.",
+    "rightsEvidence": "NCAMP states the data \"is intended for general distribution to the public\" (report p. 9) and the cover carries Distribution Statement A; Rev A changed the report from proprietary use to general distribution (p. 2). Linked, not copied."
   }
 }

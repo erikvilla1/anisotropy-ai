@@ -99,6 +99,8 @@ const ncampRecords: Record<string, { id: string; name: string }> = {
   "as4pw-data": { id: "as4-8552s-pw", name: "AS4 PW / 8552S" }, "as4pw-stats": { id: "as4-8552s-pw", name: "AS4 PW / 8552S" },
   "t650pw-data": { id: "t650-5320-1-pw", name: "T650 PW / 5320-1" }, "t650pw-stats": { id: "t650-5320-1-pw", name: "T650 PW / 5320-1" },
   "tc250-data": { id: "hts40-tc250", name: "HTS40 PW / TC250" }, "tc250-stats": { id: "hts40-tc250", name: "HTS40 PW / TC250" },
+  "mtm45-hts40-data": { id: "hts40-mtm45-1", name: "HTS40 / MTM45-1" }, "nct4708-data": { id: "mr60h-nct4708", name: "MR60H / NCT4708" },
+  "3960-data": { id: "t1100g-3960", name: "T1100G / 3960" }, "tc1225-data": { id: "t700gc-tc1225", name: "T700GC / TC1225" },
 };
 // MIL-HDBK-17-2F and its cancellation notice serve two historical records. The ASSIST record page
 // is monitored; the PDF itself is stamped per download, so a byte change is a review trigger only.

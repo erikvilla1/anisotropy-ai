@@ -12,7 +12,8 @@ Which recorded key supplies which engine quantity:
 
 - E1, E2, G12, nu12: the dataset's own `elasticInputs` map (tensile moduli and the tensile
   Poisson ratio for test reports; the single moduli of textbook tables).
-- Strengths, all five or none: F1t; F1c, or the cross-ply back-out F1c-derived when no direct
+- Strengths, all five or none: F1t, or the cross-ply back-out F1t-derived when the report gives no
+  direct value (ADR-0229 amendment 1); F1c, or the cross-ply back-out F1c-derived when no direct
   value exists; F2t; F2c; F6 from F12 (a V-notched beam or textbook shear strength) or from
   F12-5pct (ASTM D3518 at 5% strain), or from F12-max (ASTM D3518's maximum when the specimen failed before 5% strain; the
   same quantity of that test, ADR-0229). The 0.2% offset shear strength is never used as F6.
@@ -45,7 +46,7 @@ _TO_SI = {
     "%": (1e-2, "—"),
 }
 _MODULUS_UNITS = {"Pa", "MPa", "GPa", "psi", "ksi", "Msi"}
-_STRENGTH_KEYS = {"F1t": ("F1t",), "F1c": ("F1c", "F1c-derived"), "F2t": ("F2t",), "F2c": ("F2c",),
+_STRENGTH_KEYS = {"F1t": ("F1t", "F1t-derived"), "F1c": ("F1c", "F1c-derived"), "F2t": ("F2t",), "F2c": ("F2c",),
                   "F6": ("F12", "F12-5pct", "F12-max")}
 _ALPHA_KEYS = {"alpha1": ("alpha1",), "alpha2": ("alpha2",)}
 _THICKNESS_KEYS = ("tply", "tply-WT")
