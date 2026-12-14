@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- The practice runner keeps each drawing, solve, library find and page answer under the code that made it, so a fix to the solver or the page is made again at the next run, never replayed from older code (ADR-0212 amendment 5).
 - The part planner holds a part at a hole's bore (clamped, pinned or in chosen freedoms, as a piece of the whole hole) and on one edge of its own outline, each offered by the server with its size and the side of the wall it lies on; a flat airfoil-shaped part's first axis is its chord, so "0 deg along the chord" is read (ADR-0171 amendment 20, proposed). Three questions join the part bank.
 - The part planner states an end moment, edges held in the freedoms the sentence names ("out-of-plane only", "built in against rotation but free to slide in the plane") and a fastening said solid as a clamp; a load or pressure at which the first ply fails, asked with no size, is found on a reference load of 1 of the unit asked; a panel's middle is read when its centre deflection is asked; and the part page reads "the maximum-stress strength ratio" as the criterion and "does it reach the factor of safety" as a verdict (ADR-0171 amendment 19, proposed). Five questions join the part bank.
 - A stage picked up again with the engineer's answer no longer keeps the line written before the answer, which could say what the answer changed: code writes its line (ADR-0191 amendment 23, `orchestrator.answered_line`).
