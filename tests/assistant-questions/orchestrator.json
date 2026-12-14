@@ -3022,7 +3022,10 @@
        ],
        "from_result": false,
        "carries": [
-        "an L 100 mm tall and 80 mm deep, 30 mm wide and 3 mm thick"
+        "100 mm tall",
+        "80 mm deep",
+        "30 mm wide",
+        "3 mm thick"
        ]
       },
       {
