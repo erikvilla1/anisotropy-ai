@@ -293,15 +293,16 @@ def settled_agents(listed: list[Any], offered: set[str], part_held: bool) -> lis
     the layup. A stage that is no object, or names agents in no list, is left for the checks to refuse."""
     stages = [dict(entry) if isinstance(entry, dict) and isinstance(entry.get("agents"), list) else entry for entry in listed]
     named = [entry for entry in stages if isinstance(entry, dict) and isinstance(entry.get("agents"), list)]
-    for entry in named:
-        agents = entry["agents"]
-        if COMPOSITE_AGENT in agents and LAYUP_AGENT in agents and not any(COMPOSITE_WORK.search(q) for q in _words_of(entry)):
-            entry["agents"] = [a for a in agents if a != COMPOSITE_AGENT]
     if not part_held and LAYUP_AGENT in offered and not any(LAYUP_AGENT in entry["agents"] for entry in named):
         for entry in named:
             if SOLVE_AGENT in entry["agents"]:
                 entry["agents"] = [LAYUP_AGENT, *entry["agents"]]
                 break
+    # after the Layup agent is added, so a stage that named the Composite agent in its place is settled the same way (amendment 27)
+    for entry in named:
+        agents = entry["agents"]
+        if COMPOSITE_AGENT in agents and LAYUP_AGENT in agents and not any(COMPOSITE_WORK.search(q) for q in _words_of(entry)):
+            entry["agents"] = [a for a in agents if a != COMPOSITE_AGENT]
     return stages
 
 
