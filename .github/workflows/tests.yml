@@ -293,6 +293,15 @@ jobs:
           grep -q "Version" ccx-version.txt
           docker run --rm --network none anisotropy-solver:ci /app/fea/.venv/bin/python -c "import gmsh; print('Gmsh', gmsh.__version__)"
           docker run --rm --network none anisotropy-solver:ci tectonic --version
+      - name: The CalculiX built with PARDISO solves the public coupon's deck inside the image, network off (ADR-0056 amendment 15)
+        run: |
+          docker run --rm --network none anisotropy-solver:ci sh -c '
+            set -e; mkdir /tmp/pardiso && cd /tmp/pardiso
+            sed "s/^\*STATIC$/*STATIC, SOLVER=PARDISO/" /app/fea/checks/unnotched-im7-8552/decks/unnotched-im7-8552-nodal-ccx.inp > job.inp
+            grep -q "SOLVER=PARDISO" job.inp
+            MKL_THREADING_LAYER=GNU MKL_INTERFACE_LAYER=LP64 MKL_CBWR=AUTO OMP_NUM_THREADS=2 CCX_NPROC_EQUATION_SOLVER=2 /opt/calculix-pardiso/ccx -i job > job.log
+            grep "pardiso solver" job.log && grep -q "Job finished" job.log && test -s job.dat && test -s /opt/calculix-pardiso/MKL-LICENSE.txt
+            du -sh /opt/calculix-pardiso'
       - name: One public coupon job through the API, network off, to its package with the PDF
         run: |
           docker run -d --name api --network none -e ANISOTROPY_RUN_RECORDS=off \
