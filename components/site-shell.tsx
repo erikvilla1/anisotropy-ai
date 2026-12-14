@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Menu, X } from "lucide-re
 import { headerLinksToProjects, isAppPath, isCanvasPath, isPublicPath, primaryNav, sectionHref, shownSocialLinks, isBarePath } from "@/lib/site-nav";
 import { AT_TOP, headerAfterFocus, headerAfterLock, headerAfterScroll, type HeaderMemory, type HeaderPage, overDarkGround } from "@/components/header-scroll";
 import { company, footer, hero } from "@/lib/site-content";
+import { beatAt, frameAt, HELD } from "@/lib/site-graphics";
 import { CONTACT } from "@/lib/contact-mail";
 import "@/app/site.css";
 
@@ -144,20 +145,33 @@ const DARK_GROUNDS = ".an-band, .an-night, .an-repair, .an-footer";
 /** The bar's ground on the public page (ADR-0228 amendment 4; the lead's review of 2026-12-14): where the bar comes back
  * over one of the page's black grounds it is black, with its logo, links and button in the light ink. This reads, at
  * every scroll, whether the line across the bar's middle is inside one of those grounds, and writes `data-ground="dark"`
- * on the header when it is; app/site.css draws it. Two of the grounds are not black all the way: the band comes out of
- * the page's grey over its first third, and the industries go back to paper over the ramp at their foot. */
+ * on the header when it is; app/site.css draws it. Two of the grounds are not black all the way: the problem comes out
+ * of the page's grey over the ramp at its head, and the industries go back to paper over the ramp at their foot. And on
+ * the held stage (amendment 7) the problem lies over the whole window from the page's top, clear while the hero stands:
+ * it is a black ground from the stage's second frame, which is read from the scroll as the stage reads it. */
 function useHeaderGround(header: RefObject<HTMLElement | null>, active: boolean) {
   useEffect(() => {
     const element = header.current;
     if (!active || !element) return;
+    // the stage is held where the window allows it and motion is wanted (components/site/hero.tsx, app/site.css)
+    const held = window.matchMedia(`${HELD} and (prefers-reduced-motion: no-preference)`);
     let frame = 0;
     const read = () => {
       frame = 0;
       const grounds = Array.from(document.querySelectorAll<HTMLElement>(DARK_GROUNDS), (ground) => {
         const at = ground.getBoundingClientRect();
-        const top = ground.matches(".an-band") ? at.top + at.height * 0.32 : at.top;
+        if (ground.matches(".an-problem")) {
+          const stage = ground.closest<HTMLElement>(".an-stage");
+          if (stage && held.matches) {
+            const around = stage.getBoundingClientRect();
+            const span = around.height - window.innerHeight;
+            const through = span > 0 ? Math.min(1, Math.max(0, -around.top / span)) : 0;
+            return frameAt(beatAt(through)) > 0 ? { top: around.top, bottom: around.bottom } : { top: Infinity, bottom: -Infinity };
+          }
+          return { top: at.top + (Number.parseFloat(getComputedStyle(ground).getPropertyValue("--ramp")) || 0) * 0.55, bottom: at.bottom };
+        }
         const ramp = ground.matches(".an-industries-section") ? Number.parseFloat(getComputedStyle(ground, "::after").height) || 0 : 0;
-        return { top, bottom: at.bottom - ramp * 0.55 };
+        return { top: at.top, bottom: at.bottom - ramp * 0.55 };
       });
       if (overDarkGround(element.offsetHeight / 2, grounds)) element.dataset.ground = "dark";
       else delete element.dataset.ground;

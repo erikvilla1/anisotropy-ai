@@ -10,7 +10,7 @@ import { SiteContactForm } from "@/components/site/contact-form";
 import { LoopVideo } from "@/components/site/loop-video";
 import { CONTACT } from "@/lib/contact-mail";
 import { approach, contact, hero, industriesIntro, material, problem, repair, sections, services, servicesIntro, teamIntro, type SectionId } from "@/lib/site-content";
-import { basementMark, carbonTows, fieldLines, labMicroscopy, portraits, servicePictures } from "@/lib/site-media";
+import { basementMark, carbonTows, fieldLines, labMicroscopy, portraits, problemPictures, servicePictures, type Render } from "@/lib/site-media";
 import { team } from "@/lib/team";
 import "@/app/site.css";
 
@@ -61,6 +61,17 @@ function Head({ id, title, lede }: { id: SectionId; title: string; lede: string 
   );
 }
 
+/** The picture beside the problem's statement or beside one of its lines, on the section's black. */
+function ProblemFigure({ render, name }: { render: Render; name: string }) {
+  return (
+    <figure className="an-problem-figure" data-picture={name} data-reveal="picture">
+      <div className="an-picture">
+        <LoopVideo render={render} />
+      </div>
+    </figure>
+  );
+}
+
 /** The band that closes the first stage: carbon fiber, edge to edge and moving under its light, with the word the company
  * is named for. The picture is generated (lib/site-media.ts). */
 function FiberBand() {
@@ -84,13 +95,13 @@ function FiberBand() {
   );
 }
 
-/** The public site's one page (ADR-0228, redrawn in its amendment 1 from the logo out; amendments 2 to 4 are the lead's
+/** The public site's one page (ADR-0228, redrawn in its amendment 1 from the logo out; amendments 2 to 7 are the lead's
  * later reviews): who Anisotropy is, what it takes on and for whom, read top to bottom. lib/site-content.ts holds every word and
  * the sections' order.
  *
- *   the stage        the statement beside the logo's triangle in woven carbon; then the problem in its place, in two
- *                    frames, while the triangle turns, whole, a third of the way round at a time
- *   the band         carbon fiber, edge to edge, and the word the company is named for; the ground goes to black here
+ *   the stage        the statement beside the logo's triangle in carbon fiber; then, on black, the problem's statement
+ *                    and its four lines one at a time, each with a picture of its own beside it
+ *   the band         carbon fiber, edge to edge, and the word the company is named for
  *   services         what we take on, each with its photograph, on the photographs' own black
  *   the repair       one step-patch repair in five pictures, played by the scroll
  *   industries       aerospace and defense: aircraft, spacecraft, fins, on black; the ground comes back to paper after
@@ -133,15 +144,20 @@ export function SiteHome() {
           <ArrowDown size={16} />
         </p>
 
-        <section className="an-problem" id="problem" aria-labelledby="an-problem-title">
+        {/* on the pictures' black: the statement and each line has a picture of its own beside it (the lead's choice of
+            2026-12-14, ADR-0228 amendment 7) */}
+        <section className="an-problem an-night" id="problem" aria-labelledby="an-problem-title">
           <div className="an-problem-say">
-            <Label id="problem" />
-            <h2 className="an-title" id="an-problem-title" data-reveal="words" aria-label={problem.title} style={css({ "--i": 1 })}>
-              <Words text={problem.title} />
-            </h2>
-            <p className="an-lede" data-reveal style={css({ "--i": 2 })}>
-              {problem.lede}
-            </p>
+            <div className="an-problem-words">
+              <Label id="problem" />
+              <h2 className="an-title" id="an-problem-title" data-reveal="words" aria-label={problem.title} style={css({ "--i": 1 })}>
+                <Words text={problem.title} />
+              </h2>
+              <p className="an-lede" data-reveal style={css({ "--i": 2 })}>
+                {problem.lede}
+              </p>
+            </div>
+            <ProblemFigure render={problemPictures[problem.picture]} name={problem.picture} />
           </div>
           <div className="an-problem-list">
             {/* the section's label again, where the lines stand in a frame of their own (app/site.css, the held stage) */}
@@ -150,12 +166,15 @@ export function SiteHome() {
             </div>
             <ol className="an-headaches">
               {problem.headaches.map((item, index) => (
-                <li key={item.pain} className="an-headache" data-reveal style={css({ "--k": index })}>
-                  <p className="an-pain">{item.pain}</p>
-                  <p className="an-relief">
-                    <ArrowRight size={18} aria-hidden="true" />
-                    <span>{item.relief}</span>
-                  </p>
+                <li key={item.pain} className="an-headache" style={css({ "--k": index })}>
+                  <ProblemFigure render={problemPictures[item.picture]} name={item.picture} />
+                  <div className="an-headache-words" data-reveal>
+                    <p className="an-pain">{item.pain}</p>
+                    <p className="an-relief">
+                      <ArrowRight size={18} aria-hidden="true" />
+                      <span>{item.relief}</span>
+                    </p>
+                  </div>
                 </li>
               ))}
             </ol>

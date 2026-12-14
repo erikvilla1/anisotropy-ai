@@ -36,29 +36,36 @@ export const hero = {
   object: "The Anisotropy mark, a triangle of three beams, in woven carbon fiber",
 } as const;
 
+/** The picture beside the problem's statement and beside each of its lines (lib/site-media.ts has the pictures). */
+export type ProblemPicture = "direction" | "damage" | "indication" | "waiting" | "defend";
 export const problem = {
   title: "Composites do not behave like metal.",
   lede: "Their strength depends on direction. Their damage hides under the surface. And the repair manual rarely covers the damage you actually have. That direction-dependence has a name, and we took it.",
-  /** A headache a client brings, and what we do about it. */
+  picture: "direction",
+  /** A headache a client brings, what we do about it, and the picture that stands beside it. */
   headaches: [
     {
       pain: "Damage turned up, and the repair manual stops short of it.",
       relief: "We design the repair for the damage you have, and write up why it holds.",
+      picture: "damage",
     },
     {
       pain: "The scan shows an indication. Nobody can say whether it matters.",
       relief: "We size it, model it and tell you what it means for the part.",
+      picture: "indication",
     },
     {
       pain: "Your stress group is booked and the part is waiting.",
       relief: "Composites are all we do, so your problem is not queued behind someone else's.",
+      picture: "waiting",
     },
     {
       pain: "You got an answer, but not one you can defend.",
       relief: "Every number we hand over traces to an equation, a material source or a test.",
+      picture: "defend",
     },
   ],
-} as const;
+} as const satisfies { title: string; lede: string; picture: ProblemPicture; headaches: readonly { pain: string; relief: string; picture: ProblemPicture }[] };
 
 export type PictureId = "step-patch" | "wing" | "nde" | "laminate";
 export type Service = {

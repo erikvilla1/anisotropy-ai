@@ -587,9 +587,15 @@ html[data-an-seen] .an-stage {
   height: min(96vw, 78svh);
   margin-top: 8px;
 }
+/* The problem stands on the pictures' black (.an-night), and its statement and each of its lines has a picture of its
+ * own beside it (the lead's choice of 2026-12-14, "A picture for each problem": ADR-0228 amendment 7). The triangle is the
+ * hero's alone. In the plain run the page's grey goes into that black over the section's head, eased as the page's other
+ * ramps are: flat where it starts and flat where it ends, in fifteen stops. */
 .an-problem {
   order: 3;
-  padding: clamp(48px, 9vh, 120px) var(--an-gutter) clamp(72px, 14vh, 180px);
+  --ramp: clamp(200px, 36vh, 360px);
+  padding: calc(var(--ramp) * 0.8) var(--an-gutter) clamp(72px, 14vh, 180px);
+  background: linear-gradient(180deg, rgba(209, 213, 219, 1.000) 0.0%, rgba(209, 213, 219, 0.997) 7.1%, rgba(209, 213, 219, 0.977) 14.3%, rgba(209, 213, 219, 0.931) 21.4%, rgba(209, 213, 219, 0.855) 28.6%, rgba(209, 213, 219, 0.754) 35.7%, rgba(209, 213, 219, 0.632) 42.9%, rgba(209, 213, 219, 0.500) 50.0%, rgba(209, 213, 219, 0.368) 57.1%, rgba(209, 213, 219, 0.246) 64.3%, rgba(209, 213, 219, 0.145) 71.4%, rgba(209, 213, 219, 0.069) 78.6%, rgba(209, 213, 219, 0.023) 85.7%, rgba(209, 213, 219, 0.003) 92.9%, rgba(209, 213, 219, 0.000) 100.0%) top / 100% var(--ramp) no-repeat, #000000;
 }
 @media (min-width: 900px) {
   .an-stage {
@@ -604,16 +610,13 @@ html[data-an-seen] .an-stage {
   }
   .an-object {
     grid-column: 2;
-    grid-row: 1 / span 2;
-    position: sticky;
-    top: 0;
+    grid-row: 1;
     height: 100svh;
     margin: 0;
   }
   .an-problem {
-    grid-column: 1;
+    grid-column: 1 / -1;
     grid-row: 2;
-    padding-right: 0;
   }
 }
 .an-hero-inner {
@@ -803,10 +806,11 @@ html[data-an-seen] .an-stage {
   max-width: 30em;
 }
 /* The page's lists are parted by room, not by rules (the lead's review of 2026-12-14: too many lines across the site). */
+/* each line is one thing with its picture: close to it, and well apart from the next */
 .an-headaches {
   display: grid;
-  gap: clamp(26px, 4.4vh, 44px);
-  margin-top: clamp(40px, 7vh, 80px);
+  gap: clamp(72px, 13vh, 136px);
+  margin-top: clamp(64px, 11vh, 120px);
 }
 .an-pain {
   max-width: 24em;
@@ -831,6 +835,57 @@ html[data-an-seen] .an-stage {
   color: var(--an-ink);
 }
 
+/* A picture of the problem: beside the statement, and beside each line. On a narrow window it runs from edge to edge,
+ * under the statement and over each line; on a wide one it stands at the right of its words. Each is a studio render on
+ * black, so on this ground it has no frame (.an-night .an-picture fades its edges). Where the box is not the picture's own
+ * shape, each is held by where its subject is. */
+.an-problem-figure {
+  margin: clamp(28px, 5vh, 48px) calc(-1 * var(--an-gutter)) 0;
+}
+.an-headache .an-problem-figure {
+  margin-top: 0;
+  margin-bottom: 6px;
+}
+.an-problem-figure .an-picture {
+  aspect-ratio: 16 / 10;
+}
+.an-problem-figure[data-picture="direction"] .an-picture > * {
+  object-position: 100% 50%;
+}
+.an-problem-figure[data-picture="damage"] .an-picture > *,
+.an-problem-figure[data-picture="indication"] .an-picture > * {
+  object-position: 82% 50%;
+}
+/* the fibers run off the picture's right edge, so that edge is not faded, and their tips go out well before the words */
+.an-problem-figure[data-picture="direction"] .an-picture {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 30%), linear-gradient(180deg, transparent 0%, #000 9%, #000 91%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 30%), linear-gradient(180deg, transparent 0%, #000 9%, #000 91%, transparent 100%);
+}
+/* a micrograph is a light picture: taken down so that the words stay the lightest thing on the black */
+.an-problem-figure[data-picture="defend"] .an-picture > * {
+  filter: brightness(0.8);
+}
+@media (min-width: 900px) {
+  .an-problem-say,
+  .an-headache {
+    display: grid;
+    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+    align-items: center;
+    column-gap: clamp(24px, 3vw, 56px);
+  }
+  .an-problem-words,
+  .an-headache-words {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .an-problem-figure,
+  .an-headache .an-problem-figure {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0 calc(-1 * var(--an-gutter)) 0 0;
+  }
+}
+
 /* The section's label over the lines: only where the lines stand in a frame of their own (the held stage, below). */
 .an-problem-again,
 .an-problem-count {
@@ -853,7 +908,15 @@ html[data-an-seen] .an-stage {
     --beat: 0;
   }
   .an-js .an-stage > .an-object {
-    grid-row: 1;
+    position: sticky;
+    top: 0;
+  }
+  /* the triangle is the hero's alone: it goes with the hero under the black that comes over the window, and is taken
+   * away once that black is whole; back at the hero it is there at once, under the black as it clears */
+  .an-js .an-stage[data-frame="1"] > .an-object,
+  .an-js .an-stage[data-frame="2"] > .an-object {
+    visibility: hidden;
+    transition: visibility 0s linear 0.7s;
   }
   .an-js .an-stage > .an-hero,
   .an-js .an-stage > .an-problem,
@@ -876,16 +939,29 @@ html[data-an-seen] .an-stage {
     margin-right: var(--an-gutter);
     transition: opacity 0.5s ease;
   }
+  /* The problem lies over the whole window, clear while the hero stands and black from its own first frame: the screen
+   * fades to black, and the problem's pictures stand at the right where the triangle stood. */
   .an-js .an-stage > .an-problem {
+    grid-column: 1 / -1;
     display: grid;
+    /* the words' room, from the window's left edge; the pictures have the rest */
+    --words: 46vw;
+    grid-template-columns: minmax(0, calc(var(--words) - var(--an-gutter))) minmax(0, 1fr);
     align-items: safe center;
     padding: calc(var(--an-header-h) + 16px) 0 clamp(20px, 4.4vh, 56px) var(--an-gutter);
+    background: rgba(0, 0, 0, 0);
+    transition: background-color 0.7s ease;
     /* the frame that stands is the one that takes the pointer */
     pointer-events: none;
+  }
+  .an-js .an-stage[data-frame="1"] > .an-problem,
+  .an-js .an-stage[data-frame="2"] > .an-problem {
+    background-color: #000000;
   }
   .an-js .an-stage .an-problem-say,
   .an-js .an-stage .an-problem-list {
     grid-area: 1 / 1;
+    display: block;
   }
   .an-js .an-stage .an-problem-again {
     display: block;
@@ -952,18 +1028,63 @@ html[data-an-seen] .an-stage {
     gap: 0;
     margin-top: clamp(22px, 4vh, 44px);
   }
-  .an-js .an-stage .an-headache[data-reveal],
+  .an-js .an-stage .an-headache,
   .an-js .an-stage .an-problem-count > span {
     /* how many beats this line is from the one that stands: under 0 it is still to come, over 0 it has gone */
     --from: calc(var(--beat) - 2 - var(--k, 0));
     --away: clamp(0, max(var(--from), -1 * var(--from)), 1);
   }
-  .an-js .an-stage .an-headache[data-reveal] {
+  .an-js .an-stage .an-headache {
     grid-area: 1 / 1;
+    display: block;
+  }
+  .an-js .an-stage .an-headache-words[data-reveal] {
     opacity: calc(1 - var(--away));
     transform: translateY(calc(clamp(-1, -1 * var(--from), 1) * 30px));
     transition: opacity 0.4s ease, transform 0.9s var(--an-ease);
     transition-delay: calc((1 - var(--away)) * 0.3s);
+  }
+  /* The pictures: each at the right of the window, in the room under the header, while its words stand. The statement's
+   * stands for the statement's frame; a line's comes as its line does and gives way with it, a little more slowly, and
+   * settles as it comes. Nothing that holds them is placed or moved, so they are placed by the window the problem
+   * fills (and not by a column of its grid, which a place in a grid would make their room). */
+  .an-js .an-stage .an-problem-figure[data-reveal] {
+    position: absolute;
+    grid-area: auto;
+    inset: var(--an-header-h) 0 0 var(--words);
+    display: grid;
+    align-items: center;
+    margin: 0;
+    opacity: 0;
+    transform: none;
+    transition: opacity 0.6s ease;
+    transition-delay: 0s;
+  }
+  .an-js .an-stage .an-problem-figure .an-picture {
+    width: 100%;
+    height: min(68svh, 100%);
+    aspect-ratio: auto;
+    opacity: 1;
+    clip-path: none;
+  }
+  .an-js .an-stage .an-problem-figure .an-picture > * {
+    transform: scale(1.07);
+    transition: transform 2.6s var(--an-ease);
+  }
+  .an-js .an-stage[data-frame="1"] .an-problem-say .an-problem-figure[data-reveal] {
+    opacity: 1;
+    transition: opacity 1.3s ease 0.4s;
+  }
+  .an-js .an-stage[data-frame="1"] .an-problem-say .an-problem-figure .an-picture > * {
+    transform: none;
+  }
+  .an-js .an-stage .an-headache .an-problem-figure[data-reveal] {
+    opacity: calc(1 - var(--away));
+    transition: opacity 0.9s ease;
+    transition-delay: calc((1 - var(--away)) * 0.3s);
+  }
+  .an-js .an-stage .an-headache .an-problem-figure .an-picture > * {
+    transform: scale(calc(1 + 0.07 * var(--away)));
   }
   .an-js .an-stage .an-pain {
     max-width: 13em;
@@ -1024,17 +1145,16 @@ html[data-an-seen] .an-stage {
   height: 100%;
   object-fit: cover;
 }
-/* The band is where the page's ground goes from the logo's grey to the pictures' black, and it does it without an edge
- * (the lead's review of 2026-12-14: the start of the darkening could be seen). The fiber comes out of the grey over more
- * than half the band and goes into black at its foot, where the services begin. Each ramp is eased, flat where it starts
- * and flat where it ends, and given as fifteen stops so that no straight piece of it shows as a line. */
+/* The band comes out of the black the problem stands on and goes back into it at its foot, where the services begin
+ * (ADR-0228 amendment 7; before it the page's grey went to black here). Each ramp is eased, flat where it starts and flat
+ * where it ends, and given as fifteen stops so that no straight piece of it shows as a line. */
 .an-band::before {
   content: "";
   position: absolute;
   inset: 0 0 auto 0;
   z-index: 1;
-  height: min(64%, 620px);
-  background: linear-gradient(180deg, rgba(209, 213, 219, 1.000) 0.0%, rgba(209, 213, 219, 0.997) 7.1%, rgba(209, 213, 219, 0.977) 14.3%, rgba(209, 213, 219, 0.931) 21.4%, rgba(209, 213, 219, 0.855) 28.6%, rgba(209, 213, 219, 0.754) 35.7%, rgba(209, 213, 219, 0.632) 42.9%, rgba(209, 213, 219, 0.500) 50.0%, rgba(209, 213, 219, 0.368) 57.1%, rgba(209, 213, 219, 0.246) 64.3%, rgba(209, 213, 219, 0.145) 71.4%, rgba(209, 213, 219, 0.069) 78.6%, rgba(209, 213, 219, 0.023) 85.7%, rgba(209, 213, 219, 0.003) 92.9%, rgba(209, 213, 219, 0.000) 100.0%);
+  height: min(46%, 440px);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 1.000) 0.0%, rgba(0, 0, 0, 0.997) 7.1%, rgba(0, 0, 0, 0.977) 14.3%, rgba(0, 0, 0, 0.931) 21.4%, rgba(0, 0, 0, 0.855) 28.6%, rgba(0, 0, 0, 0.754) 35.7%, rgba(0, 0, 0, 0.632) 42.9%, rgba(0, 0, 0, 0.500) 50.0%, rgba(0, 0, 0, 0.368) 57.1%, rgba(0, 0, 0, 0.246) 64.3%, rgba(0, 0, 0, 0.145) 71.4%, rgba(0, 0, 0, 0.069) 78.6%, rgba(0, 0, 0, 0.023) 85.7%, rgba(0, 0, 0, 0.003) 92.9%, rgba(0, 0, 0, 0.000) 100.0%);
   pointer-events: none;
 }
 .an-band::after {

@@ -61,8 +61,11 @@ export function StageObject() {
       if (held.matches) {
         // The window is held and the stage's words change in place.
         const beat = beatAt(progress);
+        const was = stage.dataset.frame;
         stage.dataset.frame = String(frameAt(beat));
         stage.style.setProperty("--beat", String(beat));
+        // back at the hero, the object is seen again: its light goes on
+        if (was !== "0" && stage.dataset.frame === "0") wake();
       } else {
         delete stage.dataset.frame;
         stage.style.removeProperty("--beat");
@@ -80,8 +83,10 @@ export function StageObject() {
     };
 
     // The lean and the light. Both follow the pointer while it moves and let go a little after it stops. Where the light
-    // follows it also wanders while the pointer rests, so this runs for as long as the object is in the window; where
-    // it does not, only while there is a lean to draw.
+    // follows it also wanders while the pointer rests, so this runs for as long as the object is seen: in the window,
+    // and not under the black of the held stage's later frames (app/site.css); where it does not, only while there is a
+    // lean to draw.
+    const covered = () => stage.dataset.frame !== undefined && stage.dataset.frame !== "0";
     const pointer = { x: 0, y: 0, at: -1e9 };
     const lean = { x: 0, y: 0, frame: 0, last: 0 };
     const draw = (now: number) => {
@@ -108,13 +113,13 @@ export function StageObject() {
           if (picture) picture.style.opacity = picture.complete && picture.naturalWidth > 0 ? light[side].toFixed(3) : "0";
         }
       }
-      if (seen && (follows || !settled)) lean.frame = requestAnimationFrame(draw);
+      if (seen && !covered() && (follows || !settled)) lean.frame = requestAnimationFrame(draw);
     };
-    const wake = () => {
-      if (lean.frame || !seen) return;
+    function wake() {
+      if (lean.frame || !seen || covered()) return;
       lean.last = performance.now();
       lean.frame = requestAnimationFrame(draw);
-    };
+    }
     const onPointer = (event: PointerEvent) => {
       if (event.pointerType !== "mouse") return;
       pointer.x = (event.clientX / window.innerWidth) * 2 - 1;

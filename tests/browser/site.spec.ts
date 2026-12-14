@@ -290,16 +290,17 @@ test("the hero's object is the logo's triangle as a studio render: there from th
   // The stage says how far the page is through it: nothing at the top, all of it at its end.
   const through = () => stage.evaluate((element) => Number((element as HTMLElement).style.getPropertyValue("--stage-p")));
   await expect.poll(through).toBe(0);
+  await expect(object).toBeVisible();
   await toStage(page, 0.5);
   await expect.poll(through).toBeGreaterThan(0.49);
-  // held in the window while the stage is gone through
-  const held = (await object.boundingBox())!;
-  expect(held.y).toBeGreaterThanOrEqual(-1);
-  expect(held.y + held.height).toBeLessThanOrEqual(901);
+  // The triangle is the hero's alone (the lead's choice of 2026-12-14, ADR-0228 amendment 7): once the problem's black
+  // has come over the window it is taken away, and back at the hero it is there again.
+  await expect(object).toBeHidden();
   await toStage(page, 1);
   await expect.poll(through).toBeGreaterThan(0.99); // the window scrolls by whole pixels, so the stage's end is read to a pixel
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await expect.poll(through).toBe(0);
+  await expect(object).toBeVisible();
 });
 
 test("the triangle leans to the pointer as one picture, the light goes over it with the pointer, and it never turns", async ({ page }) => {
@@ -349,10 +350,18 @@ test("the triangle leans to the pointer as one picture, the light goes over it w
   // left alone the picture settles back into the logo, and the light only wanders a little
   await expect.poll(lean, { timeout: 8_000 }).toEqual([0, 0]);
   for (const share of Object.values(await shown())) expect(share).toBeLessThanOrEqual(0.4);
-  // further down the stage it is the same picture, unturned
+  // The light is drawn only while the triangle is seen: under the black of the stage's later frames nothing is asked of
+  // it, and back at the hero it goes on again.
   await toStage(page, 0.5);
-  await page.waitForTimeout(700);
+  await expect(object).toBeHidden();
   expect(await flatTurn()).toBeLessThan(0.5);
+  await toStage(page, 0);
+  await expect(object).toBeVisible();
+  for (let move = 0; move < 14; move++) {
+    await page.mouse.move(1380 + (move % 2), 850);
+    await page.waitForTimeout(60);
+  }
+  await expect.poll(async () => (await shown()).right).toBeGreaterThan(0.25);
 });
 
 /** The page is taken to a share of the way through the first stage, in one move. */
@@ -369,8 +378,11 @@ const shown = (page: Page, part: string) =>
     return seen;
   });
 
-test("the first stage is held, not scrolled like an article: the hero gives way to the problem's statement and that to its lines, one at a time, in place", async ({ page }) => {
-  // The lead's review of 2026-12-14 (ADR-0228 amendment 4): a transition between the first two, not one long page.
+test("the first stage is held, not scrolled like an article: the hero gives way to the problem's statement and that to its lines, one at a time, in place, each on black with a picture of its own", async ({ page }) => {
+  // The lead's review of 2026-12-14 (ADR-0228 amendment 4): a transition between the first two, not one long page. And
+  // his choice of the same day for what stands beside the problem, "A picture for each problem": "Each problem brings
+  // its own photo or loop on the right. That screen fades to black, because the pictures sit on black, and the triangle
+  // stays in the hero only." (amendment 7.)
   await seenOpening(page);
   const errors = problems(page);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -380,7 +392,17 @@ test("the first stage is held, not scrolled like an article: the hero gives way 
   // The hero stands and the problem's words are not seen, though they are in the window: nothing has scrolled.
   await expect.poll(() => shown(page, "#top h1")).toBe(1);
   await expect.poll(() => shown(page, "#an-problem-title")).toBe(0);
-  for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toHaveCSS("opacity", "0");
+  for (const line of await page.locator("#problem .an-headache-words").all()) await expect(line).toHaveCSS("opacity", "0");
+  // the problem lies over the window, clear: the page's grey and the triangle are what is seen, and none of its pictures
+  const ground = page.locator("#problem");
+  const figures = page.locator("#problem .an-problem-figure");
+  await expect(figures).toHaveCount(problem.headaches.length + 1);
+  /** Which of the problem's pictures are seen, in the page's order: the statement's, then each line's. */
+  const pictured = () => figures.evaluateAll((all) => all.map((figure) => Number(getComputedStyle(figure).opacity) === 1));
+  const unpictured = () => figures.evaluateAll((all) => all.map((figure) => Number(getComputedStyle(figure).opacity) === 0));
+  await expect(ground).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(page.locator(".an-stage .an-object")).toBeVisible();
+  await expect.poll(unpictured).toEqual([true, true, true, true, true]);
   const tops = () => Promise.all(["#top", "#problem", ".an-stage .an-object"].map((part) => page.locator(part).evaluate((element) => Math.round(element.getBoundingClientRect().top))));
   expect(await tops()).toEqual([0, 0, 0]);
   // the hero's button is the one that takes a press while the hero stands
@@ -394,17 +416,36 @@ test("the first stage is held, not scrolled like an article: the hero gives way 
   await expect.poll(() => shown(page, "#problem .an-problem-say .an-lede")).toBe(1);
   expect(await tops()).toEqual([0, 0, 0]);
   await expect(page.locator(".an-stage .an-scroll")).toHaveCSS("opacity", "0");
-  for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toHaveCSS("opacity", "0");
-  // the statement is beside the object, not under it or over it
-  const [title, object] = [(await page.locator("#an-problem-title").boundingBox())!, (await page.locator(".an-stage .an-object").boundingBox())!];
-  expect(title.x + title.width).toBeLessThanOrEqual(object.x + 4);
+  for (const line of await page.locator("#problem .an-headache-words").all()) await expect(line).toHaveCSS("opacity", "0");
+  // the screen has gone to black, the words are the light ones, and the triangle has gone with the hero
+  await expect(ground).toHaveCSS("background-color", "rgb(0, 0, 0)");
+  await expect(page.locator("#an-problem-title")).toHaveCSS("color", "rgb(238, 240, 242)");
+  await expect(page.locator(".an-stage .an-object")).toBeHidden();
+  // the statement's picture stands at the right, in the window under the header, and the statement is beside it
+  await expect.poll(pictured).toEqual([true, false, false, false, false]);
+  /** A picture of the problem is one of the build's own, loaded, and stands whole in the window at the right of `words`. */
+  const beside = async (index: number, words: string, file: string) => {
+    const image = figures.nth(index).locator("img");
+    await expect(image).toHaveAttribute("src", new RegExp(`^/_next/static/media/${file}\\.[\\w-]+\\.webp$`));
+    await expect.poll(() => image.evaluate((picture: HTMLImageElement) => picture.complete && picture.naturalWidth > 0)).toBe(true);
+    const [text, picture] = [(await page.locator(words).boundingBox())!, (await figures.nth(index).locator(".an-picture").boundingBox())!];
+    expect(text.x + text.width, `${file}: the words end where the picture's room begins`).toBeLessThanOrEqual(picture.x + 1);
+    expect(picture.y).toBeGreaterThanOrEqual(76);
+    expect(picture.y + picture.height).toBeLessThanOrEqual(900);
+    expect(picture.x + picture.width).toBeLessThanOrEqual(1440);
+    expect(picture.width, `${file} is large: it has the window's right half`).toBeGreaterThan(1440 * 0.45);
+    expect(picture.height).toBeGreaterThan(900 * 0.5);
+  };
+  await beside(0, "#problem .an-problem-words", "problem-direction");
+  const title = (await page.locator("#an-problem-title").boundingBox())!;
   expect(title.y).toBeGreaterThan(76);
   expect(title.y + title.height).toBeLessThan(900);
 
   // Further, and the lines take the statement's place, in the page's order, and one stands at a time (the lead,
   // 2026-12-14, of the four together: "theres just too much text here"; ADR-0228 amendment 5).
-  const lines = page.locator("#problem .an-headache");
+  const lines = page.locator("#problem .an-headache-words");
   await expect(lines).toHaveCount(problem.headaches.length);
+  const files = { damage: "problem-damage", indication: "problem-indication", waiting: "problem-waiting", defend: "micrograph-wide" } as const;
   const risen = () => lines.evaluateAll((all) => all.map((line) => Number(getComputedStyle(line).opacity) === 1));
   const gone = () => lines.evaluateAll((all) => all.map((line) => Number(getComputedStyle(line).opacity) === 0));
   const dots = page.locator("#problem .an-problem-count > span");
@@ -426,8 +467,12 @@ test("the first stage is held, not scrolled like an article: the hero gives way 
     const box = (await line.boundingBox())!;
     expect(box.y).toBeGreaterThan(76);
     expect(box.y + box.height).toBeLessThanOrEqual(900);
-    expect(box.x + box.width).toBeLessThanOrEqual(object.x + 4);
     places.push(Math.round(box.y));
+    // its own picture is the one that is seen, beside it, on the black
+    await expect(ground).toHaveCSS("background-color", "rgb(0, 0, 0)");
+    await expect.poll(pictured, { message: `picture ${index + 1} stands` }).toEqual([false, ...standing]);
+    await expect.poll(unpictured, { message: `and no other picture is seen` }).toEqual([true, ...standing.map((stands) => !stands)]);
+    await beside(index + 1, `#problem .an-headache:nth-child(${index + 1}) .an-headache-words`, files[problem.headaches[index].picture]);
     // and the dot for it is the one in ink
     await expect.poll(() => dots.evaluateAll((all) => all.map((dot) => Number(getComputedStyle(dot).opacity) === 1))).toEqual(standing);
   }
@@ -442,6 +487,9 @@ test("the first stage is held, not scrolled like an article: the hero gives way 
   await expect(stage).toHaveAttribute("data-frame", "0");
   await expect.poll(() => shown(page, "#top h1")).toBe(1);
   await expect.poll(() => shown(page, "#an-problem-title")).toBe(0);
+  await expect(ground).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(page.locator(".an-stage .an-object")).toBeVisible();
+  await expect.poll(unpictured).toEqual([true, true, true, true, true]);
 
   // The keyboard never lands on a button that is not seen: from the lines, the focus on the hero's button brings the hero back.
   await toStage(page, 0.9);
@@ -465,6 +513,27 @@ test("the bar that comes back on the way up is black over the page's black groun
     await page.mouse.wheel(0, -60);
     await expect(header).toHaveAttribute("data-scroll", "shown");
   };
+  // Over the held stage the bar is the logo's grey while the hero stands and black once the problem's black has come
+  // (ADR-0228 amendment 7): the stage's frame is read from the scroll, as the stage reads it.
+  const backOnStage = async (share: number) => {
+    await toStage(page, share);
+    await page.mouse.move(720, 500);
+    await page.mouse.wheel(0, -40);
+    await expect(header).toHaveAttribute("data-scroll", "shown");
+  };
+  await backOnStage(0.06);
+  await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "0");
+  await expect(header).not.toHaveAttribute("data-ground", "dark");
+  await backOnStage(0.25);
+  await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "1");
+  await expect(header).toHaveAttribute("data-ground", "dark");
+  await backOnStage(0.7);
+  await expect(header).toHaveAttribute("data-ground", "dark");
+  // the band comes out of that black, so the bar is black from the band's top
+  await page.locator(".an-band").evaluate((band) => window.scrollTo({ top: band.getBoundingClientRect().top + window.scrollY + 60, behavior: "instant" }));
+  await page.mouse.wheel(0, -40);
+  await expect(header).toHaveAttribute("data-scroll", "shown");
+  await expect(header).toHaveAttribute("data-ground", "dark");
   await backOver("services");
   await expect(header).toHaveAttribute("data-ground", "dark");
   await expect(header).toHaveCSS("background-color", "rgba(0, 0, 0, 0.84)");
@@ -526,12 +595,16 @@ test("a refresh draws no word before its turn: the words wait from the first pai
   // the hero stands, and the problem's words, which share its place on a wide window, are not drawn over it
   await expect.poll(() => shown(page, "#top h1")).toBe(1);
   expect(await shown(page, "#an-problem-title")).toBe(0);
-  for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toHaveCSS("opacity", "0");
+  for (const line of await page.locator("#problem .an-headache-words").all()) await expect(line).toHaveCSS("opacity", "0");
+  // nor its black ground, nor any of its pictures (amendment 7)
+  await expect(page.locator("#problem")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  for (const figure of await page.locator("#problem .an-problem-figure").all()) await expect(figure).toHaveCSS("opacity", "0");
   expect(await page.locator("#an-services-title .an-word > span").first().evaluate((word) => new DOMMatrix(getComputedStyle(word).transform).m42)).toBeGreaterThan(10);
   // If the script never comes, nothing stays hidden: after a wait the page is the plain one, every word in a plain run.
   await expect(root).not.toHaveClass(/an-js/, { timeout: 12_000 });
   await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
-  for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toHaveCSS("opacity", "1");
+  for (const line of await page.locator("#problem .an-headache-words").all()) await expect(line).toHaveCSS("opacity", "1");
+  for (const figure of await page.locator("#problem .an-problem-figure").all()) await expect(figure).toHaveCSS("opacity", "1");
 });
 
 test("the page's own script takes the words' entrance over and leaves the mark that hides them in place", async ({ page }) => {

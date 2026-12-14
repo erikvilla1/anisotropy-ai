@@ -20,6 +20,7 @@ const HEADER_TALL_PHONE = 64;
 const CLEAR = "rgba(0, 0, 0, 0)";
 const MIST = "rgb(209, 213, 219)"; // app/site.css: --an-mist, the logo's grey
 const GLASS = "rgba(209, 213, 219, 0.86)";
+const NIGHT_GLASS = "rgba(0, 0, 0, 0.84)"; // the bar over a black part of the public page (ADR-0228 amendments 4 and 7)
 /** A page kept from before, long enough to scroll: the materials library. */
 const KEPT = "/library";
 
@@ -497,30 +498,34 @@ test.describe("on the public page", () => {
     expect(await page.locator("#top h1").evaluate((title) => Math.round(title.getBoundingClientRect().top))).toBeGreaterThanOrEqual(HEADER_TALL);
     await watch(page);
     await page.mouse.move(720, 500);
-    // A little way down: the header has left, and is kept above the window.
-    await wheel(page, 300);
-    await expect.poll(() => pageY(page)).toBe(300);
+    // A little way down: the header has left, and is kept above the window. The hero still holds the window: its stage
+    // turns to the problem, on black, 7% of the way through its span (ADR-0228 amendment 7), which is 168 px here.
+    await wheel(page, 150);
+    await expect.poll(() => pageY(page)).toBe(150);
+    await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "0");
     await expect(header(page)).toHaveAttribute("data-scroll", "away");
     expect((await bar(page)).bottom).toBeLessThanOrEqual(0);
     // Up a little: the bar, over what the window shows, with the page still off its top: the logo's grey with the page
     // showing through it, so the links read over whatever is under it.
-    await wheel(page, -100);
+    await wheel(page, -50);
     await barIn(page);
     await expect.poll(async () => (await bar(page)).ground).toBe(GLASS);
     expect(await bar(page)).toEqual({ top: 0, bottom: HEADER_TALL, position: "fixed", ground: GLASS, state: "shown" });
-    expect(await pageY(page)).toBe(200);
+    expect(await pageY(page)).toBe(100);
     expect(await barOnTop(page)).toBe(true);
     expect(await seen(page)).toEqual(["away", "shown"]);
-    // Down: gone.
-    await wheel(page, 100);
+    // Down: gone. The window now shows the problem, on black.
+    await wheel(page, 200);
     await barOut(page);
     expect(await seen(page)).toEqual(["hidden"]);
-    // The keyboard: Tab to the logo brings the bar in, and the page stays where it is.
+    await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "1");
+    // The keyboard: Tab to the logo brings the bar in, and the page stays where it is. Over the black it is the black bar.
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await expect(page.locator(".an-header .wordmark")).toBeFocused();
     await barIn(page);
     expect(await pageY(page)).toBe(300);
+    await expect.poll(async () => (await bar(page)).ground).toBe(NIGHT_GLASS);
     await dropFocus(page);
     // Back at the page's top it is the header over the hero, as it was when the page opened.
     await wheel(page, -1000);

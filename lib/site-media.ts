@@ -14,6 +14,10 @@ import satellite from "@/public/assets/site/satellite.webp";
 import rocketAft from "@/public/assets/site/rocket-aft.webp";
 import tows from "@/public/assets/site/carbon-tows.webp";
 import micrographWide from "@/public/assets/site/micrograph-wide.webp";
+import problemDirection from "@/public/assets/site/problem-direction.webp";
+import problemDamage from "@/public/assets/site/problem-damage.webp";
+import problemIndication from "@/public/assets/site/problem-indication.webp";
+import problemWaiting from "@/public/assets/site/problem-waiting.webp";
 import stepCutout from "@/public/assets/site/step-cutout.webp";
 import stepCutoutDeep from "@/public/assets/site/step-cutout-deep.webp";
 import stepPatch from "@/public/assets/site/step-patch.webp";
@@ -29,7 +33,7 @@ import tribarUp from "@/public/assets/site/tribar-photo-up.webp";
 import tribarDown from "@/public/assets/site/tribar-photo-down.webp";
 import analysis from "@/public/assets/site/repair-analysis.webp";
 import lines from "@/public/assets/site/field-lines.webp";
-import type { IndustryFigure, PictureId, RepairPicture } from "@/lib/site-content";
+import type { IndustryFigure, PictureId, ProblemPicture, RepairPicture } from "@/lib/site-content";
 
 type Picture = { src: string; width: number; height: number };
 
@@ -66,6 +70,17 @@ export const renders: Readonly<Record<IndustryFigure, Render>> = {
 };
 /** Unidirectional carbon fiber tows under raking light: the band under the problem. */
 export const carbonTows: Render = { ...tows, video: loop.tows, alt: "Carbon fiber tows running in one direction, a band of light across them" };
+
+/** The picture beside the problem's statement and beside each of its four lines (lib/site-content.ts names it by
+ * `picture`; the lead's choice of 2026-12-14, "A picture for each problem", ADR-0228 amendment 7). Generated studio
+ * renders on true black, as the others; none shows a customer's part or real damage. */
+export const problemPictures: Readonly<Record<ProblemPicture, Render>> = {
+  direction: { ...problemDirection, alt: "A bundle of carbon fibers, all running one way, fanning out at its end" },
+  damage: { ...problemDamage, alt: "A carbon fiber panel with a small, shallow dent from an impact" },
+  indication: { ...problemIndication, alt: "A carbon fiber panel with an area ringed in white paint marker, four ticks on the ring, and nothing to see inside it" },
+  waiting: { ...problemWaiting, alt: "A single composite fin standing alone in the dark" },
+  defend: { ...micrographWide, alt: "A carbon fiber laminate in section under a microscope, ply over ply" },
+};
 
 /** The photograph beside each service (lib/site-content.ts names it by `picture`). `laminate` is for a service that has
  * none of its own yet. */

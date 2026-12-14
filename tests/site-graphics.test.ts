@@ -141,7 +141,8 @@ test("one line of the problem stands at a time, and each has a good share of the
   // the lines lie in one place, and which stands is worked out from the beat: none before the third frame, one after
   assert.match(sheet, /--from: calc\(var\(--beat\) - 2 - var\(--k, 0\)\);/);
   assert.match(sheet, /--away: clamp\(0, max\(var\(--from\), -1 \* var\(--from\)\), 1\);/);
-  assert.match(sheet, /\.an-js \.an-stage \.an-headache\[data-reveal\] \{\s+grid-area: 1 \/ 1;\s+opacity: calc\(1 - var\(--away\)\);/);
+  assert.match(sheet, /\.an-js \.an-stage \.an-headache \{\s+grid-area: 1 \/ 1;/);
+  assert.match(sheet, /\.an-js \.an-stage \.an-headache-words\[data-reveal\] \{\s+opacity: calc\(1 - var\(--away\)\);/);
   const away = (beat: number, line: number) => Math.min(1, Math.abs(beat - 2 - line));
   for (let beat = 0; beat <= BEATS.length; beat++) {
     const standing = [0, 1, 2, 3].filter((line) => away(beat, line) === 0);
@@ -149,6 +150,45 @@ test("one line of the problem stands at a time, and each has a good share of the
   }
   // off the held stage (a phone, reduced motion, no script) the four stand as a plain list
   assert.match(sheet, /\.an-problem-again,\s+\.an-problem-count \{\s+display: none;/);
+});
+
+// With the turn gone the lead was asked what should stand beside the problem, and chose "A picture for each problem" on
+// 2026-12-14: "Each problem brings its own photo or loop on the right. That screen fades to black, because the pictures
+// sit on black, and the triangle stays in the hero only." (ADR-0228 amendment 7.)
+
+test("the problem stands on black with a picture of its own beside the statement and beside each line, and the triangle is the hero's alone", () => {
+  // every line names its picture, and no two are the same
+  const named = [content.problem.picture, ...content.problem.headaches.map((line) => line.picture)];
+  assert.equal(named.length, 5);
+  assert.equal(new Set(named).size, named.length);
+  // each is one of the build's own pictures, with words for a reader that speaks the page
+  const media = readFileSync("lib/site-media.ts", "utf8");
+  const table = /export const problemPictures: Readonly<Record<ProblemPicture, Render>> = \{([^}]*(?:\{[^}]*\}[^}]*)*)\};/.exec(media)?.[1] ?? "";
+  for (const name of named) assert.match(table, new RegExp(`\\b${name}: \\{ \\.\\.\\.\\w+, alt: "[^"]{20,}" \\}`), name);
+  for (const file of ["problem-direction", "problem-damage", "problem-indication", "problem-waiting", "micrograph-wide"]) {
+    assert.ok(media.includes(`from "@/public/assets/site/${file}.webp"`), file);
+    assert.ok(existsSync(`public/assets/site/${file}.webp`), file);
+  }
+  // the page puts the statement's beside the statement and each line's in the line, and the section is one of the
+  // pictures' black grounds
+  const page = readFileSync("components/site/home.tsx", "utf8");
+  assert.match(page, /<section className="an-problem an-night" id="problem"/);
+  assert.match(page, /<ProblemFigure render=\{problemPictures\[problem\.picture\]\} name=\{problem\.picture\} \/>/);
+  assert.match(page, /<li key=\{item\.pain\} className="an-headache"[^>]*>\s*<ProblemFigure render=\{problemPictures\[item\.picture\]\} name=\{item\.picture\} \/>/);
+  // On the held stage the screen fades to black from the problem's first frame, the triangle is taken away under it,
+  // and a line's picture is seen as far as its line is.
+  const sheet = readFileSync("app/site.css", "utf8");
+  assert.match(sheet, /\.an-js \.an-stage > \.an-problem \{[^}]*background: rgba\(0, 0, 0, 0\);\s+transition: background-color [\d.]+s ease;/);
+  assert.match(sheet, /\.an-js \.an-stage\[data-frame="1"\] > \.an-problem,\s+\.an-js \.an-stage\[data-frame="2"\] > \.an-problem \{\s+background-color: #000000;/);
+  assert.match(sheet, /\.an-js \.an-stage\[data-frame="1"\] > \.an-object,\s+\.an-js \.an-stage\[data-frame="2"\] > \.an-object \{\s+visibility: hidden;/);
+  assert.match(sheet, /\.an-js \.an-stage \.an-headache \.an-problem-figure\[data-reveal\] \{\s+opacity: calc\(1 - var\(--away\)\);/);
+  assert.match(sheet, /\.an-js \.an-stage\[data-frame="1"\] \.an-problem-say \.an-problem-figure\[data-reveal\] \{\s+opacity: 1;/);
+  // in the plain run the triangle stays in the hero's row and the problem has the page's whole width under it
+  assert.match(sheet, /\.an-object \{\s+grid-column: 2;\s+grid-row: 1;\s+height: 100svh;/);
+  assert.match(sheet, /\.an-problem \{\s+grid-column: 1 \/ -1;\s+grid-row: 2;/);
+  // the header's bar reads the held stage's black from the scroll, as the stage does
+  const shell = readFileSync("components/site-shell.tsx", "utf8");
+  assert.match(shell, /frameAt\(beatAt\(through\)\) > 0 \? \{ top: around\.top, bottom: around\.bottom \}/);
 });
 
 // The lead's recording of 2026-12-14 ("the text that animates here on this page glitches", ADR-0228 amendment 5): the
