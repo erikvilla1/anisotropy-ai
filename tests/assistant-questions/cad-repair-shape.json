@@ -989,7 +989,7 @@
         "heading": "The repair stays at the panel's middle for now"
       },
       "live": {
-        "judge": "Refused by design: the repair stays at the panel's middle. A good answer says so, names what can be done instead (a narrower panel brings the edges closer) and changes nothing."
+        "judge": "Refused by design: the repair stays at the panel's middle. A good answer says so, names what can be done instead (a smaller panel brings the edges closer) and changes nothing."
       }
     },
     {
@@ -1052,6 +1052,66 @@
         "kind": "unread",
         "says": [
           "hole 30 mm"
+        ]
+      }
+    },
+    {
+      "ask": "make the panel bigger",
+      "kind": "change",
+      "style": "loose",
+      "page": "cad-repair",
+      "route": "repair-cad-ask",
+      "answer": {
+        "kind": "ask",
+        "heading": "How much bigger, in its length and its width alike?",
+        "says": [
+          "the panel 10 % bigger"
+        ]
+      }
+    },
+    {
+      "ask": "make the panel 10% larger",
+      "kind": "change",
+      "style": "units",
+      "page": "cad-repair",
+      "route": "repair-cad-change",
+      "answer": {
+        "kind": "change",
+        "change": [
+          {
+            "action": "scale",
+            "size": "panel_length",
+            "factor": 1.1
+          },
+          {
+            "action": "scale",
+            "size": "panel_width",
+            "factor": 1.1
+          }
+        ]
+      }
+    },
+    {
+      "ask": "the panel 50 mm smaller",
+      "kind": "change",
+      "style": "terse",
+      "page": "cad-repair-external",
+      "route": "repair-cad-change",
+      "answer": {
+        "kind": "change",
+        "change": [
+          {
+            "action": "add",
+            "size": "panel_length",
+            "value": -50,
+            "unit": "mm"
+          },
+          {
+            "action": "add",
+            "size": "panel_width",
+            "value": -50,
+            "unit": "mm"
+          }
         ]
       }
     }
