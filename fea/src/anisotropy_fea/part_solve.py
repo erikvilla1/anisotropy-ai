@@ -1098,8 +1098,8 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
             if any(moves[d] != 0 and d not in freedoms for d in range(3)) or not np.any(moves):
                 raise PartSolveRefused(f"Support {ident} moves only the translations it holds, and by something other than zero")
         supports.append(Support(ident, pairs, holds, freedoms, moves))
-    if not supports:
-        raise PartSolveRefused("The setup holds the part nowhere: a solve needs at least one support")
+    # a part held nowhere is solved only where its loads balance: then it is held as a whole alone (`part_rigid`, ADR-0169 amendment
+    # 17); where they do not, no hold is added and the solve says the part moves without bound, as before
 
     loads, seen = [], set()
     for k, load in enumerate(_listed(setup, "loads")):

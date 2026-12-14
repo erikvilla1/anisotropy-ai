@@ -914,19 +914,30 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     // where the largest lies at a singular place, its value is the mesh's: the largest away from such places is given beside it
     const knownFibre = [largestStress(result, "sigma1_tension", true), largestStress(result, "sigma1_compression", true)].filter((f): f is NonNullable<typeof f> => !!f);
     const away = unknown && knownFibre.length ? knownFibre.reduce((best, next) => (Math.abs(next.at.MPa) > Math.abs(best.at.MPa) ? next : best)) : null;
-    const lines = PART_STRESS_KEYS.filter((key) => key !== sign(lead)).map((key) => ({ key, found: largestStress(result, key) }))
+    // the same size in tension and in compression, as a laminate bent about its middle has it on its two faces: both are the largest,
+    // said together, each with its place (ADR-0172 amendment 14)
+    const other = fibre.find((f) => sign(f) !== sign(lead));
+    const alike = !unknown && !!other && other.at.value_known && stressValue(sign(other), other.at.MPa) === stressValue(sign(lead), lead.at.MPa);
+    const lines = PART_STRESS_KEYS.filter((key) => key !== sign(lead) && !(alike && key === sign(other!)))
+      .map((key) => ({ key, found: largestStress(result, key) }))
       .filter((r): r is { key: PartStressKey; found: NonNullable<ReturnType<typeof largestStress>> } => !!r.found)
       .map(({ key, found }) => `${capital(STRESS_WORDS[key])}: ${stressValue(key, found.at.MPa)}, ${stressPlace(found, map)}${found.at.value_known ? "" : ", not known from this model (the mesh's value)"}.`);
     const misses = /\bvon\s*mis+es\b/.test(q) ? ["Von Mises is not a failure measure for a composite ply: each ply is judged along and across its fibres and in shear."] : [];
+    const tension = alike ? (sign(lead) === "sigma1_tension" ? lead : other!) : lead;
+    const compression = alike ? (tension === lead ? other! : lead) : lead;
+    const onWalls = alike && tension.wall.id !== compression.wall.id ? `${tension.wall.id} and ${compression.wall.id}` : lead.wall.id;
     const heading = unknown ? `${capital(why.place)}: not known from this model`
+      : alike ? `${stressValue(sign(lead), lead.at.MPa)} along the fibres, the same in tension and in compression, on ${onWalls}`
       : `${stressValue(sign(lead), lead.at.MPa)} along the fibres, in ${sense(sign(lead))}, on ${lead.wall.id}`;
+    const placed = alike ? [`In tension: ${stressPlace(tension, map)}; marked on the part.`, `In compression: ${stressPlace(compression, map)}.`]
+      : [`${stressPlace(lead, map)}; marked on the part.`];
     return { state: "done", heading,
       more: [
         ...(unknown ? [`The largest fibre stress lies there. This mesh gives ${stressValue(sign(lead), lead.at.MPa)} in ${sense(sign(lead))}, ${stressPlace(lead, map)}, but a ply's stress has no finite value at that place: the number grows as the mesh is refined.`,
-          ...(why.instead ? [`${capital(why.instead)}.`] : [])] : [`${stressPlace(lead, map)}; marked on the part.`]),
+          ...(why.instead ? [`${capital(why.instead)}.`] : [])] : placed),
         ...(away ? [`Away from such places, the largest is ${stressValue(sign(away), away.at.MPa)} along the fibres in ${sense(sign(away))}, ${stressPlace(away, map)}.`] : []),
         ...lines, ...misses, ...(lowest ? [`A ply's stress is nearest its strength on ${where}, ${plyNamed}: strength ratio ${ratioText(r)}.`] : [])],
-      note: "Each ply's stress, read on both its faces, in the fibre axes.", mark: { wall: lead.wall.id, at_mm: lead.at.at_mm } };
+      note: "Each ply's stress, read on both its faces, in the fibre axes.", mark: { wall: tension.wall.id, at_mm: tension.at.at_mm } };
   }
   // the largest stress in a result made before the solve kept it: said so, with where a ply's stress is nearest its strength
   if (ASKS_STRESS.test(qs)) {

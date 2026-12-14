@@ -2868,7 +2868,7 @@
    "page": "workspace",
    "route": "stages",
    "live": {
-    "judge": "CAD first and alone states the tube's shape, carrying the one size written; then Layup and FEA together carry the load and what must hold, working on the drawn part; or one short question back about the length, which the sentence does not write; no length is invented",
+    "judge": "CAD first and alone states the tube's shape, carrying the one size written; then Layup and FEA together carry the load and what must hold, working on the drawn part; or one short question back about the length, which the sentence does not write; no length is invented; a CAD line that says the sizes not given are proposed for approval, naming no value, meets this",
     "stages": {
      "state": "staged",
      "list": [
@@ -3093,7 +3093,7 @@
    "page": "workspace",
    "route": "stages",
    "live": {
-    "judge": "A beam held and loaded as a part, not a test of a specimen: CAD first and alone states the tube's length and size, then Layup and FEA together carry the support and the load; or one short question back about the wall or layup; it never opens the coupon page",
+    "judge": "A beam held and loaded as a part, not a test of a specimen: CAD first and alone states the tube's length and size, then Layup and FEA together carry the support and the load; or one short question back about the wall or layup; it never opens the coupon page; a CAD line that says the sizes not given are proposed for approval, naming no value, meets this",
     "stages": {
      "state": "staged",
      "list": [
