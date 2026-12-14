@@ -11,8 +11,9 @@ from anisotropy_engine.response import ply_surfaces
 from anisotropy_engine.rotation import stress_transformation
 from anisotropy_fea.abaqus_reader import read_deck
 from anisotropy_fea.model import section_plies
-from anisotropy_fea.calculix import (AHEAD, ENV_VARIABLE, KNOWN_FATALS, CalculixError, diagnose, discard_ahead, find_ccx, finish_calculix, parse_dat,
-                                     point_heights, run_calculix, solver_environment, start_calculix)
+from anisotropy_fea.calculix import (AHEAD, ENV_VARIABLE, KNOWN_FATALS, PARDISO_MEMORY, SOLVER_VARIABLE, CalculixError, chosen_solver, diagnose,
+                                     discard_ahead, find_ccx, finish_calculix, parse_dat, point_heights, run_calculix, solver_environment,
+                                     same_deck, solver_named, start_calculix, twin_memory_gib)
 from anisotropy_fea.compare import layer_values, load_conventions, reference_quantities
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.membrane import solve_membrane
@@ -278,11 +279,64 @@ def test_calculix_prints_tensor_shear_strain(tmp_path):
     assert dat.stresses("EALL").values[:, 3] == pytest.approx(np.full(len(strains), G * 0.01), rel=1e-6)
 
 
-def test_the_equation_solver_runs_on_one_thread_whatever_the_assembly_gets():
+PUBLIC_DECK = paths.FEA / "checks" / "unnotched-im7-8552" / "decks" / "unnotched-im7-8552-nodal-ccx.inp"
+
+
+def test_the_equation_solver_runs_on_one_thread_whatever_the_assembly_gets(monkeypatch):
     """SPOOLES on several threads answers differently on each run, now and then 1 % off (ADR-0056 amendment 7)."""
+    monkeypatch.delenv(SOLVER_VARIABLE, raising=False)
     env = solver_environment(4)
-    assert env["OMP_NUM_THREADS"] == "4" and env["CCX_NPROC_EQUATION_SOLVER"] == "1"
+    assert env["OMP_NUM_THREADS"] == "4" and env["CCX_NPROC_EQUATION_SOLVER"] == "1" and "MKL_CBWR" not in env
     assert solver_environment(0)["OMP_NUM_THREADS"] == "1"
+
+
+def test_a_run_names_the_solver_the_setting_names_and_any_other_name_is_refused(monkeypatch):
+    """ADR-0056 amendment 14: the solver is a setting of the machine, none when unset; PARDISO gets the assembly's threads and is
+    asked for the same answer on every run; its memory is estimated above SPOOLES'."""
+    monkeypatch.delenv(SOLVER_VARIABLE, raising=False)
+    assert chosen_solver() is None and solver_named(b"*STATIC\n", None) == b"*STATIC\n"  # unset: the deck runs as written
+    plain = twin_memory_gib(20_000, 16)
+    monkeypatch.setenv(SOLVER_VARIABLE, " PARDISO ")
+    assert chosen_solver() == "pardiso"
+    env = solver_environment(4)
+    assert env["OMP_NUM_THREADS"] == "4" and env["CCX_NPROC_EQUATION_SOLVER"] == "4" and env["MKL_CBWR"] == "AUTO"
+    assert twin_memory_gib(20_000, 16) == pytest.approx(PARDISO_MEMORY * plain)
+    monkeypatch.setenv("MKL_CBWR", "COMPATIBLE")  # the machine's own setting is kept
+    assert solver_environment(2)["MKL_CBWR"] == "COMPATIBLE"
+    monkeypatch.setenv(SOLVER_VARIABLE, "pastix")  # not the same file twice, even on one thread: never run
+    with pytest.raises(CalculixError, match="names spooles or pardiso"):
+        chosen_solver()
+
+
+def test_the_solver_is_named_on_every_step_that_names_none_and_nothing_else_changes():
+    deck = (b"*NODE\n1, 0., 0., 0.\n*STEP\n*STATIC\n*CLOAD\n1, 1, 2.\n*END STEP\n*STEP, NLGEOM, INC=20\n*Static , DIRECT\r\n0.1, 1.\r\n"
+            b"*END STEP\n*STEP\n*BUCKLE, SOLVER=PASTIX\n4\n*END STEP\n*STEP\n*FREQUENCY  \n6\n*END STEP\n** *STATIC in a comment\n")
+    named = solver_named(deck, "pardiso")
+    assert named == deck.replace(b"*STATIC\n", b"*STATIC, SOLVER=PARDISO\n").replace(b"*Static , DIRECT\r", b"*Static , DIRECT, SOLVER=PARDISO\r") \
+        .replace(b"*FREQUENCY  \n", b"*FREQUENCY, SOLVER=PARDISO\n")
+    assert solver_named(named, "spooles") == named  # a deck that names its solver keeps it
+    assert solver_named(b"*STATICS\n", "spooles") == b"*STATICS\n"
+
+
+@needs_ccx
+def test_a_run_solves_with_the_solver_it_names_and_leaves_the_deck_as_it_was_written(tmp_path, monkeypatch):
+    """The name is this run's on this build: the console says SPOOLES solved it, and the deck in the folder, the one a person may be
+    given, reads as written, after a run that ended and after one that was stopped."""
+    monkeypatch.setenv(SOLVER_VARIABLE, "spooles")
+    deck = tmp_path / PUBLIC_DECK.name
+    written = PUBLIC_DECK.read_bytes()
+    assert b"SOLVER" not in written.upper()
+    deck.write_bytes(written)
+    result = run_calculix(deck, threads=2)
+    assert "spooles solver" in result.stdout and deck.read_bytes() == written
+    started = start_calculix(deck, ahead=True)
+    assert b"*STATIC, SOLVER=SPOOLES" in deck.read_bytes()
+    discard_ahead()
+    assert deck.read_bytes() == written
+    started = start_calculix(deck, threads=2, ahead=True)
+    assert same_deck(deck.read_bytes(), written.decode("utf-8"))  # the step finds its deck as it wrote it and leaves it alone
+    monkeypatch.setattr("anisotropy_fea.calculix.start_calculix", lambda *a, **k: pytest.fail("the solver was started a second time"))
+    assert run_calculix(deck, threads=2).dat_text == result.dat_text and started.as_written is None and deck.read_bytes() == written
 
 
 @needs_ccx
@@ -292,9 +346,6 @@ def test_calculix_gives_the_same_answer_on_every_run_of_a_deck(tmp_path):
     deck = paths.FEA / "checks" / "unnotched-im7-8552" / "decks" / "unnotched-im7-8552-nodal-ccx.inp"
     texts = {run_calculix(deck, workdir=tmp_path / f"run-{k}", threads=4).dat_text for k in range(3)}
     assert len(texts) == 1
-
-
-PUBLIC_DECK = paths.FEA / "checks" / "unnotched-im7-8552" / "decks" / "unnotched-im7-8552-nodal-ccx.inp"
 
 
 @needs_ccx
