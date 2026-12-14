@@ -73,7 +73,7 @@ const SETUPS: Record<string, Setup> = {
   },
   wing: async (page) => {
     await fresh(page, "/workspace/wing", "Message the wing assistant");
-    await expect(page.getByTestId("wing-answer"), "the example wing worked").toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId("wing-answer"), "the example wing worked").toBeAttached({ timeout: 90_000 }); // the answer in full sits under Details, hidden until opened
   },
   "wing-caps": async (page) => {
     await SETUPS.wing(page);
@@ -85,7 +85,7 @@ const SETUPS: Record<string, Setup> = {
   },
   repair: async (page) => {
     await fresh(page, "/workspace/repair", "Message the repair assistant");
-    await expect(page.getByTestId("repair-headline"), "the example repair worked by hand").toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId("repair-headline"), "the example repair worked by hand").toBeAttached({ timeout: 90_000 }); // under Details, hidden until opened
   },
   "repair-solved": async (page) => {
     await SETUPS.repair(page);
@@ -123,7 +123,8 @@ const SETUPS: Record<string, Setup> = {
     const button = page.getByTestId("repair-example-external");
     if (!(await button.isVisible())) await page.locator("[data-testid=panel-repair] summary, #repair summary").first().click().catch(() => undefined);
     await button.click();
-    await expect(page.getByTestId("repair-headline"), "the example bonded on top, worked by hand").toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId("repair-kind"), "the example bonded on top").toHaveValue("external", { timeout: 10_000 });
+    await expect(page.getByTestId("repair-headline"), "the example bonded on top, worked by hand").toBeAttached({ timeout: 90_000 }); // under Details
     await page.waitForTimeout(1_500);
   },
 };
