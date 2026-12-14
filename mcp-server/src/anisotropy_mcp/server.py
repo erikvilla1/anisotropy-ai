@@ -719,8 +719,10 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=READS, structured_output=False)
     def list_materials() -> str:
-        """The materials of Anisotropy's library, each with its dataset, its source's rights class, and whether a coupon setup can name it
-        (the `library` row takes that id). Use material_values for a material's constants."""
+        """The materials of Anisotropy's library, each with its dataset, the test environment its source measured it in (cold, room
+        temperature, hot, or hot and wet after moisture uptake), its source's rights class, and whether a coupon setup can name it
+        (the `library` row takes that id). Use material_values for a material's constants; for a part that runs hot and wet, name
+        the dataset measured hot and wet."""
         definition = form_definition(form_path)
         on_form = {(entry["Id"], entry.get("Dataset")): entry for entry in definition.get("library", [])}
         listed = []
@@ -733,7 +735,9 @@ def build(api: Api, form_path: Path = FORM, tools_path: Path = part_tools.LIST) 
 
     @server.tool(annotations=READS, structured_output=False)
     def material_values(material_id: Annotated[str, Field(description="A material_id from list_materials, e.g. im7-8552")],
-                        dataset: Annotated[str | None, Field(description="A dataset_id of that material; leave out for its primary dataset")] = None) -> str:
+                        dataset: Annotated[str | None, Field(description="A dataset_id of that material; leave out for its primary dataset. "
+                                                             "A material tested cold, hot or hot and wet has a dataset for each environment "
+                                                             "(list_materials gives each one's environment)")] = None) -> str:
         """The values the engine would use for a library material, in SI units, each with the page of its source."""
         if not material_id.replace("-", "").replace("_", "").isalnum() or (dataset and not dataset.replace("-", "").replace("_", "").replace(".", "").isalnum()):
             raise ToolError("A material's id and a dataset's id are letters, digits and hyphens, as list_materials gives them.")

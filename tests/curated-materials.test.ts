@@ -4,7 +4,7 @@ import { materials } from "../lib/materials";
 import { curatedMaterials, archivedMaterialReasons, couponWorkspaceMaterialIds, currentMaterial, exportCitedMaterial, exportFileName, materialDatasets } from "../lib/curated-materials";
 import { provenanceOf } from "../lib/source-provenance";
 import { libraryOptions } from "../lib/studio-form";
-import { qualifiedCarbon, qualifiedCarbonIM7, qualifiedCarbonIM7Normalized, qualifiedCarbonIM7BBasis, qualifiedCarbonIM7BBasisNormalized, nasaCarbonIM7, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, handbookEA9396, qualifiedGlass } from "../lib/qualification-materials";
+import { qualifiedCarbon, qualifiedCarbonIM7, qualifiedCarbonIM7Normalized, qualifiedCarbonIM7BBasis, qualifiedCarbonIM7BBasisNormalized, nasaCarbonIM7, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedMTM45HTS40, qualifiedNCT4708, qualified3960, qualifiedTC1225, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, handbookEA9396, qualifiedGlass } from "../lib/qualification-materials";
 import { dualUnits } from "../lib/property-units";
 import published from "../lib/published-material-references.json";
 import type { MaterialFeed } from "../lib/material-evidence";
@@ -15,7 +15,7 @@ import { buildCatalog } from "../services/material-monitor/catalog";
 
 test("every original record is explicitly curated or archived; public values have complete citations", () => {
   const active = curatedMaterials.map(m => m.id);
-  assert.equal(active.length, 26);
+  assert.equal(active.length, 48);
   assert.equal(Object.keys(archivedMaterialReasons).length, 13);
   assert.deepEqual([...active.filter(id => materials.some(m => m.id === id)), ...Object.keys(archivedMaterialReasons)].sort(), materials.map(m => m.id).sort());
   for (const m of curatedMaterials.flatMap(materialDatasets)) {
@@ -286,6 +286,43 @@ test("T1100GC / TC380 and IMS65 / EP2190 records use the measured room-temperatu
   assert.equal(new Set(curatedMaterials.map(m => m.id)).size, curatedMaterials.length);
 });
 
+test("the four NCAMP systems entered in December 2026 use their measured room-temperature column, each value at its test page (ADR-0229 am. 1)", () => {
+  const expected = {
+    "hts40-mtm45-1": { record: qualifiedMTM45HTS40, F1tKey: "F1t-derived", F1t: 306.84, E1t: 18.76, E2t: 1.20, nu12: .318, G12: .57, F1c: 195.27, F12: 10.18, tply: .0055, environment: "RTD",
+      sha: "d98632558d2ae5ac63e2b22ab5ff8cbe8a5eab5906bdc255aaaecdf7e3c4f5bc", normalized: /310\.72|193\.30|19\.00/ },
+    "mr60h-nct4708": { record: qualifiedNCT4708, F1tKey: "F1t", F1t: 366.03, E1t: 20.63, E2t: 1.12, nu12: .337, G12: .55, F1c: 196.12, F12: 7.80, tply: .0126, environment: "RTD",
+      sha: "beea83a89e6c6a5d479346bd5becf377490b2d0c58594de9d851b035729713ff", normalized: /366\.07|191\.78|359\.92/ },
+    "t1100g-3960": { record: qualified3960, F1tKey: "F1t", F1t: 528.7, E1t: 24.73, E2t: 1.330, nu12: .3344, G12: .7338, F1c: 280.8, F12: 13.43, tply: .0070, environment: "RTA",
+      sha: "574a0368c89bc3c2d72b6ce9c3fa7e4112bdffdf4768a9ef6dc7575a7d9555b6", normalized: /527\.7|280\.7|24\.67/ },
+    "t700gc-tc1225": { record: qualifiedTC1225, F1tKey: "F1t", F1t: 400.0, E1t: 19.65, E2t: 1.316, nu12: .3499, G12: .6157, F1c: 208.8, F12: 10.36, tply: .0054, environment: "RTA",
+      sha: "6738354802ac8888d8720341f5e8036e32efc2fd8fab570e9703328bec40417e", normalized: /393\.9|210\.8|19\.38/ },
+  };
+  for (const [id, e] of Object.entries(expected)) {
+    const m = e.record;
+    const value = (key: string) => m.properties.find(p => p.key === key)!;
+    assert.equal(m.id, id);
+    assert.equal(m.environment!.code, e.environment);
+    for (const [key, want] of [[e.F1tKey, e.F1t], ["E1t", e.E1t], ["E2t", e.E2t], ["nu12", e.nu12], ["G12", e.G12], ["F1c-derived", e.F1c], ["F12-5pct", e.F12], ["tply", e.tply]] as const) {
+      assert.equal(value(key).value, want, `${id} ${key}`);
+    }
+    assert.equal(value("F1c-derived").basis, "Derived lamina mean");
+    assert.equal(provenanceOf(m.source.id).sha256, e.sha);
+    assert.equal(m.source.rights, "open-publisher");
+    assert.match(provenanceOf(m.source.id).rightsEvidence, /general distribution to the public/);
+    const adapter = sources.find(s => s.id === m.source.id)!;
+    assert.deepEqual(adapter.materials.map(x => x.id), [id]);
+    const out = exportCitedMaterial(m);
+    assert.ok(out.properties.every(p => p.referenceUrl.startsWith(m.source.url)));
+    assert.doesNotMatch(JSON.stringify(out), e.normalized);
+    // Each has cold and hot-wet datasets beside it, from the same report.
+    const codes = materialDatasets(m).slice(1).map(d => d.environment!.code);
+    assert.ok(codes.some(c => c.startsWith("CT")) && codes.some(c => c.startsWith("ETW")), `${id}: ${codes}`);
+  }
+  // HTS40 / MTM45-1's report gives no direct longitudinal tensile strength: the key says it is a back-out.
+  assert.ok(!qualifiedMTM45HTS40.properties.some(p => p.key === "F1t"));
+  assert.equal(qualifiedMTM45HTS40.properties.find(p => p.key === "F1t-derived")!.basis, "Derived lamina mean");
+});
+
 test("the IM7 / 8552 B-basis strengths sit beside its means, each from the statistical report's tables with its page, two marked B-estimates (ADR-0126)", () => {
   const m = qualifiedCarbonIM7BBasis;
   const value = (key: string) => m.properties.find(p => p.key === key)!;
@@ -334,7 +371,9 @@ test("the B-basis strengths beside the normalized means take E1t's normalized me
 test("NASA 2023 IM7 / 8552 dataset sits beside the NCAMP record with printed averages, page offsets and its own monitored report", () => {
   const m = nasaCarbonIM7;
   const value = (key: string) => m.properties.find(p => p.key === key)!;
-  assert.deepEqual(materialDatasets(qualifiedCarbonIM7).map(d => d.datasetId), [qualifiedCarbonIM7Normalized.datasetId, qualifiedCarbonIM7.datasetId, qualifiedCarbonIM7BBasisNormalized.datasetId, qualifiedCarbonIM7BBasis.datasetId, m.datasetId]);
+  // NCAMP's cold, hot and hot-wet columns follow (ADR-0229)
+  assert.deepEqual(materialDatasets(qualifiedCarbonIM7).map(d => d.datasetId), [qualifiedCarbonIM7Normalized.datasetId, qualifiedCarbonIM7.datasetId, qualifiedCarbonIM7BBasisNormalized.datasetId, qualifiedCarbonIM7BBasis.datasetId, m.datasetId,
+    "ncamp-im7-8552-2019-ctd-measured-v1", "ncamp-im7-8552-2019-etd-measured-v1", "ncamp-im7-8552-2019-etw-measured-v1"]);
   assert.ok(!curatedMaterials.includes(m)); // A further dataset of an existing material, not a 21st material.
   assert.equal(m.id, "im7-8552");
   assert.equal(value("E1t").value, 23.105148);
