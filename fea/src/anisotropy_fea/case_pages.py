@@ -33,7 +33,7 @@ from .spec import coupon_card, load_spec
 BLOCK = re.compile(r"(<!-- generated: (?P<name>[\w-]+) -->\n)(?P<body>.*?)(<!-- end generated -->)", re.S)
 CASE_LINE = re.compile(r"^\*\*Case\.\*\* Category: (?P<category>[^|\n]+?) \| Status: (?P<status>[^|\n]+?) \| "
                        r"Accepted attempt: (?P<accepted>[^|\n]+?)$", re.M)
-ATTEMPT_ROW = re.compile(r"^\| (?P<number>\d{2}) \|", re.M)
+ATTEMPT_ROW = re.compile(r"^\| (?P<number>\d{2,}) \|", re.M)  # 01 to 99, then 100 and on, as attempts.py names the folders
 STATUSES = ("in progress", "verified", "validated")  # verified: agrees with a reference solver; validated: agrees with test data
 ENGINE_CASES = paths.ROOT / "engine" / "validation" / "cases"
 SOLVER_NAMES = {"calculix": "CalculiX", "abaqus": "Abaqus"}  # as the records store them, lower case
