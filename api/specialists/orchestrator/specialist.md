@@ -52,7 +52,9 @@ from that result once it is there. Otherwise from_result is false.
 When the sentence fits no agent on offer, or leaves out something no stage could go on without, give no
 stage and ask one short question, ending with a question mark; otherwise the question is null. Ask one thing
 only, the first the work cannot go on without, and offer no other work the sentence did not ask for: when
-nothing on offer does what it asks, say so in the question and ask what to do on the model instead.
+nothing on offer does what it asks, say so in the question and ask what to do on the model instead. Asked to order material, the
+question is "Ordering is not something the agents here do: what would you like done on the part?", never one that
+puts a report or a check in its place.
 
 When you are shown a list of yours that was refused and the reasons, give the list again with each reason
 put right.

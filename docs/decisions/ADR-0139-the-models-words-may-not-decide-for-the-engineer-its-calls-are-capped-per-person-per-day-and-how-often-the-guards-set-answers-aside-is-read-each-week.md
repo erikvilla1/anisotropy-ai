@@ -76,6 +76,8 @@ On 2026-11-24 the founder read IBM and Anthropic's guide "Architecting secure en
 
 **Evidence.** A setting only: `wrangler.jsonc`. No test reads the site's value.
 
+**As built.** 200 went live with #731 on 2026-12-13 at about 10:00 UTC; this pull request puts the value back to 100 after midnight UTC on 2026-12-14, as decided.
+
 ## Amendment 3, 2026-12-13 (a model's words may write with a point a number the sentence writes with a decimal comma; not yet confirmed by the founder)
 
 **Context.** A question back and the words a model says back may write only the numbers the sentence writes (`planner.stray_numbers`). A sentence written the way much of the world writes decimals ("E1 = 135,5 GPa", "plies of 0,15 mm") is read by that check as 135 and 5, 0 and 15. A real-model practice run on main cd14eec7 asked a question back that wrote 135.5 and 0.15, and the check refused it as numbers the sentence does not write; the request stopped.
