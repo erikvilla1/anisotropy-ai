@@ -290,7 +290,7 @@ function readClause(clause: string, shape: WingShapeMap, ribs: RibState): Read {
     const what = MASS_NOUN[word] ?? `A ${word.replace(/s$/, "").replace(/^cut-?out$/, "cut-out")}`;
     return { refused: `${what} isn't part of the wing template yet. The wing is straight, with one chord from root to tip: you can change its half span, chord, airfoil, spars and ribs.` };
   }
-  if (THICKNESS.test(clause)) return { refused: "Thicknesses aren't sizes here. They come from the plies, which you set in FEA." };
+  if (THICKNESS.test(clause)) return { refused: "Thicknesses aren't sizes here. They come from the plies, which you set in FEA: say “set up the plies”." };
   return readCaps(clause, shape) ?? readRibs(clause, shape, ribs) ?? readAirfoil(clause) ?? readSize(clause, shape);
 }
 

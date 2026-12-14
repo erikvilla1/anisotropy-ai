@@ -122,6 +122,24 @@ test("the repair's CAD assistant shows two steps added over the repair and appli
   await expect(page.getByTestId("cad-reply-refused").last()).toContainText("A scarf isn't in the repair template yet");
 });
 
+test("a change the repair cannot be made with is shown in the chat with its reason, the next step and Ignore, never Apply (site check cad-repair-shape#23)", async ({ page }) => {
+  const asked = await api(page);
+  await page.goto("/workspace/cad/repair");
+  await expect(page.getByTestId("cad-status")).toHaveAttribute("data-state", "pass");
+  const box = page.getByLabel("Message the CAD assistant", { exact: true });
+  await box.fill("use a 0.2 mm bondline");
+  await box.press("Enter");
+  const shown = page.getByTestId("cad-reply-change").last();
+  await expect(shown.locator("h4")).toHaveText("Shown, but the repair can't be made with it");
+  expect(asked.previews.at(-1)).toEqual([{ action: "set", size: "bondline", value: 0.2, unit: "mm" }]);
+  await expect(shown).toContainText("must be thinner than the plies of one step");
+  await expect(shown).toContainText("Say a further change that makes it fit, or Ignore it to put it away.");
+  await expect(shown.getByTestId("cad-chat-apply")).toHaveCount(0);
+  await shown.getByTestId("cad-chat-ignore").click();
+  await expect(shown.getByTestId("cad-chat-ignore")).toHaveCount(0); // the chip goes with the change it put away
+  await expect(page.getByTestId("cad-change")).toHaveCount(0);
+});
+
 test("a bondline the check refuses is shown but cannot be applied; the other kind is a patch on top whose outline can be a strip, and put back loses nothing (ADR-0157)", async ({ page }) => {
   const asked = await api(page);
   await page.goto("/workspace/cad/repair");

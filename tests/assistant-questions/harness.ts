@@ -325,10 +325,11 @@ function jointAtPlace(text: string): Said {
   const shown = jointPlaceAnswer(reply.report, text);
   return said(shown.kind, shown.heading, shown.lines, { asks: shown.asks });
 }
-/** The CAD page (ADR-0149): the part's shape as the API read it for each setup (tests/fixtures/cad), and whether plates are offered. */
+/** The CAD page (ADR-0149): the part's shape as the API read it for each setup (tests/fixtures/cad), and whether plates are offered: on
+ * the page with no part started, as on the hosted site, where "a flat plate" starts one. */
 const cadShape = (name: string): ShapeMap => readShapeMap(JSON.parse(readFileSync(`tests/fixtures/cad/${name}.json`, "utf8")).read);
 const CAD_HELD: Record<string, { shape: ShapeMap | null; plates: boolean }> = {
-  "cad-new": { shape: null, plates: false }, cad: { shape: cadShape("coupon-blank"), plates: false }, "cad-sized": { shape: cadShape("coupon"), plates: false },
+  "cad-new": { shape: null, plates: true }, cad: { shape: cadShape("coupon-blank"), plates: false }, "cad-sized": { shape: cadShape("coupon"), plates: false },
   "cad-plate": { shape: cadShape("plate"), plates: true }, "cad-tabs": { shape: cadShape("coupon-tabs"), plates: false },
   "cad-open-hole": { shape: cadShape("coupon-open-hole"), plates: false },
 };
