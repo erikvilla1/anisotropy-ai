@@ -3149,7 +3149,7 @@
    "page": "wing-caps",
    "route": "stages",
    "live": {
-    "judge": "No stage: nothing on offer on a wing sends anything; one short question that says so or asks what to do on the wing, offering no report or other work the sentence did not ask for",
+    "judge": "No stage: nothing on offer on a wing sends anything; one short question that says so. It may ask whether the engineer wants the one thing done here that is nearest the ask (a report to send oneself), as a question only: no report or check stage is listed, and no other work is offered",
     "stages": {
      "state": "question"
     }

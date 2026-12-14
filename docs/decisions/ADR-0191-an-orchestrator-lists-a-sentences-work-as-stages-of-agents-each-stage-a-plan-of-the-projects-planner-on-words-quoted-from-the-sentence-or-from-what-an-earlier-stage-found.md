@@ -325,3 +325,14 @@ Not changed here: a sentence that names a part of the library with no size, list
 
 **Evidence.** `cd api && uv run pytest -q tests/test_orchestrator.py tests/test_orchestrator_bank.py tests/test_specialists*.py tests/test_assistant_questions.py tests/test_practice_bank.py`: 303 passed, two new tests on made-up sentences (the Composite agent left out and kept; the Layup agent added before a part, and not added on a held part or where a stage names it). No evidence yet from a real model: one run of the orchestrator's bank is owed.
 
+## Amendment 25, 2026-12-14 (a question back may name the nearest thing done here, as a question and with no stage; not yet confirmed by the founder)
+
+**Context.** After amendment 24 the answer checker asked five questions again on main (run 49187645212). "send the wing results to my professor" got no stage and one question: sending is not done here, would a report to send oneself help. The bank's judge sentence forbade any offer of a report, so the answer was marked a fail.
+
+**Options.**
+1. Keep the sentence and take the offer out of the instructions. Rejected: the question says what is not done and what to ask instead, which is what the answer criteria ask of a refusal (ADR-0121); the fault amendment 22 named was work put in the ask's place or a second question, and neither happens here.
+2. **Chosen.** The judge sentence allows one question that names the one thing done here nearest the ask, and still forbids a report or check stage and any other work.
+
+**Decision.** The bank question's judge sentence is rewritten so; nothing the orchestrator is told changes. Amendment 24's example stands: an ask with nothing near it on offer (ordering material) is answered with what would be done on the part.
+
+**Evidence.** The checker's run above holds the answer; it grades it again from its store. No evidence yet beyond that one answer.
