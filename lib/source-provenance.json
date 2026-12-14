@@ -193,5 +193,10 @@
     "sha256": "6738354802ac8888d8720341f5e8036e32efc2fd8fab570e9703328bec40417e",
     "verification": "Original publisher PDF downloaded; cover, p. 9 distribution statement, environment definitions (p. 23), CPT (p. 27), Table 2-1 (p. 29), pp. 33-37 and 45 read; every value checked in its environment's measured column of the test summary.",
     "rightsEvidence": "NCAMP states the data \"is intended for general distribution to the public\" (report p. 9) and the cover carries Distribution Statement A; Rev A changed the report from proprietary use to general distribution (p. 2). Linked, not copied."
+  },
+  "faa-ar-02-97": {
+    "sha256": "a4248d3d8c201a03d887f8810774222b1fe4b8d8d71f45bbadc59120a4a4bc15",
+    "verification": "PDF downloaded from the U.S. DOT repository (ROSA P); cover, documentation page, Table 1 (printed p. 4), §5.1-5.4 (pp. 9-10) and Tables 2 and 3 (printed pp. 14-15) read; every entered value read twice, by layout and by the page's own text.",
+    "rightsEvidence": "FAA report prepared under FAA grant by Wichita State University; the documentation page states the document \"is available to the public through the National Technical Information Service\", and the FAA publishes it on its Technical Center report page. Values with page only; linked, not copied."
   }
 }

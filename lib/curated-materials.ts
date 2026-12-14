@@ -7,6 +7,7 @@ import { textbookMaterials } from "./textbook-materials";
 import { textbookPages, textbookSource } from "./textbook-source";
 import { houseStyle, propertySymbol } from "./property-symbols";
 import { rightsPolicy, type SourceRights } from "./source-rights";
+import { adhesiveDatasets, adhesiveMaterials } from "./adhesive-materials";
 import { environmentDatasets } from "./qualification-environments";
 
 export type CitedProperty = {
@@ -224,7 +225,7 @@ export const chenX840PW: CitedMaterial = {
 
 const baseline = (publishedReferences as MaterialFeed["releases"]).map(supplierMaterial);
 const as4Textbook = textbookMaterials.find(m => m.id === "as4-3501")!;
-export const curatedMaterials: CitedMaterial[] = [as4Textbook, qualifiedCarbon, qualifiedCarbonIM7Normalized, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedMTM45HTS40, qualifiedNCT4708, qualified3960, qualifiedTC1225, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, agp, chenX840PW, qualifiedGlass, handbookEA9396,
+export const curatedMaterials: CitedMaterial[] = [as4Textbook, qualifiedCarbon, qualifiedCarbonIM7Normalized, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedMTM45HTS40, qualifiedNCT4708, qualified3960, qualifiedTC1225, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, agp, chenX840PW, qualifiedGlass, handbookEA9396, ...adhesiveMaterials,
   baseline.find(m => m.id === "m55j")!, baseline.find(m => m.id === "nomex-aramid")!, aluminum,
   baseline.find(m => m.id === "divinycell-h45")!, baseline.find(m => m.id === "divinycell-h250")!, ...textbookMaterials.filter(m => m.id !== "as4-3501")];
 
@@ -310,7 +311,8 @@ export function materialDatasets(material: CitedMaterial): CitedMaterial[] {
     ...environmentDatasets(qualifiedCarbonIM7)];
   if (material.id === "7781-e765") return [qualifiedGlass, ncamp];
   // A report's cold, hot and hot-wet columns follow its room-temperature record, never ahead of it (ADR-0229)
-  return [material, ...environmentDatasets(material)];
+  // An adhesive's hot columns likewise follow its room-temperature record (ADR-0230)
+  return [material, ...environmentDatasets(material), ...adhesiveDatasets(material)];
 }
 
 /** The materials the coupon workspace can analyse: its form's library list (lib/coupon-form-definition.json), kept here so

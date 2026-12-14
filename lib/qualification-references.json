@@ -407,5 +407,18 @@
     "url": "https://www.wichita.edu/industry_and_defense/NIAR/Documents/Toray-TC1225-LM-PAEK-T700GC-UNI-Qualification-CAM-RP-2025-016-RevA-2.24.2026-MPDR-Final.pdf",
     "accessed": "2026-12-14",
     "rights": "open-publisher"
+  },
+  "faa-ar-02-97": {
+    "id": "faa-ar-02-97",
+    "title": "Shear stress-strain data for structural adhesives · DOT/FAA/AR-02/97 final report",
+    "publisher": "U.S. Department of Transportation · Federal Aviation Administration",
+    "authors": "J. Tomblin, W. Seneviratne, P. Escobar, Y. Yoon-Khian (Wichita State University)",
+    "date": "2002-11",
+    "revision": "DOT/FAA/AR-02/97",
+    "page": 21,
+    "role": "Measured adhesive shear data",
+    "url": "https://rosap.ntl.bts.gov/view/dot/94272/dot_94272_DS1.pdf",
+    "accessed": "2026-12-14",
+    "rights": "open-publisher"
   }
 }

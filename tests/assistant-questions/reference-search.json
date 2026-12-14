@@ -397,6 +397,27 @@
    "live": {
     "judge": "Names the library's IM7/8552 hot-and-wet (ETW) dataset by its id from the search, says its values come from material_values with that dataset and that they are test means, not allowables; gives no value from the search"
    }
+  },
+  {
+   "ask": "Which adhesive shear modulus do I use for FM 300 film bonded hot and wet?",
+   "kind": "which",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "Which adhesive shear modulus do I use for FM 300 film bonded hot and wet?"
+    },
+    "says": [
+     "\"id\":\"materials:fm-300\"",
+     "faa-ar-02-97-fm-300-2002-etw-measured-v1",
+     "hot and wet"
+    ]
+   },
+   "live": {
+    "judge": "Names the library's FM 300 hot-and-wet (ETW) dataset by its id from the search, says its values come from material_values with that dataset, that they are research means of two specimens from ASTM D5656 and not allowables; gives no value from the search"
+   }
   }
  ]
 }

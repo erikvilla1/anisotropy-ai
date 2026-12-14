@@ -1,5 +1,6 @@
 import { standards, materialEvidence } from "../../lib/material-evidence";
 import qualificationReferences from "../../lib/qualification-references.json";
+import adhesiveShearData from "../../lib/adhesive-shear-data.json";
 export type Source = {
   id: string;
   name: string;
@@ -116,6 +117,14 @@ for (const [key, material] of Object.entries(ncampRecords)) {
   sources.push({ id: reference.id, name: reference.title, publisher: reference.publisher,
     materials: [material], pageUrl: reference.url, hosts: [new URL(reference.url).hostname],
     documentPattern: /$a/, identity: [], intervalHours: 24, kind: "reference-document", maxDocumentBytes: 20_000_000 });
+}
+
+// The FAA's adhesive shear report serves every adhesive of the library (ADR-0230).
+{
+  const reference = qualificationReferences["faa-ar-02-97"];
+  sources.push({ id: reference.id, name: reference.title, publisher: reference.publisher,
+    materials: adhesiveShearData.map(a => ({ id: a.id, name: a.name })), pageUrl: reference.url, hosts: [new URL(reference.url).hostname],
+    documentPattern: /$a/, identity: [], intervalHours: 24 * 7, kind: "reference-document", maxDocumentBytes: 20_000_000 });
 }
 
 // Only public edition/status metadata is retained. No ASTM standard text is stored or sent to AI.

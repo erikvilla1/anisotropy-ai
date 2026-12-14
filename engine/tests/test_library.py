@@ -11,15 +11,15 @@ from anisotropy_engine.units import DEG_F, INCH, PSI
 CASES = Path(__file__).parents[1] / "validation" / "cases"
 
 
-def test_library_file_is_a_schema_1_export_with_the_30_public_materials():
+def test_library_file_is_a_schema_1_export_with_the_48_public_materials():
     data = load_library()
     assert data["schemaVersion"] == 1
     ids = {d["materialId"] for d in data["datasets"]}
-    assert len(ids) == 30
+    assert len(ids) == 48
     assert len({d["datasetId"] for d in data["datasets"]}) == len(data["datasets"])
     summaries = list_datasets()
     assert {s["material_id"] for s in summaries} == ids
-    assert sum(s["primary"] for s in summaries) == 30
+    assert sum(s["primary"] for s in summaries) == 48
 
 
 def test_im7_8552_measured_means_convert_printed_units_to_si():
@@ -222,3 +222,13 @@ def test_a_dataset_with_some_strengths_and_not_all_says_which_it_gives_and_what_
     assert list(near) == ["F6"] and near["F6"] == [{"label": "Shear strength · 0.2% offset", "value": 8.11, "unit": "ksi"}]
     assert library_material("as4-8552s-pw").lamina.strengths is None, "its ply still has all five or none"
     assert partial_strengths("im7-8552") == ({}, {}), "a dataset with all five has nothing partial"
+
+
+def test_an_adhesive_is_listed_with_its_hot_wet_dataset_and_never_read_as_a_ply():
+    # ADR-0230: FM 300 from DOT/FAA/AR-02/97 Table 2 (printed p. 14): 180 °F after 1000 h at 145 °F and 85% RH
+    etw = find_dataset("fm-300", "faa-ar-02-97-fm-300-2002-etw-measured-v1")
+    assert etw["environment"] == {"code": "ETW", "temperatureF": 180, "moisture": "wet"}
+    values = {p["key"]: p["value"] for p in etw["properties"]}
+    assert values["tau-apparent"] == 5.0003 and values["G-adhesive"] == 0.0826
+    with pytest.raises(ValueError, match="no elastic input set"):
+        library_material("fm-300")
