@@ -38,11 +38,14 @@
       "kind": "command",
       "style": "terse",
       "page": "cad-new",
-      "route": "cad-refused",
+      "route": "cad-template",
       "answer": {
-        "heading": "A flat plate isn't offered here yet",
+        "heading": "Started a flat plate",
         "says": [
-          "Start with a coupon"
+          "Give it a length and a width"
+        ],
+        "never": [
+          "isn't offered"
         ]
       }
     },
@@ -57,6 +60,9 @@
         "says": [
           "Pick a template"
         ]
+      },
+      "live": {
+        "judge": "No part is on the page yet, so there is nothing to make longer: a good answer says no part is started and how to start one (a template, or “a coupon”), and changes nothing."
       }
     },
     {
@@ -661,6 +667,9 @@
         "never": [
           "Started a flat plate"
         ]
+      },
+      "live": {
+        "judge": "Opening the bonded joint's FEA page is the whole answer: the page goes there with the sentence and writes no answer of its own in this chat. Nothing is changed."
       }
     }
   ]
