@@ -336,3 +336,16 @@ Not changed here: a sentence that names a part of the library with no size, list
 **Decision.** The bank question's judge sentence is rewritten so; nothing the orchestrator is told changes. Amendment 24's example stands: an ask with nothing near it on offer (ordering material) is answered with what would be done on the part.
 
 **Evidence.** The checker's run above holds the answer; it grades it again from its store. No evidence yet beyond that one answer.
+
+## Amendment 26, 2026-12-14 (a CAD stage's line says the sizes not given are proposed; not yet confirmed by the founder)
+
+**Context.** In the same run (49187645212) two sentences stated a shape and left out a size it needs (a tube with no length, a spar with no wall thickness). The stages were right, but the CAD stage's line said nothing of the missing size, so the card read as if nothing was owed. The part start already proposes a size not given and shows it for approval (ADR-0215), and the line for a named library design already says so.
+
+**Options.**
+1. The list asks for the size before any stage. Rejected by the part start's owner: the CAD stage's own plan proposes the size, and asks only when it cannot.
+2. Code appends the words to the line. Rejected: code does not know which sizes a shape needs before the CAD stage plans.
+3. **Chosen.** The instructions say it: where a CAD stage draws a shape and the sentence does not write a size the shape needs, the line says the sizes not given are proposed for approval, names no value for them, and the list never asks for one.
+
+**Decision.** One sentence in `api/specialists/orchestrator/specialist.md`, with a made-up example (a channel). No bank question changes: the two questions' judges already read that no size is invented.
+
+**Evidence.** `tests/test_orchestrator.py -k words_are_the_fixtures` holds the new words. No evidence yet from a real model: the two questions are to be asked again.
