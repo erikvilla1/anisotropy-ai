@@ -7911,6 +7911,398 @@
     "shown": []
    },
    "source": "made up for a question back that asks the statement's own result (ADR-0206 amendment 37), 2026-12-14"
+  },
+  {
+   "ask": "Make the spar cap notches 4 mm deep.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "chord_mm": 400.0,
+     "camber_percent": 2.0,
+     "camber_position_percent": 40.0,
+     "thickness_percent": 12.0,
+     "hole_diameter_mm": 20.0,
+     "hole_x_mm": 160.0,
+     "hole_count": 3,
+     "hole_pitch_mm": 40.0,
+     "notch_width_mm": 10.0,
+     "notch_depth_mm": 2.5,
+     "notch_1_x_mm": 100.0,
+     "notch_1_count": 2,
+     "notch_1_pitch_mm": 180.0,
+     "notch_2_count": 2
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "chord_mm": 400.0,
+      "camber_percent": 2.0,
+      "camber_position_percent": 40.0,
+      "thickness_percent": 12.0,
+      "hole_diameter_mm": 20.0,
+      "hole_x_mm": 160.0,
+      "hole_count": 3,
+      "hole_pitch_mm": 40.0,
+      "notch_width_mm": 10.0,
+      "notch_depth_mm": 2.5,
+      "notch_1_x_mm": 100.0,
+      "notch_1_count": 2,
+      "notch_1_pitch_mm": 180.0,
+      "notch_2_count": 2
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "airfoil",
+        "chord_mm": {
+         "size": "chord_mm"
+        },
+        "naca": {
+         "camber_percent": {
+          "size": "camber_percent"
+         },
+         "camber_position_percent": {
+          "size": "camber_position_percent"
+         },
+         "thickness_percent": {
+          "size": "thickness_percent"
+         }
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "from": "camber",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_x_mm"
+        },
+        0
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_pitch_mm"
+         },
+         0
+        ]
+       }
+      },
+      {
+       "id": "notch-1",
+       "move": "cutout",
+       "in": "plate",
+       "from": "lower",
+       "shape": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "notch_width_mm"
+        },
+        "height_mm": {
+         "size": "notch_depth_mm",
+         "times": 2
+        }
+       },
+       "at_mm": [
+        {
+         "size": "notch_1_x_mm"
+        },
+        0
+       ],
+       "repeat": {
+        "count": {
+         "size": "notch_1_count"
+        },
+        "step_mm": [
+         {
+          "size": "notch_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      },
+      {
+       "id": "notch-2",
+       "move": "cutout",
+       "in": "plate",
+       "from": "upper",
+       "shape": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "notch_width_mm"
+        },
+        "height_mm": {
+         "size": "notch_depth_mm",
+         "times": 2
+        }
+       },
+       "at_mm": [
+        {
+         "size": "notch_1_x_mm"
+        },
+        0
+       ],
+       "repeat": {
+        "count": {
+         "size": "notch_2_count"
+        },
+        "step_mm": [
+         {
+          "size": "notch_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "notch_depth_mm": 4
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "Make the spar cap notches 4 mm deep",
+       "args": {
+        "name": "notch_depth_mm",
+        "value": "4",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The notches for the spar caps are cut into the rib's upper and lower surfaces: their depth, notch_depth_mm, goes from 2.5 to 4 mm at all four; their width, their places along the chord and the lightening holes stay"
+   },
+   "source": "made up for a customer's rib notched at its upper and lower surfaces for spar caps, its lightening holes on the camber line, rebuilt with the holes and notches placed from those lines (ADR-0226 amendment 23), 2026-12-13"
+  },
+  {
+   "ask": "Make it a NACA 4415 with a 500 mm chord.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "held": {
+    "design": "rebuilt-from-your-file",
+    "sizes": {
+     "chord_mm": 400.0,
+     "camber_percent": 2.0,
+     "camber_position_percent": 40.0,
+     "thickness_percent": 12.0,
+     "hole_diameter_mm": 20.0,
+     "hole_x_mm": 160.0,
+     "hole_count": 3,
+     "hole_pitch_mm": 40.0,
+     "notch_width_mm": 10.0,
+     "notch_depth_mm": 2.5,
+     "notch_1_x_mm": 100.0,
+     "notch_1_count": 2,
+     "notch_1_pitch_mm": 180.0,
+     "notch_2_count": 2
+    },
+    "description": {
+     "schema": "anisotropy.drawn-part.v2",
+     "sizes": {
+      "chord_mm": 400.0,
+      "camber_percent": 2.0,
+      "camber_position_percent": 40.0,
+      "thickness_percent": 12.0,
+      "hole_diameter_mm": 20.0,
+      "hole_x_mm": 160.0,
+      "hole_count": 3,
+      "hole_pitch_mm": 40.0,
+      "notch_width_mm": 10.0,
+      "notch_depth_mm": 2.5,
+      "notch_1_x_mm": 100.0,
+      "notch_1_count": 2,
+      "notch_1_pitch_mm": 180.0,
+      "notch_2_count": 2
+     },
+     "moves": [
+      {
+       "id": "plate",
+       "move": "sheet",
+       "outline": {
+        "is": "airfoil",
+        "chord_mm": {
+         "size": "chord_mm"
+        },
+        "naca": {
+         "camber_percent": {
+          "size": "camber_percent"
+         },
+         "camber_position_percent": {
+          "size": "camber_position_percent"
+         },
+         "thickness_percent": {
+          "size": "thickness_percent"
+         }
+        }
+       }
+      },
+      {
+       "id": "hole",
+       "move": "cutout",
+       "in": "plate",
+       "from": "camber",
+       "shape": {
+        "is": "round",
+        "diameter_mm": {
+         "size": "hole_diameter_mm"
+        }
+       },
+       "at_mm": [
+        {
+         "size": "hole_x_mm"
+        },
+        0
+       ],
+       "repeat": {
+        "count": {
+         "size": "hole_count"
+        },
+        "step_mm": [
+         {
+          "size": "hole_pitch_mm"
+         },
+         0
+        ]
+       }
+      },
+      {
+       "id": "notch-1",
+       "move": "cutout",
+       "in": "plate",
+       "from": "lower",
+       "shape": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "notch_width_mm"
+        },
+        "height_mm": {
+         "size": "notch_depth_mm",
+         "times": 2
+        }
+       },
+       "at_mm": [
+        {
+         "size": "notch_1_x_mm"
+        },
+        0
+       ],
+       "repeat": {
+        "count": {
+         "size": "notch_1_count"
+        },
+        "step_mm": [
+         {
+          "size": "notch_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      },
+      {
+       "id": "notch-2",
+       "move": "cutout",
+       "in": "plate",
+       "from": "upper",
+       "shape": {
+        "is": "rectangle",
+        "width_mm": {
+         "size": "notch_width_mm"
+        },
+        "height_mm": {
+         "size": "notch_depth_mm",
+         "times": 2
+        }
+       },
+       "at_mm": [
+        {
+         "size": "notch_1_x_mm"
+        },
+        0
+       ],
+       "repeat": {
+        "count": {
+         "size": "notch_2_count"
+        },
+        "step_mm": [
+         {
+          "size": "notch_1_pitch_mm"
+         },
+         0
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "changes": {
+      "camber_percent": 4,
+      "thickness_percent": 15,
+      "chord_mm": 500
+     },
+     "steps": [
+      {
+       "tool": "change_size",
+       "quote": "NACA 4415",
+       "args": {
+        "name": "camber_percent",
+        "value": "4",
+        "unit": null,
+        "how": "to"
+       }
+      },
+      {
+       "tool": "change_size",
+       "quote": "NACA 4415",
+       "args": {
+        "name": "thickness_percent",
+        "value": "15",
+        "unit": null,
+        "how": "to"
+       }
+      },
+      {
+       "tool": "change_size",
+       "quote": "500 mm chord",
+       "args": {
+        "name": "chord_mm",
+        "value": "500",
+        "unit": "mm",
+        "how": "to"
+       }
+      }
+     ]
+    },
+    "judge": "The rib's NACA 2412 becomes a NACA 4415 on a 500 mm chord: camber 2 to 4 % and thickness 12 to 15 % of the chord, where the camber is largest stays 40 %; the lightening holes stay on the camber line and the notches in the surfaces, as they are placed from them, at the same places from the nose; no hole or notch size changes"
+   },
+   "source": "made up for a customer's rib notched at its upper and lower surfaces for spar caps, its lightening holes on the camber line, rebuilt with the holes and notches placed from those lines (ADR-0226 amendment 23), 2026-12-13"
   }
  ]
 }

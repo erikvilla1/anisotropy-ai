@@ -45,10 +45,11 @@ const SECTION_STEPS: Record<string, [string, string, string]> = {
   z: ["up it (z)", "its bottom", "down from its top"],
 };
 const isSection = (held: Set<string>): boolean => held.has("height_mm") && ![...held].some((other) => FLANGE.test(other));
-/** A family of holes, slots or cutouts; those in a flange are placed along it and up it (ADR-0226 amendment 6), those in a wall of a
- * section along the part and across their wall (amendment 16). */
-const FEATURE = /^(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|along_mm|up_mm|across_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|pitch_across_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm|row_pitch_across_mm)$/;
-const PLURAL: Record<string, string> = { hole: "holes", slot: "slots", cutout: "cutouts" };
+/** A family of holes, slots, cutouts or notches (cut into an airfoil's surface, ADR-0226 amendment 23); those in a flange are placed
+ * along it and up it (amendment 6), those in a wall of a section along the part and across their wall (amendment 16). */
+// a depth is a notch's alone (ADR-0226 amendment 23)
+const FEATURE = /^(?!(?:hole|slot|cutout)_.*depth_mm$)(hole|slot|cutout|notch)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|depth_mm|corner_radius_mm|x_mm|y_mm|along_mm|up_mm|across_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|pitch_across_mm|row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm|row_pitch_across_mm)$/;
+const PLURAL: Record<string, string> = { hole: "holes", slot: "slots", cutout: "cutouts", notch: "notches" };
 
 /** The axes a rebuilt part is drawn in, said in words: along and across it, or along its chord from the nose where its outline is a NACA
  * airfoil (its sizes name its chord, ADR-0226 amendment 3). */
@@ -168,6 +169,8 @@ export function sizeRole(name: string, names: Iterable<string> = []): string {
     width_mm: `the width of ${one}` + (word === "slot" ? "" : flanged ? ": across the base wall (x), or along the edge in a flange" : `, ${x}`),
     height_mm: `the height of ${one}` + (flanged ? ": along the base wall (y), or up from the edge in a flange" : `, ${y}`),
     corner_radius_mm: `the radius of the rounded corners of ${one}`,
+    // a notch cut into an airfoil's surface (ADR-0226 amendment 23): how far in from the surface, at its middle
+    depth_mm: `the depth of ${one}, in from the airfoil's surface at its middle`,
     x_mm: `where ${first}'s centre is, ${atX}`,
     y_mm: `where ${first}'s centre is, ${atY}`,
     along_mm: `where ${first}'s centre is along its flange, from the end of the edge the flange stands on`,

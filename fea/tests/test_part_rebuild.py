@@ -307,7 +307,11 @@ def test_the_library_rib_is_rebuilt_as_its_naca_airfoil_and_chord_with_its_rows_
     assert rebuilt.description["sizes"] == {"chord_mm": 450.0, **naca_sizes("0012"), "hole_a_diameter_mm": 30.0, "hole_a_x_mm": 160.0, "hole_a_count": 3,
                                             "hole_a_pitch_mm": 42.5, "hole_b_diameter_mm": 20.0, "hole_b_x_mm": 112.5, "hole_b_count": 2,
                                             "hole_b_pitch_mm": 180.0}
-    assert rebuilt.notes == ("Its outline is the NACA 0012 airfoil, 450 mm chord, as the four-digit formula draws it.",)
+    # its holes on the camber line are placed from it, as the library places them (ADR-0226 amendment 23)
+    assert [move.get("from") for move in rebuilt.description["moves"][1:]] == ["camber", "camber"]
+    assert rebuilt.notes == ("Its outline is the NACA 0012 airfoil, 450 mm chord, as the four-digit formula draws it.",
+                             "Its holes on the airfoil's camber line are placed from that line, so they stay on it when the camber, "
+                             "thickness or chord changes.")
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
 
 
@@ -412,11 +416,101 @@ def test_a_cambered_rib_drawn_the_textbook_way_is_rebuilt_as_its_digits_and_prov
     rebuilt = rebuild(found)
     assert rebuilt.reasons == ()
     assert rebuilt.description["moves"][0]["outline"] == NACA_OUTLINE
+    # the hole on the camber line is placed from it (amendment 23): no height of its own
     assert rebuilt.description["sizes"] == pytest.approx({"chord_mm": chord, **naca_sizes(digits), "hole_diameter_mm": 12.0,
-                                                          "hole_x_mm": 0.3 * chord, "hole_y_mm": camber}, abs=1e-3)
+                                                          "hole_x_mm": 0.3 * chord}, abs=1e-3)
+    assert rebuilt.description["moves"][1]["from"] == "camber" and rebuilt.description["moves"][1]["at_mm"] == [{"size": "hole_x_mm"}, 0]
     # the chord as drawn, from the point at the nose or made round where the file cannot tell (amendment 10), and the hole from it
     assert (rebuilt.description["sizes"]["chord_mm"], rebuilt.description["sizes"]["hole_x_mm"]) == (chord, round(0.3 * chord, 4))
     assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+
+
+def test_holes_on_a_cambered_ribs_camber_line_are_rebuilt_as_one_row_from_it_and_stay_on_it_as_the_airfoil_changes(tmp_path):
+    # ADR-0226 amendment 23: a row of lightening holes on the camber line of a NACA 2412 rib, in equal steps along the chord, and a
+    # spar hole on it, are placed from the line: one row (its first hole's x, its count and pitch), not a hole each at its own height.
+    # A hole off the line stays placed from the chord.
+    from anisotropy_engine.wing.airfoil import naca4
+
+    chord = 400.0
+    on = naca4("2412").camber_height
+
+    def at(x):
+        return x, chord * on(x / chord)
+
+    holes = [(24.0, *at(x)) for x in (140.0, 180.0, 220.0)] + [(16.0, *at(100.0)), (8.0, 300.0, 4.0)]
+    found = drawn_file(tmp_path, "naca2412-row", airfoil_sheet("2412", chord, holes))
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    cutouts = rebuilt.description["moves"][1:]
+    assert [(move.get("from"), move.get("repeat", {}).get("count")) for move in cutouts] == [
+        ("camber", {"size": "hole_a_count"}), ("camber", None), (None, None)]
+    assert rebuilt.description["sizes"] == pytest.approx({
+        "chord_mm": chord, **naca_sizes("2412"), "hole_a_diameter_mm": 24.0, "hole_a_x_mm": 140.0, "hole_a_count": 3,
+        "hole_a_pitch_mm": 40.0, "hole_b_diameter_mm": 16.0, "hole_b_x_mm": 100.0, "hole_c_diameter_mm": 8.0, "hole_c_x_mm": 300.0, "hole_c_y_mm": 4.0}, abs=1e-3)
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+    # the camber, the thickness and the chord changed: the holes placed from the line are on the new line, the other where it was
+    changed = part_recipe.with_sizes(part_recipe.read_recipe(rebuilt.description),
+                                     {"camber_percent": 4, "thickness_percent": 15, "chord_mm": 500})
+    drawn = part_recipe.draw_recipe(changed, tmp_path / "4415.step")
+    centres = sorted((round(f["centre_mm"][0], 6), f["centre_mm"][1]) for f in drawn.features.values() if f["is"] == "hole")
+    new = naca4("4415").camber_height
+    assert [x for x, _ in centres] == [100.0, 140.0, 180.0, 220.0, 300.0]
+    assert [y for _, y in centres[:4]] == pytest.approx([500.0 * new(x / 500.0) for x, _ in centres[:4]], abs=1e-6)
+    assert centres[4][1] == pytest.approx(4.0, abs=1e-6)
+
+
+def notched_rib(digits, chord, notch, at, shape=None):
+    """A rib of these digits with a rectangle `notch` (width, depth) cut into its upper and its lower surface at each chord place `at`,
+    as the description draws a notch for a spar's caps (ADR-0213 amendment 5), and a row of three lightening holes on its camber line."""
+    recipe = airfoil_sheet(digits, chord)
+    width, depth = notch
+    cut = shape or {"is": "rectangle", "width_mm": width, "height_mm": 2 * depth}
+    recipe["moves"] += [{"id": f"cap-{surface}-{k}", "move": "cutout", "in": "web", "from": surface, "shape": cut, "at_mm": [x, 0]}
+                        for k, x in enumerate(at, start=1) for surface in ("upper", "lower")]
+    recipe["moves"].append({"id": "lightening", "move": "cutout", "in": "web", "from": "camber", "shape": {"is": "round", "diameter_mm": 20},
+                            "at_mm": [0.4 * chord, 0], "repeat": {"count": 3, "step_mm": [0.1 * chord, 0]}})
+    return recipe
+
+
+def test_a_rib_notched_at_its_surfaces_is_rebuilt_with_its_notches_placed_from_them_and_they_stay_in_them_as_the_airfoil_changes(tmp_path):
+    # ADR-0226 amendment 23: straight edges in runs of three between the airfoil's curves, square to its chord and along it, are a
+    # notch cut into its upper or lower surface: the airfoil is fitted to its curves alone, and each notch is a rectangle placed from
+    # its surface, its width and its depth named sizes
+    from anisotropy_engine.wing.airfoil import naca4
+
+    found = drawn_file(tmp_path, "notched", notched_rib("2412", 400.0, (10.0, 2.5), (100.0, 280.0)), flip=True)
+    rebuilt = rebuild(found)
+    assert rebuilt.reasons == ()
+    sizes = rebuilt.description["sizes"]
+    assert sizes == pytest.approx({"chord_mm": 400.0, **naca_sizes("2412"), "hole_diameter_mm": 20.0, "hole_x_mm": 160.0, "hole_count": 3,
+                                   "hole_pitch_mm": 40.0, "notch_width_mm": 10.0, "notch_depth_mm": 2.5, "notch_1_x_mm": 100.0,
+                                   "notch_1_count": 2, "notch_1_pitch_mm": 180.0, "notch_2_count": 2}, abs=1e-3)
+    notches = [move for move in rebuilt.description["moves"] if move.get("from") in ("upper", "lower")]
+    assert sorted(move["from"] for move in notches) == ["lower", "upper"]
+    assert all(move["shape"] == {"is": "rectangle", "width_mm": {"size": "notch_width_mm"},
+                                 "height_mm": {"size": "notch_depth_mm", "times": 2}} for move in notches)
+    assert rebuilt.notes[1] == ("Its holes on the airfoil's camber line and its notches in its upper and lower surfaces are placed from "
+                                "those lines, so they stay on them when the camber, thickness or chord changes.")
+    assert prove(rebuilt.description, rebuilt.motion, found, tmp_path / "again.step") == (True, [])
+    # a thicker, more cambered airfoil on a longer chord: each notch is still centred on its surface, as deep, where it was along it
+    changed = part_recipe.with_sizes(part_recipe.read_recipe(rebuilt.description),
+                                     {"camber_percent": 4, "thickness_percent": 15, "chord_mm": 500})
+    drawn = part_recipe.draw_recipe(changed, tmp_path / "4415.step")
+    foil = naca4("4415")
+    cut = sorted((f["centre_mm"][0], f["centre_mm"][1]) for f in drawn.features.values() if f["is"] == "notch")
+    assert [round(x, 6) for x, _ in cut] == [100.0, 100.0, 280.0, 280.0]
+    assert sorted(y for _, y in cut) == pytest.approx(sorted(500.0 * h for x in (100.0, 280.0) for h in foil.surface_heights(x / 500.0)),
+                                                      abs=1e-6)
+
+
+def test_straight_edges_in_an_airfoils_outline_that_are_no_square_notch_say_why(tmp_path):
+    # a vee cut into each surface: two straight edges, no rectangle square to the chord, so the part is not rebuilt and says so
+    vee = {"is": "polygon", "points_mm": [[-6, 4], [6, 4], [0, -3]]}
+    found = drawn_file(tmp_path, "vee", notched_rib("0012", 300.0, (0, 0), (120.0,), shape=vee))
+    rebuilt = rebuild(found)
+    assert rebuilt.description is None
+    assert rebuilt.reasons == ("Its airfoil's outline is cut by straight edges that are no notch, which is rebuilt only as a rectangle "
+                               "cut square into its upper or lower surface today",)
 
 
 @pytest.mark.parametrize("chord, read", [
@@ -1482,12 +1576,8 @@ def test_each_design_of_the_library_drawn_as_a_customer_would_send_it_is_rebuilt
     answer = rebuild_part(drawn.part_map, tmp_path / "again.step")
     moves = [move["move"] for move in recipe["moves"]]
     boxed = moves == ["tube"] and recipe["moves"][0]["section"]["is"] == "rectangle"  # a box beam: a closed section (amendment 18)
-    # an airfoil whose outline notches cut (ADR-0213 amendment 5, a rib notched for spar caps) is not read yet: the notch's straight
-    # sides break the airfoil's curve fit, so it says why until the rebuild reads one
-    notched_airfoil = any((move.get("outline") or {}).get("is") == "airfoil" for move in recipe["moves"]) and any(
-        feature.get("is") == "notch" for feature in drawn.features.values())
-    if not notched_airfoil and (boxed or moves.count("sheet") + moves.count("profile") == 1
-                                and set(moves) <= {"sheet", "cutout", "flange", "profile"}):
+    # an airfoil whose outline notches cut (a rib notched for spar caps) is read too: its notches placed from its surfaces (amendment 23)
+    if boxed or moves.count("sheet") + moves.count("profile") == 1 and set(moves) <= {"sheet", "cutout", "flange", "profile"}:
         assert answer["rebuilt"], answer["why_not"]
         # at most three sizes more than the design names, and three more where the airfoil it names by its digits is named by the
         # numbers they stand for (ADR-0226 amendment 14)

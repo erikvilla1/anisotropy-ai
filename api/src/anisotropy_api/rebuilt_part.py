@@ -34,9 +34,10 @@ The grammar (ADR-0226):
   from the side where x or z is least; a place as far in from the far side is that size taken back from the width or height; where
   a wall starts or ends short of the part's ends (a stiffener running out, amendment 21) `step_y<k>_mm` (along), the k-th from its
   end where y is least, a place as far in from the other end that size taken back from the length;
-- the holes: a kind (`hole`, `slot`, `cutout`), a letter when the part has more than one family of that kind (`hole_a`, `hole_b`), a
-  number when a family is placed in more than one row or one by one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm`
-  and `width_mm` (a slot, or a cutout's `width_mm` and `height_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
+- the holes: a kind (`hole`, `slot`, `cutout`; `notch`, a rectangle cut into an airfoil's surface, amendment 23), a letter when the
+  part has more than one family of that kind (`hole_a`, `hole_b`), a number when a family is placed in more than one row or one by
+  one (`hole_a_2`), then what the size is: `diameter_mm`; `length_mm` and `width_mm` (a slot, or a cutout's `width_mm` and
+  `height_mm`, a notch's `width_mm` and `depth_mm`); `corner_radius_mm` (a cutout's rounded corners); `x_mm` and
   `y_mm` (where the first one's centre is); `count`,
   `pitch_mm` (or `pitch_x_mm` and `pitch_y_mm`, a slanting row) and `row_pitch_mm` (or `row_pitch_x_mm`, `row_pitch_y_mm`); holes in a
   flange (ADR-0226 amendment 6) are placed in the flange's own axes: `along_mm` (along it, from the end of the edge it stands on) and
@@ -98,10 +99,12 @@ _SECTION = {"width_mm": "the width of the part's section, across it (x)",  # a s
             "length_mm": "the part's length, along it (y), end to end"}
 _SECTION_STEPS = {"x": ("across it (x)", "its side where x is least", "in from its other side"),
                   "z": ("up it (z)", "its bottom", "down from its top")}
-_FEATURE = re.compile(r"(hole|slot|cutout)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|width_mm|height_mm|corner_radius_mm|x_mm|y_mm|"
-                      r"along_mm|up_mm|across_mm|count|pitch_mm|pitch_x_mm|pitch_y_mm|pitch_along_mm|pitch_up_mm|pitch_across_mm|"
+# a depth is a notch's alone (ADR-0226 amendment 23)
+_FEATURE = re.compile(r"(?!(?:hole|slot|cutout)_.*depth_mm$)(hole|slot|cutout|notch)(?:_([a-z]))?(?:_(\d+))?_(diameter_mm|length_mm|"
+                      r"width_mm|height_mm|depth_mm|corner_radius_mm|x_mm|y_mm|along_mm|up_mm|across_mm|count|pitch_mm|pitch_x_mm|"
+                      r"pitch_y_mm|pitch_along_mm|pitch_up_mm|pitch_across_mm|"
                       r"row_pitch_mm|row_pitch_x_mm|row_pitch_y_mm|row_pitch_along_mm|row_pitch_up_mm|row_pitch_across_mm)")
-_PLURAL = {"hole": "holes", "slot": "slots", "cutout": "cutouts"}
+_PLURAL = {"hole": "holes", "slot": "slots", "cutout": "cutouts", "notch": "notches"}
 
 
 NACA_SHARES = ("camber_percent", "camber_position_percent", "thickness_percent")
@@ -252,6 +255,8 @@ def size_role(name: str, names: Iterable[str] = ()) -> str:
                                              ": across the base wall (x), or along the edge in a flange" if flanged else f", {x}"),
         "height_mm": f"the height of {one}" + (": along the base wall (y), or up from the edge in a flange" if flanged else f", {y}"),
         "corner_radius_mm": f"the radius of the rounded corners of {one}",
+        # a notch cut into an airfoil's surface (ADR-0226 amendment 23): how far in from the surface, at its middle
+        "depth_mm": f"the depth of {one}, in from the airfoil's surface at its middle",
         "x_mm": f"where {first}'s centre is, {at_x}",
         "y_mm": f"where {first}'s centre is, {at_y}",
         "along_mm": f"where {first}'s centre is along its flange, from the end of the edge the flange stands on",
