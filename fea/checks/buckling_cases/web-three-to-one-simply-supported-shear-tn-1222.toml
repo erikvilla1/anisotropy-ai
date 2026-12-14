@@ -1,0 +1,23 @@
+title = "A long spar web panel: an aluminium panel three times as long as deep, simply supported on four edges, in pure shear"
+source = "NACA TN 1222 (Stein and Neff, 1947), Table 1, page 10 (page 11 of the NTRS scan): the shear-stress coefficient k_s of a plate simply supported on four edges, from a Lagrangian series whose error NACA TN 3781 puts at about 1 % (page 35). The mark is 1.5 %. At a / b = 3 the antisymmetric mode is the lower, 5.89 against 6.04. The panel is an aluminium of E = 72000 MPa and nu = 0.3, 1 mm thick and 100 mm deep (b / t = 100); its unit of load is pi^2 D / b^2 per unit length with D = E t^3 / (12 (1 - nu^2)), worked by the engine from its plies, so the load set is the printed coefficient times it and the factor found should be 1."
+printed = "k_s = 5.89 (a / b = 3; 6.04 for the symmetric mode)"
+kind = "flat panel"
+mark = 0.015
+element_size_mm = 2.5
+found = 0.993866
+held_to = 0.002
+
+[panel]
+length_mm = 300.000
+width_mm = 100.0
+ends = "simply supported"
+sides = ["simply supported", "simply supported"]
+thickness_mm = 1.0
+angles = [0.0, 0.0]
+material = { E1_MPa = 72000.0, E2_MPa = 72000.0, G12_MPa = 27692.307692, nu12 = 0.3, G13_MPa = 27692.307692, G23_MPa = 27692.307692 }
+
+[load]
+unit = "pi^2 D11 / b^2"
+kx = 0.0
+ks = 5.89
+factor = 1.0

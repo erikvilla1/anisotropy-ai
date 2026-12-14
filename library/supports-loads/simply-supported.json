@@ -37,6 +37,10 @@
  "when": "The part rests on a support along that edge, or the edge is held up but free to rotate and to draw in as the plate bends, as a plate theory's simply supported edge.",
  "instead": [
   {
+   "entry": "simply-supported-free-in-plane",
+   "when": "the edge may slide along itself in the wall's plane, as a squeezed panel's edge does when its buckling is asked"
+  },
+  {
    "entry": "pinned",
    "when": "the edge is also stopped from sliding across itself"
   },
@@ -98,11 +102,12 @@
   }
  },
  "check": "The reactions add up to the pressure times the area. On a laminate with plies at an angle (bending and twisting coupled), the corners of a simply supported plate have no finite stress in this model: the corner's value rises with every finer mesh, and the answer says the stress there is not known.",
- "mistake": "Using it where the support also stops the edge sliding (that is pinned), or on only two parallel edges without a load in the plane: the part is then free to slide as a whole, and the solve holds it at the fewest points with no force and says where.",
+ "mistake": "Using it where the support also stops the edge sliding (that is pinned), or on only two parallel edges without a load in the plane: the part is then free to slide as a whole, and the solve holds it at the fewest points with no force and says where. And using it on a panel squeezed or sheared in its plane to find its buckling: the sides that run along the load carry it, so the panel is not squeezed as meant (that is simply supported, free in plane).",
  "related": [
   "pinned",
   "panel-on-two-beams",
-  "roller"
+  "roller",
+  "simply-supported-free-in-plane"
  ],
  "findings": [
   "Corners of a simply supported laminate with bending and twisting coupled have no finite stress (FEA solver finding, the answer says not known there).",

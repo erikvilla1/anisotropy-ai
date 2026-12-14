@@ -1,0 +1,23 @@
+title = "A long skin panel: an aluminium panel three times as long as deep, simply supported on four edges, pressed along its length"
+source = "NACA TN 3781 (Gerard and Becker, Handbook of Structural Stability Part I, 1957): a plate simply supported on four edges and pressed along its length buckles at k = (m b / a + a / (m b))^2 with m the half-waves along it, equation (48), page 31; its least, k = 4, is reached at every whole a / b and is Table 7's value for the long plate, page 64. Three half-waves along it, each square. k is exact for the thin plate; the mark is 0.5 %. The panel is an aluminium of E = 72000 MPa and nu = 0.3, 1 mm thick and 100 mm deep (b / t = 100); its unit of load is pi^2 D / b^2 per unit length with D = E t^3 / (12 (1 - nu^2)), worked by the engine from its plies, so the load set is the printed coefficient times it and the factor found should be 1."
+printed = "k = 4.00"
+kind = "flat panel"
+mark = 0.005
+element_size_mm = 2.5
+found = 1.00035
+held_to = 0.002
+
+[panel]
+length_mm = 300.000
+width_mm = 100.0
+ends = "simply supported"
+sides = ["simply supported", "simply supported"]
+thickness_mm = 1.0
+angles = [0.0, 0.0]
+material = { E1_MPa = 72000.0, E2_MPa = 72000.0, G12_MPa = 27692.307692, nu12 = 0.3, G13_MPa = 27692.307692, G23_MPa = 27692.307692 }
+
+[load]
+unit = "pi^2 D11 / b^2"
+kx = 4.0
+ks = 0.0
+factor = 1.0

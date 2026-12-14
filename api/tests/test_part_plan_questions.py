@@ -334,9 +334,11 @@ ANSWERS: dict[str, dict | None] = {
     "Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges and compress the panel along x on the end at x = 200: what "
     "running load in N/mm buckles it?":
         plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
-             step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported"),
+             step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported, free in plane"),
              step("force", "compress the panel along x on the end at x = 200", edges=["end-x-high"], value=None, unit="N/mm",
                   direction="-x"),
+             step("force", "compress the panel along x on the end at x = 200", edges=["end-x-low"], value=None, unit="N/mm",
+                  direction="+x"),
              step("buckling", "what running load in N/mm buckles it?"),
              step("answer", "what running load in N/mm buckles it?", question="What running load in N/mm buckles it?")),
     # a library material with no shear strength, judged by a criterion named in words: asked for the strength (ADR-0171 amendment 18)
@@ -364,9 +366,19 @@ ANSWERS: dict[str, dict | None] = {
              step("solve", "solve")),
     "Lay up IM7/8552 [0/90]2s on all walls, all four edges simply supported, out-of-plane only, 10 kPa on side A, and solve":
         plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
-             step("hold", "all four edges simply supported, out-of-plane only", edges=["free-W1"], holds="held", freedoms=["z"]),
+             step("hold", "all four edges simply supported, out-of-plane only", edges=["free-W1"],
+                  holds="simply supported, free in plane"),
              step("pressure", "10 kPa on side A", walls=["W1"], value="10", unit="kPa", side="side_a"),
              step("solve", "solve")),
+    # a simple support free in the wall's plane, named in words (ADR-0169 amendment 18)
+    "Lay up IM7/8552 [0/90]2s on all walls; the four edges are simply supported but free to slide in the plane. Put 5 kPa on side A "
+    "and solve: what is the centre deflection?":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "the four edges are simply supported but free to slide in the plane", edges=["free-W1"],
+                  holds="simply supported, free in plane"),
+             step("pressure", "Put 5 kPa on side A", walls=["W1"], value="5", unit="kPa", side="side_a"),
+             step("solve", "solve"),
+             step("answer", "what is the centre deflection?", question="What is the centre deflection?")),
     "Lay up IM7/8552 [0/90]2s on all walls and clamp the end at x = 0. I don't have a load yet: at what total pull along x on the "
     "end at x = 200 does the first ply fail?":
         plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),

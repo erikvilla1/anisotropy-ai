@@ -33,7 +33,7 @@ SI units throughout.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -114,9 +114,11 @@ class Progress:
 
 def progressive_failure(shell: FacetShell, plies: Sequence[list[Ply]], held: dict[tuple[int, int], float],
                         forces: np.ndarray | None = None, pressure: np.ndarray | None = None, ties: Sequence[Tie] = (),
-                        glued: Sequence[Glued] = (), stage: Callable[[str], None] | None = None) -> Progress:
+                        glued: Sequence[Glued] = (), stage: Callable[[str], None] | None = None,
+                        axes: Mapping[int, np.ndarray] | None = None) -> Progress:
     """The loads raised until the part can carry no more (see the module). `plies[s]` are section s's engine plies, bottom first,
-    each with its lamina's strengths; the loads are those at the factor one. A section whose plies state no strengths is refused."""
+    each with its lamina's strengths; the loads are those at the factor one; `axes`, the nodes held in their own
+    (`facet_shell.solve_facet`). A section whose plies state no strengths is refused."""
     base = np.asarray(shell.section_of, dtype=int)
     count = max(len(stack) for stack in plies)
     for s, stack in enumerate(plies):
@@ -132,7 +134,7 @@ def progressive_failure(shell: FacetShell, plies: Sequence[list[Ply]], held: dic
     for _ in range(MOST_SOLVES):
         damaged_shell, damaged_plies = _damaged(shell, plies, base, fibre, matrix)
         try:
-            solution = solve_facet(damaged_shell, held, forces_all, pressure=pressure, ties=ties, glued=glued)
+            solution = solve_facet(damaged_shell, held, forces_all, pressure=pressure, ties=ties, glued=glued, axes=axes)
         except KernelError:
             progress.stopped, progress.ultimate_factor = "free to move", factor
             break

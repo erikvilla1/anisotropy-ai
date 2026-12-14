@@ -25,7 +25,10 @@ flow reads it and solves the same mesh:
   so it maps a place (xi, eta) to the point the bilinear element does: a point force's moment is the force's at its point.
 - Supports hold a node's six freedoms when clamped, its three translations when pinned, the freedoms a support names when held in
   chosen freedoms or on a symmetry plane (ADR-0193), and when simply supported the two displacements and the turning
-  `part_solve.node_hold` gives (ADR-0169 amendment 8), in the global axes only: a hold along other axes is refused. Every support's force
+  `part_solve.node_hold` gives (ADR-0169 amendment 8), or the one displacement and the turning when free in its plane (amendment 18),
+  in the global axes where they lie along them and otherwise in the node's own axes (`facet_shell.solve_facet`), held at the node on
+  the mid-surface itself. A static solve of a part with a node held in its own axes is CalculiX's (`part_solve.solve`); its natural
+  frequencies, its buckling and its plies followed to failure are ours, as every part's are. Every support's force
   and moment come out of the solve, K u - f at its held freedoms, moments included: there is no expanded brick to integrate and no
   printed reaction to compare with, and the reactions balance the loads to roundoff.
 - Every ply's faces at each element's four Gauss points (`facet_shell.facet_ply_faces`), stressed by the engine's laminate theory of
@@ -91,6 +94,7 @@ from .stopwatch import timed
 from .mesh import KernelError, _shear_of, _shear_profile, ply_shear_moduli, shear_stiffness_of_plies
 from .part_solve import (
     bonds_answer,
+    one_held_own,
     pressed,
     MESH_CHECK,
     MM,
@@ -148,6 +152,8 @@ TWIN_STRESS = 0.05  # and the 95th percentile of the ply stresses' difference, a
 TWIN_BONDED_MOVED = 0.03  # with walls bonded on (ADR-0204): the second solver ties their faces, not their mid-surfaces by a rigid offset,
 # and its pair bends softer: a strip doubled along its length, its tip 2.0 % past ours and 1.9 % past the stack as solid layers
 # (ours 0.7 % short of those, as the one shell of the stack is); a doubler over the middle, 1.6 % (2026-12-08)
+ONE_HELD_TWIN = ("its edges held free in their plane along no axis of the drawing are held at its shells' faces, where they take a share "
+                 "of the load in the wall's plane, so it would solve another part")  # ADR-0169 amendment 18
 TWIN_REACH = 2  # the elements left out of the stress comparison: within this many of a support, a force, a joint between walls or a free edge
 # A wall thick for a shell (its shear through the thickness storing `fields.THICK_FROM` of its bending energy or more, ADR-0053 amendment 5)
 # is not compared (amendment 7): CalculiX's composite shell is one twenty-node brick through the laminate, stiffer in that shear than the
@@ -626,21 +632,23 @@ def hole_of(model: PartModel, nodes_m: np.ndarray, node: np.ndarray, element: np
     return out
 
 
-def our_holds(model: PartModel, setup: Setup, ours: OurShell) -> tuple[dict[str, np.ndarray], dict[tuple[int, int], float]]:
+def our_holds(model: PartModel, setup: Setup, ours: OurShell
+              ) -> tuple[dict[str, np.ndarray], dict[tuple[int, int], float], dict[int, np.ndarray]]:
     """Each support's corner nodes (a node on two supports' edges counted with the first that lists it, as `part_solve.held_nodes`
-    counts it) and every held freedom, at zero or at the value a moving support sets: a clamped node's six, a pinned node's three
+    counts it), every held freedom, at zero or at the value a moving support sets: a clamped node's six, a pinned node's three
     translations, a node held in chosen freedoms or on a symmetry plane those (ADR-0193), a simply supported node's two displacements
-    and one turning (ADR-0169 amendment 8), every support at a node together. Our shell holds a freedom along the
-    part's own axes only, so a hold along other axes (a simply supported edge that runs along none of them) is refused in words."""
+    and one turning (ADR-0169 amendment 8), or its one displacement and one turning when it is free in its plane (amendment 18), every
+    support at a node together; and the nodes held in their own axes, node -> (3, 3) its axes as rows, where those directions lie
+    along no axis of the part (`facet_shell.solve_facet` holds such a node's freedoms along them). A moved support's nodes are held
+    along the part's axes (`part_solve.held_nodes`)."""
     owned, holds = held_nodes(model, setup)
     owned = {key: nodes[nodes < ours.corners] for key, nodes in owned.items()}
-    held = {}
+    held, axes = {}, {}
     for node, hold in holds.items():
         if node >= ours.corners:
             continue
         if hold.axes is not None:
-            raise PartSolveRefused(f"Our own shell holds a node only along the part's axes, and the supports at node {node + 1} hold it "
-                                   "along an edge that runs along none of them; CalculiX solves this part")
+            axes[int(node)] = np.asarray(hold.axes, dtype=float)
         held.update({(int(node), f - 1): 0.0 for f in hold.freedoms})
     for support in setup.supports:  # a support that moves its edges sets its held translations there (ADR-0193 amendment 2)
         if support.moves_m is not None:
@@ -648,7 +656,7 @@ def our_holds(model: PartModel, setup: Setup, ours: OurShell) -> tuple[dict[str,
                 for d in range(3):
                     if d in support.freedoms and support.moves_m[d] != 0.0:
                         held[(int(n), d)] = float(support.moves_m[d])
-    return owned, held
+    return owned, held, axes
 
 
 def solve_on_our_shell(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: float | None = None,
@@ -685,22 +693,24 @@ def solve_model(model: PartModel, stated: Setup, part_map: dict, stage: Callable
 
 
 def solve_model_kept(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float,
-                     drilling: float | None = None) -> tuple[Solved, FacetSolution, dict[tuple[int, int], float]]:
-    """`solve_model`, keeping our shell's solution and the freedoms it held, which a buckling analysis reads on (ADR-0202 amendment 1)."""
+                     drilling: float | None = None
+                     ) -> tuple[Solved, FacetSolution, dict[tuple[int, int], float], dict[int, np.ndarray]]:
+    """`solve_model`, keeping our shell's solution, the freedoms it held and the nodes it held in their own axes, which a buckling
+    analysis reads on (ADR-0202 amendment 1)."""
     ours = our_shell(model, stated, drilling)
     loads = our_loads(model, stated, ours)
-    owned, held = our_holds(model, stated, ours)
+    owned, held, axes = our_holds(model, stated, ours)
     probes = {probe.id: _placed(model, stated, probe.wall, probe.at_m, f"Probe {probe.id}'s point") for probe in stated.probes}
     path_places(model, stated)  # a path that misses its wall is refused before the solve runs
     stage("solve")
     solving = time.perf_counter()
     try:
-        solution = solve_facet(ours.shell, held, loads.forces, pressure=loads.pressure, ties=model.ties, glued=model.glued)
+        solution = solve_facet(ours.shell, held, loads.forces, pressure=loads.pressure, ties=model.ties, glued=model.glued, axes=axes)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     seconds = time.perf_counter() - solving
     stage("read")
-    return read_kept(model, stated, part_map, ours, loads, owned, solution, probes, seconds, began), solution, held
+    return read_kept(model, stated, part_map, ours, loads, owned, solution, probes, seconds, began), solution, held, axes
 
 
 def read_kept(model: PartModel, stated: Setup, part_map: dict, ours: OurShell, loads: OurLoads, owned: dict[str, np.ndarray],
@@ -736,7 +746,7 @@ def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Ca
     from .part_cases import governing, load_case_row
 
     ours = our_shell(model, stated, drilling)
-    owned, held = our_holds(model, stated, ours)
+    owned, held, axes = our_holds(model, stated, ours)
     probes = {probe.id: _placed(model, stated, probe.wall, probe.at_m, f"Probe {probe.id}'s point") for probe in stated.probes}
     path_places(model, stated)
     stage("solve")
@@ -749,7 +759,7 @@ def solve_model_cases(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         solutions = solve_facet_many(ours.shell, [(hold, loads.forces + facet_pressure_loads(ours.shell, loads.pressure))
                                                   for hold, loads in loadings]
                                      + ([(held, np.zeros((ours.shell.node_count, DOFS)))] if moved else []),
-                                     ties=model.ties, glued=model.glued)
+                                     ties=model.ties, glued=model.glued, axes=axes)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     seconds = (time.perf_counter() - solving) / len(cases)
@@ -919,6 +929,8 @@ def second_solver_check(ours: Solved, step_path: Path | str, part_map: dict, set
     if any(region.offset_m for region in ours.setup.regions):  # ADR-0169 amendment 15
         return twin_not_run("its shells put a force on a surface drawn off the plies' middle at their middle, so it would solve another "
                             "part")
+    if one_held_own(held_nodes(ours.model, ours.setup)[1]):  # ADR-0169 amendment 18
+        return twin_not_run(ONE_HELD_TWIN)
     try:
         theirs = solve(step_path, part_map, setup, model=ours.model, most_elements=most_elements, ccx=ccx, shell="calculix")
     except CalculixError:  # `part_solve.solver_refusal` keeps only a solver that is not there as this error

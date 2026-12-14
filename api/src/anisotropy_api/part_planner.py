@@ -103,7 +103,8 @@ MOST_UNIONS = 16  # the structured outputs' limit on parameters of a union type,
 MOST_WALLS = 200  # a part planned here: its walls are each shown to the model, and offered by id in its answer's schema
 MOST_PLIES = 500  # a region's plies, as the setup's check reads them (`part_setup.MOST_PLIES`)
 CORE_FAMILY = "Sandwich cores"  # the library's cores, which the setup's check does not take in a layup yet
-HOLDS = ("clamped", "pinned", "simply supported", "held")
+SIMPLY_FREE = "simply supported, free in plane"  # a simple support free in the wall's plane (`part_setup.SIMPLY_FREE`, ADR-0169 am. 18)
+HOLDS = ("clamped", "pinned", "simply supported", SIMPLY_FREE, "held")
 FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a support held in chosen freedoms names some of these (`part_setup.FREEDOMS`, ADR-0193)
 CRITERIA = ("max_stress", "tsai_hill", "tsai_wu")  # the criteria the setup's check works for a ply's strengths; maximum strain needs
 # each ply's strain limits, which a setup has no place for. Tsai-Wu takes its interaction term f12* as the sentence writes it.
@@ -254,6 +255,11 @@ LENGTH_UNITS = {"mm": Decimal(1), "cm": Decimal(10), "m": Decimal(1000), "in": D
 STRESS_UNITS = {"MPa": Decimal(1), "GPa": Decimal(1000), "kPa": Decimal("0.001"), "psi": Decimal(repr(PSI)) / 10**6,
                 "ksi": Decimal(repr(PSI)) / 1000, "Msi": Decimal(repr(PSI))}  # an adhesive's modulus and strength (MPa)
 
+# The words that leave an edge free in its wall's plane, held out of it alone (ADR-0169 amendment 18): "free in its plane", "free to
+# slide in the plane", "in-plane free", "out-of-plane only"
+FREE_IN_PLANE = (r"\bfree(?:\s+to\s+(?:slide|move|translate|expand|contract))?\s+in[\s-]+(?:its\s+|the\s+|their\s+)?(?:own\s+)?plane\b"
+                 r"|\bin[\s-]+plane\s+free\b|\bunrestrained\s+in[\s-]+(?:its\s+|the\s+|their\s+)?plane\b"
+                 r"|\bout[\s-]+of[\s-]+(?:its\s+|the\s+|their\s+)?plane[\s-]+only\b|\bonly\s+out[\s-]+of[\s-]+(?:its\s+|the\s+|their\s+)?plane\b")
 # The words that name a support's kind, a criterion, a direction along z, a pull and a push. Nothing is set that the sentence does not say.
 HOLD_STEMS = {
     # a fastening said solid, rigid or firm ("bolted solidly", "rigidly riveted") holds as a clamp (ADR-0171 amendment 19)
@@ -262,6 +268,9 @@ HOLD_STEMS = {
                r"|(?:solid|rigid|firm|tight)ly\s+(?:bolt|rivet|screw|fasten|attach|mount|weld|bond|glu)\w*)",
     "pinned": r"\b(?:pin|pins|pinned|pinning|hinge[ds]?|hinging)\b",
     "simply supported": r"\bsimpl[ey][\s-]*support\w*",
+    # a simple support the sentence leaves free in the wall's plane, the two said together in either order (ADR-0169 amendment 18)
+    "simply supported, free in plane": (r"\bsimpl[ey][\s-]*support\w*\b(?=.*?(?:" + FREE_IN_PLANE + r"))|(?:" + FREE_IN_PLANE
+                                        + r").*?\bsimpl[ey][\s-]*support"),
 }
 
 
@@ -302,6 +311,11 @@ HELD_NAMED = re.compile(r"\bonly\b|\bfree\s+to\b|\bfree(?:ly)?\s+(?:in|along|acr
 OUT_OF_PLANE_ONLY = re.compile(r"\bout[\s-]+of[\s-]+(?:its\s+|the\s+|their\s+)?plane[\s-]+only\b|\bonly[\s-]+(?:held\s+|restrained\s+)?"
                                r"out[\s-]+of[\s-]+(?:its\s+|the\s+|their\s+)?plane\b|\b(?:normal|transverse|vertical)(?:\s+direction)?\s+only\b"
                                r"|\b(?:held|restrained|supported)\s+(?:only\s+)?(?:in\s+|along\s+)?[xyz](?:[\s-]+(?:direction|axis))?\s+only\b")
+# Words that hold an edge along its own line in the wall's plane, as a simple support of either kind may be asked to (ADR-0169 amendment
+# 18): "held along its own line", "cannot slide", "restrained in plane"
+ALONG_ITSELF = re.compile(r"\bheld\s+along\s+(?:its|their|the\s+edges?'?s?)\s+(?:own\s+)?(?:line|length)s?\b|\b(?:cannot|can't|can\s+not|not\s+free\s+to)"
+                          r"\s+(?:slide|move\s+in[\s-]+(?:its\s+|the\s+|their\s+)?plane)\b|\b(?:restrained|held|fixed)\s+in[\s-]+(?:its\s+|the\s+"
+                          r"|their\s+)?plane\b|\bin[\s-]+plane\s+(?:restrained|held|fixed)\b")
 FREE_TO_SLIDE = re.compile(r"\bfree\s+to\s+(?:slide|move|translate|displace|expand|contract)\b|\b(?:slides?|moves?)\s+freely\b")
 FREE_TO_TURN = re.compile(r"\bfree\s+to\s+(?:rotate|turn|twist|hinge|pivot)\b|\b(?:rotates?|turns?)\s+freely\b")
 HELD_TURNS = re.compile(r"\bagainst\s+(?:rotation|rotating|turning|twisting)\b|\b(?:no|prevent\w*|restrain\w*)\s+(?:the\s+)?(?:rotation|turning)\b")
@@ -1947,11 +1961,14 @@ def _freedom_words(freedoms: list[str]) -> str:
 
 
 def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, quote: str, offer: Offer, out: Typed) -> Typed:
-    """A support on edges: clamped, pinned or simply supported as the sentence names it (`HOLD_NAMED`), or held in the freedoms it names
-    alone (ADR-0171 amendment 19): "out-of-plane only" is the walls' normal, "built in against rotation but free to slide in the plane"
-    every freedom but the two in-plane translations. A kind the step's own words go against is refused, naming what they say: a clamp
-    or a pin of an edge they leave free to slide, a clamp of one free to turn, a simple support (which also holds each edge along its
-    own line) of edges held out of plane only."""
+    """A support on edges: clamped, pinned, simply supported or simply supported free in plane as the sentence names it (`HOLD_NAMED`),
+    or held in the freedoms it names alone (ADR-0171 amendment 19): "built in against rotation but free to slide in the plane" every
+    freedom but the two in-plane translations. A kind the step's own words go against is refused, naming what they say: a clamp or a
+    pin of an edge they leave free to slide, a clamp of one free to turn, a simple support (which also holds each edge along its own
+    line) of edges held out of plane only, and a hold of the walls' normal alone where the words name a simple support out of plane
+    only, which is the simple support free in plane: it holds the turn along each edge too (ADR-0169 amendment 18). A flat wall's edges
+    simply supported in a sentence that asks for buckling are simply supported free in plane, as the buckling charts mean them, unless
+    the words hold them along their own line (`ALONG_ITSELF`): a simple support holding a side that runs along the load would carry it."""
     holds = args.get("holds")
     said = _plain(quote or sentence)
     text = _plain(sentence)
@@ -1959,24 +1976,36 @@ def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, qu
         out.reasons.append("a support is clamped, pinned, simply supported or held in chosen freedoms, and this one names none of them")
         return out
     normal = _normal_axis(edges, offer)
-    if holds == "simply supported" and any(edge.hole for edge in edges):
+    if holds in ("simply supported", SIMPLY_FREE) and any(edge.hole for edge in edges):
         out.reasons.append("a hole's bore is clamped, pinned or held in chosen freedoms; a simple support holds an edge along its own line, "
                            "which a bore has not")
         return out
+    flat = all(offer.walls[wall].normal is not None for wall in dict.fromkeys(edge.wall for edge in edges))
+    # a simple support in a sentence that asks for buckling is named free in plane by the buckling it asks (ADR-0169 amendment 18)
+    for_buckling = BUCKLING_ASKED.search(text) is not None and HOLD_NAMED["simply supported"].search(text) is not None
     if holds != "held":
-        if not HOLD_NAMED[holds].search(text):
+        if not HOLD_NAMED[holds].search(text) and not (holds == SIMPLY_FREE and for_buckling):
             out.reasons.append(f"the sentence does not say the edges are {holds}; a support is set only as the sentence names it")
+        elif holds == SIMPLY_FREE and not flat:
+            out.reasons.append(f"{SIMPLY_FREE} holds edges of flat walls only: on a curved wall the turn it holds would stop the edge "
+                               "sliding along itself, so a curved wall's edge is simply supported")
         elif holds in ("clamped", "pinned") and FREE_TO_SLIDE.search(said):
             out.reasons.append(f"the words leave the edges free to slide, and a {'clamp' if holds == 'clamped' else 'pin'} holds every "
                                "translation: hold them in the freedoms the words name (held), with the translations they leave free out")
         elif holds == "clamped" and FREE_TO_TURN.search(said):
             out.reasons.append("the words leave the edges free to turn, and a clamp holds every turn: pin them, or hold them in the "
                                "freedoms the words name (held)")
-        elif holds == "simply supported" and OUT_OF_PLANE_ONLY.search(said):
-            out.reasons.append("the words hold the edges out of plane only, and a simple support also holds each edge along its own "
-                               "line: hold them in the walls' normal alone (held)")
+        elif holds == "simply supported" and (OUT_OF_PLANE_ONLY.search(said) or HOLD_NAMED[SIMPLY_FREE].search(said)):
+            out.reasons.append("the words leave the edges free in their plane, and a simple support also holds each edge along its own "
+                               f"line: hold them {SIMPLY_FREE}")
+        elif holds == "simply supported" and for_buckling and flat and not ALONG_ITSELF.search(said):
+            out.reasons.append("the sentence asks the part's buckling, and a simple support also holds each edge along its own line, "
+                               "so a side running along a load in the wall's plane carries that load and the wall is not squeezed as "
+                               f"the sentence means: a flat wall's edges simply supported for buckling are {SIMPLY_FREE}, unless the "
+                               "words hold them along their own line")
         else:
-            verb = {"clamped": "Clamp", "pinned": "Pin", "simply supported": "Simply support"}[holds]
+            verb = {"clamped": "Clamp", "pinned": "Pin", "simply supported": "Simply support",
+                    SIMPLY_FREE: "Simply support, free in plane,"}[holds]
             out.change, out.line = {"action": "hold", "on": _pairs(edges), "holds": holds}, f"{verb} {where}"
         return out
     raw = args.get("freedoms")
@@ -1989,7 +2018,10 @@ def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, qu
                            "slide in the plane\"); a support is held in chosen freedoms only as the sentence names them")
         return out
     in_plane = [AXES[k] for k in range(3) if k != normal] if normal is not None else []
-    if OUT_OF_PLANE_ONLY.search(said) and normal is not None and freedoms != [AXES[normal]]:
+    if HOLD_NAMED[SIMPLY_FREE].search(said) and OUT_OF_PLANE_ONLY.search(said) and normal is not None and freedoms == [AXES[normal]]:
+        out.reasons.append(f"the words name a simple support held out of plane only, which is {SIMPLY_FREE}: it holds the turn along "
+                           f"each edge too, which {AXES[normal]} alone leaves free and so reads the panel softer")
+    elif OUT_OF_PLANE_ONLY.search(said) and normal is not None and freedoms != [AXES[normal]]:
         out.reasons.append(f"the words hold the edges out of plane only, which is along {AXES[normal]} alone for "
                            f"{_id_words(list(dict.fromkeys(e.wall for e in edges)))}")
     elif FREE_TO_SLIDE.search(said) and any(f in in_plane for f in freedoms) and re.search(r"\bin[\s-]+(?:its\s+|the\s+)?plane\b", said):
@@ -4114,6 +4146,49 @@ def _replaced_words(tool: str, effect: dict[str, list[str]]) -> str:
 
 # ===================================================================================================== the checks before a plan is kept
 
+def _unheld_along(setup: dict[str, Any], offer: Offer, planned: list[tuple]) -> list[str]:
+    """Why the plan's loads would move the part without bound (ADR-0169 amendment 18): an axis of the part that no support holds a
+    translation along, while the plan's forces push the part along it. A panel simply supported free in its plane, or held out of it
+    alone, is held along its walls' normal only, so a squeeze on one end must be met on the other: the same load, opposite, there, or
+    that end held along the load. A support that holds a translation in a direction of its own (a simple support, a symmetry plane, a
+    wall lying along no axis) is taken to hold every axis, so the check never refuses what the solve would take."""
+    if not setup.get("supports"):
+        return []  # a part held nowhere is the check's to answer (ADR-0169 amendment 17)
+    held: set[int] = set()
+    for support in setup.get("supports") or []:
+        holds = support.get("holds")
+        if holds == "held":
+            held |= {AXES.index(f) for f in support.get("freedoms") or [] if f in AXES}
+        elif holds == SIMPLY_FREE:
+            for entry in support.get("on") or []:
+                wall = offer.walls.get(entry.get("wall")) if isinstance(entry, dict) else None
+                axis = _axis_of(wall.normal) if wall is not None else None
+                held |= {AXES.index(axis[1])} if axis is not None else {0, 1, 2}
+        else:
+            return []
+    if len(held) == 3:
+        return []
+    total = [0.0, 0.0, 0.0]
+    size = 0.0
+    for load in setup.get("loads") or []:
+        if load.get("is") in ("edge force", "point force"):
+            force = [float(v) for v in load.get("force_N") or [0, 0, 0]]
+            total = [a + b for a, b in zip(total, force)]
+            size += math.sqrt(sum(v * v for v in force))
+    reasons = []
+    for k in sorted({0, 1, 2} - held):
+        if size == 0 or abs(total[k]) <= 1e-9 * size:
+            continue
+        steps = [index for index, tool, typed, _, _ in planned if tool in ("force", "point_force") and typed is not None
+                 and typed.change and abs(float((typed.change.get("force_N") or [0, 0, 0])[k])) > 0]
+        where = f"step {steps[0]}: " if steps else ""
+        reasons.append(f"{where}no support holds the part along {AXES[k]}, and the loads push it {_number_words(Decimal(repr(abs(total[k]))))} N "
+                       f"along {'+' if total[k] > 0 else '-'}{AXES[k]} in all, so it would move without bound: a panel squeezed or "
+                       f"pulled along {AXES[k]} on one end carries the same load, opposite, on its other end (a second force step on "
+                       f"that end, quoting the same words), or that end is held along {AXES[k]} too")
+    return reasons
+
+
 def _owners(planned: list[tuple], effects: list[dict[str, list[str]]]) -> dict[str, int]:
     """Which step a problem of the check is about: the ids each step made (a bond's aside), the walls each layup gives a layup, and the
     criterion."""
@@ -4378,6 +4453,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         where = problem.get("where") if isinstance(problem, dict) else None
         if where in owners:
             out.reasons.append(f"step {owners[where]}: {problem.get('says')}")
+    if not out.reasons and solved_at is not None and check.get("state") == "ready":
+        out.reasons += _unheld_along(setup, offer, planned)
     if out.reasons:
         return out
     if run_tool == "buckling" and check.get("state") == "ready":
