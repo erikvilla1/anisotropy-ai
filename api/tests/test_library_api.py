@@ -17,12 +17,17 @@ def test_the_library_lists_every_dataset_and_whether_it_can_be_analyzed():
     response = client.get("/v1/materials")
     assert response.status_code == 200
     rows = response.json()
-    assert len({r["material_id"] for r in rows}) == 26
+    assert len({r["material_id"] for r in rows}) == 48
     im7 = [r for r in rows if r["material_id"] == "im7-8552"]
     assert [r["dataset_id"] for r in im7] == ["ncamp-im7-8552-2019-rtd-normalized-v1", "ncamp-im7-8552-2019-rtd-measured-v1", "ncamp-im7-8552-2019-rtd-bbasis-v2",
-                                              "ncamp-im7-8552-2019-rtd-bbasis-v1", "nasa-tm-20230001560-im7-8552-rt-measured-v1"]
-    # normalized first, the measured means kept (ADR-0164); the B-basis strengths beside the means (ADR-0126), v2 with E1t normalized
-    assert im7[0]["primary"] and not any(r["primary"] for r in im7[1:]) and all(r["elastic_inputs"] for r in im7)
+                                              "ncamp-im7-8552-2019-rtd-bbasis-v1", "nasa-tm-20230001560-im7-8552-rt-measured-v1",
+                                              "ncamp-im7-8552-2019-ctd-measured-v1", "ncamp-im7-8552-2019-etd-measured-v1", "ncamp-im7-8552-2019-etw-measured-v1"]
+    # normalized first, the measured means kept (ADR-0164); the B-basis strengths beside the means (ADR-0126), v2 with E1t normalized;
+    # NCAMP's cold, hot and hot-wet columns last, each with the environment it was measured in (ADR-0229)
+    assert im7[0]["primary"] and not any(r["primary"] for r in im7[1:])
+    assert [r["dataset_id"] for r in im7 if not r["elastic_inputs"]] == ["ncamp-im7-8552-2019-etd-measured-v1"]  # 250 °F dry: compression and short beam only
+    assert im7[0]["environment"] == {"code": "RTD", "temperatureF": 70, "moisture": "dry"}
+    assert im7[-1]["environment"] == {"code": "ETW", "temperatureF": 250, "moisture": "wet"}
     assert not next(r for r in rows if r["material_id"] == "t650-35-976")["elastic_inputs"]
 
 

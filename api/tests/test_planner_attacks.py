@@ -274,7 +274,7 @@ def test_a_material_the_sentence_names_is_kept_and_the_model_is_shown_the_librar
         assert kept.ok, (sentence, kept.reasons)
         assert kept.steps[0]["change"] == {"action": "row", "key": "library", "value": "as4-8552"}
     [row] = [r for r in planner.plan_view(STEEL, COUPON)["rows"] if r["key"] == "library"]
-    assert row["choices"] == list(planner.library()) and "steel" not in row["choices"] and len(row["choices"]) == 18
+    assert row["choices"] == list(planner.library()) and "steel" not in row["choices"] and len(row["choices"]) == 22
     assert planner.library()["as4-8552"] == "AS4 / 8552"
     woven = "use as4-8552s-pw and run"  # holds the letters of as4-8552 too: the longer one is the one named
     picked = planner.check_plan(plan(step("row", "use as4-8552s-pw", key="library", value="as4-8552"), step("run", "run")), woven, COUPON)
