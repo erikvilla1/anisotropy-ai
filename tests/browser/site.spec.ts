@@ -619,13 +619,33 @@ test("the page's own script takes the words' entrance over and leaves the mark t
   await toStage(page, 0.2);
   await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "1");
   const place = await page.evaluate(() => window.scrollY);
+  // A browser puts a refreshed page back where it was. WebKit as the checks run it did not (2026-12-14, on ff3fcda and
+  // 31cd0b0: five seconds after the reload the page was not within a pixel of its place and the stage showed the hero's
+  // frame), so the test does that part itself, the same way in every browser: the browser's own putting back is turned
+  // off, and the page is put at its place as soon as its document has been read, which is before the page's script runs
+  // or as it does. What the page then draws is what is tested.
+  await page.addInitScript((top) => {
+    history.scrollRestoration = "manual";
+    const seen: string[] = [];
+    (window as unknown as { placesSeen: string[] }).placesSeen = seen;
+    const note = (what: string) => seen.push(`${what} ${Math.round(window.scrollY)}`);
+    document.addEventListener("DOMContentLoaded", () => {
+      window.scrollTo({ top, behavior: "instant" });
+      note("read");
+    }, { once: true });
+    window.addEventListener("load", () => note("load"), { once: true });
+    window.addEventListener("scroll", () => { if (seen.length < 12) note("scroll"); }, { passive: true });
+  }, place);
+  await page.evaluate(() => { history.scrollRestoration = "manual"; });
   await page.reload();
-  // The browser puts a reloaded page back where it was, and the stage is read there. The two are read together, so a run
-  // that fails says which did not happen: WebKit's run of 2026-12-14 on ff3fcda read frame 0 here, twice, and nothing
-  // said where the page was.
+  // one sentence, so a run that fails says where the page was, what frame stood and what the page had been through
   const after = () =>
-    page.evaluate((was) => ({ back: Math.abs(window.scrollY - was) <= 1, y: Math.round(window.scrollY), frame: document.querySelector<HTMLElement>(".an-stage")!.dataset.frame }), place);
-  await expect.poll(after).toMatchObject({ back: true, frame: "1" });
+    page.evaluate((was) => {
+      const frame = document.querySelector<HTMLElement>(".an-stage")!.dataset.frame;
+      if (Math.abs(window.scrollY - was) <= 1 && frame === "1") return "in place, frame 1";
+      return `at ${Math.round(window.scrollY)} for ${Math.round(was)}, frame ${frame}; seen: ${(window as unknown as { placesSeen?: string[] }).placesSeen?.join(", ")}`;
+    }, place);
+  await expect.poll(after).toBe("in place, frame 1");
   await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
   await expect.poll(() => shown(page, "#top .an-hero-inner")).toBe(0);
   await expect(page.locator(".an-stage .an-scroll")).toHaveCSS("opacity", "0");
