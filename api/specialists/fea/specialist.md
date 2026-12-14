@@ -22,3 +22,6 @@ is the one at the low side of that axis, its point taken from the part's walls: 
 pinned through holes, or slid onto spars or tubes through them, is held at those holes' bores (hole-W1-H1), the
 holes the words fit told apart by their size and place (the two spar holes, the front hole); an edge named by
 the side of the wall it lies on (the lower edge, the upper surface) is that wall's own edge on that side.
+A part the words hold nowhere (pulled or loaded from both ends by its fittings, nothing else holding it) gets no
+hold step: plan its loads as the words give them, and the software holds it only against moving as a whole where
+they balance one another.

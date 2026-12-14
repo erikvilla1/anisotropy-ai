@@ -287,3 +287,11 @@
 - A hole no named size draws says so, and points to the sizes the CAD agent found when it proposed some.
 
 **Evidence.** `tests/part-pick.test.ts` on the API's own answers for the library's flat wing rib (`tests/fixtures/part-page/flat-wing-rib-drawn.json`, `scripts/make-part-page-fixtures.py --drawn`): the drawing's 5 rims and 2 trailing-edge corners read, a malformed one left out; a point picks the corner, the rim, the edge or the wall by its distance; the words of a hole, an edge and a corner; a spar hole's sizes are its diameter (also sizing the other spar hole) and its place, a lightening hole's its diameter, first place, count and spacing (each also sizing the other two); a size stated with a factor or a number added is not offered alone. `tests/browser/part.spec.ts`: on the rib reopened from its project, a lightening hole pointed at names itself, clicked offers its four sizes after one drawing of the description, and 25 mm drawn sends `{"hole_d_mm": 25}` to the redrawing and the tree shows 25 as the engineer's.
+
+## Amendment 14, 2026-12-14 (a largest fibre stress the same in tension and in compression is said once, with both places; not yet confirmed by the founder)
+
+**Context.** The practice loop's third re-score (FINDINGS part 2, "a peak stress equal in tension and compression headed as tension") showed a plate bent by a pressure: its largest fibre stress, 140.4 MPa, is the same in tension on one face and in compression on the other. The page headed it "in tension" and gave only "Along the fibres, in compression: 140.4 MPa" beneath, so a reader saw one number with two signs and two plies and could not tell which was the peak.
+
+**Decision.** In `partPlanAnswer`'s largest-stress answer, where the largest fibre stress in tension and in compression are known and show the same size, the heading is "{value} along the fibres, the same in tension and in compression, on {walls}", followed by "In tension: {place}; marked on the part." and "In compression: {place}." The fibre lines are not said again. Where they differ, the answer is as before.
+
+**Evidence.** `tests/part-page.test.ts`: the example panel's result with its compression peak set to its tension peak's size is said once with both places; at 99 % of it the answer is as before.
