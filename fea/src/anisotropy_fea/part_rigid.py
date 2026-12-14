@@ -18,8 +18,13 @@ chosen in turn as the hold that stops most of what is still free (a turn is stop
 a support first among equals; the holds are then a statically determinate set, so the loads put no force on them. Where a load does
 work in a free motion, nothing is added: the part does move without bound under that load, and the solve says so as before.
 
-A static solve and plies followed to failure only: a part's natural modes and its buckling under its loads are found with its
-supports as stated."""
+A static solve, plies followed to failure and buckling (ADR-0169 amendment 18). A panel simply supported free in its plane on every
+edge, or held only out of its plane, is free to slide and turn in its plane, and its buckling factors are found with those motions
+held at the fewest points, as an analyst holds them: the loads that buckle it balance one another and put no force on the holds, and
+since a flat panel's buckle moves it out of its plane, where it is held in its plane does not change the factor. A motion of the whole
+part out of the plane of its loads (a panel held on one edge alone) is held at a point too, and its factor then depends on where, which
+the answer's check names; a part held nowhere is not buckled (`part_setup.FREE_ANALYSES`). A part's natural modes are found with its
+supports as stated: a part free in its plane has modes of no stiffness there."""
 
 from __future__ import annotations
 
@@ -27,7 +32,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-ANALYSES = ("static", "progressive")  # the analyses whose part may be held at the fewest points
+ANALYSES = ("static", "progressive", "buckling")  # the analyses whose part may be held at the fewest points
 NO_WORK = 1e-6  # a load does no work in a free motion when its work is within this share of the loads' own size
 FREE = 1e-8  # a motion is free when the held rows stop it by less than this share of the largest
 AXIS_NAMES = ("x", "y", "z")

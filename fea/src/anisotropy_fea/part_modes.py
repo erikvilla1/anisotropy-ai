@@ -61,9 +61,11 @@ from .calculix import CalculixError, run_calculix
 from .facet_modes import buckling_modes, natural_modes, section_inertia
 from .mesh import KernelError
 from .part_mesh_quality import mesh_quality
-from .part_shell import ELEMENT, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal, twin_not_run
+from .part_shell import ELEMENT, ONE_HELD_TWIN, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal, twin_not_run
 from .part_solve import (
     bonds_answer,
+    held_nodes,
+    one_held_own,
     MM,
     SCHEMA,
     SOLVER_THREADS,
@@ -101,11 +103,11 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
             raise PartSolveRefused(f"Region {region.id}'s mass is not known: a ply's material states no density")
     inertias = tuple(section_inertia(stack, [ply.density_kg_m3 for ply in reversed(region.plies)], region.offset_m)
                      for stack, region in zip(ours.plies, stated.regions, strict=True))
-    _, held = our_holds(model, stated, ours)
+    _, held, axes = our_holds(model, stated, ours)
     stage("solve")
     solving = time.perf_counter()
     try:
-        modes = natural_modes(ours.shell, inertias, list(held), stated.modes, ties=model.ties, glued=model.glued)
+        modes = natural_modes(ours.shell, inertias, list(held), stated.modes, ties=model.ties, glued=model.glued, axes=axes)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     seconds = time.perf_counter() - solving
@@ -157,10 +159,10 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
 def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
     """The part's answer to its loads on our shell and the lowest factors on them that buckle it (see the module): the stages `solve`
     and `read` of `part_solve.solve`."""
-    solved, solution, held = solve_model_kept(model, stated, part_map, stage, began)
+    solved, solution, held, axes = solve_model_kept(model, stated, part_map, stage, began)
     solving = time.perf_counter()
     try:
-        found = buckling_modes(solution, list(held), stated.modes, ties=model.ties, glued=model.glued)
+        found = buckling_modes(solution, list(held), stated.modes, ties=model.ties, glued=model.glued, axes=axes)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     shell = solution.shell
@@ -282,6 +284,8 @@ def _modes_twin(ours: Solved, ccx: str | None) -> dict:
     frequencies = setup.analysis == "frequencies"
     if not frequencies and any(support.moves_m is not None for support in setup.supports):
         return twin_not_run("a support that moves its edges is not compared in a buckling step")
+    if one_held_own(held_nodes(ours.model, setup)[1]):  # ADR-0169 amendment 18
+        return twin_not_run(ONE_HELD_TWIN)
     # CalculiX's buckle step, as measured, finds the factors nearest 1, not the lowest (`BELOW_SCALES`): it solves the loads times our
     # lowest factor, and a tenth and a hundredth of that, so that a mode below ours is found whether or not ours is right.
     lowest = None if frequencies else answer["buckling"]["lowest_factor"]

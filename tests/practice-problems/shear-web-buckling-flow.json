@@ -109,13 +109,7 @@
          0
         ]
        }
-      }
-     ],
-     "holds": "pinned"
-    },
-    {
-     "id": "S2",
-     "on": [
+      },
       {
        "wall": "W1",
        "edge": {
@@ -147,10 +141,7 @@
        }
       }
      ],
-     "holds": "held",
-     "freedoms": [
-      "z"
-     ]
+     "holds": "simply supported, free in plane"
     }
    ],
    "loads": [

@@ -9,7 +9,11 @@ and fails when the lowest factor leaves the mark or moves more than `held_to` fr
 How a case is held (`docs/theory.md`, Section 20.15). A simply supported edge holds the motion out of the wall and the turn along the
 edge, the textbook's support; a clamped edge holds both turns too; a free edge holds nothing. The panel's own plane is held only
 against moving as a whole: along y on the whole edge y = 0 and along x on a piece one element long at that edge's middle, so the loads,
-balanced on every loaded edge, leave the uniform membrane forces the printed numbers are worked on, with no stress from the holds."""
+balanced on every loaded edge, leave the uniform membrane forces the printed numbers are worked on, with no stress from the holds.
+
+The support the product names for such an edge, simply supported free in plane (ADR-0169 amendment 18), holds a flat panel the same
+way with no hold of the plane stated: the solve holds it as a whole at the fewest points (`part_rigid`), and the panels buckle at the
+factors set, drawn along the axes or turned in space."""
 
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ import math
 import tomllib
 from pathlib import Path
 
+import numpy as np
 import pytest
 from test_plate_step import Drawn
 
@@ -29,6 +34,10 @@ TOP = ("title", "source", "printed", "kind", "mark", "element_size_mm", "found",
 EDGE = {  # what an edge holds, in the part's axes, by the way the edge runs
     "along x": {"simply supported": ["z", "ry"], "clamped": ["z", "rx", "ry"], "free": []},
     "along y": {"simply supported": ["z", "rx"], "clamped": ["z", "rx", "ry"], "free": []},
+}
+NAMED = {  # each edge by the support the product names (ADR-0169 amendment 18), its plane left free
+    "simply supported": {"holds": "simply supported, free in plane"}, "clamped": {"holds": "held", "freedoms": ["z", "rx", "ry"]},
+    "free": None,
 }
 UNITS = ("pi^2 D11 / b^2", "pi^2 (D11 D22^3)^(1/4) / b^2")
 IN_MM, LB_N, PSI_MPA = 25.4, 4.4482216152605, 4.4482216152605 / 25.4**2
@@ -74,40 +83,66 @@ def unit_N_per_mm(case: dict) -> float:
     return math.pi**2 * reference / b**2
 
 
-def flat_panel(case: dict, drawn: Drawn, element_mm: float) -> tuple[Path, dict, dict]:
+def flat_panel(case: dict, drawn: Drawn, element_mm: float, named: bool = False, turned: np.ndarray | None = None
+               ) -> tuple[Path, dict, dict]:
+    """The case's panel in the xy plane, x along its length, held in freedoms of the part's axes (see the module); with `named`, each
+    edge held by the support named for it (`NAMED`) and the plane left to the solve's holds of the whole part; `turned`, a rotation the
+    panel is drawn turned by in space, its loads with it."""
     panel, load = case["panel"], case["load"]
     a, b = panel["length_mm"], panel["width_mm"]
-    path = drawn.write(lambda occ: occ.addRectangle(0, 0, 0, a, b), f"panel-{a:g}-{b:g}.step")
+    R = np.eye(3) if turned is None else np.asarray(turned, dtype=float)
+
+    def build(occ):
+        occ.addRectangle(0, 0, 0, a, b)
+        if turned is not None:
+            axis, angle = axis_angle(R)
+            occ.rotate([(2, 1)], 0, 0, 0, *axis, angle)
+
+    path = drawn.write(build, f"panel-{a:g}-{b:g}{'' if turned is None else '-turned'}.step")
     mapped = read_part_map(path)
-    named = {}
+    edges = {}
     for edge in mapped["walls"][0]["edges"]:
-        x, y, _ = edge["centre_mm"]
-        named[{abs(x) < 1e-6: "x0", abs(x - a) < 1e-6: "xa", abs(y) < 1e-6: "y0", abs(y - b) < 1e-6: "yb"}[True]] = edge["id"]
-    holds = {"x0": EDGE["along y"][panel["ends"]], "xa": EDGE["along y"][panel["ends"]],
-             "y0": EDGE["along x"][panel["sides"][0]] + ["y"], "yb": EDGE["along x"][panel["sides"][1]]}
+        x, y, _ = R.T @ np.asarray(edge["centre_mm"], dtype=float)
+        edges[{abs(x) < 1e-6: "x0", abs(x - a) < 1e-6: "xa", abs(y) < 1e-6: "y0", abs(y - b) < 1e-6: "yb"}[True]] = edge["id"]
     setup = {"schema": "anisotropy.part-setup.v1", "materials": [material(panel["material"])],
-             "regions": [{"id": "R1", "walls": ["W1"], "zero_degrees": [1, 0, 0],
+             "regions": [{"id": "R1", "walls": ["W1"], "zero_degrees": [float(v) for v in R[:, 0]],
                           "plies": [{"material": "M1", "angle_degrees": angle, "thickness_mm": panel["thickness_mm"] / len(panel["angles"])}
                                     for angle in panel["angles"]]}],
-             "pieces": [{"id": "C1", "wall": "W1", "edge": named["y0"],
-                         "within_mm": [[a / 2 - element_mm / 2, -1, -1], [a / 2 + element_mm / 2, 1, 1]]}],
              "supports": [], "loads": [], "analysis": "buckling", "modes": 3}
-    for edge, freedoms in holds.items():
-        if freedoms:
-            setup["supports"].append({"id": f"S{len(setup['supports']) + 1}", "on": [{"wall": "W1", "edge": named[edge]}], "holds": "held",
-                                      "freedoms": freedoms})
-    setup["supports"].append({"id": f"S{len(setup['supports']) + 1}", "on": [{"piece": "C1"}], "holds": "held", "freedoms": ["x"]})
+    kinds = {"x0": panel["ends"], "xa": panel["ends"], "y0": panel["sides"][0], "yb": panel["sides"][1]}
+    if named:
+        for edge, kind in kinds.items():
+            if NAMED[kind] is not None:
+                setup["supports"].append({"id": f"S{len(setup['supports']) + 1}", "on": [{"wall": "W1", "edge": edges[edge]}],
+                                          **NAMED[kind]})
+    else:
+        holds = {edge: EDGE["along y" if edge[0] == "x" else "along x"][kind] for edge, kind in kinds.items()}
+        holds["y0"] = holds["y0"] + ["y"]
+        setup["pieces"] = [{"id": "C1", "wall": "W1", "edge": edges["y0"],
+                            "within_mm": [[a / 2 - element_mm / 2, -1, -1], [a / 2 + element_mm / 2, 1, 1]]}]
+        for edge, freedoms in holds.items():
+            if freedoms:
+                setup["supports"].append({"id": f"S{len(setup['supports']) + 1}", "on": [{"wall": "W1", "edge": edges[edge]}],
+                                          "holds": "held", "freedoms": freedoms})
+        setup["supports"].append({"id": f"S{len(setup['supports']) + 1}", "on": [{"piece": "C1"}], "holds": "held", "freedoms": ["x"]})
     unit = unit_N_per_mm(case)
     Nx, Nxy = load["kx"] * unit, load["ks"] * unit  # compression along the length is positive
     forces = {"xa": [-Nx * b, Nxy * b, 0.0], "x0": [Nx * b, -Nxy * b, 0.0], "yb": [Nxy * a, 0.0, 0.0], "y0": [-Nxy * a, 0.0, 0.0]}
     for edge, force in forces.items():
         if any(force):
-            setup["loads"].append({"id": f"L{len(setup['loads']) + 1}", "is": "edge force", "on": [{"wall": "W1", "edge": named[edge]}],
-                                   "force_N": force})
+            setup["loads"].append({"id": f"L{len(setup['loads']) + 1}", "is": "edge force", "on": [{"wall": "W1", "edge": edges[edge]}],
+                                   "force_N": [float(v) for v in R @ np.asarray(force)]})
     return path, mapped, setup
 
 
-def blade_panel(case: dict, drawn: Drawn, element_mm: float) -> tuple[Path, dict, dict]:
+def axis_angle(R: np.ndarray) -> tuple[np.ndarray, float]:
+    """The axis and angle of a rotation, as Gmsh turns a shape by them."""
+    angle = math.acos(max(-1.0, min(1.0, (np.trace(R) - 1) / 2)))
+    axis = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]]) / (2 * math.sin(angle))
+    return axis, angle
+
+
+def blade_panel(case: dict, drawn: Drawn, element_mm: float, named: bool = False) -> tuple[Path, dict, dict]:
     """A flat skin with equal blades standing on it along its length, as NASA TP-2215 states one: sizes in inches, the walls' mid-surfaces
     meeting at the skin's. Its ends are simply supported, each wall held out of its plane by the turn along the end; the blades' sideways
     motion at the ends is left to the skin, whose own plane is held as a flat panel's is (a hold of it there would stop the skin widening
@@ -166,21 +201,29 @@ def blade_panel(case: dict, drawn: Drawn, element_mm: float) -> tuple[Path, dict
                          {"id": "R2", "walls": [wall["id"] for wall in blades], "zero_degrees": [1, 0, 0],
                           "plies": ply(panel["blade_thickness_in"])}],
              "pieces": [{"id": "C1", "wall": first["wall"], "edge": first["edge"],
-                         "within_mm": [[L / 2 - element_mm / 2, -1, -1], [L / 2 + element_mm / 2, 1, 1]]}],
+                         "within_mm": [[L / 2 - element_mm / 2, -1, -1], [L / 2 + element_mm / 2, 1, 1]]}] if not named else [],
              "supports": [{"id": "S1", "on": ends_skin, "holds": "held", "freedoms": ["z", "rx"]},
                           {"id": "S2", "on": ends_blade, "holds": "held", "freedoms": ["z", "rx"]},
                           {"id": "S3", "on": side_0, "holds": "held", "freedoms": ["y", "z", "ry"]},
                           {"id": "S4", "on": side_W, "holds": "held", "freedoms": ["z", "ry"]},
-                          {"id": "S5", "on": [{"piece": "C1"}], "holds": "held", "freedoms": ["x"]}],
+                          {"id": "S5", "on": [{"piece": "C1"}], "holds": "held", "freedoms": ["x"]}]
+             if not named else  # the skin's edges simply supported free in its plane, the blades' ends held out of the skin's plane
+             [{"id": "S1", "on": ends_skin + side_0 + side_W, "holds": "simply supported, free in plane"},
+              {"id": "S2", "on": ends_blade, "holds": "held", "freedoms": ["z", "rx"]}],
              "loads": [{"id": f"L{k + 1}", "is": "edge force", "on": [on], "force_N": force}
                        for k, (on, force) in enumerate(loads) if any(force)],
              "analysis": "buckling", "modes": 3}
     return path, mapped, setup
 
 
-def solved(case: dict, drawn: Drawn, element_mm: float):
+NAMED_CASES = ("skin-square-simply-supported-compression-tn-3781", "web-square-simply-supported-shear-tn-1222",
+               "web-square-clamped-shear-tn-1559", "skin-square-compression-and-shear-tn-1223", "orthotropic-clamped-square-shear-tn-d-7996",
+               "flange-hinged-base-compression-report-734")  # one of each kind of edge and load, the quickest to solve
+
+
+def solved(case: dict, drawn: Drawn, element_mm: float, **how):
     build = {"flat panel": flat_panel, "blade-stiffened panel": blade_panel}[case["kind"]]
-    path, mapped, setup = build(case, drawn, element_mm)
+    path, mapped, setup = build(case, drawn, element_mm, **how)
     return part_solve.solve(path, mapped, setup, element_size_mm=element_mm)
 
 
@@ -232,3 +275,57 @@ def test_calculix_finds_the_same_factors_on_the_same_mesh(path, case, drawn):
         pytest.skip("CalculiX is not available")
     checked = modes_twin_check(solved(case, drawn, case["twin_element_size_mm"]))
     assert checked["run"] and checked["passed"] and checked["compared"] == 3, checked
+
+
+@pytest.mark.parametrize(("path", "case"), [param for param in params() if param.id in NAMED_CASES])
+def test_a_panel_held_by_the_supports_the_product_names_buckles_at_the_factor_set(path, case, drawn):
+    """Each simply supported edge free in plane, each clamped one held out of plane and in both turns, the plane held by the solve: the
+    factor the case set with its plane held by hand, within its held_to (the two differ by 0.11 % at the most, measured 2026-12-14)."""
+    answer = solved(case, drawn, case["element_size_mm"], named=True).answer
+    factor = float(answer["buckling"]["lowest_factor"])
+    assert abs(factor / case["found"] - 1) <= case["held_to"], (path.name, factor, case["found"])
+    assert any(check["name"] == "held as a whole" for check in answer["checks"]), path.name
+
+
+def test_a_panel_simply_supported_free_in_plane_drawn_turned_in_space_buckles_as_drawn_flat(drawn):
+    """Every edge of the square plate held in its own axes (`part_solve.node_hold`) and our shell solving in them (`facet_shell`): the
+    same factor as the plate drawn along the axes; CalculiX is not asked to check it (`part_solve.one_held_own`)."""
+    from test_part_simple_support import turn
+
+    from anisotropy_fea.part_modes import modes_twin_check
+    from anisotropy_fea.part_shell import ONE_HELD_TWIN
+    from anisotropy_fea.part_solve import held_nodes
+
+    [(path, case)] = [(path, case) for path, case in cases() if path.stem == NAMED_CASES[0]]
+    flat = solved(case, drawn, case["element_size_mm"], named=True)
+    turned = solved(case, drawn, case["element_size_mm"], named=True, turned=turn())
+    assert all(hold.axes is None for hold in held_nodes(flat.model, flat.setup)[1].values())
+    assert any(hold.axes is not None for hold in held_nodes(turned.model, turned.setup)[1].values())
+    factor = float(turned.answer["buckling"]["lowest_factor"])
+    assert factor == pytest.approx(float(flat.answer["buckling"]["lowest_factor"]), rel=1e-4)
+    assert abs(factor / case["load"]["factor"] - 1) <= case["mark"]
+    checked = modes_twin_check(turned)
+    assert not checked["run"] and not checked["passed"] and checked["why"] == ONE_HELD_TWIN
+
+
+def test_a_curved_wall_is_not_simply_supported_free_in_plane(drawn):
+    """On a wall that curves along an edge, the turn the support holds would stop the edge sliding along itself: refused in words."""
+    radius, width, length = 954.0, 100.0, 100.0
+
+    def build(occ):
+        arc = occ.addCircle(0, 0, 0, radius, angle1=math.pi / 2 - width / radius / 2, angle2=math.pi / 2 + width / radius / 2,
+                            zAxis=[1, 0, 0], xAxis=[0, 1, 0])
+        occ.extrude([(1, arc)], length, 0, 0)
+
+    path = drawn.write(build, "curved-panel.step")
+    mapped = read_part_map(path)
+    wall = mapped["walls"][0]
+    setup = {"schema": "anisotropy.part-setup.v1",
+             "materials": [material({"E1_MPa": 7e4, "E2_MPa": 7e4, "G12_MPa": 7e4 / 2.6, "nu12": 0.3})],
+             "regions": [{"id": "R1", "walls": ["W1"], "zero_degrees": [1, 0, 0],
+                          "plies": [{"material": "M1", "angle_degrees": 0, "thickness_mm": 0.5}] * 2}],
+             "supports": [{"id": "S1", "on": [{"wall": "W1", "edge": e["id"]} for e in wall["edges"]],
+                           "holds": "simply supported, free in plane"}],
+             "loads": [{"id": "L1", "is": "pressure", "on": ["W1"], "pressure_kPa": 1.0, "pushes_on": "side_a"}]}
+    with pytest.raises(part_solve.PartSolveRefused, match="a curved wall, and is held on flat walls only"):
+        part_solve.solve(path, mapped, setup, element_size_mm=10.0)

@@ -62,7 +62,7 @@ from typing import Any
 
 import numpy as np
 
-from .part_setup import FREEDOMS, PartSetupRefused, _object, _read_json, check_part_setup, held_freedoms
+from .part_setup import FREEDOMS, SIMPLY_FREE, PartSetupRefused, _object, _read_json, check_part_setup, held_freedoms
 from .part_solve import (
     FEWEST_ACROSS,
     ROUND_A_HOLE,
@@ -567,10 +567,11 @@ def _words_of_motion(motion: dict) -> str:
     return f"turn about an axis along {motion['about']} through ({point}) mm"
 
 
-def _simply_held(wall: dict, points: list) -> list | None:
+def _simply_held(wall: dict, points: list, free: bool = False) -> list | None:
     """A simply supported edge's points, each with the directions it is held in (ADR-0169 amendment 8): the displacement along the
-    wall's normal and along the edge's line, and the turning about the wall's in-plane normal to the edge. The line at a point is the
-    chord of its neighbours. None where the wall has no one normal (a curved wall), which the solve's own nodes settle."""
+    wall's normal and along the edge's line, and the turning about the wall's in-plane normal to the edge; with `free`, free in its
+    plane (amendment 18), the displacement along the normal and the turning alone. The line at a point is the chord of its neighbours.
+    None where the wall has no one normal (a curved wall), which the solve's own nodes settle."""
     normal = _vector(wall.get("normal"))
     if normal is None or not np.linalg.norm(normal) or len(points) < 2:
         return None
@@ -582,7 +583,7 @@ def _simply_held(wall: dict, points: list) -> list | None:
         if not np.linalg.norm(chord):
             return None
         t = chord / np.linalg.norm(chord)
-        out.append((point, ((n, t), (np.cross(t, n),))))
+        out.append((point, ((n,) if free else (n, t), (np.cross(t, n),))))
     return out
 
 
@@ -616,8 +617,8 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict], mas
             touched.add(line["wall"])
             length = None if length is None or line["length_mm"] is None else length + line["length_mm"]
             certain = certain and line["known"]
-            if support.get("holds") == "simply supported":
-                own = _simply_held(walls[line["wall"]], line["points"])
+            if support.get("holds") in ("simply supported", SIMPLY_FREE):
+                own = _simply_held(walls[line["wall"]], line["points"], free=support.get("holds") == SIMPLY_FREE)
                 certain = certain and own is not None  # a wall with no one normal: its simply supported edge is not read here
                 held.extend(own or [])
                 continue

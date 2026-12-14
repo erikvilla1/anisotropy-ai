@@ -139,17 +139,7 @@
          0
         ]
        }
-      }
-     ],
-     "holds": "held",
-     "freedoms": [
-      "y",
-      "z"
-     ]
-    },
-    {
-     "id": "S2",
-     "on": [
+      },
       {
        "wall": "W1",
        "edge": {
@@ -169,16 +159,7 @@
          0
         ]
        }
-      }
-     ],
-     "holds": "held",
-     "freedoms": [
-      "z"
-     ]
-    },
-    {
-     "id": "S3",
-     "on": [
+      },
       {
        "wall": "W1",
        "edge": {
@@ -190,11 +171,7 @@
        }
       }
      ],
-     "holds": "held",
-     "freedoms": [
-      "x",
-      "z"
-     ]
+     "holds": "simply supported, free in plane"
     }
    ],
    "loads": [
@@ -216,6 +193,27 @@
      "force_N": [
       0,
       -53.378659,
+      0
+     ]
+    },
+    {
+     "id": "L2",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         152.4,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      53.378659,
       0
      ]
     }

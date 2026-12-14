@@ -90,7 +90,7 @@
   }
  },
  "check": "The roller's reaction has no part along a freedom it leaves free: a pull along the strip goes to the pinned end alone. If the holds left together leave the part free to move as a whole in a way a load pushes it, the solve refuses and says which way.",
- "mistake": "Naming freedoms in the wall's own axes: freedoms are the part's axes, x, y, z and the turns rx, ry, rz about them. A wall that does not lie along those axes needs a simply supported or clamped edge instead.",
+ "mistake": "Naming freedoms in the wall's own axes: freedoms are the part's axes, x, y, z and the turns rx, ry, rz about them. A wall that does not lie along those axes needs a simply supported edge (of either kind) or a clamped edge instead.",
  "related": [
   "pinned",
   "symmetry-plane",

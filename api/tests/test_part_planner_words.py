@@ -6,7 +6,7 @@ made-up panel, 200 by 80 mm (`skin-panel-surface`), never on a practice problem.
 from __future__ import annotations
 
 import pytest
-from test_part_planner import checked, offer, plan, step
+from test_part_planner import checked, offer, plan, step, with_args
 
 from anisotropy_api import part_planner as pp
 
@@ -213,10 +213,22 @@ BUCKLE = ("Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges 
 
 def _buckle(ask: str, value=None, unit="lbf/in", run="buckling") -> object:
     return checked(plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
-                        step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported"),
+                        step("hold", "simply support all four edges", edges=["free-W1"], holds=pp.SIMPLY_FREE),
                         step("force", "compress the panel along x on its 80 mm ends", edges=["end-x-high"], value=value, unit=unit,
                              direction="-x"),
+                        step("force", "compress the panel along x on its 80 mm ends", edges=["end-x-low"], value=value, unit=unit,
+                             direction="+x"),
                         step(run, "buckles it")), ask)
+
+
+def _raw_buckle(quote: str = "simply support all four edges") -> dict:
+    return plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+                step("hold", quote, edges=["free-W1"], holds=pp.SIMPLY_FREE),
+                step("force", "compress the panel along x on its 80 mm ends", edges=["end-x-high"], value=None, unit="lbf/in",
+                     direction="-x"),
+                step("force", "compress the panel along x on its 80 mm ends", edges=["end-x-low"], value=None, unit="lbf/in",
+                     direction="+x"),
+                step("buckling", "buckles it"))
 
 
 def test_a_buckling_load_asked_with_no_size_is_found_on_a_reference_load_of_one_of_the_unit_asked():
@@ -314,20 +326,84 @@ def _held(words: str, holds: str, freedoms: list[str], edges=("free-W1",)) -> ob
     return checked(plan(step("hold", words, edges=list(edges), holds=holds, freedoms=freedoms), service=None), words)
 
 
-def test_out_of_plane_only_holds_the_walls_normal_alone_and_is_no_simple_support():
-    words = "all four edges simply supported, out-of-plane only"
+def test_a_simple_support_out_of_plane_only_is_simply_supported_free_in_plane():
+    """ADR-0169 amendment 18: a simple support said held out of plane only, or free in its plane, is the support free in plane, which
+    holds the turn along each edge too; a hold of the normal alone, or a simple support held along each edge, goes against the words."""
+    for words in ("all four edges simply supported, out-of-plane only", "all four edges simply supported, free in their plane"):
+        out = _held(words, "simply supported, free in plane", [])
+        assert out.ok, (words, out.reasons)
+        assert out.steps[0]["change"]["holds"] == "simply supported, free in plane"
+        assert out.steps[0]["line"].startswith("Simply support, free in plane,"), out.steps[0]["line"]
+        setup, _ = pp.change_part_setup({"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []},
+                                        pp.changes_of(out.steps))
+        assert setup["supports"][0]["holds"] == "simply supported, free in plane" and "freedoms" not in setup["supports"][0]
+        simple = _held(words, "simply supported", [])
+        assert not simple.ok and any("also holds each edge along its own line: hold them simply supported, free in plane" in r
+                                     for r in simple.reasons), simple.reasons
+    alone = _held("all four edges simply supported, out-of-plane only", "held", ["z"])
+    assert not alone.ok and any("which is simply supported, free in plane: it holds the turn along each edge too" in r
+                                for r in alone.reasons), alone.reasons
+    wrong = _held("all four edges simply supported, out-of-plane only", "held", ["y", "z"])
+    assert not wrong.ok and any("out of plane only, which is along z alone" in r for r in wrong.reasons)
+    plain = _held("all four edges simply supported", "simply supported, free in plane", [])
+    assert not plain.ok and any("does not say the edges are simply supported, free in plane" in r for r in plain.reasons)
+
+
+def test_a_flat_walls_edges_simply_supported_for_buckling_are_free_in_plane_unless_the_words_hold_them_along_themselves():
+    """ADR-0169 amendment 18: a simple support holding each edge along its own line would carry the in-plane load that buckles a
+    panel through the sides that run along it, so a sentence that asks for buckling names the support free in plane, as the buckling
+    charts mean a simply supported edge; words that hold the edges along themselves keep the hard support, and a curved wall's edge
+    is simply supported, the curved panel's edge."""
+    hard = checked(with_args(_raw_buckle(), 2, holds="simply supported"), BUCKLE)
+    assert not hard.ok and any("asks the part's buckling, and a simple support also holds each edge along its own line" in r
+                               and "simply supported, free in plane" in r for r in hard.reasons), hard.reasons
+    along = BUCKLE.replace("simply support all four edges", "simply support all four edges, each held along its own line")
+    kept = checked(with_args(_raw_buckle(quote="simply support all four edges, each held along its own line"), 2,
+                             holds="simply supported"), along)
+    assert kept.ok, kept.reasons
+    static = "Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges, put 10 kPa on side A and solve"
+    assert _held("simply support all four edges", "simply supported", []).ok, "a simple support asked no buckling stays as it was"
+    assert not checked(plan(step("hold", "simply support all four edges", edges=["free-W1"], holds=pp.SIMPLY_FREE), service=None),
+                       static).ok, "free in plane is named by its words or by the buckling asked, never by a pressure"
+    wing = ("Lay up IM7/8552 [0/90]2s on all walls, simply support the root and compress the tip along y: what load in kN buckles "
+            "it?")
+    curved = checked(plan(step("hold", "simply support the root", edges=["end-y-low"], holds="simply supported"), service=None), wing,
+                     name="product-wing")
+    assert not any("asks the part's buckling" in r for r in curved.reasons), curved.reasons
+    free = checked(plan(step("hold", "simply support the root", edges=["end-y-low"], holds=pp.SIMPLY_FREE), service=None), wing,
+                   name="product-wing")
+    assert not free.ok and any("holds edges of flat walls only" in r for r in free.reasons), free.reasons
+
+
+def test_a_squeeze_on_one_end_of_a_panel_free_in_its_plane_is_met_on_the_other():
+    """ADR-0169 amendment 18: a panel held along its normal alone is free in its plane, so a load along it on one end alone would move
+    it without bound: the plan is refused, naming the axis and the two ways to meet it; the same load opposite on the other end, or a
+    support that holds the axis, is taken."""
+    one = checked(plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+                       step("hold", "simply support all four edges", edges=["free-W1"], holds=pp.SIMPLY_FREE),
+                       step("force", "compress the panel along x on its 80 mm ends", edges=["end-x-high"], value=None, unit="lbf/in",
+                            direction="-x"),
+                       step("buckling", "buckles it")), BUCKLE)
+    assert not one.ok and any(r.startswith("step 3: no support holds the part along x, and the loads push it") and "along -x in all" in r
+                              and "the same load, opposite, on its other end" in r for r in one.reasons), one.reasons
+    both = _buckle(BUCKLE)
+    assert both.ok, both.reasons
+    clamp = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and compress the panel along x on its 80 mm ends: what "
+             "running load Nx in lbf/in buckles it?")
+    held = checked(plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+                        step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                        step("force", "compress the panel along x on its 80 mm ends", edges=["end-x-high"], value=None, unit="lbf/in",
+                             direction="-x"),
+                        step("buckling", "buckles it")), clamp)
+    assert held.ok, held.reasons
+
+
+def test_an_edge_held_out_of_plane_only_with_no_simple_support_named_is_held_in_the_walls_normal_alone():
+    words = "the edges rest on rollers, held out-of-plane only"
     out = _held(words, "held", ["z"])
     assert out.ok, out.reasons
-    change = out.steps[0]["change"]
-    assert change["holds"] == "held" and change["freedoms"] == ["z"]
+    assert out.steps[0]["change"]["holds"] == "held" and out.steps[0]["change"]["freedoms"] == ["z"]
     assert "along z alone; free along x and y and to turn about x, y and z" in out.steps[0]["line"], out.steps[0]["line"]
-    setup, _ = pp.change_part_setup({"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []},
-                                    pp.changes_of(out.steps))
-    assert setup["supports"][0]["holds"] == "held" and setup["supports"][0]["freedoms"] == ["z"]
-    simple = _held(words, "simply supported", [])
-    assert not simple.ok and any("also holds each edge along its own line" in r for r in simple.reasons)
-    wrong = _held(words, "held", ["y", "z"])
-    assert not wrong.ok and any("out of plane only, which is along z alone" in r for r in wrong.reasons)
 
 
 def test_built_in_against_rotation_but_free_to_slide_in_the_plane_holds_all_but_the_in_plane_moves():
@@ -353,8 +429,8 @@ def test_freedoms_the_sentence_does_not_name_or_a_list_that_is_none_are_refused(
 
 def test_a_panel_held_out_of_plane_only_under_a_pressure_is_ready_to_solve():
     ask = ("Lay up IM7/8552 [0/90]2s on all walls, all four edges simply supported, out-of-plane only, 10 kPa on side A, and solve")
-    out = checked(plan(LAYUP, step("hold", "all four edges simply supported, out-of-plane only", edges=["free-W1"], holds="held",
-                                   freedoms=["z"]),
+    out = checked(plan(LAYUP, step("hold", "all four edges simply supported, out-of-plane only", edges=["free-W1"],
+                                   holds="simply supported, free in plane"),
                        step("pressure", "10 kPa on side A", walls=["W1"], value="10", unit="kPa", side="side_a"),
                        step("solve", "solve")), ask)
     assert out.ok and out.question is None, (out.reasons, out.question)

@@ -24,7 +24,7 @@ Gauss points; it is turned into the global axes by the links of its stiffness, i
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -141,9 +141,10 @@ def assemble_mass(shell: FacetShell, inertias: Sequence[Inertia]) -> csr_matrix:
 
 
 def natural_modes(shell: FacetShell, inertias: Sequence[Inertia], held: Sequence[tuple[int, int]], count: int = 6,
-                  ties: Sequence[Tie] = (), glued: Sequence[Glued] = ()) -> Modes:
-    """The `count` lowest natural modes of the shell with the dofs in `held` ((node, dof) pairs, dof 0 to 5 in the global axes) held
-    at nothing: K phi = omega^2 M phi on the free dofs, solved by shift and invert about zero (ARPACK), so the lowest come first. A shell
+                  ties: Sequence[Tie] = (), glued: Sequence[Glued] = (), axes: Mapping[int, np.ndarray] | None = None) -> Modes:
+    """The `count` lowest natural modes of the shell with the dofs in `held` ((node, dof) pairs, dof 0 to 5 in the global axes, or in
+    the node's own where `axes` gives them, as `facet_shell.solve_facet` takes them) held at nothing: K phi = omega^2 M phi on the free
+    dofs, solved by shift and invert about zero (ARPACK), so the lowest come first. A shell
     that can move as a rigid body has a zero frequency and is refused, as a static solve refuses it. `ties` bond walls as the static
     solve bonds them (`facet_shell.Tie`, ADR-0204): K and M are taken on the dofs kept, T' K T and T' M T; `glued`, walls bonded
     through an adhesive layer (`facet_shell.Glued`), add the layer's springs to K."""
@@ -154,7 +155,7 @@ def natural_modes(shell: FacetShell, inertias: Sequence[Inertia], held: Sequence
     fixed = np.array(sorted({DOFS * node + dof for node, dof in held}), dtype=int)
     if fixed.size and (fixed.min() < 0 or fixed.max() >= size):
         raise KernelError("a held dof is not a dof of the shell")
-    T, kept, fixed = tied_space(n, fixed, ties)
+    T, kept, fixed = tied_space(n, fixed, ties, axes)
     free = np.setdiff1d(np.arange(kept.size), fixed)
     if count >= free.size:
         raise KernelError("the shell has fewer free dofs than modes asked for")
@@ -243,17 +244,17 @@ def assemble_geometric(shell: FacetShell, section_force: np.ndarray) -> csr_matr
 
 
 def buckling_modes(solution: FacetSolution, held: Sequence[tuple[int, int]], count: int = 4, ties: Sequence[Tie] = (),
-                   glued: Sequence[Glued] = ()) -> Buckling:
+                   glued: Sequence[Glued] = (), axes: Mapping[int, np.ndarray] | None = None) -> Buckling:
     """The `count` lowest buckling load factors of the loads `solution` solved (see the module), the dofs in `held` held at nothing.
     K_G phi = mu K phi is solved for its most negative mu (Lanczos, K factored once), lambda = -1 / mu, so the factors closest to zero
     come first and the ones of the loads reversed (mu > 0) are told apart. A shell free to move as a rigid body is refused. `ties`, the
-    static solve's (ADR-0204), and `glued` are taken as `natural_modes` takes them."""
+    static solve's (ADR-0204), `glued` and `axes` are taken as `natural_modes` takes them."""
     if not 1 <= count <= MOST_MODES:
         raise KernelError(f"the number of modes must be 1 to {MOST_MODES}")
     shell = solution.shell
     n = shell.node_count
     fixed = np.array(sorted({DOFS * node + dof for node, dof in held}), dtype=int)
-    T, kept, fixed = tied_space(n, fixed, ties)
+    T, kept, fixed = tied_space(n, fixed, ties, axes)
     free = np.setdiff1d(np.arange(kept.size), fixed)
     if 2 * count >= free.size:
         raise KernelError("the shell has fewer free dofs than modes asked for")
