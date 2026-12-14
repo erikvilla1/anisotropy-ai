@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- Two orchestrator bank questions (a tube with one size; a tube spar) say in their judge sentence that a CAD line proposing the sizes not given for approval, naming no value, meets them (ADR-0191 amendment 26; no question weakened).
 - The orchestrator's line for a CAD stage says the sizes a sentence does not give are proposed for approval, and the list never asks for one (ADR-0191 amendment 26).
 - The orchestrator's question bank lets a question back to an ask nothing here does name the nearest thing that is done, as a question and with no stage (ADR-0191 amendment 25); a report or check listed in the ask's place still fails.
 - The repair's CAD assistant reads "make the panel bigger", "the panel 10 % larger" and "the panel 50 mm smaller" as the same change to the panel's length and width, and asks how much where no amount is said; it read none of them before (ADR-0157 amendment 1, proposed). The near-the-edge refusal now points to "make the panel smaller". Three questions join the repair's CAD bank.
