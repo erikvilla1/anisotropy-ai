@@ -747,7 +747,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
   /** Who the assistant is, the setup's units, whether inches or a material of one's own are offered, which layup, what a coupon needs,
    * whether von Mises suits a ply (ADR-0121 amendment 2): fixed words, and nothing changes. Another unit system named comes with its switch. */
   function answerAbout(text: string, topic: AboutTopic) {
-    const said = aboutAnswer(topic, text, { form: formRef.current, results: !!shown.fields, readOnly: shown.readOnly });
+    const said = aboutAnswer(topic, text, { form: formRef.current, results: !!shown.fields, readOnly: shown.readOnly, inUse: valuesInUse(checked?.checklist ?? null) });
     const named = topic === "units-other" ? unitsNamed(text) : null;
     // the Geometry step opens, where the file is read (ADR-0147), unless the answer is that nothing of the kind is read or kept
     if (topic === "step-in" && cadAnswerPoints(cadAnswerKind(text))) reveal(["length"]);

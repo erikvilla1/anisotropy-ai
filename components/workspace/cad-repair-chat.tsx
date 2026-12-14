@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUp, Check, MessagesSquare, X } from "lucide-react";
+import { changeFails, FAILS_NEXT, shownHeading } from "@/lib/cad-change";
 import { repairApplicable, repairJudgedWords, type RepairShapePreview } from "@/lib/cad-repair";
 import { repairCadAnswer, repairCadExamples, routeRepairCadAsk, type RepairCadSaid } from "@/lib/cad-repair-chat";
 import { takeDraft, type Draft } from "@/lib/draft";
@@ -59,7 +60,7 @@ export function RepairCadChat() {
   // on to FEA with the draft's words
   const fea = (draft: Draft) => toFea(draft, REPAIR_HREF, router.push);
   const beginDraft = useDraft(cad, true, {
-    shown: (preview) => reply("Shown over the repair", changeBody(preview), "cad-reply-change"),
+    shown: (preview) => reply(shownHeading("repair", changeFails(preview.judged)), changeBody(preview), "cad-reply-change"),
     refused: (reasons) => reply("The draft can't be made on this repair", <ul className="chat-lines">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>, "cad-reply-refused"),
     problem: (words) => { const [heading, rest] = firstSentence(words); reply(heading, rest ? <p>{rest}</p> : null, "cad-reply-problem"); },
     asIs: (draft) => reply("The template as it is", <DraftNext draft={draft} onGo={() => fea(draft)} />, "cad-draft-next"),
@@ -92,7 +93,9 @@ export function RepairCadChat() {
       <>
         <ul className="chat-lines" data-testid="cad-reply-lines">{preview.done.map((l) => <li key={l}>{l}</li>)}</ul>
         <p>{repairJudgedWords(preview.judged)}</p>
-        {repairApplicable(preview) ? <ChangeChips preview={preview} onApply={applyNow} /> : null}
+        {changeFails(preview.judged) ? <p>{FAILS_NEXT}</p> : null}
+        {repairApplicable(preview) ? <ChangeChips preview={preview} onApply={applyNow} />
+          : changeFails(preview.judged) ? <ChangeChips preview={preview} onApply={applyNow} apply={false} /> : null}
       </>
     );
   }
@@ -144,7 +147,7 @@ export function RepairCadChat() {
       }
       case "repair-cad-change": {
         const out = await latest.current.cad.stage(ask.changes, "assistant", text);
-        if (out.ok) reply("Shown over the repair", changeBody(out.preview), "cad-reply-change");
+        if (out.ok) reply(shownHeading("repair", changeFails(out.preview.judged)), changeBody(out.preview), "cad-reply-change");
         else reply("That change can't be made", <ul className="chat-lines">{out.reasons.map((r) => <li key={r}>{r}</li>)}</ul>, "cad-reply-refused");
         return;
       }
@@ -197,12 +200,12 @@ export function RepairCadChat() {
 }
 
 /** Apply and Ignore under a change the assistant showed, while that change is still the one shown. */
-function ChangeChips({ preview, onApply }: { preview: RepairShapePreview; onApply(): void }) {
+function ChangeChips({ preview, onApply, apply = true }: { preview: RepairShapePreview; onApply(): void; apply?: boolean }) {
   const { preview: shown, discard, busy } = useRepairCad();
   if (shown !== preview) return null;
   return (
     <div className="chat-chips">
-      <button type="button" data-testid="cad-chat-apply" disabled={busy} onClick={onApply}><Check size={14} aria-hidden="true" /> Apply</button>
+      {apply ? <button type="button" data-testid="cad-chat-apply" disabled={busy} onClick={onApply}><Check size={14} aria-hidden="true" /> Apply</button> : null}
       <button type="button" data-testid="cad-chat-ignore" disabled={busy} onClick={discard}><X size={14} aria-hidden="true" /> Ignore</button>
     </div>
   );

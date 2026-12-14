@@ -166,6 +166,35 @@ def test_a_question_alone_is_kept_and_a_sentence_one_stage_can_carry_is_one_stag
     assert orchestrator.check_stages(after, sentence, "wing").ok, "a second working stage is kept when it waits on the first one's result"
 
 
+def test_the_composite_agent_is_left_out_of_a_layup_stage_whose_words_give_it_no_work_and_kept_where_they_do():
+    named = "T800/M21 [0/45/-45/90]s on every wall, clamp the end at x = 0 and push 3 kN on the other end, solve"
+    out = orchestrator.check_stages(listed(stage(["composite", "layup", "fea"], "Lay the walls up, hold and load the part and solve", [named])),
+                                    named, "part")
+    assert out.ok and out.stages[0]["agents"] == ["layup", "fea"] and out.stages[0]["shown"] == ["Layup", "FEA"]
+    for kept in ("A ply with E1 = 140 GPa, E2 = 9 GPa, G12 = 5 GPa and nu12 = 0.3, [0/90]2s on every wall, solve",
+                 "T800/M21 [0/90]2s on every wall, clamp the end at x = 0, push 3 kN on the other end and judge it by Tsai-Wu",
+                 "T800/M21 [0/90]2s on every wall with a shear strength F6 = 90 MPa, clamp x = 0, 3 kN at the other end, solve"):
+        out = orchestrator.check_stages(listed(stage(["composite", "layup", "fea"], "Set the material, lay up and solve", [kept])), kept, "part")
+        assert out.ok and out.stages[0]["agents"] == ["composite", "layup", "fea"], kept
+    alone = "Which library materials have a shear strength?"
+    assert orchestrator.settled_agents([stage(["composite"], "Answer from the library", [alone])], {"composite", "layup", "fea"}, True)[0][
+        "agents"] == ["composite"], "never left out where it is the stage's only agent"
+
+
+def test_before_a_part_is_held_the_stage_that_solves_names_the_layup_agent_when_no_stage_does():
+    tube = "make a glass tube 30 mm across and 600 mm long that carries 150 N at its free end, clamped at the other"
+    shape = stage(["cad"], "State the tube's shape", ["30 mm across and 600 mm long"])
+    out = orchestrator.check_stages(listed(shape, stage(["fea"], "Hold and load the tube and solve", ["150 N at its free end", "clamped at the other"])),
+                                    tube, "part", part_held=False)
+    assert out.ok and [s["agents"] for s in out.stages] == [["cad"], ["layup", "fea"]], "the drawn part has no layup yet"
+    assert out.stages[1]["shown"] == ["Layup", "FEA"] and not out.stages[1]["only_reads"]
+    has = orchestrator.settled_agents([shape, stage(["layup"], "Lay it up", []), stage(["fea"], "Solve", [])], {"cad", "layup", "fea"}, False)
+    assert [s["agents"] for s in has] == [["cad"], ["layup"], ["fea"]], "a list that names the Layup agent is left as it is"
+    held = orchestrator.settled_agents([stage(["fea"], "Solve", [])], {"cad", "layup", "fea"}, True)
+    assert held[0]["agents"] == ["fea"], "a part that is held may already be laid up"
+    assert orchestrator.settled_agents(["not a stage", {"agents": "fea"}], {"layup", "fea"}, False) == ["not a stage", {"agents": "fea"}]
+
+
 def test_a_question_back_that_asks_a_second_thing_keeps_the_first_and_one_that_goes_on_with_or_is_kept_whole():
     two = orchestrator.check_stages(listed(question="Which part should carry the plies? And how many should be added?"), ASK, "wing")
     assert two.ok and two.question == "Which part should carry the plies?"
@@ -578,6 +607,8 @@ def test_an_answer_picks_up_the_stages_of_the_request_that_asked():
     one, two, three = orchestrator.resume(earlier(), "both")
     assert one == earlier()[0], "a stage that ended stands as it ended"
     assert two["words"] == [CHANGE, "both"] and two["answered"] == "both" and two["id"] != "b"
+    assert two["does"] == "Layup works on this part of your sentence, with your answer", "the line written before the answer is not kept"
+    assert one["does"] == earlier()[0]["does"] and three["does"] == "Check it", "the other stages keep their lines"
     assert {k: two[k] for k in ("state", "plan", "run", "facts", "note")} == {"state": "planned", "plan": None, "run": None, "facts": None, "note": None}
     assert not {"again", "replaced", "changes"} & set(two), "the stage starts again as it was listed"
     assert three["words"] == ["check it"] and "answered" not in three and three["id"] != "c"

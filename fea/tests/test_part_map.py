@@ -950,6 +950,30 @@ def test_the_part_agents_maps_are_what_the_reader_writes_today(drawn, name):
     assert differences(today, json.loads(path.read_text(encoding="utf-8"))) == []
 
 
+# a made-up rib drawn by a recipe (ADR-0226): a NACA 0015 outline of 320 mm chord with two 18 mm spar holes and a 24 mm hole between, for
+# the planner's holds on a hole's bore and on a curved edge (ADR-0171 amendment 20)
+AGENT_RECIPES = {"airfoil-rib-holes": {
+    "schema": "anisotropy.drawn-part.v2", "sizes": {"chord_mm": 320, "spar_d_mm": 18, "hole_d_mm": 24},
+    "moves": [{"id": "web", "move": "sheet", "outline": {"is": "airfoil", "naca": "0015", "chord_mm": {"size": "chord_mm"}}},
+              {"id": "front", "move": "cutout", "in": "web", "shape": {"is": "round", "diameter_mm": {"size": "spar_d_mm"}}, "at_mm": [80, 0]},
+              {"id": "middle", "move": "cutout", "in": "web", "shape": {"is": "round", "diameter_mm": {"size": "hole_d_mm"}}, "at_mm": [150, 0]},
+              {"id": "rear", "move": "cutout", "in": "web", "shape": {"is": "round", "diameter_mm": {"size": "spar_d_mm"}}, "at_mm": [220, 0]}]}}
+
+
+@needs_gmsh
+@pytest.mark.parametrize("name", AGENT_RECIPES)
+def test_the_part_agents_drawn_maps_are_what_the_recipe_and_the_reader_give_today(tmp_path, name):
+    """tests/fixtures/part-agent/<name>.json for a part drawn by a recipe, kept as the library's are (rewrite with
+    ANISOTROPY_WRITE_FIXTURES=1, as above)."""
+    from anisotropy_fea import part_recipe
+
+    today = part_recipe.draw_recipe(part_recipe.read_recipe(AGENT_RECIPES[name]), tmp_path / f"{name}.step").part_map
+    path = AGENT_FIXTURES / f"{name}.json"
+    if os.environ.get("ANISOTROPY_WRITE_FIXTURES") == "1":
+        path.write_text(json.dumps(today, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    assert differences(today, json.loads(path.read_text(encoding="utf-8"))) == []
+
+
 @needs_gmsh
 def test_the_part_pages_example_is_read_as_a_channel_of_three_walls():
     """The example the part page offers (ADR-0172 amendment 4), the site's own file: read as any part is."""

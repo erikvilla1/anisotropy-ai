@@ -35,6 +35,7 @@ from pathlib import Path
 from . import hole_study
 from .part_solve import (
     GROWN_SPARE,
+    HOLE_CHECK,
     ROUND_A_HOLE,
     PartSolveRefused,
     PartTooLarge,
@@ -109,8 +110,40 @@ def study(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     thickest = max((region.thickness_m for region in first.setup.regions), default=0.0) * 1e3
     shells_differ = (last.answer["mesh"].get("element") == "S8R" and (last.answer.get("solver") or {}).get("name") == "CalculiX"
                      and meshes[-1]["element_size_mm"] < thickest)
-    return last, study_answer(meshes, limit, refused, most, thickest if shells_differ else None, time.perf_counter() - began,
-                              model_limits(last.answer))
+    found = study_answer(meshes, limit, refused, most, thickest if shells_differ else None, time.perf_counter() - began,
+                         model_limits(last.answer))
+    holes_by_study(last.answer, found)
+    return last, found
+
+
+def holes_by_study(answer: dict, found: dict) -> None:
+    """The check of the stress at the holes (`part_solve.hole_peaks`) on the study's last mesh, judged by the study where it can be
+    (ADR-0189 amendment 4). One mesh's check knows only how closely `ROUND_A_HOLE` elements round a hole read a peak, so on a study's
+    finer meshes, whose rings it refined with the rest (96, 144 round), it said the count was not measured, beside the study's own
+    sentence that every value had settled. Where the study followed the part's lowest strength ratio on a wall the check names, over
+    `MESHES` meshes, that series is the measure: settled, the check holds for that wall; not settled, it says so. A wall the check names
+    whose ratio the study did not follow (the lowest lies elsewhere) stays not known from this mesh, said so. Changed in place."""
+    checks = answer.get("checks") or []
+    hole = next((c for c in checks if isinstance(c, dict) and c.get("name") == HOLE_CHECK), None)
+    ratio = next((n for n in found.get("numbers") or [] if n.get("name") == RATIO_NAME), None)
+    meshes = found.get("meshes") or []
+    if hole is None or hole.get("passed") or ratio is None or len(meshes) < MESHES:
+        return
+    past = list(hole.get("walls") or [])
+    wall = meshes[-1].get("wall")
+    if wall not in past:
+        return
+    rest = [w for w in past if w != wall]
+    rings = _and([str(m["elements_round"]) for m in meshes if m.get("elements_round")])
+    told = (f"the study refined the elements round each hole with the rest of the mesh ({rings} round) and followed the lowest "
+            f"strength ratio, beside the holes of {wall}: ")
+    told += (f"it settled over the {len(meshes)} meshes, so the stress beside them is read as closely as the study says"
+             if ratio.get("settled") else f"it did not settle over the {len(meshes)} meshes, so it is not known from them")
+    if rest:
+        told += f"; the strength ratio of {_and(rest)} was not followed, so it is not known from this mesh"
+    kept = rest + ([] if ratio.get("settled") else [wall])
+    answer["checks"] = [c for c in checks if c is not hole] + [{
+        **hole, "passed": not kept, "walls": kept, "by_study": True, "says": told}]
 
 
 def mesh_entry(solved: Solved, size: float, round_a_hole: int, seconds: float) -> dict:

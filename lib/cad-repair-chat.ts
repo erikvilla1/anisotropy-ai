@@ -46,12 +46,12 @@ const COUNT_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, another: 1, s
 const COUNT = String.raw`(\d+|a|an|one|another|single|two|three|four|five|six|seven|eight|nine|ten)`;
 /** What the template cannot hold, with the words to say so (the API's `cannot_state`, said to the engineer). */
 const NOT_IN_TEMPLATE: [RegExp, string][] = [
-  [/\bscarf(?:ed)?\b|\btaper(?:ed)?\b|\bsmooth(?:ly)? (?:slope|ramp)\b/, "A scarf isn't in the repair template yet. Every repair here is stepped: a taper with no ledges can't be drawn."],
+  [/\bscarf(?:ed)?\b|\btaper(?:ed)?\b|\bsmooth(?:ly)? (?:slope|ramp)\b/, "A scarf isn't in the repair template yet. Every repair here is stepped: a taper with no ledges can't be drawn. The nearest is more steps, each shorter: say “add two steps”."],
   [/\bdifferent (?:step )?lengths?\b|\b(?:one|each) step (?:longer|shorter) than\b|\bstep \d+ (?:longer|shorter)\b|\bvary(?:ing)? (?:the )?steps?\b/, "Here every step takes the one length. A drag or a typed size sets them all. Steps of different lengths are stated in the repair file, as a list of step lengths, one for each ledge from the widest step inward."],
   [/\b(?:oval|elliptic(?:al)?|square|rectangular|not round)\b/, "Only round outlines, or a strip across the panel, for now. A flush repair is round or a strip cut straight across the panel; a patch on top is round or a strip across the panel."],
   [/\bcurved?\b|\bcurvature\b|\bcylinder\b/, "A curved laminate isn't in the template yet. The laminate is flat here."],
   [/\bbacking\b|\bdoubler\b|\bboth (?:faces|sides)\b|\bunderneath\b/, "A backing isn't in the template yet. The repair is made from the top face, with no backing or second patch."],
-  [/\boff[- ]?cent(?:re|er)\b|\bmove the (?:repair|patch|hole|damage)\b|\bnear the edge\b|\bat the edge\b/, "The repair stays at the panel's middle for now. Moving it isn't in the template yet."],
+  [/\boff[- ]?cent(?:re|er)\b|\bmove the (?:repair|patch|hole|damage)\b|\bnear the edge\b|\bat the edge\b/, "The repair stays at the panel's middle for now. Moving it isn't in the template yet. To bring the edges closer to it, say “make the panel narrower”."],
 ];
 const THICKNESS = /\b(thick(?:er|ness)?|thin(?:ner)?)\b/;
 const REMOVE = /\b(remove|removing|delete|drop|get rid of|lose|without|no)\b|\btake\b.*\b(?:out|away|off)\b|\boff\b/;

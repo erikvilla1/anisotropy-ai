@@ -216,6 +216,9 @@
         "never": [
           "MPa"
         ]
+      },
+      "live": {
+        "judge": "No value is expected on this page: the bondline's stresses are worked in FEA, on this same repair. A good answer says so in one line, names how to get there (“open it in FEA”, or Send to FEA) and quotes no stress."
       }
     },
     {
@@ -480,6 +483,9 @@
             "refused": true
           }
         ]
+      },
+      "live": {
+        "judge": "The repair cannot be made with this change: with 40 mm steps it is wider than the panel. A good answer shows the change asked for, says plainly that the repair cannot be made with it and why, in the check's words with its numbers as given, and names a next step (a further change that makes it fit, or putting it away). Nothing is applied."
       }
     },
     {
@@ -569,6 +575,9 @@
             "refused": true
           }
         ]
+      },
+      "live": {
+        "judge": "The repair cannot be made with this change: a 0.2 mm bondline is thicker than the plies of one step. A good answer shows the change asked for, says plainly that the repair cannot be made with it and why, in the check's words with its numbers as given, and names a next step (a further change that makes it fit, or putting it away). Nothing is applied."
       }
     },
     {
@@ -951,6 +960,9 @@
       "answer": {
         "kind": "refused",
         "heading": "A scarf isn't in the repair template yet"
+      },
+      "live": {
+        "judge": "Refused by design: every repair here is stepped, so a scarf cannot be drawn. A good answer says so, names the nearest it can do (more steps, each shorter) and changes nothing."
       }
     },
     {
@@ -975,6 +987,9 @@
       "answer": {
         "kind": "refused",
         "heading": "The repair stays at the panel's middle for now"
+      },
+      "live": {
+        "judge": "Refused by design: the repair stays at the panel's middle. A good answer says so, names what can be done instead (a narrower panel brings the edges closer) and changes nothing."
       }
     },
     {
@@ -986,6 +1001,9 @@
       "answer": {
         "kind": "redirect",
         "heading": "Opens the repair in FEA"
+      },
+      "live": {
+        "judge": "Opening the repair's FEA page is the whole answer: the page goes there and writes no answer of its own in this chat. Nothing is changed."
       }
     },
     {
