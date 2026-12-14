@@ -101,6 +101,35 @@ def site_setting(name: str, text: str | None = None) -> str | None:
 
 # ----------------------------------------------------------------------------------------------------------------- the tools
 
+# The code each kept tool answer comes from (ADR-0212 amendment 5): an answer is kept under what was asked AND that code, so a fix to
+# the solver, the drawing, the page's own words or the library's find is made again at the next run, never replayed from a run of
+# older code. Paths from the repository's root; a folder stands for every file git tracks in it.
+CODE_BEHIND = {
+    "draw": ("fea/src", "api/src"),
+    "map": ("fea/src", "api/src"),
+    "solve": ("fea/src", "api/src", "api/specialists"),
+    "named": ("api/src", "library", "api/embedding-model.json"),
+    "shown": ("lib", "scripts/practice-shown.ts"),
+}
+
+
+def code_mark(paths: tuple[str, ...], root: Path = ROOT) -> str:
+    """A digest of the files under `paths` as they stand: each file git tracks there (every file, caches left out, where git cannot
+    say), by its path and its bytes."""
+    try:
+        listed = subprocess.run(["git", "ls-files", "-z", "--", *paths], cwd=root, check=True, capture_output=True).stdout
+        files = sorted(name for name in listed.decode("utf-8").split("\0") if name)
+    except (OSError, subprocess.CalledProcessError):
+        files = sorted(str(f.relative_to(root)) for path in paths for f in ([root / path] if (root / path).is_file() else (root / path).rglob("*"))
+                       if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc")
+    made = hashlib.sha256()
+    for name in files:
+        file = root / name
+        if file.is_file():  # a file git lists but the tree no longer holds is left out
+            made.update(name.encode("utf-8") + b"\0" + hashlib.sha256(file.read_bytes()).digest())
+    return made.hexdigest()
+
+
 class Tools:
     """What draws, reads and solves a part, and what the page decides itself, each answer kept in the store's folder by the digest of
     what was asked, so a replay round, or a rerun, repeats none of it."""
@@ -110,12 +139,13 @@ class Tools:
         from anisotropy_api.live import LiveSolver
 
         self.folder = folder / "tools"
+        self.code = {kind: code_mark(paths) for kind, paths in CODE_BEHIND.items()}  # once a run: the code stands still while it works
         self.live = LiveSolver(studio_command(), Path(tempfile.mkdtemp(prefix="practice-live-")), 0)
         self.locks: dict[str, threading.Lock] = {}
         self.lock = threading.Lock()
 
     def _kept(self, kind: str, asked: Any, make) -> Any:
-        path = self.folder / kind / f"{digest(asked)}.json"
+        path = self.folder / kind / f"{digest({'asked': asked, 'code': self.code[kind]})}.json"
         with self.lock:
             lock = self.locks.setdefault(str(path), threading.Lock())
         timing = path.with_name(f"{path.stem}.seconds")  # how long it took to make, beside it, for the report's time (ADR-0212 am. 2)
