@@ -433,4 +433,4 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 
 **Decision.** Option 2, in `planner._span_of`, which only `own_words` uses.
 
-**Evidence.** `api/tests/test_planner_derived.py`: a made-up panel at three total thicknesses, 15, 5 and 3 mm, its six plies of equal thickness. Each case works out its own ply thickness, and the first keeps "15 mm" when "5 mm" is taken out. A decimal ("0.1 mm" beside "1 mm") is kept whole too. Both fail without the change. `api/tests/test_planner_cases.py` passes unchanged.
+**Evidence.** `api/tests/test_planner_derived.py`: a made-up panel at three total thicknesses, 15, 5 and 3 mm, its six plies of equal thickness. Each case works out its own ply thickness, and the first keeps "15 mm" when "5 mm" is taken out. A decimal ("0.1 mm" beside "1 mm") is kept whole too, and so are cases that end a longer decimal or number ("0.5 mm" in "10.5 mm", "2 mm" in "12 mm"). All three fail without the change. `api/tests/test_planner_cases.py` passes unchanged.

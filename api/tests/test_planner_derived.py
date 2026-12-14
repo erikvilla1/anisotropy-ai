@@ -116,3 +116,10 @@ def test_another_cases_words_are_taken_out_as_whole_words_only():
     own = planner.own_words(CASES_SENTENCE, THICKNESSES, "15 mm")
     assert "15 mm" in own and " 5 mm" not in own and "3 mm" not in own
     assert planner.own_words("plies 0.1 mm or 1 mm thick", ["0.1 mm", "1 mm"], "0.1 mm") == "plies 0.1 mm or      thick"
+
+
+def test_a_case_that_ends_a_longer_decimal_or_number_is_taken_out_only_where_it_stands_whole():
+    sentence = "Cores of 10.5 mm, 0.5 mm and 12 mm, then 2 mm, each read the same way."
+    cases = ["10.5 mm", "0.5 mm", "12 mm", "2 mm"]
+    assert planner.own_words(sentence, cases, "10.5 mm") == "Cores of 10.5 mm,        and      , then     , each read the same way."
+    assert planner.own_words(sentence, cases, "12 mm") == "Cores of        ,        and 12 mm, then     , each read the same way."
