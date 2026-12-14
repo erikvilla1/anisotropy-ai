@@ -194,7 +194,7 @@ OWNERS = {
     "first-draft": {"set": "cad", "scale": "cad", "add": "cad", "feature": "cad", "add_rib": "cad", "remove_rib": "cad",
                     "move_rib": "cad", "add_steps": "repair", "remove_steps": "repair", "set_steps": "repair", "regroup": "repair",
                     "regroup_steps": "repair"},
-    "part": {"material": "composite", "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "pressure": "fea",
+    "part": {"material": "composite", "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "moment": "fea", "pressure": "fea",
              "criterion": "composite", "free": "fea", "unload": "fea", "probe": "fea", "bond_walls": "fea", "solve": "fea", "study": "fea", "cases": "fea", "buckling": "fea", "design": "layup",
              "repair": "repair",
              "answer": "fea", "coupon": "fea"},

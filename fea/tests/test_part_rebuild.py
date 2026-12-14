@@ -1100,6 +1100,17 @@ def holed_tee(occ):
     occ.cut(tee, [(3, occ.addCylinder(100, 20, -1, 0, 0, 5, 4))])
 
 
+def blades_both_faces(occ, below_at=78.5, above=(48.5,)):
+    # a 3 mm skin 100 wide, 30 mm blades on its upper face and a 20 mm blade on its lower face at another place
+    occ.fuse([(3, occ.addBox(0, 0, 0, 400, 100, 3))],
+             [(3, occ.addBox(0, y, 3, 400, 3, 30)) for y in above] + [(3, occ.addBox(0, below_at, -20, 400, 3, 20))])
+
+
+def solid_cross(occ, skin=3.0, blade=3.0, at=48.5, below=30.0, above=30.0):
+    # a blade through a skin, one solid: the skin 100 wide, the blade `below` under it and `above` over it
+    occ.fuse([(3, occ.addBox(0, 0, 0, 400, 100, skin))], [(3, occ.addBox(0, at, -below, 400, blade, below + skin + above))])
+
+
 SHARP = "The sizes are their mid-surfaces', where the walls meet drawn sharp: the layup gives the thickness."
 SOLID_WALLS = [  # amendment 19: each the part drawn sharp at its walls' mid-surfaces, its sizes, and its walls' thickness
     pytest.param(solid_tee, {"width_mm": 100, "height_mm": 31, "length_mm": 400}, "2", id="tee"),
@@ -1112,6 +1123,15 @@ SOLID_WALLS = [  # amendment 19: each the part drawn sharp at its walls' mid-sur
                  id="channel"),
     pytest.param(holed_tee, {"width_mm": 60, "height_mm": 31.5, "length_mm": 400, "hole_diameter_mm": 8, "hole_along_mm": 300,
                              "hole_across_mm": 20}, "3", id="tee-with-a-hole"),
+    # amendment 22 (ADR-0167 amendment 16): a skin stood on from both its faces at different places is measured whole
+    pytest.param(blades_both_faces, {"width_mm": 100, "height_mm": 53, "length_mm": 400, "step_x1_mm": 20, "step_z1_mm": 21.5}, "3",
+                 id="blades-on-both-faces"),
+    pytest.param(lambda occ: blades_both_faces(occ, 48.5, (18.5, 78.5)),
+                 {"width_mm": 100, "height_mm": 53, "length_mm": 400, "step_x1_mm": 20, "step_z1_mm": 21.5}, "3", id="two-over-one-under"),
+    # amendment 22: a cross, the skin's two pieces and the blade's meeting round the block they share
+    pytest.param(solid_cross, {"width_mm": 100, "height_mm": 63, "length_mm": 400}, "3", id="cross"),
+    pytest.param(lambda occ: solid_cross(occ, skin=4, blade=2, at=29, below=18, above=40),
+                 {"width_mm": 100, "height_mm": 62, "length_mm": 400, "step_x1_mm": 30, "step_z1_mm": 20}, "4 and 2", id="cross-off-middle"),
 ]
 
 
@@ -1126,6 +1146,37 @@ def test_a_solid_of_flat_walls_meeting_sharp_is_rebuilt_at_their_mid_surfaces_dr
     assert answer["notes"] == [f"The file's walls are {thick} mm thick. {SHARP}"]
 
 
+def test_a_solid_cross_is_carried_as_the_surface_model_drawn_in_four_pieces(tmp_path):
+    # amendment 22: each piece's side at the block is carried to the plane the other's two pieces share; the skin's pieces are then
+    # joined smoothly where they meet, and the blade's, each carried side meeting the three other pieces, as a surface model's
+    found, _ = solid(tmp_path, "cross", solid_cross, turned=None)
+    mid = part_recipe.as_mid_surface(found)
+    assert [body["is"] for body in mid["bodies"]] == ["surfaces"]
+    joins = sorted((join["wall"], join["with"], join["is"], join["length_mm"]) for join in mid["wall_joins"])
+    skin, blade = (sorted(w["id"] for w in mid["walls"] if abs(w["normal"][axis]) > 0.5) for axis in (2, 1))
+    assert joins == sorted([(*skin, "smooth", 400.0), (*blade, "smooth", 400.0)]
+                           + [(*sorted((one, two), key=lambda w: int(w[1:])), "corner", 400.0) for one in skin for two in blade])
+    walls = {w["id"]: w for w in mid["walls"]}
+    assert sorted(walls[skin[0]]["joins"]) == sorted([skin[1], *blade])
+    for ident, wall in walls.items():
+        (met,) = [edge["meets"] for edge in wall["edges"] if edge["meets"]]
+        assert sorted(met) == sorted(set(walls) - {ident})
+    assert sorted(walls[w]["area_mm2"] for w in walls) == pytest.approx([400 * 31.5, 400 * 31.5, 400 * 50, 400 * 50])
+
+
+def test_a_side_at_two_walls_is_carried_only_to_the_plane_both_pieces_of_a_wall_through_it_share():
+    z, y = np.asarray([0.0, 0.0, 1.0]), np.asarray([0.0, 1.0, 0.0])
+    plane = {"W1": (z, np.asarray([0, 0, 1.5])), "W2": (z, np.asarray([0, 0, 1.5])), "W3": (y, np.asarray([0, 50.0, 0])),
+             "W4": (y, np.asarray([0, 50.0, 0]))}
+    cross = {("W1", 2): ["W3", "W4"], ("W2", 0): ["W3", "W4"], ("W3", 3): ["W1", "W2"], ("W4", 1): ["W1", "W2"]}
+    assert part_recipe._crossed(cross, plane) == {"W1": ("W2",), "W2": ("W1",), "W3": ("W4",), "W4": ("W3",)}
+    assert part_recipe._crossed({("W1", 2): ["W3"], ("W3", 3): ["W1"]}, plane) == {}  # a tee or a corner: no cross
+    # the blade's two pieces in two planes, a side at three walls, a blade's piece standing on one skin piece alone
+    assert part_recipe._crossed(cross, {**plane, "W4": (y, np.asarray([0, 52.0, 0]))}) is None
+    assert part_recipe._crossed({**cross, ("W1", 2): ["W3", "W4", "W2"]}, plane) is None
+    assert part_recipe._crossed({**cross, ("W4", 1): ["W1"]}, plane) is None
+
+
 def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
     assert rebuild(surfaces(tmp_path, "grid", blade_each_way)).reasons == (
         "Its walls are not one section swept along one length (each square to the section, two sides of each along the part), and a "
@@ -1136,7 +1187,8 @@ def test_walls_standing_on_each_other_that_are_no_one_section_say_why(tmp_path):
     found, _ = solid(tmp_path, "finned", finned_tube)  # amendment 19: a solid's walls meet sharp, one of them not flat
     assert rebuild(found).reasons == (
         "Its walls W1 and W2 meet at a sharp corner in a solid, and such a solid is rebuilt where its walls are each flat, of one "
-        "thickness and edged straight, and each two meet once, at a corner or one standing on the other inside its outline",)
+        "thickness and edged straight, and each two meet once, at a corner, one standing on the other inside its outline, or as a blade "
+        "through a skin",)
     # amendment 17: a wall in two pieces is one wall of the section only where one wall stands between them
     assert rebuild(surfaces(tmp_path, "pieces", skin_in_pieces)).reasons == (
         "Its walls W1 and W2 run on from each other in one plane (one wall drawn in pieces) with no wall standing where they meet, which "
