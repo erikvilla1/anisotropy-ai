@@ -4152,6 +4152,8 @@ def _unheld_along(setup: dict[str, Any], offer: Offer, planned: list[tuple]) -> 
     alone, is held along its walls' normal only, so a squeeze on one end must be met on the other: the same load, opposite, there, or
     that end held along the load. A support that holds a translation in a direction of its own (a simple support, a symmetry plane, a
     wall lying along no axis) is taken to hold every axis, so the check never refuses what the solve would take."""
+    if not setup.get("supports"):
+        return []  # a part held nowhere is the check's to answer (ADR-0169 amendment 17)
     held: set[int] = set()
     for support in setup.get("supports") or []:
         holds = support.get("holds")
@@ -4451,7 +4453,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         where = problem.get("where") if isinstance(problem, dict) else None
         if where in owners:
             out.reasons.append(f"step {owners[where]}: {problem.get('says')}")
-    if not out.reasons and solved_at is not None:
+    if not out.reasons and solved_at is not None and check.get("state") == "ready":
         out.reasons += _unheld_along(setup, offer, planned)
     if out.reasons:
         return out
