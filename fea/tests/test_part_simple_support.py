@@ -3,7 +3,7 @@ thickness, free to turn about its own line and to slide across it in the wall's 
 
 The proof that the edge slides across itself is an unsymmetric [0/90] plate, whose bending stretches its mid-surface: simply supported
 on its four edges under a pressure it deflects as Navier's double series of classical laminate theory says, whose fields u = U cos sin,
-v = V sin cos and w = W sin sin hold v and w on the edges x = 0 and x = a and leave u free there (the series is written here from the
+v = V sin cos and w = W sin sin hold v and w along x = 0 and x = a and leave u free there (the series is written here from the
 laminate's A, B and D, the engine's); pinned, its edges kept from sliding, it deflects 42 % less. The same plate drawn turned in space
 is held in each edge's own axes and deflects as drawn flat; a thick one is said to be. Which freedoms a node is held in, and along which
 axes, is checked without a solve."""
@@ -159,7 +159,7 @@ def test_an_unsymmetric_plate_simply_supported_slides_across_its_edges_and_defle
     navier = navier_clt(A, B, D, SIDE * 1e-3, -kpa * 1e3, x, y)  # a pressure on side A pushes along -z here
     w = solved.displacements[centre][2]
     assert w / navier == pytest.approx(1.0, abs=0.01)
-    # its edges slide across themselves: the middle of the edge x = 0 moves along x, and along neither y nor z
+    # its edges slide across themselves: the midpoint of the edge at x = 0 moves along x, and along neither y nor z
     edge = nearest(solved, (0.0, SIDE / 2, 0))
     moved = solved.displacements[edge]
     assert abs(moved[0]) > 1e-3 * abs(w) and abs(moved[1]) < 1e-9 * abs(w) and abs(moved[2]) < 1e-9 * abs(w)

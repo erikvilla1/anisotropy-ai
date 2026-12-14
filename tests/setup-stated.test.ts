@@ -56,10 +56,10 @@ test("what a stated setup asks of the result is said as read once the coupon is 
 
 test("a question of a result that names a row as it already is goes to the result's reader, never to the setup (criteria 1 and 9)", () => {
   const plate = { ...blankForm(), test: PLATE_TEST, width: "100", length: "100" };
-  const asked = "the deflection at the centre of the plate (x = 50 mm, y = 50 mm) on the mid-plane (z = 0)";
+  const asked = "the deflection of the plate at x = 40 mm, y = 60 mm, halfway through the thickness";
   assert.equal(changesRows(plate, asked), false); // "the plate" names the test the setup already holds
   assert.equal(modelAsksResults(asked, plate, true), true);
-  assert.equal(modelAsksResults("the normal stress sigma_x at the centre of the plate on the top surface (z = +h/2)", plate, true), true);
+  assert.equal(modelAsksResults("sigma_y in the middle of the plate on its bottom face (z = -h/2)", plate, true), true);
   // a row it changes is still the setup's: on a tension coupon "make it a plate" is a change, and so is a new width on the plate
   assert.equal(changesRows(coupon, "make it a plate"), true);
   assert.equal(modelAsksResults("make it a plate", coupon, true), false);

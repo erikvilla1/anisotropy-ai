@@ -459,7 +459,7 @@ _AXIS_OF = {"x": "x", "width": "x", "y": "y", "length": "y", "load": "y", "loadi
 # A message whose x runs along the length or the load: its axes are the page's turned, so x there is the page's y.
 X_ALONG_LENGTH = re.compile(r"(?<![a-z0-9])x(?:[\s-]*axis)?\s+(?:runs\s+|is\s+|lies\s+|points\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?"
                             r"(?:length|load|loading direction|pull|span)\b")
-# A message that sets its own x and y ("take x and y along two edges", "the x axis along ...", "x runs along"): its angles may count
+# A message that sets its own x and y ("let x and y follow the sides", "the x axis along ...", "x runs along"): its angles may count
 # from its x, so a layup with no axis named is asked about, not copied.
 OWN_AXES = re.compile(r"\b(?:take|let|choose|define|put|place)\s+(?:the\s+)?(?:axes\s+)?x\b|(?<![a-z0-9])x(?:\s+and\s+y)?(?:[\s-]*ax[ie]s)?\s+"
                       r"(?:runs?\s+|lies?\s+|is\s+|are\s+|points?\s+)?(?:along|parallel\s+to)\b|\bx[\s-]*axis\b")

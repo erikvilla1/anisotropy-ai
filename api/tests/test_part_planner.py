@@ -443,11 +443,11 @@ def test_a_force_at_a_point_and_a_point_read_are_each_the_sentences_and_the_solv
 def test_a_point_read_takes_the_heights_the_sentence_asks_the_stresses_at_by_fixed_patterns():
     """ADR-0198 amendment 4: a probe's heights are copied from the sentence and read by fixed patterns, the part's z turned to the wall's
     side A by its normal; a second step at the same point adds its heights to the point already read."""
-    ask = ("clamp the end at x = 0, then give the normal stress at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4, "
+    ask = ("clamp the end at x = 0, then give the normal stress at the point (100, 40, 0) mm on the top face (z = +h/2), at z = +h/4, "
            "at z = -0.25 mm and on the mid-plane, and solve")
     raw = plan(step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
                step("probe", "the normal stress at the point (100, 40, 0) mm", walls=["W1"], at=["100 mm", "40 mm", "0"],
-                    quantities=[{"what": "height", "text": "the top surface (z = +h/2)"}, {"what": "height", "text": "z = +h/4"}]),
+                    quantities=[{"what": "height", "text": "the top face (z = +h/2)"}, {"what": "height", "text": "z = +h/4"}]),
                step("probe", "at z = -0.25 mm and on the mid-plane", walls=["W1"], at=["100 mm", "40 mm", "0"],
                     quantities=[{"what": "height", "text": "z = -0.25 mm"}, {"what": "height", "text": "mid-plane"}]),
                step("solve", "solve"))
@@ -457,7 +457,7 @@ def test_a_point_read_takes_the_heights_the_sentence_asks_the_stresses_at_by_fix
     up = 1 if normal_z > 0 else -1
     first = out.steps[1]
     assert first["change"]["heights"] == [{"of_thickness": 0.5 * up}, {"of_thickness": 0.25 * up}]
-    assert first["line"].endswith("and the stresses at the top surface (z = +h/2) (side A's face) and z = +h/4 (0.25 of the thickness "
+    assert first["line"].endswith("and the stresses at the top face (z = +h/2) (side A's face) and z = +h/4 (0.25 of the thickness "
                                   "toward side A)") if up > 0 else "side B" in first["line"]
     setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
     assert setup["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [100.0, 40.0, 0.0],
@@ -480,16 +480,16 @@ def test_a_height_the_reader_cannot_place_is_refused_in_words(text, reason):
 def test_how_far_the_values_can_be_trusted_is_a_study_in_place_of_the_solve_carried_as_the_solve_on_three_meshes():
     """ADR-0189 amendment 2: a study stands in place of the solve; its step is the page's solve with `mesh_study`, its line says the
     three meshes and that each value read is judged; the plan holds no solve beside it."""
-    ask = PANEL_ASK.replace(" and solve", ", solve and tell me how far I can trust the values")
-    raw = plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and tell me how far I can trust the values"),
-               step("answer", "tell me how far I can trust the values", question="How far can I trust the values?"))
+    ask = PANEL_ASK.replace(" and solve", ", solve and tell me how far the values can be trusted")
+    raw = plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and tell me how far the values can be trusted"),
+               step("answer", "tell me how far the values can be trusted", question="How far can I trust the values?"))
     out = checked(raw, ask)
     assert out.ok and out.question is None, out.reasons
     solve = next(s for s in out.steps if s["tool"] == "solve")
     assert solve["mesh_study"] is True and solve["line"].startswith("Solve the part on three meshes, each finer everywhere by 1.5")
     assert [s["tool"] for s in out.steps][-3:] == ["check", "solve", "answer"]
     assert not any("mesh_study" in s for s in out.steps if s is not solve)
-    both = plan(*PANEL_PLAN["steps"], step("study", "tell me how far I can trust the values"))
+    both = plan(*PANEL_PLAN["steps"], step("study", "tell me how far the values can be trusted"))
     refused = checked(both, ask)
     assert not refused.ok and any("a study solves the part on three meshes, so the plan holds no solve beside it" in r for r in refused.reasons)
 
