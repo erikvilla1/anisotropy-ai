@@ -10,7 +10,7 @@ export type SizeLimit = false | { from: number; to: number };
 export type SizeLimits = Record<string, SizeLimit>;
 type Size = { name: string; role: string; value: number; unit: string };
 
-const UNITS: Record<string, string> = { mm: " mm", degrees: "°", count: "" };
+const UNITS: Record<string, string> = { mm: " mm", degrees: "°", count: "", percent: " %" };
 const said = (value: number): string => `${Number(value.toFixed(4))}`;
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 

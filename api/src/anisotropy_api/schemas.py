@@ -1362,7 +1362,7 @@ MODEL_SCHEMA = "anisotropy.model.v1"
 MODEL_KEYS = ("schema", "part_map", "setup", "sources", "drawn", "design", "file", "solve")
 MODEL_LIMIT_BYTES = 2_000_000  # a part map lists every wall and edge: a nine-wall wing's is 15 kB, a part of hundreds of walls far more
 MODEL_SOURCES = ("said", "file", "agent", "rule")
-MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2)
+MODEL_SIZE_ENDINGS = ("_mm", "_count", "_degrees", "_percent")  # how a named size of a drawn part is named (anisotropy.drawn-part.v2; _percent ADR-0215 am. 4)
 
 
 def size_limits_problem(may_change: Any, sizes: Any) -> str | None:
@@ -2329,8 +2329,8 @@ class PlanStep(Contract):
                   "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond", "plies",
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry",
                   # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
-                  # stated material, point force, point read and bond of two walls, and its runs; a repair's gauge and weave
-                  "material", "point_force", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave"]
+                  # stated material, point force, moment, point read and bond of two walls, and its runs; a repair's gauge and weave
+                  "material", "point_force", "moment", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave"]
     line: str
     quote: str | None
     regions: list[str]
@@ -3494,7 +3494,7 @@ class LibraryDesignSize(Contract):
     name: str
     role: str
     value: float | int
-    unit: Literal["mm", "count", "degrees"]
+    unit: Literal["mm", "count", "degrees", "percent"]  # percent: a share of the chord, an airfoil's (ADR-0215 amendment 4)
     came_from: Literal["file", "said", "agent", "rule"]
 
 

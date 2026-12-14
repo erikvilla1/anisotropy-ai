@@ -1603,7 +1603,10 @@ export async function askPartStart(apiBase: string, ask: string, signal?: AbortS
 
 /** A part drawn from its description (ADR-0206): the STEP file the part's page then opens as one brought in, or the sentence of why
  * it cannot be drawn. */
-export type PartDrawn = { state: "drawn"; file_base64: string; again?: PartDrawnAgain } | { state: "refused"; problem: string };
+export type PartDrawn = { state: "drawn"; file_base64: string; again?: PartDrawnAgain;
+  /** what each move of a v2 description became in the map (ADR-0213), with the map they name: the page names a picked hole's sizes by
+   * them (ADR-0172 amendment 13) */
+  features?: { map: PartMap; features: Record<string, { is: string; wall?: string; hole?: string } & Record<string, unknown>> } } | { state: "refused"; problem: string };
 /** What a part drawn again at other named sizes comes with (ADR-0215): the description that draws it now, the design with every size
  * as drawn, the setup carried over to the new drawing, and everything of the setup that could not be carried, each with where it
  * was and why. */
@@ -1613,14 +1616,17 @@ export function readPartDrawn(payload: unknown): PartDrawn {
   if (!isObject(payload)) throw unreadable("the drawn part");
   if (payload.state === "refused") return { state: "refused", problem: isText(payload.problem) ? payload.problem : "This part could not be drawn." };
   if (payload.state !== "drawn" || !isText(payload.file_base64)) throw unreadable("the drawn part");
-  if (!isObject(payload.setup)) return { state: "drawn", file_base64: payload.file_base64 };
+  const read = (() => { try { return readPartRead({ state: "read", map: payload.map, drawing: null }); } catch { return null; } })();
+  const features = isObject(payload.features) && read?.state === "read" && Object.values(payload.features).every((f) => isObject(f) && isText(f.is))
+    ? { features: { map: read.map, features: payload.features as NonNullable<Extract<PartDrawn, { state: "drawn" }>["features"]>["features"] } } : {};
+  if (!isObject(payload.setup)) return { state: "drawn", file_base64: payload.file_base64, ...features };
   // drawn again: the setup carried is the part's from here on, so an answer that does not read whole is not taken in part
   const design = readModelDesign(payload.design);
   const setup = payload.setup as Partial<PartSetup>;
   if (!design || !isObject(payload.description) || !Array.isArray(setup.regions) || !Array.isArray(setup.supports) || !Array.isArray(setup.loads)) throw unreadable("the part drawn again");
   const notFound = (Array.isArray(payload.not_found) ? payload.not_found : []).filter(isObject)
     .map((entry) => ({ id: isText(entry.id) ? entry.id : "", was: isText(entry.was) ? entry.was : "", says: isText(entry.says) ? entry.says : "It could not be carried over." }));
-  return { state: "drawn", file_base64: payload.file_base64, again: { description: payload.description, design, setup: payload.setup as unknown as PartSetup, notFound } };
+  return { state: "drawn", file_base64: payload.file_base64, again: { description: payload.description, design, setup: payload.setup as unknown as PartSetup, notFound }, ...features };
 }
 
 export async function drawPart(apiBase: string, description: Record<string, unknown>, signal?: AbortSignal): Promise<PartDrawn> {
@@ -1719,7 +1725,12 @@ export type PartMap = { schema: string; name: string | null; walls: PartWall[]; 
  * triangle; each edge as a line of points. `complete` is false when the cap left walls undrawn. */
 export type PartDrawing = {
   walls: { id: string; positions: number[]; triangles: number[] }[];
-  edges: { wall: string; edge: string; points: number[] }[];
+  /** each line one curve of an edge; `is` what the curve is (straight, arc with its radius, or curve), ADR-0167 amendment 18 */
+  edges: { wall: string; edge: string; points: number[]; is?: string; radius_mm?: number }[];
+  /** each hole's rim as one closed line, and each corner where two of a wall's edges meet with the angle between them (amendment 18);
+   * a drawing from before has neither */
+  holes?: { wall: string; hole: string; points: number[] }[];
+  corners?: { wall: string; edges: [string, string]; at_mm: number[]; angle_degrees: number }[];
   triangles: number; size_mm: number; complete: boolean;
 };
 /** `shape`: the CAD agent's own checks of the part's shape (ADR-0208 amendment 1), which the part's chat says as warnings (amendment 2);
@@ -1948,6 +1959,14 @@ export function readPartRead(payload: unknown): PartRead {
   const drawing = isObject(d) && Array.isArray(d.walls) && Array.isArray(d.edges)
     && d.walls.every((w) => isObject(w) && isText(w.id) && numbers(w.positions) && numbers(w.triangles))
     && d.edges.every((e) => isObject(e) && isText(e.wall) && isText(e.edge) && numbers(e.points)) ? d as unknown as PartDrawing : null;
+  // the holes' rims and the corners (ADR-0167 amendment 18): each kept as it reads, so one the page cannot read is not picked
+  if (drawing && isObject(d)) {
+    drawing.holes = (Array.isArray(d.holes) ? d.holes as unknown[] : []).filter((h): h is NonNullable<PartDrawing["holes"]>[number] =>
+      isObject(h) && isText(h.wall) && isText(h.hole) && numbers(h.points) && h.points.length >= 9);
+    drawing.corners = (Array.isArray(d.corners) ? d.corners as unknown[] : []).filter((c): c is NonNullable<PartDrawing["corners"]>[number] =>
+      isObject(c) && isText(c.wall) && Array.isArray(c.edges) && c.edges.length === 2 && c.edges.every(isText) && numbers(c.at_mm)
+      && c.at_mm.length === 3 && typeof c.angle_degrees === "number" && Number.isFinite(c.angle_degrees));
+  }
   return { state: "read", map: map as unknown as PartMap, drawing, shape: payload.shape ?? null };
 }
 
@@ -2115,7 +2134,7 @@ export function readKeptModel(record: ProjectRecord): KeptModel | null {
     drawn: isObject(model.drawn) ? model.drawn : null, design: readModelDesign(model.design) };
 }
 
-const SIZE_ENDINGS = ["_mm", "_count", "_degrees"];
+const SIZE_ENDINGS = ["_mm", "_count", "_degrees", "_percent"]; // _percent: a share of the chord (ADR-0215 amendment 4)
 /** A model's design as kept, or null when there is none or it does not read: an id and sizes that are numbers under size names. */
 export function readModelDesign(value: unknown): ModelDesign | null {
   if (!isObject(value) || typeof value.id !== "string" || !value.id || !isObject(value.sizes)) return null;

@@ -75,11 +75,14 @@
   // Settings that are no secret, versioned here and reviewed like code. The day's calls to the model per signed-in person (ADR-0139):
   // past it, the chat reads with its own patterns until midnight UTC. The day's planned requests per signed-in person (ADR-0144): past
   // it, a sentence is read as before, without a plan. Change the numbers by pull request, not as a secret.
-  // 200 for 2026-12-13 only (ADR-0139 amendment 2: the founder's "just for today"); back to 100 after midnight UTC
-  "vars": { "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY": "200", "ANISOTROPY_AGENT_REQUESTS_PER_DAY": "30",
+  "vars": { "ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY": "100", "ANISOTROPY_AGENT_REQUESTS_PER_DAY": "30",
             // a sentence of several kinds of work is listed as stages of agents (ADR-0191 amendment 9: on, by the founder's word); "off"
             // or no line puts every page back on one plan per sentence
             "ANISOTROPY_ORCHESTRATOR": "on",
+            // a working stage of a part's request is planned by its agents alone, with no part planner's words between (ADR-0206
+            // amendments 11 and 36: step 0 of folding the planners into the agents, on once a practice run with it on scored no worse);
+            // "off" or no line puts the part planner's words back
+            "ANISOTROPY_AGENTS_PLAN": "on",
             // the stage list and the planners' plans ask for fast mode, about 2.5 times faster at twice the price, and one request's
             // model calls may cost 0.60 USD where the API's own cap is 0.30, so a request of three stages in fast mode is not stopped
             // by it (ADR-0225 amendment 1: the founder chose "Turn it on, raise cap to $0.60" on 2026-12-11). No line, or an empty

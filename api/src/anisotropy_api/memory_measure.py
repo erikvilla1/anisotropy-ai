@@ -5,8 +5,8 @@ a reviewed file of the repository, `library/memory-measure.json` (`SCHEMA`): the
 once with no past job shown (`off`) and once with them shown (`on`), each problem graded the same way both times. `stays_on` is the
 rule, as code:
 
-- Something improves: more problems pass whole, or the grades summed are higher, or the problems that pass both ways take fewer
-  rounds to pass.
+- Something improves: more problems pass whole, or the grades summed are higher by a whole problem's worth (`LEAST_GAIN`: a rise
+  of less is what one attempt's variation makes, amendment 9), or the problems that pass both ways take fewer rounds to pass.
 - Nothing gets worse: no problem that passed stops passing, none is graded lower, and none that passes both ways takes more rounds.
 - Enough was measured: at least `LEAST_PROBLEMS` problems.
 
@@ -30,6 +30,7 @@ SCHEMA = "anisotropy.memory-measure.v1"
 REPO = Path(__file__).resolve().parents[3]
 FILE = REPO / "library" / "memory-measure.json"
 LEAST_PROBLEMS = 10
+LEAST_GAIN = 1.0  # the least rise of the grades summed that counts: as much as one more problem passing whole (amendment 9)
 KEYS = frozenset({"schema", "measured_at", "git_commit", "problems"})
 PROBLEM_KEYS = frozenset({"id", "off", "on"})
 WAY_KEYS = frozenset({"passed", "grade", "rounds"})
@@ -106,10 +107,13 @@ def stays_on(measure: Any) -> tuple[bool, str]:
     rounds = (sum(p["off"]["rounds"] for p in both), sum(p["on"]["rounds"] for p in both))
     if passed[1] > passed[0]:
         return True, f"with memory on, {passed[1]} of {len(problems)} problems pass whole against {passed[0]}, and none got worse"
-    if grades[1] > grades[0]:
+    if grades[1] - grades[0] >= LEAST_GAIN - 1e-9:
         return True, f"with memory on, the grades sum to {grades[1]:.2f} against {grades[0]:.2f}, and none got worse"
     if rounds[1] < rounds[0]:
         return True, f"with memory on, the problems that pass take {rounds[1]} rounds against {rounds[0]}, and none got worse"
+    if grades[1] > grades[0]:
+        return False, (f"with memory on, the grades sum to {grades[1]:.2f} against {grades[0]:.2f}: a rise of less than one whole problem's "
+                       f"worth ({LEAST_GAIN:.2f}) is not counted as a gain, and no more problems pass and the rounds are no fewer")
     return False, "with memory on nothing improved: no more problems pass, the grades are no higher and the rounds no fewer"
 
 

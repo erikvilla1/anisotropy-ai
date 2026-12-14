@@ -585,7 +585,11 @@ def check_part_setup(part_map: dict, setup: dict) -> dict:
         if wall.id not in region_of:
             problem(wall.id, f"{_named(wall)} is in no region, so it has no layup yet: put it in a region")
     pieces = _pieces(stated.pieces, walls, problem)
-    _supports(stated.supports, walls, pieces, problem)
+    free = not stated.supports and _balanced(stated, walls)
+    if free:  # a part its loads balance, held nowhere: held only against moving as a whole (ADR-0169 amendment 17)
+        notes.append({"where": "supports", "says": FREE_SAYS})
+    else:
+        _supports(stated.supports, walls, pieces, problem)
     thickness_of = {wall: layups[region].answer["thickness_mm"] for wall, region in region_of.items() if layups.get(region) is not None}
     mass_of = {wall: (layups[region].areal_mass_kg_m2, layups[region].answer["areal_mass_missing"])
                for wall, region in region_of.items() if layups.get(region) is not None}
@@ -889,6 +893,53 @@ def _area_box(piece: _Piece, wall: _Wall, problem) -> None:
                for lo, h, wl, wh in zip(low, high, wall_low, wall_high, strict=True)):
             problem(piece.id, f"{piece.id}'s box lies clear of {_named(wall)}, so it holds none of its area: state a box round the part of "
                               "the wall the piece is")
+
+
+FREE_SAYS = ("No support is stated and the loads balance one another, so the part is held only against moving as a whole, at the "
+             "fewest points, where the holds carry no force and change no stress")
+FREE_ANALYSES = ("static", "progressive")  # the analyses whose part may be held as a whole alone (part_rigid.ANALYSES)
+BALANCE_SHARE = 1e-6  # the loads balance when their total force and moment are within this share of their own size
+
+
+def _balanced(stated, walls: dict[str, _Wall]) -> bool:
+    """Whether a setup's loads balance one another, so a part held nowhere needs only the holds that stop it moving as a whole
+    (ADR-0169 amendment 17): a static (or progressive) setup of edge forces, forces at points and edge moments only, with no load cases,
+    whose total force is within `BALANCE_SHARE` of the forces' own size and whose total moment about the origin within that share of
+    the forces' size times the span of their places plus the moments' own size. An edge force acts at its edges' middle, weighted by
+    their lengths, as it is spread evenly along them. A pressure, a weight or any load whose place the map does not give is not summed
+    here, so the part needs a support as before."""
+    if stated.analysis not in FREE_ANALYSES or not stated.loads or stated.cases:
+        return False
+    force, moment, places, size, turns = [0.0] * 3, [0.0] * 3, [], 0.0, 0.0
+    for load in stated.loads:
+        if load.kind == EDGE_MOMENT and load.moment_N_mm is not None:
+            moment = [m + v for m, v in zip(moment, load.moment_N_mm, strict=True)]
+            turns += math.hypot(*load.moment_N_mm)
+            continue
+        if load.kind == POINT_FORCE and load.force_N is not None and load.at_mm is not None:
+            at = load.at_mm
+        elif load.kind == EDGE_FORCE and load.force_N is not None and load.edges:
+            lengths = []
+            for wall, edge in load.edges:
+                if wall not in walls or edge not in walls[wall].edge_centres or edge not in walls[wall].edges:
+                    return False
+                lengths.append((walls[wall].edges[edge], walls[wall].edge_centres[edge]))
+            total = sum(length for length, _ in lengths)
+            if total <= 0:
+                return False
+            at = tuple(sum(length * c[k] for length, c in lengths) / total for k in range(3))
+        else:
+            return False
+        f = load.force_N
+        force = [a + b for a, b in zip(force, f, strict=True)]
+        moment = [moment[0] + at[1] * f[2] - at[2] * f[1], moment[1] + at[2] * f[0] - at[0] * f[2],
+                  moment[2] + at[0] * f[1] - at[1] * f[0]]
+        size += math.hypot(*f)
+        places.append(at)
+    if size == 0.0:
+        return False
+    span = max((math.dist(a, b) for a in places for b in places), default=0.0)
+    return math.hypot(*force) <= BALANCE_SHARE * size and math.hypot(*moment) <= BALANCE_SHARE * (size * max(span, 1.0) + turns)
 
 
 def _supports(supports: list[_Support], walls: dict[str, _Wall], pieces: dict[str, _Piece], problem) -> None:

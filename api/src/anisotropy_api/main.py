@@ -5169,9 +5169,11 @@ def _stages_for(request: Request, engine, actor: str, kind: str, ask: str, proje
 
 
 def _list_a_request(request: Request, response: Response, actor: str, kind: str, ask: str, kept_input: BaseModel, read: Callable[[], None],
-                    endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True, sized: bool = False) -> AgentRequestOutput:
+                    endpoint: str, project_id: uuid.UUID | None = None, part_held: bool = True, sized: bool = False,
+                    designs: list[dict[str, Any]] | None = None) -> AgentRequestOutput:
     """A sentence listed as stages on what the page holds, with no kept project (a repair's, a part's): `read` refuses what was sent
-    before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body."""
+    before any call to the model; then as a project's request. `kept_input` is what the run record keeps of the body. `designs`: the
+    library's designs close to a part's sentence with no part yet, shown to the model that lists the stages (ADR-0215 amendment 3)."""
     _orchestrator_on(request)
     engine = _records_engine(request)
     calls: list[ModelCall] = []
@@ -5187,7 +5189,7 @@ def _list_a_request(request: Request, response: Response, actor: str, kind: str,
             part_map = getattr(request.state, "part_map", None)  # a length that is a size of the part held is the part's own
             made = _stages_for(request, engine, actor, kind, ask, project_id, lambda answer: orchestrator.make_stages(
                 _assistant(request, actor), ask, kind, calls, part_held, answer=answer, sized=sized,
-                sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None))
+                sizes_mm=account.part_lengths(part_map) if kind == "part" and isinstance(part_map, dict) else None, designs=designs))
         now = dt.datetime.now(dt.timezone.utc)
         settings = getattr(request.app.state, "settings", None)
         try:
@@ -6749,8 +6751,8 @@ DESIGN_NOT_SENT = "This part names no design of the library, so it has no named 
 def _sized_part(request: Request, actor: str, held: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     """A held part as the library design it is (ADR-0215), or as the part rebuilt from its own file (ADR-0226): what the planner of
     sizes is shown (`part_start.part_shown`) and the description that draws the part. 422 when no design was sent with the part, the
-    requester's library holds no such design, or the sizes sent are not that design's (a rebuilt part's: not the description's, or not
-    names a rebuilt part's sizes have)."""
+    requester's library holds no such design, or the sizes sent are not that design's, all or some of them for a part made before the
+    design named more (a rebuilt part's: not the description's, or not names a rebuilt part's sizes have)."""
     if held is None:
         raise HTTPException(status_code=422, detail=DESIGN_NOT_SENT)
     if held.id == rebuilt_part.REBUILT_DESIGN:  # the part rebuilt from its own file (ADR-0226): its sizes are said from their names
@@ -6761,8 +6763,13 @@ def _sized_part(request: Request, actor: str, held: Any) -> tuple[dict[str, Any]
         except SQLAlchemyError as exc:
             raise _database_error(exc) from exc
     names = None if design is None else {size["name"] for size in design["sizes"]}
-    if design is None or set(held.sizes) != names or set(held.description.get("sizes") or {}) != names:
+    kept = set(held.sizes)
+    if design is None or not kept or not kept <= names or set(held.description.get("sizes") or {}) != kept:
         raise HTTPException(status_code=422, detail=DESIGN_NOT_SENT)
+    if kept != names:
+        # a part made from the design before it named more sizes (the rib's airfoil, ADR-0215 amendment 4): its own description draws
+        # it, so it is shown with the sizes that description holds, and changed there
+        design = {**design, "sizes": [size for size in design["sizes"] if size["name"] in kept]}
     sizes = {name: (int(value) if float(value).is_integer() else float(value)) for name, value in held.sizes.items()}
     return part_start.part_shown(design, sizes), {**held.description, "sizes": sizes}
 
@@ -6855,8 +6862,10 @@ def work_a_part_request(actor: Actor, request: Request, response: Response,
         if held:
             _read_part(request, problem.part_map, problem.setup)
 
+    # before its part, the model that lists the stages is shown the library's designs close to the sentence (ADR-0215 amendment 3)
+    designs = None if held else _designs_for(request, actor, problem.ask)[0]
     return _list_a_request(request, response, actor, "part", problem.ask, receipt, read, PART_REQUESTS, project_id=model_id, part_held=held,
-                           sized=held and _is_sized(request, actor, problem.design))
+                           sized=held and _is_sized(request, actor, problem.design), designs=designs)
 
 
 @app.get(PART_REQUESTS + "/{request_id}", response_model=AgentRequestOutput)

@@ -71,19 +71,31 @@ def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
 
 
+# The site's switches of how a statement is worked (`settings.py`), by the run's own name for each: a stage planned by its agents alone
+# (ADR-0206 amendment 11), a plate stated with its sizes started on the one model (amendment 16), and a statement that names no section
+# worked there too (amendment 33). The runner works each as the live site does unless the run names it (ADR-0212 amendment 6).
+SITE_SWITCHES = {"agents_plan": "ANISOTROPY_AGENTS_PLAN", "plates_on_model": "ANISOTROPY_PLATES_ON_MODEL",
+                 "start_on_model": "ANISOTROPY_START_ON_MODEL"}
+
+
 def as_the_site(args: argparse.Namespace) -> argparse.Namespace:
-    """The run's fast-mode calls and request cap, the live site's where the run does not say (`site_setting`), checked as the site
-    checks them at startup (`settings.fast_features`). A batch run asks at standard speed where the site asks for fast mode: fast mode
+    """The run's switches, fast-mode calls and request cap, the live site's where the run does not say (`site_setting`), checked as
+    the site checks them at startup (`settings.agents_plan`, `plates_on_model`, `start_on_model`, `fast_features`; the orchestrator
+    is on, as the runner works every statement as its stages). A batch run asks at standard speed where the site asks for fast mode: fast mode
     changes only how soon the same model answers, at twice the price, and a batch's answers have no time to measure; its cap is then
     the site's at standard prices (half), so a request stops after the same calls the site's would."""
-    from anisotropy_api.settings import fast_features
+    from anisotropy_api import settings
 
+    for name, variable in SITE_SWITCHES.items():  # a switch the run does not name is the site's, read as the site reads it at startup
+        if getattr(args, name, None) is None:
+            read = getattr(settings, name)
+            setattr(args, name, read({variable: site_setting(variable) or ""}, orchestrator_on=True))
     if getattr(args, "fast", None) is not None:
         return args
     site_fast = site_setting("ANISOTROPY_FAST_FEATURES") or ""
     named = getattr(args, "fast_features", None)
     slowed = named is None and bool(getattr(args, "batch", False)) and bool(site_fast.strip())
-    args.fast = fast_features({"ANISOTROPY_FAST_FEATURES": "" if slowed else site_fast if named is None else named}, args.model)
+    args.fast = settings.fast_features({"ANISOTROPY_FAST_FEATURES": "" if slowed else site_fast if named is None else named}, args.model)
     args.standard_for_batch = slowed
     if getattr(args, "cost_cap", None) is None:
         cap = float(site_setting("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD") or 0.30)
@@ -101,6 +113,35 @@ def site_setting(name: str, text: str | None = None) -> str | None:
 
 # ----------------------------------------------------------------------------------------------------------------- the tools
 
+# The code each kept tool answer comes from (ADR-0212 amendment 5): an answer is kept under what was asked AND that code, so a fix to
+# the solver, the drawing, the page's own words or the library's find is made again at the next run, never replayed from a run of
+# older code. Paths from the repository's root; a folder stands for every file git tracks in it.
+CODE_BEHIND = {
+    "draw": ("fea/src", "api/src"),
+    "map": ("fea/src", "api/src"),
+    "solve": ("fea/src", "api/src", "api/specialists"),
+    "named": ("api/src", "library", "api/embedding-model.json"),
+    "shown": ("lib", "scripts/practice-shown.ts"),
+}
+
+
+def code_mark(paths: tuple[str, ...], root: Path = ROOT) -> str:
+    """A digest of the files under `paths` as they stand: each file git tracks there (every file, caches left out, where git cannot
+    say), by its path and its bytes."""
+    try:
+        listed = subprocess.run(["git", "ls-files", "-z", "--", *paths], cwd=root, check=True, capture_output=True).stdout
+        files = sorted(name for name in listed.decode("utf-8").split("\0") if name)
+    except (OSError, subprocess.CalledProcessError):
+        files = sorted(str(f.relative_to(root)) for path in paths for f in ([root / path] if (root / path).is_file() else (root / path).rglob("*"))
+                       if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc")
+    made = hashlib.sha256()
+    for name in files:
+        file = root / name
+        if file.is_file():  # a file git lists but the tree no longer holds is left out
+            made.update(name.encode("utf-8") + b"\0" + hashlib.sha256(file.read_bytes()).digest())
+    return made.hexdigest()
+
+
 class Tools:
     """What draws, reads and solves a part, and what the page decides itself, each answer kept in the store's folder by the digest of
     what was asked, so a replay round, or a rerun, repeats none of it."""
@@ -110,12 +151,13 @@ class Tools:
         from anisotropy_api.live import LiveSolver
 
         self.folder = folder / "tools"
+        self.code = {kind: code_mark(paths) for kind, paths in CODE_BEHIND.items()}  # once a run: the code stands still while it works
         self.live = LiveSolver(studio_command(), Path(tempfile.mkdtemp(prefix="practice-live-")), 0)
         self.locks: dict[str, threading.Lock] = {}
         self.lock = threading.Lock()
 
     def _kept(self, kind: str, asked: Any, make) -> Any:
-        path = self.folder / kind / f"{digest(asked)}.json"
+        path = self.folder / kind / f"{digest({'asked': asked, 'code': self.code[kind]})}.json"
         with self.lock:
             lock = self.locks.setdefault(str(path), threading.Lock())
         timing = path.with_name(f"{path.stem}.seconds")  # how long it took to make, beside it, for the report's time (ADR-0212 am. 2)
@@ -250,14 +292,18 @@ class TimedModel(StoredModel):
 class Attempt:
     """One problem worked as the customer would work it on the part's page, recorded for its grade (`practice_bank.graded`)."""
 
-    def __init__(self, problem: dict[str, Any], assistant: Any, tools: Tools, agents_plan: bool, cost_cap: Decimal):
+    def __init__(self, problem: dict[str, Any], assistant: Any, tools: Tools, agents_plan: bool, cost_cap: Decimal,
+                 start: dict[str, bool] | None = None):
         from part_setup_check import checker
 
         self.problem, self.assistant, self.tools, self.agents_plan, self.cost_cap = problem, assistant, tools, agents_plan, cost_cap
+        # what the deployment says of the start box (`/v1/assistant`): plates, and statements that name no section, on the one model
+        self.start = {"platesOnModel": False, "startOnModel": False, **(start or {})}
         self.checker = checker
         self.part: dict[str, Any] | None = None  # the map, the file and, for a drawn part, its description
         self.setup: dict[str, Any] | None = None  # the setup the page holds
         self.solve_asked: dict[str, Any] | None = None
+        self.solved: dict[str, Any] | None = None  # the setup the last solve was sent: a buckling step's has its analysis set to buckling
         self.asked_stages: list[dict[str, Any]] | None = None  # the stages of the request a stage's question ended (`main._stages_for`)
         self.at = "read"
         self.record: dict[str, Any] = {"id": problem["id"], "routed": None, "requests": [], "questions": [], "plans": [], "checks": [],
@@ -295,7 +341,7 @@ class Attempt:
             self.record["ended"] = f"the {self.at} broke"
         finally:
             LOCAL.sink = None
-        self.record["built"] = {"map": None if self.part is None else self.part["map"], "setup": self.setup,
+        self.record["built"] = {"map": None if self.part is None else self.part["map"], "setup": self.solved or self.setup,
                                 "part": None if self.part is None else self.part.get("description"), "solve": self.solve_asked}
         return self.record
 
@@ -332,21 +378,31 @@ class Attempt:
 
     # the start box --------------------------------------------------------------------------------------------------------------
     def _front_door(self, sentence: str, replies: list[str]) -> str:
-        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`): a part started where the words
-        name a design of the library before any other kind of work (ADR-0215), or where a plate is held or loaded at a point or a
-        corner (ADR-0206 amendment 27); a template's first draft asked for where the box reads one, opened on its CAD page when it is
-        made; a part started where the sentence states sizes, the statement carried whole to the part's page (the API works sentences
-        as stages, ADR-0206 amendment 9); a section opened or the three offered otherwise. The statement the part's page receives, or
-        `Ended` where it goes elsewhere."""
+        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`, the way `startWay` decides): a
+        part started where the words name a design of the library before any other kind of work (ADR-0215), where a plate is held or
+        loaded at a point or a corner (ADR-0206 amendment 27), where the deployment starts a plate stated with its sizes on the one model
+        (amendment 16), or where it works a statement that names no section there (amendment 33); a template's first draft asked for
+        where the box reads one, opened on its CAD page when it is made; a part started where the sentence states sizes, the statement
+        carried whole to the part's page (the API works sentences as stages, ADR-0206 amendment 9); a section opened or the three
+        offered otherwise. The statement the part's page receives, or `Ended` where it goes elsewhere."""
         self.at = "read"
         named = self.tools.named(sentence)
-        read = self.tools.shown({"kind": "start", "message": sentence, "named": named})
+        read = self._start_read(sentence, named)
         if read.get("namedDesign"):  # a statement that names a design of the library is that part, whatever else it would open (ADR-0215)
             self.record["start"] = {"design named": named}
             return sentence
         if read.get("needsAPart"):  # a plate held or loaded at a point or a corner, which its page cannot state (ADR-0206 amendment 27)
             self.record["start"] = {"held or loaded at a point": True}
             return sentence
+        if read.get("way") == "part-or-draft":  # a plate with its sizes, started on the one model where the deployment says so (amendment 16)
+            self.record["start"] = {"plate on the one model": True}
+            return sentence
+        if read.get("way") == "model":  # a statement that names no section, worked on the one model where the deployment says so (amendment 33)
+            self.record["start"] = {"unplaced, on the one model": True}
+            return sentence
+        if read.get("way") == "fea":  # a question that names no section, answered by the FEA assistant there
+            self.record["routed"] = "the fea page (the start box)"
+            raise Ended("the start box opened the fea page, not the part's agents")
         drafting = read["route"] == "draft"
         while drafting:
             plan = self._draft(sentence)
@@ -360,7 +416,7 @@ class Attempt:
             if not replies:
                 raise Ended("the start box asked back, and the problem has no reply left")
             sentence = with_answer(sentence, replies.pop(0))  # the answer goes with the sentence, to the drafter again
-            read = self.tools.shown({"kind": "start", "message": sentence})
+            read = self._start_read(sentence)
         if read["route"] == "too long":
             self.record["routed"] = "too long for the start box"
             raise Ended("the statement is too long for the start box")
@@ -369,6 +425,10 @@ class Attempt:
         where = read["asBefore"] if drafting else read["target"]
         self.record["routed"] = f"the {where} page (the start box)" if where else "the start box's three sections"
         raise Ended(f"the start box {'opened the ' + where + ' page' if where else 'offered the three sections'}, not the part's agents")
+
+    def _start_read(self, sentence: str, named: str | None = None) -> dict[str, Any]:
+        """The start box's reading of a statement (`practice-shown.ts`, `start`), with what the deployment says of the start."""
+        return self.tools.shown({"kind": "start", "message": sentence, "named": named, **self.start})
 
     def _draft(self, sentence: str) -> dict[str, Any]:
         """The first draft the start box asks for (`/v1/workspace/drafts`, ADR-0163): one call and one more with the reasons, on the
@@ -400,7 +460,7 @@ class Attempt:
             self.record["cost_usd"] = round(self.record["cost_usd"] + float(spent[1]), 4)
 
     def _worked(self, ask: str, answer: str | None, calls: list[Any]) -> tuple[str | None, bool]:
-        from anisotropy_api import orchestrator
+        from anisotropy_api import orchestrator, part_start
 
         self.at = "read"
         from anisotropy_api import account
@@ -410,7 +470,8 @@ class Attempt:
         resumed = orchestrator.resume(self.asked_stages, answer) if self.asked_stages and answer else None
         self.asked_stages = None
         made = (orchestrator.Staged("staged", stages=resumed) if resumed is not None else
-                orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer, sizes_mm=sizes))
+                orchestrator.make_stages(self.assistant, ask, "part", calls, self.part is not None, answer=answer, sizes_mm=sizes,
+                                         designs=None if self.part is not None else part_start.library_for(ask)[0]))
         request = {"ask": ask, "state": made.state, "question": made.question, "reason": made.reason,
                    "stages": [{"n": s["n"], "agents": s["agents"], "words": list(s["words"]), "from_result": s["from_result"]} for s in made.stages]}
         self.record["requests"].append(request)
@@ -608,7 +669,7 @@ class Attempt:
             else:
                 planner.stop_at(steps, check_step["n"], part_planner.check_note(check))
         plan["steps"], plan["state"] = steps, planner.plan_state(steps)
-        self.setup = setup  # the page takes the setup the approval answers, stopped or not
+        self.setup, self.solved = setup, None  # the page takes the setup the approval answers, stopped or not
         self.record["checks"].append({"state": check.get("state"), "problems": [p.get("says") for p in check.get("problems") or []]})
         if plan["state"] == "stopped":
             return
@@ -620,7 +681,8 @@ class Attempt:
         if solve_step is not None and solve_step["state"] == "planned":
             self.at = "solve"
             self.solve_asked = {"mesh_study": solve_step.get("mesh_study") is True, "sweep": solve_step.get("sweep")}
-            job = self.tools.solve(self.part["file"], self.part["map"], setup, solve_step.get("mesh_study") is True, solve_step.get("sweep"))
+            self.solved = solved_setup(setup, solve_step)
+            job = self.tools.solve(self.part["file"], self.part["map"], self.solved, solve_step.get("mesh_study") is True, solve_step.get("sweep"))
             self.record["job"] = job
         self.at = "report"
         shown = self.tools.shown({"kind": "plan", "plan": {"id": "practice", "kind": "part", "ask": plan["ask"], "steps": steps,
@@ -714,13 +776,14 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
     as_the_site(args)
     assistant = ClaudeAssistant(args.model, client=TimedModel(store), fast=args.fast)
     cap = Decimal(str(args.cost_cap))
+    start = {"platesOnModel": bool(args.plates_on_model), "startOnModel": bool(args.start_on_model)}
     done: dict[str, Any] = {}
     for n in range(MOST_ROUNDS):
         wanted: dict[str, dict[str, Any]] = {}
 
         def work(problem: dict[str, Any], wanted: dict[str, dict[str, Any]] = wanted) -> None:
             try:
-                done[problem["id"]] = attempt(problem, assistant, tools, args.agents_plan, cap).run()
+                done[problem["id"]] = attempt(problem, assistant, tools, args.agents_plan, cap, start).run()
             except Capture as capture:
                 wanted[capture.key] = capture.params
 
@@ -731,15 +794,56 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
             return done, {}
         if args.dry_run:
             return done, {k: p for k, p in wanted.items() if store.get(k) is None}
-        try:
-            resolve(client, wanted, store, spend, batch=args.batch)
-        except OverBudget as exc:  # the attempts that ended are graded; the others are named, not scored
-            for problem in problems:
-                done.setdefault(problem["id"], {"id": problem["id"], "ungraded": f"stopped at the budget before it ended ({exc})"})
-            return done, {}
+        asked: dict[str, dict[str, Any]] = wanted
+        while True:
+            try:
+                resolve(client, asked, store, spend, batch=args.batch)
+                break
+            except OverBudget as exc:
+                # a round that does not fit whole asks the requests that fit, and the attempts left wait a round (ADR-0212 amendment 7)
+                asked = fitting(asked, store, spend, args.batch)
+                if asked:
+                    print(f"round {n + 1}: the round's estimate passes the budget; asking the {len(asked)} requests that fit", flush=True)
+                    continue
+                for problem in problems:  # nothing fits: the attempts that ended are graded; the others are named, not scored
+                    done.setdefault(problem["id"], {"id": problem["id"], "ungraded": f"stopped at the budget before it ended ({exc})"})
+                return done, {}
     for problem in problems:
         done.setdefault(problem["id"], {"id": problem["id"], "ended": f"not ended after {MOST_ROUNDS} rounds", "requests": [], "questions": []})
     return done, {}
+
+
+def fitting(wanted: dict[str, dict[str, Any]], store: Store, spend: Spend, batch: bool) -> dict[str, dict[str, Any]]:
+    """The requests of a round not answered yet that fit what is left of the budget on their estimates, cheapest first (ADR-0212
+    amendment 7). The estimates are on the high side (no prompt cache, a long answer), so a round refused whole may fit in part; the
+    budget is still never passed, as each part is reserved on its estimate. One request alone is not batched, so it is held to its
+    full price. Strictly fewer than the requests not answered, so asking again ends."""
+    missing = sorted((Spend.estimate(params, batch), key) for key, params in wanted.items() if store.get(key) is None)
+    left, total, part = spend.budget - spend.dollars - spend.reserved, 0.0, {}
+    for estimate, key in missing:
+        if total + estimate > left:
+            break
+        total += estimate
+        part[key] = wanted[key]
+    if len(part) == 1 and Spend.estimate(next(iter(part.values())), False) > left:
+        return {}
+    return part if len(part) < len(missing) else {}
+
+
+def solved_setup(setup: dict[str, Any], solve_step: dict[str, Any]) -> dict[str, Any]:
+    """The setup a plan's solve step is sent: a buckling step's with its analysis set to buckling, as the part's chat sends it
+    (`part-chat.tsx`, `part_planner.buckling_setup`); the page's own setup stays static (ADR-0171 amendment 11)."""
+    from anisotropy_api import part_planner
+
+    return part_planner.buckling_setup(setup) if solve_step.get("analysis") == "buckling" else setup
+
+
+JUDGE_NOT_ASKED = "the judge was not asked within the budget, so its answers are not graded"
+
+
+def judge_wanted(problem: dict[str, Any], attempt: dict[str, Any]) -> bool:
+    """Whether the judge grades this attempt: its key says what a good answer does, and the chat showed an answer."""
+    return bool((problem.get("key") or {}).get("judge")) and any(a.get("state") == "done" for a in attempt.get("answers") or [])
 
 
 def judged(problems: list[dict[str, Any]], tried: dict[str, Any], store: Store, spend: Spend, client: Any, batch: bool) -> dict[str, Any]:
@@ -747,7 +851,7 @@ def judged(problems: list[dict[str, Any]], tried: dict[str, Any], store: Store, 
     items = {}
     for p in problems:
         shown = [a for a in tried[p["id"]].get("answers") or [] if a.get("state") == "done"]
-        if p["key"].get("judge") and shown:
+        if judge_wanted(p, tried[p["id"]]):
             items[p["id"]] = judge_request(JUDGE_MODEL, {"question": " ".join([p["ask"], *(p.get("replies") or [])]),
                                                          "the chat showed": [{"heading": a["heading"], "lines": a.get("more") or [], "note": a.get("note")} for a in shown],
                                                          "a good answer": p["key"]["judge"]})
@@ -768,10 +872,15 @@ def judged(problems: list[dict[str, Any]], tried: dict[str, Any], store: Store, 
 def grades_of(problems: list[dict[str, Any]], tried: dict[str, Any], models: dict[str, Any], references: dict[str, Any],
               grades_judged: dict[str, Any]) -> dict[str, Any]:
     """Each ended attempt's grade (`practice_bank.graded`) against its key's model and reference, by problem id; an attempt stopped at
-    the budget has none. Where the product's code broke, the step it broke in fails with the error."""
+    the budget has none, and neither has one the judge should grade and did not (the budget ran out before it was asked): it is marked
+    so and left out like one stopped, never passed for want of a judge. Where the product's code broke, the step it broke in fails with
+    the error."""
     grades = {}
     for p in problems:
         if tried[p["id"]].get("ungraded"):
+            continue
+        if judge_wanted(p, tried[p["id"]]) and p["id"] not in grades_judged:
+            tried[p["id"]]["ungraded"] = JUDGE_NOT_ASKED
             continue
         attempt = {**tried[p["id"]], "key_model": models[p["id"]], "reference": references[p["id"]], "judged": grades_judged.get(p["id"])}
         grade = bank.graded(attempt, p["key"])
@@ -805,8 +914,8 @@ def report(problems: list[dict[str, Any]], grades: dict[str, Any], tried: dict[s
     lines += ["", "## Each attempt", ""]
     for p in problems:
         t, g = tried.get(p["id"]) or {}, grades.get(p["id"])
-        if t.get("ungraded"):  # stopped at the budget: what it did is in the answers kept, not here
-            lines += [f"### {p['id']}", "", f"Not ended: {t['ungraded']}.", ""]
+        if t.get("ungraded"):  # stopped at the budget, or not judged: what it did is in the answers kept, not here
+            lines += [f"### {p['id']}", "", f"{'Not graded' if t['ungraded'] == JUDGE_NOT_ASKED else 'Not ended'}: {t['ungraded']}.", ""]
             continue
         lines += [f"### {p['id']}", "", f"Ended: {t.get('ended') or 'every stage ended'}. Calls to the model: {t.get('calls', 0)}."]
         for r in t.get("requests") or []:
@@ -837,7 +946,12 @@ def run() -> int:
     parser.add_argument("--budget", type=float, default=1.0, help="the most this run may spend, in dollars")
     parser.add_argument("--batch", action="store_true", help="ask each round in a half-price batch: rounds wait on the batch, so a run takes hours")
     parser.add_argument("--model", default=os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or SITE_MODEL, help="the model the agents are given (default: the site's)")
-    parser.add_argument("--agents-plan", action="store_true", help="plan each working stage by its agents alone, as ANISOTROPY_AGENTS_PLAN=on does")
+    parser.add_argument("--agents-plan", action=argparse.BooleanOptionalAction, default=None,
+                        help="plan each working stage by its agents alone, as ANISOTROPY_AGENTS_PLAN=on does (default: as the site)")
+    parser.add_argument("--plates-on-model", action=argparse.BooleanOptionalAction, default=None,
+                        help="start a plate stated with its sizes on the one model, as ANISOTROPY_PLATES_ON_MODEL=on does (default: as the site)")
+    parser.add_argument("--start-on-model", action=argparse.BooleanOptionalAction, default=None,
+                        help="work a statement that names no section on the one model, as ANISOTROPY_START_ON_MODEL=on does (default: as the site)")
     parser.add_argument("--cost-cap", type=float, default=None,
                         help="the most one request's calls may cost (default: the live site's ANISOTROPY_ORCHESTRATOR_COST_CAP_USD, or the API's 0.30)")
     parser.add_argument("--fast-features", default=None,
@@ -895,18 +1009,20 @@ def run() -> int:
     except OverBudget as exc:
         print(f"Stopped before sending: {exc}.", file=sys.stderr)
         return 3
+    grades = grades_of(working, tried, models, references, grades_judged)  # marks an attempt the judge did not grade as not graded
     stopped = [p["id"] for p in working if tried[p["id"]].get("ungraded")]
-    grades = grades_of(working, tried, models, references, grades_judged)
     score = bank.score(grades, {p["id"]: p.get("tags") or [] for p in working})
     at = datetime.now(timezone.utc)
     header = [f"# Practice run, {at:%Y-%m-%d %H:%M} UTC", "",
               f"Bank: {args.bank.name}, {len(problems)} problems{f' ({len(broken)} broken: ' + '; '.join(broken.values()) + ')' if broken else ''}. "
               f"Agents' model: {args.model}{' (each stage by its agents alone)' if args.agents_plan else ''}"
+              f"{'; plates start on the one model' if args.plates_on_model else ''}"
+              f"{'; a statement naming no section starts on the one model' if args.start_on_model else ''}"
               f"{'; fast mode on ' + ', '.join(args.fast) if args.fast else ''}"
               f"{' (standard speed in a batch, where the site asks for fast mode)' if getattr(args, 'standard_for_batch', False) else ''}"
               f"; a request's cap ${args.cost_cap:.2f}; judge: {JUDGE_MODEL}. "
               f"{spent_line(spend.dollars, args.budget, len(store.sent), len(store.used - store.sent))}"
-              + (f" Stopped at the budget: {len(stopped)} attempts did not end and are not scored ({', '.join(stopped)}); a rerun takes"
+              + (f" Stopped at the budget: {len(stopped)} attempts are not scored ({', '.join(stopped)}); a rerun takes"
                  " the answers kept and asks only what is left." if stopped else "")]
     fit = bank.time_fit(store.timed_calls())
     text = report(working, grades, tried, score, header, fit)
@@ -915,13 +1031,15 @@ def run() -> int:
     scores = args.store / "scores.json"
     kept = json.loads(scores.read_text(encoding="utf-8")) if scores.exists() else []
     kept.append({"at": at.isoformat(), "label": args.label, "bank": args.bank.name, "model": args.model, "agents_plan": args.agents_plan,
+                 "plates_on_model": args.plates_on_model, "start_on_model": args.start_on_model,
                  "spent_usd": round(spend.dollars, 4), "score": score, "by_problem": {i: g["whole"] for i, g in grades.items()},
                  "not_ended": stopped, "time": bank.time_summary(tried, fit)})
     scores.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
     # the log names problems by id alone, and shows the score: the held-back problems' words stay in the private store
     print("\n".join(bank.score_table(score)))
     print("\n".join(f"{i}: {'right' if g['whole'] else 'wrong at ' + next(s for s in bank.STEPS if not g['steps'][s]['passed'])}" for i, g in grades.items()))
-    print("\n".join(f"{i}: not ended, stopped at the budget" for i in stopped))
+    print("\n".join(f"{i}: not graded, {JUDGE_NOT_ASKED}" if tried[i]["ungraded"] == JUDGE_NOT_ASKED else f"{i}: not ended, stopped at the budget"
+                    for i in stopped))
     print(bank.time_summary(tried, fit))  # no problem named, so the held-back run's log may show it
     print(spent_line(spend.dollars, args.budget, len(store.sent), len(store.used - store.sent)))  # the same: the cap's keeper needs it
     if args.log_report:  # the public set only: its words are public, and the report is otherwise in an artifact alone

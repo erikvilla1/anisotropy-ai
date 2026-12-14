@@ -166,6 +166,40 @@ def test_a_question_alone_is_kept_and_a_sentence_one_stage_can_carry_is_one_stag
     assert orchestrator.check_stages(after, sentence, "wing").ok, "a second working stage is kept when it waits on the first one's result"
 
 
+def test_the_composite_agent_is_left_out_of_a_layup_stage_whose_words_give_it_no_work_and_kept_where_they_do():
+    named = "T800/M21 [0/45/-45/90]s on every wall, clamp the end at x = 0 and push 3 kN on the other end, solve"
+    out = orchestrator.check_stages(listed(stage(["composite", "layup", "fea"], "Lay the walls up, hold and load the part and solve", [named])),
+                                    named, "part")
+    assert out.ok and out.stages[0]["agents"] == ["layup", "fea"] and out.stages[0]["shown"] == ["Layup", "FEA"]
+    for kept in ("A ply with E1 = 140 GPa, E2 = 9 GPa, G12 = 5 GPa and nu12 = 0.3, [0/90]2s on every wall, solve",
+                 "T800/M21 [0/90]2s on every wall, clamp the end at x = 0, push 3 kN on the other end and judge it by Tsai-Wu",
+                 "T800/M21 [0/90]2s on every wall with a shear strength F6 = 90 MPa, clamp x = 0, 3 kN at the other end, solve"):
+        out = orchestrator.check_stages(listed(stage(["composite", "layup", "fea"], "Set the material, lay up and solve", [kept])), kept, "part")
+        assert out.ok and out.stages[0]["agents"] == ["composite", "layup", "fea"], kept
+    alone = "Which library materials have a shear strength?"
+    assert orchestrator.settled_agents([stage(["composite"], "Answer from the library", [alone])], {"composite", "layup", "fea"}, True)[0][
+        "agents"] == ["composite"], "never left out where it is the stage's only agent"
+
+
+def test_before_a_part_is_held_the_stage_that_solves_names_the_layup_agent_when_no_stage_does():
+    tube = "make a glass tube 30 mm across and 600 mm long that carries 150 N at its free end, clamped at the other"
+    shape = stage(["cad"], "State the tube's shape", ["30 mm across and 600 mm long"])
+    out = orchestrator.check_stages(listed(shape, stage(["fea"], "Hold and load the tube and solve", ["150 N at its free end", "clamped at the other"])),
+                                    tube, "part", part_held=False)
+    assert out.ok and [s["agents"] for s in out.stages] == [["cad"], ["layup", "fea"]], "the drawn part has no layup yet"
+    assert out.stages[1]["shown"] == ["Layup", "FEA"] and not out.stages[1]["only_reads"]
+    has = orchestrator.settled_agents([shape, stage(["layup"], "Lay it up", []), stage(["fea"], "Solve", [])], {"cad", "layup", "fea"}, False)
+    assert [s["agents"] for s in has] == [["cad"], ["layup"], ["fea"]], "a list that names the Layup agent is left as it is"
+    held = orchestrator.settled_agents([stage(["fea"], "Solve", [])], {"cad", "layup", "fea"}, True)
+    assert held[0]["agents"] == ["fea"], "a part that is held may already be laid up"
+    assert orchestrator.settled_agents(["not a stage", {"agents": "fea"}], {"layup", "fea"}, False) == ["not a stage", {"agents": "fea"}]
+    # a stage that named the Composite agent in the Layup agent's place gets the Layup agent, and the Composite agent with no work leaves
+    swapped = orchestrator.settled_agents([shape, stage(["composite", "fea"], "Set the glass/epoxy material, hold and load it",
+                                                        ["A glass/epoxy channel", "held at one end", "50 N on the other"])],
+                                          {"cad", "composite", "layup", "fea"}, False)
+    assert [s["agents"] for s in swapped] == [["cad"], ["layup", "fea"]]
+
+
 def test_a_question_back_that_asks_a_second_thing_keeps_the_first_and_one_that_goes_on_with_or_is_kept_whole():
     two = orchestrator.check_stages(listed(question="Which part should carry the plies? And how many should be added?"), ASK, "wing")
     assert two.ok and two.question == "Which part should carry the plies?"
@@ -578,6 +612,8 @@ def test_an_answer_picks_up_the_stages_of_the_request_that_asked():
     one, two, three = orchestrator.resume(earlier(), "both")
     assert one == earlier()[0], "a stage that ended stands as it ended"
     assert two["words"] == [CHANGE, "both"] and two["answered"] == "both" and two["id"] != "b"
+    assert two["does"] == "Layup works on this part of your sentence, with your answer", "the line written before the answer is not kept"
+    assert one["does"] == earlier()[0]["does"] and three["does"] == "Check it", "the other stages keep their lines"
     assert {k: two[k] for k in ("state", "plan", "run", "facts", "note")} == {"state": "planned", "plan": None, "run": None, "facts": None, "note": None}
     assert not {"again", "replaced", "changes"} & set(two), "the stage starts again as it was listed"
     assert three["words"] == ["check it"] and "answered" not in three and three["id"] != "c"
@@ -1290,6 +1326,56 @@ def test_a_statement_that_is_a_coupon_test_is_answered_done_with_the_coupon_page
         OPENS_CONTRACT.write_text(json.dumps({"opened": body}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     kept = json.loads(OPENS_CONTRACT.read_text(encoding="utf-8"))["opened"]
     assert set(kept) == set(body) and (kept["state"], kept["opens"], kept["ask"]) == ("done", "coupon", BEND_TEST), f"run with {WRITE_CONTRACT}=1"
+
+
+RIB = "Create a composite UAV wing rib with a 450 mm chord, three holes and interfaces for two spars."
+RIB_FOUND = [{"design": "flat-wing-rib", "name": "Flat wing rib", "kind": "plate", "words": "A flat rib of a wing: one web cut to the "
+              "wing's airfoil, with round holes for two tube spars.", "why": ["The words name it: \"wing rib\"."], "score": 0.83,
+              "yours": False, "named": "wing rib", "sizes": [{"name": "chord_mm", "role": "the chord", "value": 450.0, "unit": "mm"}]}]
+
+
+def test_before_a_part_is_held_the_library_designs_close_to_the_sentence_are_shown_by_name_with_the_rule_that_the_cad_stage_draws_one():
+    """ADR-0215 amendment 3: told only of a flat panel and its holes, the list asked a wing rib's "depth"; shown the designs, a size
+    the sentence leaves out is proposed by the design, not asked. Their sizes are the cad agent's own stage's, never this view's."""
+    before = orchestrator.stages_view(RIB, "part", part_held=False, designs=RIB_FOUND)
+    assert before["library_designs"] == {"rule": orchestrator.LIBRARY_DESIGNS_RULE,
+                                         "designs": [{"name": "Flat wing rib", "is": RIB_FOUND[0]["words"]}]}
+    assert "450.0" not in json.dumps(before["library_designs"]) and "chord_mm" not in json.dumps(before["library_designs"])
+    assert "no reason to ask" in orchestrator.LIBRARY_DESIGNS_RULE and "cad agent's stage" in orchestrator.LIBRARY_DESIGNS_RULE
+    # none found, or a part held (its designs are the sized part's, amendment 3 changes nothing there): no such key, the view as before
+    assert orchestrator.stages_view(RIB, "part", part_held=False, designs=[]) == orchestrator.stages_view(RIB, "part", part_held=False)
+    assert orchestrator.stages_view(RIB, "part", designs=RIB_FOUND) == orchestrator.stages_view(RIB, "part")
+    assert "library_designs" not in orchestrator.stages_view(RIB, "part", part_held=False)
+
+
+@needs_test_database
+def test_a_statement_with_no_part_shows_the_list_the_library_designs_its_words_find_and_a_held_part_does_not_look(parts_api, monkeypatch):  # noqa: F811
+    """ADR-0215 amendment 3: the requests route finds the designs as the cad agent's stage does (`_designs_for`) and the model that
+    lists the stages is shown them by name; with a part held nothing is looked up."""
+    from part_check import empty, part_map
+    from test_part_planner import WING_ASK, WING_PLAN
+    monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
+    looked: list[str] = []
+
+    def designs_for(request, actor, statement):
+        looked.append(statement)
+        return RIB_FOUND, {"flat-wing-rib": {}}
+
+    monkeypatch.setattr("anisotropy_api.main._designs_for", designs_for)
+    model = scripted(monkeypatch, listed(stage(["cad"], "Draw the library's flat wing rib with a 450 mm chord and three holes",
+                                               ["450 mm chord", "three holes and interfaces for two spars"])))
+    asked = parts_api.client.post("/v1/part-requests", json={"ask": RIB})
+    assert asked.status_code == 200, asked.text
+    assert (asked.json()["state"], [s["agents"] for s in asked.json()["stages"]]) == ("staged", [["cad"]])
+    shown = json.loads(model.asked[0]["messages"][0]["content"])
+    assert looked == [RIB] and shown["library_designs"]["designs"] == [{"name": "Flat wing rib", "is": RIB_FOUND[0]["words"]}]
+
+    looked.clear()
+    words = [step["quote"] for step in WING_PLAN["steps"]]
+    model = scripted(monkeypatch, listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve", words)))
+    held = parts_api.client.post("/v1/part-requests", json={"ask": WING_ASK, "part_map": part_map("product-wing"), "setup": empty()})
+    assert held.status_code == 200, held.text
+    assert looked == [] and "library_designs" not in json.loads(model.asked[0]["messages"][0]["content"])
 
 
 @needs_test_database

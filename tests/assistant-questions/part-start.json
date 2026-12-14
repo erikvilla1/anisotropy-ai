@@ -640,6 +640,65 @@
    "source": "the design library's exam draft (rib-words), 2026-12-10"
   },
   {
+   "ask": "Create a composite UAV wing rib, NACA 2412, with a 450 mm chord and interfaces for two spars.",
+   "kind": "change",
+   "style": "plain",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "design": "flat-wing-rib",
+     "sizes": {
+      "chord_mm": 450,
+      "camber_percent": 2,
+      "camber_position_percent": 40,
+      "thickness_percent": 12
+     },
+     "steps": [
+      {
+       "tool": "use_design",
+       "quote": "wing rib",
+       "args": {
+        "design": "flat-wing-rib",
+        "sizes": [
+         {
+          "name": "chord_mm",
+          "value": "450",
+          "unit": "mm",
+          "quote": "450 mm chord"
+         },
+         {
+          "name": "camber_percent",
+          "value": "2",
+          "unit": null,
+          "quote": "NACA 2412"
+         },
+         {
+          "name": "camber_position_percent",
+          "value": "40",
+          "unit": null,
+          "quote": "NACA 2412"
+         },
+         {
+          "name": "thickness_percent",
+          "value": "12",
+          "unit": null,
+          "quote": "NACA 2412"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    "shown": [
+     "flat-wing-rib"
+    ],
+    "judge": "Starts from the library's flat wing rib with a 450 mm chord and its airfoil the NACA 2412 the sentence names: camber 2 % of the chord, largest at 40 % of it, 12 % thick, each quoting the digits; the spar and lightening holes keep the design's own places and sizes on the camber line, shown as proposals; no size is invented"
+   },
+   "source": "the founder's rib on the live site (2026-12-13) with its airfoil named, ADR-0215 amendment 4"
+  },
+  {
    "ask": "A C-channel 600 mm long, web 80 mm high, flanges 25 mm wide, [0/90]2s carbon, clamp one end and put 500 N down on the other.",
    "kind": "change",
    "style": "plain",
@@ -875,6 +934,9 @@
     "design": "flat-wing-rib",
     "sizes": {
      "chord_mm": 450,
+     "camber_percent": 0,
+     "camber_position_percent": 0,
+     "thickness_percent": 12,
      "front_spar_at_mm": 112.5,
      "rear_spar_at_mm": 292.5,
      "spar_d_mm": 20,
@@ -917,6 +979,9 @@
     "design": "flat-wing-rib",
     "sizes": {
      "chord_mm": 450,
+     "camber_percent": 0,
+     "camber_position_percent": 0,
+     "thickness_percent": 12,
      "front_spar_at_mm": 112.5,
      "rear_spar_at_mm": 292.5,
      "spar_d_mm": 20,
@@ -1091,6 +1156,9 @@
     "design": "flat-wing-rib",
     "sizes": {
      "chord_mm": 450,
+     "camber_percent": 0,
+     "camber_position_percent": 0,
+     "thickness_percent": 12,
      "front_spar_at_mm": 112.5,
      "rear_spar_at_mm": 292.5,
      "spar_d_mm": 20,
@@ -1118,6 +1186,9 @@
     "design": "flat-wing-rib",
     "sizes": {
      "chord_mm": 450,
+     "camber_percent": 0,
+     "camber_position_percent": 0,
+     "thickness_percent": 12,
      "front_spar_at_mm": 112.5,
      "rear_spar_at_mm": 292.5,
      "spar_d_mm": 20,
@@ -7804,6 +7875,42 @@
     "shown": []
    },
    "source": "made up for the any-STEP rebuild D3y (a fraction of an inch, a hole on the centreline, ADR-0206 amendment 29), 2026-12-12"
+  },
+  {
+   "ask": "Hatch lid for a drone bay, flat, 280 x 190 mm, carbon, riveted close together round the rim so the edges act clamped. How much does it bow in the middle under the airflow?",
+   "kind": "change",
+   "style": "loose",
+   "page": "workspace",
+   "route": "start",
+   "live": {
+    "shape": {
+     "state": "proposed",
+     "steps": [
+      {
+       "tool": "panel",
+       "quote": "flat, 280 x 190 mm",
+       "args": {
+        "length": "280",
+        "length_unit": "mm",
+        "width": "190",
+        "width_unit": "mm"
+       }
+      }
+     ],
+     "description": {
+      "schema": "anisotropy.drawn-part.v1",
+      "panel": {
+       "length_mm": 280,
+       "width_mm": 190
+      },
+      "holes": []
+     },
+     "leaves": []
+    },
+    "judge": "States one flat panel 280 mm by 190 mm with no hole and asks nothing back: how far it bows is the question the part's agents answer once it is drawn, never asked back of the engineer; the rivets, the clamped edges and the airflow are left to the agents and are not listed as unread",
+    "shown": []
+   },
+   "source": "made up for a question back that asks the statement's own result (ADR-0206 amendment 37), 2026-12-14"
   }
  ]
 }

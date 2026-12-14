@@ -1,6 +1,6 @@
 # ADR-0167: Any part is read from a STEP file into a part map of bodies and thin walls, found by faces that face each other across the material, thinnest first; what is not understood is listed, not guessed
 
-- Status: Proposed; four walls meeting at one line are no box beam, and a curved wall another meets sharp is no bend, since amendment 13; a flat solid wall other walls stand on is measured on its whole side, and an end face several walls share gives each its own edge's centre, since amendment 12; a solid wall's edge along a free curve is centred on its curves by length since amendment 8; a flat face bounded by a free curve is integrated along its curves and a curved outline's box turned to its longest reach since amendment 7; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4; a seam that ends inside a surface (a stiffener running out on a skin) is a tee since amendment 9; a web between two flanges is named an I beam, and tubes joined end to end with a bend a bent tube, since amendment 10; skins with webs standing between them round one cell or more (a wing box whose covers run past its spars, a box of two cells) are named a box beam of skins and webs, since amendment 11; a web shorter than its flanges is no beam, since amendment 14; a strip turned back on itself is said a channel, a Z or a hat by which way each corner turns, and an angle's legs across its section, since amendment 15
+- Status: Proposed; a hole drawn round, and each edge's curve, each hole's rim and each corner named in the drawing, since amendment 18; four walls meeting at one line are no box beam, and a curved wall another meets sharp is no bend, since amendment 13; a flat solid wall other walls stand on is measured on its whole side, and an end face several walls share gives each its own edge's centre, since amendment 12; a solid wall's edge along a free curve is centred on its curves by length since amendment 8; a flat face bounded by a free curve is integrated along its curves and a curved outline's box turned to its longest reach since amendment 7; a flat wall's outline is traced as loops and its holes and sizes measured on the curves since amendment 6; a file whose stated faces are read as none is refused saying so since amendment 5; surface models, the file's names and the seams where surfaces meet are read since amendment 1; each wall's role and the part's kind are read from the map since amendment 2; a light drawing of the walls is answered beside the map since amendment 3; a wall under a face other walls share is measured and drawn on its own side, and a step joins its neighbours only, since amendment 4; a seam that ends inside a surface (a stiffener running out on a skin) is a tee since amendment 9; a web between two flanges is named an I beam, and tubes joined end to end with a bend a bent tube, since amendment 10; skins with webs standing between them round one cell or more (a wing box whose covers run past its spars, a box of two cells) are named a box beam of skins and webs, since amendment 11; a web shorter than its flanges is no beam, since amendment 14; a strip turned back on itself is said a channel, a Z or a hat by which way each corner turns, and an angle's legs across its section, since amendment 15; a flat solid wall stood on from both its sides at different places is measured on its two sides together, since amendment 16; a file whose faces no product names is read from a copy that adds a nameless product for its shape, since amendment 17
 - Date: 2026-12-03
 - Decided by: Founder, 2026-12-03 ("we need to develop code for what we have been talking about", after asking on 2026-12-02 for "an agentic system where it understands what it is reading" for any customer part, "not hard coded to a wing, or a coupon"); 2026-12-03 (amendment 1: "Surfaces, names, joins next", on trying the reader on his wing: "our AI needs to understand what it is reading, needs to undesrtand eveything of the part"); 2026-12-03 (amendment 2: "continue with the slices, deploy parallel agents, make no mistakes", the build order naming roles and the part's kind as step 1c); 2026-12-03 (amendment 3: the same words, on slice 4c, the part's page; the workspace layout "Chat right", 2026-11-21) | Drafted by: Claude Code
 - Related: `api/src/anisotropy_api/main.py` (`read_part_map`), `api/tests/test_part_map_api.py`, [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md) (the flat panel reader, whose file checks this reuses), [ADR-0146](ADR-0146-a-coupon-or-a-plate-leaves-the-workspace-as-a-step-file-of-one-solid-per-part-at-its-real-thickness-and-the-layup-goes-with-it-as-a-part-table.md), [ADR-0067](ADR-0067-we-build-on-open-source-solvers-our-kernel-stays-the-fast-path-for-flat-linear-laminates-and-new-physics-comes-from-calculix-under-our-composite-layer.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), `fea/src/anisotropy_fea/part_map.py`, `fea/tests/part_library.py`, `fea/tests/test_part_map.py`, `fea/tools/studio_tool.py` (`part-map`)
@@ -366,3 +366,67 @@ planes 90 degrees apart". The kind stays "bent strip" or "angle".
 a cleat longer than its legs says its legs. `fea/tests/part_library.py`: a Z stringer of three surfaces (`z-stringer-surfaces`) reads
 its facts, web and flange roles named by the file and by its shape; its map is the part agent's fixture
 (`tests/fixtures/part-agent/z-stringer-surfaces.json`) and the part-agent bank holds two plans on it (`api/tests/test_part_plan_questions.py`).
+
+## Amendment 16, 2026-12-13 (a flat wall stood on from both its sides is measured on both together; within the plan the founder asked to deploy, ADR-0226 amendment 22)
+
+**Context.** Amendment 12 measured a flat solid wall on its other side where walls stand on one side (a web's foot on a flange), the
+side bounded by more loops not being the whole wall. A skin with blades standing on both its faces at different places (a blade on
+each face apart, two on one face and one on the other) has neither side whole: each lacks the feet of the blades on it, where the other
+side runs on under them. Its sides were bounded by as many loops, or the side with more was set aside for one no more whole, and the
+wall was measured on one side: its outline that side's larger strip with a loop for the other strip, named by an edge as if a hole,
+its area the mean of its sides', its end edges 97 mm long on a 100 mm skin. `_mid_sharp` took the loop for a hole and the rebuild said
+"The cutout cutout ... lies outside it".
+
+**Options.** (1) A polygon union of the two sides' outlines (a geometry library): the pieces' arcs and the edges they bound would be
+lost and found again. (2) Cut the solid at the wall's mid-plane: a boolean in the kernel for each wall, and the cut runs on into the
+walls standing on it. (3) **Chosen:** each side's curves that bound one of the wall's own edges or holes are pieces of the outline,
+and those that bound a foot (a face of another wall) are not; moved onto the mid-surface, the straight pieces along one flat edge are
+joined where they overlap or meet, a curved edge or a hole's rim is taken from a side that bounds it as wholly as the other, and the
+pieces are chained into loops as one side's are.
+
+**Decision.** `part_map._both_sides` answers those pieces for a flat wall both of whose sides have a foot and no face of which another
+wall shares; `_closed` (factored out of `_loops`) chains them. Where they close round more than the wall's own side's area, the wall's
+loops, area and centre are theirs (`_measured`, with `_loop_measure` and its exact arc segments), its size is measured on both sides'
+curves (`_rectangle_along`'s `also`), and each edge's length, and a straight edge's middle, are its pieces' (`_edges_measured`). Where
+they do not close (each piece of a cross's skin ends at the blades on both its faces at one place; a leg ends at a corner) the wall
+is measured as before. `part_recipe._mid_sharp` refuses a loop whose label is no hole of the wall, not only a loop with none.
+
+**Evidence.** `fea/tests/test_part_map.py`: a 400 x 100 x 3 skin with a 30 mm blade on its upper face at the middle and a 20 mm one
+under it 80 mm across, and one with two blades over it and one under it between them, each with an 8 mm hole, read 40 000 mm2 less
+the hole, centred so, 400 x 100, its outline four edges and the hole's loop alone, its ends 100 mm long at their middles (before:
+38 800 mm2, the larger strip and a loop named E1, ends 97 mm). `fea/tests/test_part_rebuild.py`: both rebuild and prove (ADR-0226
+amendment 22). No kept part map changed (the part map, recipe, rebuild, fit and design tests pass unchanged).
+
+## Amendment 17, 2026-12-13 (a file whose faces no product names is read, from a copy that names its shape; within the plan the founder asked to deploy)
+
+**Context.** Amendment 5 refused a file whose faces the kernel reads as none, saying no product names their shape, and set aside
+reading it from a copy with a product added: the NIST file's cause was not yet confirmed, and a file changed before it is read is not
+the customer's file. The cause is now confirmed on the file itself (FINDINGS row "a 1995 AP203 solid read as holding nothing",
+2026-12-11): 32 faces in one MANIFOLD_SOLID_BREP under an ADVANCED_BREP_SHAPE_REPRESENTATION, and no PRODUCT and no
+SHAPE_DEFINITION_REPRESENTATION. A customer's file from such an exporter was refused whole although its shape is plain to read.
+
+**Options.** (1) Keep refusing: the customer would have to export the file again from a program that may no longer exist. (2) Tell
+the kernel to read representations without products: Gmsh offers no such setting. (3) **Chosen:** read a copy that adds, after the
+file's own entities, one nameless product for each representation of a shape (an advanced, faceted, manifold-surface or bounded-surface
+one; a bare SHAPE_REPRESENTATION only where none of those is there). A product states nothing of the shape, only that it is a part,
+so every face, edge and size read is the file's own; the file itself is not changed.
+
+**Decision.** `part_map._named` writes the copy when the kernel reads no surface, the text states faces and no
+SHAPE_DEFINITION_REPRESENTATION, the text ends as a file does, and it holds at most `MOST_BODIES` representations; `_read` reads the
+copy from a temporary folder with names off (there are none to read: `names_read` is false). Otherwise, or where the copy too reads as
+nothing, the refusal is amendment 5's. The unit is read and checked on the file's own text, as before.
+
+**Evidence.** `fea/tests/test_part_map.py`: a 100 x 50 x 2 plate and a 100 x 50 sheet written with their SHAPE_DEFINITION_REPRESENTATION
+left out read the same walls and bodies as with it, their unit checked, no name read, the file unchanged; with their representation
+left out too, they are refused in amendment 5's words. Locally (not in the repository, the file kept by the data thread): the NIST
+design2 file now reads, in inches, its unit checked, as 3 walls joined by 1 step and more.
+
+## Amendment 18, 2026-12-13 (a hole is drawn round, and the drawing names each edge's curve, each hole's rim and each corner; within the plan the founder asked to deploy)
+
+**Context.** The founder, on a 450 mm rib drawn from the design library (2026-12-13): "i also see the shape of the holes not being exactly circular", and he expects to select a hole, an edge or a corner on any part and see what it is, as a wall's readout says today, and to change a hole's diameter there. The part's shape and its solve hold each hole as the kernel's true circle; only the drawing beside the map was coarse: amendment 3 drew it with Gmsh's `Mesh.MinimumCirclePoints` at 12, so a hole's rim was a 12-sided polygon. And the drawing held each wall's edges as lines but no hole's rim, no corner, and nothing of what an edge's curve is, so the page had nothing to name a hole, an edge or a corner by.
+
+**Options.** (1) Leave the drawing and let the page smooth the rims: the page would draw a shape the reader did not read, and still could not tell a hole's rim from a wall's outline. (2) Name holes, edges and corners in the map: the map is what the agents read, so every planner bank would need asking again, for words the page alone uses. (3) **Chosen:** the drawing, which no agent reads (the MCP server leaves it out, `part_tools.LEFT_OUT`), draws a circle with 48 sides on its first try and names what the page picks.
+
+**Decision.** `_tessellate` sets `Mesh.MinimumCirclePoints` to `DRAWING_CIRCLE` (48) on the first try, halving on each later try down to `DRAWING_CIRCLE_LEAST` (12), and 4 on the last, so the triangle cap still holds. It keeps each curve's kind (`_curve_kind`: "straight", "arc" with its radius, or "curve"; a kernel circle is an arc, a kernel line or a curve whose points lie on the line through its ends is straight) and its two ends with the directions it leaves them in (`_curve_ends`). `_drawing` adds `is` (and `radius_mm` for an arc) to each edge line; `holes`, each hole's rim as one closed line (`_chained`: its curves laid end to end), by wall and hole id; and `corners` (`_corners`): each point where the ends of two of a wall's edges meet, with the two edges and the angle between the directions they leave it in, none where they run on into each other within `SMOOTH_DEGREES` (a side cut in two, a rounded corner's arc). The map is unchanged.
+
+**Evidence.** `fea/tests/test_part_map.py`: a 100 x 50 x 2 plate's 20 mm hole is drawn with at least 48 distinct rim points (23 before); the plate and a sheet with rounded corners name 4 straight edges, and 4 arcs of radius 5 for the sheet, one closed rim round the hole on its circle, 4 corners at 90 degrees on the plate and none on the sheet. Read on every part of the test library: each hole has its rim, the product wing 21 corners and 14 curved edges, the tube and the dome only arcs and no corner. The frame plate's 64 holes take its drawing from 3,370 to 6,664 triangles and 0.4 to 2.0 s; the product wing is unchanged at 4,107.

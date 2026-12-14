@@ -28,9 +28,20 @@ on:
         default: ""
         required: false
       agents_plan:
-        description: "Plan each stage by its agents alone, as ANISOTROPY_AGENTS_PLAN=on does on the site"
-        type: boolean
-        default: false
+        description: "Plan each stage by its agents alone, as ANISOTROPY_AGENTS_PLAN=on does (site: as the live site's wrangler.jsonc says)"
+        type: choice
+        options: [site, "on", "off"]
+        default: site
+      plates_on_model:
+        description: "Start a plate stated with its sizes on the one model, as ANISOTROPY_PLATES_ON_MODEL=on does (site: as the live site)"
+        type: choice
+        options: [site, "on", "off"]
+        default: site
+      start_on_model:
+        description: "Work a statement that names no section on the one model, as ANISOTROPY_START_ON_MODEL=on does (site: as the live site)"
+        type: choice
+        options: [site, "on", "off"]
+        default: site
       log_attempts:
         description: "Print each attempt's record (stages, plans, questions, answers) to the log, for whoever cannot download the artifact"
         type: boolean
@@ -96,6 +107,8 @@ jobs:
           BATCH: ${{ inputs.batch }}
           MODEL: ${{ inputs.model }}
           AGENTS_PLAN: ${{ inputs.agents_plan }}
+          PLATES_ON_MODEL: ${{ inputs.plates_on_model }}
+          START_ON_MODEL: ${{ inputs.start_on_model }}
           LOG_ATTEMPTS: ${{ inputs.log_attempts }}
           MEMORY: ${{ inputs.memory }}
           MEMORY_DRY_RUN: ${{ inputs.memory_dry_run }}
@@ -103,18 +116,24 @@ jobs:
           [[ "$BUDGET" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v b="$BUDGET" 'BEGIN { exit !(b > 0 && b <= 1) }' \
             || { echo "::error::The budget is a number of dollars above 0 and at most 1"; exit 2; }
           [[ "$ONLY" =~ ^[a-z0-9,-]*$ ]] || { echo "::error::Only lists problem ids, separated by commas"; exit 2; }
+          # each switch: as the live site (no flag), or named on or off for this run (ADR-0212 amendment 6)
+          for s in "$AGENTS_PLAN" "$PLATES_ON_MODEL" "$START_ON_MODEL"; do
+            [[ "$s" =~ ^(site|on|off)$ ]] || { echo "::error::Each switch is site, on or off"; exit 2; }
+          done
+          flag() { case "$2" in on) echo "--$1" ;; off) echo "--no-$1" ;; esac; }
+          SWITCHES="$(flag agents-plan "$AGENTS_PLAN") $(flag plates-on-model "$PLATES_ON_MODEL") $(flag start-on-model "$START_ON_MODEL")"
           if [ -n "$MODEL" ]; then
             [[ "$MODEL" =~ ^claude-[a-z0-9-]{1,60}$ ]] || { echo "::error::The model input is not a model id such as claude-sonnet-5-5"; exit 2; }
             export ANISOTROPY_ASSISTANT_MODEL="$MODEL"
           fi
           if [ "$MEMORY" = "true" ]; then # the same problems, store and budget, worked both ways (scripts/memory-measure.py)
             uv run --project api python scripts/memory-measure.py --bank tests/practice-problems --memory tests/practice-problems --store practice \
-              --only "$ONLY" --budget "$BUDGET" $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "true" ] && echo --agents-plan) \
+              --only "$ONLY" --budget "$BUDGET" $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "on" ] && echo --agents-plan) \
               $([ "$MEMORY_DRY_RUN" = "true" ] && echo --dry-run)
             exit $?
           fi
           uv run --project api python scripts/practice-run.py --bank tests/practice-problems --store practice --only "$ONLY" --budget "$BUDGET" \
-            --label "${GITHUB_SHA::12}" --log-report $([ "$BATCH" = "true" ] && echo --batch) $([ "$AGENTS_PLAN" = "true" ] && echo --agents-plan) \
+            --label "${GITHUB_SHA::12}" --log-report $([ "$BATCH" = "true" ] && echo --batch) $SWITCHES \
             $([ "$LOG_ATTEMPTS" = "true" ] && echo --log-attempts)
       - name: What the run cost, kept in the cost table (ADR-0120 amendment 3)
         if: always()

@@ -663,14 +663,20 @@ export const FIRST_PLY = "The strength ratio is the factor on the loads at which
 /** A question of the part's buckling: its load, its factor, whether or where it buckles (ADR-0171 amendment 11). */
 const ASKS_BUCKLING = /\bbuckl\w*|\bcrippl\w*|\beigen\s*(?:value|buckl)\w*/;
 const ASKS_VERDICT = /^\s*(?:does|do|did|will|would|is|are|can|could|should)\b[^?]*\b(?:holds?|fails?|safe|survives?|breaks?|ok|okay|pass(?:es)?)\b/;
+// a level met, asked of a stated factor of safety ("does the lowest ratio reach the factor of safety of 1.5?"): a verdict too (ADR-0171
+// amendment 19)
+const ASKS_LEVEL_MET = /^\s*(?:does|do|did|will|would|is|are|can|could)\b[^?]*\b(?:reach(?:es)?|meets?|exceeds?|satisf(?:y|ies)|clears?|achieves?|stays?\s+above)\b/;
 const ASKS_STRESS = /\b(?:max(?:imum)?|largest|highest|peak|biggest|greatest|most)\b[^?]*\bstress(?:es)?\b|\bstress(?:es)?\b[^?]*\b(?:max(?:imum)?|largest|highest|peak|biggest)\b|\bvon\s*mis+es\b/;
 const ASKS_CRITERION = /\bcriteri(?:on|a)\b|\bfailure\s+index\b|\btsai|\bhill\b|\bhashin\b|\bmax(?:imum)?[\s-]+st(?:ress|rain)\s+criteri/;
-const ASKS_LOAD = /\bmargins?\b|\breserve\b|\bsafety\s+factor\b|\bfactor\s+of\s+safety\b|\b(?:what|which|at\s+what)\s+load\b|\bload\b[^?]*\bfails?\b|\bfails?\b[^?]*\bload\b|\bfailure\s+load\b/;
+// a load at failure asked in its own words, a pull or a pressure as well as a load (ADR-0171 amendment 19)
+const ASKS_LOAD = /\bmargins?\b|\breserve\b|\bsafety\s+factor\b|\bfactor\s+of\s+safety\b|\b(?:what|which|at\s+what)\s+(?:total\s+|applied\s+|edge\s+|end\s+|uniform\s+|running\s+)?(?:load|pull|push|force|tension|compression|pressure|moment|weight)\b|\bload\b[^?]*\bfails?\b|\bfails?\b[^?]*\bload\b|\bfailure\s+(?:load|pressure|pull|force)\b|\b(?:load|pressure|pull|force)\s+at\s+(?:first[\s-]+ply\s+)?failure\b|\bhow\s+much\b[^?]*\b(?:take|carry|withstand|bear)\b/;
 const ASKS_WHERE = /\b(?:where|which\s+ply|what\s+ply|which\s+wall|first\s+ply|fails?\s+first|first\s+to\s+fail|frist|weak(?:est)?|critical|governs?|governing)\b|\bfails?\b/;
 const ASKS_RATIO = /strength|ratio|lowest|most loaded/;
 // a criterion named by its words ("by maximum stress", "the max strain criterion") asks by what the ratio is judged, not for the
 // largest stress (ADR-0172 amendment 12): it is taken out before a question is read as asking a stress
-const CRITERION_NAMED = /\b(?:by|using|with|per|under|to|on)\s+(?:the\s+)?max(?:imum)?[\s-]+st(?:ress|rain)(?:\s+(?:criteri(?:on|a)|theory|failure\s+criteri(?:on|a)))?\b|\bmax(?:imum)?[\s-]+st(?:ress|rain)\s+(?:criteri(?:on|a)|theory)\b/g;
+// (ADR-0172 amendment 12); and its name before the ratio it judges ("the lowest maximum-stress strength ratio", "the max stress
+// failure index", ADR-0171 amendment 19)
+const CRITERION_NAMED = /\b(?:by|using|with|per|under|to|on)\s+(?:the\s+)?max(?:imum)?[\s-]+st(?:ress|rain)(?:\s+(?:criteri(?:on|a)|theory|failure\s+criteri(?:on|a)))?\b|\bmax(?:imum)?[\s-]+st(?:ress|rain)\s+(?:criteri(?:on|a)|theory)\b|\bmax(?:imum)?[\s-]+st(?:ress|rain)(?=[\s-]+(?:strength|ratios?|reserve|failure\s+(?:index|indices|ratio)|margins?|safety)\b)/g;
 // a factor of safety the question states ("a factor of safety of 1.5", "FoS = 2", "with 1.5 as the safety factor"), or the least
 // ratio it asks for ("at least 1.5"): the level a ratio is judged against, and the margin of safety beside it, ratio / factor - 1
 const SAFETY_STATED = /\b(?:factor\s+of\s+safety|safety\s+factor|f\.?o\.?s\.?|fs|sf)\s*(?:of|=|is|:)?\s*(\d+(?:\.\d+)?)\b|\b(\d+(?:\.\d+)?)\s+(?:as\s+)?(?:the\s+|a\s+)?(?:factor\s+of\s+safety|safety\s+factor)\b/;
@@ -775,10 +781,14 @@ export function referenceLoad(steps: readonly { change: Record<string, unknown> 
   return found.length === 1 ? found[0] : null;
 }
 
-/** The load that buckles the part on a reference load: the factor times it, in its unit, and in N/mm (or N) beside it when its unit
- * is another. */
+const PRESSURE_IN_KPA: Record<string, number> = { kPa: 1, Pa: 0.001, MPa: 1000, psi: 6.894757293168361, bar: 100, mbar: 0.1 };
+
+/** The load found on a reference load (the load that buckles the part, or at which its first ply fails, ADR-0171 amendment 19): the
+ * factor times it, in its unit, and in N/mm, N or kPa beside it when its unit is another. */
 export function bucklingLoadWords(factor: number, ref: ReferenceLoad): string {
   const value = factor * ref.value;
+  const kpa = PRESSURE_IN_KPA[ref.unit];
+  if (kpa !== undefined) return `${shown(value, 4)} ${ref.unit}${ref.unit !== "kPa" ? ` (${shown(value * kpa, 4)} kPa)` : ""}`;
   const [force, length] = ref.unit.split("/");
   const n = FORCE_IN_N[force];
   const mm = ref.per_length ? LENGTH_IN_MM[length] : 1;
@@ -865,7 +875,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     return { state: "done", heading: `Not by ${criterionWords(asked)}: this result is by ${criterion}`, more: [criterionNot(asked, lowest.criterion), ratioLine, ...checked],
       note: FIRST_PLY, mark };
   }
-  if (ASKS_VERDICT.test(q) && lowest) {
+  if ((ASKS_VERDICT.test(q) || (safety?.stated && ASKS_LEVEL_MET.test(q))) && lowest) {
     // judged at the factor of safety the question states, or 1; Yes and No answer the question as asked, whether it fails or holds
     const level = safety?.factor ?? 1;
     const fails = r < level;
@@ -904,19 +914,30 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     // where the largest lies at a singular place, its value is the mesh's: the largest away from such places is given beside it
     const knownFibre = [largestStress(result, "sigma1_tension", true), largestStress(result, "sigma1_compression", true)].filter((f): f is NonNullable<typeof f> => !!f);
     const away = unknown && knownFibre.length ? knownFibre.reduce((best, next) => (Math.abs(next.at.MPa) > Math.abs(best.at.MPa) ? next : best)) : null;
-    const lines = PART_STRESS_KEYS.filter((key) => key !== sign(lead)).map((key) => ({ key, found: largestStress(result, key) }))
+    // the same size in tension and in compression, as a laminate bent about its middle has it on its two faces: both are the largest,
+    // said together, each with its place (ADR-0172 amendment 14)
+    const other = fibre.find((f) => sign(f) !== sign(lead));
+    const alike = !unknown && !!other && other.at.value_known && stressValue(sign(other), other.at.MPa) === stressValue(sign(lead), lead.at.MPa);
+    const lines = PART_STRESS_KEYS.filter((key) => key !== sign(lead) && !(alike && key === sign(other!)))
+      .map((key) => ({ key, found: largestStress(result, key) }))
       .filter((r): r is { key: PartStressKey; found: NonNullable<ReturnType<typeof largestStress>> } => !!r.found)
       .map(({ key, found }) => `${capital(STRESS_WORDS[key])}: ${stressValue(key, found.at.MPa)}, ${stressPlace(found, map)}${found.at.value_known ? "" : ", not known from this model (the mesh's value)"}.`);
     const misses = /\bvon\s*mis+es\b/.test(q) ? ["Von Mises is not a failure measure for a composite ply: each ply is judged along and across its fibres and in shear."] : [];
+    const tension = alike ? (sign(lead) === "sigma1_tension" ? lead : other!) : lead;
+    const compression = alike ? (tension === lead ? other! : lead) : lead;
+    const onWalls = alike && tension.wall.id !== compression.wall.id ? `${tension.wall.id} and ${compression.wall.id}` : lead.wall.id;
     const heading = unknown ? `${capital(why.place)}: not known from this model`
+      : alike ? `${stressValue(sign(lead), lead.at.MPa)} along the fibres, the same in tension and in compression, on ${onWalls}`
       : `${stressValue(sign(lead), lead.at.MPa)} along the fibres, in ${sense(sign(lead))}, on ${lead.wall.id}`;
+    const placed = alike ? [`In tension: ${stressPlace(tension, map)}; marked on the part.`, `In compression: ${stressPlace(compression, map)}.`]
+      : [`${stressPlace(lead, map)}; marked on the part.`];
     return { state: "done", heading,
       more: [
         ...(unknown ? [`The largest fibre stress lies there. This mesh gives ${stressValue(sign(lead), lead.at.MPa)} in ${sense(sign(lead))}, ${stressPlace(lead, map)}, but a ply's stress has no finite value at that place: the number grows as the mesh is refined.`,
-          ...(why.instead ? [`${capital(why.instead)}.`] : [])] : [`${stressPlace(lead, map)}; marked on the part.`]),
+          ...(why.instead ? [`${capital(why.instead)}.`] : [])] : placed),
         ...(away ? [`Away from such places, the largest is ${stressValue(sign(away), away.at.MPa)} along the fibres in ${sense(sign(away))}, ${stressPlace(away, map)}.`] : []),
         ...lines, ...misses, ...(lowest ? [`A ply's stress is nearest its strength on ${where}, ${plyNamed}: strength ratio ${ratioText(r)}.`] : [])],
-      note: "Each ply's stress, read on both its faces, in the fibre axes.", mark: { wall: lead.wall.id, at_mm: lead.at.at_mm } };
+      note: "Each ply's stress, read on both its faces, in the fibre axes.", mark: { wall: tension.wall.id, at_mm: tension.at.at_mm } };
   }
   // the largest stress in a result made before the solve kept it: said so, with where a ply's stress is nearest its strength
   if (ASKS_STRESS.test(qs)) {
@@ -924,7 +945,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       more: [...(lowest ? [`A ply's stress is nearest its strength on ${where}, ${plyNamed}: strength ratio ${ratioText(r)}; ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`] : []),
         "Ask where it fails first, or the strength ratio there."], note: null, mark };
   }
-  if (ASKS_CRITERION.test(q) && lowest) {
+  if (ASKS_CRITERION.test(q) && !ASKS_LOAD.test(qs) && lowest) {
     return { state: "done", heading: `${capital(criterion)}: strength ratio ${ratioText(r)}, on ${lowest.id}`,
       more: [...checked, `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`, ...[faceStresses(lowest)].filter(Boolean), ...more], note: FIRST_PLY, mark };
   }
@@ -934,10 +955,15 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
       : /\bmargins?\b|\bsafety\b/.test(q) ? ["No margin of safety is worked out here: no factor of safety is stated."] : [];
     const loads = failure.loads.map(failingLoad);
     const why = singularWhy(failure.why);
+    // a load the sentence gave no size of, stated as 1 of the unit it asks in (ADR-0171 amendment 19): the ratio is that load
+    const ref = loads.length === 1 ? referenceLoad(steps) : null;
+    const kind = ref ? (PRESSURE_IN_KPA[ref.unit] !== undefined ? "pressure" : ref.per_length ? "running load" : "load") : "";
     const heading = !failure.value_known ? `Not known: first ply fails ${why.place}`
+      : ref ? `The ${kind} at which the first ply fails: ${bucklingLoadWords(failure.ratio, ref)}`
       : loads.length === 1 ? `First ply failure at ${loads[0].replace(/, (?:along|about) x, y and z$/, "")}` : `First ply failure at ${ratioText(failure.ratio)} × every applied load`;
     return { state: "done", heading,
-      more: [...checked,
+      more: [...(ref && failure.value_known ? [`Strength ratio ${ratioText(failure.ratio)} by ${criterion} on a reference ${kind} of ${ref.value} ${ref.unit}: the ${kind} at which the first ply fails is the ratio times it.`] : []),
+        ...checked,
         ...(!failure.value_known ? [`This mesh gives ${loads.join("; ")}, ${ratioText(failure.ratio)} × the load${loads.length === 1 ? "" : "s"} stated.`]
           : loads.length === 1 ? [`${capital(loads[0])}: ${ratioText(failure.ratio)} × the load stated.`] : loads.map((l) => `${capital(l)}.`)),
         ...failure.supports_moved.map((s) => `${s.id} moves (${vectorShown(s.moves_mm)}) mm along x, y and z.`),

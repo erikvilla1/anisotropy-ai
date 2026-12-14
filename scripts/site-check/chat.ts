@@ -32,13 +32,17 @@ function probe(args: { selector: string; asked: string; n: number; label: string
   let after: HTMLElement[];
   if (label === args.label) {
     const users = items.filter((el) => el.classList.contains("chat-user"));
-    // the engineer's message, or the first written after it was sent where the page writes it in its own words ("run" as "Run the analysis")
-    const fresh = users.slice(args.n);
-    const mine = fresh.find((el) => (el.textContent ?? "").trim() === args.asked.trim()) ?? fresh[0];
-    if (!mine) return { label, sent: false, typing: false, busy: "", answers: 0, answer: empty };
-    after = items.slice(items.indexOf(mine) + 1);
-    const next = after.findIndex((el) => el.classList.contains("chat-user"));
-    if (next >= 0) after = after.slice(0, next);
+    if (users.length < args.n) {
+      after = items; // fewer messages than before it was sent: the page cleared its chat ("start over", "reset"), so all it shows is the answer
+    } else {
+      // the engineer's message, or the first written after it was sent where the page writes it in its own words ("run" as "Run the analysis")
+      const fresh = users.slice(args.n);
+      const mine = fresh.find((el) => (el.textContent ?? "").trim() === args.asked.trim()) ?? fresh[0];
+      if (!mine) return { label, sent: false, typing: false, busy: "", answers: 0, answer: empty };
+      after = items.slice(items.indexOf(mine) + 1);
+      const next = after.findIndex((el) => el.classList.contains("chat-user"));
+      if (next >= 0) after = after.slice(0, next);
+    }
   } else {
     after = items;
   }

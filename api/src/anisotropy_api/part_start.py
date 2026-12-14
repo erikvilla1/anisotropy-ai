@@ -51,7 +51,8 @@ from anisotropy_engine.shape_standing import drawn_standing
 from . import specialists, tool_list
 from .derived import INPUTS as RELATIONS
 from .derived import KNOWN, Derived, NotDerived, _same, derive, inputs_of
-from .planner import Checked, Planned, _decimal, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with, said_back
+from .planner import (RESULT_ASKED_BACK, Checked, Planned, _decimal, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with,
+                      said_back)
 from .planner_kinds import _count, _number, _step
 from .proposals import UNREAD_REASONS, _plain, numbers_written, unit_named
 
@@ -72,7 +73,10 @@ DESIGNS_RULE = ("These are designs of our library that may be the part the state
                 "has, asked for or not (its holes, its outline, its flanges): a plain panel, plate or strip with only the holes the "
                 "statement gives is stated with panel and hole, never as a design that has more. Never give a size the "
                 "statement does not write: the design's own value stays and is shown to the engineer as a proposal. A size the "
-                "statement gives that the design has no name for is listed under unread, never fitted to another size.")
+                "statement gives that the design has no name for is listed under unread, never fitted to another size. A NACA "
+                "four-digit airfoil the statement names by its digits gives three sizes of a design whose airfoil has them, each in "
+                "percent of the chord: its camber, where its camber is largest and its thickness (NACA 2412: 2, 40 and 12), each "
+                "quoting the digits.")
 ARGS = ("length", "length_unit", "width", "width_unit", "diameter", "diameter_unit", "centred", "across", "across_unit", "along", "along_unit")
 MOST_HOLES = 64  # `anisotropy_fea.drawn_part.MOST_HOLES`
 MOST_DERIVED = 8  # the values worked out for one statement's shape (ADR-0207 amendment 1)
@@ -317,6 +321,14 @@ def _design_size(entry: Any, about: dict[str, Any], statement: str) -> tuple[int
         if why is None and entry.get("unit") is not None and _plain(str(entry["unit"])) not in ANGLE_UNITS:
             why = f"the size {name} is an angle, and its unit {entry['unit']!r} is no unit of angle"
         return (_mm(angle), quote, None) if why is None else (None, None, why)
+    if about["unit"] == "percent":  # a share of the chord (ADR-0215 amendment 4), written, or given by the NACA digits the quote writes
+        share, why = _number(entry.get("value"), statement, f"the size {name}", named=True)
+        given = naca_share(name, quote)
+        if why and given is not None and _decimal(str(entry.get("value")).strip().rstrip("%").strip()) == given:
+            share, why = given, None
+        if why is None and not 0 <= share <= 100:
+            why = f"the size {name} is a share of the chord from 0 to 100 %, not {share:g} %"
+        return (_mm(share), quote, None) if why is None else (None, None, why)
     length, _, why = _length(entry.get("value"), entry.get("unit"), statement, name, quote)
     return (_mm(length), quote, None) if why is None else (None, None, f"the size {name}: {why}")
 
@@ -378,7 +390,10 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
     for quote in dict.fromkeys(quote for _, quote in said.values()):
         taken = [Decimal(str(numbers_written(str(next(e["value"] for e in args["sizes"] if e["name"] == name)))[0]))
                  for name, (_, q) in said.items() if q == quote and numbers_written(str(next(e["value"] for e in args["sizes"] if e["name"] == name)))]
-        left = [number for number in numbers_written(quote) if number not in taken]
+        # a NACA designation the quote writes is taken by the airfoil's shares it gives (ADR-0215 amendment 4): "NACA 2412" is 2, 40, 12
+        named = [Decimal("".join(digits)) for digits in NACA_DIGITS.findall(quote)
+                 if any(q == quote and naca_share(name, quote) is not None for name, (_, q) in said.items())]
+        left = [number for number in numbers_written(quote) if number not in taken and number not in named]
         if left:
             out.reasons.append(f"“{quote}” writes {', '.join(f'{n:g}' for n in left)}, which no size of the design takes: a size the "
                                "sentence writes is given to the size it is, or its words are not quoted for another size")
@@ -399,7 +414,7 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
                 return out
             description, scaled_with = follows
     words = {"mm": " mm", "degrees": " degrees", "count": "", "percent": " %"}
-    given = [f"{about[name]['is']} {value:g}{words.get(about[name]['unit'], '')}" for name, (value, _) in said.items()]
+    given = [f"{size_short(name, about)} {value:g}{words.get(about[name]['unit'], '')}" for name, (value, _) in said.items()]
     line = f"Start from the library's {shown['name']}" + (f", with {'; '.join(given)}" if given else "")
     if proposed and scaled_with:
         line += (f". {len(proposed)} of its sizes you did not give are proposals: its lengths follow {about[scaled_with]['is']} in "
@@ -418,6 +433,32 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
     return out
 
 
+# What a question back of the shape's planner may not ask (ADR-0206 amendment 37): a result. It asks only what the shape needs, where
+# the statement's sizes fit two readings; how far the part moves, its stresses, whether it fails or buckles and its frequencies are the
+# part's agents' to work out once it is drawn, from the same statement, never asked back of the engineer who asked them.
+# A word a shape's own question may hold (a twisted blade; is it safe to read a size so) is not on the list.
+RESULT_ASKED = re.compile(r"\b(?:deflect\w*|flex\w*|sag(?:s|ging)?|bow(?:s|ing)?|displace\w*|deform\w*|stress\w*|strain\w*|fail\w*|"
+                          r"buckl\w*|frequenc\w*|vibrat\w*|strength\w*|margins?)\b", re.IGNORECASE)
+
+
+def shape_question_reason(question: str) -> str | None:
+    """Why a question back of the shape's planner cannot stand: it asks for a result (`RESULT_ASKED`). None for any other."""
+    found = RESULT_ASKED.search(question)
+    if not found:
+        return None
+    return (f"the question back asks for a result (“{found.group(0)}”), which the part's agents work out once the part is drawn: state "
+            "the shape the statement gives, and ask only where its sizes fit two readings of the shape")
+
+
+def _question_reason(question: str, sentence: str) -> str | None:
+    """Why a question back cannot stand: every planner's rules, with the shape's own words where the fault is a result asked for (the
+    general rule of ADR-0139 amendment 4 finds some of them first, and the shape's reason says what to do here instead)."""
+    reason = asked_back_reason(question, sentence)
+    if reason in (None, RESULT_ASKED_BACK):
+        return shape_question_reason(question) or reason
+    return reason
+
+
 def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None, designs: list[dict[str, Any]] | None = None,
                 recipes: dict[str, dict[str, Any]] | None = None) -> Checked:
     """The checks the steps pass before they are kept (the header's rules). The steps when kept: the panel, with the whole drawn part's
@@ -429,7 +470,7 @@ def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None,
     out.unread = _unread(raw.get("unread"), statement, quoted)
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
-        reason = asked_back_reason(question, statement)
+        reason = _question_reason(question, statement)
         if reason:
             out.reasons.append(reason)
             out.said = said_back(question, statement)
@@ -647,6 +688,13 @@ def _whole(value: Decimal) -> bool:
     return value == value.to_integral_value()
 
 
+def size_short(name: str, about: dict[str, dict[str, Any]]) -> str:
+    """A named size as a plan's line names it: its role up to the first comma ("the chord", where the design states "the chord, leading
+    edge to trailing edge, along x"), or the whole role where two of the design's sizes would then read the same."""
+    short = {key: str(size["is"]).split(",")[0].strip() for key, size in about.items()}
+    return short[name] if short[name] and sum(1 for said in short.values() if said == short[name]) == 1 else str(about[name]["is"])
+
+
 def size_said(size: dict[str, Any]) -> str:
     """A named size as a sentence names it: its role as the design states it ("the diameter of each lightening hole"), and a count as
     the number of what it counts ("the number of lightening holes", where the role is "how many lightening holes")."""
@@ -688,7 +736,7 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
     out.unread = _unread(raw.get("unread"), sentence, quoted)
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
-        reason = asked_back_reason(question, sentence)
+        reason = _question_reason(question, sentence)
         if reason:
             out.reasons.append(reason)
             out.said = said_back(question, sentence)
@@ -769,7 +817,7 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
     sizes = {name: value for name, (value, _) in changed.items()}
     for n, (name, (value, quote)) in enumerate(changed.items(), start=1):
         unit = words.get(about[name]["unit"], "")
-        out.steps.append(_step(n, "Geometry", RESIZE_TOOL, f"Change {about[name]['is']} from {_mm(Decimal(str(about[name]['value']))):g}{unit} to "
+        out.steps.append(_step(n, "Geometry", RESIZE_TOOL, f"Change {size_short(name, about)} from {_mm(Decimal(str(about[name]['value']))):g}{unit} to "
                                f"{value:g}{unit}; the part is drawn again and its setup carried over", quote=quote,
                                change={"size": name, "was": about[name]["value"], "becomes": value, "sizes": sizes, "from": description,
                                        "description": new_description, "sha256": description_digest(new_description),

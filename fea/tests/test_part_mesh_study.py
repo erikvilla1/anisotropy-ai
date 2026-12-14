@@ -237,3 +237,32 @@ def test_each_value_read_at_a_point_is_followed_in_one_shape_and_the_model_says_
     assert [m["kind"] for m in found["model"]] == ["theory limit", "second solver"]
     assert found["model"][1]["difference"] == 0.004 and "cylindrical bending" in found["model"][0]["says"]
     assert "Of the 4 values read at points, 3 have settled; 1 has not (each says so)." in found["says"]
+
+
+def _not_measured() -> dict:
+    return {"name": "stress at holes", "passed": False, "walls": ["W1"], "peaks": [{"wall": "W1", "peak": 3.0, "along_degrees": 0}],
+            "measured_to": None, "fails_all_the_same": False,
+            "says": "144 elements round a hole are not measured for the stress beside it, so the strength ratio of W1 is not known from this mesh"}
+
+
+def test_a_hole_check_on_the_studys_refined_rings_is_judged_by_the_studys_settled_ratio_there():
+    """ADR-0189 amendment 4: the finest mesh's rings (64 x 1.5^2 = 144) are past the count one mesh's check is measured for, so it said
+    the ratio beside the hole was not known, beside the study's own 'every value settled'. The study's series is the measure."""
+    solve_at, _ = stand_in(lambda h: 2.0 + 0.001 * h**2, lambda h: 0.5 + 0.0001 * h**2, checks=[_not_measured()])
+    last, found = part_mesh_study.study("part.step", PART_MAP, {}, solve_at=solve_at)
+    assert found["settled"]
+    hole = next(c for c in last.answer["checks"] if c["name"] == "stress at holes")
+    assert hole["passed"] and hole["walls"] == [] and hole["by_study"]
+    assert hole["says"].startswith("the study refined the elements round each hole with the rest of the mesh (64, 96 and 144 round)")
+    assert "it settled over the 3 meshes" in hole["says"] and "not measured" not in hole["says"]
+
+
+def test_a_hole_check_the_study_cannot_settle_or_did_not_follow_stays_not_known_and_says_why():
+    solve_at, _ = stand_in(lambda h: 2.0 * h**0.5, lambda h: 0.5, checks=[_not_measured()])
+    last, _ = part_mesh_study.study("part.step", PART_MAP, {}, solve_at=solve_at)
+    hole = next(c for c in last.answer["checks"] if c["name"] == "stress at holes")
+    assert not hole["passed"] and hole["walls"] == ["W1"] and "did not settle over the 3 meshes" in hole["says"]
+    elsewhere = {**_not_measured(), "walls": ["W2"]}
+    solve_at, _ = stand_in(lambda h: 2.0 + 0.001 * h**2, lambda h: 0.5, checks=[elsewhere])
+    last, _ = part_mesh_study.study("part.step", PART_MAP, {}, solve_at=solve_at)
+    assert next(c for c in last.answer["checks"] if c["name"] == "stress at holes") == elsewhere, "the lowest is on W1, not beside W2's holes"

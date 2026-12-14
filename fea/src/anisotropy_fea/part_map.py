@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import math
 import re
+import tempfile
 import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -119,6 +120,11 @@ DRAWING_MOST_TRIANGLES = 60_000
 DRAWING_STEPS = 40  # the first try's largest triangle: the part's diagonal over this
 DRAWING_FINEST = 10  # and its smallest at most this many times smaller: a sharp trailing edge is not drawn in tenths of a millimetre
 DRAWING_CURVATURE = 12  # triangles per full turn of a curved face on every try but the last, so a wing's nose is drawn round
+# A circle (a hole's rim, a tube's end) is drawn with this many sides on the first try, half as many on each try after, never fewer
+# than `DRAWING_CIRCLE_LEAST` but on the last: 48 sides read as round on a page (12 read as a polygon), the shape itself is the
+# kernel's true circle whatever its drawing (ADR-0167 amendment 18).
+DRAWING_CIRCLE = 48
+DRAWING_CIRCLE_LEAST = 12
 DRAWING_TRIES = 5  # each try coarser than the one before (at least twice), the last with no refinement for curvature
 DRAWING_DIGITS = 2  # a drawing's coordinates to 0.01 mm
 DRAWING_GRID = 8  # a face the mesher leaves empty is drawn from a grid of this many cells each way over its parameters
@@ -262,7 +268,24 @@ def _read(step_path: Path | str, most_triangles: int | None) -> tuple[dict, dict
         except Exception as exc:  # the kernel's own failure: a plain refusal, the cause chained for the log
             raise PartMapRefused(NOT_READ) from exc
         if not gmsh.model.getEntities(2) and (unread := _unread_faces(plain)):
-            raise PartMapRefused(unread)
+            named = _named(data, plain)  # faces no product names: read again from a copy that names their shape (amendment 17)
+            if named is None:
+                raise PartMapRefused(unread)
+            names = False
+            gmsh.option.setNumber("Geometry.OCCImportLabels", 0)
+            gmsh.model.remove()
+            gmsh.model.add("part-map")
+            with tempfile.TemporaryDirectory() as folder:
+                copy = Path(folder) / "named.step"
+                copy.write_bytes(named)
+                try:
+                    with _quiet():
+                        gmsh.model.occ.importShapes(str(copy), highestDimOnly=False)
+                    gmsh.model.occ.synchronize()
+                except Exception as exc:
+                    raise PartMapRefused(NOT_READ) from exc
+            if not gmsh.model.getEntities(2):
+                raise PartMapRefused(unread)
         checked = _unit_checked(gmsh, plain, factor)  # before the map, which cuts the surfaces where they meet and adds corners
         try:
             mapped, drawing = _map(gmsh, names, most_triangles)
@@ -297,6 +320,42 @@ def _unread_faces(plain: bytes) -> str | None:
            ": no product in the file names the shape its faces make (it has no SHAPE_DEFINITION_REPRESENTATION), and a shape is read "
            "through the product that names it")
     return f"The file states {_count(faces, 'face')}, and none of them could be read{why}. Nothing was read from it"
+
+
+# The representations that hold a shape's geometry, which a product names (`_named`); a bare SHAPE_REPRESENTATION is named only where
+# the file holds none of these.
+_HOLDS_SHAPE = re.compile(rb"#(\d+)\s*=\s*(ADVANCED_BREP_SHAPE_REPRESENTATION|FACETED_BREP_SHAPE_REPRESENTATION|"
+                          rb"MANIFOLD_SURFACE_SHAPE_REPRESENTATION|GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION|"
+                          rb"SHAPE_REPRESENTATION)\s*\(")
+_ENTITY_ID = re.compile(rb"#(\d+)\s*=")
+_FILE_END = re.compile(rb"ENDSEC\s*;\s*END-ISO-10303-21\s*;\s*$")
+
+
+def _named(data: bytes, plain: bytes) -> bytes | None:
+    """A file whose faces no product names (no SHAPE_DEFINITION_REPRESENTATION, as some older exporters write it, `_unread_faces`) with
+    a product added for each representation of its shape (ADR-0167 amendment 17): the kernel reads a shape only through the product
+    that names it, and the product states nothing of the shape, only that it is a part. The products are nameless, each its own
+    entities at numbers after the file's last, written before the file's data ends. None where a product names a shape already, the
+    file holds no representation of one, or its text does not end as a file does."""
+    if b"SHAPE_DEFINITION_REPRESENTATION" in plain or not _FILE_END.search(plain):
+        return None
+    held = [(int(n), kind) for n, kind in _HOLDS_SHAPE.findall(plain)]
+    shapes = [n for n, kind in held if kind != b"SHAPE_REPRESENTATION"] or [n for n, _ in held]
+    if not shapes or len(shapes) > MOST_BODIES:
+        return None
+    end = data.rfind(b"END-ISO-10303-21")
+    end = data.rfind(b"ENDSEC", 0, end)
+    if end < 0:
+        return None
+    at = 1 + max(int(n) for n in _ENTITY_ID.findall(plain))
+    added = [f"#{at}=APPLICATION_CONTEXT('');", f"#{at + 1}=PRODUCT_CONTEXT('',#{at},'mechanical');",
+             f"#{at + 2}=PRODUCT_DEFINITION_CONTEXT('',#{at},'design');"]
+    for k, shape in enumerate(shapes):
+        n = at + 3 + 5 * k
+        added += [f"#{n}=PRODUCT('','','',(#{at + 1}));", f"#{n + 1}=PRODUCT_DEFINITION_FORMATION('','',#{n});",
+                  f"#{n + 2}=PRODUCT_DEFINITION('','',#{n + 1},#{at + 2});", f"#{n + 3}=PRODUCT_DEFINITION_SHAPE('','',#{n + 2});",
+                  f"#{n + 4}=SHAPE_DEFINITION_REPRESENTATION(#{n + 3},#{shape});"]
+    return data[:end] + "\n".join(added).encode("ascii") + b"\n" + data[end:]
 
 
 def _names_safe(plain: bytes) -> bool:
@@ -555,9 +614,12 @@ def _rectangle(gmsh, points: np.ndarray, tags: list[int], faces: dict[int, _Face
     return _rectangle_along(gmsh, points, tags, faces)[0]
 
 
-def _rectangle_along(gmsh, points: np.ndarray, tags: list[int], faces: dict[int, _Face]) -> tuple[np.ndarray, np.ndarray]:
-    """`_rectangle`, and the direction of the rectangle's longer side: the way the wall runs."""
+def _rectangle_along(gmsh, points: np.ndarray, tags: list[int], faces: dict[int, _Face],
+                     also: list[int] = ()) -> tuple[np.ndarray, np.ndarray]:
+    """`_rectangle`, and the direction of the rectangle's longer side: the way the wall runs. The curves of the faces `also` (a
+    wall's other side, `_both_sides`) are measured too; the plane is the faces `tags`'."""
     normal = np.mean(np.vstack([faces[t].normals for t in tags if len(faces[t].normals)]), axis=0)
+    tags = list(tags) + [t for t in also if t not in tags]
     normal /= np.linalg.norm(normal)
     helper = np.eye(3)[int(np.argmin(np.abs(normal)))]
     u = np.cross(normal, helper)
@@ -812,10 +874,21 @@ def _write(gmsh, faces: dict[int, _Face], faces_of: dict[int, list[int]], walls:
         outline = _outline(gmsh, own, faces)
         spans, along = _runs(outline) if _bent(wall, faces) else _rectangle_along(gmsh, outline, own, faces)
         loops = None
+        area, centre = _area(wall, faces, partial[id(wall)]), _wall_centre(wall, faces, partial[id(wall)])
         if not _bent(wall, faces):  # a flat wall's outline at its mid-surface, each piece named by the edge or hole it bounds
             labels = {curve: entry["id"] for entry in sides for curve in faces[entry["face"]].curves}
             labels.update({curve: hole["id"] for hole in holes for tag in hole["faces"] for curve in faces[tag].curves})
-            loops = _loops(gmsh, own, faces, _wall_centre(wall, faces, partial[id(wall)]), np.asarray(_normal(wall, faces), dtype=float), labels)
+            normal = np.asarray(_normal(wall, faces), dtype=float)
+            normal /= np.linalg.norm(normal)
+            loops = _loops(gmsh, own, faces, centre, normal, labels)
+            both = None if shared & set(wall.a + wall.b) else _both_sides(gmsh, wall, edges, faces, by_curve, centre, normal)
+            whole = None if both is None else _closed(gmsh, both, normal, labels)
+            measured = None if whole is None else _measured(whole, centre, normal)
+            if measured is not None and measured[0] > sum(faces[t].area for t in own) * (1 + 1e-9) + SIZE_TOLERANCE_MM:
+                loops, (area, centre) = whole, measured  # stood on from both sides: the two sides' outline together
+                both_outlines = np.vstack([_outline(gmsh, wall.a, faces), _outline(gmsh, wall.b, faces)])
+                spans, along = _rectangle_along(gmsh, both_outlines, own, faces, also=wall.a + wall.b)
+                _edges_measured(sides, whole)
         written_walls.append({
             "id": wall_ids[id(wall)],
             "body": body_ids[wall.body],
@@ -825,10 +898,10 @@ def _write(gmsh, faces: dict[int, _Face], faces_of: dict[int, list[int]], walls:
             "thickness_range_mm": [_mm(float(thickness.min())), _mm(float(thickness.max()))],
             "constant_thickness": constant,
             "shape": _shape(gmsh, wall, faces, float(spans[0])),
-            "area_mm2": _mm(_area(wall, faces, partial[id(wall)])),
+            "area_mm2": _mm(area),
             "size_mm": [_mm(float(spans[0])), _mm(float(spans[1]))],
             "along": _direction(along),
-            "centre_mm": _point(_wall_centre(wall, faces, partial[id(wall)])),
+            "centre_mm": _point(centre),
             "normal": _normal(wall, faces),
             "side_a": {"faces": wall.a, "is": "outer" if _bent(wall, faces) else "upward"},
             "side_b": {"faces": wall.b},
@@ -1074,18 +1147,25 @@ def _loops(gmsh, side: list[int], faces: dict[int, _Face], centre: np.ndarray, n
     (`points_mm`), and names the edge or the hole it bounds where the map has one (`labels`, by curve). The pieces are the curves that
     bound the side's faces once, each moved onto the mid-surface through `centre` along `normal`. None when the curves do not close
     into loops: the outline is then not stated."""
-    model = gmsh.model
     normal = normal / np.linalg.norm(normal)
     count: dict[int, int] = defaultdict(int)
     for tag in side:
         for curve in faces[tag].curves:
             count[curve] += 1
-    pieces = []
-    for curve in sorted(c for c, n in count.items() if n == 1):
-        low, high = model.getParametrizationBounds(1, curve)
-        at = np.asarray(model.getValue(1, curve, list(np.linspace(low[0], high[0], PIECE_SAMPLES))), dtype=float).reshape(-1, 3)
-        at = at - np.outer((at - centre) @ normal, normal)
-        pieces.append((curve, at))
+    pieces = [(curve, _on_plane(gmsh, curve, centre, normal)) for curve in sorted(c for c, n in count.items() if n == 1)]
+    return _closed(gmsh, pieces, normal, labels)
+
+
+def _on_plane(gmsh, curve: int, centre: np.ndarray, normal: np.ndarray) -> np.ndarray:
+    """Points along a curve (`PIECE_SAMPLES`, from its start to its end) moved onto the plane through `centre` square to `normal`."""
+    low, high = gmsh.model.getParametrizationBounds(1, curve)
+    at = np.asarray(gmsh.model.getValue(1, curve, list(np.linspace(low[0], high[0], PIECE_SAMPLES))), dtype=float).reshape(-1, 3)
+    return at - np.outer((at - centre) @ normal, normal)
+
+
+def _closed(gmsh, pieces: list[tuple[int, np.ndarray]], normal: np.ndarray, labels: dict[int, str]) -> list[dict] | None:
+    """Pieces of an outline (a curve and points along it on the mid-surface) chained end to end into closed loops and written as
+    `_loops` states them; None when they do not close."""
     loops: list[list[tuple[int, np.ndarray]]] = []
     left = list(pieces)
     while left:
@@ -1119,6 +1199,161 @@ def _loops(gmsh, side: list[int], faces: dict[int, _Face], centre: np.ndarray, n
         hole = None if n == 0 else next(iter(sorted({labels[c] for c, _ in chain if c in labels})), None)
         written.append({"is": "outline", "pieces": out} if n == 0 else {"is": "hole", "hole": hole, "pieces": out})
     return written
+
+
+def _both_sides(gmsh, wall: _Wall, edges: list[int], faces: dict[int, _Face], by_curve: dict[int, set[int]], centre: np.ndarray,
+                normal: np.ndarray) -> list[tuple[int, np.ndarray]] | None:
+    """The outline of a flat wall that other walls stand on from both its sides at different places (ADR-0167 amendment 16), as
+    pieces at its mid-surface for `_closed`; None for any other wall. Neither side is then the whole wall: each lacks the feet of the
+    walls standing on it, where the other side's faces run on under them, so the outline is the two sides' together. A piece is a
+    curve of either side that bounds one of the wall's own edges or holes (`edges`), not a foot: the straight pieces along one flat
+    edge are joined where they overlap or meet, and a curved edge or a hole's rim is taken from one side, which must bound it as
+    wholly as the other does. None too where the pieces so taken do not close round the wall: a wall that ends at walls standing on
+    both its sides at one place (each half of a cross's skin) or at a corner is not one of these."""
+    own = set(edges)
+    found: dict[int, tuple[list, list]] = defaultdict(lambda: ([], []))
+    feet = [False, False]
+    for n, side in enumerate((wall.a, wall.b)):
+        count: dict[int, int] = defaultdict(int)
+        for tag in side:
+            for curve in faces[tag].curves:
+                count[curve] += 1
+        for curve in sorted(c for c, k in count.items() if k == 1):
+            face = min(by_curve[curve] & own, default=None)
+            if face is None:
+                feet[n] = True
+                continue
+            found[face][n].append((curve, _on_plane(gmsh, curve, centre, normal)))
+    if not all(feet):
+        return None
+    pieces: list[tuple[int, np.ndarray]] = []
+    for face in sorted(found):
+        on_a, on_b = found[face]
+        if faces[face].kind == "Plane" and all(_straight(at) for _, at in on_a + on_b):
+            joined = _joined(on_a + on_b)
+            if joined is None:
+                return None
+            pieces += joined
+            continue
+        reach = [sum(float(np.linalg.norm(np.diff(at, axis=0), axis=1).sum()) for _, at in on) for on in (on_a, on_b)]
+        if abs(reach[0] - reach[1]) > CHAIN_MM * max(1, len(on_a) + len(on_b)):
+            return None
+        pieces += on_a or on_b
+    return pieces
+
+
+def _straight(at: np.ndarray) -> bool:
+    """Whether points along a curve lie on the straight line between its ends, within `STRAIGHT_MM` (as `_piece` reads a line)."""
+    chord = at[-1] - at[0]
+    length = float(np.linalg.norm(chord))
+    if length <= CHAIN_MM:
+        return False
+    off = at - at[0] - np.outer((at - at[0]) @ (chord / length), chord / length)
+    return float(np.max(np.linalg.norm(off, axis=1))) <= STRAIGHT_MM
+
+
+def _joined(lines: list[tuple[int, np.ndarray]]) -> list[tuple[int, np.ndarray]] | None:
+    """Straight pieces along one line joined where they overlap or meet end to end, each joined piece named by the curve of its first
+    piece; None when they are not along one line (an edge face that leans, its two sides' lines apart at the mid-surface)."""
+    (_, first), *_ = lines
+    start = first[0]
+    way = (first[-1] - first[0]) / float(np.linalg.norm(first[-1] - first[0]))
+    spans = []
+    for curve, at in lines:
+        for point in (at[0], at[-1]):
+            off = point - start - float((point - start) @ way) * way
+            if float(np.linalg.norm(off)) > CHAIN_MM:
+                return None
+        spans.append((*sorted((float((at[0] - start) @ way), float((at[-1] - start) @ way))), curve))
+    spans.sort()
+    runs: list[list] = []
+    for low, high, curve in spans:
+        if runs and low <= runs[-1][1] + CHAIN_MM:
+            runs[-1][1] = max(runs[-1][1], high)
+        else:
+            runs.append([low, high, curve])
+    return [(curve, np.vstack([start + low * way, start + high * way])) for low, high, curve in runs]
+
+
+def _measured(loops: list[dict], centre: np.ndarray, normal: np.ndarray) -> tuple[float, np.ndarray] | None:
+    """The area and centre of a flat wall's outline (`_closed`): its outer loop's, less its holes'; None when it bounds nothing."""
+    helper = np.eye(3)[int(np.argmin(np.abs(normal)))]
+    along = np.cross(normal, helper)
+    along /= np.linalg.norm(along)
+    across = np.cross(normal, along)
+    area, moment = 0.0, np.zeros(2)
+    for loop in loops:
+        loop_area, loop_mid = _loop_measure(loop["pieces"], centre, along, across, normal)
+        sign = 1.0 if loop["is"] == "outline" else -1.0
+        area += sign * loop_area
+        moment += sign * loop_area * loop_mid
+    if area <= SIZE_TOLERANCE_MM:
+        return None
+    return area, centre + moment[0] / area * along + moment[1] / area * across
+
+
+def _edges_measured(sides: list[dict], loops: list[dict]) -> None:
+    """Each edge's length, and a straight edge's middle, as the pieces of the outline `loops` that bound it (`_both_sides`): the
+    edge's face meets each side of the wall only in part where walls stand on it."""
+    pieces = [piece for loop in loops for piece in loop["pieces"] if piece.get("edge")]
+    for entry in sides:
+        own = [piece for piece in pieces if piece["edge"] == entry["id"]]
+        if not own:
+            continue
+        lengths = [_piece_length(piece) for piece in own]
+        entry["length_mm"] = _mm(sum(lengths))
+        if all(piece["is"] == "line" for piece in own):
+            middles = [(np.asarray(piece["from_mm"], dtype=float) + np.asarray(piece["to_mm"], dtype=float)) / 2 for piece in own]
+            entry["centre_mm"] = _point(np.average(np.vstack(middles), axis=0, weights=lengths))
+
+
+def _piece_length(piece: dict) -> float:
+    """A piece of an outline's length: a line's, an arc's (its radius times its turn) or a curve's through its points."""
+    if piece["is"] == "line":
+        return float(np.linalg.norm(np.asarray(piece["to_mm"], dtype=float) - np.asarray(piece["from_mm"], dtype=float)))
+    if piece["is"] == "arc":
+        return float(piece["radius_mm"]) * math.radians(abs(float(piece["turn_degrees"])))
+    return float(np.linalg.norm(np.diff(np.asarray(piece["points_mm"], dtype=float), axis=0), axis=1).sum())
+
+
+def _loop_measure(pieces: list[dict], origin: np.ndarray, along: np.ndarray, across: np.ndarray, normal: np.ndarray) -> tuple[float, np.ndarray]:
+    """The area a loop of a wall's outline (`_loops`: lines, arcs and curves, counterclockwise seen along `normal`) bounds and its
+    centroid, in the wall's plane (`along`, `across` from `origin`): the polygon through its pieces' ends and a curve's points, and
+    each arc's segment beyond its chord (r^2 (t - sin t) / 2, its centroid 4 r sin^3(t/2) / (3 (t - sin t)) from the arc's centre
+    toward its middle; a whole circle is its disc)."""
+    def flat(point) -> np.ndarray:
+        offset = np.asarray(point, dtype=float) - origin
+        return np.asarray([float(offset @ along), float(offset @ across)])
+
+    ring: list[np.ndarray] = []
+    segments: list[tuple[float, np.ndarray]] = []
+    for piece in pieces:
+        if piece.get("is") == "curve":
+            ring += [flat(point) for point in piece["points_mm"][:-1]]
+            continue
+        ring.append(flat(piece["from_mm"]))
+        if piece.get("is") == "arc":
+            turn = math.radians(float(piece["turn_degrees"]))
+            radius = float(piece["radius_mm"])
+            centre, start = flat(piece["centre_mm"]), flat(piece["from_mm"])
+            if float(normal @ np.cross(along, across)) < 0:
+                turn = -turn
+            angle = math.atan2(*(start - centre)[::-1]) + turn / 2
+            size = abs(turn)
+            area = radius ** 2 * (size - math.sin(size)) / 2
+            reach = 4 * radius * math.sin(size / 2) ** 3 / (3 * (size - math.sin(size))) if size > 1e-9 else radius
+            segments.append((math.copysign(area, turn), centre + reach * np.asarray([math.cos(angle), math.sin(angle)])))
+    area, moment = 0.0, np.zeros(2)
+    for p, q in zip(ring, ring[1:] + ring[:1], strict=True):
+        cross = float(p[0] * q[1] - q[0] * p[1])
+        area += cross / 2
+        moment += cross * (p + q) / 6
+    for segment, mid in segments:
+        area += segment
+        moment += segment * mid
+    if abs(area) < 1e-12:
+        return 0.0, np.zeros(2)
+    return abs(area), moment / area
 
 
 def _piece(gmsh, curve: int, at: np.ndarray, normal: np.ndarray, edge: str | None) -> dict:
@@ -1684,6 +1919,10 @@ class _Drawn:
     faces: dict[int, tuple[np.ndarray, np.ndarray]]  # a face's points (n, 3) and its triangles as indices into them (m, 3)
     lines: dict[int, np.ndarray]  # a curve's points in order (k, 3), a closed curve's first point repeated at its end
     size_mm: float  # the largest triangle's size the drawing was made at
+    # what each curve is (`_curve_kind`: straight, an arc and its radius, or another curve) and its two ends, each with the direction
+    # the curve leaves it in (`_curve_ends`), for the page to name what is picked: an edge, a hole, a corner (ADR-0167 amendment 18)
+    kinds: dict[int, tuple[str, float | None]] = field(default_factory=dict)
+    ends: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = field(default_factory=dict)
 
 
 _DRAWING_OPTIONS = ("Mesh.Algorithm", "Mesh.RecombineAll", "Mesh.MeshSizeFromPoints", "Mesh.MeshSizeFromCurvature", "Mesh.MeshSizeMin",
@@ -1715,7 +1954,7 @@ def _tessellate(gmsh, drawn: list[int], most: int) -> _Drawn:
             option.setNumber("Mesh.MeshSizeMax", size)
             option.setNumber("Mesh.MeshSizeMin", size / DRAWING_FINEST)
             option.setNumber("Mesh.MeshSizeFromCurvature", 0 if last else DRAWING_CURVATURE)
-            option.setNumber("Mesh.MinimumCirclePoints", 4 if last else 12)
+            option.setNumber("Mesh.MinimumCirclePoints", 4 if last else max(DRAWING_CIRCLE_LEAST, DRAWING_CIRCLE >> attempt))
             option.setNumber("Mesh.MinimumCurvePoints", 2 if last else 3)
             mesh.clear()
             try:
@@ -1760,7 +1999,41 @@ def _taken(gmsh, drawn: list[int], curves: list[int], size: float) -> _Drawn:
         if float(np.linalg.norm(ends[0] - ends[1])) <= TOUCH_MM and float(np.linalg.norm(points[0] - points[-1])) > TOUCH_MM:
             points = np.vstack([points, points[:1]])  # a closed curve (a hole's rim, a tube's end) drawn round to its start
         lines[curve] = points
-    return _Drawn(faces=faces, lines=lines, size_mm=size)
+    return _Drawn(faces=faces, lines=lines, size_mm=size, kinds={curve: _curve_kind(gmsh, curve, lines[curve]) for curve in curves},
+                  ends={curve: ends for curve in curves if (ends := _curve_ends(gmsh, curve)) is not None})
+
+
+def _curve_kind(gmsh, curve: int, points: np.ndarray) -> tuple[str, float | None]:
+    """What a curve is, as the page says it: "straight", "arc" (a piece of a circle, or a whole one) with its radius in mm, or "curve".
+    A circle is the kernel's own; a line is the kernel's, or any curve whose points lie on the line through its ends."""
+    model = gmsh.model
+    kind = model.getType(1, curve)
+    if kind == "Circle":
+        low, high = model.getParametrizationBounds(1, curve)
+        bent = float(model.getCurvature(1, curve, [(low[0] + high[0]) / 2])[0])
+        return ("arc", _mm(1 / bent)) if bent > 0 else ("curve", None)
+    if kind == "Line":
+        return "straight", None
+    way = points[-1] - points[0]
+    long = float(np.linalg.norm(way))
+    if long > TOUCH_MM and len(points) >= 2:
+        off = np.linalg.norm(np.cross(points - points[0], way / long), axis=1)
+        if float(off.max()) <= TOUCH_MM:
+            return "straight", None
+    return "curve", None
+
+
+def _curve_ends(gmsh, curve: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """A curve's start and end, and the unit directions it leaves each in (into the curve): None for a curve with no direction at an
+    end the kernel can give."""
+    model = gmsh.model
+    low, high = model.getParametrizationBounds(1, curve)
+    at = np.asarray(model.getValue(1, curve, [low[0], high[0]]), dtype=float).reshape(2, 3)
+    way = np.asarray(model.getDerivative(1, curve, [low[0], high[0]]), dtype=float).reshape(2, 3)
+    long = np.linalg.norm(way, axis=1)
+    if not np.all(long > 1e-12):
+        return None
+    return at[0], way[0] / long[0], at[1], -way[1] / long[1]
 
 
 def _grid(gmsh, tag: int, n: int = DRAWING_GRID) -> tuple[np.ndarray, np.ndarray]:
@@ -1809,10 +2082,12 @@ def _drawing(mapped: dict, drawn: _Drawn, solid_faces: dict[int, _Face], most: i
     whole wall, `_own_side`) and each surface as `positions` (x, y, z after
     each other, mm, to 0.01 mm) and `triangles` (three indices into them each), its faces' shared points written once; and each wall's
     edges as lines of points, one line a curve of the edge: a surface's edge is its curves, a solid wall's edge the curves its face
-    shares with the side drawn. At most
+    shares with the side drawn, each line saying what its curve is (`is`: straight, arc with its `radius_mm`, or curve); each hole's
+    rim as one closed line (`holes`); and each corner of a wall, where two of its edges meet at an angle (`corners`: the edges, the
+    point and the angle between them, ADR-0167 amendment 18). At most
     `most` triangles in all: where even the coarsest mesh holds more, the walls past the cap are listed with no triangles and the
     drawing says it is not `complete`, so the read is never refused for its drawing."""
-    walls, edges = [], []
+    walls, edges, holes, corners = [], [], [], []
     total, complete = 0, True
     for wall in mapped["walls"]:
         index: dict[tuple[float, float, float], int] = {}
@@ -1830,13 +2105,64 @@ def _drawing(mapped: dict, drawn: _Drawn, solid_faces: dict[int, _Face], most: i
         walls.append({"id": wall["id"], "positions": [v for point in index for v in point], "triangles": triangles})
         if wall["drawn_as"] == "mid-surface":
             lines = [(edge["id"], curve) for edge in wall["edges"] for curve in edge["curves"]]
+            rims = [(hole["id"], list(hole.get("curves") or [])) for hole in wall["holes"]]
         else:
             side = set().union(*(solid_faces[tag].curves for tag in sides[wall["id"]]))
             lines = [(edge["id"], curve) for edge in wall["edges"] for curve in sorted(solid_faces[edge["face"]].curves & side)]
+            rims = [(hole["id"], sorted(set().union(*(solid_faces[tag].curves for tag in hole["faces"])) & side)) for hole in wall["holes"]]
+        lines = [(edge, curve) for edge, curve in lines if curve in drawn.lines]
         for edge, curve in lines:
-            if curve in drawn.lines:
-                edges.append({"wall": wall["id"], "edge": edge, "points": [v for point in drawn.lines[curve] for v in _drawn_point(point)]})
-    return {"walls": walls, "edges": edges, "triangles": total, "size_mm": round(drawn.size_mm, DRAWING_DIGITS) + 0.0, "complete": complete}
+            kind, radius = drawn.kinds.get(curve, ("curve", None))
+            edges.append({"wall": wall["id"], "edge": edge, "points": [v for point in drawn.lines[curve] for v in _drawn_point(point)],
+                          "is": kind, **({"radius_mm": radius} if radius is not None else {})})
+        for hole, curves in rims:
+            rim = _chained([drawn.lines[curve] for curve in curves if curve in drawn.lines])
+            if rim is not None:
+                holes.append({"wall": wall["id"], "hole": hole, "points": [v for point in rim for v in _drawn_point(point)]})
+        corners += _corners(wall["id"], [(edge, drawn.ends[curve]) for edge, curve in lines if curve in drawn.ends])
+    return {"walls": walls, "edges": edges, "holes": holes, "corners": corners, "triangles": total,
+            "size_mm": round(drawn.size_mm, DRAWING_DIGITS) + 0.0, "complete": complete}
+
+
+def _chained(lines: list[np.ndarray]) -> np.ndarray | None:
+    """Lines laid end to end into one: each next the one whose start or end (then turned) touches the last point within `CHAIN_MM`;
+    None for no line, or lines that do not run on into each other."""
+    if not lines:
+        return None
+    left = list(lines[1:])
+    chain = [lines[0]]
+    while left:
+        end = chain[-1][-1]
+        found = next((n for n, line in enumerate(left) if min(float(np.linalg.norm(line[0] - end)),
+                                                              float(np.linalg.norm(line[-1] - end))) <= CHAIN_MM), None)
+        if found is None:
+            return None
+        line = left.pop(found)
+        chain.append(line if float(np.linalg.norm(line[0] - end)) <= CHAIN_MM else line[::-1])
+    return np.vstack([chain[0]] + [line[1:] for line in chain[1:]])
+
+
+def _corners(wall: str, ends: list[tuple[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]]) -> list[dict]:
+    """A wall's corners: each point where the ends of two of its edges meet within `CHAIN_MM`, with the angle between the directions
+    the two leave it in (90 at a square corner, small at a sharp point); edges that run on into each other within `SMOOTH_DEGREES`
+    (a side cut in two, a rounded corner's arc) make none. A closed curve has no end."""
+    tips = []
+    for edge, (start, leaves, end, arrives) in ends:
+        if float(np.linalg.norm(start - end)) > CHAIN_MM:
+            tips += [(edge, start, leaves), (edge, end, arrives)]
+    found: dict[tuple[float, float, float], dict] = {}
+    for i, (one, at, way) in enumerate(tips):
+        for two, other, other_way in tips[i + 1:]:
+            if one == two or float(np.linalg.norm(at - other)) > CHAIN_MM:
+                continue
+            angle = math.degrees(math.acos(max(-1.0, min(1.0, float(way @ other_way)))))
+            if angle >= 180 - SMOOTH_DEGREES:
+                continue
+            key = _drawn_point(at)
+            if key not in found:
+                found[key] = {"wall": wall, "edges": sorted({one, two}, key=lambda e: int(e[1:])), "at_mm": list(key),
+                              "angle_degrees": round(angle, DRAWING_DIGITS) + 0.0}
+    return sorted(found.values(), key=lambda c: [int(e[1:]) for e in c["edges"]])
 
 
 def _drawn_point(point: np.ndarray) -> tuple[float, float, float]:

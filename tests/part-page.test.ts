@@ -693,6 +693,23 @@ test("the largest stress is the part's largest along the fibres, with its wall, 
   assert.ok(partPlanAnswer("what is the max von mises stress?", resultOf(PANEL_STRESSES), mapOf(PANEL_STRESSES)).more.some((l) => l.startsWith("Von Mises is not a failure measure")));
 });
 
+test("a largest fibre stress the same in tension and in compression, as a bent laminate's two faces have it, is said once with both places", () => {
+  // the panel's own result with its compression peak made the size of its tension peak, on the other face (ADR-0172 amendment 14)
+  const result = resultOf(PANEL_STRESSES);
+  const bent = { ...result, walls: result.walls.map((w) => w.largest_stress?.sigma1_tension && w.largest_stress.sigma1_compression ? {
+    ...w, largest_stress: { ...w.largest_stress, sigma1_compression: { ...w.largest_stress.sigma1_compression, MPa: -w.largest_stress.sigma1_tension.MPa, ply: 8 } } } : w) };
+  const said = partPlanAnswer("what is the peak stress near the hole?", bent, mapOf(PANEL_STRESSES));
+  assert.equal(said.heading, "188.5 MPa along the fibres, the same in tension and in compression, on W1");
+  assert.equal(said.more[0], "In tension: W1 (Skin panel), ply 1 (0°), at the edge of hole H2; marked on the part.");
+  assert.equal(said.more[1], "In compression: W1 (Skin panel), ply 8 (90°), at the edge of hole H2.");
+  assert.ok(!said.more.some((l) => l.startsWith("Along the fibres")), "the fibre stress is not said again under the heading");
+  assert.deepEqual(said.mark, { wall: "W1", at_mm: [150.077901, 47.999621, 0.54864] });
+  // a compression peak a little smaller is the next line, as before
+  const near = { ...result, walls: result.walls.map((w) => w.largest_stress?.sigma1_tension && w.largest_stress.sigma1_compression ? {
+    ...w, largest_stress: { ...w.largest_stress, sigma1_compression: { ...w.largest_stress.sigma1_compression, MPa: -0.99 * w.largest_stress.sigma1_tension.MPa } } } : w) };
+  assert.equal(partPlanAnswer("what is the peak stress near the hole?", near, mapOf(PANEL_STRESSES)).heading, "188.5 MPa along the fibres, in tension, on W1");
+});
+
 test("a largest stress at a singular place is said not to be known from this model, at its place, with the mesh's value and what to do", () => {
   const said = partPlanAnswer("where is the max stress and how big is it?", resultOf(WING_STRESSES), mapOf(WING_STRESSES));
   assert.equal(said.heading, "At the joint where W1 meets W5: not known from this model");
@@ -811,4 +828,27 @@ test("a ratio asked by a criterion's name is the ratio, and a stated factor of s
   assert.ok(partPlanAnswer("what is the margin of safety with a factor of safety of 1.5?", result, map).more
     .includes("Margin of safety at a factor of safety of 1.5: 16.9 / 1.5 - 1 = 10.3, by maximum stress."));
   assert.ok(partPlanAnswer("what is the margin?", result, map).more.includes("No margin of safety is worked out here: no factor of safety is stated."));
+});
+
+test("a criterion named before the ratio it judges is the criterion, and a level asked to be reached is a verdict (ADR-0171 amendment 19)", () => {
+  const map = mapOf(WING), result = resultOf(WING); // its lowest strength ratio is 16.9 by maximum stress, on W2
+  const reach = partPlanAnswer("Does the lowest maximum-stress strength ratio reach the factor of safety of 1.5?", result, map);
+  assert.equal(reach.heading, "Yes: it holds at a factor of safety of 1.5");
+  assert.equal(reach.more[0], "Margin of safety at a factor of safety of 1.5: 16.9 / 1.5 - 1 = 10.3, by maximum stress.");
+  assert.match(partPlanAnswer("does the max stress strength ratio meet a safety factor of 20?", result, map).heading ?? "",
+    /^No: it does not hold at a factor of safety of 20$/);
+  assert.equal(partPlanAnswer("What is the lowest maximum-stress strength ratio?", result, map).heading, "W2 (Lower skin) has the lowest strength ratio, 16.9.");
+  assert.equal(partPlanAnswer("what is the maximum stress?", result, map).heading, "The largest stress is not in this result yet"); // a stress still is
+});
+
+test("a load at failure asked in a pull's words is the load answer, on a reference load in the unit asked (ADR-0171 amendment 19)", () => {
+  const result = resultOf(PANEL_STRESSES), map = mapOf(PANEL_STRESSES); // first ply failure at 6.07 x the load stated, (12,140, 0, 0) N
+  const pull = partPlanAnswer("At what total pull does the first ply fail?", result, map);
+  assert.equal(pull.heading, "First ply failure at (12,140, 0, 0) N on L1");
+  const lbf = [{ change: { action: "force", reference: { value: 1, unit: "lbf", per_length: false } } }];
+  const found = partPlanAnswer("At what total pull does the first ply fail?", result, map, lbf);
+  assert.equal(found.heading, "The load at which the first ply fails: 6.071 lbf (27.01 N)");
+  assert.match(found.more[0], /^Strength ratio 6\.07 by .* on a reference load of 1 lbf: the load at which the first ply fails is the ratio times it\.$/);
+  const psi = [{ change: { action: "pressure", reference: { value: 1, unit: "psi", per_length: false } } }];
+  assert.match(partPlanAnswer("what pressure can it take?", result, map, psi).heading ?? "", /^The pressure at which the first ply fails: 6.071 psi \(41.8\d kPa\)$/);
 });

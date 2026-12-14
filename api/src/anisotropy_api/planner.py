@@ -330,8 +330,19 @@ def stray_numbers(text: str, sentence: str, shown: Shown = NONE_SHOWN) -> list[s
     """The numbers the text writes that the sentence does not, as written (a sign may come from the words: a push is a negative force).
     With `shown`, a number the product showed the model is no stray where the text names it by the word the product named it by ("the
     hole of 16 mm" when the part was shown with a 16 mm hole): never by another word ("16 kN"), and never bare (ADR-0139 amendment 1)."""
-    written = _numbers(sentence)
+    written = _numbers(sentence) | comma_numbers(sentence)
     return [setup_tools._written(n) for n, word in named_numbers(text) if n not in written and (word is None or (n, word) not in shown)]
+
+
+# a number written with a decimal comma ("135,5 GPa", "0,15 mm"): digits, one comma, digits, with no space, and no part of a list
+# written the same way ("0,45,90") or of a layup in brackets or between slashes ("[0,90]s")
+_COMMA_NUMBER = re.compile(r"(?<![\w,.\[/])(\d+),(\d+)(?![\w,.\]/]|\s*,\s*\d)")
+
+
+def comma_numbers(sentence: str) -> set[Decimal]:
+    """The numbers a sentence writes with a decimal comma, read with a point (ADR-0139 amendment 3): what a model's words may write
+    for them ("135.5" for "135,5"). Never a value a step sets: a step's value is still read from the sentence as the planner reads it."""
+    return {Decimal(f"{whole}.{part}") for whole, part in _COMMA_NUMBER.findall(sentence)}
 
 
 # what names a number: the word right after it, or, in a list or a size, the word after the list's last number (ADR-0139 amendment 1)
@@ -632,7 +643,29 @@ def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -
     decided = verdict_stated(question) or (APPROVAL.search(question).group(0) if APPROVAL.search(question) else None)
     if decided:
         return f"the question back decides (“{decided}”): it only asks which one is meant"
+    if asks_a_result(question):
+        return RESULT_ASKED_BACK
     return None
+
+
+# A question back that asks the engineer for what the work is to find ("How far does the cover deflect at its centre?", "Will the bracket
+# fail?"): the engineer's own question handed back to them (ADR-0139 amendment 4). A limit, an allowable or a target asked for is an input,
+# and "how much load", "does it hold at both ends" ask of the setup, so neither is read as one.
+_RESULT_ASKED = re.compile(
+    r"^\s*(?:and\s+|so\s+)?(?:"
+    r"how\s+(?:far|much)\s+(?:does|do|will|would|can)\b[^?]*\b(?:deflect|flex|bend|sag|deform|stretch|twist)(?:s|es)?\b"
+    r"|(?:does|do|will|would)\s+(?:it|this|that|the\s+\w+(?:\s+\w+){0,3})\s+(?:fail|break|buckle|crack|survive)\b"
+    r"|what\s+(?:is|are|will\s+be)\s+the\s+(?:(?:maximum|max|peak|largest|highest|resulting|centre|center|tip)\s+)*"
+    r"(?:deflection|displacement|stress|strain|margin|failure\s+load|buckling\s+load)\b"
+    r"(?!\s+(?:limit|allowable|allowed|criteri\w+|target|required|you\b|to\s+(?:use|apply|check|judge)))"
+    r")", re.IGNORECASE)
+RESULT_ASKED_BACK = ("the question back asks the engineer for a result, which the work is to find: it asks only for what the sentence "
+                     "leaves out, and otherwise the steps are planned")
+
+
+def asks_a_result(question: str) -> bool:
+    """Whether a question asked back asks for a result of the analysis and not for something the sentence left out."""
+    return _RESULT_ASKED.search(question) is not None
 
 
 def _change(tool: str, args: dict[str, Any]) -> dict[str, Any]:

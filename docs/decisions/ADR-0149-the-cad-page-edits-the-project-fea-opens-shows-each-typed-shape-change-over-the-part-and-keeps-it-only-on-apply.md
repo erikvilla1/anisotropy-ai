@@ -1,6 +1,6 @@
 # ADR-0149: The CAD page edits the project FEA opens, shows each typed shape change over the part, and keeps it only on Apply
 
-- Status: Proposed; "Analyse it in FEA" becomes Send to FEA, held while a change is shown or the check refuses the part, by [ADR-0154](ADR-0154-the-coupon-goes-from-cad-to-fea-on-one-project-feas-geometry-tab-shows-the-sizes-cad-holds-and-edit-in-cad-goes-back-to-the-same-part.md); that a part starts from a template is replaced by [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (founder, 2026-12-08), and this record's routes stay until their flow moves onto the one model
+- Status: Proposed; "Analyse it in FEA" becomes Send to FEA, held while a change is shown or the check refuses the part, by [ADR-0154](ADR-0154-the-coupon-goes-from-cad-to-fea-on-one-project-feas-geometry-tab-shows-the-sizes-cad-holds-and-edit-in-cad-goes-back-to-the-same-part.md); that a part starts from a template is replaced by [ADR-0206](ADR-0206-the-model-tree-is-built-by-the-agents-on-one-general-model-no-template-is-picked-first-and-a-part-stated-in-words-is-drawn-as-the-file-a-part-brought-in-is-read-from.md) (founder, 2026-12-08), and this record's routes stay until their flow moves onto the one model; a change the part cannot be made with says so and keeps Ignore alone since amendment 1
 - Date: 2026-12-01
 - Decided by: Founder, 2026-12-01: "keep going", on slice 2 of the Claude Doc "CAD first, AI inside: the plan for wings, coupons and patch repairs", which reads: "The CAD page for the coupon and the plate. Pick a template, see the part in 3D, change sizes and features on the left or through the assistant on the right. Preview over the old shape, Apply, versions." and "short clear sentences are read by fixed patterns at once; only loose sentences go to the model". The layout, the words, the reader's patterns and every choice below are the drafter's | Drafted by: Claude Code
 - Related: [ADR-0148](ADR-0148-cad-reads-and-changes-a-coupons-or-a-plates-shape-through-its-size-rows-by-typed-shape-changes-that-the-fea-setup-check-judges.md) (the shape routes this page reads), [ADR-0124](ADR-0124-the-workspace-has-three-sections-fea-cad-and-laminate-fea-opens-blank-and-the-chat-sets-it-up-for-the-work-asked-for.md) (the CAD section, a placeholder until now), [ADR-0134](ADR-0134-the-fea-workspace-is-the-model-across-the-window-with-the-chat-full-height-on-the-right-and-a-results-card-under-the-model.md) (layout D), [ADR-0143](ADR-0143-a-models-setup-is-changed-through-typed-tools-in-the-api-that-the-page-the-mcp-server-and-the-workspaces-planner-share-and-the-server-keeps-its-versions.md) (versions), [ADR-0147](ADR-0147-a-flat-panel-is-read-from-a-step-file-into-a-plates-size-rows-on-the-server-previewed-and-applied-as-typed-changes-and-the-file-is-not-kept.md) (the Apply this page follows), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md) (what no chat sends a model), [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md) (the question banks), `components/workspace/cad-*.tsx`, `lib/cad-shape.ts`, `lib/cad-chat.ts`
@@ -54,3 +54,25 @@
 - An engineer edits a part in CAD and FEA shows a different part.
 - A sentence the founder or a user types that a pattern reads into a change they did not ask for (the bank holds every such case once found).
 - A preview on the hosted site slower than half a second, which would make typing a size feel slow.
+
+## Amendment 1, 2026-12-14 (a change the part cannot be made with says so in the chat, names the next step and keeps Ignore)
+
+**Context.** The site check of 2026-12-13 (issue #275, sorted in the answer checker's notes) found the repair's CAD assistant answering
+“make the steps 40 mm long” and “use a 0.2 mm bondline” on the example repair with “Shown over the repair”, the check's reason under it,
+and no chip: the change is shown and kept pending, but with the change the repair cannot be made, so Apply is never offered, and the
+card named no next step. The judge read it as a change with nothing to tick. The coupon's and the wing's CAD assistants (ADR-0156,
+ADR-0157 follow this page) answer the same way.
+
+**Options.** (a) Refuse the change outright, as a change that cannot be written is refused: rejected, because the change can be drawn and
+the engineer may want to see it over the part, or follow it with the change that makes it fit (a bigger panel), which the pending list
+allows. (b) Offer Apply anyway: rejected, the check refuses the part (this record's Decision). (c) Keep showing it, say in the heading
+that the part cannot be made with it, add one line naming the next step, and keep Ignore alone: chosen.
+
+**Decision.** On the coupon's, the wing's and the repair's CAD pages, a change whose check fails is headed “Shown, but the <part> can't
+be made with it”, keeps the check's reason, adds “Say a further change that makes it fit, or Ignore it to put it away.” and shows the
+Ignore chip without Apply (`lib/cad-change.ts`; the three `components/workspace/cad-*chat.tsx`). A change the part can be made with is
+headed “Shown over the <part>” as before. The drafter's choice, on the answer checker's request (criterion 11 of the
+`chat-answer-quality` skill: a refusal says what to ask instead).
+
+**Evidence.** `tests/cad-change.test.ts`; `tests/browser/cad-repair.spec.ts` (“a change the repair cannot be made with is shown in the
+chat ...”). The site check reads the live answer again after this is deployed.

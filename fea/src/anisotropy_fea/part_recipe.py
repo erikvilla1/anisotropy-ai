@@ -44,7 +44,10 @@ recipe and the model record keeps as `drawn`:
     centre}, centred `at_mm` [x, y], a rectangle's or a polygon's corners rounded as an outline's are (`corner_radius_mm`,
     `corner_radii_mm`). One wholly inside its wall and clear of the wall's edges is a hole; one that crosses the outline
     is a notch, and changes the outline. `repeat` {count, step_mm: [dx, dy]} makes a row of the same cutout, each copy its own
-    feature (`id.1`, `id.2`, ...). Cutouts lie apart from each other. A cutout may be `in` a flange before it (ADR-0226 amendment
+    feature (`id.1`, `id.2`, ...). Cutouts lie apart from each other. A cutout in a sheet cut to an airfoil may state `from`
+    (ADR-0213 amendment 5): `camber`, `upper` or `lower`; its y is then measured from that line of the airfoil (its camber line, its
+    upper or its lower surface, `airfoil_line`) at its centre's x, each copy's at its own x, within the chord: a rib's holes on its
+    camber line and a spar cap's notch on a surface stay there as the airfoil and its chord change. A cutout may be `in` a flange before it (ADR-0226 amendment
     6): then `at_mm` and the shape lie in the flange's own axes, u along the edge it stands on, from the end it runs from toward +z,
     else +y, else +x, and v up the flange from that edge (where the walls would meet drawn sharp), as x and y lie in a sheet. A
     cutout in a flange is a hole, wholly inside its flat, clear of its edges and its bends. A cutout may be `in` a wall of a profile
@@ -113,6 +116,7 @@ from __future__ import annotations
 import copy
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -121,6 +125,7 @@ import numpy as np
 
 from .drawn_part import LARGEST_MM, SMALLEST_MM, DrawnPartRefused
 from .drawn_part import SCHEMA as V1_SCHEMA
+from .part_map import _loop_measure
 from .wing_shape import ShapeError, _gmsh, _quiet
 
 SCHEMA = "anisotropy.drawn-part.v2"
@@ -139,7 +144,14 @@ NAME_LONGEST = 64
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 IDENT = re.compile(r"[a-z][a-z0-9-]*")
 KINDS = {"_mm": "length", "_count": "count", "_degrees": "angle", "_percent": "percent"}
+# an airfoil sheet's lines a cutout's centre may be placed from, across the chord (ADR-0213 amendment 5), and their names in words
+LINES = {"camber": "camber line", "upper": "upper surface", "lower": "lower surface"}
 AREA_SHARE = 1e-9  # a built area agrees with the description's arithmetic to this share of its wall's outline
+# an airfoil's outline cut by a notch (ADR-0213 amendment 5): the map integrates a free curve along it in a fixed number of stretches
+# (`part_map.FREE_SPANS`), so the outline whole and the same curve cut in pieces at a notch differ by that integration's own error,
+# about 1e-7 of the area (a NACA 2412 rib of 450 mm cut by two notches: 8.5e-4 mm2 of 16 662 mm2); a cutout lost or cut twice is
+# thousands of times more
+CUT_CURVE_SHARE = 1e-6
 READ_MM = 1e-5  # a place or a size read back from the file agrees with the one built to this: the map keeps 1e-6 mm
 THROUGH_MM = 1e-6  # an airfoil's spline passes through each point it states within this
 BEND_MM = 1e-3  # a solid's bend is a cylinder tangent to the mid-surfaces of the two flat walls it joins to this (`as_mid_surface`)
@@ -1106,6 +1118,49 @@ def _laid(raw: Any, ident: str, outline: Outline, reader: _Reader, sheets: list[
     return Sheet(ident, outline, under.id, on["side"], gap, {"terms": copy.deepcopy(used["terms"]), "plus": used["plus"]}, at)
 
 
+def airfoil_line(outline: Outline, line: str, x_over_c: float) -> float:
+    """The height of an airfoil outline's camber line, or of its upper or lower surface, at a chord position, as a share of its chord
+    (ADR-0213 amendment 5): a NACA airfoil's from its formula, a surface where it passes over that position as it is drawn (laid off
+    square to the camber line); an airfoil of points' straight between its points, its camber line halfway between its surfaces."""
+    from anisotropy_engine.wing.airfoil import Airfoil
+
+    foil = (Airfoil(name=f"NACA {outline.naca}", naca=outline.naca) if outline.naca is not None
+            else Airfoil(name="stated", upper=outline.upper, lower=outline.lower))
+    if line == "camber":
+        return foil.camber_height(x_over_c)
+    upper, lower = foil.surface_heights(x_over_c)
+    return upper if line == "upper" else lower
+
+
+def _from_line(found: dict, ident: str, sheets: list[Sheet]) -> Callable[..., tuple[float, float]]:
+    """Where a cutout's centre lies, from its `at_mm`: as stated, or with `from` (ADR-0213 amendment 5) its y measured from its airfoil
+    sheet's camber line, upper surface or lower surface at the centre's own x, so that a hole stays on the camber line and a notch on
+    a surface whatever the airfoil's camber, thickness or chord."""
+    if "from" not in found:
+        return lambda at, copy_of=None: at
+    what = f"The cutout {ident}"
+    line = found["from"]
+    if not isinstance(line, str) or line not in LINES:
+        raise RecipeRefused(f"{what} is placed from {str(line)[:NAME_LONGEST]}: a cutout is placed from its airfoil's camber line "
+                            "(camber), upper surface (upper) or lower surface (lower)")
+    words = LINES[line]
+    sheet = next((sheet for sheet in sheets if sheet.id == found["in"]), None)
+    if sheet is None or sheet.outline.is_ != "airfoil":
+        raise RecipeRefused(f"{what} is placed from the {words} of {str(found['in'])[:NAME_LONGEST]}, which is no sheet cut to an "
+                            "airfoil")
+    chord = sheet.outline.chord_mm
+
+    def placed(at: tuple[float, float], copy_of: int | None = None) -> tuple[float, float]:
+        x = at[0] - sheet.at[0]
+        if not 0 <= x <= chord:
+            which = what if copy_of is None else f"{what} (copy {copy_of})"
+            raise RecipeRefused(f"{which} has its centre at x = {_mm(at[0])}, off its airfoil's chord ({_mm(sheet.at[0])} to "
+                                f"{_mm(sheet.at[0] + chord)}), where its {words} has no height")
+        return at[0], at[1] + sheet.at[1] + chord * airfoil_line(sheet.outline, line, x / chord)
+
+    return placed
+
+
 def _turn_degrees(one: np.ndarray, two: np.ndarray) -> float:
     cosine = float(np.dot(one, two) / (np.linalg.norm(one) * np.linalg.norm(two)))
     return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
@@ -1161,7 +1216,7 @@ def read_recipe(description: Any) -> Recipe:
             outline = _outline(found["outline"], reader, ident)
             sheets.append(Sheet(ident, outline) if "on" not in found else _laid(found["on"], ident, outline, reader, sheets))
         elif kind == "cutout":
-            found = _keys(move, f"The cutout {ident}", ("id", "move", "in", "shape", "at_mm"), ("repeat",))
+            found = _keys(move, f"The cutout {ident}", ("id", "move", "in", "shape", "at_mm"), ("repeat", "from"))
             own = {w.id for w in walls if isinstance(w, Flange)} | {f"{w.id}.{k}" for w in walls if isinstance(w, Swept)
                                                                      and w.move == "profile" for k in range(1, _segments(w) + 1)}
             if found["in"] not in {sheet.id for sheet in sheets} | own:
@@ -1171,16 +1226,17 @@ def read_recipe(description: Any) -> Recipe:
             at = reader.pair(found["at_mm"], f"The cutout {ident}'s centre", ident, "at_mm")
             z = next((sheet.z for sheet in sheets if sheet.id == found["in"]), 0.0)
             walled = found["in"] in own
+            line = _from_line(found, ident, sheets)
             if "repeat" not in found:
-                cuts.append(Cut(ident, ident, found["in"], shape, at, z, walled))
+                cuts.append(Cut(ident, ident, found["in"], shape, line(at), z, walled))
             else:
                 repeat = _keys(found["repeat"], f"The cutout {ident}'s repeat", ("count", "step_mm"))
                 count = reader.count(repeat["count"], f"The cutout {ident}'s count", ident, "repeat.count")
                 step = reader.pair(repeat["step_mm"], f"The cutout {ident}'s step", ident, "repeat.step_mm")
                 if count > 1 and math.hypot(*step) < SMALLEST_MM:
                     raise RecipeRefused(f"The cutout {ident} repeats {count} times with no step, so its copies are one place")
-                cuts += [Cut(ident, f"{ident}.{k}", found["in"], shape, (at[0] + (k - 1) * step[0], at[1] + (k - 1) * step[1]), z, walled)
-                         for k in range(1, count + 1)]
+                cuts += [Cut(ident, f"{ident}.{k}", found["in"], shape, line((at[0] + (k - 1) * step[0], at[1] + (k - 1) * step[1]), k), z,
+                             walled) for k in range(1, count + 1)]
         elif kind == "flange":
             walls.append(_flange(move, ident, reader, {sheet.id for sheet in sheets} | {w.id for w in walls if isinstance(w, Flange)}))
         elif kind == "profile":
@@ -1586,7 +1642,8 @@ def _sheets(gmsh, recipe: Recipe) -> list[_Wall]:
             raise RecipeRefused(f"The cutouts crossing the outline of the sheet {sheet.id} ({crossing}) cut it into {len(surfaces)} pieces; "
                                 "a sheet is drawn as one piece")
         area = _area_and_centre(gmsh, surfaces[0])[0]  # as the map reads it
-        if abs(area - (outline_area - removed)) > AREA_SHARE * outline_area:
+        share = CUT_CURVE_SHARE if notches and sheet.outline.is_ == "airfoil" else AREA_SHARE
+        if abs(area - (outline_area - removed)) > share * outline_area:
             raise ShapeError(f"The sheet {sheet.id} was not built with the area of its outline less its cutouts")
         made.append(_Wall(sheet.id, "sheet", True, area, surfaces[0], holes_cut=holes, notches=notches, normal=np.array([0.0, 0.0, 1.0]),
                           outline=sheet.outline, offset=np.array([*sheet.at, sheet.z]), web=web))
@@ -2838,6 +2895,8 @@ def as_mid_surface(part_map: dict[str, Any]) -> dict[str, Any]:
     the map that drawing is compared with, by a part's rebuild (`part_rebuild`) and by its match to a design (`part_fit.match_design`).
     A body of flat walls meeting sharp (machined, welded or extruded: a T, an I, an angle, a box) is carried whole too (`_mid_sharp`,
     amendment 19): each wall's side at a join carried to the other wall's mid-surface, as a surface model drawn sharp meets there.
+    A cross (amendment 22: a blade through a skin, the solid's four walls meeting round the block they share) is carried so too, the
+    two pieces of the skin and of the blade each joined smoothly where they meet, as a surface model drawn in four pieces is.
     A wall that is not flat or not of one thickness, and its body, are left as they are."""
     out = copy.deepcopy(part_map)
     moved: set[str] = set()
@@ -2856,8 +2915,13 @@ def as_mid_surface(part_map: dict[str, Any]) -> dict[str, Any]:
         if body.get("is") == "walls" and body.get("walls") and set(body["walls"]) <= moved:
             walls = {ident: by_id[ident] for ident in body["walls"] if ident in by_id}
             joins = [j for j in out.get("wall_joins") or [] if j.get("wall") in walls and j.get("with") in walls]
-            if len(walls) == 1 and not joins or len(walls) == len(body["walls"]) and _mid_sharp(walls, joins):
+            added = [] if len(walls) == 1 and not joins else _mid_sharp(walls, joins) if len(walls) == len(body["walls"]) else None
+            if added is not None:
                 body["is"] = "surfaces"
+                out["wall_joins"] = (out.get("wall_joins") or []) + added
+                for join in added:  # the pieces of a cross's skin, and of its blade, joined where they meet
+                    for one, two in ((join["wall"], join["with"]), (join["with"], join["wall"])):
+                        walls[one]["joins"] = sorted({*(walls[one].get("joins") or []), two}, key=lambda w: int(w[1:]) if w[1:].isdigit() else 0)
             else:  # walls of a solid that meet some other way: left a solid, its holes alone carried
                 for ident in walls:
                     walls[ident]["drawn_as"] = "solid"
@@ -2872,14 +2936,18 @@ def as_mid_surface(part_map: dict[str, Any]) -> dict[str, Any]:
 SHARP_MM = 1e-3  # a solid wall's side lies at another's face when within half that wall's thickness and this of its mid-surface
 
 
-def _mid_sharp(walls: dict[str, dict], joins: list[dict]) -> bool:
+def _mid_sharp(walls: dict[str, dict], joins: list[dict]) -> list[dict] | None:
     """A solid's flat walls of one thickness (already at their mid-surfaces, `as_mid_surface`) that meet sharp, carried to where their
-    mid-surfaces meet, in place (ADR-0226 amendment 19); False, with nothing changed, unless every join is a corner and each is read
-    so. At each join a wall's side along it that lies at the other wall (within half the other's thickness of its mid-surface: at its
-    face) is carried to the other's mid-surface, along the wall's own plane. Where only one wall's side lies at the other, that wall
-    stands on the other inside its outline: a tee, the wall its stem (a web on a flange). Where each wall's side lies at the other,
-    the two turn a corner (the leg of an angle, a box's corner, whichever wall the file gave the corner's block to). Each wall's
-    area, centre, size and edges are then those of its outline carried; a side carried is an edge that meets the other wall."""
+    mid-surfaces meet, in place (ADR-0226 amendment 19), and the joins to add (a cross's); None, with nothing changed, unless every
+    join is a corner and each is read so. At each join a wall's side along it that lies at the other wall (within half the other's
+    thickness of its mid-surface: at its face) is carried to the other's mid-surface, along the wall's own plane. Where only one
+    wall's side lies at the other, that wall stands on the other inside its outline: a tee, the wall its stem (a web on a flange).
+    Where each wall's side lies at the other, the two turn a corner (the leg of an angle, a box's corner, whichever wall the file gave
+    the corner's block to). Each wall's area, centre, size and edges are then those of its outline carried; a side carried is an
+    edge that meets the other wall. Amendment 22, a cross: a blade through a skin is four walls in a solid, the skin's two pieces
+    and the blade's two each ending at the block all four share, each piece's side there at both pieces of the other. Such a side is
+    carried once, to the plane the two pieces share, and the two pieces of each are joined smoothly along it, as a surface model
+    drawn in four pieces is; a side at two walls that share no plane (three walls meeting at one line) is not carried."""
     def outline_of(wall: dict) -> list[dict] | None:
         loop = next((lp for lp in wall.get("loops") or [] if lp.get("is") == "outline"), None)
         pieces = (loop or {}).get("pieces") or []
@@ -2887,9 +2955,10 @@ def _mid_sharp(walls: dict[str, dict], joins: list[dict]) -> bool:
 
     outlines = {ident: outline_of(wall) for ident, wall in walls.items()}
     if not joins or any(o is None for o in outlines.values()) or any(j.get("is") != "corner" for j in joins):
-        return False
-    if any(loop.get("is") == "hole" and not loop.get("hole") for wall in walls.values() for loop in wall.get("loops") or []):
-        return False  # a loop no hole of the wall bounds: the feet of walls standing on both its sides, its outline not its own
+        return None
+    if any(loop.get("is") == "hole" and loop.get("hole") not in {h.get("id") for h in wall.get("holes") or []}
+           for wall in walls.values() for loop in wall.get("loops") or []):
+        return None  # a loop no hole of the wall bounds: its outline not read as its own
     plane = {ident: (np.asarray(w["normal"], dtype=float), np.asarray(w["centre_mm"], dtype=float)) for ident, w in walls.items()}
 
     def side_at(ident: str, other: str, line: np.ndarray) -> int | None:
@@ -2911,27 +2980,31 @@ def _mid_sharp(walls: dict[str, dict], joins: list[dict]) -> bool:
         one, two = join["wall"], join["with"]
         line = np.cross(plane[one][0], plane[two][0])
         if float(np.linalg.norm(line)) < 1e-9:
-            return False
+            return None
         line = line / np.linalg.norm(line)
         at_one, at_two = side_at(one, two, line), side_at(two, one, line)
         if at_one is None and at_two is None:
-            return False
+            return None
         moves += [(one, at_one, two)] if at_one is not None else []
         moves += [(two, at_two, one)] if at_two is not None else []
         read.append((join, None if at_one is not None and at_two is not None else one if at_one is not None else two))
-    if len({(ident, k) for ident, k, _ in moves}) != len(moves):
-        return False  # one side at two walls: three meeting at one line
-    if {(ident, (k + step) % len(outlines[ident])) for ident, k, _ in moves for step in (-1, 1)} & {(ident, k) for ident, k, _ in moves}:
-        return False  # two sides of a wall next to each other both carried: a wall between two walls along one end
-    carried: list[tuple[str, int, list[float], list[float]]] = []
+    targets: dict[tuple[str, int], list[str]] = {}
     for ident, k, other in moves:
+        targets.setdefault((ident, k), []).append(other)
+    crossed = _crossed(targets, plane)
+    if crossed is None:
+        return None  # one side at two walls that are not the two pieces of a wall through it: three meeting at one line
+    if {(ident, (k + step) % len(outlines[ident])) for ident, k in targets for step in (-1, 1)} & set(targets):
+        return None  # two sides of a wall next to each other both carried: a wall between two walls along one end
+    carried: list[tuple[str, int, list[float], list[float]]] = []
+    for (ident, k), (other, *_) in targets.items():
         pieces = outlines[ident]
         normal, centre = plane[other]
         a, b = (np.asarray(pieces[k][key], dtype=float) for key in ("from_mm", "to_mm"))
         way = np.cross(plane[ident][0], b - a)
         way = way / np.linalg.norm(way)
         if abs(float(way @ normal)) < 1e-6:
-            return False
+            return None
         ends = [at - float((at - centre) @ normal) / float(way @ normal) * way for at in (a, b)]
         carried.append((ident, k, *([round(float(v), 9) + 0.0 for v in at] for at in ends)))
     for ident, k, start, end in carried:  # each side carried, and the sides beside it to its new ends
@@ -2955,7 +3028,8 @@ def _mid_sharp(walls: dict[str, dict], joins: list[dict]) -> bool:
         wall["size_mm"] = [round(float(np.ptp([p @ axis for p in points])), 6) + 0.0 for axis in (along, across)]
     for ident, wall in walls.items():
         edges = {edge["id"]: edge for edge in wall.get("edges") or []}
-        meets = {k: other for wall_id, k, other in moves if wall_id == ident}
+        meets = {k: sorted({*others, *crossed.get(ident, ())}, key=lambda w: int(w[1:]) if w[1:].isdigit() else 0)
+                 for (wall_id, k), others in targets.items() if wall_id == ident}
         for k, piece in enumerate(outlines[ident]):
             a, b = np.asarray(piece["from_mm"], dtype=float), np.asarray(piece["to_mm"], dtype=float)
             if piece.get("edge") not in edges:
@@ -2965,7 +3039,7 @@ def _mid_sharp(walls: dict[str, dict], joins: list[dict]) -> bool:
             edge = edges[piece["edge"]]
             edge["length_mm"] = round(float(np.linalg.norm(b - a)), 6) + 0.0
             edge["centre_mm"] = [round(float(v), 6) + 0.0 for v in (a + b) / 2]
-            edge["meets"] = [meets[k]] if k in meets else []
+            edge["meets"] = meets.get(k, [])
         wall["edges"] = sorted(edges.values(), key=lambda e: int(e["id"][1:]) if e["id"][1:].isdigit() else 0)
     for join, stem in read:
         join["is"] = "tee" if stem else "corner"
@@ -2974,47 +3048,41 @@ def _mid_sharp(walls: dict[str, dict], joins: list[dict]) -> bool:
         owner, other = (stem, join["with"] if stem == join["wall"] else join["wall"]) if stem else (join["wall"], join["with"])
         side = next(outlines[ident][k] for ident, k, to in moves if ident == owner and to == other)
         join["length_mm"] = round(float(np.linalg.norm(np.asarray(side["to_mm"]) - np.asarray(side["from_mm"]))), 6) + 0.0
-    return True
+    added = []
+    for one, two in sorted({tuple(sorted((ident, *partner), key=lambda w: int(w[1:]) if w[1:].isdigit() else 0))
+                            for ident, partner in crossed.items()}):
+        side = next(outlines[one][k] for ident, k in targets if ident == one)
+        added.append({"wall": one, "with": two, "angle_degrees": 0.0, "is": "smooth",
+                      "length_mm": round(float(np.linalg.norm(np.asarray(side["to_mm"]) - np.asarray(side["from_mm"]))), 6) + 0.0})
+    return added
 
 
-def _loop_measure(pieces: list[dict], origin: np.ndarray, along: np.ndarray, across: np.ndarray, normal: np.ndarray) -> tuple[float, np.ndarray]:
-    """The area a loop of a wall's outline (`part_map._loops`: lines, arcs and curves, counterclockwise seen along `normal`) bounds
-    and its centroid, in the wall's plane (`along`, `across` from `origin`): the polygon through its pieces' ends and a curve's
-    points, and each arc's segment beyond its chord (r^2 (t - sin t) / 2, its centroid 4 r sin^3(t/2) / (3 (t - sin t)) from the
-    arc's centre toward its middle; a whole circle is its disc)."""
-    def flat(point) -> np.ndarray:
-        offset = np.asarray(point, dtype=float) - origin
-        return np.asarray([float(offset @ along), float(offset @ across)])
-
-    ring: list[np.ndarray] = []
-    segments: list[tuple[float, np.ndarray]] = []
-    for piece in pieces:
-        if piece.get("is") == "curve":
-            ring += [flat(point) for point in piece["points_mm"][:-1]]
+def _crossed(targets: dict[tuple[str, int], list[str]], plane: dict[str, tuple[np.ndarray, np.ndarray]]) -> dict[str, tuple[str]] | None:
+    """For each wall a side of which lies at two walls (`_mid_sharp`'s sides found at other walls, by wall and side), the other piece
+    of its own wall: a cross (ADR-0226 amendment 22) is a blade through a skin, four walls in a solid, the skin's two pieces in one
+    plane, the blade's two in another, each piece's side at the block they share lying at both pieces of the other. None when a side
+    lies at more than two walls, at two that share no plane, or where the four do not so pair; empty where no side lies at two."""
+    crossed: dict[str, tuple[str]] = {}
+    for (ident, _), others in targets.items():
+        if len(others) == 1:
             continue
-        ring.append(flat(piece["from_mm"]))
-        if piece.get("is") == "arc":
-            turn = math.radians(float(piece["turn_degrees"]))
-            radius = float(piece["radius_mm"])
-            centre, start = flat(piece["centre_mm"]), flat(piece["from_mm"])
-            if float(normal @ np.cross(along, across)) < 0:
-                turn = -turn
-            angle = math.atan2(*(start - centre)[::-1]) + turn / 2
-            size = abs(turn)
-            area = radius ** 2 * (size - math.sin(size)) / 2
-            reach = 4 * radius * math.sin(size / 2) ** 3 / (3 * (size - math.sin(size))) if size > 1e-9 else radius
-            segments.append((math.copysign(area, turn), centre + reach * np.asarray([math.cos(angle), math.sin(angle)])))
-    area, moment = 0.0, np.zeros(2)
-    for p, q in zip(ring, ring[1:] + ring[:1], strict=True):
-        cross = float(p[0] * q[1] - q[0] * p[1])
-        area += cross / 2
-        moment += cross * (p + q) / 6
-    for segment, mid in segments:
-        area += segment
-        moment += segment * mid
-    if abs(area) < 1e-12:
-        return 0.0, np.zeros(2)
-    return abs(area), moment / area
+        if len(others) > 2:
+            return None
+        (n1, c1), (n2, c2) = (plane[o] for o in others)
+        if abs(abs(float(n1 @ n2)) - 1) > 1e-9 or abs(float((c2 - c1) @ n1)) > SHARP_MM:
+            return None
+        partners = set()
+        for other in others:  # each piece of the wall through it has its own side at this wall and at this wall's other piece
+            sides = [found for (wall, _), found in targets.items() if wall == other and ident in found]
+            if len(sides) != 1 or len(sides[0]) != 2:
+                return None
+            partners |= set(sides[0]) - {ident}
+        if len(partners) != 1 or ident in crossed:
+            return None
+        crossed[ident] = tuple(partners)
+    if any(crossed.get(partner[0]) != (ident,) for ident, partner in crossed.items()):
+        return None
+    return crossed
 
 
 def _mid_bends(walls: dict[str, dict], joins: list[dict], flat: set[str]) -> bool:

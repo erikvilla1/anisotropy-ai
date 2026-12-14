@@ -3,11 +3,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isStepName, NOT_A_STEP_NAME } from "@/lib/step-file";
 import {
-  redrawPart,
+  drawPart, redrawPart,
   deleteModel, EMPTY_PART_SETUP, getProject, keepModelFile, matchPart, readDesignNames, readKeptModel, readModelFile, readPartDesignState, readPartFile, saveModel, readPartRepairState, readPartSolveJob, startPartDesign, startPartRepair, startPartSolve, StudioError,
   type KeptSolve, type ModelDesign, type PartCheck, type PartDesignAsk, type PartDesignJob, type PartDrawing, type PartDrawnAgain, type PartMap, type PartMatch, type PartResult, type PartSetup, type PartSolve, type PartSweep, type Plan,
 } from "@/lib/studio-api";
 import { planTouches } from "@/lib/part-page";
+import { sameHoles, type PartFeatures } from "@/lib/part-pick";
 import { designedCheck } from "@/lib/part-design";
 import { sizeSources, sourcesAfter, sourcesDesigned, type Sources, type TreeDesign } from "@/lib/one-tree";
 import { bytesOf, DRAWN_FILE_NAME, type StatedDesign } from "@/lib/part-start";
@@ -95,6 +96,17 @@ export type PartState = {
    * that size, the setup carried over and the size the engineer's own from here on, as a size changed by a sentence is. The words of
    * why it was not drawn, or of what of the setup could not be carried, or null when it was drawn and carried whole */
   takeSize(size: string, value: number): Promise<string | null>;
+  /** what each move of the model's description became in the part as the page holds it (ADR-0213), by which a picked hole names the
+   * sizes that draw it (ADR-0172 amendment 13): null while not read, or when the part is no drawing of its description (a file of the
+   * engineer's own the model has not moved onto) */
+  features: PartFeatures | null;
+  /** whether the features of the model's description are answered (or could not be): until then a picked hole says they are read */
+  featuresRead: boolean;
+  /** the model's named sizes with the design's words for each, as the tree lists them; empty when the model names no design */
+  designSizes: readonly { name: string; role: string; value: number; unit: string }[];
+  /** the features read, by drawing the model's description at its sizes once and keeping what each move became when that drawing holds
+   * the part's own holes; nothing when the model names no description, or they are read or being read */
+  readFeatures(): void;
   /** a plan approved: the setup its changes leave becomes the part's, with its check, and what it touched is lit */
   adopt(plan: Plan, setup: PartSetup, check: PartCheck | null): void;
   /** the solve started on the file, the map and the setup given (the one a plan just left), then read again until it ends; the job
@@ -158,6 +170,9 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const [applied, setApplied] = useState<string | null>(null);
   const [kept, setKept] = useState<string | null>(null);
   const [repair, setRepair] = useState<PartRepairJob | null>(null);
+  // what each move of the model's description became (ADR-0213), by the description it was drawn from and the map it names
+  const [drawnFeatures, setDrawnFeatures] = useState<{ drawn: string; map: PartMap | null; features: PartFeatures | null } | null>(null);
+  const featuresAsked = useRef<string | null>(null);
   const live = useRef({ file, read });
   live.current = { file, read };
   const polling = useRef<number | null>(null);
@@ -266,6 +281,12 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       if (n === opened.current) setReading(false);
     }
   }, [apiBaseUrl]);
+  /** what a drawing's answer says each move became, kept by the description it drew */
+  const keepFeatures = useCallback((drawn: Awaited<ReturnType<typeof redrawPart>>) => {
+    if (drawn.state === "drawn" && drawn.again && drawn.features) {
+      setDrawnFeatures({ drawn: JSON.stringify(drawn.again.description), map: drawn.features.map, features: drawn.features.features });
+    }
+  }, []);
   const fitting = useRef({ named, sources });
   fitting.current = { named, sources };
   const fitBondGap = useCallback(async (now: PartSetup, checked: PartCheck | null) => {
@@ -278,12 +299,13 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       const drawn = await redrawPart(apiBaseUrl, { description: design.drawn, sizes: { [change.size]: change.becomes }, design: design.design, part_map: part.map, setup: now });
       const bytes = drawn.state === "drawn" && drawn.again ? bytesOf(drawn.file_base64) : null;
       if (drawn.state !== "drawn" || !drawn.again || !bytes) return null;
+      keepFeatures(drawn);
       await redraw(new File([bytes as BlobPart], live.current.file?.name ?? DRAWN_FILE_NAME, { type: "model/step" }), drawn.again);
       return { setup: drawn.again.setup, change, notFound: drawn.again.notFound };
     } catch {
       return null; // the part stays as drawn, and the check's own words say what does not fit
     }
-  }, [apiBaseUrl, redraw]);
+  }, [apiBaseUrl, redraw, keepFeatures]);
   const setupNow = useRef(setup);
   setupNow.current = setup;
   const limitsNow = useRef(limits);
@@ -300,6 +322,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       if (drawn.state === "refused") return drawn.problem;
       const bytes = drawn.again ? bytesOf(drawn.file_base64) : null;
       if (!drawn.again || !bytes) return "The part drawn again could not be read. Try again.";
+      keepFeatures(drawn);
       await redraw(new File([bytes as BlobPart], live.current.file?.name ?? DRAWN_FILE_NAME, { type: "model/step" }), drawn.again,
         { [size]: { source: "said", quote: null } });
       const lost = drawn.again.notFound;
@@ -307,7 +330,7 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
     } catch (error) {
       return error instanceof StudioError ? error.message : "The part could not be drawn again. Try again.";
     }
-  }, [apiBaseUrl, redraw]);
+  }, [apiBaseUrl, redraw, keepFeatures]);
   const modelDesign = useMemo(() => (named ? { id: named.design, sizes: Object.fromEntries(named.sizes.map((s) => [s.name, s.value])), description: named.drawn,
     ...(limits ? { may_change: limits } : {}) } : null), [named, limits]);
   const setLimits = useCallback((next: SizeLimits) => setLimitsNow(next), []);
@@ -368,11 +391,12 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
       const bytes = drawn.state === "drawn" && drawn.again ? bytesOf(drawn.file_base64) : null;
       if (drawn.state !== "drawn" || !drawn.again || !bytes) return;
       setNotCarried(drawn.again.notFound.map(({ id, says }) => ({ id, says })));
+      keepFeatures(drawn);
       await redraw(new File([bytes as BlobPart], live.current.file?.name ?? DRAWN_FILE_NAME, { type: "model/step" }), drawn.again);
     } catch {
       // the part stays as read, its sizes the model's
     }
-  }, [match, apiBaseUrl, redraw]);
+  }, [match, apiBaseUrl, redraw, keepFeatures]);
   const leaveDesign = useCallback(() => setMatch(null), []);
   const libraryDesign = useMemo<TreeDesign | null>(() => {
     const shown = match ?? named;
@@ -481,10 +505,31 @@ export function PartProvider({ apiBaseUrl, children }: { apiBaseUrl: string; chi
   const shownResult = solve?.state === "done" ? solve.result : solve?.state === "running" && solve.early ? solve.early
     : design?.state === "done" && design.result && applied === design.job_id ? design.result.part_result : null;
 
+  // the features are the part's only when the description they were drawn from is the model's now and its drawing holds the part's
+  // own holes: a file of the engineer's own, never moved onto the drawing, keeps its own holes and names no size
+  const drawnKey = named ? JSON.stringify(named.drawn) : null;
+  const features = useMemo(() => (drawnFeatures?.map && read && drawnFeatures.drawn === drawnKey && sameHoles(drawnFeatures.map, read.map)
+    ? drawnFeatures.features : null), [drawnFeatures, read, drawnKey]);
+  const featuresRead = drawnKey !== null && drawnFeatures?.drawn === drawnKey;
+  const readFeatures = useCallback(() => {
+    const description = fitting.current.named?.drawn;
+    if (!apiBaseUrl || !description) return;
+    const key = JSON.stringify(description);
+    if (featuresAsked.current === key) return; // read or being read: once a description
+    featuresAsked.current = key;
+    // a drawing refused or not answered leaves the hole said without its sizes, as for a part no description draws
+    const none = { drawn: key, map: null, features: null };
+    void drawPart(apiBaseUrl, description).then((drawn) => {
+      setDrawnFeatures(drawn.state === "drawn" && drawn.features ? { drawn: key, map: drawn.features.map, features: drawn.features.features } : none);
+    }, () => setDrawnFeatures(none));
+  }, [apiBaseUrl]);
+  const designSizes = useMemo(() => named?.sizes ?? [], [named]);
+
   const value = useMemo<PartState>(() => ({
     apiBaseUrl, file, reading, map: read?.map ?? null, drawing: read?.drawing ?? null, shape: read?.shape ?? null, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, kept_as: keptAs, forget, touched, solve, solvedSetup,
     design, designedOn, applied, kept, repair, shownResult, open, adopt, startSolve, startDesign, startRepair, applyDesign, keepDesign,
-  }), [apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
+    features, featuresRead, designSizes, readFeatures,
+  }), [features, featuresRead, designSizes, readFeatures, apiBaseUrl, file, reading, read, problem, setup, check, sources, proposals, propose, libraryDesign, takeDesign, notCarried, leaveDesign, modelDesign, limits, setLimits, redraw, fitBondGap, takeSize, keptAs, forget, touched, solve, solvedSetup, design, designedOn, applied, kept, repair, shownResult, open, adopt,
     startSolve, startDesign, startRepair, applyDesign, keepDesign]);
   return <PartContext.Provider value={value}>{children}</PartContext.Provider>;
 }
