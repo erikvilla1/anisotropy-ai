@@ -25,6 +25,7 @@ function dataset(material: CitedMaterial, primary: boolean) {
   return {
     materialId: material.id, name: material.name, family: material.family, architecture: material.architecture,
     datasetId: material.datasetId, dataset: material.dataset, primary, strengthBasis: material.strengthBasis ?? null,
+    environment: material.environment ?? null,
     recordRevision: material.recordRevision ?? null, reviewedOn: material.reviewedOn ?? null,
     conditions: material.conditions, application: material.application,
     elasticInputs: material.elasticInputs ?? null,

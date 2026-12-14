@@ -92,9 +92,10 @@ def test_the_model_sees_the_sentence_the_kind_and_the_agents_with_their_tools_an
     words = tool_list.step_words("wing_planner", kinds.WING_TOOLS, "wing")
     assert view["agents"][1]["tools"][0]["does"] == words["add_plies"][0], "a tool's sentence is the one its planner shows"
     coupon = orchestrator.stages_view("clamp it", "plate")
-    assert [(a["name"], a["only_reads"]) for a in coupon["agents"]] == [("fea", False), ("layup", False), ("report", True)], \
-        "on a plate the one read-only agent offered is the Report agent (ADR-0192 amendment 2)"
-    assert [t["name"] for t in coupon["tools_of_any_working_stage"]] == ["row"], "the planner's own tool is any working stage's"
+    assert [(a["name"], a["only_reads"]) for a in coupon["agents"]] == [
+        ("composite", False), ("cad", False), ("fea", False), ("layup", False), ("report", True)], \
+        "on a plate the one read-only agent offered is the Report agent (ADR-0192 amendment 2), and every row has its agent"
+    assert coupon["tools_of_any_working_stage"] == [], "every coupon step has its agent (ADR-0210 amendment 3)"
     schema = orchestrator.stages_schema("wing")
     assert schema["properties"]["stages"]["items"]["properties"]["agents"]["items"]["enum"] == ["fea", "layup", "optimization", "report"]
     for made in (schema, orchestrator.next_schema()):
@@ -580,12 +581,12 @@ def test_the_answer_to_a_stages_question_reaches_the_planner_that_asked(staged, 
     client = staged.client
     pid = project(client, {"wing": capped()}, kind="wing")
     first = client.post(f"/v1/projects/{pid}/requests", json={"ask": sentence}).json()
-    assert first["stages"][0]["words"] == words, "a sentence that answers nothing is listed as the model listed it"
+    assert first["stages"][0]["words"] == [sentence], "a lone working stage carries the whole sentence (amendment 28)"
     asked = client.post(f"/v1/projects/{pid}/requests/{first['id']}/advance").json()
     assert (asked["state"], asked["question"]) == ("question", "Which part do you mean?")
 
     again = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{sentence.rstrip('.')}. the spar caps"}).json()
-    assert again["state"] == "staged" and again["stages"][0]["words"] == [*words, "the spar caps"], "the answer, which the list left out"
+    assert again["state"] == "staged" and again["stages"][0]["words"] == [sentence, "the spar caps"], "the answer after the words it had"
     assert again["calls"] == 0 and len(model.asked) == 2, "the stages are picked up, not listed again"
     planned = client.post(f"/v1/projects/{pid}/requests/{again['id']}/advance").json()
     assert planned["state"] == "waiting" and planned["stages"][0]["plan"]["state"] == "proposed", planned
@@ -593,7 +594,8 @@ def test_the_answer_to_a_stages_question_reaches_the_planner_that_asked(staged, 
 
     # a sentence that continues the first one after its question was answered carries nothing: the latest request asked nothing
     other = client.post(f"/v1/projects/{pid}/requests", json={"ask": f"{sentence.rstrip('.')}. the spar caps. and the skins"}).json()
-    assert other["stages"][0]["words"] == words, "the earlier question was answered: its request did not end with a question"
+    assert other["stages"][0]["words"] == [f"{sentence.rstrip('.')}. the spar caps. and the skins"], \
+        "the earlier question was answered: its request did not end with a question, so the sentence is listed afresh"
 
 
 def test_an_answer_picks_up_the_stages_of_the_request_that_asked():
@@ -763,11 +765,12 @@ def test_a_plan_that_stops_only_at_an_answer_after_its_run_is_not_planned_again_
 def test_a_list_that_leaves_a_stated_quantity_in_no_stage_is_asked_again_with_what_it_left_out_and_refused_when_it_still_does(staged, monkeypatch):
     """ADR-0191 amendment 16, on a made-up statement: a number with a unit and a layup in brackets are looked for; a bare number is not."""
     said = ("Make the skin [0/45/-45/90]2s, pull the tip with 350 N in 3 steps and check it with the finite element model. "
-            "Keep the deflection under 12 mm.")
-    short = listed(stage(["layup", "fea"], "Lay up the skin and check it", ["check it with the finite element model"]))
+            "Keep the deflection under 12 mm and tell me what governs.")
+    report = stage(["report"], "Write the report", ["tell me what governs"])  # two stages: a lone working stage carries it all (am. 28)
+    short = listed(stage(["layup", "fea"], "Lay up the skin and check it", ["check it with the finite element model"]), report)
     whole = listed(stage(["layup", "fea"], "Lay up the skin, load the tip and check it",
                          ["Make the skin [0/45/-45/90]2s", "pull the tip with 350 N", "check it with the finite element model",
-                          "Keep the deflection under 12 mm"]))
+                          "Keep the deflection under 12 mm"]), report)
     model = scripted(monkeypatch, short, whole, short, short)
     client = staged.client
     pid = project(client, {"wing": capped()}, kind="wing")
@@ -802,6 +805,45 @@ def test_a_plain_request_whose_line_states_a_verdict_twice_is_staged_and_not_ref
     body = client.post(f"/v1/projects/{project(client, PLATE)}/requests", json={"ask": said}).json()
     assert body["state"] == "staged" and len(model.asked) == 2 and body["stages"][0]["does"] == "FEA works on this part of your sentence"
     assert "states a verdict" in json.loads(model.asked[1]["messages"][0]["content"])["refused"]["reasons"][0]
+
+
+# A made-up statement that asks for several results in a numbered list, and a list whose one stage quotes only part of what it asks.
+SEVERAL = ("Pull a 300 mm by 200 mm glass-epoxy plate along its length with 5 kN, its short edges gripped. What I need: 1. the largest "
+           "strain; 2. the strain at its centre and at each of its four corners; 3. whether any ply fails.")
+
+
+def test_a_lone_working_stage_carries_the_whole_sentence_and_no_asked_result_is_dropped():
+    """Amendment 28. Found on the live site (2026-12-14): a list of one stage quoted a numbered ask by its last words only, and the
+    results it asked for before them reached no planner. A lone stage that works is given the whole sentence; a stage that only reads,
+    and every stage of a longer list, keeps its quotes."""
+    cut = listed(stage(["fea"], "Pull the plate and answer", ["Pull a 300 mm by 200 mm glass-epoxy plate along its length with 5 kN",
+                                                              "whether any ply fails"]))
+    found = orchestrator.whole_for_one(orchestrator.check_stages(cut, SEVERAL, "plate"), SEVERAL)
+    assert found.ok and found.stages[0]["words"] == [SEVERAL], "the centre and the corners reach the planner"
+    assert orchestrator.check_carried(found, SEVERAL).ok
+    reads = listed(stage(["report"], "Write the report", ["whether any ply fails"]))
+    kept = orchestrator.whole_for_one(orchestrator.check_stages(reads, SEVERAL, "plate"), SEVERAL)
+    assert kept.ok and kept.stages[0]["words"] == ["whether any ply fails"], "a stage that only reads keeps its quotes"
+    two = listed(stage(["fea"], "Pull the plate", ["Pull a 300 mm by 200 mm glass-epoxy plate along its length with 5 kN"]),
+                 stage(["report"], "Write the report", ["whether any ply fails"]))
+    both = orchestrator.whole_for_one(orchestrator.check_stages(two, SEVERAL, "plate"), SEVERAL)
+    assert both.ok and both.stages[0]["words"] == ["Pull a 300 mm by 200 mm glass-epoxy plate along its length with 5 kN"]
+    refused = orchestrator.whole_for_one(orchestrator.check_stages(listed(stage(["fea"], "Run it", ["words not of the sentence"])),
+                                                                   SEVERAL, "plate"), SEVERAL)
+    assert not refused.ok and refused.stages == [], "a refused list is not mended"
+
+
+@needs_test_database
+def test_a_request_of_one_stage_gives_its_planner_every_result_the_sentence_asks_for(staged, monkeypatch):
+    from test_planner import GOOD as PLATE_PLAN
+    # the plan's steps quote another sentence, so its planner is asked again with why: only what it was given is looked at here
+    model = scripted(monkeypatch, listed(stage(["fea"], "Pull the plate and answer", ["whether any ply fails"])), *[PLATE_PLAN] * 4)
+    client = staged.client
+    pid = project(client, PLATE)
+    body = client.post(f"/v1/projects/{pid}/requests", json={"ask": SEVERAL}).json()
+    assert body["state"] == "staged" and body["stages"][0]["words"] == [SEVERAL] and len(model.asked) == 1, body
+    client.post(f"/v1/projects/{pid}/requests/{body['id']}/advance")
+    assert "at each of its four corners" in model.asked[1]["messages"][0]["content"], "the planner is given every result asked for"
 
 
 def test_what_a_list_leaves_out_counts_the_answer_carried_and_not_a_size_of_the_part_held():
@@ -869,7 +911,7 @@ def test_a_list_that_quotes_each_value_alone_is_staged_on_the_first_call(staged,
     client = staged.client
     body = client.post(f"/v1/projects/{project(client, PLATE)}/requests", json={"ask": TENSION}).json()
     assert body["state"] == "staged" and len(model.asked) == 1, body
-    assert body["stages"][0]["words"] == ["250 mm long", TENSION[TENSION.index("25 mm wide"):]]
+    assert body["stages"][0]["words"] == [TENSION], "a lone working stage carries the whole sentence (amendment 28)"
 
 
 @needs_test_database

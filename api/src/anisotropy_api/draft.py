@@ -449,9 +449,16 @@ def _fea_words(given: Any, sentence: str) -> tuple[list[str], list[str]]:
     return sorted(dict.fromkeys(spans), key=lambda s: at.find(_plain(s))), reasons
 
 
-def fea_message(spans: list[str]) -> str:
-    """The words carried to FEA's assistant: the sentence's own spans, in its order, joined as a list."""
-    return ", ".join(s.strip().rstrip(",;.") for s in spans)
+def fea_message(spans: list[str], sentence: str | None = None) -> str:
+    """The words carried to FEA's assistant (amendment 4): the engineer's own text from FEA's first span to the end of its last, as
+    written, with its line breaks, headings, emphasis and list markers and every word between the spans, so a lead-in that says what
+    the list after it is for ("for each of the three sizes:") and the sentences' own ends stay. What comes before the first span (the
+    shape's words, drafted on the CAD page) is not carried. Without the sentence, or where a span is not found in it, the spans in its
+    order, joined as a list."""
+    places = [(at, at + len(span)) for span in spans if (at := sentence.find(span) if sentence else -1) >= 0]
+    if not sentence or not places or len(places) != len(spans):
+        return ", ".join(s.strip().rstrip(",;.") for s in spans)
+    return sentence[min(a for a, _ in places):max(b for _, b in places)].strip()
 
 
 # A number the sentence writes as a token of its own ("10", "0.04", the "8552" of "IM7/8552"; not the "7" of "IM7"), with the unit or
@@ -650,7 +657,7 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
         out.steps.append(_step(n, "Geometry", change["action"], kept, quote=quote) if kept is not None
                          else _step(n, "Geometry", change["action"], next(lines), quote=quote, change=change))
     if spans:
-        words = fea_message(spans)
+        words = fea_message(spans, sentence)
         out.steps.append(_step(len(out.steps) + 1, "Setup", "fea", f"In FEA: “{words}”", change={"words": words}))
     return out
 

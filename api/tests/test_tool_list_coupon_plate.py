@@ -49,14 +49,15 @@ def test_the_planner_offers_on_each_kind_exactly_the_steps_the_list_fits_to_it()
 
 def test_every_step_is_carried_by_a_change_the_workspaces_tools_take_or_by_the_run_or_the_answer():
     for step in coupon_plate.STEPS:
-        assert step.carries == step.name and step.route is None, step.id
+        # a row of the form is set by its owner's step, each carried as the row change (ADR-0210 amendment 3)
+        assert step.carries == ("row" if step.name in planner.ROW_TOOLS else step.name) and step.route is None, step.id
         if step.kind == "changes":
             assert step.carries in setup_tools.ACTIONS and step.carries in planner.CHANGE_TOOLS, step.id
             assert set(step.takes) <= set(planner.ARGS), f"{step.id} takes {sorted(set(step.takes) - set(planner.ARGS))}, no argument of the plan"
         else:
             assert step.carries in planner.REPORTED, step.id
     # every change the workspace's tools take is a step the planner can plan
-    assert set(setup_tools.ACTIONS) == {s.name for s in coupon_plate.STEPS if s.kind == "changes"}
+    assert set(setup_tools.ACTIONS) == {s.carries for s in coupon_plate.STEPS if s.kind == "changes"}
 
 
 def test_the_mcp_tools_are_listed_with_the_words_and_the_schema_the_server_showed_before_the_move():

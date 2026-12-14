@@ -28,7 +28,8 @@ What is carried, and how:
 - a support on an edge: clamped holds freedoms 1 to 6, pinned 1 to 3, `held` its freedoms (x, y, z, rx, ry, rz are 1 to 6), a
   symmetry plane the translation along its normal and the turns about the other two axes, and a simply supported edge the
   displacement out of the plate, the one along the edge and the turn about the in-plane normal to the edge (2, 3, 4 on the left and
-  right edges, 1, 3, 5 on the bottom and top), as `part_solve.held_directions` holds it;
+  right edges, 1, 3, 5 on the bottom and top), as `part_solve.held_directions` holds it, and one free in its plane the same without
+  the one along the edge (3, 4 and 3, 5; ADR-0169 amendment 18);
 - a piece of the wall's area (ADR-0187 amendment 2), held or pressed: the whole wall is Face; a band across the whole width at an end,
   with no name or a tab's, is that tab, and its length the plate's tab length; any other box is a region of the plate's own, by the
   piece's name (amendment 34);
@@ -57,7 +58,7 @@ from anisotropy_engine.library import library_material
 
 from .intake import FORM_VERSION, PLIES
 from .spec import ABAQUS_NAME, RESERVED_REGIONS, region_bounds
-from .part_setup import DEFAULT_CRITERION, MATERIAL_ID, check_part_setup, held_freedoms
+from .part_setup import DEFAULT_CRITERION, MATERIAL_ID, SIMPLY_FREE, check_part_setup, held_freedoms
 from .tension_input import PLATE_INPUT, PLATE_TEST, transverse_estimates
 
 FLAT_TOLERANCE = 1e-6  # a unit vector's component this close to 1 lies along the axis, the map's being rounded to 9 decimals
@@ -267,11 +268,13 @@ def plate_of(part_map: dict, setup: dict, element_size_mm: float | None = None) 
             name = edge_of(entry, support["id"])
             if name is None:
                 continue
-            if support["holds"] == "simply supported":
+            if support["holds"] in ("simply supported", SIMPLY_FREE):
                 if name == "Hole":
                     reasons.append(f"{support['id']} simply supports the rim of a hole, whose held directions turn along it; a plate holds freedoms in its own axes")
                     continue
                 dofs = [2, 3, 4] if name in ("Edge-Left", "Edge-Right") else [1, 3, 5]
+                if support["holds"] == SIMPLY_FREE:  # free along the edge's own line too (ADR-0169 amendment 18)
+                    dofs = [dof for dof in dofs if dof == 3 or dof > 3]
             else:
                 dofs = [freedom + 1 for freedom in held_freedoms(support)]
             # a held translation moved by a stated amount (ADR-0193 amendment 2) is a plate's support of that one freedom with its value

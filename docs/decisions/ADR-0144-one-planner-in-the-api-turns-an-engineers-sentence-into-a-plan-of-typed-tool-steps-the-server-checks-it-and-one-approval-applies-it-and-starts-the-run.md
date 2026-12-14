@@ -422,3 +422,15 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 - `api/tests/test_setup_tools.py`: a test change clears a standard that does not cover it and reads the span after it. Tests the workspace does not run, the plate's test and a blank test are refused. A span before its test is told to set the test first.
 - `api/tests/test_planner.py`: the coupon is offered its test and the rows only another test shows; a plate is offered neither. A made-up bending strip on a tension coupon is planned with the test first, wherever the model put it. A test neither named nor given by the plan's rows, or set twice, is refused; a test the sentence names stands.
 - The planner bank gains a made-up question: a bending strip stated whole on a ready tension coupon, its test named in none of the page's words. Its real-model check is the merge desk's.
+
+## Amendment 21, 2026-12-14 (another case's words are taken out of the sentence as whole words; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-14, by a plate stated at several total thicknesses with its plies "of equal thickness" and their count written as a word. Each case was planned with the other cases' words taken out of the sentence (amendment 5, `own_words`). That took a case's words out wherever they first stood, also inside a longer number: taking out "5 mm" blanked the end of "15 mm". The first case's own total was then no longer words of the sentence, so the ply thickness worked out from it (ADR-0207) was refused twice with "the total's quote is not words of the sentence", and the request stopped with nothing set up.
+
+**Options.**
+1. *Ask the model to quote the total with more words around it.* Rejected: the quote was right; the server had changed the sentence under it.
+2. *Take another case's words out only where they stand as whole words (chosen).* Words that begin or end with a letter or a digit are not found inside a longer word or number: "5 mm" is not the end of "15 mm", and "1 mm" is not the end of "0.1 mm".
+
+**Decision.** Option 2, in `planner._span_of`, which only `own_words` uses.
+
+**Evidence.** `api/tests/test_planner_derived.py`: a made-up panel at three total thicknesses, 15, 5 and 3 mm, its six plies of equal thickness. Each case works out its own ply thickness, and the first keeps "15 mm" when "5 mm" is taken out. A decimal ("0.1 mm" beside "1 mm") is kept whole too, and so are cases that end a longer decimal or number ("0.5 mm" in "10.5 mm", "2 mm" in "12 mm"). All three fail without the change. `api/tests/test_planner_cases.py` passes unchanged.

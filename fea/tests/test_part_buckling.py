@@ -149,3 +149,17 @@ def test_the_second_solver_fails_an_answer_that_missed_the_lowest_mode(strip):  
     checked = modes_twin_check(replace(solved, answer=wrong))
     assert checked["run"] and not checked["passed"], checked
     assert checked["theirs"][0] == pytest.approx(0.05, rel=0.01)
+
+
+def test_the_twin_keeps_two_close_modes_of_its_first_run_and_takes_from_the_smaller_loads_only_a_mode_below_it():
+    """CalculiX's runs on a shear web twice as long as deep (TN 1222 prints 6.59 and 6.61 for its two lowest), each scaled back: at our
+    lowest factor's loads it finds both close modes and the third at 9.90; at a tenth and a hundredth of them its third comes back 11.28,
+    unsettled far from 1. The twin keeps the first run's three as found, each one mode, and none of the smaller runs' unsettled ones. Handed
+    runs whose smaller loads find a mode below the first run's lowest, it puts that mode first, once, so a mode our solve missed fails."""
+    from anisotropy_fea.part_modes import twin_factors
+
+    web = [[6.5373, 6.5631, 9.9027], [6.5373, 6.5631, 11.2809], [6.5374, 6.5631, 11.2858]]
+    assert twin_factors(web) == [6.5373, 6.5631, 9.9027]
+    missed = [[0.45, 1.25], [0.0501, 0.45, 1.3], [0.05, 0.4502]]
+    assert twin_factors(missed) == [0.05, 0.45, 1.25]
+    assert twin_factors([]) == []

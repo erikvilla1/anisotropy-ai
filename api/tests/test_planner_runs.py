@@ -494,9 +494,9 @@ def test_a_coupons_plan_ends_as_a_plates_does_and_a_wings_check_is_still_the_pag
     from test_planner import COUPON
 
     sentence = "set the width to 20 mm and run it"
-    route, approval = approved(running, monkeypatch, plan(step("row", "set the width to 20 mm", key="width", value="20", unit="mm"), step("run", "run it")),
+    route, approval = approved(running, monkeypatch, plan(step("size", "set the width to 20 mm", key="width", value="20", unit="mm"), step("run", "run it")),
                                COUPON, sentence)
-    assert [(one["tool"], one["state"]) for one in approval["plan"]["steps"]] == [("row", "done"), ("check", "done"), ("run", "running"), ("qa", "planned")]
+    assert [(one["tool"], one["state"]) for one in approval["plan"]["steps"]] == [("size", "done"), ("check", "done"), ("run", "running"), ("qa", "planned")]
     end_job(running, approval["job"]["job_id"])
     assert states(running.client.get(route).json()) == ["done", "done", "done", "planned"]
     assert running.client.post(f"{route}/steps/4", json={"state": "done"}).json()["state"] == "done"

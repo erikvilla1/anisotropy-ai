@@ -69,8 +69,9 @@ PRINTED_TOLERANCE = 1e-3  # Abaqus prints about four figures: its forces against
 SMALL = 1e-3  # a reported number below this share of the largest displacement is set beside it, not beside itself
 FREEDOM_LABELS = ("UX", "UY", "UZ", "ROTX", "ROTY", "ROTZ")  # Mechanical APDL's names of a shell node's six freedoms
 SUPPORTS_SAID = ("Supports: clamped holds all six freedoms and pinned the three displacements; simply supported holds the displacement "
-                 "out of the wall's plane and along the edge, and the turning about the wall's in-plane normal to the edge, each node "
-                 "in the part's axes where those directions lie along them, otherwise in its own (ADR-0169 amendment 8).")
+                 "out of the wall's plane and along the edge, and the turning about the wall's in-plane normal to the edge, and simply "
+                 "supported free in plane the same but the displacement along the edge, each node in the part's axes where those "
+                 "directions lie along them, otherwise in its own (ADR-0169 amendments 8 and 18).")
 
 
 class PartFilesError(ValueError):

@@ -13,11 +13,13 @@ material. The setup (`anisotropy.part-setup.v1`) is what the engineer, our consu
   the wall's 0 degree fibre direction, and a positive angle turns from it about the normal out of side A. A wall is in one region;
 - `supports` on edges, `clamped` (every translation and rotation held), `pinned` (the translations held), `simply supported` (the
   displacement out of the wall's plane and along the edge held through the laminate's thickness, the edge free to turn about its own line
-  and to slide across it in the wall's plane; ADR-0169 amendment 8), `held` in the `freedoms` it lists alone, of x, y, z (translations)
+  and to slide across it in the wall's plane; ADR-0169 amendment 8), `simply supported, free in plane` (the displacement out of the
+  wall's plane held through the laminate's thickness, the edge free to turn about its own line and to move in the wall's plane both
+  along and across itself, as a plate's edge in buckling is, on a flat wall; ADR-0169 amendment 18), `held` in the `freedoms` it lists alone, of x, y, z (translations)
   and rx, ry, rz (turns about the part's axes), as an Abaqus boundary condition on chosen degrees of freedom or an Ansys displacement
   on chosen components (a roller, an edge free to slide one way), or `symmetry` across the plane whose `normal` is x, y or z (that
   translation and the turns about the other two axes held, as XSYMM, YSYMM, ZSYMM do; ADR-0193); any of them but a simply supported
-  edge may give `moves_mm` [x, y, z], the held translations set to those values instead of zero, as a displacement boundary condition
+  edge of either kind may give `moves_mm` [x, y, z], the held translations set to those values instead of zero, as a displacement boundary condition
   does (ADR-0193 amendment 2; a translation it does not hold must stay 0);
 - `loads`: an `edge force`, a total force spread evenly per unit length over edges, a `point force` at a point of one wall, a
   `pressure` on walls, pushing from the side `pushes_on` names toward the other, uniform or, with `"distribution": "sine"`, its value at
@@ -133,7 +135,8 @@ DEFAULT_CRITERION = "max_stress"
 TSAI_WU_NEEDS = ("Tsai-Wu needs the interaction term f12*, measured or assumed: state it as the setup's f12_star, a number strictly "
                  "between -1 and 1 (-0.5 is the value most often assumed when none is measured), or choose max-stress or tsai-hill")
 CRITERION_WORDS = {"max_stress": "maximum stress", "max_strain": "maximum strain", "tsai_hill": "Tsai-Hill", "tsai_wu": "Tsai-Wu"}
-HOLDS = ("clamped", "pinned", "simply supported", "held", "symmetry")
+SIMPLY_FREE = "simply supported, free in plane"  # a simple support that leaves the edge free in the wall's plane (ADR-0169 am. 18)
+HOLDS = ("clamped", "pinned", "simply supported", SIMPLY_FREE, "held", "symmetry")
 FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")  # a node's six freedoms in the part's axes, as a support names them (ADR-0193)
 AXES = ("x", "y", "z")
 ELEMENTS = ("shell", "solid")  # how a setup has its walls solved (ADR-0201): shells, or each ply a layer of solid bricks
@@ -150,9 +153,9 @@ MOST_FRACTURE = 20  # materials a setup states fracture energies for
 def held_freedoms(support: dict) -> tuple[int, ...]:
     """The freedoms a support as stated holds, as indices into `FREEDOMS` (0 to 2 the translations, 3 to 5 the turns): every one
     clamped, the translations pinned, its `freedoms` held, or across a symmetry plane the translation along its `normal` and the turns
-    about the other two axes. A simply supported edge holds directions of its own, the wall's normal and the edge's line
-    (`part_solve.held_directions`), none of them a freedom in the part's axes by its statement alone: it answers (), as a support not
-    read yet does."""
+    about the other two axes. A simply supported edge of either kind holds directions of its own, the wall's normal and, unless it is
+    free in the plane, the edge's line (`part_solve.held_directions`), none of them a freedom in the part's axes by its statement alone:
+    it answers (), as a support not read yet does."""
     holds = support.get("holds")
     if holds == "clamped":
         return (0, 1, 2, 3, 4, 5)
@@ -950,8 +953,12 @@ def _supports(supports: list[_Support], walls: dict[str, _Wall], pieces: dict[st
         if not support.on:
             problem(support.id, f"{support.id} holds no edge: list the edges it holds")
         for pair in _edges(support.id, support.on, walls, pieces, problem):
-            if pair[1] in pieces and pieces[pair[1]].area and support.holds in ("simply supported", "symmetry"):
-                problem(support.id, f"{support.id} is {'simply supported' if support.holds == 'simply supported' else 'a symmetry plane'} on "
+            if support.holds == SIMPLY_FREE and pair[0] in walls and walls[pair[0]].normal is None:  # ADR-0169 amendment 18
+                problem(support.id, f"{support.id} is {SIMPLY_FREE} on {pair[0]}, a curved wall, and is held on flat walls only: an "
+                                    "edge along which a wall curves turns as it slides along itself, and the turn this support holds "
+                                    "would stop the slide. Simply support it (held along itself too), the curved panel's usual edge")
+            if pair[1] in pieces and pieces[pair[1]].area and support.holds in ("simply supported", SIMPLY_FREE, "symmetry"):
+                problem(support.id, f"{support.id} is {'a symmetry plane' if support.holds == 'symmetry' else support.holds} on "
                                     f"piece {pair[1]}, a piece of {pair[0]}'s area, and only an edge is held that way: clamp it, pin it or "
                                     "hold it in chosen freedoms")
             if pair in held_by:
@@ -1213,8 +1220,9 @@ def _solid(part_map: dict, stated: _Setup, problem) -> None:
             problem(load.id, f"{load.id} is a moment on edges, which a wall solved as solid layers does not take yet: put it on as a "
                              "pair of edge forces, or solve the part as shells")
     for support in stated.supports:
-        if support.holds == "simply supported":  # its directions are the wall's normal and the edge's line (ADR-0169 amendment 8)
-            problem(support.id, f"{support.id} is simply supported, which a wall solved as solid layers does not take yet: hold its "
+        if support.holds in ("simply supported", SIMPLY_FREE):  # its directions are the wall's normal and the edge's line (ADR-0169
+            # amendments 8 and 18)
+            problem(support.id, f"{support.id} is {support.holds}, which a wall solved as solid layers does not take yet: hold its "
                                 "edges in chosen freedoms, or solve the part as shells")
         if support.holds == "held" and support.freedoms and all(f >= 3 for f in support.freedoms):
             problem(support.id, f"{support.id} holds turns alone, and a solid's nodes do not turn: hold its translations too, or solve "
@@ -1876,7 +1884,8 @@ def _read_support(entry, n: int) -> _Support:
     extra = {"held": ("freedoms",), "symmetry": ("normal",)}.get(holds, ()) if isinstance(holds, str) else ()
     support = _object(entry, ident, ("id", "on", "holds", *extra), ("moves_mm",))
     if support["holds"] not in HOLDS:
-        raise PartSetupRefused(f"{ident} holds its edges clamped, pinned, simply supported, held in chosen freedoms or as a symmetry plane")
+        raise PartSetupRefused(f"{ident} holds its edges clamped, pinned, simply supported (with the edge held along itself, or "
+                               f"{SIMPLY_FREE}), held in chosen freedoms or as a symmetry plane")
     if holds == "held":
         freedoms = support["freedoms"]
         if (not isinstance(freedoms, list) or not freedoms or any(not isinstance(f, str) or f not in FREEDOMS for f in freedoms)

@@ -3,7 +3,7 @@ thickness, free to turn about its own line and to slide across it in the wall's 
 
 The proof that the edge slides across itself is an unsymmetric [0/90] plate, whose bending stretches its mid-surface: simply supported
 on its four edges under a pressure it deflects as Navier's double series of classical laminate theory says, whose fields u = U cos sin,
-v = V sin cos and w = W sin sin hold v and w on the edges x = 0 and x = a and leave u free there (the series is written here from the
+v = V sin cos and w = W sin sin hold v and w along x = 0 and x = a and leave u free there (the series is written here from the
 laminate's A, B and D, the engine's); pinned, its edges kept from sliding, it deflects 42 % less. The same plate drawn turned in space
 is held in each edge's own axes and deflects as drawn flat; a thick one is said to be. Which freedoms a node is held in, and along which
 axes, is checked without a solve."""
@@ -128,6 +128,28 @@ def test_a_simply_supported_edge_along_an_axis_is_held_in_the_parts_axes_and_one
 
 
 
+
+
+def test_a_simple_support_free_in_its_plane_holds_the_normal_and_the_turning_alone_in_the_parts_axes_or_in_its_own():
+    # ADR-0169 amendment 18: an edge along y of a wall in xy holds z and the turning about x, along x z and about y, both where they meet
+    assert node_hold([Z], [np.cross(Y, Z)]) == Hold((3, 4))
+    assert node_hold([Z], [np.cross(X, Z)]) == Hold((3, 5))
+    assert node_hold([Z, Z], [-Y, X]) == Hold((3, 4, 5))
+    # an edge at 30 degrees in a wall turned in space: its own axes, the normal first and the turning second
+    R = turn()
+    n, t = R @ Z, R @ np.array([math.cos(math.radians(30)), math.sin(math.radians(30)), 0.0])
+    across = R @ np.array([-math.sin(math.radians(30)), math.cos(math.radians(30)), 0.0])
+    hold = node_hold([n], [np.cross(t, n)])
+    assert hold.freedoms == (1, 5)
+    assert np.allclose(hold.axes @ hold.axes.T, np.eye(3)) and np.linalg.det(hold.axes) == pytest.approx(1.0)
+    assert abs(hold.axes[0] @ n) == pytest.approx(1.0) and abs(hold.axes[1] @ np.cross(t, n)) == pytest.approx(1.0)
+    # where two such edges meet: the normal and every turning across it; the normal alone, and the turnings about it and one across
+    corner = node_hold([n, n], [np.cross(t, n), np.cross(across, n)])
+    assert corner.freedoms == (1, 5, 6) and abs(corner.axes[0] @ n) == pytest.approx(1.0)
+    assert node_hold([n], []).freedoms == (1,) and node_hold([n], [n, np.cross(t, n)]).freedoms == (1, 4, 5)
+    # a turning neither across the one held displacement nor about it cannot be put together
+    with pytest.raises(PartSolveRefused, match="cannot be put together"):
+        node_hold([n], [(n + t) / np.linalg.norm(n + t)], node=6)
 def test_a_sheet_loaded_in_its_plane_holds_at_a_simply_supported_edge_only_the_plane_translation_along_it():
     # a sheet across z: CalculiX's x and y are the drawing's; a clamped or pinned node holds both, an edge along y the y, along x the x
     holds = {0: Hold((1, 2, 3)), 1: Hold((2, 3, 4)), 2: Hold((1, 3, 5)), 3: Hold((1, 2, 3, 4, 5)), 4: Hold((1, 2, 3, 4, 5, 6))}
@@ -159,7 +181,7 @@ def test_an_unsymmetric_plate_simply_supported_slides_across_its_edges_and_defle
     navier = navier_clt(A, B, D, SIDE * 1e-3, -kpa * 1e3, x, y)  # a pressure on side A pushes along -z here
     w = solved.displacements[centre][2]
     assert w / navier == pytest.approx(1.0, abs=0.01)
-    # its edges slide across themselves: the middle of the edge x = 0 moves along x, and along neither y nor z
+    # its edges slide across themselves: the midpoint of the edge at x = 0 moves along x, and along neither y nor z
     edge = nearest(solved, (0.0, SIDE / 2, 0))
     moved = solved.displacements[edge]
     assert abs(moved[0]) > 1e-3 * abs(w) and abs(moved[1]) < 1e-9 * abs(w) and abs(moved[2]) < 1e-9 * abs(w)
@@ -248,10 +270,11 @@ def test_the_abaqus_and_ansys_files_hold_each_simply_supported_edge_as_calculix_
 
 
 @needs_gmsh
-def test_our_own_shell_holds_a_simply_supported_edge_along_the_parts_axes_and_refuses_one_along_none(plates):
+def test_our_own_shell_holds_a_simply_supported_edge_along_the_parts_axes_and_one_along_none_in_its_own(plates):
     """Our own shell (ADR-0182) takes the same holds in the part's axes: the unsymmetric plate deflects as Navier's laminate series and
-    its edge slides across itself, and the part flow answers it on our shell; an edge along no axis of the drawing is refused in words,
-    as our shell holds the part's axes only, and the part flow answers that part on CalculiX's shell (the test above)."""
+    its edge slides across itself, and the part flow answers it on our shell. An edge along no axis of the drawing is held in its own
+    axes (ADR-0169 amendment 18): the plate drawn turned deflects as drawn flat, and its supports carry the pressure; by default the part
+    flow still answers a static part held so on CalculiX's shell (the test above)."""
     from anisotropy_fea.part_shell import SOLVER, solve_on_our_shell
 
     path, mapped = plates["flat"]
@@ -266,7 +289,35 @@ def test_our_own_shell_holds_a_simply_supported_edge_along_the_parts_axes_and_re
     assert abs(moved[0]) > 1e-3 * abs(w) and abs(moved[1]) < 1e-9 * abs(w) and abs(moved[2]) < 1e-9 * abs(w)
     by_default = solve(path, mapped, setup(["W1"], angles, every_edge(mapped, "simply supported"), pressed(kpa)), element_size_mm=10.0)
     assert by_default.answer["solver"]["name"] == SOLVER and by_default.displacements[centre][2] == pytest.approx(w, rel=1e-9)
+    R = turn()
+    flat_path, flat_map = plates["flat"]
     turned_path, turned_map = plates["turned"]
-    with pytest.raises(PartSolveRefused, match="holds a node only along the part's axes"):
-        solve_on_our_shell(turned_path, turned_map, setup(["W1"], CROSS_PLY, every_edge(turned_map, "simply supported"), pressed(3.0),
-                                                          zero=tuple(turn() @ X)), element_size_mm=10.0)
+    flat = solve_on_our_shell(flat_path, flat_map, setup(["W1"], CROSS_PLY, every_edge(flat_map, "simply supported"), pressed(3.0)),
+                              element_size_mm=10.0)
+    turned = solve_on_our_shell(turned_path, turned_map, setup(["W1"], CROSS_PLY, every_edge(turned_map, "simply supported"), pressed(3.0),
+                                                                zero=tuple(R @ X)), element_size_mm=10.0)
+    assert any(hold.axes is not None for hold in held_nodes(turned.model, turned.setup)[1].values())
+    w_flat = flat.displacements[nearest(flat, (SIDE / 2, SIDE / 2, 0))] @ side_a_normal(flat_map)
+    w_turned = turned.displacements[nearest(turned, R @ np.array([SIDE / 2, SIDE / 2, 0]))] @ side_a_normal(turned_map)
+    assert w_turned / w_flat == pytest.approx(1.0, abs=1e-3)
+    total = 3.0e3 * (SIDE * 1e-3) ** 2
+    assert turned.answer["supports"][0]["force_N"] == pytest.approx(list(total * side_a_normal(turned_map)), abs=1e-6 * total)
+
+
+@needs_gmsh
+def test_a_plate_simply_supported_free_in_plane_drawn_turned_is_answered_by_our_shell_and_carried_by_its_edges(plates):
+    """ADR-0169 amendment 18: the plate turned in space, every edge held out of its plane alone and in the turn along it, is answered on
+    our shell, its edges carrying the pressure along the wall's normal and the holds that stop it in its plane carrying nothing; CalculiX,
+    asked for by name, is refused in words, as its transform of such a node lets the edge take a share of the load in the plane."""
+    from anisotropy_fea.part_shell import SOLVER
+
+    R = turn()
+    path, mapped = plates["turned"]
+    stated = setup(["W1"], CROSS_PLY, every_edge(mapped, "simply supported, free in plane"), pressed(3.0), zero=tuple(R @ X))
+    solved = solve(path, mapped, stated, element_size_mm=10.0)
+    assert solved.answer["solver"]["name"] == SOLVER
+    total = 3.0e3 * (SIDE * 1e-3) ** 2
+    assert solved.answer["supports"][0]["force_N"] == pytest.approx(list(total * side_a_normal(mapped)), abs=1e-6 * total)
+    assert named(solved.answer, "held as a whole")["passed"]
+    with pytest.raises(PartSolveRefused, match="our own shell answers it"):
+        solve(path, mapped, stated, element_size_mm=10.0, shell="calculix")

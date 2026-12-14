@@ -580,11 +580,11 @@
    "doors": [
     "part_planner"
    ],
-   "words": "Hold edges, clamped (every translation and turn held), pinned (the translations held), simply supported (held out of the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it) or held in the freedoms the sentence names alone; it takes the place of the support those edges had.",
+   "words": "Hold edges, clamped (every translation and turn held), pinned (the translations held), simply supported (held out of the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it), simply supported, free in plane (held out of the wall's plane and against the turn along the edge, free in the wall's plane and to turn about the edge; a flat wall's edges only) or held in the freedoms the sentence names alone; it takes the place of the support those edges had.",
    "takes": {
     "edges": "the edge groups, by id: an end, the free edges of a wall, one edge of a wall's own outline (edge-W1-E2, such as a curved lower edge) or the bore of one hole (hole-W1-H1) a bolt, a pin or a spar goes through; a bore is clamped, pinned or held, never simply supported",
     "walls": "the walls whose edges in those groups are held, or null for all of them",
-    "holds": "clamped, pinned or simply supported, as the sentence says, in these words or the supports library's: an edge that rests or sits on a support, or is latched, is simply supported; one gripped, fixed, built in or bolted solidly or rigidly is clamped; one hinged is pinned. held when the sentence names the freedoms held or left free: \"simply supported, out-of-plane only\" holds the wall's normal alone (not simply supported, which also holds each edge along its own line), and \"built in against rotation but free to slide in the plane\" every freedom but the in-plane translations",
+    "holds": "clamped, pinned, simply supported or simply supported, free in plane, as the sentence says, in these words or the supports library's: an edge that rests or sits on a support, or is latched, is simply supported; one gripped, fixed, built in or bolted solidly or rigidly is clamped; one hinged is pinned. A simple support said free in its plane or out-of-plane only (\"simply supported, out-of-plane only\") is simply supported, free in plane, and so is a flat wall's edge simply supported in a sentence that asks for buckling, unless the words hold it along its own line: a simple support holding a side that runs along the load would carry it. held when the sentence names the freedoms held or left free with no simple support: \"held out-of-plane only\" holds the wall's normal alone, and \"built in against rotation but free to slide in the plane\" every freedom but the in-plane translations",
     "freedoms": "with held, the freedoms held, of x, y and z (translations along the part's axes) and rx, ry and rz (turns about them), such as [\"z\"] for out-of-plane only on a wall lying in x and y; [] for any other kind and tool"
    },
    "input": null,
@@ -790,7 +790,7 @@
     "walls": "the one wall the point is on, by id",
     "at": "the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool",
     "edges": "when the sentence names the point only by an end or an edge of the wall (\"the loaded end of the web\", \"the free edge of the flange\"), the one edge group holding that edge, with at []: the point is read at the middle of the wall's edge there; null otherwise",
-    "quantities": "each height through the thickness the sentence asks the stresses at, as {\"what\": \"height\", \"text\": copied exactly as written, such as \"z = +h/4\", \"the top surface (z = +h/2)\", \"the mid-plane (z = 0)\" or \"z = 0.5 mm\"}; [] when it asks none"
+    "quantities": "each height through the thickness the sentence asks the stresses at, as {\"what\": \"height\", \"text\": copied exactly as written, such as \"z = -h/4\", \"the bottom face (z = -h/2)\", \"halfway through the thickness\" or \"z = 0.5 mm\"}; [] when it asks none"
    },
    "input": null,
    "route": null,
@@ -1161,8 +1161,8 @@
    "takes_for": {}
   },
   {
-   "id": "coupon_plate.row",
-   "name": "row",
+   "id": "coupon_plate.setting",
+   "name": "setting",
    "group": "coupon_plate",
    "kind": "changes",
    "fits": [
@@ -1172,9 +1172,87 @@
    "doors": [
     "planner"
    ],
-   "words": "Set a row of the form, by its key: a size, the material, a ply's angle, the element size.",
+   "words": "Set a row of how the model is tested and meshed, by its key: the test and its standard, the loading type and its value, the grips, the strain measurement, the element size.",
    "takes": {
-    "key": "the row's key, from those listed",
+    "key": "the row's key, from the rows listed with this tool",
+    "value": "the value as the sentence writes it, or a choice of the row's",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "row",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.size",
+   "name": "size",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Set a row of the coupon's or the plate's size, by its key: a length, a width, a thickness, a span, a hole's diameter, the tabs.",
+   "takes": {
+    "key": "the row's key, from the rows listed with this tool",
+    "value": "the value as the sentence writes it, or a choice of the row's",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "row",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.material",
+   "name": "material",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Set a row of the ply material or of the failure check, by its key: the library material, an own material's constants, G13 and G23, the failure criterion.",
+   "takes": {
+    "key": "the row's key, from the rows listed with this tool",
+    "value": "the value as the sentence writes it, or a choice of the row's",
+    "unit": "the unit written beside it, or null"
+   },
+   "input": null,
+   "route": null,
+   "carries": "row",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "coupon_plate.stack",
+   "name": "stack",
+   "group": "coupon_plate",
+   "kind": "changes",
+   "fits": [
+    "coupon",
+    "plate"
+   ],
+   "doors": [
+    "planner"
+   ],
+   "words": "Set a row of the plies, by its key: one ply's angle, whether the stack is mirrored, the ply thickness.",
+   "takes": {
+    "key": "the row's key, from the rows listed with this tool",
     "value": "the value as the sentence writes it, or a choice of the row's",
     "unit": "the unit written beside it, or null"
    },
@@ -3893,7 +3971,7 @@
    "doors": [
     "mcp"
    ],
-   "words": "The materials of Anisotropy's library, each with its dataset, its source's rights class, and whether a coupon setup can name it (the `library` row takes that id). Use material_values for a material's constants.",
+   "words": "The materials of Anisotropy's library, each with its dataset, the test environment its source measured it in (cold, room temperature, hot, or hot and wet after moisture uptake), its source's rights class, and whether a coupon setup can name it (the `library` row takes that id). Use material_values for a material's constants; for a part that runs hot and wet, name the dataset measured hot and wet.",
    "takes": {},
    "input": {
     "type": "object",
@@ -3937,7 +4015,7 @@
      },
      "dataset": {
       "type": "string",
-      "description": "A dataset_id of that material; leave out for its primary dataset"
+      "description": "A dataset_id of that material; leave out for its primary dataset. A material tested cold, hot or hot and wet has a dataset for each environment (list_materials gives each one's environment)"
      }
     },
     "required": [

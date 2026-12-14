@@ -30,7 +30,10 @@ as its elements shrink, and this one holds it the same at every mesh, however th
 
 Loads are nodal forces and moments in the global axes, and pressures and tractions on elements as their consistent nodal forces.
 Supports hold a node's dofs in the global axes at given values. The reactions are K u - f at the held dofs, moments included, so a
-support's forces and moments come out of the solve itself.
+support's forces and moments come out of the solve itself. A node may be held in axes of its own instead (ADR-0169 amendment 18), as on
+an edge that runs along no axis of the part: its six dofs are taken along its axes, u = R u_own with R the axes' rows turned into
+columns for the displacements and again for the rotations, the solve is of R' K R on them, and its held dofs are its own. Its reaction
+is R (R' (K u - f)) at those dofs, the support's force and moment turned back into the global axes.
 
 Two walls bonded face to face (ADR-0204) are each drawn at their own mid-surface, apart by half of each laminate's thickness. A node of
 the one (the tied node) lies over a point of the other's element (the tying point, at xi, eta there, with the element's bilinear
@@ -43,7 +46,7 @@ chosen. The reactions are T' (K u - f) at the held dofs.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -261,12 +264,48 @@ def glue_stresses(displacement: np.ndarray, glued: Sequence[Glued]) -> np.ndarra
     return out
 
 
-def tied_space(node_count: int, held_dofs: np.ndarray, ties: Sequence[Tie]) -> tuple[csr_matrix | None, np.ndarray, np.ndarray]:
-    """The space a solve works in (ADR-0204): `tie_transform`'s T (None without ties), the kept dofs, and the held dofs' places among
-    them, sorted. A tied node's dofs are not kept, so it cannot be held: the wall it is bonded to is held instead."""
-    if not ties:
+def own_axes_transform(node_count: int, axes: Mapping[int, np.ndarray]) -> csr_matrix:
+    """The map u = R u_own (6 n by 6 n, see the module): each node of `axes` (node -> (3, 3), its axes as rows, orthonormal) taken
+    along its own axes, its displacements and its rotations alike; every other node along the global axes."""
+    size = DOFS * node_count
+    plain = np.ones(node_count, dtype=bool)
+    rows, cols, values = [], [], []
+    for node, turned in axes.items():
+        Q = np.asarray(turned, dtype=float)
+        if not 0 <= node < node_count or Q.shape != (3, 3) or not np.allclose(Q @ Q.T, np.eye(3), atol=1e-9):
+            raise KernelError(f"node {node}'s own axes are not three unit directions at right angles to one another")
+        plain[node] = False
+        for half in (0, 3):
+            base = DOFS * node + half
+            for i in range(3):
+                for j in range(3):
+                    rows.append(base + i)
+                    cols.append(base + j)
+                    values.append(Q[j, i])  # u_global_i = sum over j of axis j's i-th component times u_own_j
+    diagonal = (DOFS * np.flatnonzero(plain)[:, None] + np.arange(DOFS)[None, :]).ravel()
+    rows, cols, values = [*rows, *diagonal], [*cols, *diagonal], [*values, *np.ones(diagonal.size)]
+    return coo_matrix((values, (rows, cols)), shape=(size, size)).tocsr()
+
+
+def tied_space(node_count: int, held_dofs: np.ndarray, ties: Sequence[Tie], axes: Mapping[int, np.ndarray] | None = None
+               ) -> tuple[csr_matrix | None, np.ndarray, np.ndarray]:
+    """The space a solve works in (ADR-0204): `tie_transform`'s T (None without ties or own axes), the kept dofs, and the held dofs'
+    places among them, sorted. A tied node's dofs are not kept, so it cannot be held: the wall it is bonded to is held instead. A node
+    held in `axes` of its own (see the module) is kept along them: T is then the ties' map times `own_axes_transform`'s on the dofs
+    kept, and its held dofs are its own."""
+    if not ties and not axes:
         return None, np.arange(DOFS * node_count), np.sort(np.asarray(held_dofs, dtype=int))
-    T, kept = tie_transform(node_count, ties)
+    if ties:
+        T, kept = tie_transform(node_count, ties)
+    else:
+        T, kept = None, np.arange(DOFS * node_count)
+    if axes:
+        tied = {tie.node for tie in ties}
+        if tied.intersection(axes):
+            raise KernelError(f"node {min(tied.intersection(axes))} is tied to another wall and held in its own axes: hold the wall it is "
+                              "bonded to instead")
+        R = own_axes_transform(node_count, axes)[kept][:, kept]
+        T = R if T is None else (T @ R).tocsr()
     position = np.full(DOFS * node_count, -1, dtype=int)
     position[kept] = np.arange(kept.size)
     held_dofs = np.asarray(held_dofs, dtype=int)
@@ -674,26 +713,28 @@ def facet_states(shell: FacetShell, displacement: np.ndarray, points=((0.0, 0.0)
 
 
 def solve_facet(shell: FacetShell, held: dict[tuple[int, int], float], forces: np.ndarray | None = None, pressure: np.ndarray | None = None,
-                traction: np.ndarray | None = None, ties: Sequence[Tie] = (), glued: Sequence[Glued] = ()) -> FacetSolution:
+                traction: np.ndarray | None = None, ties: Sequence[Tie] = (), glued: Sequence[Glued] = (),
+                axes: Mapping[int, np.ndarray] | None = None) -> FacetSolution:
     """Every node's displacements and rotations and the reactions, and every element's strains and section forces at its centroid.
-    `held` maps (node, dof) to the value it is held at, dof 0 to 5 in the global axes (u_x, u_y, u_z, theta_x, theta_y, theta_z);
-    `forces` (n, 6) are nodal forces (N) and moments (N m) in the global axes; `pressure` (ne,) and `traction` (ne, 3) are as
-    `facet_pressure_loads` and `facet_traction_loads` take them; `ties` bond nodes of one wall to another's elements (`Tie`), and a
-    tied node may not be held; `glued` bond them through an adhesive layer (`Glued`). A shell that can move as a rigid body is refused."""
+    `held` maps (node, dof) to the value it is held at, dof 0 to 5 in the global axes (u_x, u_y, u_z, theta_x, theta_y, theta_z), or
+    in the node's own axes where `axes` gives them (node -> (3, 3), its axes as rows; see the module); `forces` (n, 6) are nodal forces
+    (N) and moments (N m) in the global axes; `pressure` (ne,) and `traction` (ne, 3) are as `facet_pressure_loads` and
+    `facet_traction_loads` take them; `ties` bond nodes of one wall to another's elements (`Tie`), and a tied node may not be held;
+    `glued` bond them through an adhesive layer (`Glued`). A shell that can move as a rigid body is refused."""
     n = shell.node_count
     f = np.zeros((n, DOFS)) if forces is None else np.array(forces, dtype=float).reshape(n, DOFS)
     if pressure is not None:
         f += facet_pressure_loads(shell, pressure)
     if traction is not None:
         f += facet_traction_loads(shell, traction)
-    return solve_facet_many(shell, [(held, f)], ties, glued)[0]
+    return solve_facet_many(shell, [(held, f)], ties, glued, axes)[0]
 
 
 def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, int], float], np.ndarray]], ties: Sequence[Tie] = (),
-                     glued: Sequence[Glued] = ()) -> list[FacetSolution]:
+                     glued: Sequence[Glued] = (), axes: Mapping[int, np.ndarray] | None = None) -> list[FacetSolution]:
     """`solve_facet` for several loadings of one shell held at the same freedoms, its stiffness assembled and factored once (a setup's
     load cases, ADR-0169 amendment 13): each loading its held values (the same (node, dof) keys, each loading's own values) and its
-    nodal forces and moments (n, 6)."""
+    nodal forces and moments (n, 6); `axes`, the nodes held in their own, as `solve_facet` takes them."""
     n = shell.node_count
     if not loads:
         return []
@@ -712,7 +753,7 @@ def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, in
     held_dofs = np.array(sorted(DOFS * node + dof for node, dof in keys), dtype=int)
     if held_dofs.size and (held_dofs.min() < 0 or held_dofs.max() >= size or any(not 0 <= dof < DOFS for _, dof in keys)):
         raise KernelError("a held dof is not a dof of the shell")
-    T, kept, fixed = tied_space(n, held_dofs, ties)
+    T, kept, fixed = tied_space(n, held_dofs, ties, axes)
     K = (T.T @ K_all @ T).tocsr() if T is not None else K_all  # the tied nodes' dofs eliminated (ADR-0204): T' K T on the dofs kept
     size_kept = kept.size
     free = np.setdiff1d(np.arange(size_kept), fixed)
@@ -759,6 +800,8 @@ def solve_facet_many(shell: FacetShell, loads: Sequence[tuple[dict[tuple[int, in
         reaction = np.zeros(size)
         if T is not None:
             reaction[kept[fixed]] = residual[fixed]  # T' (K u - f): the held node's share of what it carries for the nodes tied to it
+            if axes:  # in a node's own axes, turned back into the global axes (see the module)
+                reaction[kept] = own_axes_transform(n, axes)[kept][:, kept] @ reaction[kept]
             u = T @ u
         else:
             reaction[fixed] = residual[fixed]

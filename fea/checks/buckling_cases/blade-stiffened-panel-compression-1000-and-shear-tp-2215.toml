@@ -1,0 +1,26 @@
+title = "A wing cover panel: an aluminium skin with six blade stiffeners, its ends simply supported, pressed along its length and sheared together"
+source = "NASA TP-2215 (Stroud, Greene and Anderson, 1984), Example 2, the metal blade-stiffened panel: 30 by 30 in, six blades 5 in apart and 1.352 in high, skin 0.084 in and blades 0.058 in thick (Figure 17 and the input of Figure 18, page 23), E = 10.5e6 psi and nu = 0.32 (page 23). Table V, page 27: for Nx = Nxy = 1000 lb/in, 842.67 lb/in of Nx in the skin and 581.84 in each blade, and 1000 lb/in of Nxy in the skin alone. Table VI, page 27: the factor on the applied load at buckling by VIPASA, a smeared-stiffener solution, EAL and STAGS; the mark is 1.5 %, three times the 0.5 % by which two programs differ where both print a value. Row Nx = 1000, Nxy = 1000 lb/in: EAL 0.6061, the smeared stiffener 0.6879."
+printed = "factor 0.6061 (EAL)"
+kind = "blade-stiffened panel"
+mark = 0.015
+element_size_mm = 12.7
+found = 0.600256
+held_to = 0.002
+
+[panel]
+length_in = 30.0
+width_in = 30.0
+blades = 6
+blade_height_in = 1.352
+skin_thickness_in = 0.084
+blade_thickness_in = 0.058
+E_psi = 10.5e6
+nu = 0.32
+
+[load]
+skin_Nx_lb_per_in = 842.67
+blade_Nx_lb_per_in = 581.84
+skin_Nxy_lb_per_in = 1000.0
+Nx_scale = 1.0
+Nxy_scale = 1.0
+factor = 0.6061

@@ -335,7 +335,8 @@ DEFAULT_MODES = {"frequencies": 6, "buckling": 4}  # `part_setup.DEFAULT_MODES`:
 def _held_at(support: dict[str, Any], item: dict[str, Any] | None, part_map: dict[str, Any]) -> tuple[str, ...] | str:
     """The freedoms a support holds at one place, in the attempt's own axes (`part_setup.held_freedoms`); a simply supported straight
     edge of a flat panel holds the normal, z, and its own line, x or y. A simply supported hole, or an edge of a part from a file, is
-    said in words: it is compared as it is written."""
+    said in words: it is compared as it is written. One simply supported free in plane holds the normal and the turn along its own
+    line, ry along x or rx along y."""
     holds = support.get("holds")
     if holds == "clamped":
         return FREEDOMS
@@ -346,14 +347,15 @@ def _held_at(support: dict[str, Any], item: dict[str, Any] | None, part_map: dic
     if holds == "symmetry":
         k = "xyz".index(support.get("normal", "z"))
         return tuple(sorted({FREEDOMS[k], *(FREEDOMS[3 + j] for j in range(3) if j != k)}, key=FREEDOMS.index))
-    if holds == "simply supported" and item is not None and _flat(part_map):
+    if holds in ("simply supported", "simply supported, free in plane") and item is not None and _flat(part_map):
+        free = holds != "simply supported"  # free in plane: the normal and the turn along the edge (ADR-0169 amendment 18)
         (x0, y0, _), (x1, y1, _) = _box(part_map)
         x, y = item["centre_mm"][0], item["centre_mm"][1]
         reach = SHARE * max(x1 - x0, y1 - y0)
         if min(abs(y - y0), abs(y - y1)) <= reach:
-            return ("x", "z")
+            return ("z", "ry") if free else ("x", "z")
         if min(abs(x - x0), abs(x - x1)) <= reach:
-            return ("y", "z")
+            return ("z", "rx") if free else ("y", "z")
     return str(holds)
 
 

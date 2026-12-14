@@ -26,8 +26,8 @@ def of_case(raw: dict, case: str | None, cases: tuple[str, ...] = (CASE_A, CASE_
 
 def case_plan(layup: str, quote: str, newtons: str) -> dict:
     return plan(step("layup", layup, value=layup),
-                step("row", "pulled by a force", key="control", value="force"),
-                step("row", quote, key="value", value=newtons, unit="kN"),
+                step("setting", "pulled by a force", key="control", value="force"),
+                step("setting", quote, key="value", value=newtons, unit="kN"),
                 step("run", "run it"),
                 step("answer", "tell me which ply fails first", question="Which ply fails first?"))
 
@@ -56,13 +56,13 @@ def test_a_layup_written_as_a_list_of_its_angles_is_one_step_where_a_row_for_eac
     sentence = (f"A coupon 250 mm long and 25 mm wide, plies from the bottom face up: {angles} degrees, 0.125 mm each. "
                 "E1 140 GPa, E2 9 GPa, G12 5 GPa, nu12 0.3, Xt 2200 MPa, Xc 1200 MPa, Yt 50 MPa, Yc 200 MPa, S 80 MPa, "
                 "pulled by a force of 20 kN. Run it and tell me the strain, the largest stress, the first ply to fail, its criterion and the margin.")
-    rows = [step("row", "250 mm long", key="length", value="250", unit="mm"), step("row", "25 mm wide", key="width", value="25", unit="mm"),
-            step("row", "0.125 mm each", key="ply_thickness", value="0.125", unit="mm"),
-            *(step("row", f"{name} {value} {unit}", key=f"own_{key}", value=value, unit=unit) for name, key, value, unit in (
+    rows = [step("size", "250 mm long", key="length", value="250", unit="mm"), step("size", "25 mm wide", key="width", value="25", unit="mm"),
+            step("stack", "0.125 mm each", key="ply_thickness", value="0.125", unit="mm"),
+            *(step("material", f"{name} {value} {unit}", key=f"own_{key}", value=value, unit=unit) for name, key, value, unit in (
                 ("E1", "E1", "140", "GPa"), ("E2", "E2", "9", "GPa"), ("G12", "G12", "5", "GPa"), ("Xt", "F1t", "2200", "MPa"),
                 ("Xc", "F1c", "1200", "MPa"), ("Yt", "F2t", "50", "MPa"), ("Yc", "F2c", "200", "MPa"), ("S", "F6", "80", "MPa"))),
-            step("row", "nu12 0.3", key="own_nu12", value="0.3"), step("row", "pulled by a force", key="control", value="force"),
-            step("row", "20 kN", key="value", value="20", unit="kN")]
+            step("material", "nu12 0.3", key="own_nu12", value="0.3"), step("setting", "pulled by a force", key="control", value="force"),
+            step("setting", "20 kN", key="value", value="20", unit="kN")]
     asks = [step("run", "Run it"), *(step("answer", words, question=f"What is {words}?") for words in
                                      ("the strain", "the largest stress", "the first ply to fail", "its criterion", "the margin"))]
     listed = planner.check_plan(plan(step("layup", angles, value=angles), *rows, *asks), sentence, COUPON)
@@ -72,7 +72,7 @@ def test_a_layup_written_as_a_list_of_its_angles_is_one_step_where_a_row_for_eac
     assert listed.steps[0]["line"] == "Layup, bottom ply first: [0/90]s → [45/-45/0/90/90/0/-45/45] (8 plies)"
     after = tools.change_setup(COUPON, planner.changes_of(listed.steps)).content["form"]
     assert [after[f"ply_{n}"] for n in range(1, 10)] == ["45", "-45", "0", "90", "90", "0", "-45", "45", ""]
-    plies = [step("row", angles, key=f"ply_{n}", value=a.strip()) for n, a in enumerate(angles.split(","), 1)]
+    plies = [step("stack", angles, key=f"ply_{n}", value=a.strip()) for n, a in enumerate(angles.split(","), 1)]
     by_rows = planner.check_plan(plan(*plies, *rows, *asks), sentence, COUPON)
     assert by_rows.reasons == [f"the plan has {8 + len(rows) + len(asks) + 2} steps with the checks the software adds; a plan has at most 24"]
 
@@ -106,7 +106,7 @@ def test_a_sentence_of_several_cases_plans_the_first_from_its_own_words():
     checked = planner.check_plan(PLAN_A, SENTENCE, COUPON)
     assert checked.ok, checked.reasons
     assert (checked.cases, checked.case) == ([CASE_A, CASE_B], CASE_A)
-    assert [s["tool"] for s in checked.steps] == ["layup", "row", "row", "check", "run", "qa", "answer"]
+    assert [s["tool"] for s in checked.steps] == ["layup", "setting", "setting", "check", "run", "qa", "answer"]
     assert checked.steps[0]["line"] == "Layup, bottom ply first: [0/90]s → [0/45/90]s (6 plies)"
 
 
@@ -242,8 +242,8 @@ LOADINGS = (A_TRAVEL, A_FORCE, B_TRAVEL, B_FORCE)
 
 def loading_plan(layup: str, control: str, quote: str, value: str, unit: str) -> dict:
     return plan(step("layup", layup, value=layup),
-                step("row", quote, key="control", value=control),
-                step("row", quote, key="value", value=value, unit=unit),
+                step("setting", quote, key="control", value=control),
+                step("setting", quote, key="value", value=value, unit=unit),
                 step("run", "Pull each coupon twice"),
                 step("answer", "Tell me the largest stress each time", question="What is the largest stress?"))
 

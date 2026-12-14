@@ -109,7 +109,7 @@ def test_a_coupon_sentence_is_its_sizes_and_fea_gets_the_rest_in_the_sentences_o
     assert out.ok, out.reasons
     assert [s["change"] for s in out.steps[1:3]] == [{"action": "set", "size": "length", "value": "300", "unit": "mm"},
                                                      {"action": "set", "size": "width", "value": "30", "unit": "mm"}]
-    assert out.steps[-1]["change"]["words"] == "IM7/8552 [0/90]2s, pull it 1 mm, tell me if it holds"
+    assert out.steps[-1]["change"]["words"] == "IM7/8552 [0/90]2s, pull it 1 mm and tell me if it holds"  # as written (amendment 4)
 
 
 def test_a_repair_sentence_is_the_engines_own_changes_with_numbers_as_numbers():
@@ -339,3 +339,33 @@ def test_a_lists_markers_are_no_numbers_and_a_size_no_step_drafts_is_still_asked
     out = check(drafted("plate", step("set", "300 mm", size="length", value="300", unit="mm"), fea=STATED_FEA), STATED)
     assert out.reasons == ["“200 mm” is in no step and in none of FEA's words: a size the sentence gives is drafted, or asked about"]
     assert draft.carried_to_fea("a coupon 300 mm long, [0/90]s", [], ["300 mm long"]) == ([], ["a coupon 300 mm long, [0/90]s"])
+
+
+LISTED = """I have a rectangular lid, 400 mm by 250 mm.
+
+**Stack.** Eight plies, each the same thickness: [0/45/-45/90]s.
+
+**Supports.** Clamped on the two long edges, free on the others.
+
+**Load.** A uniform pressure of 3 kPa on the top face.
+
+**For each of the two total thicknesses, 2 mm and 4 mm, give me:**
+1. the largest deflection;
+2. the largest fibre stress."""
+LISTED_FEA = ["Eight plies, each the same thickness: [0/45/-45/90]s", "Clamped on the two long edges, free on the others",
+              "A uniform pressure of 3 kPa on the top face", "the two total thicknesses, 2 mm and 4 mm", "the largest deflection",
+              "the largest fibre stress"]
+
+
+def test_feas_words_are_the_engineers_own_text_from_its_first_span_to_its_last():
+    """A made-up statement in paragraphs with a list (amendment 4): FEA is handed the text from its first span to its last as written,
+    the headings, line breaks, list markers and the lead-in that says the list is asked for each thickness, never the spans glued with
+    commas; the shape's sentence before them stays the CAD page's."""
+    out = check(drafted("plate", step("set", "400 mm by 250 mm", size="length", value="400", unit="mm"),
+                        step("set", "400 mm by 250 mm", size="width", value="250", unit="mm"), fea=LISTED_FEA), LISTED)
+    assert out.ok, out.reasons
+    words = out.steps[-1]["change"]["words"]
+    assert words == LISTED[LISTED.index("Eight plies"):].rstrip(".")
+    assert "**For each of the two total thicknesses, 2 mm and 4 mm, give me:**\n1. the largest deflection;" in words
+    assert "400 mm by 250 mm" not in words
+    assert draft.fea_message(["b c", "x y"]) == "b c, x y"  # no sentence: the spans in order, as a list

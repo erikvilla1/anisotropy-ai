@@ -48,7 +48,10 @@ How it is built (`solve_part`):
 - Supports hold an edge's nodes: clamped, all six freedoms; pinned, the three translations; simply supported, the displacement out of
   the wall's plane and along the edge, and the turning about the wall's in-plane normal to the edge, so that every point through the
   laminate's thickness keeps its place along the edge while the edge turns about its own line and slides across it in the wall's plane
-  (the edge of Navier's plate in first-order theory; `held_nodes`). A node on several supports' edges is held by all of them together
+  (the edge of Navier's plate in first-order theory; `held_nodes`); simply supported free in plane, the displacement out of the wall's
+  plane and the same turning alone, so that the edge also slides along itself, as a plate's edge is held in buckling, where a
+  support that stops the edge along itself takes a share of the load in the wall's plane (ADR-0169 amendment 18). A node held in one
+  displacement is held in axes whose first is that direction (`node_hold`). A node on several supports' edges is held by all of them together
   and its reaction counted with the first support that lists it. Each held node's freedoms are written in the part's axes where its
   held directions lie along them; otherwise in the node's own axes (`*TRANSFORM`), as on an edge that runs along no axis of the
   drawing. CalculiX holds a shell node's freedom in the part's axes at the node's own place on the
@@ -154,7 +157,7 @@ from .part_map import SCHEMA as MAP_SCHEMA
 from .part_map import TOUCH_MM
 from .part_map import _area_and_centre
 from .mesh import _shear_of, _shear_profile
-from .part_setup import FREEDOMS, HOLDS, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms, read_fracture_energies, read_law
+from .part_setup import FREEDOMS, HOLDS, SIMPLY_FREE, TSAI_WU_NEEDS, Adhesive, PartSetupRefused, check_part_setup, held_freedoms, read_fracture_energies, read_law
 from .part_mesh_quality import mesh_quality
 from .part_rigid import held_check, held_whole
 from .stopwatch import timed
@@ -206,11 +209,17 @@ POINT_REACH = 0.1  # a point stated on a wall may lie this share of the element 
 # a curved wall's straight-edged element stands up to h^2 / 8R off the surface drawn, under a tenth of h where the radius R is 1.25 h or more
 PROBLEMS_SAID = 3  # a setup that is not ready is refused naming this many of its problems, and how many more the check lists
 SIMPLY_SUPPORTED = "simply supported"
+SIMPLE = (SIMPLY_SUPPORTED, SIMPLY_FREE)  # the simple supports, which hold directions of the edge's own (ADR-0169 amendments 8 and 18)
 AXIS_ALIGNED = 1e-9  # a held direction lies along an axis of the part when its other two components are this small
 SPAN_RANK = 1e-6  # held directions span a dimension when its singular value is this share of the largest
+ACROSS = 1e-4  # a held turning lies across a held displacement, or a plane of turnings holds a direction, when their cosine is this
+# small: a direction is taken along a part's axis when it lies within 4.5e-5 radians of it (`AXIS_ALIGNED`), so two held at right
+# angles may meet at a cosine of that
 # Above this ratio of a wall's laminate thickness to the length of an edge held in its own axes, the edge's sinking through the thickness
 # (see the module) is past about 1 % of the deflection: 1.1 % at a tenth on the plate measured
 THICK_FOR_OWN_AXES = 0.1
+ONE_HELD_REFUSED = ("The part holds an edge free in its plane along no axis of the drawing, which CalculiX's shell holds at its brick's "
+                    "faces, where the edge takes a share of the load in the wall's plane: our own shell answers it")
 AXES_CHECK = "edges held in their own axes"
 DISTRIBUTIONS = ("uniform", "sine")  # how a pressure varies over its walls (see the module)
 SAME_PLANE = 1e-6  # a sine pressure's walls lie in one plane: their normals within this sine of each other
@@ -627,7 +636,12 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         if count > most:
             raise too_many_elements(count, most, model.element_size_mm, plies=plies if most < most_elements else None)
     if load_cases is not None:  # a setup's load cases, each on this one mesh (ADR-0169 amendment 13)
-        axes = chosen and any(hold.axes is not None for hold in held_nodes(model, stated)[1].values())
+        holds = held_nodes(model, stated)[1]
+        axes = chosen and any(hold.axes is not None for hold in holds.values()) and not one_held_own(holds)
+        if one_held_own(holds) and shell == "calculix" and not chosen:
+            raise PartSolveRefused(ONE_HELD_REFUSED)
+        if one_held_own(holds):
+            shell = "ours"
         if stated.analysis == "static" and stated.elements == "shell" and shell == "ours" and not axes:
             from .part_shell import solve_model_cases
 
@@ -651,8 +665,13 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
         from .part_solid import solve_solid
 
         return solve_solid(model, stated, part_map, stage, began, workdir, ccx)
-    if shell == "ours" and chosen and any(hold.axes is not None for hold in held_nodes(model, stated)[1].values()):
-        shell = "calculix"  # our shell holds a node only along the part's axes; CalculiX holds an edge in its own (ADR-0169 amendment 8)
+    holds = held_nodes(model, stated)[1]
+    if one_held_own(holds):  # a node held in its own axes in one displacement slides in CalculiX's transform (ADR-0169 amendment 18)
+        if shell == "calculix" and not chosen:
+            raise PartSolveRefused(ONE_HELD_REFUSED)
+        shell = "ours"
+    elif shell == "ours" and chosen and any(hold.axes is not None for hold in holds.values()):
+        shell = "calculix"  # CalculiX holds an edge in its own axes, as it was chosen to before our shell could (ADR-0169 amendment 8)
     if shell == "calculix" and has_core(stated):
         raise PartSolveRefused(CORE_SHELL_REFUSED)
     if shell == "calculix" and any(region.offset_m for region in stated.regions):
@@ -1080,16 +1099,16 @@ def read_setup(part_map: dict, setup: dict) -> Setup:
         seen.add(ident)
         holds = support.get("holds")
         freedoms = held_freedoms(support)
-        if holds not in HOLDS or (holds != SIMPLY_SUPPORTED and not freedoms):
-            raise PartSolveRefused(f"Support {ident} holds its edges clamped, pinned, simply supported, held in chosen freedoms or as a "
-                                   f"symmetry plane, not {holds!r}")
+        if holds not in HOLDS or (holds not in SIMPLE and not freedoms):
+            raise PartSolveRefused(f"Support {ident} holds its edges clamped, pinned, simply supported (along itself, or {SIMPLY_FREE}), "
+                                   f"held in chosen freedoms or as a symmetry plane, not {holds!r}")
         on = support.get("on")
         if not isinstance(on, list) or not on:
             raise PartSolveRefused(f"Support {ident} names no edge")
         pairs = tuple(edge(item, f"Support {ident}") for item in on)
         if len(set(pairs)) != len(pairs):
             raise PartSolveRefused(f"Support {ident} names an edge twice")
-        if holds in (SIMPLY_SUPPORTED, "symmetry") and any(pieces[p].area for _, p in pairs if p in pieces):
+        if holds in (*SIMPLE, "symmetry") and any(pieces[p].area for _, p in pairs if p in pieces):
             raise PartSolveRefused(f"Support {ident} holds a piece of a wall's area, which is clamped, pinned or held in chosen freedoms, "
                                    "not simply supported nor a symmetry plane")
         moves = support.get("moves_mm")
@@ -2570,20 +2589,25 @@ def held_nodes(model: PartModel, setup: Setup, whole: bool = True) -> tuple[dict
         taken.update(mine.tolist())
         owned[support.id] = mine
     holds = {node: node_hold(moves[node], turns[node], node) for node in moves}
+    for support in setup.supports:  # a move is set along the part's axes (ADR-0193 amendment 2), never along an edge's own
+        if support.moves_m is not None and any(holds[n].axes is not None for n in owned[support.id].tolist()):
+            raise PartSolveRefused(f"Support {support.id} moves its edges, and another support holds a node of them along an edge's own "
+                                   "axes, along which a move is not set: hold that node along the part's axes, or move another edge")
     return owned, (held_whole(model, setup, holds) if whole else holds)
 
 
 def held_directions(model: PartModel, support: Support) -> dict[int, tuple[list[np.ndarray], list[np.ndarray]]]:
     """The directions a support holds at each node of its edges, the displacements' and the turnings': clamped, every one; pinned, every
     displacement; simply supported, the wall's normal and the edge's tangent, and the turning about the wall's in-plane normal to the edge
-    (their cross product). The tangent at a node is the quadratic segment's own there, averaged over the segments that meet at it."""
+    (their cross product); simply supported free in plane, the wall's normal and that turning alone (ADR-0169 amendment 18). The tangent
+    at a node is the quadratic segment's own there, averaged over the segments that meet at it."""
     axes = np.eye(3)
     # clamped, pinned, held in chosen freedoms and a symmetry plane hold freedoms of the part's own axes (`Support.freedoms`, ADR-0193)
     stated = ([axes[d] for d in support.freedoms if d < 3], [axes[d - 3] for d in support.freedoms if d >= 3])
     out: dict[int, tuple[list, list]] = {}
     for pair in support.on:
         segments = model.edge_lines[pair]
-        if support.holds != SIMPLY_SUPPORTED:
+        if support.holds not in SIMPLE:
             for node in np.unique(segments).tolist():
                 out[node] = stated
             continue
@@ -2604,7 +2628,8 @@ def held_directions(model: PartModel, support: Support) -> dict[int, tuple[list[
             tangent = tangent - (tangent @ normal) * normal
             tangent = tangent / np.linalg.norm(tangent)
             moves, turns = out.get(node, ([], []))
-            out[node] = (moves + [normal, tangent], turns + [np.cross(tangent, normal)])
+            held = [normal, tangent] if support.holds == SIMPLY_SUPPORTED else [normal]
+            out[node] = (moves + held, turns + [np.cross(tangent, normal)])
     return out
 
 
@@ -2622,7 +2647,9 @@ def node_hold(moves: list[np.ndarray], turns: list[np.ndarray], node: int = -1) 
     """The freedoms that hold every direction given, and the axes they are along: the part's own where each held direction lies along one
     of them, as on an edge drawn along an axis; otherwise axes whose first ones span the held directions. Every displacement held and a
     turning about one or two directions: those directions first. A displacement in two directions held (a simply supported edge): the
-    free one first, so that the freedoms are the second and third, and the turning about the free one, the first."""
+    free one first, so that the freedoms are the second and third, and the turning about the free one, the first. A displacement in one
+    direction held (a simple support free in its plane, ADR-0169 amendment 18): that direction first, and the turnings held about
+    directions across it next, or about it and one direction across it."""
     held_moves, held_turns = _span(moves), _span(turns)
     along = [[int(np.argmax(np.abs(row))) for row in rows] if all(np.abs(row).max() > 1 - AXIS_ALIGNED for row in rows) else None
              for rows in (held_moves, held_turns)]
@@ -2644,12 +2671,69 @@ def node_hold(moves: list[np.ndarray], turns: list[np.ndarray], node: int = -1) 
     if held_moves.shape[0] == 2:
         free = np.cross(held_moves[0], held_moves[1])
         free = free / np.linalg.norm(free)
-        if held_turns.shape[0] > 1 or (held_turns.shape[0] == 1 and abs(float(held_turns[0] @ free)) < 1 - SPAN_RANK):
-            raise PartSolveRefused(f"The supports at node {node + 1} hold it in ways that cannot be put together: the turnings they hold "
-                                   "are not about the one direction its displacements are free in")
-        axes = np.array([free, held_moves[0], np.cross(free, held_moves[0])])
-        return _in_part_axes(Hold((2, 3, 4) if held_turns.shape[0] else (2, 3), axes))
-    raise PartSolveRefused(f"The supports at node {node + 1} hold its displacement in fewer than two directions")
+        count = held_turns.shape[0]
+        if count in (0, 3) or (count == 1 and abs(float(held_turns[0] @ free)) > 1 - SPAN_RANK):
+            axes = np.array([free, held_moves[0], np.cross(free, held_moves[0])])
+            return _in_part_axes(Hold({0: (2, 3), 1: (2, 3, 4), 3: (2, 3, 4, 5, 6)}[count], axes))
+        # where a simple support meets one free in its plane (amendment 18): the turnings about the free direction and one of the held
+        # displacements, that displacement second
+        about = np.cross(held_turns[0], held_turns[1]) if count == 2 else None
+        if about is not None and abs(float(about @ free)) < ACROSS * float(np.linalg.norm(about)):
+            second = np.cross(about, free)
+            second = second / np.linalg.norm(second)
+            return _in_part_axes(Hold((2, 3, 4, 5), np.array([free, second, np.cross(free, second)])))
+        raise PartSolveRefused(f"The supports at node {node + 1} hold it in ways that cannot be put together: the turnings they hold "
+                               "are not about the one direction its displacements are free in")
+    if held_moves.shape[0] == 1:
+        return _in_part_axes(_one_held(held_moves[0], held_turns, node))
+    raise PartSolveRefused(f"The supports at node {node + 1} hold its displacement in no direction, and turnings along none of the "
+                           "part's axes")
+
+
+def _one_held(normal: np.ndarray, held_turns: np.ndarray, node: int) -> Hold:
+    """A node held in one displacement, along `normal`, and in the turnings `held_turns` spans (`node_hold`): axes whose first is the
+    normal, the turnings about the second and third when they lie across it, about the first and second when it is one of them."""
+    count = held_turns.shape[0]
+    if count in (0, 3):
+        return Hold((1,) if count == 0 else (1, 4, 5, 6), _axes_from(normal))
+    if count == 1:
+        turn = held_turns[0]
+        along = abs(float(turn @ normal))
+        if along > 1 - SPAN_RANK:
+            return Hold((1, 4), _axes_from(normal))
+        if along < ACROSS:
+            turn = turn - float(turn @ normal) * normal
+            turn = turn / np.linalg.norm(turn)
+            return Hold((1, 5), np.array([normal, turn, np.cross(normal, turn)]))
+    else:
+        across = np.cross(held_turns[0], held_turns[1])
+        across = across / np.linalg.norm(across)
+        along = abs(float(across @ normal))
+        if along > 1 - SPAN_RANK:  # the turnings are about every direction across the normal
+            second = held_turns[0] - float(held_turns[0] @ normal) * normal
+            second = second / np.linalg.norm(second)
+            return Hold((1, 5, 6), np.array([normal, second, np.cross(normal, second)]))
+        if along < ACROSS:  # about the normal and one direction across it
+            second = np.cross(across, normal)
+            second = second / np.linalg.norm(second)
+            return Hold((1, 4, 5), np.array([normal, second, np.cross(normal, second)]))
+    raise PartSolveRefused(f"The supports at node {node + 1} hold it in ways that cannot be put together: the turnings they hold are "
+                           "neither across the one direction its displacement is held in nor about it")
+
+
+def _axes_from(first: np.ndarray) -> np.ndarray:
+    """Axes at right angles whose first is `first`, a unit direction: the second across it toward the part's axis it lies least along."""
+    second = np.cross(first, np.eye(3)[int(np.argmin(np.abs(first)))])
+    second = second / np.linalg.norm(second)
+    return np.array([first, second, np.cross(first, second)])
+
+
+def one_held_own(holds: dict[int, Hold]) -> bool:
+    """Whether a node is held in its own axes in one displacement alone (a simple support free in its plane on an edge along no axis of
+    the part, ADR-0169 amendment 18). CalculiX's transform of such a shell node lets its edge take a share of the load in the wall's
+    plane (the holds that stop the part as a whole carried 12 % of it on a square panel turned in space, `ONE_HELD_REFUSED`), so our
+    shell answers such a part, and CalculiX does not check it."""
+    return any(hold.axes is not None and sum(f <= 3 for f in hold.freedoms) == 1 for hold in holds.values())
 
 
 def _in_part_axes(hold: Hold) -> Hold:

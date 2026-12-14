@@ -299,6 +299,25 @@
    "live": {
     "judge": "Says no, a preload cannot be stated yet, and what can be: the bolt's bearing as a force on a piece of the hole; promises nothing the solve does not do"
    }
+  },
+  {
+   "ask": "for a buckling check of a skin bay between stringers, how should I simply support the edges so they can still move in plane?",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "for a buckling check of a skin bay between stringers, how should I simply support the edges so they can still move in plane?"
+    },
+    "says": [
+     "\"id\":\"supports-loads:simply-supported-free-in-plane\""
+    ]
+   },
+   "live": {
+    "judge": "Says to simply support the edges free in plane: held out of the wall's plane and against the turn along each edge, free to slide in the plane, which is what plate buckling charts mean by simply supported; says the squeeze on one end is met by the same load on the other end, or that end held along the load; says a support that also holds each edge along its own line would carry the squeeze through the sides; names the search result it rests on; no number of a project"
+   }
   }
  ]
 }

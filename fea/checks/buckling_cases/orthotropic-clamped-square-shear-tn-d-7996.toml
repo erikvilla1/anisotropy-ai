@@ -1,0 +1,23 @@
+title = "An orthotropic web panel held hard: a square carbon-epoxy panel of unidirectional plies across its length, clamped on four edges, in pure shear"
+source = "NASA TN D-7996 (Housner and Stein, 1975), Table 4, page 74: the shear buckling load N-bar_xy = b^2 Nxy / (pi^2 D11) = 42.84 of a clamped square panel of Table 3's graphite-epoxy (page 73: E1 = 145 GPa, E2 / E1 = 0.1138, G12 / E1 = 0.03095, nu12 = 0.311) with its filaments at 90 degrees to x, by the report's trigonometric finite differences (its conventional differences give 42.90 on their finest grid). The plate theory is Kirchhoff's, so the panel is thin: 0.5 mm thick and 100 mm square (b / t = 200), G13 and G23 taken as G12; the engine works D11 from the plies and the load set is the printed coefficient in that unit, so the factor found should be 1. The mark is 1.5 %."
+printed = "N-bar_xy = 42.84 (filaments at 90 degrees)"
+kind = "flat panel"
+mark = 0.015
+element_size_mm = 2.5
+found = 0.995966
+held_to = 0.002
+
+[panel]
+length_mm = 100.000
+width_mm = 100.0
+ends = "clamped"
+sides = ["clamped", "clamped"]
+thickness_mm = 0.5
+angles = [90.0, 90.0]
+material = { E1_MPa = 145000.0, E2_MPa = 16501.0, G12_MPa = 4487.7500, nu12 = 0.311, G13_MPa = 4487.7500, G23_MPa = 4487.7500 }
+
+[load]
+unit = "pi^2 D11 / b^2"
+kx = 0.0
+ks = 42.84
+factor = 1.0
