@@ -193,6 +193,11 @@ def test_before_a_part_is_held_the_stage_that_solves_names_the_layup_agent_when_
     held = orchestrator.settled_agents([stage(["fea"], "Solve", [])], {"cad", "layup", "fea"}, True)
     assert held[0]["agents"] == ["fea"], "a part that is held may already be laid up"
     assert orchestrator.settled_agents(["not a stage", {"agents": "fea"}], {"layup", "fea"}, False) == ["not a stage", {"agents": "fea"}]
+    # a stage that named the Composite agent in the Layup agent's place gets the Layup agent, and the Composite agent with no work leaves
+    swapped = orchestrator.settled_agents([shape, stage(["composite", "fea"], "Set the glass/epoxy material, hold and load it",
+                                                        ["A glass/epoxy channel", "held at one end", "50 N on the other"])],
+                                          {"cad", "composite", "layup", "fea"}, False)
+    assert [s["agents"] for s in swapped] == [["cad"], ["layup", "fea"]]
 
 
 def test_a_question_back_that_asks_a_second_thing_keeps_the_first_and_one_that_goes_on_with_or_is_kept_whole():

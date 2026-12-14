@@ -349,3 +349,13 @@ Not changed here: a sentence that names a part of the library with no size, list
 **Decision.** One sentence in `api/specialists/orchestrator/specialist.md`, with a made-up example (a channel). No bank question changes: the two questions' judges already read that no size is invented.
 
 **Evidence.** `tests/test_orchestrator.py -k words_are_the_fixtures` holds the new words. No evidence yet from a real model: the two questions are to be asked again.
+
+## Amendment 27, 2026-12-14 (amendment 24's two rules in the other order; not yet confirmed by the founder)
+
+**Context.** The answer checker's next run on main (49191721439) got a stage of the Layup, Composite and FEA agents for a part of a material family named in two words, with no constant, strength or criterion in the sentence. The model had named the Composite and FEA agents; amendment 24's first rule (the Composite agent leaves a stage that has the Layup agent and gives it no work) ran before its second (the Layup agent is added before a part is held), so the first found no Layup agent and left the Composite agent in.
+
+**Options.** Accept the Composite agent for a family name: rejected, a family name is no constant to work with, and the Layup agent's plan asks which material is meant. **Chosen:** run the second rule first.
+
+**Decision.** `orchestrator.settled_agents` adds the Layup agent, then settles the Composite agent. No word the orchestrator is told changes.
+
+**Evidence.** `tests/test_orchestrator.py`: a made-up stage of the Composite and FEA agents on a part not yet held comes out as the Layup and FEA agents. No evidence yet from a real model.

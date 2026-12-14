@@ -15,6 +15,8 @@ type Recorded = { read: { map: unknown; drawing: { walls: { id: string }[] } }; 
   /** a study of a size (ADR-0224): the values by element of the samples kept, by their number from 1; the design the model names, as
    * GET /v1/designs/{id} answers it; and the part drawn again at the size picked, as POST /v1/part-redrawings answers it */
   fields?: Record<string, unknown>; design?: { id: string; recipe: Record<string, unknown>; sizes: { name: string; value: number }[] }; redrawn?: unknown;
+  /** the part drawn from its description with what each move became, as POST /v1/part-drawings answers it (ADR-0172 amendment 13) */
+  drawn?: unknown;
   /** the study as the page sends it */ sweep?: unknown };
 const recorded = (name: string): Recorded => JSON.parse(readFileSync(`tests/fixtures/part-page/${name}.json`, "utf8"));
 const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
@@ -29,7 +31,8 @@ const FILE = Buffer.from("ISO-10303-21;\nHEADER;\nFILE_NAME('example wing');\nEN
 
 type Asked = { maps: Record<string, unknown>[]; plans: Record<string, unknown>[]; approvals: Record<string, unknown>[];
   solves: Record<string, unknown>[]; designs: Record<string, unknown>[]; repairs: Record<string, unknown>[]; analyzed: Record<string, unknown>[];
-  steps: { n: number; body: Record<string, unknown> }[]; searched: Record<string, unknown>[]; models: (string | null)[]; redrawings: Record<string, unknown>[] };
+  steps: { n: number; body: Record<string, unknown> }[]; searched: Record<string, unknown>[]; models: (string | null)[]; redrawings: Record<string, unknown>[];
+  drawings: Record<string, unknown>[] };
 /** A layup's design as the API answers it (ADR-0173), or a repair on a wall (slice 6): polled from its start to its end, or refused at its
  * start (422) with a sentence. */
 type Designing = { polls: Record<string, unknown>[] } | { refused: string };
@@ -39,7 +42,7 @@ type Repairing = Designing & { analyze?: Record<string, unknown> };
  * polled to its end, and the repair page's hand calculation of a repair opened there. */
 async function api(page: Page, part: Recorded, plans: unknown[], approval: Record<string, unknown>, polls = part.polls, design?: Designing,
   repair?: Repairing): Promise<Asked> {
-  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [], models: [], redrawings: [] };
+  const asked: Asked = { maps: [], plans: [], approvals: [], solves: [], designs: [], repairs: [], analyzed: [], steps: [], searched: [], models: [], redrawings: [], drawings: [] };
   let polled = 0, designPolled = 0, repairPolled = 0;
   const job = String(polls[0].job_id);
   const designs = design && "polls" in design ? design.polls : null;
@@ -72,6 +75,7 @@ async function api(page: Page, part: Recorded, plans: unknown[], approval: Recor
     }
     if (part.design && path === `/v1/designs/${part.design.id}`) return json(part.design);
     if (part.redrawn && path === "/v1/part-redrawings" && request.method() === "POST") { asked.redrawings.push(request.postDataJSON()); return json(part.redrawn); }
+    if (part.drawn && path === "/v1/part-drawings" && request.method() === "POST") { asked.drawings.push(request.postDataJSON()); return json(part.drawn); }
     if (path === `/v1/part-solves/${job}/model`) {  // the model solved, as the job wrote it for Abaqus or Ansys (ADR-0180)
       const program = new URL(request.url()).searchParams.get("program");
       asked.models.push(program);
@@ -254,7 +258,8 @@ test("a STEP file dropped is drawn with each wall's role; a sentence is planned,
   await page.waitForTimeout(300); // the first frame drawn, as the wing's spec waits
   for (const [dx, dy] of [[0, 0], [-40, 20], [40, -20], [-80, 40], [80, -40], [0, 40], [0, -40]]) {
     await page.mouse.click(middle.x + dx, middle.y + dy);
-    const picked = await expect.poll(() => model.getAttribute("data-picked"), { timeout: 2_000 }).not.toBe("").then(() => true, () => false);
+    // a click near an edge picks the edge (ADR-0172 amendment 13): the next spot is tried until a wall itself is picked
+    const picked = await expect.poll(() => model.getAttribute("data-picked"), { timeout: 2_000 }).toMatch(/^W[1-9]$/).then(() => true, () => false);
     if (picked) break;
   }
   const id = await model.getAttribute("data-picked");
@@ -2010,5 +2015,73 @@ test("what may change: asked under the design once it is the model's, each size 
   await study.getByTestId("part-study-to").fill("40");
   await expect(study.getByTestId("part-study-values")).toHaveText("The diameter of each lightening hole may change from 20 to 36 mm on this part, and 40 mm is outside that.");
   await expect(study.getByTestId("part-study-run")).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+// The design library's flat wing rib drawn with what each move became, its file read with the drawing's holes, edges and corners
+// (ADR-0167 amendment 18), and drawn again with its lightening holes 25 mm across: written by scripts/make-part-page-fixtures.py --drawn
+const RIB_DRAWN = JSON.parse(readFileSync("tests/fixtures/part-page/flat-wing-rib-drawn.json", "utf8"));
+
+test("a hole pointed at names itself; clicked on a part drawn from named sizes, it offers the sizes that draw it and draws the part again at one given there (ADR-0172 amendment 13)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const stand = Buffer.from("ISO-10303-21;\nEND-ISO-10303-21;\n").toString("base64");
+  const design = RIB_STUDY.design!;
+  const setup = { schema: "anisotropy.part-setup.v1", regions: [], supports: [], loads: [] };
+  const rib: Recorded = { read: RIB_DRAWN.read, setup, polls: [{ job_id: "none", state: "queued" }], design,
+    drawn: { ...RIB_DRAWN.drawn, run_id: null, file_base64: stand }, redrawn: { ...RIB_DRAWN.redrawn, run_id: null, file_base64: stand } };
+  const asked = await api(page, rib, [], {});
+  const kept = await keeping(page);
+  const id = "7c3b5e4a-9d6f-4a0c-9e83-2f4a5b6c7d8e";
+  kept.files.set(id, { file_base64: stand, name: "rib.step" });
+  kept.projects.set(id, { id, kind: "model", name: "rib.step", form_version: null, units: null, designation: null, last_check_run_id: null,
+    created_at: "2026-12-13T21:00:00Z", updated_at: "2026-12-13T21:00:00Z", jobs: [],
+    content: { model: { schema: "anisotropy.model.v1", part_map: RIB_DRAWN.read.map, setup, sources: {}, solve: null,
+      design: { id: design.id, sizes: Object.fromEntries(design.sizes.map((s) => [s.name, s.value])) }, drawn: design.recipe,
+      file: { name: "rib.step", bytes: 32, sha256: "0".repeat(64) } } } });
+  await page.goto(`/workspace/part?project=${id}`);
+  const model = page.getByTestId("part-model");
+  await expect(model).toHaveAttribute("data-drawn", "true");
+  await expect(model).toHaveAttribute("data-holes", "5");
+  await expect(model).toHaveAttribute("data-corners", "2");
+  await page.waitForTimeout(300); // the first frame drawn
+  // the pointer moved across the framed part until it is on one of the three lightening holes: where they fall on the screen is the
+  // view's framing; each spot is given a frame to answer
+  const middle = await framedMiddle(page);
+  let on: { x: number; y: number } | null = null;
+  for (let row = -6; row <= 6 && !on; row++) {
+    for (let col = -20; col <= 20 && !on; col++) {
+      const spot = { x: middle.x + 12 * col, y: middle.y + 10 * row };
+      await page.mouse.move(spot.x, spot.y);
+      const pointed = await expect.poll(() => model.getAttribute("data-pointed"), { timeout: 120, intervals: [40] }).toMatch(/^W1 H[2-4]$/).then(() => true, () => false);
+      if (pointed) on = spot;
+    }
+  }
+  expect(on).not.toBeNull();
+  const hole = (await model.getAttribute("data-pointed"))!.split(" ")[1];
+  const readout = page.getByTestId("part-picked");
+  await expect(readout).toHaveAttribute("data-pick", `W1 ${hole}`);
+  await expect(readout.getByTestId("part-picked-title")).toHaveText(`${hole} in W1`);
+  await expect(readout).toContainText("Round hole, 30 mm across");
+  await expect(readout.getByTestId("part-picked-sizes")).toHaveCount(0); // pointed at, it only names itself
+  // clicked: the sizes that draw it, read once from the description drawn with what each move became
+  await page.mouse.click(on!.x, on!.y);
+  await expect(model).toHaveAttribute("data-picked", `W1 ${hole}`);
+  await expect(readout.getByTestId("part-picked-sizes")).toHaveAttribute("data-state", "sizes");
+  expect(asked.drawings).toEqual([{ description: design.recipe }]);
+  const diameter = readout.locator('[data-size="hole_d_mm"]');
+  await expect(diameter).toContainText("The diameter of each lightening hole");
+  await expect(diameter.getByTestId("part-picked-size-value")).toHaveValue("30");
+  await expect(diameter).toContainText(`Also sizes ${["H2", "H3", "H4"].filter((h) => h !== hole).join(" and ")}.`);
+  await expect(readout.getByTestId("part-picked-size")).toHaveCount(4);
+  await expect(diameter.getByTestId("part-picked-size-draw")).toBeDisabled(); // nothing changed yet
+  // a size given there draws the part again at it, the setup carried over, as a size taken from a study is
+  await diameter.getByTestId("part-picked-size-value").fill("25");
+  await diameter.getByTestId("part-picked-size-draw").click();
+  await expect.poll(() => asked.redrawings.length).toBe(1);
+  expect(asked.redrawings[0]).toMatchObject({ sizes: { hole_d_mm: 25 }, design: design.id, description: design.recipe });
+  // the tree's size is the one drawn: the model names the design at 25 mm, the engineer's own from here on
+  await expect(page.getByTestId("part-tree-design").locator('[data-size="hole_d_mm"]')).toContainText("25");
+  await expect(page.getByTestId("part-tree-design").locator('[data-size="hole_d_mm"]')).toHaveAttribute("data-source", "said");
   expect(errors).toEqual([]);
 });
