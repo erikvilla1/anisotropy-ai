@@ -643,7 +643,29 @@ def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -
     decided = verdict_stated(question) or (APPROVAL.search(question).group(0) if APPROVAL.search(question) else None)
     if decided:
         return f"the question back decides (“{decided}”): it only asks which one is meant"
+    if asks_a_result(question):
+        return RESULT_ASKED_BACK
     return None
+
+
+# A question back that asks the engineer for what the work is to find ("How far does the cover deflect at its centre?", "Will the bracket
+# fail?"): the engineer's own question handed back to them (ADR-0139 amendment 4). A limit, an allowable or a target asked for is an input,
+# and "how much load", "does it hold at both ends" ask of the setup, so neither is read as one.
+_RESULT_ASKED = re.compile(
+    r"^\s*(?:and\s+|so\s+)?(?:"
+    r"how\s+(?:far|much)\s+(?:does|do|will|would|can)\b[^?]*\b(?:deflect|flex|bend|sag|deform|stretch|twist)(?:s|es)?\b"
+    r"|(?:does|do|will|would)\s+(?:it|this|that|the\s+\w+(?:\s+\w+){0,3})\s+(?:fail|break|buckle|crack|survive)\b"
+    r"|what\s+(?:is|are|will\s+be)\s+the\s+(?:(?:maximum|max|peak|largest|highest|resulting|centre|center|tip)\s+)*"
+    r"(?:deflection|displacement|stress|strain|margin|failure\s+load|buckling\s+load)\b"
+    r"(?!\s+(?:limit|allowable|allowed|criteri\w+|target|required|you\b|to\s+(?:use|apply|check|judge)))"
+    r")", re.IGNORECASE)
+RESULT_ASKED_BACK = ("the question back asks the engineer for a result, which the work is to find: it asks only for what the sentence "
+                     "leaves out, and otherwise the steps are planned")
+
+
+def asks_a_result(question: str) -> bool:
+    """Whether a question asked back asks for a result of the analysis and not for something the sentence left out."""
+    return _RESULT_ASKED.search(question) is not None
 
 
 def _change(tool: str, args: dict[str, Any]) -> dict[str, Any]:

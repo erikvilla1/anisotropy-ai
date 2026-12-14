@@ -56,6 +56,17 @@ test("fast mode's switch reaches the API's container and never a solver's, and t
   assert.match(vars, /"ANISOTROPY_ORCHESTRATOR_COST_CAP_USD": "0\.60"/);
 });
 
+test("the model tree's switches reach the API's container and never a solver's; the site plans a part's stages by their agents alone and leaves the other two off (ADR-0206 amendment 36)", () => {
+  const set = { ANISOTROPY_AGENTS_PLAN: "on", ANISOTROPY_PLATES_ON_MODEL: "on", ANISOTROPY_START_ON_MODEL: "on", DATABASE_URL: "postgresql://u:p@h/db" };
+  for (const name of ["ANISOTROPY_AGENTS_PLAN", "ANISOTROPY_PLATES_ON_MODEL", "ANISOTROPY_START_ON_MODEL"] as const) {
+    assert.equal(containerEnvironment(set)[name], "on");
+    assert.ok(!(name in solverEnvironment(set)), "a solver plans nothing and starts nothing");
+  }
+  const vars = readFileSync("wrangler.jsonc", "utf8");
+  assert.match(vars, /"ANISOTROPY_AGENTS_PLAN": "on"/);
+  assert.doesNotMatch(vars, /"ANISOTROPY_(PLATES|START)_ON_MODEL":/, "each waits for its own check and the founder's word");
+});
+
 test("the API's container is told to queue jobs only when the Worker has the queue", async () => {
   const { apiEnvironment, isSolverPath, solverEnvironment } = await import("../worker/routing");
   const env = { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_ACCESS_AUD: "aud", ANISOTROPY_JOBS_PER_USER_PER_DAY: "20" };

@@ -109,3 +109,17 @@ def test_a_number_the_sentence_writes_with_a_decimal_comma_may_be_written_with_a
     assert asked_back_reason("Is E1 135.6 GPa?", sentence) == "the question back writes 135.6, which the sentence does not"
     assert asked_back_reason("Is the ratio 0.9?", sentence) == "the question back writes 0.9, which the sentence does not"
     assert comma_numbers("loads of 1,500 N and 12,5 kN, holes at 10, 20 and 30 mm") == {D("1.500"), D("12.5")}
+
+
+def test_a_question_back_that_asks_the_engineer_for_a_result_is_refused_and_one_for_an_input_stands():
+    """ADR-0139 amendment 4, on made-up cases: the work finds a result, the engineer gives what the sentence left out."""
+    from anisotropy_api.planner import RESULT_ASKED_BACK
+    sentence = "a lid 400 x 300 mm, clamped all round, under a pressure of 2 kPa"
+    for asked in ("How far does the clamped lid deflect at its centre under the pressure?", "How much will the shelf sag under the books?",
+                  "Will the bracket fail under that load?", "Does the lid buckle?", "What is the maximum deflection at the centre of the lid?",
+                  "What is the peak stress in the skin?"):
+        assert asked_back_reason(asked, sentence) == RESULT_ASKED_BACK, asked
+    for asked in ("How thick is the lid?", "What is the deflection limit you work to?", "What is the stress allowable to judge it by?",
+                  "How much load does the shelf carry?", "Does the lid hold at all four edges?", "Which edge is clamped?",
+                  "Which deflection do you want: at the centre or at the free edge?", "What pressure does it see?"):
+        assert asked_back_reason(asked, sentence) is None, asked

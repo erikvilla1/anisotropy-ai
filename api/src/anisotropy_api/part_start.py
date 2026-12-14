@@ -51,7 +51,8 @@ from anisotropy_engine.shape_standing import drawn_standing
 from . import specialists, tool_list
 from .derived import INPUTS as RELATIONS
 from .derived import KNOWN, Derived, NotDerived, _same, derive, inputs_of
-from .planner import Checked, Planned, _decimal, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with, said_back
+from .planner import (RESULT_ASKED_BACK, Checked, Planned, _decimal, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with,
+                      said_back)
 from .planner_kinds import _count, _number, _step
 from .proposals import UNREAD_REASONS, _plain, numbers_written, unit_named
 
@@ -449,6 +450,15 @@ def shape_question_reason(question: str) -> str | None:
             "the shape the statement gives, and ask only where its sizes fit two readings of the shape")
 
 
+def _question_reason(question: str, sentence: str) -> str | None:
+    """Why a question back cannot stand: every planner's rules, with the shape's own words where the fault is a result asked for (the
+    general rule of ADR-0139 amendment 4 finds some of them first, and the shape's reason says what to do here instead)."""
+    reason = asked_back_reason(question, sentence)
+    if reason in (None, RESULT_ASKED_BACK):
+        return shape_question_reason(question) or reason
+    return reason
+
+
 def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None, designs: list[dict[str, Any]] | None = None,
                 recipes: dict[str, dict[str, Any]] | None = None) -> Checked:
     """The checks the steps pass before they are kept (the header's rules). The steps when kept: the panel, with the whole drawn part's
@@ -460,7 +470,7 @@ def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None,
     out.unread = _unread(raw.get("unread"), statement, quoted)
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
-        reason = asked_back_reason(question, statement) or shape_question_reason(question)
+        reason = _question_reason(question, statement)
         if reason:
             out.reasons.append(reason)
             out.said = said_back(question, statement)
@@ -726,7 +736,7 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
     out.unread = _unread(raw.get("unread"), sentence, quoted)
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
-        reason = asked_back_reason(question, sentence) or shape_question_reason(question)
+        reason = _question_reason(question, sentence)
         if reason:
             out.reasons.append(reason)
             out.said = said_back(question, sentence)
