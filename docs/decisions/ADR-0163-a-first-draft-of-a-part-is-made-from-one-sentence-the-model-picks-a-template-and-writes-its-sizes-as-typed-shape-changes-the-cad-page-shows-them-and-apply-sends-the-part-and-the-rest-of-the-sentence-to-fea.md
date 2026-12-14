@@ -98,3 +98,16 @@
 **Decision.** `carried_to_fea`, `_pieces` and `_left_out` in `api/src/anisotropy_api/draft.py`, with `account.list_markers` shared with the stage card. A carried piece stands in for any span of FEA's it holds, and FEA's words stay in the sentence's order. A size no step drafts keeps amendment 1's reason. The draft bank gains a made-up plate stated with a bracket layup, numbered axes and a numbered list.
 
 **Evidence.** `cd api && uv run pytest -q tests/test_draft.py` with a test database: 24 passed. A made-up plate whose model spans leave out the layup's parenthesis and the axes is kept, and its words hold both once, in order. A length no step drafts is still refused with amendment 1's reason. "Please report: 1. ...; 2. ..." lists no number, and "set the load: 5. Then run it" still lists 5. The real model's draft of the new bank question has not been checked yet (UNVERIFIED).
+
+## Amendment 4, 2026-12-14 (FEA is handed the engineer's own text from its first span to its last; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-14: a plate stated whole in the start box, in paragraphs with bold labels and a numbered list, was drafted on the CAD page and handed to FEA as its spans joined by commas (`fea_message`). The sentences ran into one, the end of one glued to the start of the next by a comma, the labels went, and the lead-in that said the numbered list was asked for each of several thicknesses was not handed on at all, since no span held it. FEA's planner then read a run-on text that no longer said what the list was for.
+
+**Options.**
+1. *Ask the model to choose longer spans.* Rejected: a lead-in between two spans is no number, so amendment 3's check cannot see it is missing, and a model drops it again.
+2. *Hand FEA the whole sentence.* Rejected in amendment 2: the shape's words, before FEA's, would be read again as FEA's.
+3. *Hand FEA the engineer's text from the start of FEA's first span to the end of its last, as written (chosen).* Line breaks, headings, emphasis, list markers and every word between the spans stay. What comes before the first span (the shape's words) is not carried. A shape's words written between two of FEA's spans are handed on with them, as the engineer wrote them; the shape already holds them.
+
+**Decision.** Option 3, in `draft.fea_message(spans, sentence)`. Without the sentence, or where a span is not found in it, the spans are joined as a list as before.
+
+**Evidence.** `api/tests/test_draft.py::test_feas_words_are_the_engineers_own_text_from_its_first_span_to_its_last`: a made-up lid in paragraphs with a list. FEA gets the text from its first span on, with the lead-in "For each of the two total thicknesses ..." and the numbered items, and not the size sentence before. A coupon's one-line sentence keeps its "and" ("pull it 1 mm and tell me if it holds"). Both fail without the change; 20 passed, 5 skipped (a database).
