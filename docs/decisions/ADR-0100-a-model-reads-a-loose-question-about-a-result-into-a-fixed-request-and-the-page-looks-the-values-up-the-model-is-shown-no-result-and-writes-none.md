@@ -88,7 +88,7 @@
 
 ## Amendment 3, 2026-12-09 (a row named as the setup already holds it changes nothing, so the question goes to the results; not yet confirmed by the founder)
 
-**Context.** Found on the live site, 2026-12-09: on a solved plate, "the deflection at the centre of the plate (x = 50 mm, y = 50 mm) on the mid-plane (z = 0)" was not read as a question of the results. The page's patterns read "plate" as the test, so `modelAsksResults` sent the message to the setup's reader; the patterns then said "Got it: test: plate", left the setup as it was and marked the results as an earlier run's. A question without the word went to the results' reader and was answered.
+**Context.** Found on the live site, 2026-12-09: on a solved plate, a question of the deflection that named the plate, a point by its x and y, and a height was not read as a question of the results. The page's patterns read "plate" as the test, so `modelAsksResults` sent the message to the setup's reader; the patterns then said "Got it: test: plate", left the setup as it was and marked the results as an earlier run's. A question without the word went to the results' reader and was answered.
 
 **Options.** (1) Drop "plate" from the test's words. Rejected: "make it a plate" must still change the test. (2) Chosen: a row the patterns read counts only where it changes the setup (`changesRows`): a question of the results is read as one when the message opens as a question or changes no row; and with results shown, rows named as they already are leave the results and the chat as they were.
 

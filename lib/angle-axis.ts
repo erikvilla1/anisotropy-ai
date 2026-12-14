@@ -14,7 +14,7 @@ const REFERENCE = [
 const AXIS_OF: Record<string, "x" | "y"> = { x: "x", width: "x", y: "y", length: "y", load: "y", "loading direction": "y", pull: "y", span: "y" };
 /** A message whose x runs along the length or the load: its axes are the page's turned, so its x is the page's y. */
 const X_ALONG_LENGTH = /(?<![a-z0-9])x(?:[\s-]*axis)?\s+(?:runs\s+|is\s+|lies\s+|points\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?(?:length|load|loading direction|pull|span)\b/;
-/** A message that sets its own x and y ("take x and y along two edges", "the x axis along ..."). */
+/** A message that sets its own x and y ("let x and y follow the sides", "the x axis along ..."). */
 const OWN_AXES = /\b(?:take|let|choose|define|put|place)\s+(?:the\s+)?(?:axes\s+)?x\b|(?<![a-z0-9])x(?:\s+and\s+y)?(?:[\s-]*ax[ie]s)?\s+(?:runs?\s+|lies?\s+|is\s+|are\s+|points?\s+)?(?:along|parallel\s+to)\b|\bx[\s-]*axis\b/;
 
 /** Text as the API's guard compares it: one kind of minus and quote mark, spaces collapsed, lower case. */

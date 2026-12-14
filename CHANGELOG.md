@@ -732,6 +732,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 - The form's reading refuses a coupon too short for its strain measurement, instead of ending the setup check with no checklist (ADR-0046 amendment 9, after the founder's team asked whether a coupon can be "really big or really small"). A 0.5 mm coupon under D3039 raised `ValueError` in `intake.mesh_data`, where the 25 mm extensometer's partition line fell outside the coupon; `check_form` now reads the rule `spec.py` already held, that the strain measurement must fit between the tabs, before the rows are laid out, and names the rows in words. No maximum or minimum length is imposed: a size the standard questions is still only reported, and a mesh too large is ADR-0086 amendment 1's.
 
 ### Changed
+- Worked examples in the part tool's words, the plate theory and some tests and question banks are rewritten as made-up cases: the height examples a model is shown, the theory's measured cross-ply cases (now pointing to the decision record that holds the numbers), and the sentences of a few plate tests. No behaviour changes.
 - The day's cap on calls to the model per sign-in is 100 again after its one day at 200 (ADR-0139 amendment 2).
 - The day's cap on calls to the model per sign-in is 200 for 2026-12-13 only, then 100 again (ADR-0139 amendment 2, by the founder's word).
 - ADR-0144 amendment 17 gives its example of a layup listed as angles in plainer words; nothing it decides changes.

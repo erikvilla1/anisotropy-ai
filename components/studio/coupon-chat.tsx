@@ -1397,7 +1397,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const read = applyMessage(formRef.current, text);
     const { rows, notes: hiddenNotes, dropped } = withoutHidden(read.rows, offersAll()); // what the studio does not offer yet stays out (ADR-0089)
     // rows named as the setup already holds them change nothing, and with results shown they leave the results as they are: "the
-    // deflection at the centre of the plate" on a plate is no new setup
+    // sag in the middle of the panel" on a plate is no new setup
     const unchanged = !!shown.fields && Object.entries(rows).every(([key, value]) => formRef.current[key] === value);
     const understood = unchanged ? [] : understoodWithout(read.understood, dropped);
     const note = read.note;
