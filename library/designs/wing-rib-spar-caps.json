@@ -1,0 +1,277 @@
+{
+ "schema": "anisotropy.design.v1",
+ "id": "wing-rib-spar-caps",
+ "name": "Wing rib notched for spar caps",
+ "called": [
+  "notched wing rib",
+  "notched rib",
+  "rib notched for spar caps",
+  "rib notched for the spar caps",
+  "capstrip rib",
+  "rib with spar cap notches",
+  "wing rib",
+  "rib"
+ ],
+ "kind": "plate",
+ "words": "A wing rib notched at its upper and its lower surface where each spar's caps (cap strips) pass, so the rib runs whole from nose to tail between the spars' shear webs, with lightening holes between the notches. Also called a notched rib or a capstrip rib.",
+ "source": "ours",
+ "licence": "ours",
+ "sizes": [
+  {
+   "name": "chord_mm",
+   "role": "the chord, leading edge to trailing edge, along x",
+   "value": 450,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "camber_percent",
+   "role": "the airfoil's camber, its largest, in percent of the chord (the first digit of a NACA four-digit airfoil)",
+   "value": 0,
+   "unit": "percent",
+   "came_from": "rule"
+  },
+  {
+   "name": "camber_position_percent",
+   "role": "where the airfoil's camber is largest, in percent of the chord from the leading edge (ten times the second digit)",
+   "value": 0,
+   "unit": "percent",
+   "came_from": "rule"
+  },
+  {
+   "name": "thickness_percent",
+   "role": "the airfoil's thickness, its largest, in percent of the chord (the last two digits)",
+   "value": 12,
+   "unit": "percent",
+   "came_from": "rule"
+  },
+  {
+   "name": "front_spar_at_mm",
+   "role": "the front spar's caps' centre from the leading edge, along the chord",
+   "value": 112.5,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "rear_spar_at_mm",
+   "role": "the rear spar's caps' centre from the leading edge, along the chord",
+   "value": 292.5,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "cap_width_mm",
+   "role": "the width of each spar cap notch, along the chord",
+   "value": 12,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "cap_depth_mm",
+   "role": "the depth of each spar cap notch, into the rib from its surface",
+   "value": 3,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "hole_d_mm",
+   "role": "the diameter of each lightening hole",
+   "value": 30,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "hole_count",
+   "role": "how many lightening holes",
+   "value": 3,
+   "unit": "count",
+   "came_from": "rule"
+  },
+  {
+   "name": "hole_pitch_mm",
+   "role": "the spacing between lightening holes, centre to centre, along the chord",
+   "value": 42.5,
+   "unit": "mm",
+   "came_from": "rule"
+  },
+  {
+   "name": "first_hole_at_mm",
+   "role": "the first lightening hole's centre from the leading edge, on the camber line",
+   "value": 160,
+   "unit": "mm",
+   "came_from": "rule"
+  }
+ ],
+ "recipe": {
+  "schema": "anisotropy.drawn-part.v2",
+  "sizes": {
+   "chord_mm": 450,
+   "camber_percent": 0,
+   "camber_position_percent": 0,
+   "thickness_percent": 12,
+   "front_spar_at_mm": 112.5,
+   "rear_spar_at_mm": 292.5,
+   "cap_width_mm": 12,
+   "cap_depth_mm": 3,
+   "hole_d_mm": 30,
+   "hole_count": 3,
+   "hole_pitch_mm": 42.5,
+   "first_hole_at_mm": 160
+  },
+  "moves": [
+   {
+    "id": "web",
+    "move": "sheet",
+    "outline": {
+     "is": "airfoil",
+     "naca": {
+      "camber_percent": {
+       "size": "camber_percent"
+      },
+      "camber_position_percent": {
+       "size": "camber_position_percent"
+      },
+      "thickness_percent": {
+       "size": "thickness_percent"
+      }
+     },
+     "chord_mm": {
+      "size": "chord_mm"
+     }
+    }
+   },
+   {
+    "id": "front-cap-upper",
+    "move": "cutout",
+    "in": "web",
+    "from": "upper",
+    "shape": {
+     "is": "rectangle",
+     "width_mm": {
+      "size": "cap_width_mm"
+     },
+     "height_mm": {
+      "size": "cap_depth_mm",
+      "times": 2
+     }
+    },
+    "at_mm": [
+     {
+      "size": "front_spar_at_mm"
+     },
+     0
+    ]
+   },
+   {
+    "id": "front-cap-lower",
+    "move": "cutout",
+    "in": "web",
+    "from": "lower",
+    "shape": {
+     "is": "rectangle",
+     "width_mm": {
+      "size": "cap_width_mm"
+     },
+     "height_mm": {
+      "size": "cap_depth_mm",
+      "times": 2
+     }
+    },
+    "at_mm": [
+     {
+      "size": "front_spar_at_mm"
+     },
+     0
+    ]
+   },
+   {
+    "id": "rear-cap-upper",
+    "move": "cutout",
+    "in": "web",
+    "from": "upper",
+    "shape": {
+     "is": "rectangle",
+     "width_mm": {
+      "size": "cap_width_mm"
+     },
+     "height_mm": {
+      "size": "cap_depth_mm",
+      "times": 2
+     }
+    },
+    "at_mm": [
+     {
+      "size": "rear_spar_at_mm"
+     },
+     0
+    ]
+   },
+   {
+    "id": "rear-cap-lower",
+    "move": "cutout",
+    "in": "web",
+    "from": "lower",
+    "shape": {
+     "is": "rectangle",
+     "width_mm": {
+      "size": "cap_width_mm"
+     },
+     "height_mm": {
+      "size": "cap_depth_mm",
+      "times": 2
+     }
+    },
+    "at_mm": [
+     {
+      "size": "rear_spar_at_mm"
+     },
+     0
+    ]
+   },
+   {
+    "id": "lightening",
+    "move": "cutout",
+    "in": "web",
+    "from": "camber",
+    "shape": {
+     "is": "round",
+     "diameter_mm": {
+      "size": "hole_d_mm"
+     }
+    },
+    "at_mm": [
+     {
+      "size": "first_hole_at_mm"
+     },
+     0
+    ],
+    "repeat": {
+     "count": {
+      "size": "hole_count"
+     },
+     "step_mm": [
+      {
+       "size": "hole_pitch_mm"
+      },
+      0
+     ]
+    }
+   }
+  ]
+ },
+ "model": null,
+ "step": null,
+ "reads_as": {
+  "kind": "plate",
+  "walls": [
+   [
+    450,
+    54.016
+   ]
+  ],
+  "holes": 3,
+  "fills": [
+   0.68
+  ]
+ }
+}

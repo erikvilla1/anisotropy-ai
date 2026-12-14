@@ -3,6 +3,7 @@
  "id": "flat-wing-rib",
  "name": "Flat wing rib",
  "called": [
+  "flat rib",
   "rib",
   "wing rib",
   "airfoil rib",
@@ -11,7 +12,7 @@
   "bulkhead"
  ],
  "kind": "plate",
- "words": "A flat rib of a wing: one web cut to the wing's airfoil, with round holes for two tube spars and a row of lightening holes between them. Also called a wing rib, an airfoil rib, a former or a wing bulkhead; used in small aircraft and drone (UAV) wings to hold the skin's shape and carry it to the spars.",
+ "words": "A flat rib of a wing: one web cut to the wing's airfoil, with round holes for its two tube spars, the front spar and the rear spar, and a row of lightening holes between them. Also called a wing rib, an airfoil rib, a former or a wing bulkhead; used in small aircraft and drone (UAV) wings to hold the skin's shape and carry it to the spars.",
  "source": "ours",
  "licence": "ours",
  "sizes": [
@@ -23,15 +24,36 @@
    "came_from": "rule"
   },
   {
+   "name": "camber_percent",
+   "role": "the airfoil's camber, its largest, in percent of the chord (the first digit of a NACA four-digit airfoil)",
+   "value": 0,
+   "unit": "percent",
+   "came_from": "rule"
+  },
+  {
+   "name": "camber_position_percent",
+   "role": "where the airfoil's camber is largest, in percent of the chord from the leading edge (ten times the second digit)",
+   "value": 0,
+   "unit": "percent",
+   "came_from": "rule"
+  },
+  {
+   "name": "thickness_percent",
+   "role": "the airfoil's thickness, its largest, in percent of the chord (the last two digits)",
+   "value": 12,
+   "unit": "percent",
+   "came_from": "rule"
+  },
+  {
    "name": "front_spar_at_mm",
-   "role": "the front spar hole's centre from the leading edge, on the chord line",
+   "role": "the front spar hole's centre from the leading edge, on the camber line",
    "value": 112.5,
    "unit": "mm",
    "came_from": "rule"
   },
   {
    "name": "rear_spar_at_mm",
-   "role": "the rear spar hole's centre from the leading edge, on the chord line",
+   "role": "the rear spar hole's centre from the leading edge, on the camber line",
    "value": 292.5,
    "unit": "mm",
    "came_from": "rule"
@@ -66,7 +88,7 @@
   },
   {
    "name": "first_hole_at_mm",
-   "role": "the first lightening hole's centre from the leading edge, on the chord line",
+   "role": "the first lightening hole's centre from the leading edge, on the camber line",
    "value": 160,
    "unit": "mm",
    "came_from": "rule"
@@ -76,6 +98,9 @@
   "schema": "anisotropy.drawn-part.v2",
   "sizes": {
    "chord_mm": 450,
+   "camber_percent": 0,
+   "camber_position_percent": 0,
+   "thickness_percent": 12,
    "front_spar_at_mm": 112.5,
    "rear_spar_at_mm": 292.5,
    "spar_d_mm": 20,
@@ -90,7 +115,17 @@
     "move": "sheet",
     "outline": {
      "is": "airfoil",
-     "naca": "0012",
+     "naca": {
+      "camber_percent": {
+       "size": "camber_percent"
+      },
+      "camber_position_percent": {
+       "size": "camber_position_percent"
+      },
+      "thickness_percent": {
+       "size": "thickness_percent"
+      }
+     },
      "chord_mm": {
       "size": "chord_mm"
      }
@@ -100,6 +135,7 @@
     "id": "front-spar",
     "move": "cutout",
     "in": "web",
+    "from": "camber",
     "shape": {
      "is": "round",
      "diameter_mm": {
@@ -117,6 +153,7 @@
     "id": "rear-spar",
     "move": "cutout",
     "in": "web",
+    "from": "camber",
     "shape": {
      "is": "round",
      "diameter_mm": {
@@ -134,6 +171,7 @@
     "id": "lightening",
     "move": "cutout",
     "in": "web",
+    "from": "camber",
     "shape": {
      "is": "round",
      "diameter_mm": {

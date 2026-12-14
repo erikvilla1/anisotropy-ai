@@ -10,7 +10,7 @@ import type { PartMatch, Plan } from "./studio-api";
 import type { Sources } from "./one-tree";
 import { draftsPlate, type WorkspaceAsk } from "./draft";
 import { isQuestion } from "./ask-words";
-import { readJoint, readRepair, saysNoWord } from "./work-intent";
+import { nameAt, readJoint, readRepair, saysNoWord } from "./work-intent";
 
 const NUMBER = String.raw`\d+(?:[.,]\d+)?`;
 const UNIT = String.raw`\s*(?:mm|cm|m|in|inch|inches|millimet(?:er|re)s?|centimet(?:er|re)s?|met(?:er|re)s?)\b(?!\s*\/)`;
@@ -43,9 +43,7 @@ export function startsAPart(text: string, ask: WorkspaceAsk): boolean {
  * wing, and "repair the C-channel" a repair. `route` reads the words before the name as the start box reads a whole statement. A name
  * the statement does not spell as the library does changes nothing. */
 export function namedDesignStarts(text: string, named: string | null, route: (words: string) => WorkspaceAsk): boolean {
-  const name = named?.trim().toLowerCase();
-  if (!name) return false;
-  const at = text.toLowerCase().search(new RegExp(`(?<![a-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "[\\s-]+")}`));
+  const at = nameAt(text, named);
   if (at < 0) return false;
   const before = text.slice(0, at);
   if (readRepair(before) || readJoint(before)) return false;

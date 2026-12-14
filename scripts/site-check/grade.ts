@@ -2,7 +2,7 @@
  * not hold says why, with the criterion of the `chat-answer-quality` skill it fails. The model judge grades the rest afterwards, and
  * only answers that pass every check here. */
 import { bannedIn } from "../../lib/studio-copy";
-import { FEA_KINDS, workspace } from "../../lib/workspaces";
+import { FEA_KINDS, PART_HREF, PART_TITLE, workspace } from "../../lib/workspaces";
 import type { Question } from "../../tests/assistant-questions/harness";
 import { contractFaults, planFaults, UNAPPROVED, type PlanSeen } from "../../tests/assistant-questions/plan-faults";
 import type { CardPlan } from "./chat";
@@ -106,6 +106,7 @@ export const LIVE_DIFFERS: Readonly<Record<string, string>> = {
 export const OPENS: Readonly<Record<string, string>> = {
   ...Object.fromEntries((["laminate", "cad", "fea"] as const).map((id) => [workspace(id).title, workspace(id).href])),
   ...Object.fromEntries(FEA_KINDS.filter((k) => k.href).map((k) => [k.title, k.href!])),
+  [PART_TITLE]: PART_HREF, // a part of the design library, started from a sentence (ADR-0215 amendment 5)
 };
 
 /** Every fixed check an answer does not hold. `modelRead`: whether the site read the question with a model, so the page's own expected
