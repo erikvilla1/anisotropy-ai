@@ -71,19 +71,31 @@ def digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
 
 
+# The site's switches of how a statement is worked (`settings.py`), by the run's own name for each: a stage planned by its agents alone
+# (ADR-0206 amendment 11), a plate stated with its sizes started on the one model (amendment 16), and a statement that names no section
+# worked there too (amendment 33). The runner works each as the live site does unless the run names it (ADR-0212 amendment 6).
+SITE_SWITCHES = {"agents_plan": "ANISOTROPY_AGENTS_PLAN", "plates_on_model": "ANISOTROPY_PLATES_ON_MODEL",
+                 "start_on_model": "ANISOTROPY_START_ON_MODEL"}
+
+
 def as_the_site(args: argparse.Namespace) -> argparse.Namespace:
-    """The run's fast-mode calls and request cap, the live site's where the run does not say (`site_setting`), checked as the site
-    checks them at startup (`settings.fast_features`). A batch run asks at standard speed where the site asks for fast mode: fast mode
+    """The run's switches, fast-mode calls and request cap, the live site's where the run does not say (`site_setting`), checked as
+    the site checks them at startup (`settings.agents_plan`, `plates_on_model`, `start_on_model`, `fast_features`; the orchestrator
+    is on, as the runner works every statement as its stages). A batch run asks at standard speed where the site asks for fast mode: fast mode
     changes only how soon the same model answers, at twice the price, and a batch's answers have no time to measure; its cap is then
     the site's at standard prices (half), so a request stops after the same calls the site's would."""
-    from anisotropy_api.settings import fast_features
+    from anisotropy_api import settings
 
+    for name, variable in SITE_SWITCHES.items():  # a switch the run does not name is the site's, read as the site reads it at startup
+        if getattr(args, name, None) is None:
+            read = getattr(settings, name)
+            setattr(args, name, read({variable: site_setting(variable) or ""}, orchestrator_on=True))
     if getattr(args, "fast", None) is not None:
         return args
     site_fast = site_setting("ANISOTROPY_FAST_FEATURES") or ""
     named = getattr(args, "fast_features", None)
     slowed = named is None and bool(getattr(args, "batch", False)) and bool(site_fast.strip())
-    args.fast = fast_features({"ANISOTROPY_FAST_FEATURES": "" if slowed else site_fast if named is None else named}, args.model)
+    args.fast = settings.fast_features({"ANISOTROPY_FAST_FEATURES": "" if slowed else site_fast if named is None else named}, args.model)
     args.standard_for_batch = slowed
     if getattr(args, "cost_cap", None) is None:
         cap = float(site_setting("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD") or 0.30)
@@ -280,10 +292,13 @@ class TimedModel(StoredModel):
 class Attempt:
     """One problem worked as the customer would work it on the part's page, recorded for its grade (`practice_bank.graded`)."""
 
-    def __init__(self, problem: dict[str, Any], assistant: Any, tools: Tools, agents_plan: bool, cost_cap: Decimal):
+    def __init__(self, problem: dict[str, Any], assistant: Any, tools: Tools, agents_plan: bool, cost_cap: Decimal,
+                 start: dict[str, bool] | None = None):
         from part_setup_check import checker
 
         self.problem, self.assistant, self.tools, self.agents_plan, self.cost_cap = problem, assistant, tools, agents_plan, cost_cap
+        # what the deployment says of the start box (`/v1/assistant`): plates, and statements that name no section, on the one model
+        self.start = {"platesOnModel": False, "startOnModel": False, **(start or {})}
         self.checker = checker
         self.part: dict[str, Any] | None = None  # the map, the file and, for a drawn part, its description
         self.setup: dict[str, Any] | None = None  # the setup the page holds
@@ -363,21 +378,31 @@ class Attempt:
 
     # the start box --------------------------------------------------------------------------------------------------------------
     def _front_door(self, sentence: str, replies: list[str]) -> str:
-        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`): a part started where the words
-        name a design of the library before any other kind of work (ADR-0215), or where a plate is held or loaded at a point or a
-        corner (ADR-0206 amendment 27); a template's first draft asked for where the box reads one, opened on its CAD page when it is
-        made; a part started where the sentence states sizes, the statement carried whole to the part's page (the API works sentences
-        as stages, ADR-0206 amendment 9); a section opened or the three offered otherwise. The statement the part's page receives, or
-        `Ended` where it goes elsewhere."""
+        """The statement as the workspace's start box takes it (`chooser.tsx`, `start` and `draft`, the way `startWay` decides): a
+        part started where the words name a design of the library before any other kind of work (ADR-0215), where a plate is held or
+        loaded at a point or a corner (ADR-0206 amendment 27), where the deployment starts a plate stated with its sizes on the one model
+        (amendment 16), or where it works a statement that names no section there (amendment 33); a template's first draft asked for
+        where the box reads one, opened on its CAD page when it is made; a part started where the sentence states sizes, the statement
+        carried whole to the part's page (the API works sentences as stages, ADR-0206 amendment 9); a section opened or the three
+        offered otherwise. The statement the part's page receives, or `Ended` where it goes elsewhere."""
         self.at = "read"
         named = self.tools.named(sentence)
-        read = self.tools.shown({"kind": "start", "message": sentence, "named": named})
+        read = self._start_read(sentence, named)
         if read.get("namedDesign"):  # a statement that names a design of the library is that part, whatever else it would open (ADR-0215)
             self.record["start"] = {"design named": named}
             return sentence
         if read.get("needsAPart"):  # a plate held or loaded at a point or a corner, which its page cannot state (ADR-0206 amendment 27)
             self.record["start"] = {"held or loaded at a point": True}
             return sentence
+        if read.get("way") == "part-or-draft":  # a plate with its sizes, started on the one model where the deployment says so (amendment 16)
+            self.record["start"] = {"plate on the one model": True}
+            return sentence
+        if read.get("way") == "model":  # a statement that names no section, worked on the one model where the deployment says so (amendment 33)
+            self.record["start"] = {"unplaced, on the one model": True}
+            return sentence
+        if read.get("way") == "fea":  # a question that names no section, answered by the FEA assistant there
+            self.record["routed"] = "the fea page (the start box)"
+            raise Ended("the start box opened the fea page, not the part's agents")
         drafting = read["route"] == "draft"
         while drafting:
             plan = self._draft(sentence)
@@ -391,7 +416,7 @@ class Attempt:
             if not replies:
                 raise Ended("the start box asked back, and the problem has no reply left")
             sentence = with_answer(sentence, replies.pop(0))  # the answer goes with the sentence, to the drafter again
-            read = self.tools.shown({"kind": "start", "message": sentence})
+            read = self._start_read(sentence)
         if read["route"] == "too long":
             self.record["routed"] = "too long for the start box"
             raise Ended("the statement is too long for the start box")
@@ -400,6 +425,10 @@ class Attempt:
         where = read["asBefore"] if drafting else read["target"]
         self.record["routed"] = f"the {where} page (the start box)" if where else "the start box's three sections"
         raise Ended(f"the start box {'opened the ' + where + ' page' if where else 'offered the three sections'}, not the part's agents")
+
+    def _start_read(self, sentence: str, named: str | None = None) -> dict[str, Any]:
+        """The start box's reading of a statement (`practice-shown.ts`, `start`), with what the deployment says of the start."""
+        return self.tools.shown({"kind": "start", "message": sentence, "named": named, **self.start})
 
     def _draft(self, sentence: str) -> dict[str, Any]:
         """The first draft the start box asks for (`/v1/workspace/drafts`, ADR-0163): one call and one more with the reasons, on the
@@ -747,13 +776,14 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
     as_the_site(args)
     assistant = ClaudeAssistant(args.model, client=TimedModel(store), fast=args.fast)
     cap = Decimal(str(args.cost_cap))
+    start = {"platesOnModel": bool(args.plates_on_model), "startOnModel": bool(args.start_on_model)}
     done: dict[str, Any] = {}
     for n in range(MOST_ROUNDS):
         wanted: dict[str, dict[str, Any]] = {}
 
         def work(problem: dict[str, Any], wanted: dict[str, dict[str, Any]] = wanted) -> None:
             try:
-                done[problem["id"]] = attempt(problem, assistant, tools, args.agents_plan, cap).run()
+                done[problem["id"]] = attempt(problem, assistant, tools, args.agents_plan, cap, start).run()
             except Capture as capture:
                 wanted[capture.key] = capture.params
 
@@ -891,7 +921,12 @@ def run() -> int:
     parser.add_argument("--budget", type=float, default=1.0, help="the most this run may spend, in dollars")
     parser.add_argument("--batch", action="store_true", help="ask each round in a half-price batch: rounds wait on the batch, so a run takes hours")
     parser.add_argument("--model", default=os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or SITE_MODEL, help="the model the agents are given (default: the site's)")
-    parser.add_argument("--agents-plan", action="store_true", help="plan each working stage by its agents alone, as ANISOTROPY_AGENTS_PLAN=on does")
+    parser.add_argument("--agents-plan", action=argparse.BooleanOptionalAction, default=None,
+                        help="plan each working stage by its agents alone, as ANISOTROPY_AGENTS_PLAN=on does (default: as the site)")
+    parser.add_argument("--plates-on-model", action=argparse.BooleanOptionalAction, default=None,
+                        help="start a plate stated with its sizes on the one model, as ANISOTROPY_PLATES_ON_MODEL=on does (default: as the site)")
+    parser.add_argument("--start-on-model", action=argparse.BooleanOptionalAction, default=None,
+                        help="work a statement that names no section on the one model, as ANISOTROPY_START_ON_MODEL=on does (default: as the site)")
     parser.add_argument("--cost-cap", type=float, default=None,
                         help="the most one request's calls may cost (default: the live site's ANISOTROPY_ORCHESTRATOR_COST_CAP_USD, or the API's 0.30)")
     parser.add_argument("--fast-features", default=None,
@@ -956,6 +991,8 @@ def run() -> int:
     header = [f"# Practice run, {at:%Y-%m-%d %H:%M} UTC", "",
               f"Bank: {args.bank.name}, {len(problems)} problems{f' ({len(broken)} broken: ' + '; '.join(broken.values()) + ')' if broken else ''}. "
               f"Agents' model: {args.model}{' (each stage by its agents alone)' if args.agents_plan else ''}"
+              f"{'; plates start on the one model' if args.plates_on_model else ''}"
+              f"{'; a statement naming no section starts on the one model' if args.start_on_model else ''}"
               f"{'; fast mode on ' + ', '.join(args.fast) if args.fast else ''}"
               f"{' (standard speed in a batch, where the site asks for fast mode)' if getattr(args, 'standard_for_batch', False) else ''}"
               f"; a request's cap ${args.cost_cap:.2f}; judge: {JUDGE_MODEL}. "
@@ -969,6 +1006,7 @@ def run() -> int:
     scores = args.store / "scores.json"
     kept = json.loads(scores.read_text(encoding="utf-8")) if scores.exists() else []
     kept.append({"at": at.isoformat(), "label": args.label, "bank": args.bank.name, "model": args.model, "agents_plan": args.agents_plan,
+                 "plates_on_model": args.plates_on_model, "start_on_model": args.start_on_model,
                  "spent_usd": round(spend.dollars, 4), "score": score, "by_problem": {i: g["whole"] for i, g in grades.items()},
                  "not_ended": stopped, "time": bank.time_summary(tried, fit)})
     scores.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")

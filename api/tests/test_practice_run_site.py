@@ -114,3 +114,53 @@ def test_a_kept_answer_is_made_again_once_the_code_behind_it_changes(tmp_path):
     assert tools._kept("solve", {"setup": "same"}, make) == {"ratio": 1}, "the same code: kept"
     tools.code = {"solve": "fixed"}
     assert tools._kept("solve", {"setup": "same"}, make) == {"ratio": 2}, "a fix to the solver: made again"
+
+
+
+SWITCHED = """{
+  "vars": { "ANISOTROPY_ORCHESTRATOR": "on",
+            "ANISOTROPY_PLATES_ON_MODEL": "on",
+            "ANISOTROPY_AGENTS_PLAN": "off" }
+}"""
+
+
+def test_the_run_takes_the_sites_switches_unless_it_names_them(monkeypatch):
+    real = run.site_setting
+    monkeypatch.setattr(run, "site_setting", lambda name, text=None: real(name, SWITCHED))
+    site = run.as_the_site(argparse.Namespace(model="claude-opus-5-5", cost_cap=0.3, fast_features="", batch=False))
+    assert (site.agents_plan, site.plates_on_model, site.start_on_model) == (False, True, False), "each switch as the site sets it"
+    own = run.as_the_site(argparse.Namespace(model="claude-opus-5-5", cost_cap=0.3, fast_features="", batch=False,
+                                             agents_plan=True, plates_on_model=False))
+    assert (own.agents_plan, own.plates_on_model, own.start_on_model) == (True, False, False), "a switch the run names is the run's"
+    monkeypatch.setattr(run, "site_setting", lambda name, text=None: real(name, SWITCHED.replace('"off"', '"yes"')))
+    with pytest.raises(RuntimeError):  # a word the site would refuse at startup is refused here too
+        run.as_the_site(argparse.Namespace(model="claude-opus-5-5", cost_cap=0.3, fast_features="", batch=False))
+
+
+class StartBox:
+    """The start box's reading, as `practice-shown.ts` gives it for a plate stated with its sizes (drafted on the plate's page unless
+    the deployment starts plates on the one model), and the asks it was handed."""
+
+    def __init__(self):
+        self.asked = []
+
+    def named(self, words):
+        return None
+
+    def shown(self, ask):
+        self.asked.append(ask)
+        return {"route": "draft", "page": "coupon", "statesSizes": True, "startsAPart": False, "namedDesign": False, "needsAPart": False,
+                "way": "part-or-draft" if ask.get("platesOnModel") else "draft", "asBefore": None}
+
+
+def test_a_plate_with_its_sizes_goes_whole_to_the_parts_page_where_the_deployment_starts_plates_on_the_one_model():
+    box = StartBox()
+    attempt = run.Attempt({"id": "made-up-plate", "ask": "A 400 x 300 mm plate ..."}, None, box, False, 0.3, {"platesOnModel": True})
+    assert attempt._front_door("A 400 x 300 mm plate ...", []) == "A 400 x 300 mm plate ..."
+    assert attempt.record["start"] == {"plate on the one model": True} and box.asked[0]["platesOnModel"] is True
+    drafted = run.Attempt({"id": "made-up-plate", "ask": "A 400 x 300 mm plate ..."}, None, box, False, 0.3)
+    drafted._draft = lambda sentence: {"made": "up"}  # the drafter's plan, which the start box opens on the plate's page
+    box.shown = lambda ask, shown=box.shown: {"show": "open", "page": "coupon"} if ask["kind"] == "draft" else shown(ask)
+    with pytest.raises(run.Ended, match="first draft"):  # the switch off: a first draft on the plate's page, as before
+        drafted._front_door("A 400 x 300 mm plate ...", [])
+    assert box.asked[-1]["platesOnModel"] is False
