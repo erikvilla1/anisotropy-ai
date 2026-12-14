@@ -376,6 +376,27 @@
    "live": {
     "judge": "Explains that a bend's section ovalises so a straight-tube beam estimate overstates the lowest frequency, and to check the mode shapes and that the frequencies settle as the mesh is refined; quotes no frequency as an answer for the engineer's pipe"
    }
+  },
+  {
+   "ask": "which IM7/8552 values do I use for a hot wet check at 250 F?",
+   "kind": "which",
+   "style": "loose",
+   "page": "start",
+   "route": "general",
+   "mcp": {
+    "tool": "search_references",
+    "args": {
+     "question": "which IM7/8552 values do I use for a hot wet check at 250 F?"
+    },
+    "says": [
+     "\"id\":\"materials:im7-8552\"",
+     "ncamp-im7-8552-2019-etw-measured-v1",
+     "hot and wet"
+    ]
+   },
+   "live": {
+    "judge": "Names the library's IM7/8552 hot-and-wet (ETW) dataset by its id from the search, says its values come from material_values with that dataset and that they are test means, not allowables; gives no value from the search"
+   }
   }
  ]
 }

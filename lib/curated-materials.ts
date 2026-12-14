@@ -7,6 +7,7 @@ import { textbookMaterials } from "./textbook-materials";
 import { textbookPages, textbookSource } from "./textbook-source";
 import { houseStyle, propertySymbol } from "./property-symbols";
 import { rightsPolicy, type SourceRights } from "./source-rights";
+import { environmentDatasets } from "./qualification-environments";
 
 export type CitedProperty = {
   key: string; label: string; value: number; valueEnd?: number; valueQualifier?: ">"; unit: string; symbol?: string;
@@ -33,7 +34,10 @@ export type CitedMaterial = {
   elasticInputs?: { E1: string; E2: string; G12: string; nu12: string };
   /** The basis of the dataset's strengths when it is a set of design values beside the material's means (ADR-0126). */
   strengthBasis?: "B-basis";
+  /** The test environment the source measured this dataset in, by the source's own code (ADR-0229): "RTD", "ETW2". */
+  environment?: TestEnvironment;
 };
+export type TestEnvironment = { code: string; temperatureF: number; moisture: "dry" | "wet" | "ambient" };
 
 const accessed = "2026-10-01";
 const prop = (key: string, label: string, value: number, unit: string, basis: string, direction: string,
@@ -302,8 +306,11 @@ export function materialDatasets(material: CitedMaterial): CitedMaterial[] {
   if (material.id === "as4-3501") return [as4Textbook, as4Model];
   // IM7 / 8552 opens on NCAMP's normalized means (ADR-0164); the measured means stay listed, so a project that names them still opens
   // the B-basis strengths likewise: the set beside the normalized means first, the one with the measured E1t kept after it
-  if (material.id === "im7-8552") return [qualifiedCarbonIM7Normalized, qualifiedCarbonIM7, qualifiedCarbonIM7BBasisNormalized, qualifiedCarbonIM7BBasis, nasaCarbonIM7];
-  return material.id === "7781-e765" ? [qualifiedGlass, ncamp] : [material];
+  if (material.id === "im7-8552") return [qualifiedCarbonIM7Normalized, qualifiedCarbonIM7, qualifiedCarbonIM7BBasisNormalized, qualifiedCarbonIM7BBasis, nasaCarbonIM7,
+    ...environmentDatasets(qualifiedCarbonIM7)];
+  if (material.id === "7781-e765") return [qualifiedGlass, ncamp];
+  // A report's cold, hot and hot-wet columns follow its room-temperature record, never ahead of it (ADR-0229)
+  return [material, ...environmentDatasets(material)];
 }
 
 /** The materials the coupon workspace can analyse: its form's library list (lib/coupon-form-definition.json), kept here so

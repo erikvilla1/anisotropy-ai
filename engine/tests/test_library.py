@@ -131,6 +131,24 @@ def test_the_offset_shear_strength_never_stands_in_for_f6():
     assert all(v.key != "F12-offset" for v in m.values)
 
 
+def test_a_report_s_hot_wet_column_is_its_own_dataset_beside_the_room_temperature_one():
+    # ADR-0229: NCAMP's ETW column of IM7 / 8552 (250 °F after moisture equilibrium at 160 °F, 85% RH), Table 2-1 p. 28
+    rtd = library_material("im7-8552", "ncamp-im7-8552-2019-rtd-measured-v1")
+    etw = library_material("im7-8552", "ncamp-im7-8552-2019-etw-measured-v1")
+    assert find_dataset("im7-8552", "ncamp-im7-8552-2019-etw-measured-v1")["environment"] == {"code": "ETW", "temperatureF": 250, "moisture": "wet"}
+    assert etw.lamina.E2 == pytest.approx(0.81 * 1e6 * PSI) and etw.lamina.E2 < rtd.lamina.E2
+    assert etw.lamina.strengths.F6 == pytest.approx(5.54 * 1e3 * PSI)  # ASTM D3518 at 5% strain, p. 34
+    assert etw.value("F2c").page == 33 and etw.value("F2c").source_value == 19.02
+    assert etw.ply_thickness_m == pytest.approx(0.0072 * INCH)  # the nominal ply of the same report
+
+
+def test_a_shear_maximum_before_5_percent_strain_gives_f6_when_the_report_has_no_5_percent_value():
+    # IM7 / 8552 cold dry: the ±45° specimens failed before 5% strain, so the report gives the maximum (16.56 ksi, p. 34)
+    cold = library_material("im7-8552", "ncamp-im7-8552-2019-ctd-measured-v1")
+    assert cold.value("F6").key == "F12-max"
+    assert cold.lamina.strengths.F6 == pytest.approx(16.56 * 1e3 * PSI)
+
+
 def test_datasets_without_an_elastic_input_set_are_refused_with_the_reason():
     with pytest.raises(ValueError, match="no elastic input set.*no Poisson ratio"):
         library_material("t650-35-976")

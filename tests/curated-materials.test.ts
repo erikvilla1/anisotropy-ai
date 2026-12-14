@@ -334,7 +334,9 @@ test("the B-basis strengths beside the normalized means take E1t's normalized me
 test("NASA 2023 IM7 / 8552 dataset sits beside the NCAMP record with printed averages, page offsets and its own monitored report", () => {
   const m = nasaCarbonIM7;
   const value = (key: string) => m.properties.find(p => p.key === key)!;
-  assert.deepEqual(materialDatasets(qualifiedCarbonIM7).map(d => d.datasetId), [qualifiedCarbonIM7Normalized.datasetId, qualifiedCarbonIM7.datasetId, qualifiedCarbonIM7BBasisNormalized.datasetId, qualifiedCarbonIM7BBasis.datasetId, m.datasetId]);
+  // NCAMP's cold, hot and hot-wet columns follow (ADR-0229)
+  assert.deepEqual(materialDatasets(qualifiedCarbonIM7).map(d => d.datasetId), [qualifiedCarbonIM7Normalized.datasetId, qualifiedCarbonIM7.datasetId, qualifiedCarbonIM7BBasisNormalized.datasetId, qualifiedCarbonIM7BBasis.datasetId, m.datasetId,
+    "ncamp-im7-8552-2019-ctd-measured-v1", "ncamp-im7-8552-2019-etd-measured-v1", "ncamp-im7-8552-2019-etw-measured-v1"]);
   assert.ok(!curatedMaterials.includes(m)); // A further dataset of an existing material, not a 21st material.
   assert.equal(m.id, "im7-8552");
   assert.equal(value("E1t").value, 23.105148);

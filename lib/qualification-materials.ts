@@ -115,7 +115,7 @@ const im7Rows: Im7Row[] = [
 ];
 export const qualifiedCarbonIM7: CitedMaterial = {
   id: "im7-8552", name: "IM7 / 8552", family: "Carbon / epoxy", architecture: "Unidirectional · autoclave",
-  datasetId: "ncamp-im7-8552-2019-rtd-measured-v1", dataset: "NCAMP 2019 · measured means",
+  datasetId: "ncamp-im7-8552-2019-rtd-measured-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2019 · measured means",
   conditions: im7Conditions, reviewedOn: "2026-10-10", recordRevision: "2026-10-10.1", elasticInputs,
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
   source: references["im7-data"],
@@ -149,7 +149,7 @@ const im7NormalizedValues: Record<string, { value: number; page: number; detail:
 const normalizedBasis = (basis: string) => basis === "Derived lamina mean" ? "Derived lamina mean · normalized" : "Normalized mean";
 export const qualifiedCarbonIM7Normalized: CitedMaterial = {
   ...qualifiedCarbonIM7,
-  datasetId: "ncamp-im7-8552-2019-rtd-normalized-v1", dataset: "NCAMP 2019 · normalized means", reviewedOn: "2026-12-02", recordRevision: "2026-12-02.1",
+  datasetId: "ncamp-im7-8552-2019-rtd-normalized-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2019 · normalized means", reviewedOn: "2026-12-02", recordRevision: "2026-12-02.1",
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12, with the fibre-dominated values normalized to the 0.0072 in nominal cured ply thickness as NCAMP reports them. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
   recordDetails: [
     qualifiedCarbonIM7.recordDetails![0], qualifiedCarbonIM7.recordDetails![1],
@@ -203,7 +203,7 @@ const im7BasisRows: NcampRow[] = [
 ];
 export const qualifiedCarbonIM7BBasis: CitedMaterial = {
   id: "im7-8552", name: "IM7 / 8552", family: "Carbon / epoxy", architecture: "Unidirectional · autoclave",
-  datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v1", dataset: "NCAMP 2019 · B-basis · measured E1t", strengthBasis: "B-basis",
+  datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2019 · B-basis · measured E1t", strengthBasis: "B-basis",
   conditions: im7Conditions, reviewedOn: "2026-11-20", recordRevision: "2026-11-20.1", elasticInputs,
   application: "Design strengths for the stated material and process at room temperature, dry: B-basis values, which at least 90 % of the material is expected to exceed with 95 % confidence. Two are B-estimates, marked as such. The moduli are the measured means.",
   source: references["im7-stats"],
@@ -223,7 +223,7 @@ export const qualifiedCarbonIM7BBasis: CitedMaterial = {
 // with its values, listed after this one, so a project that names it opens with the values it used.
 export const qualifiedCarbonIM7BBasisNormalized: CitedMaterial = {
   ...qualifiedCarbonIM7BBasis,
-  datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v2", dataset: "NCAMP 2019 · B-basis", reviewedOn: "2026-12-02", recordRevision: "2026-12-02.1",
+  datasetId: "ncamp-im7-8552-2019-rtd-bbasis-v2", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2019 · B-basis", reviewedOn: "2026-12-02", recordRevision: "2026-12-02.1",
   application: "Design strengths for the stated material and process at room temperature, dry: B-basis values, which at least 90 % of the material is expected to exceed with 95 % confidence. Two are B-estimates, marked as such. The moduli are means: E1t normalized to the 0.0072 in ply, the others as measured.",
   recordDetails: [
     ...qualifiedCarbonIM7BBasis.recordDetails!,
@@ -240,7 +240,7 @@ export const qualifiedCarbonIM7BBasisNormalized: CitedMaterial = {
 const t650Conditions = "70 °F (21.1 °C), dry as fabricated. Solvay Cytec Cycom 5320-1 / T650 unidirectional tape, 145 g/m², nominal 33% resin content; NMS 532/5, NPS 85321 baseline cure cycle C.";
 export const qualifiedT650: CitedMaterial = {
   id: "t650-5320-1", name: "T650 / 5320-1", family: "Carbon / epoxy", architecture: "Unidirectional",
-  datasetId: "ncamp-t650-5320-1-2017-rtd-measured-v1", dataset: "NCAMP 2017 · measured means",
+  datasetId: "ncamp-t650-5320-1-2017-rtd-measured-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2017 · measured means",
   conditions: t650Conditions, reviewedOn: "2026-10-10", recordRevision: "2026-10-10.1", elasticInputs,
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
   source: references["t650-data"],
@@ -280,7 +280,7 @@ export const qualifiedT650: CitedMaterial = {
 const bt250Conditions = "70 °F (21.1 °C), dry as fabricated. TenCate BT250E-6 / IM7 GP 12k unidirectional tape, 148 g/m², nominal 33% resin content; NMS 250/1, NPS 81250.";
 export const qualifiedBT250: CitedMaterial = {
   id: "im7-bt250e-6", name: "IM7 / BT250E-6", family: "Carbon / epoxy", architecture: "Unidirectional",
-  datasetId: "ncamp-im7-bt250e-6-2017-rtd-measured-v1", dataset: "NCAMP 2017 · measured means",
+  datasetId: "ncamp-im7-bt250e-6-2017-rtd-measured-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2017 · measured means",
   conditions: bt250Conditions, reviewedOn: "2026-10-10", recordRevision: "2026-10-10.1", elasticInputs,
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
   source: references["bt250-data"],
@@ -320,7 +320,7 @@ export const qualifiedBT250: CitedMaterial = {
 const tc380Conditions = "70 °F (21.1 °C), dry as fabricated. Toray Advanced Composites TC380 / T1100GC 24K unidirectional tape, 120 g/m², nominal 35% resin content; NMS 380/1, NPS 83800.";
 export const qualifiedTC380: CitedMaterial = {
   id: "t1100gc-tc380", name: "T1100GC / TC380", family: "Carbon / epoxy", architecture: "Unidirectional",
-  datasetId: "ncamp-t1100gc-tc380-2025-rtd-measured-v1", dataset: "NCAMP 2025 · measured means",
+  datasetId: "ncamp-t1100gc-tc380-2025-rtd-measured-v1", environment: { code: "RTD", temperatureF: 70, moisture: "dry" }, dataset: "NCAMP 2025 · measured means",
   conditions: tc380Conditions, reviewedOn: "2026-10-10", recordRevision: "2026-10-10.1", elasticInputs,
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means, not design allowables; longitudinal compression is back-calculated from cross-ply tests.",
   source: references["tc380-data"],
@@ -363,7 +363,7 @@ const rta75 = "75 °F (23.9 °C), ambient";
 const ep2190Conditions = "75 °F (23.9 °C), ambient (60 to 80 °F, 65% RH maximum, 48 h minimum). Syensqo EP2190 / IMS65 24K unidirectional tape, 145 g/m², nominal 35% resin content; NMS 219/1, NPS 82190.";
 export const qualifiedEP2190: CitedMaterial = {
   id: "ims65-ep2190", name: "IMS65 / EP2190", family: "Carbon / epoxy", architecture: "Unidirectional",
-  datasetId: "ncamp-ims65-ep2190-2025-rta-measured-v1", dataset: "NCAMP 2025 · measured means",
+  datasetId: "ncamp-ims65-ep2190-2025-rta-measured-v1", environment: { code: "RTA", temperatureF: 75, moisture: "ambient" }, dataset: "NCAMP 2025 · measured means",
   conditions: ep2190Conditions, reviewedOn: "2026-10-10", recordRevision: "2026-10-10.1", elasticInputs,
   application: "Elastic ply and laminate analysis for the stated material and process, using E1t, E2t, G12 and ν12. Strengths are test means at ambient room-temperature condition, not design allowables.",
   source: references["ep2190-data"],

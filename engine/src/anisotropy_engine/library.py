@@ -14,7 +14,8 @@ Which recorded key supplies which engine quantity:
   Poisson ratio for test reports; the single moduli of textbook tables).
 - Strengths, all five or none: F1t; F1c, or the cross-ply back-out F1c-derived when no direct
   value exists; F2t; F2c; F6 from F12 (a V-notched beam or textbook shear strength) or from
-  F12-5pct (ASTM D3518 at 5% strain). The 0.2% offset shear strength is never used as F6.
+  F12-5pct (ASTM D3518 at 5% strain), or from F12-max (ASTM D3518's maximum when the specimen failed before 5% strain; the
+  same quantity of that test, ADR-0229). The 0.2% offset shear strength is never used as F6.
 - Thermal expansion, both or none: alpha1 and alpha2.
 - Ply thickness: tply, or tply-WT for the woven glass record.
 - Density and fiber volume fraction, each when the record states one value: density, density-LT,
@@ -45,7 +46,7 @@ _TO_SI = {
 }
 _MODULUS_UNITS = {"Pa", "MPa", "GPa", "psi", "ksi", "Msi"}
 _STRENGTH_KEYS = {"F1t": ("F1t",), "F1c": ("F1c", "F1c-derived"), "F2t": ("F2t",), "F2c": ("F2c",),
-                  "F6": ("F12", "F12-5pct")}
+                  "F6": ("F12", "F12-5pct", "F12-max")}
 _ALPHA_KEYS = {"alpha1": ("alpha1",), "alpha2": ("alpha2",)}
 _THICKNESS_KEYS = ("tply", "tply-WT")
 _DENSITY_KEYS = ("density", "density-LT", "density-WT", "density-nominal")
@@ -113,10 +114,11 @@ def load_library() -> dict:
 
 
 def list_datasets() -> list[dict]:
-    """Every dataset: material id and name, dataset id and label, whether it has elastic inputs."""
+    """Every dataset: material id and name, dataset id and label, the test environment its source measured it in (ADR-0229), whether
+    it has elastic inputs."""
     return [{"material_id": d["materialId"], "name": d["name"], "dataset_id": d["datasetId"],
              "dataset": d["dataset"], "primary": d["primary"], "strength_basis": d.get("strengthBasis"), "rights": d["source"]["rights"],
-             "elastic_inputs": d["elasticInputs"] is not None}
+             "environment": d.get("environment"), "elastic_inputs": d["elasticInputs"] is not None}
             for d in load_library()["datasets"]]
 
 
