@@ -1,0 +1,23 @@
+title = "A skin panel pressed and sheared together: an aluminium panel twice as long as deep, simply supported on four edges, under compression along its length and shear"
+source = "NACA TN 1223 (Batdorf and Stein, 1947), Table 1, pages 21 and 22: the combinations of the compressive and the shear coefficients k_x and k_s at which a plate simply supported on four edges buckles, which the report believes accurate to within about 1 %. The mark is 1.5 %. At a / b = 2, k_s = 4.66 with k_x = 2. The panel is an aluminium of E = 72000 MPa and nu = 0.3, 1 mm thick and 100 mm deep; both loads are set at the printed pair, in units of pi^2 D / b^2 per unit length, so the factor found should be 1."
+printed = "k_s = 4.66 at k_x = 2 (a / b = 2)"
+kind = "flat panel"
+mark = 0.015
+element_size_mm = 2.5
+found = 0.997075
+held_to = 0.002
+
+[panel]
+length_mm = 200.000
+width_mm = 100.0
+ends = "simply supported"
+sides = ["simply supported", "simply supported"]
+thickness_mm = 1.0
+angles = [0.0, 0.0]
+material = { E1_MPa = 72000.0, E2_MPa = 72000.0, G12_MPa = 27692.307692, nu12 = 0.3, G13_MPa = 27692.307692, G23_MPa = 27692.307692 }
+
+[load]
+unit = "pi^2 D11 / b^2"
+kx = 2.0
+ks = 4.66
+factor = 1.0

@@ -35,9 +35,12 @@ frequencies or its factors with ours, mode by mode in order, within `TWIN_MODES`
 answer they are read on has the static twin of its own. CalculiX's buckle step, as we measured it, finds the factors nearest 1, not
 the lowest: its manual describes a shifted solve, K - sigma K_G, that starts again with a new shift when the factor found lies
 outside 5 sigma to 50000 sigma, and on a panel pressed at 14 times its buckling load it returned 0.61 and 0.95 and missed 0.07 and
-0.40. So it solves the loads times our lowest factor, and a tenth and a hundredth of that (`BELOW_SCALES`), and its factors from all
-three, scaled back and each mode once, are compared with ours: a mode below our lowest, which our solve missed, is found at the
-smaller scales and fails the check. A support that moves its edges is not compared in a buckle step.
+0.40. So it solves the loads times our lowest factor, and a tenth and a hundredth of that (`BELOW_SCALES`). The run at our lowest
+factor's loads, whose factors lie near 1 where its search is best, gives the modes compared with ours, each as it found it however
+close two lie (a shear web's two lowest lie 0.4 % apart); the runs at the smaller loads add only a factor below that run's lowest, each
+such mode once: a mode below our lowest, which our solve missed, is found there and fails the check. Their factors above it are not
+taken, since far from 1 its search does not settle them (a web's second mode came back 11.28 for 9.90 and 6.02 for 5.94). A support
+that moves its edges is not compared in a buckle step.
 """
 
 from __future__ import annotations
@@ -229,12 +232,20 @@ FLOAT = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 
 
 def _distinct(values: list[float]) -> list[float]:
-    """Sorted factors, one of each: the runs at three load scales find some modes more than once, a hair apart."""
+    """Sorted factors, one of each: the runs at the smaller load scales find a missed mode more than once, a hair apart."""
     out: list[float] = []
     for value in values:
         if not out or value > out[-1] * (1 + SAME_MODE):
             out.append(value)
     return out
+
+
+def twin_factors(runs: list[list[float]]) -> list[float]:
+    """The twin's buckling factors from its runs at `BELOW_SCALES`, each scaled back (see the module): the first run's, at our lowest
+    factor's loads, each mode as it found it, and from the others only a factor below the first run's lowest, each such mode once."""
+    first = sorted(runs[0]) if runs else []
+    below = [value for run in runs[1:] for value in run if not first or value < first[0] * (1 - SAME_MODE)]
+    return _distinct(sorted(below)) + first
 
 
 def read_frequencies(dat: str) -> list[float]:
@@ -277,6 +288,7 @@ def _modes_twin(ours: Solved, ccx: str | None) -> dict:
     base = 1.0 if lowest is None else float(lowest)
     written = None if frequencies else applied_forces(ours.model, setup)  # the deck's own loads on all eight nodes
     found: list[float] = []
+    runs: list[list[float]] = []  # each buckle run's factors, scaled back
     for scale in ((1.0,) if frequencies else tuple(base * share for share in BELOW_SCALES)):
         if frequencies:
             applied = Applied(np.zeros(ours.model.mesh.nodes.shape), {})
@@ -298,14 +310,17 @@ def _modes_twin(ours: Solved, ccx: str | None) -> dict:
             dat = run.dat_text
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        found += read_frequencies(dat) if frequencies else [f * scale for f in read_buckling_factors(dat) if f > 0]
+        if frequencies:
+            found += read_frequencies(dat)
+        else:
+            runs.append([f * scale for f in read_buckling_factors(dat) if f > 0])
     if frequencies:
         mine = [float(mode["hz"]) for mode in answer["modes"]]
         theirs = found
         what, unit = "natural frequencies", " Hz"
     else:
         mine = [float(mode["factor"]) for mode in answer["buckling"]["modes"]]
-        theirs = _distinct(sorted(found))
+        theirs = twin_factors(runs)
         what, unit = "buckling factors", ""
     compared = min(len(mine), len(theirs))
     if compared == 0:

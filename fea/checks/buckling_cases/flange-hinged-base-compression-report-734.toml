@@ -1,0 +1,23 @@
+title = "A stiffener or rib flange: an aluminium outstanding flange three times as long as wide, its base simply supported and its tip free, pressed along its length"
+source = "NACA Report 734 (Lundquist and Stowell, 1942), Table I, page 121: k of an outstanding flange, its base elastically restrained (epsilon), its other long edge free, its loaded ends simply supported; the values marked as from the exact solution of the differential equation, worked with Poisson's ratio 0.3. The mark is 0.5 %. epsilon = 0 (a hinged base) at lambda / b = 3.0: k = 0.533, one half-wave along the flange. The flange is an aluminium of E = 72000 MPa and nu = 0.3, 1 mm thick and 100 mm wide (its width is b); its unit of load is pi^2 D / b^2 per unit length, so the load set is the printed coefficient times it and the factor found should be 1."
+printed = "k = 0.533 (epsilon = 0, lambda / b = 3.0)"
+kind = "flat panel"
+mark = 0.005
+element_size_mm = 2.5
+found = 0.99927
+held_to = 0.002
+
+[panel]
+length_mm = 300.000
+width_mm = 100.0
+ends = "simply supported"
+sides = ["simply supported", "free"]
+thickness_mm = 1.0
+angles = [0.0, 0.0]
+material = { E1_MPa = 72000.0, E2_MPa = 72000.0, G12_MPa = 27692.307692, nu12 = 0.3, G13_MPa = 27692.307692, G23_MPa = 27692.307692 }
+
+[load]
+unit = "pi^2 D11 / b^2"
+kx = 0.533
+ks = 0.0
+factor = 1.0
