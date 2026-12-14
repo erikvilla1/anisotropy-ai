@@ -2134,7 +2134,7 @@ export function readKeptModel(record: ProjectRecord): KeptModel | null {
     drawn: isObject(model.drawn) ? model.drawn : null, design: readModelDesign(model.design) };
 }
 
-const SIZE_ENDINGS = ["_mm", "_count", "_degrees"];
+const SIZE_ENDINGS = ["_mm", "_count", "_degrees", "_percent"]; // _percent: a share of the chord (ADR-0215 amendment 4)
 /** A model's design as kept, or null when there is none or it does not read: an id and sizes that are numbers under size names. */
 export function readModelDesign(value: unknown): ModelDesign | null {
   if (!isObject(value) || typeof value.id !== "string" || !value.id || !isObject(value.sizes)) return null;

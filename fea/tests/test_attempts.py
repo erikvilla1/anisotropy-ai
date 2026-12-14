@@ -7,7 +7,7 @@ import pytest
 from public_coupon import DESIGNATION, PUBLIC_COUPON
 
 from anisotropy_fea import paths  # where the files live (ADR-0036)
-from anisotropy_fea.attempts import AttemptError, attempts, kinds, latest_attempt, logged_attempts, start_attempt
+from anisotropy_fea.attempts import AttemptError, attempt_number, attempts, kinds, latest_attempt, logged_attempts, start_attempt
 
 CASE_PAGE = f"""# {DESIGNATION}, unnotched tension
 
@@ -68,3 +68,18 @@ def test_what_is_not_an_attempt_is_refused_by_name(local):
     (paths.runs(DESIGNATION) / "scratch").mkdir(parents=True)
     with pytest.raises(AttemptError, match="scratch is not an attempt folder"):
         attempts(DESIGNATION)
+
+
+def test_the_hundredth_try_runs_and_counts(local):
+    """A coupon run 99 times takes a 100th and a 101st try: three-digit folders and log rows read as numbers, in order."""
+    rows = "".join(f"| {k:02d} | 2026-11-01 | try {k} |\n" for k in range(1, 100))
+    (local / DESIGNATION / "README.md").write_text(CASE_PAGE.split("| 01 |")[0] + rows, encoding="utf-8")
+    assert logged_attempts(DESIGNATION) == 99
+    hundredth, _ = start_attempt(DESIGNATION, day="2026-12-13")
+    assert hundredth.name == "attempt-100_2026-12-13" and attempt_number(hundredth) == 100
+    with (local / DESIGNATION / "README.md").open("a", encoding="utf-8") as page:
+        page.write("| 100 | 2026-12-13 | try 100 |\n")
+    assert logged_attempts(DESIGNATION) == 100
+    later, _ = start_attempt(DESIGNATION, day="2026-12-14")
+    assert [f.name for f in attempts(DESIGNATION)] == ["attempt-100_2026-12-13", "attempt-101_2026-12-14"]
+    assert latest_attempt(DESIGNATION) == later

@@ -41,7 +41,7 @@ and plain, at most 160 characters, with no number the sentence does not write; i
 do ("Work the wing and say whether it passes"), never a result or a verdict, since nothing has run. A long
 sentence does not need a long line: the words carry the detail. Write the line in your own plain words, spelled
 correctly even where the sentence is not, and name what the stage works on: a value the sentence writes may be said
-in the line as written ("Set the chord to 500 mm", not "Change the chord to the new size"). The words are the quotes of the sentence
+in the line as written ("Set the chord to 500 mm", not "Change the chord to the new size"). When a stage of the cad agent draws a shape and the sentence does not write a size that shape needs, the line says the sizes not given are proposed for approval and names no value for them ("Draw the channel 60 mm wide, proposing the sizes not given"); the list never asks for such a size. The words are the quotes of the sentence
 this stage is to carry, each copied exactly, character for character. Never write words of your own for a stage to carry.
 Every quantity the sentence writes (a number with its unit or a per cent sign, a layup in brackets) is quoted in
 the words of some stage, the stage whose agents work with it: a list that leaves one in no stage is refused. When a stage's work is not in the

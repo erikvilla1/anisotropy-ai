@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import paths
 
-ATTEMPT = re.compile(r"^attempt-(?P<number>\d{2})_(?P<date>\d{4}-\d{2}-\d{2})$")
+ATTEMPT = re.compile(r"^attempt-(?P<number>\d{2,})_(?P<date>\d{4}-\d{2}-\d{2})$")  # NN: two digits or more, so a 100th try runs too
 RUN_KINDS = ("kernel", "calculix", "team-in-calculix", "abaqus")
 
 
