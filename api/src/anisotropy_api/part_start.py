@@ -432,6 +432,23 @@ def _check_design(out: Checked, step: dict[str, Any], statement: str, designs: l
     return out
 
 
+# What a question back of the shape's planner may not ask (ADR-0206 amendment 37): a result. It asks only what the shape needs, where
+# the statement's sizes fit two readings; how far the part moves, its stresses, whether it fails or buckles and its frequencies are the
+# part's agents' to work out once it is drawn, from the same statement, never asked back of the engineer who asked them.
+# A word a shape's own question may hold (a twisted blade; is it safe to read a size so) is not on the list.
+RESULT_ASKED = re.compile(r"\b(?:deflect\w*|flex\w*|sag(?:s|ging)?|bow(?:s|ing)?|displace\w*|deform\w*|stress\w*|strain\w*|fail\w*|"
+                          r"buckl\w*|frequenc\w*|vibrat\w*|strength\w*|margins?)\b", re.IGNORECASE)
+
+
+def shape_question_reason(question: str) -> str | None:
+    """Why a question back of the shape's planner cannot stand: it asks for a result (`RESULT_ASKED`). None for any other."""
+    found = RESULT_ASKED.search(question)
+    if not found:
+        return None
+    return (f"the question back asks for a result (“{found.group(0)}”), which the part's agents work out once the part is drawn: state "
+            "the shape the statement gives, and ask only where its sizes fit two readings of the shape")
+
+
 def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None, designs: list[dict[str, Any]] | None = None,
                 recipes: dict[str, dict[str, Any]] | None = None) -> Checked:
     """The checks the steps pass before they are kept (the header's rules). The steps when kept: the panel, with the whole drawn part's
@@ -443,7 +460,7 @@ def check_start(raw: dict[str, Any], statement: str, draw: Drawer | None = None,
     out.unread = _unread(raw.get("unread"), statement, quoted)
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
-        reason = asked_back_reason(question, statement)
+        reason = asked_back_reason(question, statement) or shape_question_reason(question)
         if reason:
             out.reasons.append(reason)
             out.said = said_back(question, statement)
@@ -709,7 +726,7 @@ def check_resize(raw: dict[str, Any], sentence: str, part: dict[str, Any], descr
     out.unread = _unread(raw.get("unread"), sentence, quoted)
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
-        reason = asked_back_reason(question, sentence)
+        reason = asked_back_reason(question, sentence) or shape_question_reason(question)
         if reason:
             out.reasons.append(reason)
             out.said = said_back(question, sentence)
