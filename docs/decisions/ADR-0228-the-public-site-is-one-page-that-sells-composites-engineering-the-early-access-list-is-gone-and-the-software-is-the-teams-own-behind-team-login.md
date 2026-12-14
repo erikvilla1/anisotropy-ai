@@ -159,3 +159,46 @@ For the page's first picture: a generated still of the triangle, or the triangle
 - Looked at by screenshot, the scene drawn in software: at rest and at five moments of the turn at 1440 by 900 (device scale 1 and 2), and on a phone's window (390 by 844).
 - UNVERIFIED: how it looks and how fast it draws where the graphics hardware draws it; every picture here was drawn in software. The material costs more to draw than amendment 2's, and the scene still gives way to the still under 15 frames a second. WebKit and Firefox (CI only). Whether it is what Kai meant by "hyper realistic": he had not seen it when this was written.
 
+## Amendment 4, 2026-12-14 (the third review: the triangle only rotates, the first stage is held and its words change in place, fewer lines, a black bar over the black grounds, the team closer and in colour)
+
+**Context.** Kai Saucedo, 2026-12-14, in sixteen notes on the desktop previews of amendment 3, each with a screenshot or a recording:
+1. the small line over the headline: "dont need this";
+2. the triangle's turn, and a seam at a joint: "this animation doesnt make any sense. dont have the triangle disect, just rotate. also no splits like shown";
+3. the row "01 Inspect, 02 Analyze, 03 Repair, 04 Prove": "dont need this too";
+4. "See what we do": "lets move this scroll to explore button to the bottom right corner of the page and not a press-able button since its just a scroll indicator";
+5. a close-up of the triangle: "I dont like exactly how this looks.";
+6. the headline: "text shouldnt be touching like the p and the l";
+7. "maybe we can just have the animation engage after scrolling to the next section and for this part leave the cursor nudging effect as seen in this vid";
+8. the hero and the problem: "for these first two, I want there to be a transition maybe like a fade or something? rather than just a continous long scroll where all the content is visible like a long page. shouldn't be like an article here.";
+9. the band's start: "make this transition/gradient here super smooth, its kinda noticeable rn that theres a shift in white to black";
+10. the word "an·i·sot·ro·py": "increase the width spacing between these letters here, there too tight rn";
+11. the portraits: "no black and white";
+12. the team section: "condense, wasted / blank space here.";
+13. the footer: "can we condense height here";
+14. "on the scroll up for the black background, lets try making the top header bar black instead of white.";
+15. a rule: "I also feel like in general, theres too many ___ thru out the website...";
+16. "can we also have text animate in upon scroll and refresh?"
+
+**Options considered.**
+- The turn (2). The triangle is whole from one line of sight only, so a turn about any other line shows it open, which is amendment 2's turn and what the note calls dissecting. Chosen: a turn flat to the screen, about the line it is seen along, a third of the way round at a time; the logo is the same picture every third. Not chosen: no turn at all (note 7 asks for one after the hero).
+- The first stage (8). Not chosen: the long page with each part fading in as it arrives (that was amendment 1's, and what the note is about). Not chosen: a cross-fade tied to the scroll's position, which can leave the page resting on two frames half faded. Chosen: the window is held while the stage is scrolled through and the words change in place at set points of the scroll, each change in its own time.
+- The portraits (11). Chosen: the photographs' own colours, unchanged. Not chosen: levelling the five to one range of light and dark, as the grey set was; it lifted the dark clothes to grey.
+
+**Decision.** Drafted; not yet confirmed by the founder. The readings marked "mine" are the session's and were not confirmed by Kai when this was written.
+- **Hero.** No line over the headline and no row of four words. One button, "Let's work". In the first window's bottom right corner a sign, "Scroll to explore" with an arrow, that is not a link and takes no press (the wording is mine, from the note; it is left out under 900 px, where that corner is the object's). The headline's lines are a full line apart (line-height 1; under 0.94 a p meets an l in this typeface), and the section titles too.
+- **The triangle.** It only rotates: flat to the screen, a third of the way round in 6 s, then 3 s at rest as the logo (mine, for "just rotate"). At the hero it stands as the logo and only the pointer tips it; it turns once the page has gone on from the hero, and if the page comes back mid-turn it finishes that turn and stops. No seams: each beam runs its whole length through the corner and the cloth is laid by place, so it meets itself at every joint. For note 5, which names nothing (the readings are mine): a finer weave (32 tows to a beam's side), a softer tone, a glossier coat, more of the studio's light round the turn, a darker carbon.
+- **The first stage.** On a window at least 900 px wide and 620 px tall, where motion is wanted and the script runs, the stage holds the window for 1.7 window heights of scroll. The hero stands first; a tenth of the way through, the problem's statement takes its place; from 0.42 its four lines take the statement's place one at a time. The object is held beside them. Elsewhere (narrow or short windows, reduced motion, no script) the stage is the plain run of words it was. The hero's button is the only thing in the stage the keyboard reaches; focus on it brings the hero back.
+- **Text comes in.** The headline rises line by line from under each line when the page opens and at every refresh; a section's title rises word by word when it first enters the window. A title is named whole for a screen reader and its pieces are hidden from it. Other text keeps amendment 1's rise.
+- **Grounds.** The band's ramp from grey to the fiber is longer (64% of the band, 620 px at most) and eased: flat where it starts and ends, in fifteen stops. The ramp back to paper after the industries is eased the same way. The word in the band is set at its natural spacing (0, from -0.06 em).
+- **The bar.** Where it comes back over a black ground (the band past its first third, services, the repair, industries above their ramp, the footer) it is black with the logo and links light and the button turned over.
+- **Lines.** Removed: the bar's hairline, and the rules in the phone menu, the problem's lines, the band, services, what comes back, the repair's steps, the approach's steps, the roster and the footer. Kept (mine, as the ones that do a job): the contact form's field lines, the upright hairlines between the industries' plates, the repair's progress line, a link's underline.
+- **Team.** The portraits are in colour: `scripts/team-photos.py` cuts each person out as before and changes no colour or tone. The roster's lines are shorter and closer, each role stands right after the names' column, and the cohort's line ends level with the last person. Less room above and below.
+- **Footer.** Each list runs along a line. Less room between its parts.
+
+**As built.** `components/site/home.tsx` (`Words`, the stage's markup), `components/site/hero.tsx` (the stage's frames and beats, `engaged`), `components/site/tribar.tsx` (the flat turn, full-length beams, cloth by place, the look), `lib/site-graphics.ts` (`TURN`, `turnsAt`, `clockAfter`, `BEATS`, `beatAt`, `HELD`), `components/header-scroll.ts` (`overDarkGround`) and `components/site-shell.tsx` (`useHeaderGround`), `app/site.css`, `lib/site-content.ts`, `scripts/site-weave.py` and `scripts/team-photos.py` with the pictures they write, `public/assets/site/tribar.webp` (drawn again from the scene). Tests: `tests/site-graphics.test.ts`, `tests/site-content.test.ts`, `tests/browser/site.spec.ts`, `tests/browser/team.spec.ts`.
+
+**Evidence.**
+- The asks: Kai Saucedo's messages of 2026-12-14, quoted under Context.
+- Run in this session's container on the change as committed: `npm test` 1178 tests, 1177 pass, 0 fail, 1 skipped. `npm run typecheck` and `npm run typecheck:worker` exit 0. `uvx ruff@0.17.5 check scripts/site-weave.py scripts/team-photos.py` passed. `NEXT_PUBLIC_ANISOTROPY_API_URL=http://127.0.0.1:8000 npm run build` exit 0. The eight site browser specs in Chromium on that build: 72 tests, 72 passed. An earlier run in this round had 1 of 71 fail, `team.spec.ts` asking for a portrait at least 56 px wide where the shorter roster draws it 52 px; the spec was changed to the new size.
+- Looked at by screenshot: the stage's frames at 1440 by 900, the page's sections at 1440 by 900 and 390 by 844, and the triangle drawn in software at rest and at seven moments of a turn.
+- UNVERIFIED: how the triangle looks and how fast it draws on graphics hardware (every picture here was drawn in software). WebKit and Firefox (CI only). How the held stage feels under a real wheel or trackpad; it was stepped by script. Whether any of this is what Kai meant: he had not seen it when this was written.

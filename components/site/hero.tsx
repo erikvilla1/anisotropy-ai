@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TribarLive } from "@/components/site/tribar";
 import { hero } from "@/lib/site-content";
-import { drawsInSoftware } from "@/lib/site-graphics";
+import { beatAt, drawsInSoftware, frameAt, HELD } from "@/lib/site-graphics";
 import { tribarStill } from "@/lib/site-media";
 
 /* The object's own code (three.js and the scene) is fetched after the page is up, and never on the server. */
@@ -33,19 +33,20 @@ function drawnByHardware(): boolean {
   }
 }
 
-/** The object of the page's first stage (ADR-0228 amendments 1 and 2): the logo's triangle, built as three beams of woven
- * carbon fiber and drawn live (components/site/tribar.tsx). It stands beside the hero, closed, as the logo draws it, and
- * every so often goes once round, whole: turned, it is three beams at right angles, because the triangle only closes from
- * one direction. As the page scrolls on through the problem it goes round once more. A nudge of the pointer turns it a
- * little while it rests, and it settles back.
+/** The object of the page's first stage (ADR-0228 amendments 1 to 4): the logo's triangle, built as three beams of woven
+ * carbon fiber and drawn live (components/site/tribar.tsx). It stands beside the hero, closed, as the logo draws it; a
+ * nudge of the pointer tips it a little, and it settles back. Once the page has gone on to the section after the hero it
+ * turns, flat to the screen and whole, a third of the way round at a time.
  *
- * This is the stage's frame for it: it measures how far the page is through the stage, watches whether the object is in
- * the window at all, follows the pointer, and mounts the scene once the page has been drawn. Until the scene has drawn its
- * first picture, and in a browser without WebGL or one that draws it too slowly to keep the page smooth, a still picture of
- * the closed triangle stands in its place. */
+ * This is the stage's frame for it, and the stage's own clock. It measures how far the page is through the stage and says
+ * so to the stylesheet: on a wide window the stage is held and its words change in place, the hero for the problem's
+ * statement and that for its lines (`data-frame` and `--beat`; lib/site-graphics.ts has the beats, app/site.css draws
+ * them). It watches whether the object is in the window at all, follows the pointer, and mounts the scene once the page
+ * has been drawn. Until the scene has drawn its first picture, and in a browser without WebGL or one that draws it too
+ * slowly to keep the page smooth, a still picture of the closed triangle stands in its place. */
 export function StageObject() {
   const box = useRef<HTMLDivElement>(null);
-  const live = useMemo<TribarLive>(() => ({ progress: 0, seen: true, pointer: { x: 0, y: 0, at: -1e9 } }), []);
+  const live = useMemo<TribarLive>(() => ({ progress: 0, engaged: false, seen: true, pointer: { x: 0, y: 0, at: -1e9 } }), []);
   const [mount, setMount] = useState(false);
   const [ready, setReady] = useState(false);
   /** The scene drew too slowly for the page to stay smooth: it is taken away, and the still stands again. */
@@ -59,20 +60,46 @@ export function StageObject() {
     const stage = element?.closest<HTMLElement>(".an-stage");
     if (!element || !stage) return;
     const wide = window.matchMedia("(min-width: 900px)");
+    const held = window.matchMedia(HELD);
+    const next = stage.querySelector<HTMLElement>(".an-problem");
     let frame = 0;
     const measure = () => {
       frame = 0;
       if (wide.matches) {
-        // Beside the text: the object is held in the window for the whole stage, and the stage's own scroll plays it.
+        // Beside the text: the object is held in the window for the whole stage.
         const at = stage.getBoundingClientRect();
         const span = at.height - window.innerHeight;
         live.progress = span > 0 ? clamp(-at.top / span) : 0;
       } else {
-        // Under the title: the scroll turns it from when all of it is in the window until it has left by the top.
+        // Under the title: from when all of it is in the window until it has left by the top.
         const at = element.getBoundingClientRect();
         live.progress = clamp((window.innerHeight * 0.09 - at.top) / (at.height * 0.8));
       }
+      if (held.matches) {
+        // The window is held and the stage's words change in place: the object turns from the first change on.
+        const beat = beatAt(live.progress);
+        live.engaged = beat > 0;
+        stage.dataset.frame = String(frameAt(beat));
+        stage.style.setProperty("--beat", String(beat));
+      } else {
+        delete stage.dataset.frame;
+        stage.style.removeProperty("--beat");
+        if (wide.matches) {
+          // A wide window too short to hold: the object turns once the next section is well up beside it.
+          live.engaged = next ? next.getBoundingClientRect().top <= window.innerHeight * 0.55 : false;
+        } else {
+          // It is what comes after the hero here: it turns while nearly all of it is in the window.
+          const at = element.getBoundingClientRect();
+          live.engaged = at.top <= window.innerHeight - at.height * 0.9 && at.bottom >= at.height * 0.5;
+        }
+      }
       stage.style.setProperty("--stage-p", live.progress.toFixed(4));
+    };
+    // The hero's button is the one thing in the stage that the keyboard reaches. When it is reached while another frame
+    // stands in the hero's place, the page goes back to the hero, so what has the focus is what is seen.
+    const onFocus = (event: FocusEvent) => {
+      if (!held.matches || stage.dataset.frame === "0" || !(event.target instanceof Element) || !event.target.closest(".an-hero")) return;
+      window.scrollTo({ top: stage.getBoundingClientRect().top + window.scrollY, behavior: "instant" });
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(measure);
@@ -91,6 +118,7 @@ export function StageObject() {
       window.addEventListener("scroll", onScroll, { passive: true });
       window.addEventListener("resize", onScroll);
       window.addEventListener("pointermove", onPointer, { passive: true });
+      stage.addEventListener("focusin", onFocus);
     }
 
     // The scene is mounted after the page's first pictures, and only where the graphics hardware draws WebGL.
@@ -103,6 +131,9 @@ export function StageObject() {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
       window.removeEventListener("pointermove", onPointer);
+      stage.removeEventListener("focusin", onFocus);
+      delete stage.dataset.frame;
+      stage.style.removeProperty("--beat");
     };
   }, [live]);
 

@@ -3,11 +3,12 @@ import { teamIntro } from "../../lib/site-content";
 import { team } from "../../lib/team";
 import { seenOpening } from "./site";
 
-// The team section of the home page (ADR-0228 and its amendments 1 and 2, components/site/home.tsx): who the team is, the
-// programme it is part of, and the five people as a plain list, a line each: a small portrait, the name, what they do.
-// The lead asked for the simple list on 2026-12-14 ("It's doing too much. Keep it simple"); until then the five stood as
-// large portrait cards in a row, and before that the team was the About page's last band (components/team-band.tsx,
-// ADR-0077 amendment 73).
+// The team section of the home page (ADR-0228 and its amendments 1, 2 and 4, components/site/home.tsx): who the team is,
+// the programme it is part of, and the five people as a plain list, a line each: a small portrait, the name, what they do.
+// The lead asked for the simple list on 2026-12-14 ("It's doing too much. Keep it simple"), and later that day for it
+// closer and in colour ("condense, wasted / blank space here", "no black and white"). Until then the five stood as large
+// portrait cards in a row, and before that the team was the About page's last band (components/team-band.tsx, ADR-0077
+// amendment 73).
 
 /** Whether the first `count` lines have risen in and stand still (app/site.css, [data-reveal]; components/site/motion.tsx):
  * each has been let in, and its style no longer names a move or a fade. Before it is let in a line stands 26 px low and
@@ -76,6 +77,17 @@ test("the team is a plain list in the lead's order, a line each: a small portrai
     return { order: frame.right <= name.left && name.right <= role.left, level: Math.abs(middle(frame) - middle(name)) < 2 && Math.abs(middle(name) - middle(role)) < 2 };
   }));
   expect(across).toEqual(Array(5).fill({ order: true, level: true }));
+  // Close (amendment 4): what a person does starts in one column right after the longest name, not far across the page;
+  // no rule is drawn between the lines; and the section's two sides end level, the programme's line with the last person.
+  const roles = await cards.locator("h3 + p").evaluateAll((all) => all.map((role) => Math.round(role.getBoundingClientRect().left)));
+  expect(new Set(roles).size).toBe(1);
+  const widest = Math.max(...(await cards.locator("h3").evaluateAll((all) => all.map((name) => { const range = document.createRange(); range.selectNodeContents(name); return range.getBoundingClientRect().right; }))));
+  expect(roles[0] - widest).toBeGreaterThan(8);
+  expect(roles[0] - widest).toBeLessThan(48);
+  expect(await cards.evaluateAll((all) => all.map((card) => { const style = getComputedStyle(card); return [style.borderTopWidth, style.borderBottomWidth]; }))).toEqual(Array(5).fill(["0px", "0px"]));
+  await expect(page.locator("#team .an-roster")).toHaveCSS("border-top-width", "0px");
+  const [cohort, last] = await Promise.all([page.locator("#team .an-cohort"), cards.last()].map((part) => part.evaluate((element) => element.getBoundingClientRect().bottom)));
+  expect(Math.abs(cohort - last)).toBeLessThan(2);
   // Every frame holds a portrait that has loaded, from the build's own files (the folder the hosted site's sign-in lets
   // through, lib/site-media.ts), with the person named for a screen reader.
   const portraits = cards.locator(".an-person-frame img");
@@ -85,14 +97,26 @@ test("the team is a plain list in the lead's order, a line each: a small portrai
   expect(await portraits.evaluateAll((images) => images.map((image) => image.getAttribute("alt")))).toEqual(team.map((person) => `Portrait of ${person.name}`));
   // One set (the lead's review of 2026-12-13): every portrait is the same size of file, cut the same way by
   // scripts/team-photos.py, and stands in the same frame, four wide to five tall, filled edge to edge. The frame is a
-  // small one beside the name (amendment 2), not a card. The grey is in the files themselves: the page lays no filter and
-  // no screen over them.
+  // small one beside the name (amendment 2), not a card. They are in colour (amendment 4: "no black and white"), and
+  // the colour is the files' own: the page lays no filter and no screen over them.
   expect(await portraits.evaluateAll((images) => images.map((image) => (image as HTMLImageElement).naturalHeight))).toEqual([1000, 1000, 1000, 1000, 1000]);
   const frames = await cards.locator(".an-person-frame").evaluateAll((all) => all.map((frame) => { const box = frame.getBoundingClientRect(); return [Math.round(box.width), Math.round(box.height)]; }));
   expect(new Set(frames.map((frame) => frame.join("x"))).size).toBe(1);
   expect(Math.abs(frames[0][1] / frames[0][0] - 1.25)).toBeLessThan(0.01);
-  expect(frames[0][0]).toBeGreaterThanOrEqual(56);
+  expect(frames[0][0]).toBeGreaterThanOrEqual(48);
   expect(frames[0][0]).toBeLessThanOrEqual(96);
+  // In colour: over each portrait's middle, where the person is, red and blue are not the same light.
+  const colour = await portraits.evaluateAll((images) => images.map((image) => {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [80, 100];
+    const pen = canvas.getContext("2d")!;
+    pen.drawImage(image as HTMLImageElement, 0, 0, 80, 100);
+    const { data } = pen.getImageData(20, 20, 40, 60);
+    let apart = 0;
+    for (let at = 0; at < data.length; at += 4) apart += Math.abs(data[at] - data[at + 2]);
+    return apart / (data.length / 4);
+  }));
+  for (const [index, apart] of colour.entries()) expect(apart, team[index].name).toBeGreaterThan(6);
   expect(await portraits.evaluateAll((images) => images.map((image) => { const [box, frame] = [image.getBoundingClientRect(), image.parentElement!.getBoundingClientRect()]; return Math.abs(box.width - frame.width) < 1 && Math.abs(box.height - frame.height) < 1; }))).toEqual([true, true, true, true, true]);
   expect(await portraits.evaluateAll((images) => images.map((image) => getComputedStyle(image).filter))).toEqual(["none", "none", "none", "none", "none"]);
   expect(await cards.locator(".an-person-frame").evaluateAll((all) => all.map((frame) => getComputedStyle(frame, "::after").content))).toEqual(["none", "none", "none", "none", "none"]);

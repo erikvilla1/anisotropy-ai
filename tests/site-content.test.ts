@@ -30,10 +30,14 @@ test("the page has eight sections, in the order a visitor reads them, and draws 
 
 test("every link the words carry leads to a section of the page, and the team's way in to the sign-in page", () => {
   const ids = sections.map((section) => `#${section.id}`);
-  for (const link of [hero.primary, hero.secondary]) {
-    assert.ok(ids.includes(link.href), `${link.label}: ${link.href}`);
-    assert.ok(link.label.trim().length > 0);
-  }
+  assert.ok(ids.includes(hero.primary.href), `${hero.primary.label}: ${hero.primary.href}`);
+  assert.ok(hero.primary.label.trim().length > 0);
+  // The hero has the one button. What stood beside it is a sign in the window's corner that the page goes on, which is
+  // not a link and takes no press (the lead's review of 2026-12-14, ADR-0228 amendment 4).
+  assert.equal("secondary" in hero, false);
+  assert.ok(hero.scroll.trim().length > 0);
+  assert.match(home, /<p className="an-scroll" aria-hidden="true">/);
+  assert.doesNotMatch(home, /<a[^>]*an-scroll|hero\.secondary/);
   assert.deepEqual(footer.teamLogin, { label: "Team login", href: "/login" });
   assert.ok(existsSync(join("app", "login", "page.tsx")), "app/login/page.tsx");
   // the header has room for five items beside the logo
@@ -86,10 +90,9 @@ test("every service has a name, what the client gets back and a photograph the p
   for (const [, file] of media.matchAll(/new URL\("\.\.\/(public\/assets\/[^"]+)"/g)) assert.ok(existsSync(file), file);
 });
 
-test("the lists the page plays have the length it draws: three lines of title and four beats in the hero, five steps of the repair, four of the approach", () => {
-  assert.equal(hero.beats.length, 4);
+test("the lists the page plays have the length it draws: three lines of title in the hero, five steps of the repair, four of the approach", () => {
   assert.equal(hero.title.length, 3);
-  for (const words of [...hero.title, ...hero.beats, hero.object]) assert.ok(words.trim().length > 0);
+  for (const words of [...hero.title, hero.object]) assert.ok(words.trim().length > 0);
   assert.equal(repair.steps.length, 5);
   assert.equal(approach.steps.length, 4);
   for (const step of [...repair.steps, ...approach.steps]) assert.ok(step.name.trim().length > 0 && step.text.trim().length > 0, step.name);
@@ -141,7 +144,13 @@ test("a count the words give is the count of the list beside it", () => {
 
 test("the company is named once, and every portrait on the team has its picture in the build", () => {
   assert.equal(company.name, "Anisotropy");
-  assert.equal(hero.eyebrow, company.descriptor);
+  // the lead, 2026-12-14, of the small line over the headline (the mark, "Composites engineering · San Diego, CA"): "dont
+  // need this". The hero starts at its headline; what the company does and where it is stay in the footer.
+  assert.equal("eyebrow" in hero, false);
+  assert.doesNotMatch(home, /an-hero-label|company\.location|company\.descriptor/);
+  // and of the four words along the hero's foot ("01 Inspect, 02 Analyze, 03 Repair, 04 Prove"): "dont need this too"
+  assert.equal("beats" in hero, false);
+  assert.doesNotMatch(home, /an-beats/);
   // lib/site-media.ts imports each portrait so the build serves it from the folder the sign-in lets through; a person
   // whose photo is not listed there would be drawn without one
   for (const person of team) if (person.photo) assert.ok(media.includes(`"${person.photo}":`), `${person.name}: ${person.photo} is not in lib/site-media.ts`);

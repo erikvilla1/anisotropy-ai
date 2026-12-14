@@ -2,13 +2,13 @@
 # requires-python = ">=3.11"
 # dependencies = ["pillow", "numpy", "rembg[cpu]"]
 # ///
-"""Makes the team's portraits for the public page (ADR-0228 amendment 1; before that ADR-0057 amendment 2).
+"""Makes the team's portraits for the public page (ADR-0228 amendments 1 and 4; before that ADR-0057 amendment 2).
 
 The five originals in public/assets/brand/Headshots/ were taken in five places, at five distances, in five lights, and no
-crop makes them a set. So each person is cut from their photograph and all five are set the same way: in grey, the head
-the same size and in the same place, on one ground, the logo's mist grey. Nothing in a face is changed: the cut only
-removes what is behind the person (the `isnet-general-use` model, through rembg), and the grey is the photograph's own
-light and dark, stretched to the same range for all five.
+crop makes them a set. So each person is cut from their photograph and all five are set the same way: the head the same
+size and in the same place, on one ground, the logo's mist grey. They are in the photographs' own colours (the lead's
+review of 2026-12-14: "no black and white"; until then they were set in grey). Nothing in a person is changed, not a
+colour and not a tone: the cut only removes what is behind them (the `isnet-general-use` model, through rembg).
 
     uv run scripts/team-photos.py
 
@@ -35,8 +35,6 @@ OVER = 0.02
 # The ground: the logo's mist grey, a little lighter at the top than at the foot (app/site.css, --an-mist-hi and -lo).
 GROUND_TOP = (227, 230, 234)
 GROUND_FOOT = (188, 193, 201)
-# The person's own greys are stretched so their darkest and lightest hundredth land here.
-LOW, HIGH = 14, 238
 
 # file, name on the card, top of the head, chin (shares of the height), the face's middle (share of the width)
 PORTRAITS = [
@@ -64,18 +62,15 @@ def main() -> None:
         width, height = original.size
         cut = remove(original, session=session, post_process_mask=True)
         alpha = cut.getchannel("A").filter(ImageFilter.GaussianBlur(0.8))
-        grey = np.asarray(original.convert("L")).astype(np.float32)
-        inside = grey[np.asarray(alpha) > 200]
-        low, high = np.percentile(inside, [1, 99])
-        grey = np.clip((grey - low) / max(high - low, 1) * (HIGH - LOW) + LOW, 0, 255).astype(np.uint8)
-        person = Image.merge("LA", (Image.fromarray(grey, "L"), alpha))
+        person = original.copy()
+        person.putalpha(alpha)
 
         scale = HEAD * SIZE[1] / ((chin - top) * height)
         person = person.resize((round(width * scale), round(height * scale)), Image.LANCZOS)
         left = round(SIZE[0] / 2 - middle * width * scale)
         up = round(-OVER * SIZE[1] - top * height * scale)
         portrait = ground()
-        portrait.paste(person.convert("RGBA"), (left, up), person.getchannel("A"))
+        portrait.paste(person, (left, up), person.getchannel("A"))
         # Does the person reach the frame's foot and not show a cut edge inside it?
         if up + person.height < SIZE[1]:
             print(f"  note: {name} ends {SIZE[1] - up - person.height} px above the frame's foot")

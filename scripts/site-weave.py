@@ -101,10 +101,11 @@ def build():
     shade, reach, streaks, float_, crown = (pick(a, b) for a, b in zip(down[1:], level[1:]))
     gap = height <= -0.99
 
-    # tone: brightest on the crown and where the tow floats highest; the dive under the next tow and the gap are dark
+    # tone: a little brighter on the crown and where the tow floats highest, darker in the dive under the next tow and in
+    # the gap. Kept gentle: what makes a tow light or dark on the object is the light it mirrors, not paint.
     lift = np.clip((float_ + 1) / 2, 0, 1)
-    tone = shade * (0.36 + 0.64 * lift ** 1.25) * (0.5 + 0.5 * crown ** 0.8) * (1 + 0.2 * streaks)
-    tone = np.where(gap, 0.035, np.clip(tone, 0, 1.25) / 1.25)
+    tone = shade * (0.6 + 0.4 * lift ** 1.1) * (0.74 + 0.26 * crown ** 0.8) * (1 + 0.14 * streaks)
+    tone = np.where(gap, 0.06, np.clip(tone, 0, 1.2) / 1.2)
 
     # relief, as slopes: the height is in tows, so the slope is too; the resin fills the gaps, so they are not pits
     surface = np.where(gap, -0.28, height)

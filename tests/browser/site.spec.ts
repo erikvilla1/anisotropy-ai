@@ -143,16 +143,23 @@ test("the services and the industries stand on the photographs' own black, with 
   await expect(page.locator("#team h2").first()).toHaveCSS("color", "rgb(15, 17, 21)");
 });
 
-test("the hero's two buttons and the header's links take the page to their sections", async ({ page }) => {
+test("the hero's button and the header's links take the page to their sections, and the sign in the corner is only a sign", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  // the hero's buttons: to what the company does, and to an engineer
-  const see = page.locator("#top").getByRole("link", { name: hero.secondary.label });
-  await expect(see).toHaveAttribute("href", /#services$/);
-  await see.click();
-  await arrivedAt(page, "services");
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  // The hero has one button, to an engineer. What stood beside it is now a sign that the page goes on (the lead's review
+  // of 2026-12-14, ADR-0228 amendment 4): in the first window's bottom right corner, not a link, and no press reaches it.
+  await expect(page.locator("#top").getByRole("link")).toHaveCount(1);
+  const sign = page.locator(".an-stage .an-scroll");
+  await expect(sign).toHaveText(hero.scroll);
+  await expect(sign).toHaveAttribute("aria-hidden", "true");
+  expect(await sign.evaluate((element) => [element.tagName, element.closest("a, button") !== null, element.querySelector("a, button") !== null, getComputedStyle(element).pointerEvents])).toEqual(["P", false, false, "none"]);
+  await expect(sign).toHaveCSS("opacity", "1");
+  const words = (await sign.locator("span").boundingBox())!;
+  expect(words.x + words.width).toBeGreaterThan(1440 * 0.9);
+  expect(words.x + words.width).toBeLessThanOrEqual(1440);
+  expect(words.y).toBeGreaterThan(900 * 0.88);
+  expect(words.y + words.height).toBeLessThanOrEqual(900);
   const talk = page.locator("#top").getByRole("link", { name: hero.primary.label });
   await expect(talk).toHaveAttribute("href", /#contact$/);
   await talk.click();
@@ -267,19 +274,166 @@ test("the hero's object is the logo's triangle: a still picture from the first p
   expect(box.x + box.width).toBeLessThanOrEqual(1440);
   expect(box.width).toBeGreaterThan(1440 * 0.4);
   expect(box.height).toBeGreaterThan(900 * 0.6);
-  // The stage says how far the page is through it: nothing at the top, all of it by the time the problem has been read.
+  // The stage says how far the page is through it: nothing at the top, all of it at its end.
   const through = () => stage.evaluate((element) => Number((element as HTMLElement).style.getPropertyValue("--stage-p")));
   await expect.poll(through).toBe(0);
-  await page.locator("#problem").evaluate((section) => window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY, behavior: "instant" }));
-  await expect.poll(through).toBeGreaterThan(0.3);
-  // held in the window while the problem is read beside it
+  await toStage(page, 0.5);
+  await expect.poll(through).toBeGreaterThan(0.49);
+  // held in the window while the stage is gone through
   const held = (await object.boundingBox())!;
   expect(held.y).toBeGreaterThanOrEqual(-1);
   expect(held.y + held.height).toBeLessThanOrEqual(901);
-  await page.locator(".an-band").evaluate((band) => window.scrollTo({ top: band.getBoundingClientRect().top + window.scrollY - window.innerHeight, behavior: "instant" }));
+  await toStage(page, 1);
   await expect.poll(through).toBeGreaterThan(0.99); // the window scrolls by whole pixels, so the stage's end is read to a pixel
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   await expect.poll(through).toBe(0);
+});
+
+/** The page is taken to a share of the way through the first stage, in one move. */
+const toStage = (page: Page, share: number) =>
+  page.locator(".an-stage").evaluate((stage, share) => {
+    const span = (stage as HTMLElement).offsetHeight - window.innerHeight;
+    window.scrollTo({ top: Math.round((stage as HTMLElement).offsetTop + span * share), behavior: "instant" });
+  }, share);
+/** How much of an element is drawn: its own opacity times every opacity over it. */
+const shown = (page: Page, part: string) =>
+  page.locator(part).first().evaluate((element) => {
+    let seen = 1;
+    for (let at: Element | null = element; at; at = at.parentElement) seen *= Number(getComputedStyle(at).opacity);
+    return seen;
+  });
+
+test("the first stage is held, not scrolled like an article: the hero gives way to the problem's statement and that to its lines, in place", async ({ page }) => {
+  // The lead's review of 2026-12-14 (ADR-0228 amendment 4): a transition between the first two, not one long page.
+  await seenOpening(page);
+  const errors = problems(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const stage = page.locator(".an-stage");
+  await expect(stage).toHaveAttribute("data-frame", "0");
+  // The hero stands and the problem's words are not seen, though they are in the window: nothing has scrolled.
+  await expect.poll(() => shown(page, "#top h1")).toBe(1);
+  await expect.poll(() => shown(page, "#an-problem-title")).toBe(0);
+  for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toHaveCSS("opacity", "0");
+  const tops = () => Promise.all(["#top", "#problem", ".an-stage .an-object"].map((part) => page.locator(part).evaluate((element) => Math.round(element.getBoundingClientRect().top))));
+  expect(await tops()).toEqual([0, 0, 0]);
+  // the hero's button is the one that takes a press while the hero stands
+  expect(await page.locator("#top .an-hero-actions .an-button").evaluate((button) => { const box = button.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest("a") === button; })).toBe(true);
+
+  // A little of the scroll, and the statement stands where the hero stood. The window has not moved off the stage.
+  await toStage(page, 0.25);
+  await expect(stage).toHaveAttribute("data-frame", "1");
+  await expect.poll(() => shown(page, "#top h1")).toBe(0);
+  await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
+  await expect.poll(() => shown(page, "#problem .an-problem-say .an-lede")).toBe(1);
+  expect(await tops()).toEqual([0, 0, 0]);
+  await expect(page.locator(".an-stage .an-scroll")).toHaveCSS("opacity", "0");
+  for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toHaveCSS("opacity", "0");
+  // the statement is beside the object, not under it or over it
+  const [title, object] = [(await page.locator("#an-problem-title").boundingBox())!, (await page.locator(".an-stage .an-object").boundingBox())!];
+  expect(title.x + title.width).toBeLessThanOrEqual(object.x + 4);
+  expect(title.y).toBeGreaterThan(76);
+  expect(title.y + title.height).toBeLessThan(900);
+
+  // Further, and the lines take the statement's place one at a time, in the page's order.
+  const lines = page.locator("#problem .an-headache");
+  await expect(lines).toHaveCount(problem.headaches.length);
+  const risen = () => lines.evaluateAll((all) => all.map((line) => Number(getComputedStyle(line).opacity) === 1));
+  await toStage(page, 0.47);
+  await expect(stage).toHaveAttribute("data-frame", "2");
+  await expect.poll(() => shown(page, "#an-problem-title")).toBe(0);
+  await expect.poll(risen).toEqual([true, false, false, false]);
+  await toStage(page, 0.58);
+  await expect.poll(risen).toEqual([true, true, false, false]);
+  await toStage(page, 0.9);
+  await expect.poll(risen).toEqual([true, true, true, true]);
+  expect(await tops()).toEqual([0, 0, 0]);
+  // all four are in the window, under the header and beside the object
+  for (const line of await lines.all()) {
+    const box = (await line.boundingBox())!;
+    expect(box.y).toBeGreaterThan(76);
+    expect(box.y + box.height).toBeLessThanOrEqual(900);
+    expect(box.x + box.width).toBeLessThanOrEqual(object.x + 4);
+  }
+  await expect(lines.first()).toContainText(problem.headaches[0].pain);
+
+  // Back up, and the frames come back the way they went.
+  await toStage(page, 0.25);
+  await expect(stage).toHaveAttribute("data-frame", "1");
+  await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
+  await expect.poll(risen).toEqual([false, false, false, false]);
+  await toStage(page, 0);
+  await expect(stage).toHaveAttribute("data-frame", "0");
+  await expect.poll(() => shown(page, "#top h1")).toBe(1);
+  await expect.poll(() => shown(page, "#an-problem-title")).toBe(0);
+
+  // The keyboard never lands on a button that is not seen: from the lines, the focus on the hero's button brings the hero back.
+  await toStage(page, 0.9);
+  await expect(stage).toHaveAttribute("data-frame", "2");
+  await page.locator("#top .an-hero-actions .an-button").focus();
+  await expect(stage).toHaveAttribute("data-frame", "0");
+  await expect.poll(() => shown(page, "#top h1")).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test("the bar that comes back on the way up is black over the page's black grounds and the logo's grey over the light ones", async ({ page }) => {
+  // The lead's review of 2026-12-14 (ADR-0228 amendment 4).
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const header = page.locator(".an-header");
+  /** The page is put a little under a section's top and moved up by the wheel, as a visitor does, so the bar comes back over it. */
+  const backOver = async (id: string) => {
+    await page.locator(`#${id}`).evaluate((section) => window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY + 600, behavior: "instant" }));
+    await page.mouse.move(720, 500);
+    await page.mouse.wheel(0, -60);
+    await expect(header).toHaveAttribute("data-scroll", "shown");
+  };
+  await backOver("services");
+  await expect(header).toHaveAttribute("data-ground", "dark");
+  await expect(header).toHaveCSS("background-color", "rgba(0, 0, 0, 0.84)");
+  await expect(header.locator(".wordmark")).toHaveCSS("color", "rgb(238, 240, 242)");
+  await expect(header.getByRole("link", { name: "Services", exact: true })).toHaveCSS("color", "rgb(238, 240, 242)");
+  // the button is turned over: light, with the ink's words
+  const button = header.locator("> .an-cta");
+  await expect(button).toHaveCSS("background-color", "rgb(238, 240, 242)");
+  await expect(button).toHaveCSS("color", "rgb(15, 17, 21)");
+  await backOver("industries");
+  await expect(header).toHaveAttribute("data-ground", "dark");
+  await backOver("approach");
+  await expect(header).not.toHaveAttribute("data-ground", "dark");
+  await expect(header).toHaveCSS("background-color", "rgba(209, 213, 219, 0.86)");
+  await expect(header.locator(".wordmark")).toHaveCSS("color", "rgb(15, 17, 21)");
+  await expect(button).toHaveCSS("background-color", "rgb(15, 17, 21)");
+  await backOver("team");
+  await expect(header).not.toHaveAttribute("data-ground", "dark");
+});
+
+test("text comes in: the statement line by line when the page opens, a section's title word by word when it enters the window", async ({ page }) => {
+  // The lead's review of 2026-12-14 (ADR-0228 amendment 4): "can we also have text animate in upon scroll and refresh?"
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  // the statement: each line behind a mask of its own, brought up by the page's opening, and at rest after it
+  const lines = page.locator("#top h1 .an-hero-line");
+  await expect(lines).toHaveCount(hero.title.length);
+  expect(await lines.evaluateAll((all) => all.map((line) => getComputedStyle(line).clipPath !== "none"))).toEqual(hero.title.map(() => true));
+  expect(await lines.locator("> span").evaluateAll((all) => all.map((line) => getComputedStyle(line).animationName))).toEqual(hero.title.map(() => "an-line-rise"));
+  await expect.poll(() => lines.locator("> span").evaluateAll((all) => all.every((line) => new DOMMatrix(getComputedStyle(line).transform).m42 === 0))).toBe(true);
+  // a section's title: said whole to a reader that speaks it, drawn as its words
+  const title = page.locator("#an-services-title");
+  const said = (await title.getAttribute("aria-label")) ?? "";
+  expect(said.trim().length).toBeGreaterThan(0);
+  await expect(title).toHaveText(said);
+  await expect(title.locator("> span")).toHaveAttribute("aria-hidden", "true");
+  const words = title.locator(".an-word > span");
+  await expect(words).toHaveCount(said.split(" ").length);
+  // far below the window its words wait under their line
+  expect(await words.first().evaluate((word) => new DOMMatrix(getComputedStyle(word).transform).m42)).toBeGreaterThan(10);
+  await title.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+  await expect(title).toHaveAttribute("data-in", "");
+  await expect.poll(() => words.evaluateAll((all) => all.every((word) => new DOMMatrix(getComputedStyle(word).transform).m42 === 0))).toBe(true);
+  await expect(title).toHaveCSS("opacity", "1");
 });
 
 test("the repair plays with the scroll: the section holds the window, the step in play is the open one, and a press on a step goes to it", async ({ page }) => {
@@ -601,6 +755,10 @@ test.describe("for a visitor who asks for reduced motion", () => {
     const waiting = await page.locator("main#main [data-reveal]").evaluateAll((all) => all.filter((element) => { const style = getComputedStyle(element); return Number(style.opacity) < 1 || (style.transform !== "none" && style.transform !== "matrix(1, 0, 0, 1, 0, 0)"); }).length);
     expect(waiting).toBe(0);
     expect(await page.locator("main#main [data-reveal='picture'] .an-picture").evaluateAll((all) => all.filter((picture) => getComputedStyle(picture).clipPath !== "none").length)).toBe(0);
+    // no title's word waits under its line, no line of the statement either, and the first stage is not held
+    expect(await page.locator("main#main .an-word > span, #top h1 .an-hero-line > span").evaluateAll((all) => all.filter((word) => getComputedStyle(word).transform !== "none").length)).toBe(0);
+    expect(await page.locator(".an-stage > .an-problem").evaluate((section) => getComputedStyle(section).position)).not.toBe("sticky");
+    await expect(page.locator(".an-stage")).not.toHaveAttribute("data-frame", /./);
     // the repair holds nothing: its steps are a plain list, all open, under the pictures
     await expect(page.locator("#repair .an-repair-track")).not.toHaveAttribute("data-live", "");
     expect(await page.locator("#repair .an-repair-stage").evaluate((stage) => getComputedStyle(stage).position)).not.toBe("sticky");

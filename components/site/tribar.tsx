@@ -4,10 +4,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { turnsAt } from "@/lib/site-graphics";
+import { clockAfter, TURN, turnsAt } from "@/lib/site-graphics";
 import { weave, WEAVE_TOWS } from "@/lib/site-media";
 
-/* The logo's triangle as an object (ADR-0228 amendments 1 and 2). The mark is a Penrose triangle: three square beams that
+/* The logo's triangle as an object (ADR-0228 amendments 1 to 4). The mark is a Penrose triangle: three square beams that
  * each meet the next at a right angle and still close into a triangle, which no solid can do. It can be built honestly,
  * though, and looked at from the one direction where it closes: along the diagonal of the three beams' axes. So:
  *
@@ -16,28 +16,32 @@ import { weave, WEAVE_TOWS } from "@/lib/site-media";
  *
  * What makes the fake corner read as the other two is one more piece at Z's far end: the first stretch of beam X again,
  * moved toward the eye, and cut by a plane that holds the view's direction (x - y = W), so the cut is seen edge-on and the
- * piece runs into the real beam X behind it without a seam. Turned away from that one direction the object is three beams
- * and a stub, which is the point: what it is depends on the direction it is seen from, and that is the company's name.
+ * piece runs into the real beam X behind it without a seam.
  *
- * The object is one rigid thing and stays whole (amendment 2): it rests as the logo, then goes once round the screen's
- * upright, which shows what it is made of, and closes into the logo again. The page's scroll takes it round once more.
+ * The object is one rigid thing, and it turns only about the line it is looked along (amendment 4): flat to the screen,
+ * like a wheel, so it is the closed triangle at every moment and never comes apart. A third of the way round lays each
+ * beam where the next one was, which is the logo again. At the hero it does not turn: it stands as the logo, and a nudge
+ * of the pointer tips it a little, which is the one time it is seen from anywhere else. Once the page has gone on to the
+ * next section it turns a third, rests, and turns again.
  *
- * Each beam is woven carbon, made to look like the real thing (amendment 3): a 2x2 twill whose tows run along and across
- * the beam, under a coat of clear resin, lit by a photographer's soft boxes. The cloth is three pictures of one surface
- * (scripts/site-weave.py); the fibers are a metal that draws the light out across themselves, so the two families of tows
- * take the light differently and trade places as the object turns. Beams Y and Z are beam X turned by a third and two
- * thirds of a turn about the view's direction, so the picture has the triangle's own three-fold symmetry. */
+ * It is woven carbon, made to look like the real thing (amendment 3): a 2x2 twill under a coat of clear resin, lit by a
+ * photographer's soft boxes. The cloth is three pictures of one surface (scripts/site-weave.py); the fibers are a metal
+ * that draws the light out across themselves, so the two families of tows take the light differently and trade places as
+ * the object turns under the lights. The cloth is laid as on one moulded part (amendment 4): it runs through every joint
+ * without a break, and its tows line up across every edge. */
 
 const W = 1; // a beam's side
-const L = 5.1; // the triangle's side, corner to corner
-const RUN = L - W; // a beam's own length: the corner belongs to the beam that leaves it
-/** Tows across a beam's side: the cloth's scale. Six repeats of the twill, which repeats every four tows; a real 3K cloth
- * on a bar this size would have a few more, and these still read as tows on a laptop's screen. */
-const TOWS = 24;
-/** The rounding of a beam's edges, as a share of its side: what catches the light along every edge. */
-const EDGE = 0.036;
-/** How much of the canvas's half width the object may take while it turns. */
-const ROOM = 0.95;
+/** The triangle's side, corner to corner. A whole number of beam sides, so that from one corner to the next is a whole
+ * number of the cloth's pictures (RUN * TOWS / WEAVE_TOWS = 6): the cloth then meets itself at every joint, the fake one
+ * included, and across every edge. */
+const L = 5;
+const RUN = L - W; // from one corner to the next
+/** Tows across a beam's side: the cloth's scale. Eight repeats of the twill, which repeats every four tows: fine enough
+ * to read as cloth on a moulded part and not as a pattern, and still tows on a laptop's screen. */
+const TOWS = 32;
+/** The rounding of a beam's edges, as a share of its side: a moulded part's radius, and what catches the light along
+ * every edge. */
+const EDGE = 0.05;
 /** The view's direction, from the object to the eye, and the screen's up for it: with this up, beam X lies level. */
 const EYE = new THREE.Vector3(1, 1, 1).normalize();
 const UP = new THREE.Vector3(0, 1, -1).normalize();
@@ -53,46 +57,18 @@ const PIVOT = new THREE.Vector3((5 * L) / 6 - W / 3, L / 2, L / 6 + W / 3);
 const MIRROR = new THREE.Matrix4().set(-1 / 3, 2 / 3, 2 / 3, 0, 2 / 3, 2 / 3, -1 / 3, 0, 2 / 3, -1 / 3, 2 / 3, 0, 0, 0, 0, 1);
 
 /** What the page tells the object, read every frame: how far the visitor is through the stage (0 at the hero, 1 at its
- * end), and whether to draw at all. */
+ * end), whether the page has gone on past the hero, and whether to draw at all. */
 export type TribarLive = {
   progress: number;
+  /** The page has gone on to the section after the hero: the object turns only then. */
+  engaged: boolean;
   seen: boolean;
   /** Where the pointer is over the window, from -1 to 1 each way, and when it last moved (ms, performance.now()). A nudge
-   * of the pointer turns the object a little while it rests; left alone it settles back into the logo. */
+   * of the pointer tips the object a little while it rests; left alone it settles back into the logo. */
   pointer?: { x: number; y: number; at: number };
 };
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
-
-/** The object's corners as the screen sees them at rest: across, up and toward the eye, from the point it turns about. */
-const CORNERS: readonly THREE.Vector3[] = (() => {
-  const corners: THREE.Vector3[] = [];
-  const place = (at: THREE.Vector3, turn: THREE.Quaternion | null, length: number) => {
-    for (const x of [0, length]) for (const y of [0, W]) for (const z of [0, W]) {
-      const corner = new THREE.Vector3(x, y, z);
-      if (turn) corner.applyQuaternion(turn);
-      corner.add(at).sub(PIVOT).applyMatrix4(MIRROR);
-      corners.push(new THREE.Vector3(corner.dot(SIDE), corner.dot(UP), corner.dot(EYE)));
-    }
-  };
-  place(new THREE.Vector3(0, 0, 0), null, RUN);
-  place(new THREE.Vector3(RUN, 0, 0), THIRD, RUN);
-  place(new THREE.Vector3(RUN, RUN, 0), TWO_THIRDS, RUN);
-  place(new THREE.Vector3(RUN, RUN, RUN), null, 2 * W);
-  return corners;
-})();
-
-/** Half the object's width on the screen once it has turned by `yaw` about the screen's upright. Seen as the logo it is
- * about 5 across; seen from the side it is nearly twice that, because the three beams run a long way toward the eye. */
-function halfWidth(yaw: number): number {
-  const cos = Math.cos(yaw), sin = Math.sin(yaw);
-  let widest = 0;
-  for (const corner of CORNERS) widest = Math.max(widest, Math.abs(corner.x * cos + corner.z * sin));
-  return widest;
-}
-
-/** The smaller of two sizes, without the corner where one takes over from the other. */
-const softMin = (a: number, b: number, sharp = 22) => -Math.log(Math.exp(-sharp * a) + Math.exp(-sharp * b)) / sharp;
 
 /** The studio the object stands in, as the picture of everything round it that a shiny thing mirrors: a dim room and a
  * few soft boxes, each a patch of light that is full inside `inner` degrees of its middle and gone by `outer`. They are
@@ -108,9 +84,14 @@ const softMin = (a: number, b: number, sharp = 22) => -Math.log(Math.exp(-sharp 
 const STUDIO: readonly { at: [number, number, number]; inner: number; outer: number; power: number }[] = [
   { at: [-0.62, 0.74, 0.26], inner: 7, outer: 40, power: 0.95 }, // the key: tows along z
   { at: [0.9, 0.2, 0.38], inner: 6, outer: 36, power: 0.4 }, // the fill: tows along x
-  { at: [-0.47, -0.82, 0.33], inner: 10, outer: 50, power: 0.075 }, // the floor's own light: tows along y
+  { at: [-0.47, -0.82, 0.33], inner: 10, outer: 50, power: 0.1 }, // the floor's own light: tows along y
+  // between those three, for the tows as the object turns: less of each, so the light still falls from up and left
+  { at: [0.47, 0.82, 0.33], inner: 6, outer: 38, power: 0.3 },
+  { at: [-0.94, 0, 0.33], inner: 6, outer: 38, power: 0.26 },
+  { at: [0.47, -0.82, 0.33], inner: 8, outer: 40, power: 0.1 },
   { at: [0.36, 0.9, -0.25], inner: 3, outer: 17, power: 3.6 }, // rim, mirrored by the coat of the faces that look up
   { at: [-0.9, 0.2, -0.38], inner: 3, outer: 15, power: 2.2 }, // rim, mirrored by the coat of the faces that look left
+  { at: [-0.47, 0.82, -0.33], inner: 3, outer: 18, power: 1.6 }, // rim between those two, for a face on its way past
   { at: [-0.35, 0.4, 0.85], inner: 6, outer: 34, power: 0.42 }, // up and left of the camera: a face turned to the eye
   { at: [0, 0, 1], inner: 10, outer: 75, power: 0.14 }, // round the camera, wide and low
   { at: [0, 1, 0.2], inner: 20, outer: 100, power: 0.06 }, // the ceiling
@@ -126,7 +107,7 @@ const WALL_RISE = 34;
 const ROOM_RADIUS = 5.2;
 
 function studio(): THREE.DataTexture {
-  const width = 256, height = 128;
+  const width = 512, height = 256;
   const data = new Uint16Array(width * height * 4);
   const lights = STUDIO.map((light) => ({
     to: new THREE.Vector3().addScaledVector(SIDE, light.at[0]).addScaledVector(UP, light.at[1]).addScaledVector(EYE, light.at[2]).normalize(),
@@ -236,16 +217,16 @@ function useCarbon(cloth: Cloth | null, cut: THREE.Plane) {
   return useMemo(() => {
     if (!cloth) return null;
     const whole = new THREE.MeshPhysicalMaterial({
-      color: "#6c6f74",
+      color: "#4f5257",
       map: cloth.tone,
       metalness: 1,
-      roughness: 0.4,
+      roughness: 0.44,
       normalMap: cloth.normal,
       normalScale: new THREE.Vector2(0.9, 0.9),
-      anisotropy: 0.9,
+      anisotropy: 0.8,
       anisotropyMap: cloth.grain,
       clearcoat: 1,
-      clearcoatRoughness: 0.17,
+      clearcoatRoughness: 0.1,
       clearcoatNormalMap: cloth.normal,
       clearcoatNormalScale: new THREE.Vector2(0.05, 0.05),
     });
@@ -257,21 +238,27 @@ function useCarbon(cloth: Cloth | null, cut: THREE.Plane) {
   }, [cloth, cut]);
 }
 
-/** A beam's shape, in the beam's own frame: it runs along x from 0, and is W by W across. The cloth is laid flat on each
- * of its faces at the same scale, its tows along and across the beam, a whole number of them to a side. */
+/** A beam's shape, in the beam's own frame: it runs along x from 0, and is W by W across.
+ *
+ * The cloth is laid by where a point is in the object, not by which beam it is on: a face that looks along z takes its
+ * cloth by (x, y), one that looks along x by (y, z), one along y by (z, x). Two faces in one plane then carry one cloth
+ * straight through the joint between them, and across an edge the same tows go on (the two sides are each other's
+ * mirror in the edge, as a cloth folded there). Beams Y and Z are this shape turned so that x goes to y, y to z and z to
+ * x, which is the same order, and every beam starts a whole number of the cloth's pictures from the last, so one shape
+ * serves all of them. */
 function beamShape(length: number) {
   const shape = new RoundedBoxGeometry(length, W, W, 5, EDGE);
+  shape.translate(length / 2, W / 2, W / 2);
   const position = shape.attributes.position, uv = shape.attributes.uv;
   const perFace = position.count / 6;
   for (let index = 0; index < position.count; index += 1) {
-    const x = position.getX(index) + length / 2, y = position.getY(index) + W / 2, z = position.getZ(index) + W / 2;
-    const face = Math.floor(index / perFace); // two ends, then the two faces across y, then the two across z
-    if (face < 2) uv.setXY(index, z, y);
-    else if (face < 4) uv.setXY(index, x, z);
+    const x = position.getX(index), y = position.getY(index), z = position.getZ(index);
+    const face = Math.floor(index / perFace); // the two faces across x, then the two across y, then the two across z
+    if (face < 2) uv.setXY(index, y, z);
+    else if (face < 4) uv.setXY(index, z, x);
     else uv.setXY(index, x, y);
   }
   uv.needsUpdate = true;
-  shape.translate(length / 2, W / 2, W / 2);
   return shape;
 }
 
@@ -279,18 +266,23 @@ function Object3D({ live, onCloth }: { live: TribarLive; onCloth?: () => void })
   const turn = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const sweep = useRef<THREE.PointLight>(null);
+  /** The object's own time, which runs only while it turns (lib/site-graphics.ts), and the light's, which always runs. */
   const clock = useRef(0);
+  const lit = useRef(0);
+  const was = useRef(false);
   const nudge = useRef({ x: 0, y: 0 });
-  const told = useRef(-1);
-  /* The stub's cut: the plane x - y = W in the object's own frame, kept in the world's frame every frame. */
+  /* The stub's cut: the plane x - y = W in the object's own frame, kept in the world's frame every frame. It holds the
+   * direction the object is seen along, so it is edge-on however far round the object is. */
   const cut = useMemo(() => new THREE.Plane(), []);
   const own = useMemo(() => new THREE.Plane(new THREE.Vector3(-1, 1, 0).normalize(), W / Math.SQRT2), []);
   const cloth = useCloth();
   const carbon = useCarbon(cloth, cut);
-  const shape = useMemo(() => beamShape(RUN), []);
+  /* Every beam runs on through the corner at its far end, into the beam that leaves it. The two share that corner's
+   * faces exactly, cloth and all, so the eye finds no line where one beam stops and the next starts. */
+  const shape = useMemo(() => beamShape(L), []);
+  /* Tipped by the pointer, the cut is no longer edge-on. Its inside is drawn dark and flat, and the face it leaves on
+   * the stub is closed with the same cloth: a rectangle, a beam's side one way and its diagonal the other. */
   const stubInside = useMemo(() => new THREE.MeshBasicMaterial({ color: "#0b0c0e", side: THREE.BackSide, clippingPlanes: [cut] }), [cut]);
-  /* The face the cut leaves on the stub, closed with the same cloth: a rectangle, a beam's side one way and its diagonal
-   * the other, in the cut's own plane. From the logo's direction it is seen edge-on, so it is not seen. */
   const cap = useMemo(() => {
     const face = new THREE.PlaneGeometry(W * Math.SQRT2 - EDGE, W - EDGE);
     const uv = face.attributes.uv;
@@ -328,21 +320,24 @@ function Object3D({ live, onCloth }: { live: TribarLive; onCloth?: () => void })
     camera.up.copy(UP);
     camera.position.copy(EYE).multiplyScalar(40);
     camera.lookAt(0, 0, 0);
-    // The triangle is about 5 units wide and 4.3 tall on the screen at rest: room for it, and a margin.
+    // The triangle is about 5 units wide and 4.3 tall on the screen at rest, and no corner of it is ever more than 2.63
+    // from its middle: room for it at every angle of its turn, and a margin.
     const ortho = camera as THREE.OrthographicCamera;
     ortho.zoom = Math.min(size.width / 6.1, size.height / 5.7);
     ortho.updateProjectionMatrix();
     invalidate();
   }, [camera, size, gl, invalidate]);
 
-  useFrame((state, delta) => {
+  useFrame((_, delta) => {
     const still = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!still) clock.current += Math.min(delta, 0.1);
-    const turns = still ? 0 : turnsAt(clock.current, live.progress);
-    const yaw = turns * 2 * Math.PI;
+    const step = Math.min(delta, 0.1);
+    const engaged = !still && live.engaged;
+    clock.current = clockAfter(clock.current, step, engaged, was.current);
+    was.current = engaged;
+    if (!still) lit.current += step;
+    const turns = still ? 0 : turnsAt(clock.current);
     // How nearly the object is the logo just now: 1 at rest, 0 once it has turned a little.
-    const off = Math.abs(turns - Math.round(turns));
-    const rest = 1 - clamp(off / 0.04);
+    const rest = 1 - clamp(Math.abs(turns - Math.round(turns)) / 0.04);
     // The pointer's nudge, while it rests: followed while the pointer moves, let go of a little after it stops.
     const pointer = live.pointer;
     if (pointer && !still) {
@@ -353,25 +348,20 @@ function Object3D({ live, onCloth }: { live: TribarLive; onCloth?: () => void })
       nudge.current.y += (pointer.y * hold - nudge.current.y) * follow;
     }
     if (turn.current) {
-      const ortho = state.camera as THREE.OrthographicCamera;
-      const room = (state.size.width / ortho.zoom / 2) * ROOM;
-      turn.current.quaternion.setFromAxisAngle(UP, yaw + nudge.current.x * 0.14).multiply(new THREE.Quaternion().setFromAxisAngle(SIDE, nudge.current.y * 0.08));
-      // Turned, it is far wider than the logo: it draws back just enough to stay whole in its frame, and comes forward again.
-      turn.current.scale.setScalar(softMin(1, room / halfWidth(yaw)));
+      // Its turn is about the line it is seen along and nothing else: clockwise, a third of the way round to a turn.
+      // The nudge tips it after that, about the screen's upright and its level.
+      turn.current.quaternion
+        .setFromAxisAngle(UP, nudge.current.x * 0.14)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(SIDE, nudge.current.y * 0.08))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(EYE, -turns * TURN));
     }
     if (body.current) {
       body.current.updateWorldMatrix(true, false);
       cut.copy(own).applyMatrix4(body.current.matrixWorld);
     }
-    // The page draws a soft shadow under the logo; it goes while the object is turned (app/site.css).
-    const shown = Math.round(rest * 50) / 50;
-    if (shown !== told.current) {
-      told.current = shown;
-      gl.domElement.closest<HTMLElement>(".an-object")?.style.setProperty("--object-rest", String(shown));
-    }
     // One light goes slowly round in front of the object, so the sheen on the cloth moves while it rests.
     if (sweep.current) {
-      const angle = clock.current * 0.35;
+      const angle = lit.current * 0.35;
       sweep.current.position
         .copy(EYE)
         .multiplyScalar(4.5)
@@ -390,7 +380,7 @@ function Object3D({ live, onCloth }: { live: TribarLive; onCloth?: () => void })
                 <mesh geometry={shape} material={carbon.whole} />
                 <mesh geometry={shape} material={carbon.whole} position={[RUN, 0, 0]} quaternion={THIRD} />
                 <mesh geometry={shape} material={carbon.whole} position={[RUN, RUN, 0]} quaternion={TWO_THIRDS} />
-                {/* the stub that closes the corner; where the cut opens it, its inside is drawn dark and flat, as a cut face */}
+                {/* the stub that closes the corner: beam X again, nearer the eye, as far as the cut */}
                 <mesh geometry={shape} material={carbon.stub} position={[RUN, RUN, RUN]}>
                   <mesh geometry={shape} material={stubInside} />
                   <mesh geometry={cap} material={carbon.whole} />

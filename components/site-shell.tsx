@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Menu, X } from "lucide-react";
 import { headerLinksToProjects, isAppPath, isCanvasPath, isPublicPath, primaryNav, sectionHref, shownSocialLinks, isBarePath } from "@/lib/site-nav";
-import { AT_TOP, headerAfterFocus, headerAfterLock, headerAfterScroll, type HeaderMemory, type HeaderPage } from "@/components/header-scroll";
+import { AT_TOP, headerAfterFocus, headerAfterLock, headerAfterScroll, type HeaderMemory, type HeaderPage, overDarkGround } from "@/components/header-scroll";
 import { company, footer, hero } from "@/lib/site-content";
 import { CONTACT } from "@/lib/contact-mail";
 import "@/app/site.css";
@@ -137,6 +137,46 @@ function useHeaderScroll(header: RefObject<HTMLElement | null>, active: boolean)
   }, [header, active]);
 }
 
+/** The public page's black grounds (app/site.css): the fiber band, the sections on the pictures' black, the repair and the
+ * page's foot. */
+const DARK_GROUNDS = ".an-band, .an-night, .an-repair, .an-footer";
+
+/** The bar's ground on the public page (ADR-0228 amendment 4; the lead's review of 2026-12-14): where the bar comes back
+ * over one of the page's black grounds it is black, with its logo, links and button in the light ink. This reads, at
+ * every scroll, whether the line across the bar's middle is inside one of those grounds, and writes `data-ground="dark"`
+ * on the header when it is; app/site.css draws it. Two of the grounds are not black all the way: the band comes out of
+ * the page's grey over its first third, and the industries go back to paper over the ramp at their foot. */
+function useHeaderGround(header: RefObject<HTMLElement | null>, active: boolean) {
+  useEffect(() => {
+    const element = header.current;
+    if (!active || !element) return;
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      const grounds = Array.from(document.querySelectorAll<HTMLElement>(DARK_GROUNDS), (ground) => {
+        const at = ground.getBoundingClientRect();
+        const top = ground.matches(".an-band") ? at.top + at.height * 0.32 : at.top;
+        const ramp = ground.matches(".an-industries-section") ? Number.parseFloat(getComputedStyle(ground, "::after").height) || 0 : 0;
+        return { top, bottom: at.bottom - ramp * 0.55 };
+      });
+      if (overDarkGround(element.offsetHeight / 2, grounds)) element.dataset.ground = "dark";
+      else delete element.dataset.ground;
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(read);
+    };
+    read();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      delete element.dataset.ground;
+    };
+  }, [header, active]);
+}
+
 /** The header (ADR-0228 amendment 1): the logo, the page's sections and the way to an engineer. The site is one page, so
  * each item is a place on it; on any other page the same items lead back to it. The button at the right is the contact
  * section, the one thing the page asks of a visitor; the team's way in to the internal software is not here but at the
@@ -155,6 +195,7 @@ export function SiteHeader() {
 
   // The workspace's header is another one, and stays where it is.
   useHeaderScroll(header, !app);
+  useHeaderGround(header, isPublicPath(pathname));
   useEffect(() => {
     setOpen(false);
   }, [pathname]);

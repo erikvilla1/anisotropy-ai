@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { StageObject } from "@/components/site/hero";
 import { Opening } from "@/components/site/opening";
@@ -9,7 +9,7 @@ import { Industries } from "@/components/site/industries";
 import { SiteContactForm } from "@/components/site/contact-form";
 import { LoopVideo } from "@/components/site/loop-video";
 import { CONTACT } from "@/lib/contact-mail";
-import { approach, company, contact, hero, industriesIntro, material, problem, repair, sections, services, servicesIntro, teamIntro, type SectionId } from "@/lib/site-content";
+import { approach, contact, hero, industriesIntro, material, problem, repair, sections, services, servicesIntro, teamIntro, type SectionId } from "@/lib/site-content";
 import { basementMark, carbonTows, fieldLines, labMicroscopy, portraits, servicePictures } from "@/lib/site-media";
 import { team } from "@/lib/team";
 import "@/app/site.css";
@@ -27,13 +27,32 @@ function Label({ children, id }: { children?: ReactNode; id?: SectionId }) {
   );
 }
 
+/** A title's words, each behind a mask of its own, so the title comes in word by word from under its line when it first
+ * enters the window (app/site.css, `data-reveal="words"`; the lead's review of 2026-12-14 asked for text that animates
+ * in). The title's element carries the sentence whole as its name (`aria-label`), and these pieces are kept from a
+ * reader that speaks the page, so it is said once and in one breath. */
+function Words({ text }: { text: string }) {
+  return (
+    <span aria-hidden="true">
+      {text.split(" ").map((word, index) => (
+        <Fragment key={`${index}-${word}`}>
+          {index > 0 ? " " : null}
+          <span className="an-word" style={css({ "--w": index })}>
+            <span>{word}</span>
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 /** A section's head: the label, then the title with the lede beside it. */
 function Head({ id, title, lede }: { id: SectionId; title: string; lede: string }) {
   return (
     <header className="an-head">
       <Label id={id} />
-      <h2 className="an-title" id={`an-${id}-title`} data-reveal>
-        {title}
+      <h2 className="an-title" id={`an-${id}-title`} data-reveal="words" aria-label={title}>
+        <Words text={title} />
       </h2>
       <p className="an-lede" data-reveal style={css({ "--i": 1 })}>
         {lede}
@@ -51,8 +70,8 @@ function FiberBand() {
         <LoopVideo render={carbonTows} />
       </div>
       <div className="an-band-inner an-wrap">
-        <p className="an-band-word" data-reveal>
-          {material.word}
+        <p className="an-band-word" data-reveal="words" aria-label={material.word}>
+          <Words text={material.word} />
         </p>
         <div className="an-band-words" data-reveal style={css({ "--i": 1 })}>
           <p className="an-band-kind">{material.kind}</p>
@@ -65,12 +84,12 @@ function FiberBand() {
   );
 }
 
-/** The public site's one page (ADR-0228, redrawn in its amendment 1 from the logo out; amendment 2 is the founder's second
- * review): who Anisotropy is, what it takes on and for whom, read top to bottom. lib/site-content.ts holds every word and
+/** The public site's one page (ADR-0228, redrawn in its amendment 1 from the logo out; amendments 2 to 4 are the lead's
+ * later reviews): who Anisotropy is, what it takes on and for whom, read top to bottom. lib/site-content.ts holds every word and
  * the sections' order.
  *
- *   the stage        the statement beside the logo's triangle in woven carbon; then the problem, while the triangle,
- *                    whole, goes round and closes into the logo again
+ *   the stage        the statement beside the logo's triangle in woven carbon; then the problem in its place, in two
+ *                    frames, while the triangle turns, whole, a third of the way round at a time
  *   the band         carbon fiber, edge to edge, and the word the company is named for; the ground goes to black here
  *   services         what we take on, each with its photograph, on the photographs' own black
  *   the repair       one step-patch repair in five pictures, played by the scroll
@@ -92,16 +111,10 @@ export function SiteHome() {
 
         <section className="an-hero" id="top" aria-labelledby="an-hero-title">
           <div className="an-hero-inner">
-            <p className="an-label an-hero-label">
-              <i className="an-label-mark" aria-hidden="true" />
-              <span>
-                {hero.eyebrow} · {company.location}
-              </span>
-            </p>
             <h1 className="an-hero-title" id="an-hero-title">
               {hero.title.map((line, index) => (
-                <span key={line} style={css({ "--i": index })}>
-                  {line}{" "}
+                <span key={line} className="an-hero-line" style={css({ "--i": index })}>
+                  <span>{line} </span>
                 </span>
               ))}
             </h1>
@@ -110,40 +123,43 @@ export function SiteHome() {
               <a className="an-button" href={hero.primary.href}>
                 {hero.primary.label} <ArrowRight size={18} aria-hidden="true" />
               </a>
-              <a className="an-link" href={hero.secondary.href}>
-                {hero.secondary.label} <ArrowDown size={16} aria-hidden="true" />
-              </a>
             </div>
           </div>
-          <ul className="an-beats" aria-label="What we do">
-            {hero.beats.map((beat, index) => (
-              <li key={beat} style={css({ "--i": index })}>
-                <span>{two(index + 1)}</span>
-                {beat}
-              </li>
-            ))}
-          </ul>
         </section>
 
+        {/* in the first window's bottom right corner: a sign that the page goes on, and nothing to press */}
+        <p className="an-scroll" aria-hidden="true">
+          <span>{hero.scroll}</span>
+          <ArrowDown size={16} />
+        </p>
+
         <section className="an-problem" id="problem" aria-labelledby="an-problem-title">
-          <Label id="problem" />
-          <h2 className="an-title" id="an-problem-title" data-reveal>
-            {problem.title}
-          </h2>
-          <p className="an-lede" data-reveal style={css({ "--i": 1 })}>
-            {problem.lede}
-          </p>
-          <ol className="an-headaches">
-            {problem.headaches.map((item) => (
-              <li key={item.pain} className="an-headache" data-reveal>
-                <p className="an-pain">{item.pain}</p>
-                <p className="an-relief">
-                  <ArrowRight size={18} aria-hidden="true" />
-                  <span>{item.relief}</span>
-                </p>
-              </li>
-            ))}
-          </ol>
+          <div className="an-problem-say">
+            <Label id="problem" />
+            <h2 className="an-title" id="an-problem-title" data-reveal="words" aria-label={problem.title} style={css({ "--i": 1 })}>
+              <Words text={problem.title} />
+            </h2>
+            <p className="an-lede" data-reveal style={css({ "--i": 2 })}>
+              {problem.lede}
+            </p>
+          </div>
+          <div className="an-problem-list">
+            {/* the section's label again, where the lines stand in a frame of their own (app/site.css, the held stage) */}
+            <div className="an-problem-again" aria-hidden="true">
+              <Label id="problem" />
+            </div>
+            <ol className="an-headaches">
+              {problem.headaches.map((item, index) => (
+                <li key={item.pain} className="an-headache" data-reveal style={css({ "--k": index })}>
+                  <p className="an-pain">{item.pain}</p>
+                  <p className="an-relief">
+                    <ArrowRight size={18} aria-hidden="true" />
+                    <span>{item.relief}</span>
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </div>
         </section>
       </div>
 
@@ -238,8 +254,8 @@ export function SiteHome() {
         <div className="an-wrap an-team">
           <header className="an-head an-team-head">
             <Label id="team" />
-            <h2 className="an-title" id="an-team-title" data-reveal>
-              {teamIntro.title}
+            <h2 className="an-title" id="an-team-title" data-reveal="words" aria-label={teamIntro.title}>
+              <Words text={teamIntro.title} />
             </h2>
             <p className="an-lede" data-reveal style={css({ "--i": 1 })}>
               {teamIntro.text}
@@ -281,8 +297,8 @@ export function SiteHome() {
               <i className="an-label-mark" aria-hidden="true" />
               <span>Contact</span>
             </p>
-            <h2 className="an-contact-title" id="an-contact-title" data-reveal>
-              {contact.title}
+            <h2 className="an-contact-title" id="an-contact-title" data-reveal="words" aria-label={contact.title}>
+              <Words text={contact.title} />
             </h2>
             <p className="an-lede" data-reveal style={css({ "--i": 1 })}>
               {contact.lede}
