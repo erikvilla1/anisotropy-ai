@@ -602,6 +602,17 @@ def plan_again(stage: dict[str, Any], steps: list[dict[str, Any]], reason: str |
     return True
 
 
+REFUSED_LEAD = "No plan for this stage passed the checks, so nothing was changed"
+REFUSED_NEXT = "Say that part again in other words, or set it yourself on the page"
+
+
+def refused_words(reason: str | None) -> str:
+    """Why a stage stopped once its last plan was refused (amendment 30), as the engineer reads it: that no plan passed and nothing was
+    changed, what the check found in the checker's own words, and what the engineer can do next. Its planner is given the reason alone."""
+    found = (reason or "").strip().rstrip(".")
+    return f"{REFUSED_LEAD}. What the check found: {found}. {REFUSED_NEXT}." if found else f"{REFUSED_LEAD}. {REFUSED_NEXT}."
+
+
 @dataclass
 class Staged:
     """What a request comes to at its start: a list of stages, a question asked back, a list refused with the reasons, or no reading."""
