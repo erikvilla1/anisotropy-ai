@@ -1,0 +1,85 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { asksTrust, NO_RESULT_TRUST, trustAnswer, trustOf, type MeshLine } from "../lib/trust-answer";
+import { routeMessage, type ChatState } from "../lib/chat-route";
+import { scene } from "./assistant-questions/harness";
+import type { Fields } from "../lib/studio-api";
+import { BY_DESIGN } from "../lib/studio-copy";
+import { printed } from "../lib/studio-colors";
+
+// How far a result can be trusted (ADR-0099 amendment 6), on the made-up plates the fea tests write (tests/fixtures/studio-plate-settle,
+// fea/tests/test_plate_study.py): "settled", a [0]8 plate simply supported whose run settled on 1,600 elements; "corner", a [45/0/-45/90]s
+// plate whose answer keeps falling at a corner of the supports.
+const plate = (name: string): Fields => JSON.parse(gunzipSync(readFileSync(`tests/fixtures/studio-plate-settle/${name}.json.gz`)).toString("utf8")).fields;
+const SETTLED = plate("settled"), CORNER = plate("corner");
+const said = (fields: Fields, question = "", result: string | null = null, preview = false, mesh: MeshLine | null = null) =>
+  trustAnswer(trustOf(fields, result, preview, mesh, printed), printed, question);
+
+test("each value the run's study followed is given in the part page's shape: its series, settled or not, and the error estimated left", () => {
+  const trust = trustOf(SETTLED, null, false, null, printed);
+  assert.equal(trust.meshes, 5);
+  assert.deepEqual(trust.numbers.map((n) => n.name), ["first-ply failure R", "largest deflection"]);
+  const [answer, deflection] = trust.numbers;
+  assert.deepEqual(answer.values, SETTLED.summary.plate_study!.series.map((m) => m.factor)); // the package's own, not recomputed
+  assert.equal(answer.where, "x = 42.5, y = 97.5 mm");
+  assert.equal(answer.settled, true);
+  assert.equal(answer.singular, false);
+  assert.equal(answer.left, SETTLED.summary.plate_study!.left_each.answer);
+  assert.equal(deflection.unit, "mm");
+  for (const n of trust.numbers) assert.deepEqual(Object.keys(n).sort(), ["left", "name", "says", "settled", "singular", "unit", "values", "where"]);
+});
+
+test("a value that keeps moving at a corner of the supports is not settling, and a yes-or-no question is answered No", () => {
+  const trust = trustOf(CORNER, null, false, null, printed);
+  assert.deepEqual(trust.numbers.map((n) => [n.settled, n.singular]), [[false, true], [true, false]]);
+  const answer = trustAnswer(trust, printed, "can I trust the answer?");
+  assert.equal(answer.title, "No: 1 of the 2 values followed has settled over 8 meshes.");
+  assert.match(answer.lines.join(" "), /keeps falling at a corner of the supports/);
+});
+
+test("a laminate thick for a shell is the model's own limit: said under the heading, with its share, and the second solver differs by design", () => {
+  const s = SETTLED.summary;
+  const thick: Fields = { ...SETTLED, summary: { ...s, deflection: null, shell_thickness: { shear_share: 1.5, limit: 0.05, thick: true },
+    calculix: { agree: "3 of 5 values agree", tolerance: 0.03, differs_brief: "the shear through the thickness (4 % of the largest)" } } as Fields["summary"] };
+  const trust = trustOf(thick, null, false, null, printed);
+  assert.deepEqual(trust.model.map((m) => m.kind), ["theory limit", "second solver"]);
+  assert.equal(trust.model[0].share, 1.5);
+  const answer = trustAnswer(trust, printed, "how far can I trust these values?");
+  assert.equal(answer.title, "Every value followed has settled over 5 meshes.");
+  assert.equal(answer.lines[0], "But the model itself limits it: the laminate is thick for a shell, so its ply stresses can be off by several percent.");
+  // the second solver's line as the results card says it on a thick shell, with the values that differ, which the card folds
+  const second = answer.lines.find((l) => l.startsWith("Second solver: ")) ?? "";
+  assert.ok(second.startsWith(`Second solver: ${BY_DESIGN} A second solver, run on the first mesh (`), second);
+  assert.doesNotMatch(second, /\bon on\b/);
+  assert.match(second, /the shear through the thickness \(4 % of the largest\)\.$/);
+  assert.equal(trustAnswer(trust, printed, "has the mesh converged?").title, "Yes for the mesh: every value followed has settled.");
+});
+
+test("a preview, a result with no study and no result at all each say so, never a verdict of the mesh", () => {
+  assert.equal(said(SETTLED, "", null, true).title, "Not known from a preview");
+  const none: Fields = { ...SETTLED, summary: { ...SETTLED.summary, plate_study: null, deflection: null } as Fields["summary"] };
+  const answer = said(none, "is it converged?", null, false, { verdict: "warning", line: "Mesh study: not run for this result" });
+  assert.equal(answer.title, "Not known: no mesh study of this result.");
+  assert.deepEqual(answer.lines, ["Mesh study: not run for this result."]);
+  assert.equal(NO_RESULT_TRUST.title, "No result to judge yet");
+});
+
+test("every heading stays short, the meshes named only where it fits", () => {
+  for (const fields of [SETTLED, CORNER]) {
+    for (const question of ["how far can I trust these values?", "can I trust it?", "has the mesh converged?"]) {
+      assert.ok(said(fields, question).title.length <= 60, said(fields, question).title);
+    }
+  }
+});
+
+test("a question of trust is read in its many forms, and a change or a value is not", () => {
+  for (const ask of ["how far can I trust these values?", "can we trust the stresses", "how accurate is R", "has the mesh converged?", "is it mesh independent",
+    "mesh sensitivity?", "what's the error bar on these numbers", "convergence?", "how sure are you of the deflection"]) assert.ok(asksTrust(ask), ask);
+  for (const ask of ["what is the stress in ply 2", "which ply fails first", "make it 30 mm wide", "show me the deflection"]) assert.ok(!asksTrust(ask), ask);
+  const state: ChatState = scene({ ask: "", page: "plate-settled", kind: "what-is", style: "plain" } as never, false).state;
+  assert.equal(routeMessage("how far can I trust these values?", state).route, "trust");
+  assert.equal(routeMessage("how far can i trsut this", state).route, "trust");
+  assert.notEqual(routeMessage("trust me, change the width to 30 mm", state).route, "trust");
+});
