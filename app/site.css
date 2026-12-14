@@ -683,9 +683,9 @@ html[data-an-seen] .an-stage {
     display: none;
   }
 }
-/* The object: the live scene over its still picture, and a soft shadow under both, in one frame. The frame is the
- * scene's own (6.1 beam sides by 5.7: room for the triangle at every angle of its turn, components/site/tribar.tsx). On
- * a narrow window it is the whole of the object's room. Beside the hero it is smaller than that room and stands lower in
+/* The object: the triangle's picture and a soft shadow under it, in one frame. The frame is the picture's own shape (6.1
+ * by 5.7, with the triangle in its upper part: scripts/site-tribar-render.py). On a narrow window it is the whole of the
+ * object's room. Beside the hero it is smaller than that room and stands lower in
  * it (the lead's review of 2026-12-14: the triangle stood too close to the top, and too large): at most 86% of the
  * column's width, and placed so that the triangle at rest, which reaches further up from its middle than down, is
  * centred a little under the middle of the window's room below the header's bar. */
@@ -708,51 +708,25 @@ html[data-an-seen] .an-stage {
     height: var(--tall);
   }
 }
-.an-object canvas {
-  display: block;
-}
-.an-object-frame > div {
-  /* the scene's canvas, in its frame */
-  position: absolute !important;
-  inset: 0;
-  opacity: 0;
-  transition: opacity 0.6s ease;
-}
-.an-object[data-ready] .an-object-frame > div {
-  opacity: 1;
-}
-.an-object-still {
+/* The object is a picture (ADR-0228 amendment 6): a studio render of the logo's triangle, cut out, whole in its frame.
+ * It leans to the pointer as a picture does: what holds it tilts a few degrees, the pointer's side toward the eye
+ * (components/site/hero.tsx says where the pointer is). Over it lie four more renders of the same picture, each with the
+ * studio's light moved one way; the script shows each as far as the pointer is that way, and until it does they are not
+ * seen. */
+.an-object-tilt {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  transition: opacity 0.6s ease;
+  transform: perspective(1400px) rotateY(calc(var(--lean-x, 0) * -4.5deg)) rotateX(calc(var(--lean-y, 0) * 3deg));
 }
-.an-object[data-ready] .an-object-still {
-  opacity: 0;
-}
-/* The object as a photograph (ADR-0228 amendment 5): the still, and over it the loop, both held whole in the frame and
- * shown through the still's own soft outline (components/site/hero.tsx sets the mask). It leans to the pointer as a
- * picture does: the frame tilts a few degrees, the pointer's side toward the eye. */
 .an-object-photo {
   position: absolute;
   inset: 0;
-  display: block;
-  -webkit-mask: center / contain no-repeat;
-  mask: center / contain no-repeat;
-}
-.an-object-photo > video,
-.an-object-photo > img {
-  display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
-.an-object[data-kind="photo"] .an-object-frame {
-  /* the photograph's triangle has its middle a little lower in the frame than the live scene's */
-  --object-mid: 0.44;
-  transform: perspective(1400px) rotateY(calc(var(--lean-x, 0) * -4.5deg)) rotateX(calc(var(--lean-y, 0) * 3deg));
+.an-object-light {
+  opacity: 0;
 }
 .an-object-shadow {
   position: absolute;
@@ -763,9 +737,6 @@ html[data-an-seen] .an-stage {
   transform: translateX(-50%);
   background: radial-gradient(closest-side, rgba(15, 17, 21, 0.3), rgba(15, 17, 21, 0));
   filter: blur(10px);
-  /* under the logo only: the scene says how nearly the object is at rest (components/site/tribar.tsx) */
-  opacity: var(--object-rest, 1);
-  transition: opacity 0.5s ease;
 }
 @media (min-width: 900px) {
   /* the frame fits the triangle closely here, so the shadow lies nearer the frame's foot to stay as far under it */

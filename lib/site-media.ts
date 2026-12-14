@@ -22,11 +22,11 @@ import wingBox from "@/public/assets/site/wing-box.webp";
 import utProbe from "@/public/assets/site/ut-probe.webp";
 import utProbeClose from "@/public/assets/site/ut-probe-close.webp";
 import utGantry from "@/public/assets/site/ut-gantry.webp";
-import tribar from "@/public/assets/site/tribar.webp";
 import tribarPhotograph from "@/public/assets/site/tribar-photo.webp";
-import weaveTone from "@/public/assets/site/weave-tone.webp";
-import weaveNormal from "@/public/assets/site/weave-normal.webp";
-import weaveGrain from "@/public/assets/site/weave-grain.png";
+import tribarLeft from "@/public/assets/site/tribar-photo-left.webp";
+import tribarRight from "@/public/assets/site/tribar-photo-right.webp";
+import tribarUp from "@/public/assets/site/tribar-photo-up.webp";
+import tribarDown from "@/public/assets/site/tribar-photo-down.webp";
 import analysis from "@/public/assets/site/repair-analysis.webp";
 import lines from "@/public/assets/site/field-lines.webp";
 import type { IndustryFigure, PictureId, RepairPicture } from "@/lib/site-content";
@@ -53,7 +53,6 @@ const loop = {
   tows: new URL("../public/assets/site/carbon-tows.mp4", import.meta.url).href,
   wingBox: new URL("../public/assets/site/wing-box.mp4", import.meta.url).href,
   utProbe: new URL("../public/assets/site/ut-probe.mp4", import.meta.url).href,
-  tribar: new URL("../public/assets/site/tribar-photo.mp4", import.meta.url).href,
 };
 
 /** A generated studio render of a structure, on true black so it stands on the page without a frame. `video` is a silent
@@ -88,18 +87,13 @@ export const repairPictures: Readonly<Record<RepairPicture, Render>> = {
   analysis: { ...stepTop, alt: "The stepped repair from straight above: concentric rings in a square carbon fiber panel" },
 };
 
-/** The hero's object as a studio photograph (ADR-0228 amendment 5): a generated render of the logo's triangle as a block
- * of carbon laminate, standing on the page's own ground colour. The still is cut out round the object and its shadow
- * with a soft edge, so it lies on the ground without a frame; the loop is the same picture with only the light moving,
- * and the page shows it through the still's own outline (components/site/hero.tsx). */
-export const tribarPhoto: Render = { ...tribarPhotograph, video: loop.tribar, alt: "A triangle of three square beams in carbon fiber laminate, each beam passing behind the next" };
-/** The object as the live scene draws it, at rest, as a still: what stands in the scene's place until it has drawn, and
- * where it cannot (the page shows the scene only when it is asked for: components/site/hero.tsx). */
-export const tribarStill: Picture = tribar;
-/** The carbon cloth the live object is made of, as the three pictures its material reads (scripts/site-weave.py draws
- * them): how much light each point gives back, the cloth's relief, and the way the fibers run. Sixteen tows each way. */
-export const weave: Readonly<Record<"tone" | "normal" | "grain", Picture>> = { tone: weaveTone, normal: weaveNormal, grain: weaveGrain };
-export const WEAVE_TOWS = 16;
+/** The hero's object (ADR-0228 amendment 6): the logo's triangle as a studio render, path traced as a moulded part in 2x2
+ * twill carbon under a clear coat and soft boxes (scripts/site-tribar-render.py), and cut out, so it lies on the page's
+ * ground without a frame. Nothing in it is a photograph of a real part. */
+export const tribarPhoto: Picture & { alt: string } = { ...tribarPhotograph, alt: "A triangle of three square beams in carbon fiber, each beam passing behind the next" };
+/** The same render with the studio's light moved one way across the picture. The page lays them over the first and shows
+ * each as far as the pointer is that way (`lightAt`, lib/site-graphics.ts). */
+export const tribarLights: Readonly<Record<"left" | "right" | "up" | "down", Picture>> = { left: tribarLeft, right: tribarRight, up: tribarUp, down: tribarDown };
 /** The analysis drawn over the repair's last photograph: a stress field around the repair, in the brand's contour colours,
  * clear where there is nothing to show. */
 export const repairAnalysis: Picture = analysis;

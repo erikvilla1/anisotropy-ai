@@ -1,32 +1,23 @@
-/** Whether a WebGL renderer's name, as the browser gives it (WEBGL_debug_renderer_info), is one that draws in software and
- * not with the graphics hardware. The public page's live object (components/site/hero.tsx, ADR-0228 amendment 1) is kept
- * for hardware: in software it comes at two or three frames a second, and the page scrolls at that rate with it. The names
- * are the software renderers browsers ship or fall back to: Chromium's SwiftShader, Mesa's llvmpipe and softpipe, Windows'
- * Basic Render Driver and Apple's software renderer. An empty or hidden name is not taken for software. */
-export function drawsInSoftware(renderer: string): boolean {
-  return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer);
-}
-
-/** The pointer's lean on the hero's object (ADR-0228 amendment 5): how far the object leans to a pointer at the window's
- * edge, about the screen's upright and about its level (radians), and how far off the eye is taken to be for the lean's
- * perspective, in beam sides. */
-export const LEAN = { upright: 0.14, level: 0.08, eye: 9 } as const;
-/** The lean for a pointer at (x, y), each from -1 to 1 across the window, as what it does to a point given in the
- * screen's own frame (its level, its upright, toward the eye): nine numbers, row by row, and the two slopes of the
- * picture's size across the screen.
+/** The light over the hero's triangle (ADR-0228 amendment 6). The triangle is a studio render, and with it are four more
+ * of the same picture, each with the studio's light moved one way across it: left, right, up and down
+ * (scripts/site-tribar-render.py). The page lays them over the first, the left and right ones under the up and down
+ * ones, and shows each as far as the light is that way, so the sheen goes over the carbon with the pointer and nothing in
+ * the picture moves.
  *
- * The logo's triangle closes only when seen from one direction, so the object is never turned out of it: a real tip of
- * 0.14 radians moves its near corner a whole beam's side off the far one. The lean is a tip with that one part left out.
- * Where a point is drawn does not depend on how near the eye it is (the first two rows have no third number), so the
- * triangle is closed wherever the pointer is. What is kept of the tip: its faces turn to the light as a tipped object's
- * would (the third row, which only the light reads), and the side that would come nearer is drawn a little larger
- * (`widen`, which the camera reads). */
-export function leanAt(x: number, y: number): { matrix: number[]; widen: [number, number] } {
-  const a = x * LEAN.upright, b = y * LEAN.level;
-  return {
-    matrix: [Math.cos(a), 0, 0, 0, Math.cos(b), 0, -Math.sin(a), Math.sin(b), 1],
-    widen: [-Math.sin(a) / LEAN.eye, Math.sin(b) / LEAN.eye],
-  };
+ * `reach` is how far the light goes for a pointer at the window's edge, as a share of a moved picture; `drift` is how far
+ * it wanders by itself while the pointer rests, and `slow` how fast (radians a second, across and down). */
+export const LIGHT = { reach: 0.85, drift: 0.26, slow: [0.52, 0.37] } as const;
+/** How much of each moved picture is shown for a light at (x, y), each from -1 to 1 (right and down are positive).
+ *
+ * What is seen is then the first picture, plus |x| of what the left or right one changes, plus |y| of what the up or
+ * down one changes: the two ways add, as they would for a light moved a little both ways. The up or down picture lies
+ * over the other, so the one under it is shown more to come through it as much as asked. */
+export function lightAt(x: number, y: number): { left: number; right: number; up: number; down: number } {
+  const within = (value: number) => Math.max(-LIGHT.reach, Math.min(LIGHT.reach, value));
+  const across = within(x), along = within(y);
+  const over = Math.abs(along);
+  const under = Math.min(1, Math.abs(across) / (1 - over));
+  return { left: across < 0 ? under : 0, right: across > 0 ? under : 0, up: along < 0 ? over : 0, down: along > 0 ? over : 0 };
 }
 /** The first stage's beats on a wide window, where the window is held while the stage plays (ADR-0228 amendments 4 and
  * 5): how far through the stage, from 0 to 1, each one begins. Before the first the hero stands; the first brings the

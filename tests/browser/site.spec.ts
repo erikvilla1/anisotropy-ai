@@ -257,20 +257,22 @@ test("the logo takes the home page to its top, and the address gives up the plac
   expect(new URL(page.url()).pathname).toBe("/");
 });
 
-test("the hero's object is the logo's triangle drawn live: a still of it from the first paint, clear of the header, and held beside the stage's words", async ({ page }) => {
+test("the hero's object is the logo's triangle as a studio render: there from the first paint, clear of the header, and held beside the stage's words", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const stage = page.locator(".an-stage");
   const object = stage.locator(".an-object");
-  // The still is one of the build's own pictures, drawn before any script and in a browser without WebGL; the live scene
-  // is drawn over it where the graphics hardware draws it (ADR-0228 amendment 6). No photograph is on the page unless
-  // its address asks for one.
-  await expect(object).toHaveAttribute("data-kind", "live");
-  const still = object.locator("img.an-object-still");
-  await expect(still).toHaveAttribute("src", /^\/_next\/static\/media\/tribar\.[\w-]+\.webp$/);
-  await expect.poll(() => still.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
-  await expect(object.locator("video, .an-object-photo")).toHaveCount(0);
+  // The render is one of the build's own pictures, in the page as the server sends it (ADR-0228 amendment 6: the lead
+  // chose it over the scene drawn live, which is gone). It fills its frame, whose shape is the picture's own.
+  const photo = object.locator("img.an-object-photo").first();
+  await expect(photo).toHaveAttribute("src", /^\/_next\/static\/media\/tribar-photo\.[\w-]+\.webp$/);
+  await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+  await expect(object.locator("canvas, video")).toHaveCount(0);
+  expect(await photo.evaluate((image: HTMLImageElement) => image.naturalWidth / image.naturalHeight)).toBeCloseTo(6.1 / 5.7, 2);
+  const [around, held0] = [(await object.locator(".an-object-frame").boundingBox())!, (await photo.boundingBox())!];
+  expect(Math.abs(held0.width - around.width)).toBeLessThan(1.5);
+  expect(Math.abs(held0.height - around.height)).toBeLessThan(1.5);
   // beside the statement, in the window, and large: it is the page's first picture
   const [title, box] = [(await page.locator("#top h1").boundingBox())!, (await object.boundingBox())!];
   expect(box.x).toBeGreaterThanOrEqual(title.x + title.width - 4);
@@ -300,39 +302,53 @@ test("the hero's object is the logo's triangle drawn live: a still of it from th
   await expect.poll(through).toBe(0);
 });
 
-test("a photograph stands in the scene's place when the address asks, and leans to the pointer as one picture", async ({ page }) => {
-  // Kept for a picture that matches the logo's mark, while the lead chooses (ADR-0228 amendments 5 and 6). Of the scene
-  // that came apart under the pointer he said, 2026-12-14: "why is it split? its a penrose triangle so its all
-  // connected", and of the turn: "get rid of it". (The live scene's own lean is tested in tests/site-graphics.test.ts:
-  // this browser draws WebGL in software, so the scene is not mounted here.)
+test("the triangle leans to the pointer as one picture, the light goes over it with the pointer, and it never turns", async ({ page }) => {
+  // The lead, 2026-12-14: "why is it split? its a penrose triangle so its all connected", and of the turn: "get rid of
+  // it". On the card where he chose the render he was told the light would glide over the carbon with the cursor.
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/?triangle=photo");
+  await page.goto("/");
   const object = page.locator(".an-stage .an-object");
-  await expect(object).toHaveAttribute("data-kind", "photo");
-  const loop = object.locator("video");
-  await expect(loop).toHaveAttribute("poster", /^\/_next\/static\/media\/tribar-photo\.[\w-]+\.webp$/);
-  await expect(loop).toHaveAttribute("src", /^\/_next\/static\/media\/tribar-photo\.[\w-]+\.mp4$/);
-  await expect(object.locator("canvas, img.an-object-still")).toHaveCount(0);
-  // the loop is shown through the still's own outline, so the video's ground cannot be told from the page's
-  expect(await object.locator(".an-object-photo").evaluate((photo) => getComputedStyle(photo).maskImage || getComputedStyle(photo).webkitMaskImage)).toMatch(/tribar-photo\.[\w-]+\.webp/);
-  const frame = object.locator(".an-object-frame");
+  const tilt = object.locator(".an-object-tilt");
   const lean = () => object.evaluate((element) => ["--lean-x", "--lean-y"].map((name) => Number((element as HTMLElement).style.getPropertyValue(name) || 0)));
-  /** The frame's turn in the screen's own plane, in degrees: nothing but a lean out of that plane is ever asked of it. */
-  const flatTurn = () => frame.evaluate((element) => { const at = new DOMMatrix(getComputedStyle(element).transform); return Math.abs(Math.atan2(at.m12, at.m11) * 180 / Math.PI); });
+  /** The picture's turn in the screen's own plane, in degrees: nothing but a lean out of that plane is ever asked of it. */
+  const flatTurn = () => tilt.evaluate((element) => { const at = new DOMMatrix(getComputedStyle(element).transform); return Math.abs(Math.atan2(at.m12, at.m11) * 180 / Math.PI); });
+  // The four pictures of the light moved each way are over the first, inside what leans, each one of the build's own.
+  const lights = tilt.locator("img.an-object-light");
+  await expect(lights).toHaveCount(4);
+  for (const side of ["left", "right", "up", "down"]) {
+    const light = tilt.locator(`img.an-object-light[data-light="${side}"]`);
+    await expect(light).toHaveAttribute("src", new RegExp(`^/_next/static/media/tribar-photo-${side}\\.[\\w-]+\\.webp$`));
+    await expect.poll(() => light.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+  }
+  const shown = () => lights.evaluateAll((all) => Object.fromEntries(all.map((light) => [(light as HTMLElement).dataset.light, Number(getComputedStyle(light).opacity)])));
   expect(await lean()).toEqual([0, 0]);
-  expect(await frame.evaluate((element) => getComputedStyle(element).transform)).toMatch(/^(none|matrix3d\(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,)/);
-  // the pointer in the window's bottom right corner: the picture leans that way, whole
-  for (let move = 0; move < 12; move++) {
+  expect(await tilt.evaluate((element) => getComputedStyle(element).transform)).toMatch(/^(none|matrix3d\(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,)/);
+  // the pointer in the window's bottom right corner: the picture leans that way, whole, and the light is there
+  for (let move = 0; move < 14; move++) {
     await page.mouse.move(1380 + (move % 2), 850);
     await page.waitForTimeout(60);
   }
   await expect.poll(async () => (await lean())[0]).toBeGreaterThan(0.3);
   expect((await lean())[1]).toBeGreaterThan(0.2);
-  expect(Math.abs(await frame.evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).m13))).toBeGreaterThan(0.005);
+  expect(Math.abs(await tilt.evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).m13))).toBeGreaterThan(0.005);
   expect(await flatTurn()).toBeLessThan(0.5);
-  // left alone it settles back into the logo
+  await expect.poll(async () => (await shown()).right).toBeGreaterThan(0.25);
+  let light = await shown();
+  expect(light.down).toBeGreaterThan(0.15);
+  // the top left corner: the light has crossed to the other side
+  for (let move = 0; move < 30; move++) {
+    await page.mouse.move(40 + (move % 2), 60);
+    await page.waitForTimeout(60);
+  }
+  await expect.poll(async () => (await shown()).left).toBeGreaterThan(0.25);
+  light = await shown();
+  expect(light.up).toBeGreaterThan(0.15);
+  expect(light.right).toBe(0);
+  expect(light.down).toBe(0);
+  // left alone the picture settles back into the logo, and the light only wanders a little
   await expect.poll(lean, { timeout: 8_000 }).toEqual([0, 0]);
+  for (const share of Object.values(await shown())) expect(share).toBeLessThanOrEqual(0.4);
   // further down the stage it is the same picture, unturned
   await toStage(page, 0.5);
   await page.waitForTimeout(700);
@@ -867,6 +883,8 @@ test.describe("for a visitor who asks for reduced motion", () => {
     const waiting = await page.locator("main#main [data-reveal]").evaluateAll((all) => all.filter((element) => { const style = getComputedStyle(element); return Number(style.opacity) < 1 || (style.transform !== "none" && style.transform !== "matrix(1, 0, 0, 1, 0, 0)"); }).length);
     expect(waiting).toBe(0);
     expect(await page.locator("main#main [data-reveal='picture'] .an-picture").evaluateAll((all) => all.filter((picture) => getComputedStyle(picture).clipPath !== "none").length)).toBe(0);
+    // the triangle is its one picture: the moved lights are not fetched for a visitor who asks for stillness
+    await expect(page.locator(".an-stage img.an-object-photo")).toHaveCount(1);
     // no title's word waits under its line, no line of the statement either, and the first stage is not held
     expect(await page.locator("main#main .an-word > span, #top h1 .an-hero-line > span").evaluateAll((all) => all.filter((word) => getComputedStyle(word).transform !== "none").length)).toBe(0);
     expect(await page.locator(".an-stage > .an-problem").evaluate((section) => getComputedStyle(section).position)).not.toBe("sticky");
@@ -896,8 +914,9 @@ test.describe("in a browser with scripting off", () => {
     }
     await expect(page.locator("#contact a[href^='mailto:']")).toBeVisible();
     await expect(page.locator(".an-footer .an-team-login")).toHaveAttribute("href", "/login");
-    // the object is its still picture, the problem's lines are all there in a plain list, and so are the repair's steps
-    await expect(page.locator(".an-stage .an-object-still")).toBeVisible();
+    // the object is its picture, alone; the problem's lines are all there in a plain list, and so are the repair's steps
+    await expect(page.locator(".an-stage img.an-object-photo")).toHaveCount(1);
+    await expect(page.locator(".an-stage img.an-object-photo")).toBeVisible();
     for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toBeVisible();
     await expect(page.locator("#problem .an-problem-count")).toBeHidden();
     await expect(page.locator("#repair .an-repair-step")).toHaveCount(repair.steps.length);
