@@ -673,3 +673,25 @@ def test_a_plans_line_names_a_size_up_to_its_first_comma_unless_two_sizes_would_
     assert part_start.size_short("chord_mm", about) == "the chord" and part_start.size_short("depth_mm", about) == "the depth of the web"
     assert part_start.size_short("pad_x_mm", about) == "the pad's centre, along x", "two sizes would read the same: each keeps its whole role"
 
+
+@pytest.mark.parametrize("question", [
+    "How far does the bolted cover deflect at its centre under the pressure?",
+    "How much does it flex in the middle?",
+    "What is the largest stress in the panel?",
+    "Does it buckle under the load?",
+])
+def test_a_question_back_that_asks_for_a_result_is_the_agents_work_and_is_refused(question):
+    # the shape's planner asks only what the shape needs; a result is worked out once the part is drawn (ADR-0206 amendment 37)
+    statement = "A flat access cover, 300 x 180 mm, bolted all round, under 3 kPa: how far does it bow at the middle? " + question
+    checked = part_start.check_start(started(question=question), statement)
+    assert not checked.ok and not checked.question and checked.said is None
+    assert checked.reasons and checked.reasons[0].startswith("the question back asks for a result")
+    resized = part_start.check_resize({"steps": [], "question": question, "unread": []}, "Make the chord 500 mm. " + question, RIB_PART,
+                                      RIB_DESIGN["recipe"])
+    assert not resized.ok and resized.reasons[0].startswith("the question back asks for a result")
+
+
+def test_a_question_back_of_the_shape_stands_where_it_names_no_result():
+    for question in ("Is 300 mm the length or the width?", "Is the 6 mm the hole's diameter or its radius?", "What is the bend radius?",
+                     "Is the blade twisted along its span?", "Is it safe to read the 40 mm as the hole's spacing?"):
+        assert part_start.shape_question_reason(question) is None, question
