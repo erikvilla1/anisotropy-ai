@@ -314,8 +314,9 @@ export function aboutAsked(text: string, readOnly = false, plate = false): About
   return null;
 }
 
-/** What the chat knows when it answers one. */
-export type AboutContext = { form: StudioForm; results: boolean; readOnly: boolean };
+/** What the chat knows when it answers one. `inUse`: the sizes the software chose for rows the engineer left blank, as the latest check
+ * gives them and the setup shows them ("from the standard"), by key. */
+export type AboutContext = { form: StudioForm; results: boolean; readOnly: boolean; inUse?: Record<string, string> };
 
 /** The word "switch to …" takes for a system (`isSwitchRequest` reads each). */
 const SWITCH_WORD: Record<string, string> = { "in-psi": "inches", "in-ksi": "ksi", "m-Pa": "metres", "mm-MPa": "millimetres" };
@@ -468,10 +469,12 @@ export function aboutAnswer(topic: AboutTopic, text: string, c: AboutContext): {
       const key = setupRowAsked(text)!;
       const name = SETUP_ROWS.find((row) => row.key === key)!.name;
       const material = c.form.library ? libraryOptions.find((m) => m.id === c.form.library)?.name ?? c.form.library : c.form.own_E1?.trim() ? "your own material" : "";
+      // a row left blank reads as the size the software chose, as the setup shows it, not as "none yet"
+      const chosen = !c.form[key]?.trim() && key !== "layup" && key !== "library" ? c.inUse?.[key]?.trim() ?? "" : "";
       const value = key === "layup" ? layupNotation(c.form) : key === "library" ? material
-        : c.form[key]?.trim() ? `${c.form[key].trim()} ${unitLabels(units).length}` : "";
+        : c.form[key]?.trim() || chosen ? `${c.form[key]?.trim() || chosen} ${unitLabels(units).length}` : "";
       return value
-        ? { title: `${name}: ${value}`, lines: [`From the setup. Say a new ${name.toLowerCase()} to change it.`] }
+        ? { title: `${name}: ${value}`, lines: [`${chosen ? "Chosen by the software, as the setup shows it" : "From the setup"}. Say a new ${name.toLowerCase()} to change it.`] }
         : { title: `No ${name.toLowerCase()} yet`, lines: [`Say one to set it.`] };
     }
     case "what-if":
