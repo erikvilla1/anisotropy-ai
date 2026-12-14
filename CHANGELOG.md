@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A part held nowhere under loads that balance one another, such as a tie pulled from both ends by its fittings, is solved held only against moving as a whole, with a note saying so (ADR-0169 amendment 17, proposed); the part page says a largest fibre stress that is the same in tension and in compression once, with both places (ADR-0172 amendment 14). One question joins the part bank.
 - A hole, an edge or a corner clicked on any part's model says what it is, as a wall's readout does: a hole's shape, size and centre, an edge's curve, length and the walls it joins, a corner's edges and angle; a hole of a part drawn from named sizes offers the sizes that draw it, with the design's words, and draws the part again at a value given there (ADR-0172 amendment 13, proposed).
 - A part's drawing draws a hole's rim with 48 sides where it had 12, so holes read as round, and names each edge's curve, each hole's rim and each corner for the page to pick (ADR-0167 amendment 18, proposed); the shape and its solve were already true circles.
 - The orchestrator's line for a CAD stage says the sizes a sentence does not give are proposed for approval, and the list never asks for one (ADR-0191 amendment 26).
