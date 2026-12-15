@@ -16,7 +16,9 @@ The checks, in the order they are said:
 
 - `balance`: the result's own `equilibrium` and `moment equilibrium` checks; a part whose reactions do not balance its loads fails.
 - `held`: the supports against every rigid motion, by the reading's rigid body check (`part_reading`); a part left free to move fails,
-  however the solver answered (it held the part by its numbers alone), and one that "may" be free warns.
+  however the solver answered (it held the part by its numbers alone), and one that "may" be free warns. A part the solve held as a
+  whole where no load pushes it (its `held as a whole` check, `part_rigid`, ADR-0169 amendments 10 and 17) passes: those holds carry
+  no force and change no stress (ADR-0186 amendment 6).
 - `mesh at small features`: the result's own check (`part_solve.MESH_CHECK`), warning on the walls it names.
 - `stress at holes`, where the result has it (`part_solve.HOLE_CHECK`: a flat sheet's holes refined until the answer settles, ADR-0169
   amendment 6): pass when it passed, or when a ply fails however the holes are read; otherwise a warning on the walls whose ratio is
@@ -81,6 +83,11 @@ SHORT = {"balance": "the reactions balance the loads", "held": "the supports hol
          "shell": "every wall is thin enough for a shell", "mass": "the modes move the walls' whole mass",
          "buckling": "it carries its loads without buckling", "ultimate load": "it carries its loads as its plies fail one after another",
          BRICK_CHECK: "its bricks are short enough for the stresses between plies"}
+
+WHOLE_CHECK = "held as a whole"  # `part_rigid.held_check`
+WHOLE_SAYS = ("the loads balance one another where the supports leave the part free, so the solve held it only against moving as a "
+              "whole, at the fewest points, where the holds carry no force and change no stress")
+WHOLE_SHORT = "it is held against moving as a whole where its loads balance"
 
 
 class PartStandingRefused(ValueError):
@@ -191,8 +198,11 @@ def part_standing(result: dict, part_map: dict, setup: dict) -> dict[str, Any]:
     # held
     reading = read_part_model(nameless(part_map), setup, size or None)
     rigid = reading["supports_and_loads"]["rigid_body"]
+    whole = checks_by_name.get(WHOLE_CHECK)
     if rigid["held"]:
         checks.append(_check("held", "pass", "the supports hold the part against every rigid motion"))
+    elif whole is not None and whole.get("passed") and not rigid["loads_push_it"]:  # held as a whole by the solve (ADR-0169 am. 10, 17)
+        checks.append(_check("held", "pass", WHOLE_SAYS))
     else:
         words = "; ".join(rigid["free_words"])
         if rigid["certain"]:
@@ -426,7 +436,7 @@ def opening(result: dict, checks: list[dict], governing: dict | None, trusted: b
             first += f"; ultimate load at {_num(float(ultimate), 4)} times them."
         else:
             first += f"; ultimate load {_num(float(ultimate), 4)} times them on this mesh, not settled."
-    held = [SHORT[c["name"]] for c in checks if c["verdict"] == "pass" and c["name"] in SHORT]
+    held = [WHOLE_SHORT if c["says"] == WHOLE_SAYS else SHORT[c["name"]] for c in checks if c["verdict"] == "pass" and c["name"] in SHORT]
     out = [first]
     if not trusted:
         out.append("Not to be trusted yet:")

@@ -3421,7 +3421,8 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     if axis is None:
         supports_out, checks = support_reactions(model, setup, applied, printed, printed_element, printed_point, stresses.values[:, :6])
     else:
-        held = np.concatenate(list(held_nodes(model, setup)[0].values()))
+        owned = list(held_nodes(model, setup)[0].values())  # none where the part is held only as a whole (ADR-0169 amendment 17)
+        held = np.concatenate(owned) if owned else np.empty(0, dtype=np.int64)
         forces = plane_node_forces(model, setup, axis, held, printed_element, printed_point, stresses.values[:, :6])
         supports_out, checks = support_reactions(model, setup, applied, printed, printed_element, printed_point, stresses.values[:, :6],
                                                  forces, list(PLANE_COLUMNS[axis]))
@@ -4196,7 +4197,7 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
     node with the reactions CalculiX prints, in the plane deck's turned axes when `columns` gives them (`PLANE_COLUMNS`)."""
     mesh = model.mesh
     owned, _ = held_nodes(model, setup)
-    all_held = np.concatenate(list(owned.values()))
+    all_held = np.concatenate(list(owned.values())) if owned else np.empty(0, dtype=np.int64)  # none: held only as a whole (am. 17)
     expanded = expanded_node_forces(model, setup, all_held, element, point, stress_global) if forces is None else forces
     centre = model.centre
     force_sum, force_scale = applied.nodal.sum(axis=0), float(np.abs(applied.nodal).sum())
