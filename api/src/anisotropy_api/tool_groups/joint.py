@@ -19,8 +19,8 @@ TOOLS: tuple[Tool, ...] = (
     Tool(group="joint", name="describe", kind="changes", fits=FITS, doors=PLANNER, carries="describe",
          words=("State the joint, or any part of it, in values as the sentence writes them: its units, each adherend's modulus and name, "
                 "the steps (how many, each one's length, and each adherend's thickness there, as a thickness or as a number of plies with "
-                "the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength and name), the load per "
-                "unit width and the stations. A value the sentence leaves out is kept as the joint holds it, unless the sentence states a "
+                "the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength and name), the load (per "
+                "unit width, or as a total force with the width it acts on) and the stations. A value the sentence leaves out is kept as the joint holds it, unless the sentence states a "
                 "joint of its own."),
          takes={"stated": "one entry for each value: its path on offer, with the step's or the adhesive's number from 1 or all in place "
                           "of <n>; the value as the sentence writes it (a number, a count in digits or a word, words for a name, a unit "
