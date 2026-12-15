@@ -14,6 +14,7 @@ Nothing here computes a result (ADR-0001): every number in a step is one the sen
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from anisotropy_engine.joint import ADHEREND_KEYS, ADHESIVE_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
@@ -54,8 +55,9 @@ PATH_WORDS = {
     "adhesives.<n>.shear_strength": "the adhesive's shear strength or allowable shear stress, where its elastic limit is reached",
     "adhesives.<n>.name": "the adhesive's name, words of the sentence",
     "applied.load": "the load per unit width, tension positive",
-    "stations.divisions": "how many equal parts each step is divided into for the shear stress reported along it: only when the sentence "
-                          "asks for each step in that many parts",
+    "stations.divisions": "how many equal parts each step is divided into for the shear stress reported along it, only when the sentence "
+                          "asks for places along each step: the count it writes for each step's parts, or the word it writes for "
+                          "the places themselves, " + ", ".join(f"{word} ({parts} parts)" for word, parts in (("middle", 2), ("thirds", 3), ("quarter points", 4))),
 }
 
 JOINT_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = tool_list.step_words("joint_planner", JOINT_TOOLS, "joint")
@@ -149,7 +151,7 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
                 out.append({"path": path, "value": written, "unit": None})
             continue
         if kind == "count":
-            count, reason = _count(written, sentence, path)
+            count, reason = _parts(written, sentence) if path == "stations.divisions" else _count(written, sentence, path)
             if reason or unit is not None:
                 reasons.append(reason or f"{path} is a count, and takes no unit")
             else:
@@ -166,6 +168,29 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             continue
         out.append({"path": path, "value": float(value), "unit": converted})
     return out, reasons
+
+
+# Places along every step named by the word for them, each the number of equal parts it divides a step into (amendment 7): "the middle of
+# every step" is each step in two, as "each step in two" is. The word is the sentence's; the table turns it into the count, as
+# `COUNT_WORDS` turns "five" into 5.
+PLACE_PARTS = {"middle": 2, "middles": 2, "mid-point": 2, "mid-points": 2, "midpoint": 2, "midpoints": 2, "halfway": 2, "centre": 2,
+               "center": 2, "half": 2, "halves": 2, "third": 3, "thirds": 3, "third points": 3, "third-points": 3, "quarter": 4,
+               "quarters": 4, "quarter points": 4, "quarter-points": 4}
+
+
+def _parts(written: str, sentence: str) -> tuple[int | None, str | None]:
+    """The stations' parts of each step: a word the sentence writes for the places along every step (`PLACE_PARTS`), or a count it
+    writes; or why not."""
+    word = re.sub(r"\s+", " ", written).strip().lower()
+    if word in PLACE_PARTS:
+        if re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", sentence.lower()):
+            return PLACE_PARTS[word], None
+        return None, f"stations.divisions {written!r} is not written in the sentence"
+    count, reason = _count(written, sentence, "stations.divisions", named=True)
+    if reason:
+        return None, (f"stations.divisions: {reason}; the parts of each step are a count the sentence writes, or its word for the places along every step "
+                      f"({', '.join(sorted({w for w in PLACE_PARTS if ' ' not in w and '-' not in w}))})")
+    return count, None
 
 
 def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str]:

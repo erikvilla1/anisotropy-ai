@@ -131,6 +131,25 @@ def test_a_change_keeps_the_rest_and_a_thickness_in_plies_is_multiplied_out_by_t
                    "step 3: load-in 0.02 in (2 plies)"
 
 
+PLACES_ASK = "report the bondline's shear at the ends and the middle of each step, and at the quarter points if that is easy"
+
+
+@pytest.mark.parametrize("written, parts", [("middle", 2), ("quarter points", 4), ("two", None), ("3", None), ("thirds", None)])
+def test_places_along_every_step_are_set_from_the_word_the_sentence_writes_for_them(written, parts):
+    # "the middle of each step" is each step in two parts, as "each step in two" is (ADR-0184 amendment 7): the word is the sentence's,
+    # and a count or a place word it does not write is refused with what may be written instead
+    raw = plan(step("describe", PLACES_ASK, stated=[said("stations.divisions", written)], whole=False))
+    out = checked(raw, PLACES_ASK)
+    if parts is None:
+        assert not out.ok and any("stations.divisions" in r for r in out.reasons), out.reasons
+        if written != "thirds":
+            assert any("middle" in r and "quarter" in r for r in out.reasons), out.reasons
+    else:
+        assert out.ok, out.reasons
+        assert out.steps[0]["change"]["stated"] == [{"path": "stations.divisions", "value": parts, "unit": None}]
+    assert any(p["path"] == "stations.divisions" and "middle (2 parts)" in p["is"] for p in jp.joint_view(PLACES_ASK, held())["paths"])
+
+
 def test_a_value_typed_in_another_unit_is_shown_as_typed_beside_the_joints_own():
     # the engineer sees what they typed, and what the joint holds (the check of 2026-12-08: a line showing only "525.381 N/mm" dropped it)
     ask = "the load is 2500 lb/in and the strap is 200 GPa"
