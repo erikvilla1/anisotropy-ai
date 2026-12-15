@@ -102,3 +102,15 @@
 **Decision.** Option 2, `storage.fetch_whole`, used where a job's stored file is read back (`CouponJobs.output_file`).
 
 **Evidence.** `api/tests/test_storage.py`: six readers ask at once for a file a slow store hands out gzipped, in two halves. Every reader gets the whole JSON, and nothing is left beside it. The same test run with the old fetch onto the shared name fails each time (3 of 3 runs).
+
+## Amendment 4, 2026-12-15 (the middle of a straight edge, named by the one coordinate it lies at; follows amendment 3)
+
+**Context.** Found on the live site, 2026-12-15. A plan's answer step asked for a shear stress through the thickness halfway along a plate's edge, the edge named by the one coordinate it lies at. The places on offer were a point by both coordinates, the centre, and lines and a hole's places. The message wrote only the edge's own coordinate, and the guard keeps only numbers the message writes, so the model could not place the point. It asked back where the middle was, and the step answered that no value was given for that point.
+
+**Options.**
+1. *Send the model the model's size, and let it work out the middle.* Rejected: a model writes no number of its own (ADR-0001), and the guard would rightly refuse it.
+2. *A place of its own, the middle of an edge, named by the one coordinate the edge lies at (chosen).* The model copies that coordinate. The fea package finds the edge, the model's extent at that side, and its middle halfway along the nodes on it. A coordinate that is no side of the model is refused in words, with the model's extent.
+
+**Decision.** Option 2: `edge_middle` among the places the reader offers (`result_questions.PLACES`), read into the fea package's point `{"edge_middle": {"x": a}}` or `{"y": b}` (`places._edge_middle`). Its value is read as at any point there, from the elements that hold it, with any height through the thickness.
+
+**Evidence.** `fea/tests/test_places.py`: on the hand-made mesh, halfway along the edge at x = 0 is the same point and value as the middle of its node set, halfway along y = 20 interpolates a linear displacement exactly, and x = 7, both coordinates, or z are refused in words. `api/tests/test_result_questions.py`: the model's edge and a height are kept in the fea package's words, and both coordinates, neither, or one the message does not write are refused. Two new questions in `tests/assistant-questions/result-places.json`, both made up; the real-model run is pending.
