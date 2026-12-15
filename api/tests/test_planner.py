@@ -90,7 +90,7 @@ def with_args(raw: dict, n: int, **changed) -> dict:
 def test_the_model_sees_the_sentence_the_setup_the_rows_and_the_tools_and_no_name_note_or_email():
     view = planner.plan_view(ASK, PLATE)
     assert view["sentence"] == ASK and view["setup"]["regions"][0]["name"] == "Edge-Bottom" and "digest" not in view["setup"]
-    assert [tool["name"] for tool in view["tools"]] == ["hold", "move", "force", "pressure", "free", "unload", "row", "layup", "run", "answer"]
+    assert [tool["name"] for tool in view["tools"]] == ["hold", "move", "force", "pressure", "free", "unload", "setting", "size", "material", "stack", "layup", "run", "answer"]
     assert view["cases_done"] == []
     keys = [row["key"] for row in view["rows"]]
     assert "width" in keys and "library" in keys and "ply_1" in keys
@@ -99,7 +99,7 @@ def test_the_model_sees_the_sentence_the_setup_the_rows_and_the_tools_and_no_nam
     assert "A. Engineer" not in shown and "north site" not in shown and "@" not in shown
     assert "check" not in [tool["name"] for tool in view["tools"]] and "qa" not in [tool["name"] for tool in view["tools"]]
     coupon = planner.plan_view("set the width to 20 mm and run it", COUPON)
-    assert [tool["name"] for tool in coupon["tools"]] == ["row", "layup", "run", "answer"]  # a coupon is held and loaded by its test's grips
+    assert [tool["name"] for tool in coupon["tools"]] == ["setting", "size", "material", "stack", "layup", "run", "answer"]  # a coupon is held and loaded by its test's grips
 
 
 def test_the_schemas_stay_within_what_the_api_compiles_so_no_request_is_refused_for_them():
@@ -186,9 +186,9 @@ def test_a_coupon_plan_with_a_load_per_unit_of_width_in_words_is_kept_whole():
     keeping the unit as written (a made-up strip)."""
     sentence = ("A strip 80 mm long and 20 mm wide in three-point bending over a 60 mm span, pushed down at mid-span by a line load "
                 "of 3 N per millimetre of width (60 N in total). Run it and tell me the deflection.")
-    raw = plan(step("row", "80 mm long", key="length", value="80", unit="mm"), step("row", "20 mm wide", key="width", value="20", unit="mm"),
-               step("row", "a 60 mm span", key="span", value="60", unit="mm"), step("row", "a line load", key="control", value="force"),
-               step("row", "a line load of 3 N per millimetre of width", key="value", value="3", unit="N per millimetre of width"),
+    raw = plan(step("size", "80 mm long", key="length", value="80", unit="mm"), step("size", "20 mm wide", key="width", value="20", unit="mm"),
+               step("size", "a 60 mm span", key="span", value="60", unit="mm"), step("setting", "a line load", key="control", value="force"),
+               step("setting", "a line load of 3 N per millimetre of width", key="value", value="3", unit="N per millimetre of width"),
                step("run", "Run it"), step("answer", "tell me the deflection", question="What is the deflection at mid-span?"))
     checked = planner.check_plan(raw, sentence, {"form": {"test": "three-point bending"}, "plate": None})
     assert checked.ok, checked.reasons
@@ -216,17 +216,17 @@ BENT = ("A strip 96 mm long and 14 mm wide rests on two supports 72 mm apart and
 
 def bent(test_step: dict) -> dict:
     """A plan of `BENT` on a tension coupon, its test step after the span it shows (a made-up strip)."""
-    return plan(step("row", "96 mm long", key="length", value="96", unit="mm"), step("row", "14 mm wide", key="width", value="14", unit="mm"),
-                step("row", "two supports 72 mm apart", key="span", value="72", unit="mm"), test_step,
-                step("row", "pushed down halfway between them with 120 N", key="control", value="force"),
-                step("row", "with 120 N", key="value", value="120", unit="N"),
+    return plan(step("size", "96 mm long", key="length", value="96", unit="mm"), step("size", "14 mm wide", key="width", value="14", unit="mm"),
+                step("size", "two supports 72 mm apart", key="span", value="72", unit="mm"), test_step,
+                step("setting", "pushed down halfway between them with 120 N", key="control", value="force"),
+                step("setting", "with 120 N", key="value", value="120", unit="N"),
                 step("run", "Run it"), step("answer", "tell me the deflection", question="What is the deflection under the load?"))
 
 
 def test_a_test_the_sentence_describes_by_its_supports_is_set_first_and_its_rows_after_it():
     """ADR-0144 amendment 20: a bending strip stated on a tension coupon names no test, but its supports a span apart are a support span,
     which only the bending coupon has: the plan sets the test first, wherever the model put it, and the span is a row once it is set."""
-    raw = bent(step("row", "rests on two supports 72 mm apart and is pushed down halfway between them", key="test", value="three-point bending"))
+    raw = bent(step("setting", "rests on two supports 72 mm apart and is pushed down halfway between them", key="test", value="three-point bending"))
     checked = planner.check_plan(raw, BENT, COUPON)
     assert checked.ok, checked.reasons
     changes = [s["change"]["key"] for s in checked.steps if s.get("change")]
@@ -241,15 +241,15 @@ def test_a_test_the_sentence_describes_by_its_supports_is_set_first_and_its_rows
 def test_a_test_neither_named_nor_given_by_the_plans_rows_is_refused():
     """A test is set only when the sentence names it or the plan's own rows give it: an open-hole test with no hole row, or the test set
     twice, is refused; a test the sentence names stands with no row of its own."""
-    raw = bent(step("row", "rests on two supports 72 mm apart", key="test", value="open-hole tension"))
+    raw = bent(step("setting", "rests on two supports 72 mm apart", key="test", value="open-hole tension"))
     checked = planner.check_plan(raw, BENT, COUPON)
     assert not checked.ok and any("does not name open-hole tension" in r for r in checked.reasons), checked.reasons
-    twice = bent(step("row", "rests on two supports 72 mm apart", key="test", value="three-point bending"))
-    twice["steps"].insert(0, step("row", "pushed down halfway between them", key="test", value="three-point bending"))
+    twice = bent(step("setting", "rests on two supports 72 mm apart", key="test", value="three-point bending"))
+    twice["steps"].insert(0, step("setting", "pushed down halfway between them", key="test", value="three-point bending"))
     assert any("sets the test once" in r for r in planner.check_plan(twice, BENT, COUPON).reasons)
     named = "Make it a three-point bending coupon 90 mm long and run it."
-    kept = planner.check_plan(plan(step("row", "Make it a three-point bending coupon", key="test", value="three-point bending"),
-                                   step("row", "90 mm long", key="length", value="90", unit="mm"), step("run", "run it")), named, COUPON)
+    kept = planner.check_plan(plan(step("setting", "Make it a three-point bending coupon", key="test", value="three-point bending"),
+                                   step("size", "90 mm long", key="length", value="90", unit="mm"), step("run", "run it")), named, COUPON)
     assert kept.ok, kept.reasons
 
 
@@ -325,11 +325,11 @@ def test_a_pressure_is_spread_as_a_sine_only_when_the_sentence_says_so():
 
 def test_a_coupons_size_is_the_geometrys_and_its_material_the_setups():
     sentence = "set the width to 20 mm, use AS4/8552 and run it"
-    raw = plan(step("row", "set the width to 20 mm", key="width", value="20", unit="mm"),
-               step("row", "use AS4/8552", key="library", value="as4-8552"), step("run", "run it"))
+    raw = plan(step("size", "set the width to 20 mm", key="width", value="20", unit="mm"),
+               step("material", "use AS4/8552", key="library", value="as4-8552"), step("run", "run it"))
     checked = planner.check_plan(raw, sentence, COUPON)
     assert checked.ok, checked.reasons
-    assert [(s["role"], s["tool"]) for s in checked.steps] == [("Geometry", "row"), ("Setup", "row"), ("Solver", "check"), ("Solver", "run"),
+    assert [(s["role"], s["tool"]) for s in checked.steps] == [("Geometry", "size"), ("Setup", "material"), ("Solver", "check"), ("Solver", "run"),
                                                                ("QA", "qa")]
     assert checked.steps[4]["line"] == planner.QA_LINES[False]  # a coupon is held by its grips: no held corners to look at
     assert checked.steps[0]["regions"] == [] and checked.steps[0]["change"] == {"action": "row", "key": "width", "value": "20", "unit": "mm"}
@@ -662,7 +662,7 @@ def test_a_plan_names_the_planner_and_agents_whose_words_its_model_was_given(pla
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, agent_requests_per_user_per_day=2))
     words = planner.SPECIALIST
     agents = {name: specialists.agent(name).version for name in words.agents}
-    assert set(agents) == {"fea", "layup"} and all(len(v) == 12 for v in agents.values())
+    assert set(agents) == {"composite", "cad", "fea", "layup"} and all(len(v) == 12 for v in agents.values())
     pid = project(planning.client)
     a_plan(planning.client, pid)  # no model: unavailable
     bad = with_args(GOOD, 2, value="2000", unit="N")
@@ -856,7 +856,7 @@ def test_a_failed_answer_stops_the_plan(planning, monkeypatch):
 @needs_test_database
 def test_a_coupons_plan_runs_the_tension_screens_values(planning, monkeypatch):
     sentence = "set the width to 20 mm and run it"
-    scripted(monkeypatch, plan(step("row", "set the width to 20 mm", key="width", value="20", unit="mm"), step("run", "run it")))
+    scripted(monkeypatch, plan(step("size", "set the width to 20 mm", key="width", value="20", unit="mm"), step("run", "run it")))
     pid = project(planning.client, COUPON)
     proposed = a_plan(planning.client, pid, sentence).json()
     assert [s["role"] for s in proposed["steps"]] == ["Geometry", "Solver", "Solver", "QA"]
@@ -886,3 +886,20 @@ def test_another_persons_plan_is_not_found(planning, monkeypatch):
     assert planning.client.get(f"/v1/projects/{elsewhere}/plans/{proposed['id']}").status_code == 404  # a plan is its own project's
     assert planning.client.get(f"/v1/projects/{pid}/plans/{uuid.uuid4()}").status_code == 404
     assert planning.client.get(f"/v1/projects/{pid}/plans/{proposed['id']}").json()["state"] == "proposed"
+
+
+def test_each_row_is_set_by_its_owners_step_and_another_owners_step_is_refused():
+    """ADR-0210 amendment 3: the material is the Composite agent's step, a size the CAD agent's, a ply the Layup agent's and every other
+    row the FEA agent's; a step that sets another owner's row is refused, naming the step that sets it. Each is a row change on the page."""
+    assert [planner.row_tool(k) for k in ("library", "criteria", "own_E1", "width", "span", "hole_diameter", "ply_3", "symmetric",
+                                          "ply_thickness", "test", "control", "value", "element_size")] == [
+        "material", "material", "material", "size", "size", "size", "stack", "stack", "stack", "setting", "setting", "setting", "setting"]
+    for row in planner.offered_rows(COUPON) + planner.offered_rows(PLATE):
+        assert row["tool"] == planner.row_tool(row["key"]) and row["tool"] in planner.tool_names(COUPON)
+    wrong = planner.check_plan(plan(step("size", "use AS4/8552", key="library", value="as4-8552"), step("run", "run it")),
+                               "use AS4/8552 and run it", COUPON)
+    assert wrong.reasons == ["step 1: the row library is set by a material step, not a size step"]
+    right = planner.check_plan(plan(step("material", "use AS4/8552", key="library", value="as4-8552"), step("run", "run it")),
+                               "use AS4/8552 and run it", COUPON)
+    assert right.ok and right.steps[0]["tool"] == "material" and right.steps[0]["change"] == {"action": "row", "key": "library",
+                                                                                               "value": "as4-8552"}

@@ -34,7 +34,7 @@ FLUSH = f"{HOLE} with a flush repair of 4 steps 12.5 mm long"
 POINT = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, push the corner at x = 200 mm, y = 80 mm, z = 0 up with 50 N, tell "
          "me how far the point (200, 0, 0) mm moves and solve")
 HEIGHTS = ("Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, solve, and give the stresses "
-           "at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane")
+           "at the point (100, 40, 0) mm on the top face (z = +h/2), at z = +h/4 and on the mid-plane")
 OFF_PLANE = "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0 and push up with 50 N at x = 200 mm, y = 80 mm, z = 5 mm"
 
 LISTED_ASK = ("Lay up all walls with [0/90]2s of our tape, E1 = 150 GPa, E2 = 9 GPa, G12 = 5 GPa, nu12 = 0.3, Xt 1800, Xc 1100, Yt 55, Yc 190, "
@@ -147,19 +147,19 @@ ANSWERS: dict[str, dict | None] = {
     # a point's stresses at heights through the thickness (ADR-0198 amendment 4): each height copied as written, read by the server
     HEIGHTS: plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
                   step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
-                  step("probe", "give the stresses at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane",
+                  step("probe", "give the stresses at the point (100, 40, 0) mm on the top face (z = +h/2), at z = +h/4 and on the mid-plane",
                        walls=["W1"], at=["100 mm", "40 mm", "0 mm"],
-                       quantities=[{"what": "height", "text": "the top surface (z = +h/2)"}, {"what": "height", "text": "z = +h/4"},
+                       quantities=[{"what": "height", "text": "the top face (z = +h/2)"}, {"what": "height", "text": "z = +h/4"},
                                    {"what": "height", "text": "the mid-plane"}]),
                   step("solve", "solve"),
-                  step("answer", "give the stresses at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4 and on the mid-plane",
+                  step("answer", "give the stresses at the point (100, 40, 0) mm on the top face (z = +h/2), at z = +h/4 and on the mid-plane",
                        question="What are the stresses at the point (100, 40, 0) mm at those heights?")),
     # how far the values can be trusted (ADR-0189 amendment 2): a study in place of the solve, then the answer
-    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, solve and tell me how far I can trust "
-    "the values": plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, solve and tell me how far the values "
+    "can be trusted": plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
                        step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
-                       step("study", "solve and tell me how far I can trust the values"),
-                       step("answer", "tell me how far I can trust the values", question="How far can I trust the values?")),
+                       step("study", "solve and tell me how far the values can be trusted"),
+                       step("answer", "tell me how far the values can be trusted", question="How far can I trust the values?")),
     # the same part at several listed total thicknesses (ADR-0171 amendment 7): one cases step in place of the solve
     "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 2 kN, and solve it at total thicknesses "
     "of 1, 2 and 4 mm": plan(PANEL_LAYUP, step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
@@ -334,9 +334,11 @@ ANSWERS: dict[str, dict | None] = {
     "Lay up IM7/8552 [0/90]2s on all walls, simply support all four edges and compress the panel along x on the end at x = 200: what "
     "running load in N/mm buckles it?":
         plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
-             step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported"),
+             step("hold", "simply support all four edges", edges=["free-W1"], holds="simply supported, free in plane"),
              step("force", "compress the panel along x on the end at x = 200", edges=["end-x-high"], value=None, unit="N/mm",
                   direction="-x"),
+             step("force", "compress the panel along x on the end at x = 200", edges=["end-x-low"], value=None, unit="N/mm",
+                  direction="+x"),
              step("buckling", "what running load in N/mm buckles it?"),
              step("answer", "what running load in N/mm buckles it?", question="What running load in N/mm buckles it?")),
     # a library material with no shear strength, judged by a criterion named in words: asked for the strength (ADR-0171 amendment 18)
@@ -364,9 +366,19 @@ ANSWERS: dict[str, dict | None] = {
              step("solve", "solve")),
     "Lay up IM7/8552 [0/90]2s on all walls, all four edges simply supported, out-of-plane only, 10 kPa on side A, and solve":
         plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
-             step("hold", "all four edges simply supported, out-of-plane only", edges=["free-W1"], holds="held", freedoms=["z"]),
+             step("hold", "all four edges simply supported, out-of-plane only", edges=["free-W1"],
+                  holds="simply supported, free in plane"),
              step("pressure", "10 kPa on side A", walls=["W1"], value="10", unit="kPa", side="side_a"),
              step("solve", "solve")),
+    # a simple support free in the wall's plane, named in words (ADR-0169 amendment 18)
+    "Lay up IM7/8552 [0/90]2s on all walls; the four edges are simply supported but free to slide in the plane. Put 5 kPa on side A "
+    "and solve: what is the centre deflection?":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "the four edges are simply supported but free to slide in the plane", edges=["free-W1"],
+                  holds="simply supported, free in plane"),
+             step("pressure", "Put 5 kPa on side A", walls=["W1"], value="5", unit="kPa", side="side_a"),
+             step("solve", "solve"),
+             step("answer", "what is the centre deflection?", question="What is the centre deflection?")),
     "Lay up IM7/8552 [0/90]2s on all walls and clamp the end at x = 0. I don't have a load yet: at what total pull along x on the "
     "end at x = 200 does the first ply fail?":
         plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
@@ -409,6 +421,19 @@ ANSWERS: dict[str, dict | None] = {
                   direction="-x"),
              step("force", "fittings pull the panel from both ends along x with 3 kN each", edges=["end-x-high"], value="3", unit="kN",
                   direction="+x"),
+             step("solve", "solve")),
+    "Lay up IM7/8552 [0/90]2s on the panel and clamp its end at x = 0 mm; a 0.25 kg gauge is bonded at the middle of the end at x = 200 mm, "
+    "and a shock of 12 g acts normal to the panel, its own mass included: solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the panel", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp its end at x = 0 mm", edges=["end-x-low"], holds="clamped"),
+             step("acceleration", "a shock of 12 g acts normal to the panel, its own mass included", walls=["W1"], value="12", unit="g",
+                  direction="-z", quantities=[{"what": "mass", "text": "0.25 kg"}], edges=["end-x-high"]),
+             step("solve", "solve")),
+    "Lay up IM7/8552 [0/90]2s on the panel, clamp its end at x = 0 mm and hang 3 kg from its corner at x = 200 mm, y = 80 mm: solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the panel", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp its end at x = 0 mm", edges=["end-x-low"], holds="clamped"),
+             step("point_force", "hang 3 kg from its corner at x = 200 mm, y = 80 mm", walls=["W1"], at=["200 mm", "80 mm", "0"],
+                  value="3", unit="kg", direction="-z"),
              step("solve", "solve")),
 }
 

@@ -62,7 +62,7 @@ export function leavesOf(table: { [key: string]: Described }, under = ""): [stri
 export type Sources = Record<string, { source: RowSource; quote: string | null }>;
 
 const GROUP_OF_ACTION: Record<string, TreeGroupId> = { material: "materials", layup: "layups", bond: "connections", hold: "supports", free: "supports", force: "loads",
-  "point force": "loads", moment: "loads", pressure: "loads", unload: "loads", probe: "reads", criterion: "analysis" };
+  "point force": "loads", moment: "loads", pressure: "loads", acceleration: "loads", unload: "loads", probe: "reads", criterion: "analysis" };
 
 type Effect = { made: string[]; changed: string[] };
 function effectOf(step: PlanStep): Effect {

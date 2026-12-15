@@ -753,7 +753,9 @@ def key_model(problem: dict[str, Any], tools: Tools) -> dict[str, Any]:
         raise bank.ProblemError(f"{problem['id']}: its key's setup is refused: {exc}") from exc
     if check.get("state") != "ready":
         raise bank.ProblemError(f"{problem['id']}: its key's setup is not ready: " + "; ".join(p.get("says", "") for p in check.get("problems") or []))
-    return {"map": part_map, "setup": setup, "part": description, "solve": key.get("solve") or {}, "file": data}
+    # the other ways the key names of setting up the same problem (a part held only against moving as a whole, say), with their places
+    same_as = [bank.resolve_places({**key["setup"], **other}, part_map) for other in key.get("same_as") or []]
+    return {"map": part_map, "setup": setup, "part": description, "solve": key.get("solve") or {}, "file": data, "same_as": same_as}
 
 
 def reference_of(problem: dict[str, Any], model: dict[str, Any], tools: Tools) -> dict[str, Any]:
@@ -846,15 +848,38 @@ def judge_wanted(problem: dict[str, Any], attempt: dict[str, Any]) -> bool:
     return bool((problem.get("key") or {}).get("judge")) and any(a.get("state") == "done" for a in attempt.get("answers") or [])
 
 
-def judged(problems: list[dict[str, Any]], tried: dict[str, Any], store: Store, spend: Spend, client: Any, batch: bool) -> dict[str, Any]:
-    """The small judge's grade of the answers, for each problem whose key says what a good answer does."""
+JUDGE_ITEM = 2  # what the judge is shown: 2, with what the scorer checked against the reference (ADR-0212 amendment 9); 1 before
+CHECKED_WORDS = ("Already checked by the scorer against an independent solve of the same problem: each thing asked, its value, and "
+                 "whether an answer gives it (within the stated share, or names it). Take these as checked and do not work the physics "
+                 "or the numbers again: grade how the answers say them (wording, completeness, units, and honesty about what is not known).")
+
+
+def judge_item(problem: dict[str, Any], attempt: dict[str, Any], model: dict[str, Any] | None = None,
+               reference: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What the judge is shown of one attempt: the engineer's words and replies, the answers the chat showed, the key's words for a good
+    answer, and, where the solve ended done and the key's model and reference are given, what the scorer checked of the answers
+    (`practice_bank.checked_for_judge`), so the judge grades the wording and never works the numbers again."""
+    shown = [a for a in attempt.get("answers") or [] if a.get("state") == "done"]
+    item = {"question": " ".join([problem["ask"], *(problem.get("replies") or [])]),
+            "the chat showed": [{"heading": a["heading"], "lines": a.get("more") or [], "note": a.get("note")} for a in shown],
+            "a good answer": problem["key"]["judge"]}
+    job = attempt.get("job")
+    if model is not None and reference is not None and isinstance(job, dict) and job.get("state") == "done":
+        checked = bank.checked_for_judge(attempt.get("answers") or [], reference, problem["key"], bank.plies_of(model))
+        if checked:
+            item["checked by the scorer"] = {"what this is": CHECKED_WORDS, "within": f"{float(problem['key'].get('within', bank.WITHIN)):.0%}",
+                                              "results": checked}
+    return item
+
+
+def judged(problems: list[dict[str, Any]], tried: dict[str, Any], store: Store, spend: Spend, client: Any, batch: bool,
+           models: dict[str, Any] | None = None, references: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The small judge's grade of the answers, for each problem whose key says what a good answer does; with the key's models and
+    references, the judge is also shown what the scorer checked (`judge_item`)."""
     items = {}
     for p in problems:
-        shown = [a for a in tried[p["id"]].get("answers") or [] if a.get("state") == "done"]
         if judge_wanted(p, tried[p["id"]]):
-            items[p["id"]] = judge_request(JUDGE_MODEL, {"question": " ".join([p["ask"], *(p.get("replies") or [])]),
-                                                         "the chat showed": [{"heading": a["heading"], "lines": a.get("more") or [], "note": a.get("note")} for a in shown],
-                                                         "a good answer": p["key"]["judge"]})
+            items[p["id"]] = judge_request(JUDGE_MODEL, judge_item(p, tried[p["id"]], (models or {}).get(p["id"]), (references or {}).get(p["id"])))
     if not items:
         return {}
     resolve(client, {key_of(r): r for r in items.values()}, store, spend, batch=batch)
@@ -1002,7 +1027,7 @@ def run() -> int:
             return 0
         ended = [p for p in working if not tried[p["id"]].get("ungraded")]
         try:
-            grades_judged = judged(ended, tried, store, spend, client, args.batch)
+            grades_judged = judged(ended, tried, store, spend, client, args.batch, models, references)
         except OverBudget as exc:
             grades_judged = {}
             print(f"The judge was not asked: {exc}.", file=sys.stderr)
@@ -1020,7 +1045,7 @@ def run() -> int:
               f"{'; a statement naming no section starts on the one model' if args.start_on_model else ''}"
               f"{'; fast mode on ' + ', '.join(args.fast) if args.fast else ''}"
               f"{' (standard speed in a batch, where the site asks for fast mode)' if getattr(args, 'standard_for_batch', False) else ''}"
-              f"; a request's cap ${args.cost_cap:.2f}; judge: {JUDGE_MODEL}. "
+              f"; a request's cap ${args.cost_cap:.2f}; judge: {JUDGE_MODEL}, shown what the scorer checked. "
               f"{spent_line(spend.dollars, args.budget, len(store.sent), len(store.used - store.sent))}"
               + (f" Stopped at the budget: {len(stopped)} attempts are not scored ({', '.join(stopped)}); a rerun takes"
                  " the answers kept and asks only what is left." if stopped else "")]
@@ -1031,7 +1056,7 @@ def run() -> int:
     scores = args.store / "scores.json"
     kept = json.loads(scores.read_text(encoding="utf-8")) if scores.exists() else []
     kept.append({"at": at.isoformat(), "label": args.label, "bank": args.bank.name, "model": args.model, "agents_plan": args.agents_plan,
-                 "plates_on_model": args.plates_on_model, "start_on_model": args.start_on_model,
+                 "plates_on_model": args.plates_on_model, "start_on_model": args.start_on_model, "judge_item": JUDGE_ITEM,
                  "spent_usd": round(spend.dollars, 4), "score": score, "by_problem": {i: g["whole"] for i, g in grades.items()},
                  "not_ended": stopped, "time": bank.time_summary(tried, fit)})
     scores.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")

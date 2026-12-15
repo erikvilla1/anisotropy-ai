@@ -35,9 +35,12 @@ frequencies or its factors with ours, mode by mode in order, within `TWIN_MODES`
 answer they are read on has the static twin of its own. CalculiX's buckle step, as we measured it, finds the factors nearest 1, not
 the lowest: its manual describes a shifted solve, K - sigma K_G, that starts again with a new shift when the factor found lies
 outside 5 sigma to 50000 sigma, and on a panel pressed at 14 times its buckling load it returned 0.61 and 0.95 and missed 0.07 and
-0.40. So it solves the loads times our lowest factor, and a tenth and a hundredth of that (`BELOW_SCALES`), and its factors from all
-three, scaled back and each mode once, are compared with ours: a mode below our lowest, which our solve missed, is found at the
-smaller scales and fails the check. A support that moves its edges is not compared in a buckle step.
+0.40. So it solves the loads times our lowest factor, and a tenth and a hundredth of that (`BELOW_SCALES`). The run at our lowest
+factor's loads, whose factors lie near 1 where its search is best, gives the modes compared with ours, each as it found it however
+close two lie (a shear web's two lowest lie 0.4 % apart); the runs at the smaller loads add only a factor below that run's lowest, each
+such mode once: a mode below our lowest, which our solve missed, is found there and fails the check. Their factors above it are not
+taken, since far from 1 its search does not settle them (a web's second mode came back 11.28 for 9.90 and 6.02 for 5.94). A support
+that moves its edges is not compared in a buckle step.
 """
 
 from __future__ import annotations
@@ -58,9 +61,11 @@ from .calculix import CalculixError, run_calculix
 from .facet_modes import buckling_modes, natural_modes, section_inertia
 from .mesh import KernelError
 from .part_mesh_quality import mesh_quality
-from .part_shell import ELEMENT, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal, twin_not_run
+from .part_shell import ELEMENT, ONE_HELD_TWIN, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal, twin_not_run
 from .part_solve import (
     bonds_answer,
+    held_nodes,
+    one_held_own,
     MM,
     SCHEMA,
     SOLVER_THREADS,
@@ -98,11 +103,11 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
             raise PartSolveRefused(f"Region {region.id}'s mass is not known: a ply's material states no density")
     inertias = tuple(section_inertia(stack, [ply.density_kg_m3 for ply in reversed(region.plies)], region.offset_m)
                      for stack, region in zip(ours.plies, stated.regions, strict=True))
-    _, held = our_holds(model, stated, ours)
+    _, held, axes = our_holds(model, stated, ours)
     stage("solve")
     solving = time.perf_counter()
     try:
-        modes = natural_modes(ours.shell, inertias, list(held), stated.modes, ties=model.ties, glued=model.glued)
+        modes = natural_modes(ours.shell, inertias, list(held), stated.modes, ties=model.ties, glued=model.glued, axes=axes)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     seconds = time.perf_counter() - solving
@@ -151,13 +156,15 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     return Solved(model, stated, Applied(np.zeros(mesh.nodes.shape), {}), first, points, answer, mode_shape=modes.shapes[0][:, :3])
 
 
-def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
+def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float,
+                   drilling: float | None = None) -> Solved:
     """The part's answer to its loads on our shell and the lowest factors on them that buckle it (see the module): the stages `solve`
-    and `read` of `part_solve.solve`."""
-    solved, solution, held = solve_model_kept(model, stated, part_map, stage, began)
+    and `read` of `part_solve.solve`. `drilling`, the drilling penalty's share (`facet_shell.DRILLING` when None), is what the study of
+    the lowest factor's check of the part's corners changes (`part_settle`, ADR-0202 amendment 4)."""
+    solved, solution, held, axes = solve_model_kept(model, stated, part_map, stage, began, drilling)
     solving = time.perf_counter()
     try:
-        found = buckling_modes(solution, list(held), stated.modes, ties=model.ties, glued=model.glued)
+        found = buckling_modes(solution, list(held), stated.modes, ties=model.ties, glued=model.glued, axes=axes)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     shell = solution.shell
@@ -172,7 +179,10 @@ def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Calla
     answer["checks"].append(buckling_check(lowest, modes[0]["moves_most"] if modes else None, reversed_lowest))
     answer["solver"]["seconds"] = round(answer["solver"]["seconds"] + time.perf_counter() - solving, 3)
     answer["seconds"] = round(time.perf_counter() - began, 3)
-    return replace(solved, mode_shape=found.shapes[0][:, :3]) if modes else solved  # mode 1's shape for the result field (ADR-0223)
+    if not modes:
+        return solved
+    # mode 1's shape for the result field (ADR-0223), and as our shell's solution for the study of the lowest factor (amendment 4)
+    return replace(solved, mode_shape=found.shapes[0][:, :3], mode_facet=replace(solution, displacement=found.shapes[0]))
 
 
 def buckling_check(lowest: float | None, moves: dict | None, reversed_lowest: float | None) -> dict:
@@ -229,12 +239,20 @@ FLOAT = r"[-+]?\d*\.?\d+(?:[EeDd][-+]?\d+)?"
 
 
 def _distinct(values: list[float]) -> list[float]:
-    """Sorted factors, one of each: the runs at three load scales find some modes more than once, a hair apart."""
+    """Sorted factors, one of each: the runs at the smaller load scales find a missed mode more than once, a hair apart."""
     out: list[float] = []
     for value in values:
         if not out or value > out[-1] * (1 + SAME_MODE):
             out.append(value)
     return out
+
+
+def twin_factors(runs: list[list[float]]) -> list[float]:
+    """The twin's buckling factors from its runs at `BELOW_SCALES`, each scaled back (see the module): the first run's, at our lowest
+    factor's loads, each mode as it found it, and from the others only a factor below the first run's lowest, each such mode once."""
+    first = sorted(runs[0]) if runs else []
+    below = [value for run in runs[1:] for value in run if not first or value < first[0] * (1 - SAME_MODE)]
+    return _distinct(sorted(below)) + first
 
 
 def read_frequencies(dat: str) -> list[float]:
@@ -271,12 +289,15 @@ def _modes_twin(ours: Solved, ccx: str | None) -> dict:
     frequencies = setup.analysis == "frequencies"
     if not frequencies and any(support.moves_m is not None for support in setup.supports):
         return twin_not_run("a support that moves its edges is not compared in a buckling step")
+    if one_held_own(held_nodes(ours.model, setup)[1]):  # ADR-0169 amendment 18
+        return twin_not_run(ONE_HELD_TWIN)
     # CalculiX's buckle step, as measured, finds the factors nearest 1, not the lowest (`BELOW_SCALES`): it solves the loads times our
     # lowest factor, and a tenth and a hundredth of that, so that a mode below ours is found whether or not ours is right.
     lowest = None if frequencies else answer["buckling"]["lowest_factor"]
     base = 1.0 if lowest is None else float(lowest)
     written = None if frequencies else applied_forces(ours.model, setup)  # the deck's own loads on all eight nodes
     found: list[float] = []
+    runs: list[list[float]] = []  # each buckle run's factors, scaled back
     for scale in ((1.0,) if frequencies else tuple(base * share for share in BELOW_SCALES)):
         if frequencies:
             applied = Applied(np.zeros(ours.model.mesh.nodes.shape), {})
@@ -298,14 +319,17 @@ def _modes_twin(ours: Solved, ccx: str | None) -> dict:
             dat = run.dat_text
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        found += read_frequencies(dat) if frequencies else [f * scale for f in read_buckling_factors(dat) if f > 0]
+        if frequencies:
+            found += read_frequencies(dat)
+        else:
+            runs.append([f * scale for f in read_buckling_factors(dat) if f > 0])
     if frequencies:
         mine = [float(mode["hz"]) for mode in answer["modes"]]
         theirs = found
         what, unit = "natural frequencies", " Hz"
     else:
         mine = [float(mode["factor"]) for mode in answer["buckling"]["modes"]]
-        theirs = _distinct(sorted(found))
+        theirs = twin_factors(runs)
         what, unit = "buckling factors", ""
     compared = min(len(mine), len(theirs))
     if compared == 0:

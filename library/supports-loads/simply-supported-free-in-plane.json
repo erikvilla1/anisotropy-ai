@@ -1,0 +1,131 @@
+{
+ "schema": "anisotropy.support-load.v1",
+ "id": "simply-supported-free-in-plane",
+ "is": "support",
+ "name": "Simply supported edge, free in plane",
+ "means": "The edge is held out of the wall's plane and against the turn along its own line, and free to slide in the wall's plane and to turn about itself: the edge a plate's buckling charts mean by simply supported, a skin between stiffeners or a web between flanges that may draw in and widen as it is squeezed.",
+ "holds": [
+  "out of the wall's plane",
+  "the turn about the wall's in-plane normal to the edge (the edge kept straight as it stays put out of plane)"
+ ],
+ "states": {
+  "id": "S1",
+  "on": [
+   {
+    "wall": "W1",
+    "edge": "E1"
+   }
+  ],
+  "holds": "simply supported, free in plane"
+ },
+ "words": [
+  "simply supported free in plane",
+  "simply supported free in its plane",
+  "simply supported free in their plane",
+  "simple support free in plane",
+  "free-in-plane simple support",
+  "simply supported out-of-plane only",
+  "simply supported out of plane only"
+ ],
+ "when": "The edge is held up but the wall may move in its own plane there: a panel squeezed or sheared in its plane to find its buckling, whose edges must not carry the load along themselves, or a plate whose edges are said to be free in their plane or held out of plane only.",
+ "instead": [
+  {
+   "entry": "simply-supported",
+   "when": "the edge is also held along its own line"
+  },
+  {
+   "entry": "roller",
+   "when": "the edge is held out of plane alone and free to turn every way"
+  },
+  {
+   "entry": "clamped",
+   "when": "the edge is also stopped from turning about itself"
+  }
+ ],
+ "example": {
+  "says": "Simply support all four edges of a made-up 400 by 250 mm panel free in its plane, its ends E1 (y = 0) and E3 (y = 400) and its sides E4 (x = 0) and E2 (x = 250), and squeeze it along y with 10 kN on each end to find the load that buckles it.",
+  "part": {
+   "schema": "anisotropy.drawn-part.v1",
+   "panel": {
+    "length_mm": 400,
+    "width_mm": 250
+   },
+   "holes": []
+  },
+  "setup": {
+   "supports": [
+    {
+     "id": "S1",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      },
+      {
+       "wall": "W1",
+       "edge": "E2"
+      },
+      {
+       "wall": "W1",
+       "edge": "E3"
+      },
+      {
+       "wall": "W1",
+       "edge": "E4"
+      }
+     ],
+     "holds": "simply supported, free in plane"
+    }
+   ],
+   "loads": [
+    {
+     "id": "L1",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E3"
+      }
+     ],
+     "force_N": [
+      0,
+      -10000,
+      0
+     ]
+    },
+    {
+     "id": "L2",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": "E1"
+      }
+     ],
+     "force_N": [
+      0,
+      10000,
+      0
+     ]
+    }
+   ],
+   "analysis": "buckling",
+   "modes": 4
+  }
+ },
+ "check": "The squeeze on one end is met by the same load on the other: the edges carry none of it, so the panel is squeezed evenly and its sides widen freely. Nothing else holds the panel in its plane, so the solve holds it there at the fewest points, with no force, and says where. The buckling factor matches the plate charts' simply supported edge.",
+ "mistake": "Squeezing one end alone: nothing in the plane meets the load, so the panel would move without bound and the plan is refused; put the same load on the other end, or hold that end along the load too. And using it on a curved wall, where the turn it holds would stop the edge sliding along itself: a curved panel's edge is simply supported.",
+ "related": [
+  "simply-supported",
+  "roller",
+  "edge-force"
+ ],
+ "findings": [
+  "A plate held out of plane alone reads its buckling load low, by about half a percent to two percent on the panels checked, falling slowly with a finer mesh; held free in plane it matches the plate charts (buckling cases of 2026-12-14).",
+  "Edges simply supported and also held along themselves carry a squeeze through the sides that run along it, so the panel is not squeezed as the sentence means (buckling cases of 2026-12-14)."
+ ],
+ "source": {
+  "by": "ours",
+  "licence": "Anisotropy's own words, written for this library; no benchmark, practice problem or customer's part"
+ }
+}

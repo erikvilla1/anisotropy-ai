@@ -253,7 +253,7 @@ test("the displacement as the whole mesh is refined: one that settled adds nothi
   assert.match(solvedLine(withCheck({ ...series, left: null })), /; the displacement is not known from this mesh$/);
   for (const line of [settled.line, joined.line, joined.note!, open.note!, unknown.note!]) assert.deepEqual(bannedIn(line), [], line);
   assert.equal(solveWords({ ...polls(WING)[0], state: "running", stage: "refine", stages_done: ["check", "mesh", "solve", "read"],
-    stages: ["check", "mesh", "solve", "read", "settle", "refine", "twin"] }), "Refining the whole mesh until the displacement settles (6 of 7)");
+    stages: ["check", "mesh", "solve", "read", "settle", "refine", "twin"] }), "Refining the whole mesh until the answer settles (6 of 7)");
 });
 
 test("walls that curve tightly for their thickness: the displacement may read large, said beside the answer with the walls; a check that passed adds nothing (ADR-0182 amendment 12)", () => {
@@ -484,7 +484,7 @@ test("the stresses at a height through a point read are answered in the wall's d
         { asked: "0.25 of the thickness", height_mm: 0.36575, on_interface: true, transverse_shear_MPa: [1.234, 0.001],
           plies: [{ ply: 2, angle_degrees: 90, stress_MPa: [3.9, 20.5, -0.1], stress_wall_MPa: [20.5, 3.9, 0.1] },
             { ply: 3, angle_degrees: 0, stress_MPa: [256.1, 2.0, 0.1], stress_wall_MPa: [256.1, 2.0, 0.1] }] }] }] };
-  const read = partPlanAnswer("what is the normal stress sigma_x at the centre of the plate on the top surface?", result, map);
+  const read = partPlanAnswer("what is sigma_x in the middle of the panel on the top face?", result, map);
   assert.equal(read.state, "done");
   assert.equal(read.heading, "The stresses at the heights asked, in the wall's 0 and 90 degree directions:");
   assert.deepEqual(read.more, [
@@ -505,7 +505,7 @@ test("how far each value can be trusted is answered from the mesh study, value b
       number("tau_yz", false, "The tau_yz at P1 read 0, 0, 0 MPa: small beside the others read there, so its change is not judged.", true)],
     model: [{ kind: "theory limit", says: "The transverse shear at a point is estimated from its element's shear forces." }],
     settled: false, says: "" } };
-  const read = partPlanAnswer("how far can I trust each of these values?", result, map);
+  const read = partPlanAnswer("how far can each of these numbers be trusted?", result, map);
   assert.equal(read.heading, "1 of the 2 values followed has settled over 3 meshes.");
   assert.deepEqual(read.more, ["The lowest strength ratio read 2.008, 2.003, 2.002 and has settled.",
     "The sigma_x of ply 1 at P1 read 515.7, 507, 503.1 MPa and has not settled.",
@@ -841,6 +841,37 @@ test("a criterion named before the ratio it judges is the criterion, and a level
   assert.equal(partPlanAnswer("what is the maximum stress?", result, map).heading, "The largest stress is not in this result yet"); // a stress still is
 });
 
+test("a part pulled from both ends by one reference pull at each is answered with the pull on each, never as a factor on every load (ADR-0172 amendment 15)", () => {
+  const map = mapOf(PANEL_STRESSES), base = resultOf(PANEL_STRESSES);
+  const failure = base.first_ply_failure!;
+  const both = { ...base, first_ply_failure: { ...failure, ratio: 71800,
+    loads: [{ id: "L1", is: "edge force", force_N: [-71800, 0, 0] }, { id: "L2", is: "edge force", force_N: [71800, 0, 0] }] } } as PartResult;
+  const pull = { change: { action: "force", reference: { value: 1, unit: "N", per_length: false } } };
+  assert.deepEqual(referenceLoad([pull, pull]), { value: 1, unit: "N", per_length: false, count: 2 });
+  const said = partPlanAnswer("At what total pull does the first ply fail?", both, map, [pull, pull]);
+  assert.equal(said.heading, "The load at which the first ply fails: 71,800 N on each of its 2 loads");
+  assert.match(said.more[0], /^Strength ratio 71,800 by .* on a reference load of 1 N on each of 2 loads: the load at which the first ply fails is the ratio times it\.$/);
+  // references that differ are not one: the answer stays the factor on every load
+  const other = { change: { action: "force", reference: { value: 1, unit: "kN", per_length: false } } };
+  assert.equal(referenceLoad([pull, other]), null);
+  assert.equal(partPlanAnswer("At what total pull does the first ply fail?", both, map, [pull, other]).heading,
+    "First ply failure at 71,800 × every applied load");
+});
+
+test("on a reference load the stresses at the failing ply are said to be that load's, an interactive mode is said in words, and a part's one wall with no name is said so (ADR-0172 amendment 16)", () => {
+  const base = resultOf(PANEL_STRESSES), named = mapOf(PANEL_STRESSES);
+  const map = { ...named, walls: named.walls.map((w) => ({ ...w, name: null })) } as typeof named;
+  const pull = { change: { action: "force", reference: { value: 1, unit: "N", per_length: false } } };
+  const said = partPlanAnswer("Where does it fail first?", base, map, [pull, pull]);
+  assert.equal(said.heading, "W1 (the part's one wall) fails first: ply 2 (90°)");
+  assert.ok(said.more.some((l) => /^Its stresses there under the reference load of 1 N on each of 2 loads \(the strength ratio times them at failure\): −2\.95 MPa along the fibres/.test(l)), said.more.join("\n"));
+  const plain = partPlanAnswer("Where does it fail first?", base, named);
+  assert.ok(plain.more.some((l) => /^Its stresses there: −2\.95 MPa along the fibres/.test(l)), "with no reference load the stresses are the loads' own");
+  const interactive = { ...base, walls: base.walls.map((w) => ({ ...w, mode: "interactive" })) } as PartResult;
+  assert.match(partPlanAnswer("Where does it fail first?", interactive, named).more.join("\n"),
+    /Its stresses acting together \(an interactive criterion, no one stress alone\) by /);
+});
+
 test("a load at failure asked in a pull's words is the load answer, on a reference load in the unit asked (ADR-0171 amendment 19)", () => {
   const result = resultOf(PANEL_STRESSES), map = mapOf(PANEL_STRESSES); // first ply failure at 6.07 x the load stated, (12,140, 0, 0) N
   const pull = partPlanAnswer("At what total pull does the first ply fail?", result, map);
@@ -848,7 +879,7 @@ test("a load at failure asked in a pull's words is the load answer, on a referen
   const lbf = [{ change: { action: "force", reference: { value: 1, unit: "lbf", per_length: false } } }];
   const found = partPlanAnswer("At what total pull does the first ply fail?", result, map, lbf);
   assert.equal(found.heading, "The load at which the first ply fails: 6.071 lbf (27.01 N)");
-  assert.match(found.more[0], /^Strength ratio 6\.07 by .* on a reference load of 1 lbf: the load at which the first ply fails is the ratio times it\.$/);
+  assert.match(found.more[0], /^Strength ratio 6\.071 by .* on a reference load of 1 lbf: the load at which the first ply fails is the ratio times it\.$/);
   const psi = [{ change: { action: "pressure", reference: { value: 1, unit: "psi", per_length: false } } }];
   assert.match(partPlanAnswer("what pressure can it take?", result, map, psi).heading ?? "", /^The pressure at which the first ply fails: 6.071 psi \(41.8\d kPa\)$/);
 });

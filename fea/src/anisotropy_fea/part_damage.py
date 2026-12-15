@@ -50,11 +50,11 @@ PUBLISHED_ENERGIES = {
 def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
     """The part's answer to its loads on our shell, then its plies followed to failure as the loads rise (see the module): the stages
     `solve` and `read` of `part_solve.solve`."""
-    solved, _, _ = solve_model_kept(model, stated, part_map, stage, began)
+    solved, _, _, _ = solve_model_kept(model, stated, part_map, stage, began)
     solving = time.perf_counter()
     ours = our_shell(model, stated)
     loads = our_loads(model, stated, ours)
-    _, held = our_holds(model, stated, ours)
+    _, held, axes = our_holds(model, stated, ours)
     if stated.law == "crack band":  # every ply softened by its fracture energies (ADR-0205 amendment 1)
         energies, used, lacking = energies_of(stated)
         if lacking:
@@ -62,7 +62,7 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
                                    "state them in the setup's fracture_energies, or ask for the ply discount")
         try:
             found = soften_to_failure(ours.shell, ours.plies, energies, held, loads.forces, pressure=loads.pressure, ties=model.ties,
-                                      glued=model.glued, stage=stage)
+                                      glued=model.glued, stage=stage, axes=axes)
         except KernelError as exc:
             raise solve_refusal(exc) from exc
         answer = solved.answer
@@ -77,7 +77,7 @@ def solve_progressive(model: PartModel, stated: Setup, part_map: dict, stage: Ca
         return solved
     try:
         progress = progressive_failure(ours.shell, ours.plies, held, loads.forces, pressure=loads.pressure, ties=model.ties,
-                                       glued=model.glued, stage=stage)
+                                       glued=model.glued, stage=stage, axes=axes)
     except KernelError as exc:
         raise solve_refusal(exc) from exc
     shell = ours.shell

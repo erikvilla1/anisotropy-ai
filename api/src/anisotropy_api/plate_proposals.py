@@ -75,8 +75,8 @@ def sentence_of(message: str, quote: str) -> str | None:
 
 def writes_sine(quote: str, message: str) -> bool:
     """Whether the words of a pressure spread as a sine write the sine: its quote does, or the sentence it stands in does and calls no
-    pressure even ("A pressure on the top face, pushing down, that varies over the plate as p(x, y) = p0 sin(...) sin(...), with p0 = 1 kPa"
-    quoted "p0 = 1 kPa")."""
+    pressure even ("Load it from above with a pressure shaped like p = q0 sin(...) sin(...), where q0 = 3 kPa"
+    quoted "q0 = 3 kPa")."""
     if SINE_WORDS.search(_plain(quote)):
         return True
     sentence = sentence_of(message, quote)
@@ -222,7 +222,7 @@ def _number(text: str) -> float | None:
 def _placed_at(region: str, quote: str, size: dict[str, Any] | None, by_coordinate: bool = True) -> bool:
     """Whether the quoted words name the region by where it lies (ADR-0101 amendment 6): "all four edges" (or every edge, all round)
     names each straight edge; "x = 0" names the edge across x at its low end and "x = 200 mm" the one at its high end when the plate's
-    width is 200 in its own length unit ("y" and the length likewise; "the edges x = 0 and x = 200 mm" and "x = 0 and 200 mm" name both).
+    width is 200 in its own length unit ("y" and the length likewise; "x = 0 and the edge x = 200 mm" and "x = 0 and 200 mm" name both).
     A number in another length unit than the plate's names none. The plate's axes are the page's: width along x, length along y; with
     `by_coordinate` off (the message's own x runs along the length) only "all four edges" names an edge."""
     if region not in EDGE_AT:
@@ -330,7 +330,13 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             drop("neither a force nor a pressure")
             continue
         target = offer["force_unit"] if kind == "force" else offer["stress_unit"]
+        sine = str(item.get("distribution") or "uniform") == "sine"
         outcome = _row_value({"kind": "number", "unit": target}, value, unit_text, quote)
+        if isinstance(outcome, str) and kind == "pressure" and sine and writes_sine(quote, message):
+            # a sine's peak is often named by a symbol and given later in its sentence ("q = q0 sin(...) ..., where q0 = 2 kPa"):
+            # its value stands when that sentence writes it (ADR-0101 amendment 8)
+            within = _row_value({"kind": "number", "unit": target}, value, unit_text, sentence_of(message, quote) or "")
+            outcome = within if not isinstance(within, str) else outcome
         if isinstance(outcome, str):
             drop(outcome)
             continue
@@ -339,7 +345,6 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             drop("a load of zero is no load")
             continue
         dof: int | None = None
-        sine = str(item.get("distribution") or "uniform") == "sine"
         if sine and (kind != "pressure" or not writes_sine(quote, message)):
             drop("a sine spreads a pressure whose quoted words write the sine" if kind == "pressure" else "only a pressure is spread as a sine")
             continue

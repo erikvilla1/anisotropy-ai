@@ -32,14 +32,16 @@ mesh holds more is refused before it is solved. A part with a hole is then solve
 answer settles (`part_hole_study.settle`, ADR-0169 amendment 6, ADR-0182 amendment 8: the `settle` stage), within the same ceiling.
 A part our shell answers is then solved again with its whole mesh refined until its displacement settles (`part_settle.settle`,
 ADR-0182 amendment 10: the `refine` stage), within the same ceiling, and its twin solves the mesh the answer came from, the finest.
-Both studies refine a static answer only: a part's natural frequencies, its buckling and its plies followed to failure keep the one
-mesh (ADR-0202, ADR-0205), and a mesh study settles them. A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is
+The study of the whole mesh refines a part's buckling too, until its lowest buckling factor settles (ADR-0202 amendment 4); a part's
+natural frequencies and its plies followed to failure keep the one mesh (ADR-0202, ADR-0205), and a mesh study settles them. A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is
 solved instead on three meshes, each finer everywhere by one factor (`part_mesh_study.study`: the `study` stage), within the same
 ceiling; the answer is the finest mesh's, with the study as its `mesh_study`. A request with a sweep (`"sweep"`, ADR-0171 amendment 7)
 is solved once for each of its values, each as any setup is (`part_cases.solve_cases`: the `cases` stage); the answer is the first
 case's, with every case's numbers as its `cases`. A setup with its own load cases (ADR-0169 amendment 13) is solved once for each
 (`part_cases.solve_load_cases`, the same stage); the answer is the governing case's, with every case beside it as its `load_cases`,
 and the twin, the standing and the files are that case's. Nothing here computes a result: `part_solve`, `part_shell` and the studies do.
+A done job's outcome also holds its `record` (`part_record.record_of`, ADR-0170 amendment 4): the part, the mesh that answered and the
+seconds in derived numbers, for what a later job can learn from it; never among the outputs, and stored nowhere by the service.
 """
 
 from __future__ import annotations
@@ -57,8 +59,9 @@ from .part_field import OUTPUT_KEY as FIELD_KEY
 from .part_field import write_field
 from .part_hole_study import SETTLE_STAGE
 from .part_mesh_study import STUDY_STAGE, study
+from .part_record import record_of
 from .part_modes import BUCKLING_TWIN, modes_twin_check
-from .part_settle import DISPLACEMENT_CHECK, REFINE_STAGE, settle
+from .part_settle import BUCKLING_CHECK, DISPLACEMENT_CHECK, REFINE_STAGE, settle
 from .part_shell import SOLVER, second_solver_check, twin_not_run
 from .part_size_study import solve_study
 from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
@@ -74,6 +77,7 @@ STAGES = ("check", "mesh", "solve", "read", SETTLE_STAGE, REFINE_STAGE, STUDY_ST
 REPORT = "part-result.json"
 OUTPUT_KEY = "part_result"  # the key the outcome lists the part-result under, as a wing's check lists its report
 EARLY = "part-result-early.json"
+RECORD_KEY = "record"  # the outcome's key for the job in derived numbers (`part_record`, ADR-0170 amendment 4)
 EARLY_KEY = "part_result_early"  # the key the progress lists the answer under while a second solver still checks it (ADR-0170
 # amendment 3): the part-result as the solve left it, with no second solver's check and no standing yet. The outcome never lists it
 # The most elements a part's solve takes as a hosted job, for laminates of 8 plies or fewer; thicker ones take fewer
@@ -144,10 +148,17 @@ def headline(answer: dict) -> str:
     if answer.get("analysis") == "frequencies":  # ADR-0202
         hz = ", ".join(f"{mode['hz']:.4g}" for mode in answer["modes"])
         return f"Solved: the lowest natural frequencies are {hz} Hz"
-    if answer.get("analysis") == "buckling":  # the static answer's line, and its lowest buckling factor (ADR-0202 amendment 1)
+    if answer.get("analysis") == "buckling":  # the static answer's line, and its lowest buckling factor (ADR-0202 amendment 1), and
+        # where it has not settled as the mesh was refined, the error left, or that it is not known from this mesh (amendment 4)
         lowest = (answer.get("buckling") or {}).get("lowest_factor")
         said = (f"the lowest buckling factor is {lowest:.4g}" if lowest is not None
                 else "no buckling factor of the loads as stated: they pull more than they press")
+        moving = next((check for check in answer.get("checks") or [] if check.get("name") == BUCKLING_CHECK and not check.get("passed")), None)
+        if moving is not None:
+            said += ("; it is not known to better than how the part's corners are modelled"
+                     if moving.get("corners") and not moving["corners"].get("passed")
+                     else "; it is not known from this mesh" if moving.get("left") is None
+                     else f"; it has not settled: about {100 * moving['left']:.2g} % may remain")
         return f"{headline({**answer, 'analysis': 'static'})}; {said}"
     if answer.get("analysis") == "progressive":  # the static answer's line, and its plies followed to failure (ADR-0205)
         found = answer.get("progressive") or {}
@@ -220,11 +231,13 @@ def main(argv: list[str] | None = None) -> int:
         _write(args.progress, {"stage": stage, "done": list(done), "stages": list(STAGES), "outputs": dict(early), "coupon": None, "attempt": None,
                                "timings": {**timings, **pieces()}})  # the stages' seconds, then what they were spent on (`stopwatch`)
 
-    def end(status: str, message: str, outputs: dict | None = None, summary: dict | None = None) -> int:
+    def end(status: str, message: str, outputs: dict | None = None, summary: dict | None = None, record: dict | None = None) -> int:
         progress(None)
+        if record is not None:
+            record["timings"] = {**timings, **pieces()}  # every stage has ended by now
         _write(args.result, {"status": status, "message": message, "result": message if status == "done" else None, "coupon": None,
                              "attempt": None, "outputs": outputs or {}, "documents": None, "seconds": round(time.monotonic() - began, 1),
-                             "summary": summary})
+                             "summary": summary, **({RECORD_KEY: record} if record is not None else {})})
         print(f"{status}: {message}", flush=True)
         return 0 if status == "done" else 2
 
@@ -322,7 +335,12 @@ def main(argv: list[str] | None = None) -> int:
                **({"cases": len(cases["cases"])} if cases is not None else {}),
                **({"samples": len(size_study["samples"]), "best": size_study["best"]} if size_study is not None else {}),
                **({"load_cases": len(load_cases["cases"]), "governing_case": load_cases["governing"]} if load_cases is not None else {})}
-    return end("done", headline(answer), outputs, summary)
+    try:  # the job in derived numbers, for what a later job can learn from it (amendment 4): a solve with no record is still a solve
+        record = record_of(part_map, setup, answer, {}, asked_size_mm=size if isinstance(size, (int, float)) else None)
+    except Exception:
+        traceback.print_exc()
+        record = None
+    return end("done", headline(answer), outputs, summary, record)
 
 
 if __name__ == "__main__":

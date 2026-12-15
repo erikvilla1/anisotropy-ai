@@ -227,7 +227,7 @@ UNIT = r"(?:°\s*[FC]?|%|‰|g/m²|gsm|in\s*Hg|inHg|in|inch|inches|mm|cm|m|ft|ps
 QUANTITY = re.compile(rf"\d[\d.,]*\s*{UNIT}|\d+\.\d+|\d\s*(?:to|–|-)\s*\d|§\s*\d")
 # A quantity at the very end of a clause, a range too, with the bracket of its other units: taken off when the words left stand alone
 # ("Ambient 24 °C (75 °F)" is "Ambient"); a quantity anywhere else takes its clause with it.
-END = re.compile(rf"\s*[+-]?\d[\d.,]*(?:\s*(?:to|–|-)\s*\d[\d.,]*)?\s*{UNIT}\s*(?:\([^()]*\))?\s*$")
+END = re.compile(rf"\s*[+\-−]?\d[\d.,]*(?:\s*(?:to|–|-)\s*\d[\d.,]*)?\s*{UNIT}\s*(?:\([^()]*\))?\s*$")
 DANGLING = re.compile(r"\b(?:at|to|of|on|in|with|by|from|for|and|or|the|a|an|is|are|was|were|be)$", re.IGNORECASE)
 LEANS = re.compile(r"(?:as|which|and|or|but|so|with|while|where|that)\b")  # a clause that opens so goes on from the one before
 SHELF_SUBJECTS = ("materials", "examples", "supports-loads", "repairs-joints", "airfoils", "fe-examples")
@@ -272,6 +272,15 @@ def cited(source: dict) -> str:
     return "Source: " + ", ".join(str(part) for part in parts if part)
 
 
+def environment_words(environment: dict) -> str:
+    """A dataset's test environment in words, with the source's code and no number (ADR-0229): "hot and wet (ETW)"."""
+    temperature = environment["temperatureF"]
+    heat = "cold" if temperature < 32 else "at room temperature" if temperature <= 80 else "hot"
+    moisture = {"dry": "dry", "wet": "wet, after moisture uptake", "ambient": "in ambient moisture"}[environment["moisture"]]
+    joined = f"{heat}, {moisture}" if heat == "at room temperature" or environment["moisture"] == "ambient" else f"{heat} and {moisture}"
+    return f"{joined} ({environment['code']})"
+
+
 def material_section(material_id: str, datasets: list[dict]) -> Section:
     """One material of the library as the shelf holds it: its family and form, each dataset's label, basis, conditions and use in words
     only, and each dataset's source. Nothing is read from a dataset's properties, so no value of it can be here."""
@@ -279,7 +288,10 @@ def material_section(material_id: str, datasets: list[dict]) -> Section:
     lines = [f"{first['family']}, {first['architecture'].replace(' · ', ', ')}. In the library as {material_id}; its values, each with "
              "its source's page, come from the library by that id, never from this text."]
     for dataset in datasets:
-        said = [f"{dataset['dataset']}, dataset {dataset['datasetId']}" + (", the one used when none is named" if dataset["primary"] else "")]
+        label = re.sub(r" · [A-Z]{3}\d? [−-]?\d+ °F \w+", "", dataset["dataset"])  # its test environment is said in words below
+        said = [f"{label}, dataset {dataset['datasetId']}" + (", the one used when none is named" if dataset["primary"] else "")]
+        if dataset.get("environment"):
+            said.append(f"tested {environment_words(dataset['environment'])}")
         if dataset.get("strengthBasis"):
             said.append(f"strengths at {dataset['strengthBasis']}")
         words = " ".join(part for part in (words_only(dataset["conditions"]), words_only(dataset["application"])) if part)

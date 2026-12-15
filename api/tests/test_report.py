@@ -530,6 +530,12 @@ def test_a_coupons_record_is_its_setup_and_its_runs_fact_sheet_as_the_page_print
     differs = coupon_of(result="55 of 57 recorded values agree with CalculiX")
     assert differs.fact("second_solver").shown.startswith("A second solver differs") and differs.limits[1] == differs.fact("second_solver").shown
     assert coupon_of(result=None).fact("second_solver").shown == "No second solver's check is recorded for this run."
+    # on a hole's first mesh the mesh goes before the verb, so what differs follows "differs on", never "the answer is on on"
+    assert report.second_solver("57 of 57 recorded values agree with CalculiX", 64) == (
+        "Checked by a second solver on the first mesh round the hole (64 nodes), not the finer one the answer is on.")
+    assert report.second_solver("55 of 57 recorded values agree with CalculiX", 64) == (
+        "A second solver, run on the first mesh round the hole (64 nodes) and not the finer one the answer is on, differs on some values: "
+        "treat this result with care.")
 
 
 def test_a_plates_record_names_its_supports_and_loads_and_says_where_a_held_edge_decides():

@@ -18,7 +18,10 @@ from anisotropy_engine.summary import first_ply_failure_summary
 from anisotropy_fea import part_solve
 from anisotropy_fea.mesher import gmsh_available
 from anisotropy_fea.part_map import read_part_map
+from anisotropy_fea.calculix import find_ccx
 from anisotropy_fea.part_setup import FREE_SAYS, check_part_setup
+from anisotropy_fea.part_shell import second_solver_check
+from anisotropy_fea.part_standing import WHOLE_SAYS, standing_of
 
 LENGTH, WIDTH, PULL = 250.0, 40.0, 4000.0
 PLY_MM = 0.18288
@@ -88,3 +91,20 @@ def test_a_part_held_nowhere_needs_a_support_where_its_loads_do_not_balance_or_c
     checked = check_part_setup(mapped, setup(mapped, loads=loads, **more))
     assert checked["state"] == "incomplete"
     assert any(p["where"] == "supports" and "holds the part nowhere" in p["says"] for p in checked["problems"])
+
+
+def test_a_strip_held_nowhere_stands_as_held_and_its_twin_solves_it_too(strip):
+    """The answer's standing reads the holds the solve added as holding it (ADR-0186 amendment 6), never as a part the solver held by
+    its numbers alone, and a second solver solves the same strip held at the same points (part_solve's reactions with no support)."""
+    path, mapped = strip
+    stated = setup(mapped)
+    free = part_solve.solve(path, mapped, stated, element_size_mm=10.0)
+    standing = standing_of(free.answer, mapped, stated)
+    held = next(c for c in standing["checks"] if c["name"] == "held")
+    assert (held["verdict"], held["says"]) == ("pass", WHOLE_SAYS)
+    assert standing["trusted"], standing["opening"]
+    if find_ccx() is None:
+        pytest.skip("CalculiX not found")
+    twin = second_solver_check(free, path, mapped, stated)
+    assert twin["passed"], twin["says"]
+

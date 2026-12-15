@@ -443,11 +443,11 @@ def test_a_force_at_a_point_and_a_point_read_are_each_the_sentences_and_the_solv
 def test_a_point_read_takes_the_heights_the_sentence_asks_the_stresses_at_by_fixed_patterns():
     """ADR-0198 amendment 4: a probe's heights are copied from the sentence and read by fixed patterns, the part's z turned to the wall's
     side A by its normal; a second step at the same point adds its heights to the point already read."""
-    ask = ("clamp the end at x = 0, then give the normal stress at the point (100, 40, 0) mm on the top surface (z = +h/2), at z = +h/4, "
+    ask = ("clamp the end at x = 0, then give the normal stress at the point (100, 40, 0) mm on the top face (z = +h/2), at z = +h/4, "
            "at z = -0.25 mm and on the mid-plane, and solve")
     raw = plan(step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
                step("probe", "the normal stress at the point (100, 40, 0) mm", walls=["W1"], at=["100 mm", "40 mm", "0"],
-                    quantities=[{"what": "height", "text": "the top surface (z = +h/2)"}, {"what": "height", "text": "z = +h/4"}]),
+                    quantities=[{"what": "height", "text": "the top face (z = +h/2)"}, {"what": "height", "text": "z = +h/4"}]),
                step("probe", "at z = -0.25 mm and on the mid-plane", walls=["W1"], at=["100 mm", "40 mm", "0"],
                     quantities=[{"what": "height", "text": "z = -0.25 mm"}, {"what": "height", "text": "mid-plane"}]),
                step("solve", "solve"))
@@ -457,7 +457,7 @@ def test_a_point_read_takes_the_heights_the_sentence_asks_the_stresses_at_by_fix
     up = 1 if normal_z > 0 else -1
     first = out.steps[1]
     assert first["change"]["heights"] == [{"of_thickness": 0.5 * up}, {"of_thickness": 0.25 * up}]
-    assert first["line"].endswith("and the stresses at the top surface (z = +h/2) (side A's face) and z = +h/4 (0.25 of the thickness "
+    assert first["line"].endswith("and the stresses at the top face (z = +h/2) (side A's face) and z = +h/4 (0.25 of the thickness "
                                   "toward side A)") if up > 0 else "side B" in first["line"]
     setup, _ = pp.change_part_setup(empty(), pp.changes_of(out.steps))
     assert setup["probes"] == [{"id": "P1", "wall": "W1", "at_mm": [100.0, 40.0, 0.0],
@@ -480,18 +480,33 @@ def test_a_height_the_reader_cannot_place_is_refused_in_words(text, reason):
 def test_how_far_the_values_can_be_trusted_is_a_study_in_place_of_the_solve_carried_as_the_solve_on_three_meshes():
     """ADR-0189 amendment 2: a study stands in place of the solve; its step is the page's solve with `mesh_study`, its line says the
     three meshes and that each value read is judged; the plan holds no solve beside it."""
-    ask = PANEL_ASK.replace(" and solve", ", solve and tell me how far I can trust the values")
-    raw = plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and tell me how far I can trust the values"),
-               step("answer", "tell me how far I can trust the values", question="How far can I trust the values?"))
+    ask = PANEL_ASK.replace(" and solve", ", solve and tell me how far the values can be trusted")
+    raw = plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and tell me how far the values can be trusted"),
+               step("answer", "tell me how far the values can be trusted", question="How far can I trust the values?"))
     out = checked(raw, ask)
     assert out.ok and out.question is None, out.reasons
     solve = next(s for s in out.steps if s["tool"] == "solve")
     assert solve["mesh_study"] is True and solve["line"].startswith("Solve the part on three meshes, each finer everywhere by 1.5")
     assert [s["tool"] for s in out.steps][-3:] == ["check", "solve", "answer"]
     assert not any("mesh_study" in s for s in out.steps if s is not solve)
-    both = plan(*PANEL_PLAN["steps"], step("study", "tell me how far I can trust the values"))
+    both = plan(*PANEL_PLAN["steps"], step("study", "tell me how far the values can be trusted"))
     refused = checked(both, ask)
     assert not refused.ok and any("a study solves the part on three meshes, so the plan holds no solve beside it" in r for r in refused.reasons)
+
+
+def test_a_study_planned_with_no_answer_still_answers_how_far_the_values_can_be_trusted():
+    """ADR-0189 amendment 5: a sentence that asks how far its values can be trusted, planned as a study with no answer step, gets the
+    answer in the server's words after the study; a plan that asks its own question keeps only its own; a study asked for by name, with
+    no such question, gets none."""
+    ask = PANEL_ASK.replace(" and solve", ", solve and say how reliable the numbers are")
+    out = checked(plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and say how reliable the numbers are")), ask)
+    assert out.ok and [s["tool"] for s in out.steps][-3:] == ["check", "solve", "answer"], out.reasons
+    assert out.steps[-1]["question"] == "How far can I trust the values?" and out.steps[-1]["quote"] == "solve and say how reliable the numbers are"
+    own = checked(plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and say how reliable the numbers are"),
+                       step("answer", "say how reliable the numbers are", question="How reliable are the numbers?")), ask)
+    assert own.ok and [s.get("question") for s in own.steps if s["tool"] == "answer"] == ["How reliable are the numbers?"], own.reasons
+    named = checked(plan(*PANEL_PLAN["steps"][:-1], step("study", "run a mesh study")), PANEL_ASK.replace(" and solve", " and run a mesh study"))
+    assert named.ok and [s["tool"] for s in named.steps][-2:] == ["check", "solve"], "a study asked for by name asks no question"
 
 
 def test_listed_total_thicknesses_are_cases_carried_as_the_solve_with_its_sweep():
@@ -1323,7 +1338,7 @@ def test_the_repairs_values_are_read_only_where_the_words_tie_them():
 REFUSALS = [
     # (what, plan, sentence, part, the reasons)
     ("a tool not on offer", plan(step("check", "check it")), "check it", "skin-panel-surface",
-     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, moment, pressure, criterion, free, unload, probe, bond_walls, solve, study, "
+     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, moment, pressure, acceleration, criterion, free, unload, probe, bond_walls, solve, study, "
       "cases, buckling, design, repair, answer"]),
     ("a quote the sentence does not hold", plan(step("solve", "run it twice")), "solve it", "skin-panel-surface", None),
     ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),
@@ -1781,7 +1796,7 @@ def test_a_pull_along_the_panels_shorter_side_makes_that_side_the_coupons_length
     (plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["all"], material="im7-8552", layup="[0/90]2s"), step("coupon", "pull it"),
           service=None), "Lay up IM7/8552 [0/90]2s and pull it", "open-hole-panel-surface", "the coupon step is the plan's only step"),
     (plan(step("coupon", "pull it"), service=None), "pull it and read the stress at the holes", "skin-panel-surface",
-     "step 1: coupon is not a tool on offer here; the tools are material, layup, hold, force, point_force, moment, pressure, criterion, free, unload, "
+     "step 1: coupon is not a tool on offer here; the tools are material, layup, hold, force, point_force, moment, pressure, acceleration, criterion, free, unload, "
      "probe, bond_walls, solve, study, cases, buckling, design, repair, answer"),
     (plan(step("coupon", "pull it hard"), service=None), "pull it and read the stress at the hole", "open-hole-panel-surface",
      "step 1: "),
@@ -2004,3 +2019,9 @@ def test_an_adhesives_shear_strength_is_not_the_plys_and_a_strength_given_twice_
     found, why = pp.stated_strengths("F6 = 80 MPa, and later the shear strength is 90 MPa", ["F6"])
     assert found == {} and why == ["the sentence gives F6 more than once: 80 MPa and 90 MPa"]
     assert pp.stated_strengths("the shear strength matters here", ["F6"]) == ({}, [])
+    # the value before its label, as an answer to the question is often written (ADR-0171 amendment 23)
+    assert pp.stated_strengths("Use 70 MPa for the in-plane shear strength (at 5 % strain); keep the library's other strengths.",
+                               ["F6"]) == ({"F6": (Decimal("70"), "MPa")}, [])
+    assert pp.stated_strengths("take 1.9 GPa as its longitudinal tensile strength", ["F1t"]) == ({"F1t": (Decimal("1.9"), "GPa")}, [])
+    assert pp.stated_strengths("12 plies for the in-plane shear strength test", ["F6"]) == ({}, []), "no stress unit"
+    assert pp.stated_strengths("30 MPa for the adhesive shear strength", ["F6"]) == ({}, []), "the adhesive's"

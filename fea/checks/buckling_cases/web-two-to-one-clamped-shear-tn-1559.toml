@@ -1,0 +1,23 @@
+title = "A spar web panel held hard: an aluminium panel twice as long as deep, clamped on four edges, in pure shear"
+source = "NACA TN 1559 (Budiansky and Connor, 1948), Table 1, page 9: the shear-stress coefficient of a plate clamped on four edges, printed as the average of an upper and a lower limit, which the report puts within 1.5 % of the true value. The mark is 1.5 %. At a / b = 2 the antisymmetric mode is the lower, 10.34 between 10.32 and 10.36 (the symmetric 10.59). The panel is an aluminium of E = 72000 MPa and nu = 0.3, 1 mm thick and 100 mm deep (b / t = 100); its unit of load is pi^2 D / b^2 per unit length with D = E t^3 / (12 (1 - nu^2)), worked by the engine from its plies, so the load set is the printed coefficient times it and the factor found should be 1."
+printed = "k_s = 10.34 (a / b = 2, antisymmetric; limits 10.32 and 10.36)"
+kind = "flat panel"
+mark = 0.015
+element_size_mm = 2.5
+found = 0.994725
+held_to = 0.002
+
+[panel]
+length_mm = 200.000
+width_mm = 100.0
+ends = "clamped"
+sides = ["clamped", "clamped"]
+thickness_mm = 1.0
+angles = [0.0, 0.0]
+material = { E1_MPa = 72000.0, E2_MPa = 72000.0, G12_MPa = 27692.307692, nu12 = 0.3, G13_MPa = 27692.307692, G23_MPa = 27692.307692 }
+
+[load]
+unit = "pi^2 D11 / b^2"
+kx = 0.0
+ks = 10.34
+factor = 1.0

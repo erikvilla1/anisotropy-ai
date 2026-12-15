@@ -1,12 +1,14 @@
 import publishedReferences from "./published-material-references.json";
 import type { MaterialFeed } from "./material-evidence";
 import { dualUnits, englishStressUnit, propertyDisplayValue } from "./property-units";
-import { qualifiedCarbon, qualifiedCarbonIM7, qualifiedCarbonIM7Normalized, qualifiedCarbonIM7BBasis, qualifiedCarbonIM7BBasisNormalized, nasaCarbonIM7, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, handbookEA9396, qualifiedGlass, glassSupportingReferences } from "./qualification-materials";
+import { qualifiedCarbon, qualifiedCarbonIM7, qualifiedCarbonIM7Normalized, qualifiedCarbonIM7BBasis, qualifiedCarbonIM7BBasisNormalized, nasaCarbonIM7, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedMTM45HTS40, qualifiedNCT4708, qualified3960, qualifiedTC1225, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, handbookEA9396, qualifiedGlass, glassSupportingReferences } from "./qualification-materials";
 import { modernGlassAdditions, supplierAdditions } from "./material-property-additions";
 import { textbookMaterials } from "./textbook-materials";
 import { textbookPages, textbookSource } from "./textbook-source";
 import { houseStyle, propertySymbol } from "./property-symbols";
 import { rightsPolicy, type SourceRights } from "./source-rights";
+import { adhesiveDatasets, adhesiveMaterials } from "./adhesive-materials";
+import { environmentDatasets } from "./qualification-environments";
 
 export type CitedProperty = {
   key: string; label: string; value: number; valueEnd?: number; valueQualifier?: ">"; unit: string; symbol?: string;
@@ -33,7 +35,10 @@ export type CitedMaterial = {
   elasticInputs?: { E1: string; E2: string; G12: string; nu12: string };
   /** The basis of the dataset's strengths when it is a set of design values beside the material's means (ADR-0126). */
   strengthBasis?: "B-basis";
+  /** The test environment the source measured this dataset in, by the source's own code (ADR-0229): "RTD", "ETW2". */
+  environment?: TestEnvironment;
 };
+export type TestEnvironment = { code: string; temperatureF: number; moisture: "dry" | "wet" | "ambient" };
 
 const accessed = "2026-10-01";
 const prop = (key: string, label: string, value: number, unit: string, basis: string, direction: string,
@@ -220,7 +225,7 @@ export const chenX840PW: CitedMaterial = {
 
 const baseline = (publishedReferences as MaterialFeed["releases"]).map(supplierMaterial);
 const as4Textbook = textbookMaterials.find(m => m.id === "as4-3501")!;
-export const curatedMaterials: CitedMaterial[] = [as4Textbook, qualifiedCarbon, qualifiedCarbonIM7Normalized, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, agp, chenX840PW, qualifiedGlass, handbookEA9396,
+export const curatedMaterials: CitedMaterial[] = [as4Textbook, qualifiedCarbon, qualifiedCarbonIM7Normalized, qualifiedT650, qualifiedBT250, qualifiedTC380, qualifiedEP2190, qualifiedMTM45HTS40, qualifiedNCT4708, qualified3960, qualifiedTC1225, qualifiedAS4PW, qualifiedT650PW, qualifiedTC250, handbookT650976, agp, chenX840PW, qualifiedGlass, handbookEA9396, ...adhesiveMaterials,
   baseline.find(m => m.id === "m55j")!, baseline.find(m => m.id === "nomex-aramid")!, aluminum,
   baseline.find(m => m.id === "divinycell-h45")!, baseline.find(m => m.id === "divinycell-h250")!, ...textbookMaterials.filter(m => m.id !== "as4-3501")];
 
@@ -302,16 +307,21 @@ export function materialDatasets(material: CitedMaterial): CitedMaterial[] {
   if (material.id === "as4-3501") return [as4Textbook, as4Model];
   // IM7 / 8552 opens on NCAMP's normalized means (ADR-0164); the measured means stay listed, so a project that names them still opens
   // the B-basis strengths likewise: the set beside the normalized means first, the one with the measured E1t kept after it
-  if (material.id === "im7-8552") return [qualifiedCarbonIM7Normalized, qualifiedCarbonIM7, qualifiedCarbonIM7BBasisNormalized, qualifiedCarbonIM7BBasis, nasaCarbonIM7];
-  return material.id === "7781-e765" ? [qualifiedGlass, ncamp] : [material];
+  if (material.id === "im7-8552") return [qualifiedCarbonIM7Normalized, qualifiedCarbonIM7, qualifiedCarbonIM7BBasisNormalized, qualifiedCarbonIM7BBasis, nasaCarbonIM7,
+    ...environmentDatasets(qualifiedCarbonIM7)];
+  if (material.id === "7781-e765") return [qualifiedGlass, ncamp];
+  // A report's cold, hot and hot-wet columns follow its room-temperature record, never ahead of it (ADR-0229)
+  // An adhesive's hot columns likewise follow its room-temperature record (ADR-0230)
+  return [material, ...environmentDatasets(material), ...adhesiveDatasets(material)];
 }
 
 /** The materials the coupon workspace can analyse: its form's library list (lib/coupon-form-definition.json), kept here so
  * the library page need not load the form to know which materials link there. tests/curated-materials.test.ts keeps the
  * two equal. */
 export const couponWorkspaceMaterialIds: ReadonlySet<string> = new Set([
-  "7781-5245c", "7781-ea9396", "agp370-3501-6s", "as4-3501", "as4-8552", "as4-8552s-pw", "as4-apc2", "hts40-tc250", "im6g-3501-6",
-  "im7-8552", "im7-977-3", "im7-bt250e-6", "ims65-ep2190", "m10e-3783", "t1100gc-tc380", "t650-5320-1", "t650-5320-1-pw", "x840-z60-pw",
+  "7781-5245c", "7781-ea9396", "agp370-3501-6s", "as4-3501", "as4-8552", "as4-8552s-pw", "as4-apc2", "hts40-mtm45-1", "hts40-tc250",
+  "im6g-3501-6", "im7-8552", "im7-977-3", "im7-bt250e-6", "ims65-ep2190", "m10e-3783", "mr60h-nct4708", "t1100g-3960", "t1100gc-tc380",
+  "t650-5320-1", "t650-5320-1-pw", "t700gc-tc1225", "x840-z60-pw",
 ]);
 
 // Original import stays intact in materials.ts. This disposition is an audit, not

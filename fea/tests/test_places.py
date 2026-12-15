@@ -89,6 +89,37 @@ def test_a_height_is_placed_on_the_plies_by_their_thicknesses_and_an_interface_g
     assert named["value"] == 200.0 and named["axes"].startswith("the ply's fibre axes")
 
 
+def test_a_height_as_a_share_of_the_thickness_is_placed_as_its_height_in_millimetres():
+    f = small()  # four plies of 0.25 mm: h = 1 mm
+    quarter = one(f, {"point": [5.0, 5.0], "through": {"fraction": 0.25, "side": "below"}}, "S11")  # z = h/4, the ply just below
+    assert quarter["value"] == 350.0 and quarter["ply"].startswith("z = 0.25 mm (0.25 of the thickness h)") and quarter["ply"].endswith("ply 3, top face")
+    top = one(f, {"point": [5.0, 5.0], "through": {"fraction": 0.5}}, "S11")  # z = h/2, the top surface
+    assert top["value"] == 450.0 and top["ply"].endswith("the top surface (ply 4, top face)") and "straight line" not in top["method"]
+    assert one(f, {"point": [5.0, 5.0], "through": {"fraction": -0.5}}, "S11")["value"] == 100.0  # z = -h/2, the bottom surface
+    mid = one(f, {"point": [5.0, 5.0], "through": {"fraction": 0}}, "S11")  # the mid-plane: between ply 2 and ply 3
+    assert mid["values"] == [250.0, 300.0] and "between ply 2 and ply 3: both faces" in mid["ply"]
+    assert one(f, {"point": [5.0, 5.0], "through": {"fraction": -0.125}}, "S11")["value"] == pytest.approx(225.0)  # the middle of ply 2
+    with pytest.raises(PlaceError, match="0.6 times the thickness is outside the laminate"):
+        value_at(f, {"point": [5.0, 5.0], "through": {"fraction": 0.6}}, "S11")
+    bare = small()
+    bare["mesh"]["ply_thickness"] = None
+    with pytest.raises(PlaceError, match="does not say its plies' thicknesses"):
+        value_at(bare, {"point": [5.0, 5.0], "through": {"fraction": 0.25}}, "S11")
+
+
+def test_a_ply_named_with_a_height_is_that_ply_at_that_height_which_must_lie_in_it():
+    f = small()
+    on_top = one(f, {"point": [5.0, 5.0], "through": {"ply": 3, "fraction": 0.25}}, "S11")  # h/4 is ply 3's top face
+    assert on_top["value"] == 350.0 and on_top["ply"].endswith("ply 3, top face")
+    on_bottom = one(f, {"point": [5.0, 5.0], "through": {"ply": 4, "z": 0.25}}, "S11")  # and ply 4's bottom face
+    assert on_bottom["value"] == 400.0 and on_bottom["ply"].endswith("ply 4, bottom face")
+    inside = one(f, {"point": [5.0, 5.0], "through": {"ply": 2, "z": -0.125}}, "S11")
+    assert inside["value"] == pytest.approx(225.0) and "inside ply 2" in inside["ply"]
+    assert one(f, {"point": [5.0, 5.0], "through": {"ply": 4, "z": "top"}}, "S11")["value"] == 450.0
+    with pytest.raises(PlaceError, match=r"z = 0.25 mm \(0.25 of the thickness h\) is not in ply 1, which runs from z = -0.5 to -0.25 mm"):
+        value_at(f, {"point": [5.0, 5.0], "through": {"ply": 1, "fraction": 0.25}}, "S11")
+
+
 def test_a_membrane_ply_has_one_value_through_its_thickness_and_a_membrane_result_no_bending():
     f = small(faces=False)
     assert one(f, {"point": [5.0, 5.0], "through": {"ply": 3, "face": "top"}}, "S11")["value"] == 300.0

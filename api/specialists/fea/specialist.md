@@ -4,7 +4,7 @@ shown_as: FEA
 does: Sets supports, loads and the point a movement is read at; runs the analysis; answers questions about its result
 model: site
 effort: low
-tools: [coupon_plate.hold, coupon_plate.move, coupon_plate.force, coupon_plate.pressure, coupon_plate.free, coupon_plate.unload, coupon_plate.run, coupon_plate.answer, wing.analyze, wing.check, wing.answer, part.hold, part.force, part.point_force, part.moment, part.pressure, part.free, part.unload, part.probe, part.bond_walls, part.solve, part.study, part.cases, part.buckling, part.answer, part.coupon, part.read_part_model, joint.describe, joint.answer, memory.find_past_jobs]
+tools: [coupon_plate.hold, coupon_plate.move, coupon_plate.force, coupon_plate.pressure, coupon_plate.free, coupon_plate.unload, coupon_plate.setting, coupon_plate.run, coupon_plate.answer, wing.analyze, wing.check, wing.answer, part.hold, part.force, part.point_force, part.moment, part.pressure, part.acceleration, part.free, part.unload, part.probe, part.bond_walls, part.solve, part.study, part.cases, part.buckling, part.answer, part.coupon, part.read_part_model, joint.describe, joint.answer, memory.find_past_jobs]
 skills: [shell-or-solid, where-mesh-fine, settled, singular-points, enough-support, how-a-load-arrives]
 ---
 ## part
@@ -25,3 +25,6 @@ the side of the wall it lies on (the lower edge, the upper surface) is that wall
 A part the words hold nowhere (pulled or loaded from both ends by its fittings, nothing else holding it) gets no
 hold step: plan its loads as the words give them, and the software holds it only against moving as a whole where
 they balance one another.
+A crash, inertia or gravity case in g (or m/s^2) is an acceleration step on the walls' own mass, its direction as
+the sentence names it (normal to the plate is the axis of its normal); a mass the sentence fastens on (a sensor, a
+box glued at a place) goes on that step as its mass and its place, never left out and never asked for.

@@ -165,15 +165,28 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 
 **Decision.** `_placed_at` and `plate_size` in `api/src/anisotropy_api/plate_proposals.py`; `PLATE_SYSTEM` tells the model how an edge is placed, that an edge held from sliding along itself through the whole thickness also holds the tilt that slides its faces (tilt_x on Edge-Left and Edge-Right, tilt_y on Edge-Bottom and Edge-Top), and what a sine is. A load carries `distribution` ("uniform" or "sine"); a sine is kept only on a pressure whose quoted words write it, its value the one at the area's middle, and the card says so. A pressure on a plate whose only area is the face is on the face whatever its words. The page lists what the guard refused, with why, whenever it refused anything, also when nothing was kept (`notApplied` in `components/studio/coupon-chat.tsx`).
 
-**Evidence.** `api/tests/test_plate_proposals.py`: the edges placed by where they lie, the places that are not the edge refused with the reason, the size taken from the message or the form, the sine kept and refused; passed. Bank `plate`: "hold the edges x = 0 and x = 25 mm in z". No real-model evidence yet.
+**Evidence.** `api/tests/test_plate_proposals.py`: the edges placed by where they lie, the places that are not the edge refused with the reason, the size taken from the message or the form, the sine kept and refused; passed. Bank `plate`: "hold x = 0 and x = 25 mm in z". No real-model evidence yet.
 
 ## Amendment 7, 2026-12-09 (a pressure spread as a sine whose sentence writes the sine; not yet confirmed by the founder)
 
-**Context.** Found when the product's AI was given a customer-style statement of a laminated plate on the live site, 2026-12-09. Its load paragraph reads "A pressure on the top face, pushing down, that varies over the plate as p(x, y) = p0 sin(pi x / 100 mm) sin(pi y / 100 mm), with p0 = 1 kPa at the centre of the plate and zero along the edges." Read with the whole statement, the model quoted the words that hold the value and not the sine, and the guard of amendment 6 dropped the load ("a sine spreads a pressure whose quoted words write the sine"); the same sentence sent alone was read right. The plate stood with no load.
+**Context.** Found when the product's AI was given a customer-style statement of a laminated plate on the live site, 2026-12-09. Its load paragraph wrote the pressure as a double sine over the plate in one sentence, with the amplitude and where it peaks in a clause of its own at the end. Read with the whole statement, the model quoted the words that hold the value and not the sine, and the guard of amendment 6 dropped the load ("a sine spreads a pressure whose quoted words write the sine"); the same sentence sent alone was read right. The plate stood with no load.
 
 **Options.** (1) Ask the model to quote the sine. Rejected: the quote is also checked for the value, and one quote rarely holds both a formula and its amplitude. (2) Chosen: the sine stands when the quote writes it, or the sentence the quote stands in writes it and calls no pressure even (uniform, constant, evenly). (3) Read the whole message for a sine. Rejected: a sine named elsewhere ("a sine-shaped panel", the sine of an angle) would make an even pressure a sine.
 
 **Decision.** `sentence_of` and `writes_sine` in `api/src/anisotropy_api/plate_proposals.py`: the sentence runs from the last full stop, semicolon or blank line before the quote to the first after it; a decimal point is no full stop and one line break does not end it.
 
 **Evidence.** `api/tests/test_plate_proposals.py`: a quote with the value and not the sine kept as a sine where its sentence writes one, and refused where the sentence writes none or calls the pressure uniform; passed. No real-model evidence yet: the plate bank's next Assistant check.
+
+## Amendment 8, 2026-12-15 (a sine pressure's peak, named by a symbol, read from its sentence; not yet confirmed by the founder)
+
+**Context.** The real-model Assistant check of 2026-12-15 asked the plate page to press its upper face down with a sine whose peak is a symbol, given further on in the same sentence ("q = q0 sin(...) sin(...), where q0 = ... kPa"). No load was kept. What the model proposed could not be seen, because the check's harness did not show what the guard refused. One reading the guard refuses, and that a model gives naturally, quotes the words that place the load and write the sine and gives the peak's value from later in the sentence. The guard then dropped it, because the value is not in the quote.
+
+**Options.**
+- (a) Tell the model to quote the peak's value too. Rejected on its own: it is a sentence, not a check.
+- (b) Read the value of any load from its whole sentence. Rejected: a uniform pressure or a force would then take any number the sentence writes.
+- (c) Read the value from the quote's sentence only for a pressure spread as a sine whose sentence writes the sine. Chosen. It is the same sentence amendment 7 reads the sine from, so the load's words are read as one.
+
+**Decision.** In `plate_guard`, a pressure spread as a sine whose value is not written in its quote keeps that value when the quote's sentence (`sentence_of`) writes it, whole. A uniform pressure, a force and a value only another sentence writes are dropped as before. The check's harness now shows what the guard refused, as the page does ("Read, but not applied"), so the next run says why a load was dropped if one still is.
+
+**Evidence.** `api/tests/test_plate_proposals.py` (2026-12-15, passed): a made-up sine with its peak as a symbol keeps the value its sentence writes; a value the sentence does not write, a number inside a longer one, a uniform pressure and a value from the next sentence are dropped. Without the change, the new test fails. No real-model evidence yet: the plate bank's next Assistant check.
 

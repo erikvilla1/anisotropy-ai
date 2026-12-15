@@ -1,0 +1,25 @@
+title = "An orthotropic web panel: a carbon-epoxy panel of unidirectional plies along its length, simply supported on four edges, in pure shear, with theta = 2.5 and B = 1"
+source = "NASA TN D-7996 (Housner and Stein, 1975), Table 1, page 70: k_s = b^2 Nxy / (pi^2 (D11 D22^3)^(1/4)) = 6.65 for a simply supported panel at theta = sqrt(D11 D22) / (D12 + 2 D66) = 2.5 and B = (b / a) (D11 / D22)^(1/4) = 1, worked by the report's trigonometric finite differences. The ply is Table 3's graphite-epoxy (page 73: E1 = 145 GPa, E2 / E1 = 0.1138, nu12 = 0.311) with G12, and G13 and G23 beside it, chosen so that theta is 2.5; the panel is 1 mm thick, 100 mm deep and 172.17 mm long, so B = 1. The engine works D from the plies and the load set is the printed coefficient in that unit, so the factor found should be 1. The mark is 1.5 %."
+printed = "k_s = 6.65 (theta = 2.5, B = 1)"
+kind = "flat panel"
+mark = 0.015
+element_size_mm = 2.5
+found = 1.00309
+held_to = 0.002
+
+[panel]
+length_mm = 172.173
+width_mm = 100.0
+ends = "simply supported"
+sides = ["simply supported", "simply supported"]
+thickness_mm = 1.0
+angles = [0.0, 0.0]
+material = { E1_MPa = 145000.0, E2_MPa = 16501.0, G12_MPa = 7297.3494, nu12 = 0.311, G13_MPa = 7297.3494, G23_MPa = 7297.3494 }
+theta = 2.5
+B = 1.0
+
+[load]
+unit = "pi^2 (D11 D22^3)^(1/4) / b^2"
+kx = 0.0
+ks = 6.65
+factor = 1.0

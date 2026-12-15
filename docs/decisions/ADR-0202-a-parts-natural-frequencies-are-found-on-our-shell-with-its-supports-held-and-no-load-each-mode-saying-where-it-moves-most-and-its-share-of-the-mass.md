@@ -1,6 +1,6 @@
 # ADR-0202: A part's natural frequencies are found on our shell with its supports held and no load, each mode saying where it moves most and its share of the mass
 
-- Status: Proposed; slice F6a of the FEA agent (analysis kinds). A new kind of solve: it merges on the founder's word.
+- Status: Proposed; slice F6a of the FEA agent (analysis kinds). A new kind of solve: it merges on the founder's word. A part's buckling is refined until its lowest factor settles, amendment 4.
 - Date: 2026-12-08
 - Decided by: Founder, 2026-12-07 (the FEA agent must do what an analyst does in Abaqus or Ansys; order F4, F8, F3, F6, F5, F7) | Drafted by: Claude Code
 - Related: ADR-0182 (our shell), ADR-0193 amendment 1 (a part's mass from its plies' densities), ADR-0186 (standing), ADR-0201 (solid layers)
@@ -111,3 +111,57 @@ If CalculiX's frequency step on the same mesh, once added as the second solver, 
   - The twin costs one more CalculiX run per frequencies answer and three per buckling answer, about 2 s each on the panel.
   - The Abaqus and Ansys files of a frequency or a buckle step are still owed. With them, `write_deck`'s step is the model those files state.
 - How we will know it was wrong: if a part's modes and CalculiX's differ by more than 3 % where the mesh is fine enough for both, on a part whose shells are thin. Or if a mode below our lowest factor, more than a hundred times lower, is missed by both solvers and found later.
+
+## Amendment 3 (2026-12-14): the buckling twin compares the modes of its run at our factor, and nineteen idealized aerospace panels hold the factors to printed loads
+
+- Status: Proposed. It changes what the buckling twin says of a right answer, a solver check's reading, so it merges on the founder's word; the panels are tests.
+- Context:
+  - The founder asked on 2026-12-14 ("Do we have panel buckling and rib/spar idealized cases, eigenvalue buckling solver or geometric nonlinearity. For aerospace structures, this is significant — skin panels between stiffeners, spar webs, and rib flanges often fail by buckling before material failure"), then said to go ahead ("This will improve our software of course"). The part's buckling (amendment 1) had been held to one strip and one panel, and no case stated a load printed by a source.
+  - Nineteen panels solved by the part solve, each against a printed load (below), all came within their marks. The twin failed two of them that were right: shear webs twice and three times as long as deep. TN 1222 prints their two lowest modes 0.3 % and 2.5 % apart, and ours found them 0.4 % and 1.9 % apart.
+  - Each of CalculiX's three runs, scaled back, on the web twice as long as deep: at our factor's loads 6.5373, 6.5631 and 9.9027; at a tenth 6.5373, 6.5631 and 11.2809; at a hundredth 6.5374, 6.5631 and 11.2858. On the web three times as long as deep its second mode came back 5.9426, 6.0208 and 6.2135. Joining factors within 0.5 % as one mode joined the close pair, so mode 2 was compared with 9.90 (50 %); the unsettled factors of the smaller runs entered as modes of their own (21 %).
+- Options:
+  - Join factors within a smaller tolerance. Rejected: the smaller runs' unsettled factors, 1 to 4 % from the settled ones, would still enter as modes.
+  - Compare the run at our factor's loads alone. Rejected: a mode below ours, which our solve missed, is what the smaller runs exist to find (amendment 2's evidence: one run at our factor passed a wrong answer).
+  - Chosen: the run at our factor's loads gives the modes compared, each as found, and the smaller runs add only a factor below its lowest, each such mode once.
+- Decision:
+  - `part_modes.twin_factors` merges the runs as chosen; `_modes_twin` keeps each run's factors apart and calls it. `SAME_MODE`, `BELOW_SCALES` and `TWIN_MODES` are unchanged.
+  - `fea/checks/buckling_cases/` holds nineteen panels, one file each: the panel, its edges and its load as a user sets them on the part, the printed number with its table and page, a mark from the accuracy the source states (0.5 % for exact solutions, 1.5 % for series the reports put within 1 to 1.5 %, and for the stiffened panel), and the factor found when the file was set. `fea/tests/test_buckling_cases.py` solves each on every change and fails when it leaves the mark or moves more than 0.2 % from the factor set; the web twice as long as deep is also checked by the twin. The folder is in `paths.NOT_TESTS` and is `paths.BUCKLING_CASES`.
+    - Skin panels: simply supported, square and three times as long as deep, k = 4.00 (NACA TN 3781, equation 48 and Table 7); sides clamped, k = 7.304 at lambda / b = 0.8 (NACA Report 733, Table II).
+    - Spar webs in shear: simply supported at a / b = 1, 2 and 3, k_s = 9.35, 6.59 and 5.89 (NACA TN 1222, Table 1); clamped at a / b = 1 and 2, 14.71 and 10.34 (NACA TN 1559, Table 1).
+    - Flanges with a free tip: base hinged, k = 0.533 at lambda / b = 3; base clamped, 1.287 at 1.75 (NACA Report 734, Table I).
+    - Compression with shear: k_x = 2 with k_s = 6.62 at a / b = 1 and 4.66 at 2 (NACA TN 1223, Table 1).
+    - Orthotropic carbon-epoxy webs: simply supported at theta = 2.5 and 5 with B = 1, k_s = 6.65 and 5.74 (NASA TN D-7996, Table 1); clamped square with the filaments across, N-bar_xy = 42.84 (Table 4).
+    - A metal blade-stiffened panel, NASA TP-2215's Example 2: compression, shear and both at 400 and 1000 lb/in of compression, EAL's factors 0.9759, 0.8138, 0.7195 and 0.6061 (Table VI).
+  - How the cases are held (`fea/docs/theory.md`, Section 20.15): a simply supported edge holds the motion out of the wall and the turn along the edge, and the panel's plane is held only against moving as a whole, so the balanced edge loads leave uniform membrane forces.
+- Why (evidence):
+  - `cd fea && uv run pytest -q tests/test_part_buckling.py tests/test_buckling_cases.py`: 29 passed (CalculiX 2.21). With `part_modes.py` as it was, the web's twin fails ("difference" 0.487).
+  - Our factors at 2.5 mm on panels 100 mm deep and 1 mm thick, against the printed load: compression +0.04, +0.04 and +0.03 %; flanges -0.07 and -0.15 %; shear +0.03, -0.39, -0.61, -0.01 and -0.53 %; compression with shear -0.20 and -0.29 %; orthotropic +0.31, +0.07 and -0.40 % (the clamped one 0.5 mm thick, as its plate theory is Kirchhoff's). The stiffened panel at 12.7 mm: -1.19, -0.70, -0.83 and -0.96 % against EAL; -0.69 % against VIPASA in compression; 0.9641 at 6.35 mm against 0.9643, so its mesh has settled.
+- Consequences:
+  - The twin passes right answers with close modes, and still fails an answer that missed a lower mode (`test_part_buckling.py`).
+  - Found while setting the cases, and not built: holding only the motion out of the wall leaves this shell a softer edge than the plate theory's simple support (0.6 % low at b / t = 100, 1.7 % at 50, lower as the mesh is refined; CalculiX's shells the same); a hold that stops a panel widening under compression changes its factor (the stiffened panel's compression factor 0.964 became 0.711 when the blades were held sideways at its ends); a clamped web twice as long as deep in shear settles about 1 % below the printed 10.34, under the report's lower limit, in both solvers. A hold that acts on the buckled shape alone, a crippling load and the load after buckling are listed as not modeled (`theory.md`).
+- How we will know it was wrong: if a mode below our lowest factor is missed by the twin and found later; or if a panel of these kinds, set up as the cases are, buckles in a test or a trusted solver more than its case's mark from our factor.
+
+## Amendment 4 (2026-12-15): a part's buckling is refined until its lowest factor settles
+
+- Status: Proposed. It changes which mesh a buckling answer comes from and what its checks say, a solver's behaviour, so it merges on the founder's word.
+- Context:
+  - A practice problem's skin bay was read, built and answered right, its lowest factor within 1 % of the key, but its solve showed nothing of the mesh: the study of the whole mesh refined a static answer only ([ADR-0182](ADR-0182-a-parts-walls-are-solved-on-our-own-shell-set-in-each-elements-axes-six-freedoms-a-node-the-drilling-rotation-tied-by-a-penalty-so-curved-and-joined-walls-keep-laminate-theory.md) amendment 16, item 2: a part's buckling factors keep their one mesh), and a buckling answer said nothing of it. Amendment 3's panels move 0.3 to 1 % between meshes of 10 and 1.25 mm.
+  - Solved on five meshes from 5.6 to 1.1 mm (each 1.5 times finer), five published flat panels' lowest factors fall at an order of 1.5 to 1.8 over the coarser three and 2.00 to 2.02 over the finest three; a flange with a free tip falls 0.04 % a step without its steps shrinking.
+- Options:
+  - Say the factor is one mesh's and leave it. Rejected as the answer: it is honest, but the engineer is left to refine by hand what the study already does for a displacement. Kept for the solves the study does not refine.
+  - A study of its own for buckling. Rejected: a second rule and a second series where one rule, one series and one table of orders exist (`hole_study.FORMAL_ORDERS`).
+  - Chosen: the study of the whole mesh (`part_settle.settle`) refines a buckling answer too, judging its lowest factor instead of its displacement.
+- Decision:
+  - `part_settle.applies` takes a buckling answer with a lowest factor. The series, the coarser meshes first, the ceiling, the four meshes at most and the rule are the displacement's; what is judged is the lowest factor and the lowest of the loads reversed where all three meshes found one, each against itself (`judged_factors`), at order 2 (`"part lowest buckling factor"` in `hole_study.FORMAL_ORDERS`: an eigenvalue's error is the square of its mode's in the energy norm, which a bilinear element closes at order 1). The factor alone ends the series, from the answer's own mesh on; `steady` is not asked. The answer is the finest mesh's.
+  - Its check, `buckling factor` (`factor_check`), says whether the factor settled, the error left, or that it is not known from this mesh. The corners' check asks the same of the factor (`factor_corner_check`): nothing is solved again where the tie's share is at round-off in the static solution and in mode 1's shape (`tie_share_of`; `Solved.mode_facet` keeps the mode as our shell's solution, and `solve_buckling` takes the drilling penalty).
+  - The standing says it (`part_standing`): pass, a warning on every wall where it did not settle, and `not run` where the mesh was not refined, so the factor is one mesh's. The job's line says what may remain. The practice scorer counts it as the mesh's settle check, and a factor that did not settle as an answer to doubt (`scripts/practice_bank.py`). The page's stage line says the whole mesh is refined until the answer settles.
+- As built (2026-12-15): `fea/src/anisotropy_fea/part_settle.py`, `part_modes.py`, `part_solve.py`, `hole_study.py`, `part_standing.py`, `part_job.py`; `scripts/practice_bank.py`; `lib/part-page.ts`; `fea/docs/theory.md`, Sections 20.11 and 20.15; the FEA exam's buckling question asks for the check (`tests/assistant-questions/fea-exam.json`), its fixtures written again by the real tools.
+- Why (evidence):
+  - `part_settle.settle` on six of amendment 3's panels held by the named supports, 2026-12-15: the simply supported square in compression settled on the two coarser meshes and its own (0.22 % left, 1,600 elements, 1.7 s); webs in shear simply supported and clamped, a skin in compression and shear and the clamped carbon-epoxy web settled two steps finer (0.13 to 0.32 % left, 8,100 elements, 11 to 13 s); the flange hinged at its base settled on its own mesh by the rule's bound for steps that do not shrink (0.49 %), 0.08 % above the 1.1 mm mesh's factor. No corners' solve: tie shares 1e-15 to 2e-13. Settled against the printed loads: -0.36, -0.68, -0.47 and -1.31 % (the last within its mark of 1.5 %), where at 2.5 mm they were +0.07 to -0.29 %.
+  - The public skin panel pressed at its free end (the page's fixture) settled on its own mesh, 0.06983 unchanged, 0.073 % left.
+  - `cd fea && uv run pytest -q tests/test_part_settle.py tests/test_buckling_cases.py tests/test_part_standing.py tests/test_part_buckling.py tests/test_part_job.py`, `cd api && uv run pytest -q tests/test_practice_bank.py`, `cd mcp-server && uv run pytest -q tests/test_questions.py` (the pull request lists the runs).
+- Consequences:
+  - A buckling job solves up to six meshes and its twin solves the finest: on panels of amendment 3's size, seconds; a part at the ceiling of 30,000 elements, about 25 s a buckling solve.
+  - The clamped panels in shear settle 0.7 % and 1.3 % below their printed loads, a step below where one 2.5 mm mesh put them.
+  - A mesh study (ADR-0189) still follows the strength ratio and the displacement, not the factor: its buckling factor is one mesh's, and the standing says so.
+- How we will know it was wrong: if a buckling answer said settled moves by more than the mark on a finer mesh or in a trusted solver; or if a part's buckling job runs out of its time on the refinement.

@@ -18,6 +18,35 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     | tar -xz -C /usr/local/bin \
  && /usr/local/bin/tectonic --version
 
+# ---- CalculiX with PARDISO (ADR-0056 amendment 15): Ubuntu's own CalculiX 2.21 source, built as Ubuntu builds it (debian/rules) with
+# one thing added, the PARDISO equation solver from Intel's MKL, taken from its two PyPI wheels by address and checksum. It is kept
+# beside Ubuntu's `ccx`, not in its place: nothing runs it unless ANISOTROPY_CCX names it.
+FROM ubuntu:${UBUNTU} AS calculix
+ARG MKL_VERSION=2025.3.1
+ARG MKL_WHEEL=https://files.pythonhosted.org/packages/b3/ee/76755ca0ec9626835e0d024c369b968f24eadce2106a7884404720670623/mkl-2025.3.1-py2.py3-none-manylinux_2_28_x86_64.whl
+ARG MKL_WHEEL_SHA256=db31e59fa368dd4fa45b494351f4b7e0e6204b08d7db27836118c4e1370eb011
+ARG MKL_INCLUDE_WHEEL=https://files.pythonhosted.org/packages/a6/43/7c107c3b05da5590797d34a48666b235b05265398feb48984a14dd1b458b/mkl_include-2025.3.1-py2.py3-none-manylinux_2_28_x86_64.whl
+ARG MKL_INCLUDE_WHEEL_SHA256=b81b08dfd64901a398bd1a751783e9a4de53d9e2ba2e019438dab9e3f8c7e1ea
+RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources \
+ && apt-get update && apt-get install -y --no-install-recommends ca-certificates curl dpkg-dev gcc gfortran make patch unzip \
+      libspooles-dev libarpack2-dev liblapack-dev libblas-dev \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+RUN curl -fsSL -o mkl.whl "$MKL_WHEEL" && echo "$MKL_WHEEL_SHA256  mkl.whl" | sha256sum -c - \
+ && curl -fsSL -o mkl-include.whl "$MKL_INCLUDE_WHEEL" && echo "$MKL_INCLUDE_WHEEL_SHA256  mkl-include.whl" | sha256sum -c - \
+ && unzip -q mkl.whl -d mkl && unzip -q mkl-include.whl -d mkl-include && mkdir -p /opt/calculix-pardiso/lib \
+ && for name in rt core gnu_thread intel_lp64 def mc3 avx2 avx512; do \
+      cp "mkl/mkl-${MKL_VERSION}.data/data/lib/libmkl_${name}.so.2" /opt/calculix-pardiso/lib/ || exit 1; done \
+ && ln -s libmkl_rt.so.2 /opt/calculix-pardiso/lib/libmkl_rt.so \
+ && cp mkl/mkl-${MKL_VERSION}.dist-info/LICENSE.txt /opt/calculix-pardiso/MKL-LICENSE.txt
+RUN apt-get update && apt-get source calculix-ccx=2.21-1 && rm -rf /var/lib/apt/lists/* \
+ && cd calculix-ccx-2.21/ccx_2.21/src \
+ && make -j"$(nproc)" \
+      CFLAGS="-Wall -O2 -fopenmp -I/usr/include/spooles -I/build/mkl-include/mkl_include-${MKL_VERSION}.data/data/include -DARCH=\"Linux\" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DUSE_MT=1 -DPARDISO" \
+      FFLAGS="-O2 -fopenmp -fallow-argument-mismatch" \
+      LIBS="-lspooles -lpthread -larpack -llapack -lblas -L/opt/calculix-pardiso/lib -lmkl_rt -Wl,-rpath,/opt/calculix-pardiso/lib -lm -lc" \
+ && cp ccx_2.21 /opt/calculix-pardiso/ccx
+
 # ---- The image.
 FROM ubuntu:${UBUNTU}
 # CalculiX 2.21 from Ubuntu, as CI runs it; the libraries the Gmsh wheel links (`ldd libgmsh.so`: GL, GLU, X11 pieces, fontconfig,
@@ -27,6 +56,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends calculix-ccx ca
  && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /uvx /usr/local/bin/
 COPY --from=tectonic /usr/local/bin/tectonic /usr/local/bin/tectonic
+COPY --from=calculix /opt/calculix-pardiso /opt/calculix-pardiso
 
 # One managed Python 3.12 for the three environments, outside any home folder so the service user can read it. The service
 # user owns /app: a coupon job writes its files under /app/.local/fea/ (fea/src/anisotropy_fea/paths.py), as on a laptop, or under

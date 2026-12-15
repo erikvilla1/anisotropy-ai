@@ -378,3 +378,55 @@ Amendment 6 is the open-hole offer, on main; this one is numbered after it.
 - Tool words: the hold step's `edges` names the new groups and that a bore is never simply supported; a force's and a moment's say never a hole's bore. The FEA agent's words: a part bolted or pinned through holes, or slid onto spars through them, is held at those bores, told apart by size and place; an edge named by its side is that wall's own edge on that side.
 
 **Evidence.** On 2026-12-13, on a made-up rib drawn by our recipe (`tests/fixtures/part-agent/airfoil-rib-holes.json`: NACA 0015, 320 mm chord, 18 mm spar holes at 80 and 220 mm, a 24 mm hole between; kept to the reader by `fea/tests/test_part_map.py`), never the library's rib: `api/tests/test_part_planner_holes.py`, eight tests (the groups and their words; both spar holes clamped as two pieces, ready to solve; a bore held again by its own piece and freed; a support on an area piece kept; the lower edge clamped alone; a bore simply supported or under a force refused; 0 degrees along the chord set and its words read, along y left unread; a rectangular panel offered none of its edges twice). `fea/tests/test_part_hole_holds.py`: solved, the two clamped bores carry 19.118 N of the 2 kPa pressure's 19.123 N on the rib's area (the mesh's area), the bores' nodes do not move and the 24 mm hole's do; pinned at the bores the rib's largest displacement is 0.504 mm against 0.268 mm clamped. Three questions added to `tests/assistant-questions/part-agent.json` (the part bank counts 143). The words the model sees change, so the real-model check of the part bank runs at the desk.
+
+## Amendment 21, 2026-12-14 (a simple support free in plane in words, a flat wall's edges simply supported for buckling, and loads nothing holds the part against; not yet confirmed by the founder)
+
+**Context.** [ADR-0169](ADR-0169-a-parts-surfaces-are-solved-in-calculix-as-composite-shells-on-a-mesh-cut-where-they-meet-the-plies-stacked-from-side-a-and-each-support-reaction-taken-from-the-elements-forces.md) amendment 18 adds the support `simply supported, free in plane`, and Erik asked for the AI's words for it (2026-12-14, "Free-in-plane simple support"). Amendment 19 read "simply supported, out-of-plane only" as the walls' normal alone, which reads a panel's buckling load low. And a plain "simply supported" in a sentence that asks for buckling was planned as amendment 8's simple support, which holds each edge along its own line: on a panel squeezed along x, the sides along x then carry the squeeze into their supports and the panel is not squeezed as the sentence means. The practice set's buckling panels were planned so (re-score 2: none of two right, for their holds).
+
+**Options.**
+- Leave "simply supported" in a buckling sentence to the model's choice: rejected; the model chose the hard support, and its answer is silently wrong.
+- Read every "simply supported" as free in plane: rejected; a static plate's simple support is amendment 8's, as before, and a curved panel's edge must be held along itself.
+- Chosen: on a flat wall, a simple support in a sentence that asks for buckling is free in plane unless the words hold the edges along their own line; and since such a panel is free in its plane, a squeeze on one end alone is met on the other.
+
+**Decision.**
+- `HOLDS` and the hold step take `simply supported, free in plane`, named by a simple support's words together with words that leave the edge free in its plane, in either order (`FREE_IN_PLANE`: "free in its plane", "free to slide in the plane", "in-plane free", "out-of-plane only"), or by the supports library entry's words. Its line says "Simply support, free in plane,". It is refused on a curved wall, and on a hole's bore as the other simple support is.
+- A simple support said free in plane or out of plane only is refused as `simply supported` and as `held` in the normal alone, each naming the kind to use; "held out-of-plane only" with no simple support named is still the normal alone.
+- A flat wall's edges simply supported in a sentence that asks for buckling are refused as `simply supported` unless the words hold them along their own line (`ALONG_ITSELF`: "held along its own line", "cannot slide", "restrained in plane"), and taken as free in plane.
+- `_unheld_along`, on a setup the check finds ready and that has a support (a part held nowhere stays the check's, amendment 17 of ADR-0169): where no support of the plan's setup holds a translation along an axis of the part (only supports held in chosen freedoms, or free in plane, whose walls lie across an axis, are read; any other support is taken to hold every axis) and the plan's forces sum along it, the plan is refused naming the axis, the sum, and the two ways to meet it: the same load, opposite, on the other end (a second force step quoting the same words), or that end held along the axis.
+- Tool words: the hold step names the new kind, what it holds, and when a simple support is free in plane.
+- The practice keys of the four panels whose buckling is asked are held free in plane and squeezed on both ends, and the grader reads the new kind as z and the turn along the edge (`scripts/practice_bank.py`).
+
+**Evidence.** 2026-12-14: `api/tests/test_part_planner_words.py` (66 tests, four on this amendment: the words of the kind and the refusals against them; buckling with a hard simple support refused and kept when held along its own line, a static simple support kept, a curved wing's root simply supported for buckling kept and refused free in plane; a squeeze on one end refused, on both ends and with a clamped end taken; a held normal with no simple support named). `api/tests/test_part_plan_questions.py`: two questions of the part bank planned again (the buckling panel now free in plane and squeezed on both ends; "out-of-plane only" now free in plane) and one added ("simply supported but free to slide in the plane"; the part bank counts 146). One question added to `tests/assistant-questions/supports-loads.json`. The words the model sees change, so the real-model check of the part bank runs at the desk.
+
+## Amendment 22, 2026-12-15 (an acceleration in g on the walls' own mass with a mass fastened on, and a mass hung as its weight; not yet confirmed by the founder)
+
+**Context.** The practice loop's fourth re-score (FINDINGS part 2, "a crash case in g and a mass in kg are not set up"): a bracket
+"shaken at 9 g straight through the plate, its own mass counting too" with a sensor of stated mass glued at the middle of its free
+end was planned with no load at all, and the setup check then asked the engineer what load to add; a shelf with a mass "hung at a
+front corner" was asked back for the force in N. The setup took an acceleration of the walls' own mass since ADR-0193 amendment 1;
+the planner had no step to set one, and no step read a mass.
+
+**Decision.** A step `acceleration` (owned by the FEA agent): the walls (or all), the acceleration as written with its unit (g,
+m/s^2, ft/s^2; g is standard gravity, 9.80665 m/s^2) and its direction. The direction is one the step's own quote names: an axis,
+up or down, or normal to the walls when their normals lie along that axis; gravity and a weight with no sense named act down. It
+may carry one mass fastened on (`quantities` [{"what": "mass", "text": "0.4 kg"}], kg, g or lb, written in the sentence), at a
+point given by coordinates or at the middle of one straight edge of its wall (an edge group): that mass times the acceleration is a
+point force there. The change is `{"action": "acceleration", "walls", "acceleration_m_s2", "masses": [{"wall", "at_mm", "mass_kg",
+"force_N"}]}`; applied, an acceleration load takes its walls out of every other acceleration, and each mass is a point force in place
+of one at the same point. An unload of a wall takes its acceleration off. A `point_force` may give a mass in kg or g in place of a
+force: its weight, down (-z); another direction is refused.
+
+**Evidence.** `api/tests/test_part_planner_acceleration.py` (made-up panel: a 12 g shock normal to it with a 0.25 kg gauge at the
+middle of its end; refusals; a 2 kg mass hung at a corner); `fea/tests/test_part_crash_case.py`: the setup it writes on a made-up
+200 by 40 mm strip clamped at one end carries its own and the gauge's weight at 12 g at the clamp, in force and in moment, to 0.1 %.
+Two part bank questions (148).
+
+## Amendment 23, 2026-12-15 (a strength written before its label is read; not yet confirmed by the founder)
+
+**Context.** Amendment 17 completes a library material that lacks a strength with the one the sentence states, read as its label and then a number with a stress unit. Asked for the missing strength, an engineer answered with the value first ("use 70 MPa for the in-plane shear strength"). It was not read, and the same question was asked again, so nothing was built.
+
+**Options.** Ask again with the form to write (as built): rejected, the answer was plain and the question is the planner's own. Let a model read the value: rejected, a strength is set only as the sentence writes it. **Chosen:** code also reads a number with a stress unit that stands just before the label, joined by "for" or "as".
+
+**Decision.** `part_planner._VALUE_BEFORE`, tried by `stated_strengths` where no value follows the label. An adhesive's strength is still not a ply's, and a value given twice with two values is still refused.
+
+**Evidence.** `api/tests/test_part_planner.py`: made-up answers ("Use 70 MPa for the in-plane shear strength (at 5 % strain)", "take 1.9 GPa as its longitudinal tensile strength") are read; a count before the label and an adhesive's strength are not. No evidence yet from a real model.

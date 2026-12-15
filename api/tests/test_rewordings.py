@@ -34,8 +34,8 @@ def right_plan(case: dict[str, Any]) -> dict[str, Any]:
     answer to what it asks."""
     steps = []
     if case["test"] != BLANK["form"]["test"]:
-        steps.append(step("row", case["test_quote"], key="test", value=case["test"], unit=None))
-    steps += [step("row", r["quote"], key=r["key"], value=r["value"], unit=r["unit"]) for r in case["rows"]]
+        steps.append(step("setting", case["test_quote"], key="test", value=case["test"], unit=None))
+    steps += [step(planner.row_tool(r["key"]), r["quote"], key=r["key"], value=r["value"], unit=r["unit"]) for r in case["rows"]]
     steps += [step("layup", case["layup"]["value"], value=case["layup"]["value"]), step("run", case["ask"]),
               step("answer", case["ask"], question=case["question"])]
     return {"steps": steps, "question": None, "unread": []}
@@ -82,7 +82,7 @@ def test_every_quote_of_a_case_is_words_of_its_sentence():
 def test_a_right_plan_of_every_phrasing_is_kept_whole_with_the_numbers_as_written(case):
     checked = planner.check_plan(right_plan(case), case["sentence"], BLANK)
     assert checked.reasons == [], case["sentence"]
-    rows = {s["change"]["key"]: (s["change"]["value"], s["change"].get("unit")) for s in checked.steps if s["tool"] == "row"}
+    rows = {s["change"]["key"]: (s["change"]["value"], s["change"].get("unit")) for s in checked.steps if s["tool"] in planner.ROW_TOOLS}
     for row in case["rows"]:
         assert rows[row["key"]] == (row["value"], row["unit"]), f"{row['key']}: {case['sentence']}"
     if case["test"] != BLANK["form"]["test"]:
@@ -94,7 +94,7 @@ def test_a_plan_with_a_number_the_sentence_does_not_write_is_refused():
     """The bank's passes mean something: the same checks refuse a plan that changes one stated number."""
     for case in CASES[:: len(CASES) // 12]:
         plan = right_plan(case)
-        row = next(s for s in plan["steps"] if s["tool"] == "row" and s["args"]["key"] == "length")
+        row = next(s for s in plan["steps"] if s["tool"] == "size" and s["args"]["key"] == "length")
         row["args"]["value"] = str(float(row["args"]["value"]) + 7)
         assert planner.check_plan(plan, case["sentence"], BLANK).reasons, case["sentence"]
 

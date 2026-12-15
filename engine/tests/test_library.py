@@ -11,15 +11,15 @@ from anisotropy_engine.units import DEG_F, INCH, PSI
 CASES = Path(__file__).parents[1] / "validation" / "cases"
 
 
-def test_library_file_is_a_schema_1_export_with_the_26_public_materials():
+def test_library_file_is_a_schema_1_export_with_the_48_public_materials():
     data = load_library()
     assert data["schemaVersion"] == 1
     ids = {d["materialId"] for d in data["datasets"]}
-    assert len(ids) == 26
+    assert len(ids) == 48
     assert len({d["datasetId"] for d in data["datasets"]}) == len(data["datasets"])
     summaries = list_datasets()
     assert {s["material_id"] for s in summaries} == ids
-    assert sum(s["primary"] for s in summaries) == 26
+    assert sum(s["primary"] for s in summaries) == 48
 
 
 def test_im7_8552_measured_means_convert_printed_units_to_si():
@@ -131,6 +131,43 @@ def test_the_offset_shear_strength_never_stands_in_for_f6():
     assert all(v.key != "F12-offset" for v in m.values)
 
 
+def test_a_report_s_hot_wet_column_is_its_own_dataset_beside_the_room_temperature_one():
+    # ADR-0229: NCAMP's ETW column of IM7 / 8552 (250 °F after moisture equilibrium at 160 °F, 85% RH), Table 2-1 p. 28
+    rtd = library_material("im7-8552", "ncamp-im7-8552-2019-rtd-measured-v1")
+    etw = library_material("im7-8552", "ncamp-im7-8552-2019-etw-measured-v1")
+    assert find_dataset("im7-8552", "ncamp-im7-8552-2019-etw-measured-v1")["environment"] == {"code": "ETW", "temperatureF": 250, "moisture": "wet"}
+    assert etw.lamina.E2 == pytest.approx(0.81 * 1e6 * PSI) and etw.lamina.E2 < rtd.lamina.E2
+    assert etw.lamina.strengths.F6 == pytest.approx(5.54 * 1e3 * PSI)  # ASTM D3518 at 5% strain, p. 34
+    assert etw.value("F2c").page == 33 and etw.value("F2c").source_value == 19.02
+    assert etw.ply_thickness_m == pytest.approx(0.0072 * INCH)  # the nominal ply of the same report
+
+
+def test_a_shear_maximum_before_5_percent_strain_gives_f6_when_the_report_has_no_5_percent_value():
+    # IM7 / 8552 cold dry: the ±45° specimens failed before 5% strain, so the report gives the maximum (16.56 ksi, p. 34)
+    cold = library_material("im7-8552", "ncamp-im7-8552-2019-ctd-measured-v1")
+    assert cold.value("F6").key == "F12-max"
+    assert cold.lamina.strengths.F6 == pytest.approx(16.56 * 1e3 * PSI)
+
+
+def test_a_cross_ply_back_out_gives_f1t_when_the_report_has_no_direct_tensile_strength():
+    # ADR-0229 amendment 1: HTS40 / MTM45-1 (NCAMP CAM-RP-2009-010 Rev B) gives F1t only from [0/90] cross-ply tests, Table 2-1 p. 24
+    m = library_material("hts40-mtm45-1")
+    assert m.value("F1t").key == "F1t-derived" and m.value("F1t").basis == "Derived lamina mean"
+    assert m.lamina.strengths.F1t == pytest.approx(306.84 * 1e3 * PSI)
+    hot_wet = library_material("hts40-mtm45-1", "ncamp-hts40-mtm45-1-2016-etw2-measured-v1")  # 250 °F wet
+    assert hot_wet.lamina.strengths.F1t == pytest.approx(317.64 * 1e3 * PSI)
+    assert hot_wet.lamina.E2 < m.lamina.E2
+
+
+def test_an_ambient_room_temperature_record_keeps_its_hot_wet_dataset_beside_it():
+    # T1100G / 3960 (NCAMP CAM-RP-2023-002 Rev B): RTA is 70 °F in laboratory air; ETW2 is 250 °F after moisture equilibrium
+    rta = find_dataset("t1100g-3960", "ncamp-t1100g-3960-2026-rta-measured-v1")
+    assert rta["environment"] == {"code": "RTA", "temperatureF": 70, "moisture": "ambient"}
+    etw2 = library_material("t1100g-3960", "ncamp-t1100g-3960-2026-etw2-measured-v1")
+    assert etw2.lamina.E2 == pytest.approx(0.6996 * 1e6 * PSI)
+    assert etw2.value("F2c").page == 40 and etw2.value("F2c").source_value == 15.45
+
+
 def test_datasets_without_an_elastic_input_set_are_refused_with_the_reason():
     with pytest.raises(ValueError, match="no elastic input set.*no Poisson ratio"):
         library_material("t650-35-976")
@@ -185,3 +222,13 @@ def test_a_dataset_with_some_strengths_and_not_all_says_which_it_gives_and_what_
     assert list(near) == ["F6"] and near["F6"] == [{"label": "Shear strength · 0.2% offset", "value": 8.11, "unit": "ksi"}]
     assert library_material("as4-8552s-pw").lamina.strengths is None, "its ply still has all five or none"
     assert partial_strengths("im7-8552") == ({}, {}), "a dataset with all five has nothing partial"
+
+
+def test_an_adhesive_is_listed_with_its_hot_wet_dataset_and_never_read_as_a_ply():
+    # ADR-0230: FM 300 from DOT/FAA/AR-02/97 Table 2 (printed p. 14): 180 °F after 1000 h at 145 °F and 85% RH
+    etw = find_dataset("fm-300", "faa-ar-02-97-fm-300-2002-etw-measured-v1")
+    assert etw["environment"] == {"code": "ETW", "temperatureF": 180, "moisture": "wet"}
+    values = {p["key"]: p["value"] for p in etw["properties"]}
+    assert values["tau-apparent"] == 5.0003 and values["G-adhesive"] == 0.0826
+    with pytest.raises(ValueError, match="no elastic input set"):
+        library_material("fm-300")

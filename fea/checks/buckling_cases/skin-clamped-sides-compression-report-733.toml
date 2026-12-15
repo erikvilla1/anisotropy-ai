@@ -1,0 +1,23 @@
+title = "A skin panel held hard by its stiffeners: an aluminium panel 1.6 times as long as deep, its long sides clamped and its loaded ends simply supported, pressed along its length"
+source = "NACA Report 733 (Lundquist and Stowell, 1942), Table II, page 109: k = 7.304 for sides fully restrained (epsilon infinite) at a half-wave length lambda / b = 0.8, a value from the exact solution of the differential equation; the panel, 1.6 times as long as deep, buckles in two such half-waves. The mark is 0.5 %. The panel is an aluminium of E = 72000 MPa and nu = 0.3, 1 mm thick and 100 mm deep (b / t = 100); its unit of load is pi^2 D / b^2 per unit length with D = E t^3 / (12 (1 - nu^2)), worked by the engine from its plies, so the load set is the printed coefficient times it and the factor found should be 1."
+printed = "k = 7.304 (lambda / b = 0.8, epsilon infinite)"
+kind = "flat panel"
+mark = 0.005
+element_size_mm = 2.5
+found = 1.00025
+held_to = 0.002
+
+[panel]
+length_mm = 160.000
+width_mm = 100.0
+ends = "simply supported"
+sides = ["clamped", "clamped"]
+thickness_mm = 1.0
+angles = [0.0, 0.0]
+material = { E1_MPa = 72000.0, E2_MPa = 72000.0, G12_MPa = 27692.307692, nu12 = 0.3, G13_MPa = 27692.307692, G23_MPa = 27692.307692 }
+
+[load]
+unit = "pi^2 D11 / b^2"
+kx = 7.304
+ks = 0.0
+factor = 1.0

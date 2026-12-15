@@ -13,6 +13,8 @@ import { EMPTY_PART_SETUP, MODEL_FILE_LABELS } from "../../lib/studio-api";
 import { answerResultQuestion, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, RESULT_COLUMNS, questionFrom, resultOffer, resultUnit, thresholdVerdict, valueLines, type ResultQuestion } from "../../lib/result-question";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, missingLine } from "../../lib/result-failure";
 import { summaryAnswer } from "../../lib/result-summary";
+import { readQa } from "../../lib/plan-qa";
+import { NO_RESULT_TRUST, trustAnswer, trustOf } from "../../lib/trust-answer";
 import { isConditionOrLoad, termLines } from "../../lib/fea-terms";
 import { workingFor } from "../../lib/result-working";
 import { applyMessage, unitsNamed } from "../../lib/studio-chat";
@@ -562,6 +564,15 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     }
     // the API writes the plan (ADR-0144); nothing changes until the engineer approves it, so the page's own answer is the card's heading
     case "plan": return said("plan", routed.reply ? "Planning again with your answer" : "A plan to approve", [], { reply: routed.reply });
+    case "trust": { // as answerTrust in coupon-chat.tsx: the run's study and the model's limits, no model (ADR-0099 amendment 6); a scene
+      // holds no run's result line, so the second solver's line comes from the summary the package wrote, where there is one
+      if (!s.fields) return said("none", NO_RESULT_TRUST.title, [NO_RESULT_TRUST.line]);
+      const meshLine = readQa({ result: null }, s.fields).checks.find((c) => c.id === "mesh") ?? null;
+      const trust = trustOf(s.fields, null, false, meshLine, printed);
+      const answer = trustAnswer(trust, printed, text);
+      return said("trust", answer.title, answer.lines, { numbers: trust.numbers.map((n) => ({ name: n.name, settled: n.settled, singular: n.singular })),
+        model: trust.model.map((m) => m.kind) });
+    }
     case "working": {
       const found = workingFor(s.fields, text);
       if (!s.fields || !found) return said("none", "No working to show yet");
@@ -899,6 +910,7 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
   const s = scene(question, true);
   const text = question.ask;
   let parts: ProposalAnswer["unread"] = [];
+  let dropped: ProposalAnswer["dropped"] = []; // what the model read and the guard refused: the page says it, each with why
   for (const r of readings) {
     // as planFor and the plan card show it (ADR-0144): the plan's steps, its question back, or why there is none; the repair's chat the same
     if (r.reader === "plans" || r.reader === "repair-plans" || r.reader === "joint-plans") {
@@ -989,10 +1001,14 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
         { proposals: Object.fromEntries(answer.proposals.map((p) => [p.key, p.value])), supports: answer.supports.map((x) => x.region), loads: answer.loads.map((x) => x.region) });
     }
     parts = answer?.unread ?? [];
+    dropped = answer?.dropped ?? [];
   }
   if (asksUnread(text, !!s.fields)) return pageAnswer(text, s, { route: "unread" });
   const patterns = pageAnswer(text, s, { route: "patterns" });
-  if (patterns.kind !== "rows" && parts.length) return said("redirect", "Read, but nothing to enter", unreadLines(parts).map((u) => `“${u.quote}”: ${u.words}`));
+  // as the page says it (notApplied in coupon-chat.tsx): "Read, but not applied", each refused item with why, before what was not used
+  const refused = dropped.map((d) => `Read, but not applied: ${d.key}: ${d.reason}`);
+  if (patterns.kind !== "rows" && (parts.length || refused.length))
+    return said("redirect", parts.length ? "Read, but nothing to enter" : "Read, but not applied", [...refused, ...unreadLines(parts).map((u) => `“${u.quote}”: ${u.words}`)]);
   return patterns;
 }
 

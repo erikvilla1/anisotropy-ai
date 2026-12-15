@@ -135,7 +135,7 @@ says where the Abaqus check lives. No API endpoint and no agent were added.
 
 **As built.** `fea/src/anisotropy_fea/fields.py` (`LAMINATE_STRESS_NAMES`, `LAMINATE_SHEAR_NAMES`); `lib/studio-fields.ts` (`LAMINATE_COLUMNS`, the field options, `probeTable`'s `laminate` and `laminateNote`, `probeCsv`, `probeScales` and `shownValue` with `ROUND_OFF`); `components/studio/results-view.tsx` (`ProbePanel`'s Axes, `LAMINATE_GROUPS`). Tests: `fea/tests/test_transverse_shear.py`, `fea/tests/test_fields.py`, `tests/probe-table.test.ts`, the first scenario of `tests/browser/studio.spec.ts`.
 
-**Evidence.** On the simply supported cross-ply plate under a sine load (`fea/tests/test_transverse_shear.py`), the mid-plane τxz beside the middle of the edge x = 0 is the Navier solution's within 0.5 %, and the 0° ply carries it as −τ₂₃ ("90: S23 = -tau_xz" in the package's own angles there); the page now shows τxz itself. On the public tension coupon fixture, the 0° ply's σy is its σ₁ (`tests/probe-table.test.ts`).
+**Evidence.** On the simply supported cross-ply plate loaded by a sine (`fea/tests/test_transverse_shear.py`), τxz halfway through the thickness, beside the midpoint of the edge at x = 0, is the Navier solution's within 0.5 %, and the 0° ply carries it as −τ₂₃ ("90: S23 = -tau_xz" in the package's own angles there); the page now shows τxz itself. On the public tension coupon fixture, the 0° ply's σy is its σ₁ (`tests/probe-table.test.ts`).
 
 ## Amendment 4, 2026-12-08 (the chat, the API's result questions and the MCP server read a ply's stress in the laminate axes by its own name; drafted, not yet confirmed by the founder)
 

@@ -100,7 +100,7 @@ from .part_solve import (
     wall_stresses,
 )
 from .part_mesh_quality import mesh_quality
-from .part_setup import FREEDOMS as FREEDOM_NAMES
+from .part_setup import FREEDOMS as FREEDOM_NAMES, SIMPLY_FREE
 from .wing_model import _angle_name, _num, _rows, fibre_axes, serendipity
 
 ELEMENT = "C3D20R"
@@ -151,8 +151,9 @@ def check_solid(model: PartModel, setup: Setup, part_map: dict) -> None:
         if any(ident in model.areas for _, ident in support.on):  # ADR-0187 amendment 2
             raise PartSolveRefused(f"Support {support.id} holds a piece of a wall's area, which a solid wall does not take yet: solve the "
                                    "part as shells")
-        if support.holds == "simply supported":  # its directions are the wall's normal and the edge's line (ADR-0169 amendment 8)
-            raise PartSolveRefused(f"Support {support.id} is simply supported, which a solid wall does not take yet: hold its edges in "
+        if support.holds in ("simply supported", SIMPLY_FREE):  # its directions are the wall's normal and the edge's line (ADR-0169
+            # amendments 8 and 18)
+            raise PartSolveRefused(f"Support {support.id} is {support.holds}, which a solid wall does not take yet: hold its edges in "
                                    "chosen freedoms, or solve the part as shells")
         if not any(d < 3 for d in support.freedoms):
             raise PartSolveRefused(f"Support {support.id} holds turns alone, and a solid's nodes do not turn: hold its translations too")

@@ -88,7 +88,7 @@ def test_every_tool_an_agent_lists_is_offered_by_the_one_list_through_its_door()
 def test_a_coupon_is_offered_the_agents_tools_that_fit_a_coupon_and_a_plate_all_of_them():
     coupon = {"form": {"test": "unnotched tension"}}
     plate = {"form": {"test": "plate"}}
-    assert planner.tool_names(coupon) == ["row", "layup", "run", "answer"]
+    assert planner.tool_names(coupon) == ["setting", "size", "material", "stack", "layup", "run", "answer"]
     assert planner.tool_names(plate) == list(planner.SPECIALIST.tools)
 
 
@@ -189,12 +189,12 @@ def test_each_agents_bank_is_the_questions_its_planner_answers_and_each_such_que
 
 # Which agent owns each tool a planner shows; None is the planner's own until it is regrouped (Composite, read-only at the start).
 OWNERS = {
-    "coupon-plate": {"hold": "fea", "move": "fea", "force": "fea", "pressure": "fea", "free": "fea", "unload": "fea", "row": None,
+    "coupon-plate": {"hold": "fea", "move": "fea", "force": "fea", "pressure": "fea", "free": "fea", "unload": "fea", "setting": "fea", "size": "cad", "material": "composite", "stack": "layup",
                      "layup": "layup", "run": "fea", "answer": "fea"},
     "first-draft": {"set": "cad", "scale": "cad", "add": "cad", "feature": "cad", "add_rib": "cad", "remove_rib": "cad",
                     "move_rib": "cad", "add_steps": "repair", "remove_steps": "repair", "set_steps": "repair", "regroup": "repair",
                     "regroup_steps": "repair"},
-    "part": {"material": "composite", "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "moment": "fea", "pressure": "fea",
+    "part": {"material": "composite", "layup": "layup", "hold": "fea", "force": "fea", "point_force": "fea", "moment": "fea", "pressure": "fea", "acceleration": "fea",
              "criterion": "composite", "free": "fea", "unload": "fea", "probe": "fea", "bond_walls": "fea", "solve": "fea", "study": "fea", "cases": "fea", "buckling": "fea", "design": "layup",
              "repair": "repair",
              "answer": "fea", "coupon": "fea"},

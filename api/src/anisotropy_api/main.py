@@ -4795,8 +4795,8 @@ def _advance(request: Request, actor: str, engine, kept, stages: list[dict[str, 
     if plan.state == "question":
         stage["note"] = plan.question
         return {"state": "question", "question": plan.question}
-    if plan.state == "refused":
-        return _fail(stage, plan.reason)
+    if plan.state == "refused":  # its tries are spent: the engineer is told plainly, the reason kept in the checker's words (am. 30)
+        return _fail(stage, orchestrator.refused_words(plan.reason))
     return {"state": plan.state, "reason": plan.reason}  # unavailable or capped: nothing was planned
 
 

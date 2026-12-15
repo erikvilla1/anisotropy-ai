@@ -18,7 +18,7 @@ def with_derived(tool, quote, worked, **given):
 
 
 def test_a_row_the_sentence_fixes_by_a_share_is_worked_out_and_shown():
-    plan = {"steps": [with_derived("row", "16-ply coupon 2.4 mm thick", derived("share", "2.4 mm thick", "16-ply"), key="ply_thickness"),
+    plan = {"steps": [with_derived("stack", "16-ply coupon 2.4 mm thick", derived("share", "2.4 mm thick", "16-ply"), key="ply_thickness"),
                       step("run", "tell me the stress")], "question": None, "unread": []}
     checked = planner.check_plan(plan, SENTENCE, COUPON)
     assert checked.ok, checked.reasons
@@ -30,7 +30,7 @@ def test_a_row_the_sentence_fixes_by_a_share_is_worked_out_and_shown():
 
 def test_a_ratio_names_the_value_by_its_own_other_side():
     sentence = "Set the coupon so that L/w = 12 with w = 25 mm, then run it."
-    plan = {"steps": [with_derived("row", "L/w = 12 with w = 25 mm", derived("ratio", "L/w = 12", "w = 25 mm"), key="length"),
+    plan = {"steps": [with_derived("size", "L/w = 12 with w = 25 mm", derived("ratio", "L/w = 12", "w = 25 mm"), key="length"),
                       step("run", "then run it")], "question": None, "unread": []}
     checked = planner.check_plan(plan, sentence, COUPON)
     assert checked.ok, checked.reasons
@@ -51,11 +51,11 @@ def test_a_load_the_sentence_fixes_by_a_percentage():
 
 def test_the_model_gives_no_value_of_its_own_and_no_number_the_sentence_does_not_write():
     worked = derived("share", "2.4 mm thick", "16-ply")
-    own = {"steps": [with_derived("row", "16-ply coupon 2.4 mm thick", worked, key="ply_thickness", value="0.15", unit="mm")],
+    own = {"steps": [with_derived("stack", "16-ply coupon 2.4 mm thick", worked, key="ply_thickness", value="0.15", unit="mm")],
            "question": None, "unread": []}
     assert planner.check_plan(own, SENTENCE, COUPON).reasons == [
         "step 1: a derived value is the software's to work out: give the step's value and unit as null"]
-    computed = {"steps": [step("row", "16-ply coupon 2.4 mm thick", key="ply_thickness", value="0.15", unit="mm")], "question": None,
+    computed = {"steps": [step("stack", "16-ply coupon 2.4 mm thick", key="ply_thickness", value="0.15", unit="mm")], "question": None,
                 "unread": []}
     assert planner.check_plan(computed, SENTENCE, COUPON).reasons == [
         "step 1: 0.15 is not a number the sentence writes; a value is copied as written and the tools convert it"]
@@ -63,7 +63,7 @@ def test_the_model_gives_no_value_of_its_own_and_no_number_the_sentence_does_not
 
 def test_words_that_leave_a_ratio_open_are_asked_of_the_engineer():
     sentence = "A coupon with an aspect ratio of 10 and a width of 25 mm; run it."
-    plan = {"steps": [with_derived("row", "aspect ratio of 10", derived("ratio", "aspect ratio of 10", "width of 25 mm"), key="length"),
+    plan = {"steps": [with_derived("size", "aspect ratio of 10", derived("ratio", "aspect ratio of 10", "width of 25 mm"), key="length"),
                       step("run", "run it")], "question": None, "unread": []}
     reasons = planner.check_plan(plan, sentence, COUPON).reasons
     assert reasons == ['step 1: "aspect ratio of 10" does not say which size it divides by which: say it as top over bottom (a/h = 10): '
@@ -72,8 +72,8 @@ def test_words_that_leave_a_ratio_open_are_asked_of_the_engineer():
 
 def test_a_derived_value_feeds_a_later_one_only_by_its_shown_line():
     sentence = "Make the coupon 200 mm long with L/w = 8, and give it eight plies across w."
-    width = with_derived("row", "L/w = 8", derived("ratio", "L/w = 8", "200 mm long"), key="width")
-    plies = with_derived("row", "eight plies across w", derived("share", "@w", "eight plies"), key="ply_thickness")
+    width = with_derived("size", "L/w = 8", derived("ratio", "L/w = 8", "200 mm long"), key="width")
+    plies = with_derived("stack", "eight plies across w", derived("share", "@w", "eight plies"), key="ply_thickness")
     checked = planner.check_plan({"steps": [width, plies], "question": None, "unread": []}, sentence, COUPON)
     # "200 mm long" names neither L nor w, so the first is asked, and the second has no line before it to take
     assert checked.reasons[0].startswith("step 1: the words do not say whether 200 mm is L or w of L/w = 8: say which")
@@ -87,3 +87,39 @@ def test_the_schema_takes_a_relation_and_its_quotes_and_stays_within_the_apis_li
     worked = item["properties"]["derived"]["anyOf"][0]
     assert worked["properties"]["relation"]["enum"] == ["ratio", "share", "percent"]
     assert worked["properties"]["inputs"] == {"type": "array", "items": {"type": "string"}}
+
+
+# ------------------------------------------------------------------------------------- a share in each of several cases (amendment)
+
+CASES_SENTENCE = ("A square panel 300 mm a side, six plies of equal thickness, [0/45/-45]s. Solve it at three total thicknesses: "
+                  "15 mm, 5 mm and 3 mm, and tell me the stress.")
+THICKNESSES = ["15 mm", "5 mm", "3 mm"]
+
+
+def case_share(case: str) -> dict:
+    return {"cases": THICKNESSES, "case": case, "question": None, "unread": [],
+            "steps": [with_derived("stack", "six plies of equal thickness", derived("share", case, "six plies of equal thickness"),
+                                   key="ply_thickness"),
+                      step("run", "tell me the stress")]}
+
+
+def test_each_case_of_several_totals_works_out_its_own_share_though_one_total_ends_another():
+    """A case's own words stay whole when the other cases' are taken out of the sentence: "5 mm" is not the end of "15 mm", so the
+    first case keeps its total, and each case works out its ply thickness from its own."""
+    for done, case, ply in (([], "15 mm", "2.5"), (["15 mm"], "5 mm", "0.833333333333"), (["15 mm", "5 mm"], "3 mm", "0.5")):
+        checked = planner.check_plan(case_share(case), CASES_SENTENCE, COUPON, done)
+        assert checked.ok, (case, checked.reasons)
+        assert checked.case == case and checked.steps[0]["change"]["value"] == ply
+
+
+def test_another_cases_words_are_taken_out_as_whole_words_only():
+    own = planner.own_words(CASES_SENTENCE, THICKNESSES, "15 mm")
+    assert "15 mm" in own and " 5 mm" not in own and "3 mm" not in own
+    assert planner.own_words("plies 0.1 mm or 1 mm thick", ["0.1 mm", "1 mm"], "0.1 mm") == "plies 0.1 mm or      thick"
+
+
+def test_a_case_that_ends_a_longer_decimal_or_number_is_taken_out_only_where_it_stands_whole():
+    sentence = "Cores of 10.5 mm, 0.5 mm and 12 mm, then 2 mm, each read the same way."
+    cases = ["10.5 mm", "0.5 mm", "12 mm", "2 mm"]
+    assert planner.own_words(sentence, cases, "10.5 mm") == "Cores of 10.5 mm,        and      , then     , each read the same way."
+    assert planner.own_words(sentence, cases, "12 mm") == "Cores of        ,        and 12 mm, then     , each read the same way."

@@ -178,7 +178,7 @@ export function planTouches(plan: Plan): { walls: Set<string>; edges: Set<string
 /** The solve's stages in plain words, as the job names them; `settle`, the study of a part's holes (ADR-0169 amendment 6, ADR-0182
  * amendment 8); `refine`, the study of its displacement (ADR-0182 amendment 10). */
 const STAGE_WORDS: Record<string, string> = { check: "Checking the setup", mesh: "Meshing the walls", solve: "Solving", read: "Reading the result",
-  settle: "Refining the mesh round the holes until the answer settles", refine: "Refining the whole mesh until the displacement settles",
+  settle: "Refining the mesh round the holes until the answer settles", refine: "Refining the whole mesh until the answer settles",
   twin: "Checking with a second solver" };
 
 /** Why a solve did not end done, fit to show: the solve's own sentence (a part past the elements a solve here takes, a setup that leaves
@@ -203,6 +203,12 @@ export function solveWords(job: PartSolve): string {
 const at = (point: readonly number[] | null | undefined): string => (point ? `(${point.map((v) => shown(v, 4)).join(", ")}) mm` : "");
 /** A strength ratio as the result gives it, to three figures. */
 export const ratioText = (r: number | null | undefined): string => (r === null || r === undefined ? "–" : shown(r, 3));
+
+/** A failure mode in the answer's words: an interactive criterion's mode said as what it means (ADR-0172 amendment 16). */
+export function modeWords(mode: string | null | undefined): string {
+  if (!mode) return "mode not given";
+  return mode === "interactive" ? "its stresses acting together (an interactive criterion, no one stress alone)" : mode;
+}
 
 /** The walls by their lowest strength ratio, lowest first; a wall with none last. */
 export function wallsByRatio(result: PartResult): PartResultWall[] {
@@ -746,12 +752,15 @@ function stressPlace(found: { wall: PartResultWall; at: PartStressAt }, map: Par
 /** A stress's value as the page shows it: its size in MPa, its sign said by the words beside it, and shear with its sign. */
 const stressValue = (key: PartStressKey, MPa: number): string => `${key === "tau12" ? shown(MPa, 4).replace("-", "−") : shown(Math.abs(MPa), 4)} MPa`;
 
-/** The face at the lowest ratio's three stresses, in one line (ADR-0198 amendment 3); empty when the result does not give them. */
-function faceStresses(wall: PartResultWall | null): string {
+/** The face at the lowest ratio's three stresses, in one line (ADR-0198 amendment 3); empty when the result does not give them. On a
+ * reference load (ADR-0171 amendments 16, 19) they are said to be that load's, and the ratio times them the stresses at failure
+ * (ADR-0172 amendment 16). */
+function faceStresses(wall: PartResultWall | null, ref: ReferenceLoad | null = null): string {
   const face = wall?.lowest_face;
   if (!face || face.stress_MPa.length !== 3) return "";
   const [s1, s2, t12] = face.stress_MPa.map((v) => shown(v, 4).replace("-", "−"));
-  const said = `Its stresses there: ${s1} MPa along the fibres, ${s2} MPa across them and ${t12} MPa in-plane shear`;
+  const under = ref ? ` under the reference load of ${ref.value} ${ref.unit}${ref.count && ref.count > 1 ? ` on each of ${ref.count} loads` : ""} (the strength ratio times them at failure)` : "";
+  const said = `Its stresses there${under}: ${s1} MPa along the fibres, ${s2} MPa across them and ${t12} MPa in-plane shear`;
   return face.value_known === false ? `${said}: the mesh's values, as it lies ${singularWhy(face.why).place.replace(/^it lies /, "")}, where a ply's stress has no finite value in this model.` : `${said}.`;
 }
 
@@ -770,15 +779,24 @@ function failingLoad(load: PartFirstPlyFailure["loads"][number]): string {
  * A question the result does not answer says so, with what can be asked. */
 /** A reference load a buckling plan states where the sentence asks the load that buckles the part and gives no size of it (ADR-0171
  * amendment 16): 1 of the unit the sentence asks it in, per length or a force. The factor on it is that load, in that unit. */
-export type ReferenceLoad = { value: number; unit: string; per_length: boolean };
+export type ReferenceLoad = { value: number; unit: string; per_length: boolean; count?: number };
 const FORCE_IN_N: Record<string, number> = { N: 1, kN: 1000, lbf: 4.4482216152605 };
 const LENGTH_IN_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4 };
 
-/** The one reference load a plan's steps state, or null for none or more than one. */
+/** The reference load a plan's steps state, or null for none or for several that differ. Several the same (a part pulled from both
+ * ends, one reference pull at each, ADR-0172 amendment 15) are one, with their `count`: the factor is the load on each. */
 export function referenceLoad(steps: readonly { change: Record<string, unknown> | null }[] | undefined): ReferenceLoad | null {
   const found = (steps ?? []).map((s) => s.change?.reference).filter((r): r is ReferenceLoad =>
     !!r && typeof r === "object" && typeof (r as ReferenceLoad).value === "number" && typeof (r as ReferenceLoad).unit === "string");
-  return found.length === 1 ? found[0] : null;
+  if (found.length === 0) return null;
+  const [first] = found;
+  const same = found.every((r) => r.value === first.value && r.unit === first.unit && !!r.per_length === !!first.per_length);
+  return !same ? null : found.length === 1 ? first : { ...first, count: found.length };
+}
+
+/** " on each of its 2 loads" where a reference stands for several, or "". */
+function eachOf(ref: ReferenceLoad): string {
+  return ref.count && ref.count > 1 ? ` on each of its ${ref.count} loads` : "";
 }
 
 const PRESSURE_IN_KPA: Record<string, number> = { kPa: 1, Pa: 0.001, MPa: 1000, psi: 6.894757293168361, bar: 100, mbar: 0.1 };
@@ -804,14 +822,17 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const safety = safetyAsked(q);
   const words = resultWords(result, map);
   const lowest = words.lowest;
-  const where = lowest ? wallName(map.walls.find((w) => w.id === lowest.id), lowest.id) : "";
+  const wall = lowest ? map.walls.find((w) => w.id === lowest.id) : undefined;
+  // a wall the file names nothing is said as the part's one wall, where it is the only one (ADR-0172 amendment 16)
+  const where = lowest ? wallName(wall, lowest.id) + (!wall?.name && map.walls.length === 1 ? " (the part's one wall)" : "") : "";
   const edge = lowest ? edgeRead(lowest) : "";
   const point = lowest?.at_mm ? at(lowest.at_mm) : "";
   const plyNamed = lowest ? `ply ${lowest.ply} (${angle(lowest.angle_degrees ?? 0)}°)` : "";
   const criterion = criterionWords(lowest?.criterion);
-  const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${lowest.mode ?? "mode not given"}, by ${criterion}${edge ? `, read ${edge}` : ""}.` : "";
+  const mode = modeWords(lowest?.mode);
+  const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${mode}, by ${criterion}${edge ? `, read ${edge}` : ""}.` : "";
   // the place the lowest ratio is at, in one line, and the mark on the part that goes with it
-  const placeLine = lowest ? `${capital(lowest.mode ?? "mode not given")} by ${criterion}, ${edge || (point ? `at ${point}` : "at a point the result does not give")}${point ? "; marked on the part" : ""}.` : "";
+  const placeLine = lowest ? `${capital(mode)} by ${criterion}, ${edge || (point ? `at ${point}` : "at a point the result does not give")}${point ? "; marked on the part" : ""}.` : "";
   const mark = lowest?.at_mm ? { wall: lowest.id, at_mm: lowest.at_mm } : null;
   const more = words.walls.filter((w) => !w.lowest).map((w) => `${w.name ? `${w.id} (${w.name})` : w.id}: ${w.ratio}, ${w.ply.toLowerCase()}, ${w.mode}`);
   const coarse = words.mesh;
@@ -837,8 +858,8 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const ref = referenceLoad(steps);
     if (ref) {
       const load = bucklingLoadWords(b.factor, ref);
-      return { state: "done", heading: `The ${ref.per_length ? "running load" : "load"} that buckles it: ${load}`,
-        more: [`Lowest buckling factor ${b.lowest}, on a reference load of ${ref.value} ${ref.unit}: the load that buckles the part is the factor times it.`,
+      return { state: "done", heading: `The ${ref.per_length ? "running load" : "load"} that buckles it: ${load}${eachOf(ref)}`,
+        more: [`Lowest buckling factor ${b.lowest}, on a reference load of ${ref.value} ${ref.unit}${ref.count && ref.count > 1 ? ` on each of ${ref.count} loads` : ""}: the load that buckles the part is the factor times it.`,
           "Marked on the part.", ...b.modes.slice(1).map((m) => `Mode ${m.mode}: factor ${m.factor}, moving most ${m.where}.`),
           ...(b.reversed ? [b.reversed] : [])],
         note: b.note, mark: b.mark };
@@ -947,7 +968,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   }
   if (ASKS_CRITERION.test(q) && !ASKS_LOAD.test(qs) && lowest) {
     return { state: "done", heading: `${capital(criterion)}: strength ratio ${ratioText(r)}, on ${lowest.id}`,
-      more: [...checked, `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`, ...[faceStresses(lowest)].filter(Boolean), ...more], note: FIRST_PLY, mark };
+      more: [...checked, `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`, ...[faceStresses(lowest, referenceLoad(steps))].filter(Boolean), ...more], note: FIRST_PLY, mark };
   }
   const failure = result.first_ply_failure ?? null;
   if (ASKS_LOAD.test(q) && lowest && failure) {
@@ -956,13 +977,14 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const loads = failure.loads.map(failingLoad);
     const why = singularWhy(failure.why);
     // a load the sentence gave no size of, stated as 1 of the unit it asks in (ADR-0171 amendment 19): the ratio is that load
-    const ref = loads.length === 1 ? referenceLoad(steps) : null;
+    const stated = referenceLoad(steps);
+    const ref = stated && loads.length === (stated.count ?? 1) ? stated : null;
     const kind = ref ? (PRESSURE_IN_KPA[ref.unit] !== undefined ? "pressure" : ref.per_length ? "running load" : "load") : "";
     const heading = !failure.value_known ? `Not known: first ply fails ${why.place}`
-      : ref ? `The ${kind} at which the first ply fails: ${bucklingLoadWords(failure.ratio, ref)}`
+      : ref ? `The ${kind} at which the first ply fails: ${bucklingLoadWords(failure.ratio, ref)}${eachOf(ref)}`
       : loads.length === 1 ? `First ply failure at ${loads[0].replace(/, (?:along|about) x, y and z$/, "")}` : `First ply failure at ${ratioText(failure.ratio)} × every applied load`;
     return { state: "done", heading,
-      more: [...(ref && failure.value_known ? [`Strength ratio ${ratioText(failure.ratio)} by ${criterion} on a reference ${kind} of ${ref.value} ${ref.unit}: the ${kind} at which the first ply fails is the ratio times it.`] : []),
+      more: [...(ref && failure.value_known ? [`Strength ratio ${shown(failure.ratio, 4)} by ${criterion} on a reference ${kind} of ${ref.value} ${ref.unit}${ref.count && ref.count > 1 ? ` on each of ${ref.count} loads` : ""}: the ${kind} at which the first ply fails is the ratio times it.`] : []),
         ...checked,
         ...(!failure.value_known ? [`This mesh gives ${loads.join("; ")}, ${ratioText(failure.ratio)} × the load${loads.length === 1 ? "" : "s"} stated.`]
           : loads.length === 1 ? [`${capital(loads[0])}: ${ratioText(failure.ratio)} × the load stated.`] : loads.map((l) => `${capital(l)}.`)),
@@ -988,7 +1010,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   }
   if (ASKS_WHERE.test(q) && lowest) {
     return { state: "done", heading: `${where} fails first: ${plyNamed}`,
-      more: [...checked, `Strength ratio ${ratioText(r)}${r < 1 ? ", below 1: it fails at the loads stated" : ""}. ${placeLine}`, ...[faceStresses(lowest)].filter(Boolean), ...more], note: FIRST_PLY, mark };
+      more: [...checked, `Strength ratio ${ratioText(r)}${r < 1 ? ", below 1: it fails at the loads stated" : ""}. ${placeLine}`, ...[faceStresses(lowest, referenceLoad(steps))].filter(Boolean), ...more], note: FIRST_PLY, mark };
   }
   if (/(displac|deflect|move|tip|bend|sag|twist|point)/.test(q)) {
     const largest = `The largest displacement is ${words.displacement}.`;

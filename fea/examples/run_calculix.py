@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from anisotropy_fea.abaqus_reader import read_deck
-from anisotropy_fea.calculix import CalculixError, parse_dat, run_calculix
+from anisotropy_fea.calculix import CalculixError, parse_dat, run_calculix, same_deck
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.kernel import solve_deck
 from anisotropy_fea.spec import load_spec
@@ -38,7 +38,7 @@ def main() -> None:
     stem = args.spec.stem
     ccx_deck = args.out / f"{stem}-ccx.inp"
     text = write_calculix(model)
-    if ccx_deck.is_file() and ccx_deck.read_text(encoding="utf-8") == text:  # a run started ahead on this deck is reading it (ADR-0056 amendment 11)
+    if ccx_deck.is_file() and same_deck(ccx_deck.read_bytes(), text):  # a run started ahead on this deck is reading it (ADR-0056 amendment 11)
         print("unchanged", ccx_deck, f"({model.mesh.node_count} nodes, {model.mesh.element_count} S8R elements)")
     else:
         ccx_deck.write_text(text, encoding="utf-8", newline="\n")

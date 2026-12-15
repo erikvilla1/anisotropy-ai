@@ -240,14 +240,14 @@ SIZE = {"x": 200.0, "y": 300.0, "unit": "mm"}  # a made-up plate: 200 mm wide al
 
 
 @pytest.mark.parametrize("quote, regions", [
-    ("all four edges are simply supported", ["Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top"]),
+    ("simply supported on all four edges", ["Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top"]),
     ("held on every edge", ["Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top"]),
     ("simply supported all round", ["Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top"]),
-    ("on the edges x = 0 and x = 200 mm, it cannot move in z", ["Edge-Left", "Edge-Right"]),
-    ("on the edges x = 0 and 200 mm, it cannot move in z", ["Edge-Left", "Edge-Right"]),
+    ("along x = 0 and x = 200 mm it is held in z", ["Edge-Left", "Edge-Right"]),
+    ("along x = 0 and 200 mm it is held in z", ["Edge-Left", "Edge-Right"]),
     ("the edge y = 0 is held", ["Edge-Bottom"]),
-    ("on y = 300 mm the plate cannot move in z", ["Edge-Top"]),
-    ("on the edges y=0 and y=300 the plate cannot move in z", ["Edge-Bottom", "Edge-Top"]),
+    ("on y = 300 mm no movement in z is allowed", ["Edge-Top"]),
+    ("along y=0 and y=300 there is no movement in z", ["Edge-Bottom", "Edge-Top"]),
 ])
 def test_an_edge_named_by_where_it_lies_is_the_edge_there(quote, regions):
     message = f"The plate: {quote}."
@@ -286,7 +286,7 @@ def test_the_size_is_the_messages_own_or_the_forms_in_the_forms_length_unit():
 
 
 @pytest.mark.parametrize("quote, value, unit, kept_value", [
-    ("p(x, y) = p0 sin(pi x / 200 mm) sin(pi y / 300 mm), with p0 = 20 kPa", "20", "kPa", "0.02"),
+    ("q = q0 sin(pi x / 200 mm) sin(pi y / 300 mm), where q0 = 20 kPa", "20", "kPa", "0.02"),
     ("a half-sine pressure of 0.05 MPa each way, largest at the middle", "0.05", "MPa", "0.05"),
 ])
 def test_a_pressure_written_as_a_sine_is_kept_as_one_with_the_value_at_the_middle(quote, value, unit, kept_value):
@@ -307,17 +307,17 @@ def test_a_sine_the_words_do_not_write_or_on_a_force_is_refused_and_a_uniform_pr
     assert "distribution" not in uniform.loads[0]
 
 
-STATED_SINE = ("**Load.** A pressure on the top face, pushing down, that varies over the plate as\n"
-               "p(x, y) = p0 sin(pi x / 100 mm) sin(pi y / 100 mm), with p0 = 1 kPa at the centre of the plate and zero along the edges.\n"
-               "Small deflections, linear elastic material.")
+STATED_SINE = ("**Loading.** Pressing down on the upper face, a pressure shaped as\n"
+               "q(x, y) = q0 sin(pi x / 120 mm) sin(pi y / 120 mm), where q0 = 2 kPa is its peak in the middle and it vanishes at the sides.\n"
+               "Small strains, elastic.")
 
 
-@pytest.mark.parametrize("quote", ["p0 = 1 kPa", "with p0 = 1 kPa at the centre of the plate and zero along the edges"])
+@pytest.mark.parametrize("quote", ["q0 = 2 kPa", "where q0 = 2 kPa is its peak in the middle and it vanishes at the sides"])
 def test_a_sine_pressure_whose_sentence_writes_the_sine_is_kept_though_its_quote_does_not(quote):
-    raw = {"supports": [], "loads": [dict(load("Face", "pressure", "1", "kPa", quote), distribution="sine")]}
+    raw = {"supports": [], "loads": [dict(load("Face", "pressure", "2", "kPa", quote), distribution="sine")]}
     kept = plate_guard(raw, STATED_SINE, offer(size=SIZE))
     assert kept.dropped == []
-    assert [(l["value"], l["unit"], l.get("distribution")) for l in kept.loads] == [("0.001", "MPa", "sine")]
+    assert [(l["value"], l["unit"], l.get("distribution")) for l in kept.loads] == [("0.002", "MPa", "sine")]
 
 
 def test_a_sine_is_refused_where_its_sentence_writes_none_or_calls_the_pressure_even():
@@ -335,3 +335,21 @@ def test_the_model_is_told_how_an_edge_is_placed_how_a_held_thickness_tilts_and_
     schema = plate_schema(PROPOSAL_SCHEMA, ["Face", "Edge-Left"])
     assert schema["properties"]["loads"]["items"]["properties"]["distribution"] == {"type": "string", "enum": ["uniform", "sine"]}
     assert "distribution" in schema["properties"]["loads"]["items"]["required"]
+
+
+def test_a_sine_pressures_peak_named_by_a_symbol_is_read_from_its_sentence():
+    """ADR-0101 amendment 8: a sine whose peak is a symbol given later in the same sentence keeps the value written there; a value the
+    sentence does not write, a uniform pressure and a value from another sentence are still dropped."""
+    message = ("Push the lower face up with w = w0 sin(pi x / 120 mm) sin(pi y / 80 mm), where w0 = 7 kPa at the middle. "
+               "It weighs 30 kPa elsewhere.")
+    def kept(value, quote, distribution="sine"):
+        raw = load("Face", "pressure", value, "kPa", quote)
+        raw["distribution"] = distribution
+        return plate_guard({"loads": [raw]}, message, offer())
+    sine = kept("-7", "Push the lower face up with w = w0 sin(pi x / 120 mm) sin(pi y / 80 mm)")
+    assert [(l["value"], l.get("distribution")) for l in sine.loads] == [("-0.007", "sine")] and not sine.dropped
+    for value, quote, distribution in [("-8", "Push the lower face up", "sine"), ("7", "Push the lower face up", "uniform"),
+                                       ("30", "Push the lower face up", "sine"), ("-12", "Push the lower face up", "sine")]:
+        refused = kept(value, quote, distribution)
+        assert not refused.loads and "not a number the quoted words write" in refused.dropped[0]["reason"], (value, refused.dropped)
+

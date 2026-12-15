@@ -59,18 +59,23 @@ STEPS: tuple[Tool, ...] = (
                                 "first axis, and on a flat wall that axis stands on, the wall's own length)"}),
     Tool(group=GROUP, name='hold', kind='changes', fits=PART, doors=PART_PLANNER, carries='hold',
          words=('Hold edges, clamped (every translation and turn held), pinned (the translations held), simply supported (held out of '
-                "the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it) or held "
-                'in the freedoms the sentence names alone; it takes the place of the support those edges had.'),
+                "the wall's plane and along the edge through the thickness, free to turn about the edge and to slide across it), simply "
+                "supported, free in plane (held out of the wall's plane and against the turn along the edge, free in the wall's plane "
+                'and to turn about the edge; a flat wall\'s edges only) or held in the freedoms the sentence names alone; it takes the '
+                'place of the support those edges had.'),
          takes={'edges': ('the edge groups, by id: an end, the free edges of a wall, one edge of a wall\'s own outline (edge-W1-E2, '
                           'such as a curved lower edge) or the bore of one hole (hole-W1-H1) a bolt, a pin or a spar goes through; a '
                           'bore is clamped, pinned or held, never simply supported'),
                 'walls': 'the walls whose edges in those groups are held, or null for all of them',
-                'holds': 'clamped, pinned or simply supported, as the sentence says, in these words or the supports library\'s: an edge '
-                          'that rests or sits on a support, or is latched, is simply supported; one gripped, fixed, built in or bolted '
-                          'solidly or rigidly is clamped; one hinged is pinned. held when the sentence names the freedoms held or left '
-                          'free: "simply supported, out-of-plane only" holds the wall\'s normal alone (not simply supported, which also '
-                          'holds each edge along its own line), and "built in against rotation but free to slide in the plane" every '
-                          'freedom but the in-plane translations',
+                'holds': 'clamped, pinned, simply supported or simply supported, free in plane, as the sentence says, in these words or '
+                          'the supports library\'s: an edge that rests or sits on a support, or is latched, is simply supported; one '
+                          'gripped, fixed, built in or bolted solidly or rigidly is clamped; one hinged is pinned. A simple support said '
+                          'free in its plane or out-of-plane only ("simply supported, out-of-plane only") is simply supported, free in '
+                          'plane, and so is a flat wall\'s edge simply supported in a sentence that asks for buckling, unless the words '
+                          'hold it along its own line: a simple support holding a side that runs along the load would carry it. held '
+                          'when the sentence names the freedoms held or left free with no simple support: "held out-of-plane only" holds '
+                          'the wall\'s normal alone, and "built in against rotation but free to slide in the plane" every freedom but the '
+                          'in-plane translations',
                 'freedoms': 'with held, the freedoms held, of x, y and z (translations along the part\'s axes) and rx, ry and rz (turns '
                             'about them), such as ["z"] for out-of-plane only on a wall lying in x and y; [] for any other kind and tool'}),
     Tool(group=GROUP, name='force', kind='changes', fits=PART, doors=PART_PLANNER, carries='force',
@@ -89,9 +94,10 @@ STEPS: tuple[Tool, ...] = (
          words='A force at one point of a wall, as an actuator or a weight puts it on; it takes the place of a force at the same point.',
          takes={'walls': 'the one wall the point is on, by id',
                 'at': AT_WORDS,
-                'value': 'the force as the sentence writes it',
-                'unit': 'the unit written beside it',
-                'direction': 'the direction it acts along: +x, -x, +y, -y, +z or -z'}),
+                'value': 'the force as the sentence writes it, or the mass hung or set on there (such as 2 for "hangs 2 kg"), whose '
+                         'weight it carries',
+                'unit': 'the unit written beside it: a force\'s, or a mass\'s (kg or g) for a weight',
+                'direction': 'the direction it acts along: +x, -x, +y, -y, +z or -z; a weight acts down, -z where z is up'}),
     Tool(group=GROUP, name='moment', kind='changes', fits=PART, doors=PART_PLANNER, carries='moment',
          words=('A moment (a couple) on edges, such as a bending moment at a free end, the total spread evenly along them; it takes the '
                 'place of a moment on the same edges about the same axis.'),
@@ -113,6 +119,21 @@ STEPS: tuple[Tool, ...] = (
                         'of a symmetric stack, only the sign of the displacement and which face it names, and the line names the face',
                 'distribution': 'sine when the sentence says the pressure varies as a sine over the walls, the value written at their '
                                 'middle and nothing on their sides (flat walls in one plane); uniform otherwise'}),
+    Tool(group=GROUP, name='acceleration', kind='changes', fits=PART, doors=PART_PLANNER, carries='acceleration',
+         words=('An acceleration of walls\' own mass, as gravity, a crash case or an inertia load in g puts it on, and a mass the sentence '
+                'fastens to one of them (a sensor, a box glued or bolted on), carried as that mass times the acceleration at its point; '
+                'it takes the place of the acceleration those walls had. The walls\' own mass always counts: their plies\' density '
+                'gives it.'),
+         takes={'walls': 'the walls whose own mass it acts on, by id, or ["all"]; with a mass, the one wall the mass is on',
+                'value': 'the acceleration as the sentence writes it (such as 9 for "9 g")',
+                'unit': 'the unit written beside it: g, m/s^2 or ft/s^2',
+                'direction': ('the direction it acts along: +x, -x, +y, -y, +z or -z; one the sentence gives as normal to the walls '
+                              '(straight through the plate, out of its plane) is the axis of their normal, its sense the one the '
+                              'sentence names, else -; gravity and a weight act down (-z where z is up)'),
+                'quantities': ('a mass fastened on, as [{"what": "mass", "text": ...}] copied as written with its unit (such as '
+                               '"0.5 kg"), one a step (a step for each mass); [] for none and for any other tool'),
+                'edges': 'with a mass at the middle of one straight edge of its wall (the middle of the free end), that edge\'s group',
+                'at': 'with a mass at a point the sentence gives by its coordinates: ' + AT_WORDS}),
     Tool(group=GROUP, name='criterion', kind='changes', fits=PART, doors=PART_PLANNER, carries='criterion',
          words='The failure criterion of the strength ratios; with none stated the solve takes maximum stress.',
          takes={'criterion': 'max_stress, tsai_hill or tsai_wu, as the sentence names it; Tsai-Wu takes its interaction term f12* as '
@@ -135,7 +156,7 @@ STEPS: tuple[Tool, ...] = (
                          '"the free edge of the flange"), the one edge group holding that edge, with at []: the point is read at the '
                          "middle of the wall's edge there; null otherwise",
                 'quantities': 'each height through the thickness the sentence asks the stresses at, as {"what": "height", "text": copied '
-                              'exactly as written, such as "z = +h/4", "the top surface (z = +h/2)", "the mid-plane (z = 0)" or '
+                              'exactly as written, such as "z = -h/4", "the bottom face (z = -h/2)", "halfway through the thickness" or '
                               '"z = 0.5 mm"}; [] when it asks none'}),
     Tool(group=GROUP, name='bond_walls', kind='changes', fits=PART, doors=PART_PLANNER, carries='bond_walls',
          words=('Bond two walls face to face, such as a doubler on a skin, a flange on a web or one strap lapped on another: the wall '

@@ -1,6 +1,6 @@
 # ADR-0139: The model's words may not decide for the engineer, its calls are capped per person per day, and how often the guards set answers aside is read each week
 
-- Status: Proposed; a question a planner asks back may name a number the product showed the model, by the same word, since amendment 1; a model's words may write with a point a number the sentence writes with a decimal comma, since amendment 3; a question back may not ask the engineer for a result, since amendment 4
+- Status: Proposed; a question a planner asks back may name a number the product showed the model, by the same word, since amendment 1; a model's words may write with a point a number the sentence writes with a decimal comma, since amendment 3; a question back may not ask the engineer for a result, since amendment 4; nor what decimal commas mean, since amendment 5
 - Date: 2026-11-24
 - Decided by: Founder, 2026-11-24 ("Build steps 1 to 6 in one PR", on the card "Start building the safety steps from the agent review?") | Drafted by: Claude Code
 - Related: [ADR-0052](ADR-0052-the-assistant-explains-from-a-fact-sheet-through-one-provider-interface-with-a-number-guard.md), [ADR-0056](ADR-0056-the-hosted-tier-runs-on-cloudflare-with-one-solver-image-r2-access-and-neon-postgres-invite-only.md), [ADR-0099](ADR-0099-the-assistant-answers-a-question-about-a-result-by-reading-its-place-with-fixed-patterns-and-looking-the-value-up-in-the-results-the-page-shows.md), [ADR-0102](ADR-0102-a-question-of-why-about-a-result-is-answered-in-words-from-the-results-fact-sheet-and-the-matching-sections-of-our-own-theory-pages-named-under-the-answer.md), [ADR-0120](ADR-0120-each-call-to-the-language-model-is-kept-as-a-row-with-who-asked-what-for-the-tokens-billed-and-their-cost-read-through-three-views.md), [ADR-0121](ADR-0121-the-assistant-is-held-to-question-banks-per-feature-checked-free-on-every-pull-request-and-by-a-real-model-before-a-feature-merges.md) (amendment 8), [ADR-0128](ADR-0128-a-wings-chat-reads-a-change-of-plies-into-the-engines-form-and-previews-it-on-a-copy-answers-from-the-wings-report-and-the-reference-pages-and-the-wing-changes-only-on-the-engineers-apply.md), [ADR-0138](ADR-0138-a-robot-asks-the-question-banks-on-the-live-site-in-a-browser-as-a-customer-grades-each-answer-by-fixed-checks-then-a-small-model-and-opens-an-issue-only-when-one-fails.md), `api/src/anisotropy_api/verdict_guard.py`, `api/alembic/versions/0015_assistant_guards.py`, [the AI catalog](../ai-catalog.md)
@@ -104,3 +104,16 @@ On 2026-11-24 the founder read IBM and Anthropic's guide "Architecting secure en
 **Decision.** `planner.asks_a_result`, called at the end of `planner.asked_back_reason`, which every planner and the orchestrator use for a question back. A refused plan is given back to its planner once where the request does that (ADR-0191 amendment 16), so the steps are planned on the second try or the stage is refused with the reason shown.
 
 **Evidence.** `cd api && uv run pytest -q tests/test_question_back_numbers.py`: 14 passed; the new test holds six made-up questions that ask a result and eight that ask an input or of the setup. No evidence yet from a real model.
+
+## Amendment 5, 2026-12-15 (a question back may not ask what decimal commas mean; not yet confirmed by the founder)
+
+**Context.** After amendment 3 a model's words may write a decimal comma's number with a point. A planner then asked the engineer whether the commas in a ply's constants were decimal points or separated values. Every comma stood between two digits in a value with its unit, and the values were parted by names and semicolons, so the question had one answer and stopped the request for nothing.
+
+**Options.**
+1. Rewrite the sentence with points before a model reads it. Rejected: a quote is compared with the sentence as typed.
+2. Tell each planner in its instructions. Rejected alone: a rule in words is not held, and each planner's instructions would need a real-model check.
+3. **Chosen.** One rule in code for every question back: a question that names the commas is refused where the sentence writes numbers with a comma between digits and none of them has exactly three digits after it. The reason says how they are read, and the plan is made again. Where three digits follow a comma, a thousands separator could be meant, and the question stands.
+
+**Decision.** `planner.asks_of_commas`, called at the end of `planner.asked_back_reason`.
+
+**Evidence.** `cd api && uv run pytest -q tests/test_question_back_numbers.py`: 15 passed, with a made-up ply's constants, a thousands case and a list of angles. No evidence yet from a real model.

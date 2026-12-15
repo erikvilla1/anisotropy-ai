@@ -18,7 +18,7 @@ import shutil
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -71,12 +71,46 @@ def ccx_version(ccx: Path) -> str | None:
     return match.group(1) if match else None
 
 
+SOLVER_VARIABLE = "ANISOTROPY_CCX_SOLVER"  # the equation solver a run names in its deck while it runs: spooles or pardiso; unset, none (ADR-0056 amendment 14)
+SOLVERS = {"spooles": "SPOOLES", "pardiso": "PARDISO"}
+SOLVED_STEPS = re.compile(rb"(?im)^(\*(?:STATIC|BUCKLE|FREQUENCY)(?:[ \t]*,[^\r\n]*)?)[ \t]*(?=\r?$)")  # the procedure lines we write
+PARDISO_MEMORY = 1.15  # PARDISO's peak memory over SPOOLES' on the same deck: 5.39 against 4.74 GiB (21,684 elements, 16 plies, four threads)
+
+
+def chosen_solver() -> str | None:
+    """The equation solver a run names (`ANISOTROPY_CCX_SOLVER`): `spooles`, or `pardiso` where the CalculiX build has it. Unset, the
+    run names none and the deck is run as written, by the build's own default: SPOOLES in Ubuntu's build. Another value is refused,
+    never read as one of the two."""
+    value = os.environ.get(SOLVER_VARIABLE, "").strip().lower()
+    if value and value not in SOLVERS:
+        raise CalculixError(f"{SOLVER_VARIABLE} is {value!r}: it names spooles or pardiso")
+    return value or None
+
+
+def solver_named(deck: bytes, solver: str | None) -> bytes:
+    """The deck with `SOLVER=` on every static, buckling and frequency step that names none. A deck that names its solver keeps it,
+    and with no solver chosen the deck is returned as it is.
+    CalculiX picks its own default by how it was built (PaStiX, then PARDISO, then SPOOLES), so the same deck is solved by another
+    solver on another build unless the run names one (ADR-0056 amendment 14)."""
+    if solver is None:
+        return deck
+    name = SOLVERS[solver].encode()
+    return SOLVED_STEPS.sub(lambda m: m.group(1) if b"SOLVER" in m.group(1).upper() else m.group(1) + b", SOLVER=" + name, deck)
+
+
 def solver_environment(threads: int) -> dict[str, str]:
     """The environment CalculiX runs in: `threads` for the assembly, one thread for the equation solver. SPOOLES on more than one
     thread (CCX_NPROC_EQUATION_SOLVER above 1, CalculiX 2.21 as Ubuntu and our image ship it) gives a different answer on every run of
     the same deck, now and then a wrong one: the public coupon's reaction 15,989 N instead of 16,097.7 N, its ply stresses 1 % off
-    (ADR-0056 amendment 7). The assembly on many threads gives the same answer every time, as fast."""
-    return {**os.environ, "OMP_NUM_THREADS": str(max(1, int(threads))), "CCX_NPROC_EQUATION_SOLVER": "1"}
+    (ADR-0056 amendment 7). The assembly on many threads gives the same answer every time, as fast.
+    With PARDISO chosen (`chosen_solver`) the equation solver gets the same `threads`, and MKL is asked for the same answer on every
+    run (`MKL_CBWR`): three runs of a 21,684-element deck on four threads then print the same file, byte for byte, where without it
+    they differ in the last printed digit (ADR-0056 amendment 14)."""
+    count = str(max(1, int(threads)))
+    if chosen_solver() == "pardiso":
+        return {"MKL_CBWR": "AUTO", "MKL_THREADING_LAYER": "GNU", "MKL_INTERFACE_LAYER": "LP64", **os.environ, "OMP_NUM_THREADS": count,
+                "CCX_NPROC_EQUATION_SOLVER": count}
+    return {**os.environ, "OMP_NUM_THREADS": count, "CCX_NPROC_EQUATION_SOLVER": "1"}
 
 
 MACHINE_MEMORY_VARIABLE = "ANISOTROPY_SOLVER_MEMORY_GIB"  # the memory of the machine a run solves on, in GiB; unset, no bound (ADR-0064 amendment 5)
@@ -97,9 +131,11 @@ FITTED_PLIES = 40  # the most plies measured, and the most the coupon form holds
 
 
 def twin_memory_gib(elements: int, plies: int) -> float:
-    """CalculiX's peak memory, in GiB, for a twin of `elements` S8R elements and `plies` plies, from `TWIN_MEMORY_FIT`."""
+    """CalculiX's peak memory, in GiB, for a twin of `elements` S8R elements and `plies` plies, from `TWIN_MEMORY_FIT`, and
+    `PARDISO_MEMORY` times it where the run names PARDISO."""
     a, b, c, d = TWIN_MEMORY_FIT
-    return elements * (a + b * plies + c * plies * plies) * (max(elements, 1) / 20_000) ** d / 1024
+    fitted = elements * (a + b * plies + c * plies * plies) * (max(elements, 1) / 20_000) ** d / 1024
+    return fitted * (PARDISO_MEMORY if chosen_solver() == "pardiso" else 1.0)
 
 
 def engine_memory_gib(elements: int, plies: int) -> float:
@@ -163,6 +199,17 @@ class CalculixStart:
     deck_text: str
     began: float
     ended: float | None = None  # time.perf_counter() when the solver ended, set by the thread that waits for it
+    as_written: bytes | None = None  # the deck's bytes before the run named its solver in it, put back when the run is collected or stopped
+    as_run: bytes | None = None  # and as the solver read them
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def put_back(self) -> None:
+        """The deck reads again as it was written: the solver's name belongs to this run on this build, not to the deck. Once, and
+        only while the deck still reads as this run left it, so a deck written since is never undone."""
+        with self._lock:
+            deck, written, self.as_written = self.workdir / f"{self.job}.inp", self.as_written, None
+            if written is not None and deck.is_file() and deck.read_bytes() == self.as_run:
+                deck.write_bytes(written)
 
 
 AHEAD: dict[Path, CalculixStart] = {}  # runs started ahead of their step in this process, by the deck they read (ADR-0056 amendment 11)
@@ -181,13 +228,20 @@ def start_calculix(deck_path: Path | str, ccx: str | Path | None = None, workdir
     workdir.mkdir(parents=True, exist_ok=True)
     job = deck_path.stem
     target = workdir / f"{job}.inp"
+    if ahead:
+        discard_ahead(target)  # before this run names its solver in the deck: the run it replaces puts the deck back as it ends
     if target.resolve() != deck_path.resolve():
         shutil.copyfile(deck_path, target)
+    written = target.read_bytes()
+    named = solver_named(written, chosen_solver())
+    if named != written:
+        target.write_bytes(named)
     console = workdir / f"{job}.log"  # the console, kept beside the deck for a failed run too
     began = time.perf_counter()
     with console.open("w", encoding="utf-8", newline="\n") as log:
         process = subprocess.Popen([str(solver), "-i", job], cwd=workdir, stdout=log, stderr=subprocess.STDOUT, env=solver_environment(threads))
-    start = CalculixStart(deck_path, workdir, job, solver, process, console, target.read_text(encoding="utf-8", errors="replace"), began)
+    start = CalculixStart(deck_path, workdir, job, solver, process, console, written.decode("utf-8", errors="replace"), began,
+                          as_written=written if named != written else None, as_run=named)
 
     def wait() -> None:
         process.wait()
@@ -195,7 +249,6 @@ def start_calculix(deck_path: Path | str, ccx: str | Path | None = None, workdir
 
     threading.Thread(target=wait, name=f"ccx-{job}", daemon=True).start()
     if ahead:
-        discard_ahead(target)
         AHEAD[target.resolve()] = start
     return start
 
@@ -205,9 +258,11 @@ def discard_ahead(deck: Path | None = None) -> None:
     its CalculiX step leaves no solver running."""
     for key in ([deck.resolve()] if deck is not None else list(AHEAD)):
         start = AHEAD.pop(key, None)
-        if start is not None and start.process.poll() is None:
-            start.process.kill()
-            start.process.wait()
+        if start is not None:
+            if start.process.poll() is None:
+                start.process.kill()
+                start.process.wait()
+            start.put_back()
 
 
 def finish_calculix(start: CalculixStart, timeout_s: float = 600.0) -> CalculixResult:
@@ -218,7 +273,9 @@ def finish_calculix(start: CalculixStart, timeout_s: float = 600.0) -> CalculixR
     except subprocess.TimeoutExpired as exc:
         start.process.kill()
         start.process.wait()
+        start.put_back()
         raise CalculixError(f"CalculiX did not finish {job} within {timeout_s:g} s") from exc
+    start.put_back()
     elapsed = (start.ended if start.ended is not None else time.perf_counter()) - start.began
     stdout = start.console.read_text(encoding="utf-8", errors="replace") if start.console.exists() else ""
     warnings = tuple(_paragraphs(stdout, "*WARNING"))
@@ -241,6 +298,14 @@ def finish_calculix(start: CalculixStart, timeout_s: float = 600.0) -> CalculixR
     return result
 
 
+def same_deck(deck: bytes, started: str) -> bool:
+    """Whether a deck reads as the text a run was started on: the same with or without the solver that run named in it, on any line
+    ending. A step that finds its deck so leaves it alone, since the run started ahead may be reading it."""
+    solver = chosen_solver()
+    return (solver_named(deck, solver).replace(b"\r\n", b"\n")
+            == solver_named(started.encode("utf-8", errors="replace"), solver).replace(b"\r\n", b"\n"))
+
+
 def run_calculix(deck_path: Path | str, ccx: str | Path | None = None, workdir: Path | str | None = None,
                  timeout_s: float = 600.0, threads: int = 1) -> CalculixResult:
     """Copy the deck into the working folder as <job>.inp, run `ccx -i <job>` there, and collect the outputs. A run of this deck
@@ -250,11 +315,12 @@ def run_calculix(deck_path: Path | str, ccx: str | Path | None = None, workdir: 
     target = (Path(workdir) if workdir is not None else deck_path.parent) / f"{deck_path.stem}.inp"
     ahead = AHEAD.pop(target.resolve(), None)
     if ahead is not None:
-        if deck_path.is_file() and deck_path.read_text(encoding="utf-8", errors="replace") == ahead.deck_text:
+        if deck_path.is_file() and same_deck(deck_path.read_bytes(), ahead.deck_text):
             return finish_calculix(ahead, timeout_s)
         if ahead.process.poll() is None:
             ahead.process.kill()
         ahead.process.wait()
+        ahead.put_back()  # only a deck that still reads as that run left it; the step's new deck stays
     return finish_calculix(start_calculix(deck_path, ccx, workdir, threads), timeout_s)
 
 

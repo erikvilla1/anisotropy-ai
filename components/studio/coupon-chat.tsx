@@ -10,6 +10,8 @@ import { StageCard } from "@/components/workspace/stage-card";
 import { advanceRequest, approvedOnward, askRequest, changeStage, currentStage, movesOn, noStages, readRequest, type AgentRequest } from "@/lib/agent-requests";
 import { confirmsFailure, contradictsFailure, decidesNote, failureAnswer, failureLines, failureVerdict, marginNote, missingLine, plyWords, type FailureAnswer } from "@/lib/result-failure";
 import { summaryAnswer, type SummaryQuantity } from "@/lib/result-summary";
+import { readQa } from "@/lib/plan-qa";
+import { NO_RESULT_TRUST, trustAnswer, trustOf } from "@/lib/trust-answer";
 import { factsOf, generalLines, headed, readAt, whyLines } from "@/lib/result-why";
 import { isConditionOrLoad, termLines, type FeaTerm, type TermQuestion } from "@/lib/fea-terms";
 import { appliedOf } from "@/lib/applied";
@@ -626,6 +628,23 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     ) });
   }
 
+  /** How far the result on the page can be trusted (ADR-0099 amendment 6): what its run's study of the mesh settled, value by value, and
+   * what the model itself leaves out, from the facts the result holds; a preview says it is one mesh. No model reads it. */
+  function answerTrust(text: string, from: Fields | null) {
+    if (!from) {
+      add({ role: "user", text }, { role: "assistant", kind: "text", title: NO_RESULT_TRUST.title, body: <p data-testid="chat-trust-none">{NO_RESULT_TRUST.line}</p> });
+      return;
+    }
+    const result = shown.past ? past.job?.result ?? null : shown.imported || shown.live ? null : job?.result ?? null;
+    const meshLine = readQa({ result }, from).checks.find((c) => c.id === "mesh") ?? null;
+    const said = trustAnswer(trustOf(from, result, shown.live, meshLine, printed), printed, text);
+    add({ role: "user", text }, { role: "assistant", kind: "text", title: said.title, body: (
+      <div data-testid="chat-trust">
+        {said.lines.map((line, i) => <p key={`${i}-${line}`} className="chat-note">{line}</p>)}
+      </div>
+    ) });
+  }
+
   /** What an element is, or where one sits (ADR-0099 amendment 3): said from the fields, in place of a question back about quantities.
    * "It" is the element last spoken of, else the one clicked; with neither, what elements are in general. */
   function answerElement(text: string, asked: number | "picked" | "last" | null, from: Fields) {
@@ -946,6 +965,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
         if (routed.test) add({ role: "assistant", kind: "text", stage: false, title: `Test: ${TEST_CHOICES.find((c) => c.test === routed.test)?.title ?? routed.test}`,
           body: <p data-testid="chat-stated-test">Set from your message, so the plan below can take its rows.</p> });
         return;
+      case "trust": answerTrust(text, shown.fields); return;
       case "working": showWorking(text); return;
       case "why": void answerWhy(text, factsOf(shown.explanation)!, shown.live && previewSentence(shown.fields)); return;
       case "suggest": void suggestFor(text); return;
@@ -1377,7 +1397,7 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const read = applyMessage(formRef.current, text);
     const { rows, notes: hiddenNotes, dropped } = withoutHidden(read.rows, offersAll()); // what the studio does not offer yet stays out (ADR-0089)
     // rows named as the setup already holds them change nothing, and with results shown they leave the results as they are: "the
-    // deflection at the centre of the plate" on a plate is no new setup
+    // sag in the middle of the panel" on a plate is no new setup
     const unchanged = !!shown.fields && Object.entries(rows).every(([key, value]) => formRef.current[key] === value);
     const understood = unchanged ? [] : understoodWithout(read.understood, dropped);
     const note = read.note;

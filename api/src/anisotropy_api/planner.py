@@ -91,6 +91,27 @@ CHANGE_ARGS: dict[str, tuple[str, ...]] = {
 # The rows of size or shape: a change to one of them is the Geometry's; every other change is the Setup's.
 GEOMETRY_KEYS = frozenset({"length", "width", "thickness", "tab_length", "tab_thickness", "tab_bevel", "narrow_width", "narrow_length",
                            "radius", "outer_radius", "span", "overhang", "load_span", "hole_diameter"})
+# A row of the form is set by the step of the agent that owns it (ADR-0210 amendment 3): the ply material and the failure check are the
+# Composite agent's `material`, the sizes the CAD agent's `size`, the plies the Layup agent's `stack`, and every other row (the test, its
+# loading, grips, strain measurement and mesh) the FEA agent's `setting`. Each is a row change on the page, as `row` was.
+MATERIAL_KEYS = frozenset({"material_kind", "own_E", "own_nu", "library", "own_name", "own_E1", "own_E2", "own_G12", "own_nu12", "own_F1t",
+                           "own_F1c", "own_F2t", "own_F2c", "own_F6", "own_source", "G13", "G23", "criteria", "f12_star"})
+SIZE_KEYS = GEOMETRY_KEYS | {"specimen"}
+STACK_KEYS = frozenset({"symmetric", "ply_thickness"})
+ROW_TOOLS = ("material", "size", "stack", "setting")
+CHANGE_ARGS.update({tool: CHANGE_ARGS["row"] for tool in ROW_TOOLS})
+CHANGE_TOOLS = (*setup_tools.ACTIONS, *ROW_TOOLS)  # the steps an approval applies to the setup
+
+
+def row_tool(key: str) -> str:
+    """The step that sets a row of the form, by the agent that owns it."""
+    if key in MATERIAL_KEYS:
+        return "material"
+    if key in SIZE_KEYS:
+        return "size"
+    if key in STACK_KEYS or re.fullmatch(r"ply_\d+", key):
+        return "stack"
+    return "setting"
 ROLES = {"check": "Solver", "run": "Solver", "qa": "QA", "answer": "Report"}
 LINES = {"check": "Check the setup before the run", "run": "Run the analysis"}
 QA_LINES = {True: "Check the result: reference solver, mesh study, equilibrium, held corners",
@@ -168,7 +189,7 @@ def offered_rows(content: dict[str, Any]) -> list[dict[str, Any]]:
         key = f["key"]
         if key == "test":
             if coupon:
-                rows.append({"key": key, "label": f["label"], "kind": f["kind"], "choices": setup_tools.coupon_tests(), "takes": ROW_TAKES[key],
+                rows.append({"key": key, "label": f["label"], "kind": f["kind"], "tool": row_tool(key), "choices": setup_tools.coupon_tests(), "takes": ROW_TAKES[key],
                              "value": (form.get(key) or "").strip() or None})
             continue
         if key in setup_tools.FIXED_ROWS or key in HIDDEN_KEYS or key.endswith(HIDDEN_ENDINGS) or key.startswith("name_"):
@@ -176,7 +197,7 @@ def offered_rows(content: dict[str, Any]) -> list[dict[str, Any]]:
         shown_for = [] if setup_tools._visible(key, form) else setup_tools.tests_showing(key, form) if coupon else []
         if not setup_tools._visible(key, form) and not shown_for:
             continue
-        row = {"key": key, "label": f.get("labels", {}).get(units, f["label"]), "kind": f["kind"]}
+        row = {"key": key, "label": f.get("labels", {}).get(units, f["label"]), "kind": f["kind"], "tool": row_tool(key)}
         if shown_for:
             row["shown_for"] = shown_for
         if f.get("words"):
@@ -645,7 +666,24 @@ def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -
         return f"the question back decides (“{decided}”): it only asks which one is meant"
     if asks_a_result(question):
         return RESULT_ASKED_BACK
+    if asks_of_commas(question, sentence):
+        return COMMAS_ASKED_BACK
     return None
+
+
+_COMMAS_ASKED = re.compile(r"\bcommas?\b", re.IGNORECASE)
+COMMAS_ASKED_BACK = ("the question back asks what the commas mean: a comma between two digits with no space, in a number that has its "
+                     "unit or its name, is a decimal comma (135,5 is 135.5); read the values so and plan the steps")
+
+
+def asks_of_commas(question: str, sentence: str) -> bool:
+    """Whether a question back asks how the sentence's commas are to be read where they can be read one way only (ADR-0139 amendment
+    5): the sentence writes numbers with a comma between digits, none of them with exactly three digits after it (which a thousands
+    separator would also give, so that question stands), and `comma_numbers` already leaves out a list and a layup in brackets."""
+    if not _COMMAS_ASKED.search(question):
+        return False
+    found = _COMMA_NUMBER.findall(sentence)
+    return bool(found) and all(len(part) != 3 for _, part in found)
 
 
 # A question back that asks the engineer for what the work is to find ("How far does the cover deflect at its centre?", "Will the bracket
@@ -670,7 +708,7 @@ def asks_a_result(question: str) -> bool:
 
 def _change(tool: str, args: dict[str, Any]) -> dict[str, Any]:
     """The typed change a step names, as `change_setup` takes it: the action and the arguments it uses, none left null."""
-    change: dict[str, Any] = {"action": tool}
+    change: dict[str, Any] = {"action": "row" if tool in ROW_TOOLS else tool}
     for name in CHANGE_ARGS[tool]:
         value = args.get(name)
         if value is None:
@@ -738,10 +776,16 @@ def run_leaves_out(unread: list[dict[str, str]], *, ran: bool, changes: bool, re
 
 def _span_of(words: str, sentence: str) -> tuple[int, int] | None:
     """Where words copied from the sentence stand in it, compared as the quotes are (any case, any run of spaces, one kind of minus and
-    quote mark); None when they do not."""
+    quote mark), as whole words: words that begin or end with a letter or a digit are not found inside a longer word or number, so
+    "5 mm" is not the end of "15 mm" nor "1 mm" of "0.1 mm"; None when they do not stand there."""
     kinds = {"-": "[-−–]", "−": "[-−–]", "–": "[-−–]", '"': '["“”]', "“": '["“”]', "”": '["“”]', "'": "['’]", "’": "['’]"}
-    parts = [r"\s+" if ch.isspace() else kinds.get(ch, re.escape(ch)) for ch in re.sub(r"\s+", " ", words.strip())]
-    found = re.search("".join(parts), sentence, re.IGNORECASE) if parts else None
+    text = re.sub(r"\s+", " ", words.strip())
+    parts = [r"\s+" if ch.isspace() else kinds.get(ch, re.escape(ch)) for ch in text]
+    if not parts:
+        return None
+    start = r"(?<![\w.])" if text[0].isalnum() else ""  # a digit after a decimal point is inside a number
+    end = r"(?!\w|\.\d)" if text[-1].isalnum() else ""
+    found = re.search(start + "".join(parts) + end, sentence, re.IGNORECASE)
     return found.span() if found else None
 
 
@@ -859,7 +903,7 @@ def _derived(raw: Any, tool: str, change: dict[str, Any], sentence: str, known: 
         return "a derived value is the software's to work out: give the step's value and unit as null", None
     if not isinstance(raw, dict):
         return "derived names a relation and its inputs", None
-    if tool == "row":
+    if tool in ROW_TOOLS:
         row = next((r for r in offered_rows(content) if r["key"] == change.get("key")), None)
         if row is None or row.get("kind") != "number":
             return "a derived value fills a number row", None
@@ -997,22 +1041,25 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             else:
                 planned.append((index, tool, {"action": "layup", "value": value.strip()}, quote, None))
             continue
-        if tool == "row":
+        if tool in ROW_TOOLS:
             if change.get("key") not in rows:
                 refuse(f"{shown(change.get('key'), 'the row given') if change.get('key') else 'no row'} is not a row on offer")
+                continue
+            if row_tool(change["key"]) != tool:  # each row is its owner's step (ADR-0210 amendment 3)
+                refuse(f"the row {change['key']} is set by a {row_tool(change['key'])} step, not a {tool} step")
                 continue
         elif change.get("region") not in regions:
             named = shown(change.get("region"), "the region given") if change.get("region") else "no region"
             refuse(f"{named} is not a region of this model; it has {', '.join(sorted(regions)) or 'none'}")
             continue
-        material = tool == "row" and change.get("key") == "library"  # an id's digits are its name ("as4-8552"), not a number written
+        material = tool in ROW_TOOLS and change.get("key") == "library"  # an id's digits are its name ("as4-8552"), not a number written
         value_reasons = [] if material or worked else _value_reasons(change, own)
         if value_reasons == [TOO_LONG]:  # never the whole plan for one field it could not read: the step is left out and its words listed
             # in the engineer's own words (ADR-0144 amendment 12); the model's value is never shown
             if _plain(quote) not in {_plain(u["quote"]) for u in out.unread}:
                 out.unread.append({"quote": quote, "reason": NOT_READ})
             continue
-        free = _free_value_reason(change, own) if tool == "row" and not value_reasons and not worked else None
+        free = _free_value_reason(change, own) if tool in ROW_TOOLS and not value_reasons and not worked else None
         if value_reasons or free:
             for reason in [*value_reasons, *([free] if free else [])]:
                 refuse(reason)
@@ -1025,11 +1072,11 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
 
     # a coupon's test set by the plan is the first change, so the rows only that test shows are rows when they are set; it stands only when
     # the sentence names it or the plan's own rows give it (ADR-0144 amendment 20)
-    tested = [p for p in planned if p[1] == "row" and p[2] is not None and p[2].get("key") == "test"]
+    tested = [p for p in planned if p[1] in ROW_TOOLS and p[2] is not None and p[2].get("key") == "test"]
     if len(tested) > 1:
         out.reasons.append(f"step {tested[1][0]}: the plan sets the test once")
     elif tested:
-        keys = [p[2].get("key") for p in planned if p[1] == "row" and p[2] is not None and p[2].get("key") != "test"]
+        keys = [p[2].get("key") for p in planned if p[1] in ROW_TOOLS and p[2] is not None and p[2].get("key") != "test"]
         reason = test_reason(str(tested[0][2].get("value") or "").strip(), keys, own, content)
         if reason:
             out.reasons.append(f"step {tested[0][0]}: {reason}")

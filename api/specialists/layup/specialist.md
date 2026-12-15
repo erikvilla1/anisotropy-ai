@@ -4,7 +4,7 @@ shown_as: Layup
 does: Chooses and changes ply stacks: a layup written whole, plies added or removed, and the layup designed for the loads
 model: site
 effort: low
-tools: [coupon_plate.layup, wing.add_plies, wing.remove_plies, part.layup, part.design]
+tools: [coupon_plate.stack, coupon_plate.layup, wing.add_plies, wing.remove_plies, part.layup, part.design]
 skills: [balance, symmetry, ten-percent, plies-in-a-row, ply-drops, thick-laminate, bend-twist]
 ---
 

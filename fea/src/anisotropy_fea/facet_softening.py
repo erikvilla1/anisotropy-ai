@@ -53,7 +53,7 @@ SI units throughout (fracture energies in J/m^2).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -211,10 +211,12 @@ def line_energy(d: np.ndarray, ratio: np.ndarray) -> np.ndarray:
 
 def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: Sequence[Energies], held: dict[tuple[int, int], float],
                       forces: np.ndarray | None = None, pressure: np.ndarray | None = None, ties: Sequence[Tie] = (),
-                      glued: Sequence[Glued] = (), stage: Callable[[str], None] | None = None) -> Softening:
+                      glued: Sequence[Glued] = (), stage: Callable[[str], None] | None = None,
+                      axes: Mapping[int, np.ndarray] | None = None) -> Softening:
     """The loads (and the held values, a moving support's moves) raised until the part can carry no more, its plies softening by
     their fracture energies in teeth, one step at a time (see the module). `plies[s]` are section s's engine plies, bottom first,
-    each with its lamina's strengths; `energies[s][k]` is ply k's material's."""
+    each with its lamina's strengths; `energies[s][k]` is ply k's material's; `axes`, the nodes held in their own
+    (`facet_shell.solve_facet`)."""
     base = np.asarray(shell.section_of, dtype=int)
     ne, count = shell.element_count, max(len(stack) for stack in plies)
     for s, stack in enumerate(plies):
@@ -251,7 +253,7 @@ def soften_to_failure(shell: FacetShell, plies: Sequence[list[Ply]], energies: S
     def solve(d: np.ndarray) -> FacetSolution:
         out.solves += 1
         return solve_facet(_sections(shell, plies, base, d), dict(held), None if forces is None else np.asarray(forces),
-                           pressure=pressure, ties=ties, glued=glued)
+                           pressure=pressure, ties=ties, glued=glued, axes=axes)
 
     def compliance(solution: FacetSolution) -> float:
         from .facet_shell import facet_pressure_loads

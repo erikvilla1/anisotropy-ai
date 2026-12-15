@@ -2324,13 +2324,13 @@ class PlanStep(Contract):
 
     n: int
     role: Literal["Geometry", "Setup", "Solver", "QA", "Report"]
-    tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "check", "run", "qa", "answer",
+    tool: Literal["hold", "move", "force", "pressure", "free", "unload", "row", "material", "size", "stack", "setting", "check", "run", "qa", "answer",
                   "add_plies", "remove_plies", "analyze", "layup", "criterion",
                   "describe", "set", "add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps", "sweep", "use_pick", "solve", "bond", "plies",
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry",
                   # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
-                  # stated material, point force, moment, point read and bond of two walls, and its runs; a repair's gauge and weave
-                  "material", "point_force", "moment", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave"]
+                  # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave
+                  "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave"]
     line: str
     quote: str | None
     regions: list[str]
@@ -2357,7 +2357,7 @@ class PlanStep(Contract):
 
 PlanState = Literal["proposed", "question", "refused", "unavailable", "capped", "approved", "running", "done", "stopped"]
 # The tools whose steps change the model, the wing or the repair: their lines are a plan's `done`. A run's `change` is its own request.
-CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "add_plies", "remove_plies", "describe", "set", "add_steps",
+CHANGING_TOOLS = frozenset({"hold", "move", "force", "pressure", "free", "unload", "row", "material", "size", "stack", "setting", "add_plies", "remove_plies", "describe", "set", "add_steps",
                             "remove_steps", "set_steps", "regroup", "regroup_steps", "use_pick", "scale", "add", "feature", "add_rib",
                             "remove_rib", "move_rib", "layup", "criterion"})
 
