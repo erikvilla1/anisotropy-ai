@@ -8,6 +8,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 - The bonded joint's page reads a question of the bondline's shear stress at every station, or of each adherend's force, asked "at the elastic limit load" as that quantity answered at the limit, not as the elastic limit itself; the forces answer now follows "at its elastic limit" under a stated load too (ADR-0184 amendment 6).
 
 ### Added
+- A part's buckling is solved again on finer meshes until its lowest buckling factor settles, as a static answer's displacement is, and its checks say whether it settled, the error left, or that it is one mesh's (ADR-0202 amendment 4).
 - The part agent sets an acceleration in g or m/s² on a part's own mass, such as a crash or an inertia case, with a mass fastened on carried as that mass times it at its place, and a mass hung on a part as its weight (ADR-0171 amendment 22)
 - A part held only against moving as a whole, such as a tie pulled from both ends, stands as held in its answer's checks and its second solver checks it; a pull asked at each end with no size is answered as the pull on each (ADR-0186 amendment 6, ADR-0172 amendment 15)
 - A practice key may name other supports and loads that set up the same problem (`same_as`), and a model built either way passes; where only a load at failure, buckling or breaking is asked, the loads are compared in proportion and the first ply's failure by its ply and criterion. The tie strip's key names the strip pulled at both ends and held only as a whole (ADR-0212 amendment 8, FINDINGS row 235).
