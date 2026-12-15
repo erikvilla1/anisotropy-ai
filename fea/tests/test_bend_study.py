@@ -191,9 +191,13 @@ def test_the_formal_order_of_each_quantity_is_stated_in_one_place_and_a_quantity
     answer on a nose's line is not named, so it has none, and neither has any quantity no one has shown an order for. A part's mesh study
     (ADR-0189) keeps the order 2 its two numbers took before the amendment, so its verdicts do not change. Amendment 17 adds
     a plate's largest deflection; a part's displacement at a point closes at order 2 as its largest does, and a stress at a point,
-    whose order no one has shown on a part's mesh, has none (ADR-0189 amendment 2, ADR-0182 amendment 16)."""
+    whose order no one has shown on a part's mesh, has none (ADR-0189 amendment 2, ADR-0182 amendment 16). A part's lowest
+    buckling factor is an eigenvalue and closes at order 2 (ADR-0202 amendment 4)."""
     assert hs.FORMAL_ORDERS == {"hole edge": 2.0, "nose deflection": 2.0, "nose force": 2.0, "plate deflection": 2.0,
-                                "part lowest strength ratio": 2.0, "part largest displacement": 2.0, "part displacement at a point": 2.0}
+                                "part lowest strength ratio": 2.0, "part largest displacement": 2.0, "part displacement at a point": 2.0,
+                                "part lowest buckling factor": 2.0}
+    from anisotropy_fea import part_settle
+    assert part_settle.FACTOR_QUANTITY in hs.FORMAL_ORDERS
     from anisotropy_fea import part_mesh_study as pms
     assert set(pms.QUANTITY.values()) <= set(hs.FORMAL_ORDERS)
     assert pms.POINT_DISPLACEMENT in hs.FORMAL_ORDERS and pms.POINT_STRESS not in hs.FORMAL_ORDERS

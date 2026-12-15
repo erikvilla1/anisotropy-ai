@@ -4,8 +4,12 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ## [Unreleased]
 
+### Fixed
+- The bonded joint's page reads a question of the bondline's shear stress at every station, or of each adherend's force, asked "at the elastic limit load" as that quantity answered at the limit, not as the elastic limit itself; the forces answer now follows "at its elastic limit" under a stated load too (ADR-0184 amendment 6).
+
 ### Added
 - The practice judge is shown what the scorer already checked against the key's solve (each value asked, the ply, the criterion, and whether an answer gives it) and told to grade the wording, not to work the numbers again; each scores row carries `judge_item` so the change shows where it starts (ADR-0212 amendment 9).
+- A part's buckling is solved again on finer meshes until its lowest buckling factor settles, as a static answer's displacement is, and its checks say whether it settled, the error left, or that it is one mesh's (ADR-0202 amendment 4).
 - The part agent sets an acceleration in g or m/s² on a part's own mass, such as a crash or an inertia case, with a mass fastened on carried as that mass times it at its place, and a mass hung on a part as its weight (ADR-0171 amendment 22)
 - A part held only against moving as a whole, such as a tie pulled from both ends, stands as held in its answer's checks and its second solver checks it; a pull asked at each end with no size is answered as the pull on each (ADR-0186 amendment 6, ADR-0172 amendment 15)
 - A practice key may name other supports and loads that set up the same problem (`same_as`), and a model built either way passes; where only a load at failure, buckling or breaking is asked, the loads are compared in proportion and the first ply's failure by its ply and criterion. The tie strip's key names the strip pulled at both ends and held only as a whole (ADR-0212 amendment 8, FINDINGS row 235).
@@ -559,6 +563,8 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 - After a run the FEA chat offers one change to try (ADR-0152, proposed): `POST /v1/workspace/suggestion` previews the setup as it stands, reads its lowest margin where the answer is read (R, the ply, the criterion, the mode, the place), lets written rules offer up to three typed changes (plies at the angle that carries the load, the weak ply turned, the part 25 % wider under a force), previews each on a copy and offers the one that raises R the most, or none with the reason (under a set travel, always none). A card under the result says it as "Add two 0° plies", "R = 0.8377 → 1.405" and the lowest margin's labels, the rest under Details; Apply sets its rows and checks the setup, Ignore leaves it. "What should I change?" asks for it in words; the MCP server's `suggest_change` gives the same answer (rule 29), with a question bank `result-suggestion`.
 
 ### Fixed
+- A strength given with its value first ("use 70 MPa for the in-plane shear strength") completes a library material that lacks it, where the part's agent asked for it and then asked again (ADR-0171 amendment 23).
+- A question an agent asks back may not ask whether a sentence's commas are decimal commas where they can be nothing else: it is refused with how they are read, and the plan is made again (ADR-0139 amendment 5, `planner.asks_of_commas`).
 - A stage whose plans were refused, after it was given back once, now ends with plain words: no plan passed the checks, so nothing was changed, then what the check found and what to do next; before, the card showed only the check's own words for the planner (ADR-0191 amendment 30, proposed).
 - A part's plan that studies the mesh but asks no question of the result now ends with the answer of how far the values can be trusted, which the sentence asked for (ADR-0189 amendment 5, proposed).
 - A plate's sine pressure whose peak is named by a symbol and given later in the same sentence keeps that value; the assistant check's harness shows what the plate's guard refused, as the page does (ADR-0101 amendment 8, proposed).

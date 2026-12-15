@@ -296,6 +296,19 @@ def test_a_sweeps_answers_are_held_case_by_case():
         "no answer gives the displacement of the case 4, 0.25 (within 1%)", "no answer gives the margin of the case 4, 3.267 (within 1%)"]
 
 
+def test_a_buckling_solve_shows_its_mesh_settled_by_its_lowest_factors_check_and_one_that_did_not_is_doubted():
+    """ADR-0202 amendment 4: a buckling answer's mesh is shown settled by the check of its lowest factor, not by a displacement's."""
+    buckled = {**RESULT, "analysis": "buckling", "buckling": {"lowest_factor": 3.0},
+               "checks": [{"name": "equilibrium", "passed": True}, {"name": "buckling", "passed": True}]}
+    assert kinds(bank.solve_step_faults({"state": "done", "result": buckled})) == ["not settled"]
+    settled = {**buckled, "checks": [*buckled["checks"], {"name": "buckling factor", "passed": True}]}
+    assert bank.solve_step_faults({"state": "done", "result": settled}) == []
+    moving = {**buckled, "checks": [*buckled["checks"], {"name": "buckling factor", "passed": False, "says": "it has not settled"}]}
+    assert kinds(bank.solve_step_faults({"state": "done", "result": moving})) == ["check failed", "not settled"]  # as a displacement's
+    ref = bank.reference(moving, {"answers": ["buckling_load"]}, KEY_SETUP)
+    assert "buckling_load" in ref["unsettled"] and "buckling_load" in ref["flagged"]
+
+
 def test_a_value_only_the_solves_own_check_doubts_is_right_given_or_doubted_and_one_the_key_doubts_only_doubted():
     flagged = {**RESULT, "checks": [*RESULT["checks"][:1], {"name": "displacement", "passed": False}, *RESULT["checks"][2:]]}
     key = {"answers": ["displacement"]}

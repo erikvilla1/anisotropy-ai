@@ -671,7 +671,8 @@
      "\"analysis\":\"buckling\"",
      "\"lowest_factor\":0.069",
      "\"how\":\"across the wall\"",
-     "\"name\":\"buckling\",\"passed\":false"
+     "\"name\":\"buckling\",\"passed\":false",
+     "\"name\":\"buckling factor\""
     ]
    }
   }

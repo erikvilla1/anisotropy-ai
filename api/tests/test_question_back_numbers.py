@@ -123,3 +123,16 @@ def test_a_question_back_that_asks_the_engineer_for_a_result_is_refused_and_one_
                   "How much load does the shelf carry?", "Does the lid hold at all four edges?", "Which edge is clamped?",
                   "Which deflection do you want: at the centre or at the free edge?", "What pressure does it see?"):
         assert asked_back_reason(asked, sentence) is None, asked
+
+
+def test_a_question_back_about_commas_is_refused_where_they_are_decimal_commas_and_stands_where_thousands_could_be_meant():
+    """ADR-0139 amendment 5, on a made-up sentence: each comma sits between digits in a value with its unit."""
+    from anisotropy_api.planner import COMMAS_ASKED_BACK
+    sentence = "a ply with E1 = 142,5 GPa, E2 = 8,7 GPa; G12 = 4,6 GPa and nu12 = 0,29, plies 0,14 mm thick"
+    asked = "Do the commas in 142,5 GPa, 8,7 GPa and 0,14 mm mark decimal points, or do they separate values?"
+    assert asked_back_reason(asked, sentence) == COMMAS_ASKED_BACK
+    assert asked_back_reason("Which wall takes these plies?", sentence) is None
+    thousands = "push 1,500 N on the end of a strip 12,5 mm wide"
+    assert asked_back_reason("Is 1,500 N written with a decimal comma or a thousands comma?", thousands) is None
+    assert asked_back_reason("Do the commas separate the angles?", "plies at 0, 45 and 90 on every wall") is None, "no decimal comma written"
+

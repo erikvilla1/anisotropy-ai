@@ -1409,6 +1409,10 @@ def library_partial(material_id: str) -> tuple[dict[str, float], dict[str, tuple
              for role, items in near.items()})
 
 
+# a value written just before the label it is given for: "70 MPa for the", "90 MPa as its"
+_VALUE_BEFORE = re.compile(r"(?<![\w.])((?:\d+(?:\.\d*)?|\.\d+))\s*([a-z]+)\s+(?:for|as)\s+(?:(?:the|its|a|an)\s+)?(?:ply'?s?\s+)?$")
+
+
 def stated_strengths(sentence: str, roles: tuple[str, ...] | list[str]) -> tuple[dict[str, tuple[Decimal, str]], list[str]]:
     """Each of these strengths as the sentence itself states it: its label (`MATERIAL_LABELS`), then one number with a stress unit. A
     label an adhesive's words stand just before is the adhesive's, not the ply's. Why not, when the sentence gives one twice with two
@@ -1424,6 +1428,10 @@ def stated_strengths(sentence: str, roles: tuple[str, ...] | list[str]) -> tuple
             value = _VALUE.match(plain, label.end())
             after = UNIT_AFTER.match(plain, value.end()) if value else None
             unit = unit_named(after.group(1)) if after else None
+            if value is None or unit not in STRESS_UNITS:
+                # the value before its label: "use 70 MPa for the in-plane shear strength" (ADR-0171 amendment 23)
+                value = _VALUE_BEFORE.search(plain[:label.start()])
+                unit = unit_named(value.group(2)) if value else None
             if value is None or unit not in STRESS_UNITS or not Decimal(value.group(1)) > 0:
                 continue
             if (Decimal(value.group(1)), unit) not in values:

@@ -697,9 +697,14 @@ def solve_step_faults(job: dict[str, Any] | None) -> list[tuple[str, str]]:
         return out + ([] if "mass" in names else [("check failed", "the mass the modes move was not shown to be the walls'")])
     if "equilibrium" not in names:
         out.append(("check failed", "the forces were not shown to balance"))
-    if not names & {"displacement", "stress at holes"} and not result.get("mesh_study"):
+    if not names & set(SETTLE_CHECKS) and not result.get("mesh_study"):
         out.append(("not settled", "no check shows the mesh settled"))
     return out
+
+
+# the solve's checks that show its mesh settled: the displacement's or the holes' study of a static answer, the lowest factor's of a
+# buckling answer (`part_settle.BUCKLING_CHECK`, ADR-0202 amendment 4)
+SETTLE_CHECKS = ("displacement", "stress at holes", "buckling factor")
 
 
 SETTLE_STRENGTH = ("stress at holes", "mesh at small features", "singular point")  # what says a strength ratio has not settled
@@ -809,6 +814,8 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
     verdicts = {c.get("name"): c.get("verdict") for c in (result.get("standing") or {}).get("checks") or []}
     if passed.get("displacement") is False:
         unsettled.add("displacement")
+    if passed.get("buckling factor") is False:  # the lowest buckling factor did not settle as the mesh was refined
+        unsettled.add("buckling_load")
     if (any(passed.get(name) is False for name in SETTLE_STRENGTH) or any(verdicts.get(name) in ("warn", "fail") for name in SETTLE_STRENGTH)
             or first.get("value_known") is False or (lowest or {}).get("not_known")):
         unsettled.update(STRENGTH_ANSWERS)

@@ -3,13 +3,12 @@
  "state": "running",
  "started_at": "2026-11-26T09:00:00+00:00",
  "finished_at": null,
- "stage": null,
+ "stage": "refine",
  "stages_done": [
   "check",
   "mesh",
   "solve",
-  "read",
-  "twin"
+  "read"
  ],
  "stages": [
   "check",
