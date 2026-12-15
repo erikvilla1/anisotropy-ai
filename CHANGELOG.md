@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Fixed
+- A plan's answer step asks the place reader with the engineer's own words beside the planner's question when they write a number the question left out, so a coordinate given in brackets is no longer lost and asked back (ADR-0181 amendment 5).
 - On the bonded joint's page, places named along every step (the middle, thirds or quarter points) set how many equal parts each step's stations divide it into, a question of the shear at a step's start, middle and end is answered with the stations, and "what does it leave out" is planned and answered with what the hand calculation leaves out; a forces question naming the joint's start beside every step's end is answered at every boundary, not at the start alone (ADR-0184 amendment 7).
 
 ### Fixed

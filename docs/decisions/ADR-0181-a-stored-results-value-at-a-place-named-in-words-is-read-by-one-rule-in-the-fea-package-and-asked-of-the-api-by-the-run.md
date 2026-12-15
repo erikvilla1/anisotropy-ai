@@ -90,3 +90,15 @@
 - The page sends a question that names the centre, the mid-plane, a `z =` or the top or bottom surface to the place route (`asksPlace`), and says where through the thickness a value was read ("at z = 1 mm (0.25 of the thickness h), the interface between ply 3 and ply 4"). At an interface with no side named it gives both faces' values, each with its ply, where before it said "under Details" and Details did not hold them.
 
 **Evidence.** `cd fea && uv run pytest tests/test_places.py`: 23 passed (2026-12-09), with a share of the thickness placed on the plies, the surfaces named, and a ply named with a height that is not in it refused. `cd api && uv run pytest tests/test_result_questions.py tests/test_assistant_questions.py tests/test_places_api.py`: 123 passed, 1 skipped, with eight plate places kept and six heights refused (a number the message does not write, outside the laminate, unreadable, a laminate mean with a height, a ply's stress with neither). `npx tsx --test tests/place-answer.test.ts tests/assistant-questions.test.ts`: the page's words, and eight new questions in the `result-places` bank on the solved plate with shear through the thickness. What a model makes of the new questions is UNVERIFIED until the Assistant check runs the bank.
+
+## Amendment 5, 2026-12-15 (a plan's answer step asks the place reader with the numbers its quote writes; follows amendments 3 and 4)
+
+**Context.** Found on the live site, 2026-12-15. A plan's answer step carries the planner's question and the engineer's words it answers (its quote). The page asked the place reader the question alone. The planner had written the question without a coordinate the engineer gave in brackets, so the reader, which keeps only numbers its message writes, could not place the point and asked back.
+
+**Options.**
+1. *Refuse a plan whose question leaves out a number its quote writes.* Rejected: it costs the engineer another model call to plan again, for words the page already holds.
+2. *Ask the reader with the question and, where the quote writes a number the question leaves out, the quote beside it as written (chosen).* The reader then holds every number of the place as the engineer wrote it, and nothing is worked out for it.
+
+**Decision.** Option 2, `placeAsked` in `lib/place-answer.ts`, used by the plan card's answer steps for the place reader. The answer in words from the fact sheet is asked as before.
+
+**Evidence.** `tests/place-answer.test.ts`: a made-up question that dropped a bracketed coordinate is asked with its quote beside it and is still read as a place. A question that keeps every number, or a step with no quote, is asked alone. The page's bank tests pass (60).
