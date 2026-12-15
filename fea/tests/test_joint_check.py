@@ -93,3 +93,29 @@ def test_the_command_refuses_on_its_last_line_with_status_2_and_asks_for_every_s
     assert main([str(stated), *options, "--adhesive", "3"]) == REFUSED and "adhesive 3 is not one of them" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         main([str(stated), "--out", str(tmp_path / "out"), "--width", "10"])  # the Poisson's ratios are not optional
+
+
+@needs_ccx
+def test_the_finest_mesh_is_kept_as_a_pictures_data_with_every_brick_placed_and_valued(report):
+    view, solid = report["view"], report["solid"]
+    parts = {part["region"]: part for part in view["parts"]}
+    assert list(parts) == ["load_out", "adhesive", "load_in"]
+    assert sum(len(part["cells"]) // 3 for part in parts.values()) == solid["meshes"][-1]["elements"]
+    for part in parts.values():
+        count = len(part["cells"]) // 3
+        assert count and all(len(part[key]) == count for key in ("axial", "shear", "peel", "equivalent"))
+        assert max(part["cells"][0::3]) < len(view["xs"]) - 1 and max(part["cells"][1::3]) < len(view["ys"]) - 1 and max(part["cells"][2::3]) < len(view["zs"]) - 1
+        assert all(value >= 0 for value in part["equivalent"])
+    assert view["xs"][0] < 0 < view["xs"][-1] and view["ys"][0] == 0 and view["ys"][-1] == pytest.approx(STATED["width"]) and view["zs"][0] == 0
+    # the bricks of the adhesive, weighed by their size, give the mean shear the report's own profile gives
+    glue = parts["adhesive"]
+    ys, zs = view["ys"], view["zs"]
+    i, j, k = glue["cells"][0::3], glue["cells"][1::3], glue["cells"][2::3]
+    first = [n for n in range(len(i)) if i[n] == min(i)]
+    weight = [(ys[j[n] + 1] - ys[j[n]]) * (zs[k[n] + 1] - zs[k[n]]) for n in first]
+    mean = sum(glue["shear"][n] * w for n, w in zip(first, weight)) / sum(weight)
+    assert mean == pytest.approx(solid["along"][0]["shear"], rel=2e-3)
+    assert glue["shear_strain"] == pytest.approx([value / 800 for value in glue["shear"]], rel=2e-3) and "shear_strain" not in parts["load_in"]
+    setup = view["setup"]
+    assert setup["held"]["x"] == pytest.approx(view["xs"][-1]) and setup["pulled"]["x"] == pytest.approx(view["xs"][0])
+    assert setup["pulled"]["traction"] == pytest.approx(report["load"] / TABLE["steps"][0]["load_in_thickness"])

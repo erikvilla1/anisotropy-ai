@@ -378,6 +378,29 @@ test("a check of the hand answer by the solid model is planned with what the sen
   await expect(card).toContainText("First the model itself: under the hand calculation's assumptions it agrees with the hand answer within");
   await expect(card).toContainText("is not known from this model");
   await expect.poll(() => [...sent.reported].sort((a, b) => a.n - b.n)).toEqual([{ n: 1, state: "done" }, { n: 2, state: "done" }]);
+  // the page shows the model as it was solved and the two answers side by side (ADR-0231 amendment 5)
+  const finest = check.report.solid.meshes.at(-1).elements;
+  const solid = page.getByTestId("joint-solid");
+  await expect(solid).toHaveAttribute("data-bricks", String(finest));
+  await expect(solid).toHaveAttribute("data-display", "shear");
+  await expect(page.getByTestId("joint-solid-legend")).toContainText("Adhesive shear stress, MPa");
+  await expect(page.getByTestId("joint-solid-legend")).toContainText("Adhesive ·");
+  await expect(page.getByTestId("joint-solid-setup")).toContainText("Tension of 150 N/mm (the load stated)");
+  await page.getByTestId("joint-solid-look").click();
+  await page.locator("[data-pick=apart]").click();
+  await expect(solid).toHaveAttribute("data-look", "apart");
+  await expect(page.getByTestId("joint-solid-apart-note")).toContainText("Adhesive drawn 5× its thickness");
+  await page.getByTestId("joint-solid-bonding").click();
+  await expect(page.getByTestId("joint-solid-setup")).toContainText("bonded, with no sliding");
+  await page.getByTestId("joint-solid-display").click();
+  await page.locator("[data-pick=peel]").click();
+  await expect(page.getByTestId("joint-solid-legend")).toContainText("Adhesive peel stress, MPa");
+  await expect(page.getByTestId("joint-beside-chart").locator("polyline[data-series]")).toHaveCount(2);
+  await expect(page.getByTestId("joint-check-line")).toContainText("Checked by a solid model: inside the steps within");
+  // once the joint changes, the check is no longer this joint's
+  await page.getByTestId("joint-step").first().locator("input").first().fill("13");
+  await expect(page.getByTestId("joint-check-stale")).toBeVisible();
+  await expect(solid).toHaveCount(0);
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });

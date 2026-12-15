@@ -354,6 +354,31 @@ class AlongTheBond:
 
 
 @dataclass(frozen=True)
+class BrickValues:
+    """The solved mesh for a picture of it: the lattice's lines in metres, each brick's place on it and region, and each brick's
+    mean stresses in Pa as columns (along the joint, the shear the bond passes (minus tau_xz), through the thickness, equivalent)."""
+
+    xs: np.ndarray
+    ys: np.ndarray
+    zs: np.ndarray
+    cell: np.ndarray  # (e, 3)
+    region: np.ndarray  # (e,)
+    values: np.ndarray  # (e, 4)
+
+
+BRICK_VALUES = ("axial", "shear", "peel", "equivalent")
+
+
+def brick_values(mesh: SolidMesh, stress: np.ndarray) -> BrickValues:
+    """Each brick's mean over its eight integration points; the equivalent (von Mises) stress is each point's own, then the mean."""
+    s = stress / MPA
+    xx, yy, zz, xy, xz, yz = (s[:, :, c] for c in range(6))
+    equivalent = np.sqrt(((xx - yy) ** 2 + (yy - zz) ** 2 + (zz - xx) ** 2) / 2 + 3 * (xy ** 2 + xz ** 2 + yz ** 2))
+    values = np.column_stack([xx.mean(axis=1), -xz.mean(axis=1), zz.mean(axis=1), equivalent.mean(axis=1)])
+    return BrickValues(xs=mesh.xs, ys=mesh.ys, zs=mesh.zs, cell=mesh.cell, region=mesh.region, values=values)
+
+
+@dataclass(frozen=True)
 class SolidJointResult:
     load: float  # N on the model's width
     reaction: tuple[float, float, float]  # N, the held end's force
@@ -364,6 +389,7 @@ class SolidJointResult:
     elements: dict[str, int]
     nodes: int
     solve: CalculixResult
+    bricks: BrickValues | None = None  # the solved mesh and each brick's mean stresses, for a picture of it
 
 
 def read_stresses(dat_text: str, elements: int) -> np.ndarray:
@@ -441,7 +467,8 @@ def solve_joint(joint: SolidJoint, workdir: Path | str, ccx: str | Path | None =
     return SolidJointResult(load=joint.load_n_per_m * joint.width_m, reaction=_reaction(run.dat_text), along=along,
                             carried=sum(column.shear * column.length_m for column in along) * joint.width_m,
                             largest_shear=(largest_shear.shear_largest, largest_shear.x_m), largest_peel=(largest_peel.peel_largest, largest_peel.x_m),
-                            elements={name: mesh.count(name) for name in REGIONS}, nodes=len(mesh.nodes), solve=run)
+                            elements={name: mesh.count(name) for name in REGIONS}, nodes=len(mesh.nodes), solve=run,
+                            bricks=brick_values(mesh, stress))
 
 
 def joint_report(joint: SolidJoint, result: SolidJointResult) -> dict:

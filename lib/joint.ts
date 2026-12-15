@@ -162,6 +162,8 @@ export type JointCheckReport = {
   beside: null | { largest_hand_shear: number; largest_difference_inside: number; largest_difference: number;
     places: { x: number; step: number; at: "start" | "inside" | "end"; hand: number; solid: number; difference: number }[] };
   leaves_out: string;
+  /** the finest mesh as a picture's data (`lib/joint-solid.ts` reads it); absent from a report made before it was kept */
+  view?: unknown;
 };
 export type JointCheck = { run_id: string | null; headline: string; report: JointCheckReport };
 
@@ -184,6 +186,30 @@ export function jointCheckSaid(check: JointCheck): { heading: string; lines: str
     ...solid.words,
     `Side by side, the bond's shear differs from the hand answer by ${percent(beside.largest_difference_inside)} of the largest hand shear at most inside the steps, and by ${percent(beside.largest_difference)} at the steps' ends.`,
     report.leaves_out] };
+}
+
+/** The two answers side by side as a table (ADR-0231 amendment 5): each place with the hand answer, the solid's mean shear through the
+ * bondline and across the width, and their difference as a share of the largest hand shear. */
+export function besideTable(report: JointCheckReport): JointTableShown | null {
+  if (!report.beside) return null;
+  const stress = unitText(report.units.stress), length = unitText(report.units.length);
+  return {
+    caption: `The bond's shear stress by hand and by the solid model, at both ends of every step and the points that divide each into four. The difference is a share of the largest hand shear, ${shown(report.beside.largest_hand_shear)} ${stress}; it is what the hand calculation leaves out, not an error of either.`,
+    head: [`From the start (${length})`, "Step", `By hand (${stress})`, `Solid model (${stress})`, "Difference"],
+    rows: report.beside.places.map((row) => [shown(row.x), row.at === "inside" ? `${row.step}` : `${row.step}, ${row.at}`, shown(row.hand), shown(row.solid),
+      `${row.difference > 0 ? "+" : row.difference < 0 ? "−" : ""}${shown(Number((100 * Math.abs(row.difference)).toPrecision(2)))} %`]),
+  };
+}
+
+/** The meshes the solid was solved on, coarsest first, as a table. */
+export function meshesTable(report: JointCheckReport): JointTableShown | null {
+  if (!report.solid) return null;
+  const length = unitText(report.units.length);
+  return {
+    caption: "The joint as stated was solved on each of these meshes, every one finer than the one before; a value has settled when the finer meshes no longer move it.",
+    head: ["Mesh", "Bricks", "Corners", `Brick length at a step's end (${length})`, "Bricks through the adhesive", "Bricks across the width", "Solved in (s)"],
+    rows: report.solid.meshes.map((m, i) => [`${i + 1}`, m.elements.toLocaleString("en-US"), m.nodes.toLocaleString("en-US"), shown(m.end_size, 3), `${m.through_adhesive}`, `${m.across}`, shown(m.seconds, 2)]),
+  };
 }
 
 /** What the answer is, said before any number (ADR-0184). */
