@@ -336,6 +336,21 @@ def test_where_the_failure_load_is_asked_with_no_load_given_the_first_ply_failur
     stated = {"answers": ["failure_load", "first_ply_failure", "strength_ratio"]}
     assert "wrong number" in kinds(bank.report_faults(on_a_reference, bank.reference(RESULT, stated, KEY_SETUP), stated, 8))
 
+def test_the_judge_is_shown_what_the_scorer_checked_each_value_and_whether_an_answer_gives_it():
+    key = {"answers": ["first_ply_failure", "displacement", "margin"], "factor": 1.5}
+    ref = bank.reference(RESULT, key, KEY_SETUP)
+    answers = [shown("W1 fails first: ply 7 (45°)", "Strength ratio 1.800. Transverse tension by maximum stress."), shown("The largest displacement is 2.5 mm.")]
+    checked = bank.checked_for_judge(answers, ref, key, 8)
+    assert checked == [{"what": "the first ply failure", "value": "1.8", "given": True},
+                       {"what": "the ply that fails first", "value": "ply 2 (45 degrees), counted from either face", "given": True},
+                       {"what": "the failure criterion", "value": "maximum stress", "given": True},
+                       {"what": "the displacement", "value": "2 mm", "given": False},
+                       {"what": "the margin", "value": "0.2 (20 %)", "given": False}]
+    assert kinds(bank.report_faults(answers, ref, key, 8)) == ["wrong number", "wrong number"], "the faults are the same as before"
+    trusted = bank.checked_for_judge([shown("Not yet: one of its own checks stands against it.")], {**ref, "unsettled": ["strength_ratio"]},
+                                     {"answers": ["strength_ratio", "trust"]}, 8)
+    assert [(c["what"], c["given"]) for c in trusted] == [("the strength ratio", True), ("how far the numbers can be trusted", True)]
+
 def test_a_value_that_does_not_settle_is_not_held_to_its_number_but_to_saying_so_and_trust_is_its_own_answer():
     ref = {**bank.reference(RESULT, {"answers": []}, KEY_SETUP), "unsettled": ["strength_ratio"]}
     key = {"answers": ["strength_ratio", "trust"]}
