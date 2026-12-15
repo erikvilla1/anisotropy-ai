@@ -382,3 +382,17 @@ Not changed here: a sentence that names a part of the library with no size, list
 - `npx tsx --test tests/agent-requests.test.ts`: 14 passed.
 - `npx playwright test tests/browser/joint.spec.ts tests/browser/stage-card.spec.ts tests/browser/part.spec.ts tests/browser/part-start.spec.ts`: 68 passed, 15 skipped.
 - A real model on the orchestrator's bank: no evidence yet. It runs at the merge desk before the merge.
+
+## Amendment 29, 2026-12-15 (a lone stage of the CAD agent keeps its quotes; not yet confirmed by the founder)
+
+**Context.** Amendment 28 gives a list's one working stage the whole sentence. Where that one stage is the CAD agent's, before a part is held, the sentence's load, mass and layup then stand in the words of a stage that only draws: amendment 16's check finds nothing left out, the list is kept, and the request ends once the part is drawn, with nothing laid up, held, loaded or solved. Three made-up statements of a practice set ended so on main; before amendment 28 a list like theirs was refused, named what it left out and was listed again with the later stage.
+
+**Options.**
+1. Code adds a stage of the Layup and FEA agents with the whole sentence. Rejected: code would decide what the sentence asks beyond the shape.
+2. **Chosen.** A lone stage of the CAD agent alone keeps the quotes it was given. Amendment 16's check then names each quantity the stage does not carry and the list is made again, as before amendment 28. Any other lone working stage is given the whole sentence as amendment 28 says.
+
+**Decision.** `orchestrator.whole_for_one` leaves a lone stage whose agents are the CAD agent alone. Nothing the orchestrator is told changes.
+
+Known limit: amendment 16's check looks for a number with a unit it knows and a layup in brackets. A statement whose only work beyond the shape is written with neither (a mass in kilograms alone, a question of a result alone) is still kept as one CAD stage.
+
+**Evidence.** `tests/test_orchestrator.py`: a made-up lid listed as the CAD agent's stage alone is refused with its pressure and its layup named, and the same lid with a second stage is kept. No evidence yet from a real model.

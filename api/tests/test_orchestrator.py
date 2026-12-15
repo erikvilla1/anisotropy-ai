@@ -833,6 +833,23 @@ def test_a_lone_working_stage_carries_the_whole_sentence_and_no_asked_result_is_
     assert not refused.ok and refused.stages == [], "a refused list is not mended"
 
 
+def test_a_lone_cad_stage_keeps_its_quotes_so_a_load_and_a_layup_it_cannot_work_are_named_as_left_out():
+    """Amendment 29, on a made-up statement: a part not yet held, listed as the CAD agent's stage alone. Given the whole sentence, the
+    list would pass with the load, the mass and the layup in a stage that only draws, and the request would end with the part drawn."""
+    said = ("A flat hatch lid, 500 x 350 mm, hinged along one long side, with a 2 kg lamp at its middle and 3 kPa on top, "
+            "[0/90]3s of glass/epoxy. How far does the middle sag?")
+    alone = listed(stage(["cad"], "Draw the lid", ["A flat hatch lid, 500 x 350 mm"]))
+    found = orchestrator.whole_for_one(orchestrator.check_stages(alone, said, "part", False), said)
+    assert found.ok and found.stages[0]["words"] == ["A flat hatch lid, 500 x 350 mm"]
+    carried = orchestrator.check_carried(found, said)
+    assert not carried.ok and all(left in carried.reasons[0] for left in ("3 kPa", "[0/90]3s"))
+    both = listed(stage(["cad"], "Draw the lid", ["A flat hatch lid, 500 x 350 mm"]),
+                  stage(["layup", "fea"], "Lay it up, hold and load it and solve",
+                        ["hinged along one long side, with a 2 kg lamp at its middle and 3 kPa on top, [0/90]3s of glass/epoxy",
+                         "How far does the middle sag?"]))
+    assert orchestrator.check_carried(orchestrator.whole_for_one(orchestrator.check_stages(both, said, "part", False), said), said).ok
+
+
 @needs_test_database
 def test_a_request_of_one_stage_gives_its_planner_every_result_the_sentence_asks_for(staged, monkeypatch):
     from test_planner import GOOD as PLATE_PLAN

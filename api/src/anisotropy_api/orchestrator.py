@@ -527,8 +527,11 @@ def whole_for_one(found: Checked, sentence: str) -> Checked:
     """A list of one stage that works carries the whole sentence (amendment 28). No other stage can take the words its quotes leave
     out, so a clause the quotes drop is work no agent is ever given: a list of results asked for, cut down to one of them, ends with
     the rest unanswered and nothing said. The sentence is the engineer's own words, as every quote is, so the planner's guards read
-    it as they read a quote. A stage that only reads, and every list of two stages or more, keeps the quotes it was given."""
-    if found.ok and len(found.stages) == 1 and not found.stages[0]["only_reads"] and sentence.strip():
+    it as they read a quote. A stage that only reads, and every list of two stages or more, keeps the quotes it was given. So does a
+    lone stage of the CAD agent (amendment 29): it states or changes a shape and nothing else, so the whole sentence in its quotes
+    would hide from `check_carried` a load, a mass or a layup that no agent of the list will ever work with."""
+    if (found.ok and len(found.stages) == 1 and not found.stages[0]["only_reads"] and found.stages[0]["agents"] != [SHAPE_AGENT]
+            and sentence.strip()):
         found.stages[0]["words"] = [sentence.strip()]
     return found
 
