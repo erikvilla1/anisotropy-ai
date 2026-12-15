@@ -87,6 +87,10 @@
             // with no pick of a section (ADR-0206 amendments 33 and 38: the founder chose "Yes, after the AI check passes" on
             // 2026-12-13, and the check passed on 2026-12-14); "off" or no line puts the pick of a section back
             "ANISOTROPY_START_ON_MODEL": "on",
+            // a plate stated with its two sizes in the start box starts on the one model, in place of the plate's own page
+            // (ADR-0206 amendments 16 and 39: the founder chose "Walk one plate end to end first" on 2026-12-13 and, shown two
+            // plates walked from the start box to the answer, "Turn it on" on 2026-12-14); "off" or no line puts the plate's page back
+            "ANISOTROPY_PLATES_ON_MODEL": "on",
             // the stage list and the planners' plans ask for fast mode, about 2.5 times faster at twice the price, and one request's
             // model calls may cost 0.60 USD where the API's own cap is 0.30, so a request of three stages in fast mode is not stopped
             // by it (ADR-0225 amendment 1: the founder chose "Turn it on, raise cap to $0.60" on 2026-12-11). No line, or an empty

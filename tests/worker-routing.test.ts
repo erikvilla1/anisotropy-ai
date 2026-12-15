@@ -56,7 +56,7 @@ test("fast mode's switch reaches the API's container and never a solver's, and t
   assert.match(vars, /"ANISOTROPY_ORCHESTRATOR_COST_CAP_USD": "0\.60"/);
 });
 
-test("the model tree's switches reach the API's container and never a solver's; the site plans a part's stages by their agents alone, starts a statement with no section on the one model and leaves plates off (ADR-0206 amendments 36 and 38)", () => {
+test("the model tree's switches reach the API's container and never a solver's; the site plans a part's stages by their agents alone, and starts a statement with no section, and a plate, on the one model (ADR-0206 amendments 36, 38 and 39)", () => {
   const set = { ANISOTROPY_AGENTS_PLAN: "on", ANISOTROPY_PLATES_ON_MODEL: "on", ANISOTROPY_START_ON_MODEL: "on", DATABASE_URL: "postgresql://u:p@h/db" };
   for (const name of ["ANISOTROPY_AGENTS_PLAN", "ANISOTROPY_PLATES_ON_MODEL", "ANISOTROPY_START_ON_MODEL"] as const) {
     assert.equal(containerEnvironment(set)[name], "on");
@@ -65,7 +65,7 @@ test("the model tree's switches reach the API's container and never a solver's; 
   const vars = readFileSync("wrangler.jsonc", "utf8");
   assert.match(vars, /"ANISOTROPY_AGENTS_PLAN": "on"/);
   assert.match(vars, /"ANISOTROPY_START_ON_MODEL": "on"/);
-  assert.doesNotMatch(vars, /"ANISOTROPY_PLATES_ON_MODEL":/, "it waits for a plate walked end to end and the founder's word");
+  assert.match(vars, /"ANISOTROPY_PLATES_ON_MODEL": "on"/);
 });
 
 test("the API's container is told to queue jobs only when the Worker has the queue", async () => {

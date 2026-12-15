@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- The site starts a plate stated with its two sizes on the one model, in place of the plate's own page: `ANISOTROPY_PLATES_ON_MODEL` is on in `wrangler.jsonc` (ADR-0206 amendment 39; the founder's choice of 2026-12-14, after two plates were walked end to end).
 - The engine's plate buckling theory says which simple support its results and the buckling charts mean, free in the plate's plane, and names the part setup's "simply supported, free in plane", so a general question about holding a skin bay for buckling finds it (ADR-0169 amendment 18).
 - A run of CalculiX can name its equation solver: `ANISOTROPY_CCX_SOLVER` is `spooles` or `pardiso`, written on the deck's steps while it runs and taken off again after, with PARDISO given the assembly's threads and asked for the same answer on every run. Unset everywhere, so no run changes (ADR-0056 amendment 14). On a 21,684-element made-up part a CalculiX built with PARDISO solved in 30.9 s against 54.5 s on four cores, the same to the last printed digit.
 - The solver image carries a second CalculiX at `/opt/calculix-pardiso/ccx`: Ubuntu's 2.21 source built with the PARDISO equation solver of Intel MKL, which uses every core. `ccx` stays Ubuntu's and nothing runs the new build, so no run changes (ADR-0056 amendment 15).
