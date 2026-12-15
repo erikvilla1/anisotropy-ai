@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Fixed
+- A step the page reports with a note longer than 400 characters (a QA line listing a second solver's values) is kept, its note shortened at a whole word, instead of refused: the refusal left the step planned and the plan waiting for good, so a statement of several cases stopped after its first (ADR-0144 amendment 22).
 - Places asked of one result at once no longer answer "These results are no longer available": a job's stored fields are fetched to a name of their own, decoded there and only then moved into place, so no reader finds them half written or moved away (ADR-0181 amendment 3).
 - A plate's edge held along itself through its full thickness in a plan also holds the matching tilt, so the slide is held at every height and not at the mid-surface alone, and the step says so (ADR-0101 amendment 9).
 - A plan's layup step turns ply angles the sentence counts from x ("0 along x", "angles from the x axis") into the page's count from y and says so in its line, as the chat's rows already did; it had copied them as written, laying the plies a quarter turn round (ADR-0088 amendment 13).
