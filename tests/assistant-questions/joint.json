@@ -417,6 +417,21 @@
    "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
   },
   {
+   "ask": "what force is in the left laminate at the joint's start and each step's end?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "says": [
+     "At 8 mm: left laminate 177.8 N/mm, right laminate 72.18 N/mm",
+     "At 32 mm: left laminate 0 N/mm, right laminate 250 N/mm"
+    ]
+   },
+   "source": "places along every step and what the calculation leaves out, ADR-0184 amendment 7, 2026-12-15"
+  },
+  {
    "ask": "which effects does this hand method leave out?",
    "kind": "why",
    "style": "plain",

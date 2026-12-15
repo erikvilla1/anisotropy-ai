@@ -65,8 +65,12 @@ const words = (text: string): number => text.trim().split(/\s+/).filter(Boolean)
  * sentence that states a joint and asks at a place in its last words is the planner's. */
 function asksAtPlace(text: string): boolean {
   const numbers = (text.match(/\d+(?:\.\d+)?/g) ?? []).length;
-  return jointPlace(text, 1) !== undefined && numbers <= 2 && words(text) <= 20 && !CHANGES.test(text) && (QUESTION.test(text.trim()) || QUANTITY.test(text));
+  return jointPlace(text, 1) !== undefined && numbers <= 2 && words(text) <= 20 && !CHANGES.test(text) && !EVERY_PLACE.test(text) &&
+    (QUESTION.test(text.trim()) || QUANTITY.test(text));
 }
+/** Places asked along every or each step (or at every station): a question of many places, never one, even when it also names the
+ * joint's start (ADR-0184 amendment 7). */
+const EVERY_PLACE = /\b(?:every|each|all(?:\s+the)?)\s+(?:steps?|stations?|points?|places?|boundar(?:y|ies))\b/i;
 
 const YES_NO = /^(?:is|are|does|do|will|would|can|could|has|have)\b/i;
 const QUESTION = /\?\s*$|^(?:what|where|which|how|is|does|do|can|tell|show|give)\b/i;
