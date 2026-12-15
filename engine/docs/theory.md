@@ -522,6 +522,8 @@ computed by `first_ply_failure_thermal`. A laminate whose plies all expand alike
 
 ## 8. Plate buckling (`buckling.py`)
 
+<!-- also: buckling edge, edges free to move in plane, simply supported free in plane, skin bay between stringers, spar web -->
+
 A midplane-symmetric laminate ($`\mathbf{B} = 0`$) as a rectangular plate $`0 \le x \le a`$, $`0 \le y \le b`$, simply supported on all four edges, under uniform in-plane resultants. The engine reports the load factor $`\lambda`$ on reference resultants $`(N_x, N_y, N_{xy})`$, tension positive, at which a slightly bent shape is first in equilibrium. Unsymmetric laminates are refused (Whitney, *Structural Analysis of Laminated Anisotropic Plates*, 1987, Chapter 7 treats specific classes; not implemented).
 
 Specially orthotropic laminates ($`D_{16} = D_{26} = 0`$) without shear, computed by `navier_buckling` (Whitney Section 5.5, Eq. 5.72). With $`\alpha_m = m\pi/a`$ and $`\beta_n = n\pi/b`$, the mode $`w = W \sin\alpha_m x \sin\beta_n y`$ satisfies the governing equation and the simply supported conditions exactly, and
@@ -534,6 +536,8 @@ Specially orthotropic laminates ($`D_{16} = D_{26} = 0`$) without shear, compute
 over the modes the load compresses (positive denominator). The course formula sheet writes the same with $`N_y = kN_x`$.
 
 <!-- code: navier_buckling -->
+
+The simply supported edge of these results, and of the buckling charts, holds the plate out of its plane and leaves it free to turn about the edge and to move in its plane, so that the reference resultants stay uniform up to buckling: on $`x = 0, a`$, $`w = 0`$ and $`M_x = 0`$, and no in-plane force is taken. A part's finite element setup names that edge "simply supported, free in plane" (FEA theory, Section 15.4; ADR-0169 amendment 18): held out of the wall's plane and against the turn along the edge, free to slide in the plane. A skin bay between stringers or a spar web is held so for its buckling, with a squeeze on one end met by the same load on the other; a support that also held each edge along its own line would carry part of the squeeze through the sides that run along it, and the plate would not be loaded as these results assume.
 
 General symmetric laminates, or shear, computed by `ritz_buckling` (Whitney Sections 6.5 and 6.6, Eq. 6.38; the Galerkin and Ritz forms coincide for this series). With $`w = \sum_{m,n=1}^{M} W_{mn}\sin\alpha_m x \sin\beta_n y`$, the bending energy $`\tfrac12\int \boldsymbol{\kappa}^T\mathbf{D}\boldsymbol{\kappa}\,dA`$ and the work of the in-plane loads give
 
