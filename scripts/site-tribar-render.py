@@ -2,16 +2,16 @@
 # requires-python = "==3.13.*"
 # dependencies = ["bpy==5.3.1", "numpy", "pillow"]
 # ///
-"""Renders the hero's triangle as a studio photograph (ADR-0228 amendment 6): the logo's Penrose triangle as a moulded
-part in 2x2 twill carbon under a clear coat, path traced (Blender's Cycles, on the processor). Nothing here is a
+"""Renders the hero's triangle as a studio photograph (ADR-0228 amendments 6 and 8): the logo's Penrose triangle as a
+moulded part in 2x2 twill carbon under a clear coat, path traced (Blender's Cycles, on the processor). Nothing here is a
 photograph, so nothing is licensed.
 
     uv run scripts/site-tribar-render.py
 
 writes public/assets/site/tribar-photo.webp, 1830 by 1710 px and cut out, and the same picture four more times with the
-studio's light moved left, right, up and down (tribar-photo-left.webp and so on): about four minutes a picture on four
-cores, and the first run fetches Blender as a Python module, about 430 MB. `--light` makes one of the five; with it,
-`--out`, `--res` (pixels to a beam's side) and `--samples` make a smaller or a quicker picture somewhere else.
+light moved left, right, up and down (tribar-photo-left.webp and so on): about five minutes a picture on four cores, and
+the first run fetches Blender as a Python module, about 430 MB. `--light` makes one of the five; with it, `--out`, `--res`
+(pixels to a beam's side) and `--samples` make a smaller or a quicker picture somewhere else.
 
 The shape is the logo's: three square beams, each running on from the last one's end at a right angle, and a fourth short
 piece nearer the eye, cut by a plane that holds the view's direction, which closes the corner no solid can close. It is
@@ -22,11 +22,19 @@ across the view's direction, which leaves the closing of the corner as it was.
 A path tracer would show that the triangle cannot be built: the piece that closes it is nearer the eye than the beam it
 runs into, so a light at a place would light the two differently, and each beam would shadow and mirror the others. So:
 
-  - every light is the same all along the view's direction: a soft box here is a band of light that runs that way without
-    an end, and what a point of the object mirrors then depends on where it is on the picture, never on how near it is;
+  - every light is the same at every depth: the far light depends on direction alone, and a soft box is a band of light
+    that runs along the view's direction without an end, so what a point of the object mirrors depends on where it is on
+    the picture and which way its face looks, never on how near it is;
   - no piece casts a shadow on another, or is mirrored in another.
 
 The corner that cannot be built is then lit exactly as the two that can.
+
+It has to read as a solid all the same (amendment 8: lit from below and evenly, it read as a flat drawing). Three things
+do that, and none of them depends on depth. The light comes from the upper left, so the three kinds of face the eye sees
+take three tones: top, side, side in shade. The beams' edges are rounded wide enough to take a clean line of light. And
+where a beam stands on the end of the last one, the face it stands on is shaded toward that corner, by a rule worked
+out from where a point is along its own beam (see carbon): each beam has one such face, and the piece that closes the
+triangle follows the same rule, so the three corners are shaded alike.
 
 The cloth is a 2x2 twill built as a surface, not painted: two families of tows, each a height that goes over two and under
 two, and at every point the higher of the two is the one seen. The tows are not perfect: each wanders a little from its
@@ -53,8 +61,8 @@ OUT = ROOT / "public" / "assets" / "site" / "tribar-photo.webp"
 W = 1.0  # a beam's side
 L = 5.0  # the triangle's side, corner to corner
 RUN = L - W
-EDGE = 0.05  # the rounding of a beam's edges, as a share of its side
-TOWS = 12  # tows across a beam's side: three repeats of the twill, so the cloth meets itself at every joint
+EDGE = 0.07  # the rounding of a beam's edges, as a share of its side: wide enough to take a line of light
+TOWS = 16  # tows across a beam's side: four repeats of the twill, so the cloth meets itself at every joint
 WEAVE_TOWS = 16  # tows each way in the cloth's pictures; a multiple of the twill's period, 4
 WEAVE_SIZE = 2048
 WEAVE_SEED = 11
@@ -71,24 +79,43 @@ PIVOT = Vector((5 * L / 6 - W / 3, L / 2, L / 6 + W / 3))
 # The logo's triangle turns the other way round from the one built here: the picture mirrored left to right.
 MIRROR = Matrix(((-1 / 3, 2 / 3, 2 / 3), (2 / 3, 2 / 3, -1 / 3), (2 / 3, -1 / 3, 2 / 3)))
 
-# The studio. Each soft box is a band of light at `angle` degrees round the object as the picture sees it (0 to the right,
-# 90 up), `away` beam sides from its middle and `width` wide; `soft` is the share of its half width that fades out at each
-# edge. A face mirrors a box as a band across itself, so each of the three kinds of face (they look up and right, left,
-# and down and right) has a box near its own direction, of its own strength: one face of each beam takes a sheen that
-# falls off along it, the other stays dark and shows its cloth. The three narrow ones are what the rounded edges catch.
+# The light, from the upper left. Seen along (1, 1, 1) the object shows three kinds of face: they look up and right (along
+# y, before the mirror), left (along x) and down and right (along z). To read as a solid each kind takes a tone of its
+# own: the first is the lit top, the second the side, the third the side in shade. Two kinds of light give that, and both
+# are the same at every depth, so the corner that cannot be built is lit as the two that can (see above).
+#
+# The far light is the room's ceiling: it depends on direction alone. For each kind of face, a strip of light round the
+# direction that face mirrors to the eye (its strength, half width and half length in degrees, and the axis of the tows
+# it lies across, which draw it out, so the two families of tows take it differently), and a wide fill round the same
+# direction (strength, inner and outer half angle).
+FAR = {
+    "y": {"strip": (0.7, 6, 40), "tow": "x", "fill": (0.04, 25, 72)},
+    "x": {"strip": (0.25, 6, 40), "tow": "z", "fill": (0.02, 25, 72)},
+    "z": {"strip": (0.1, 6, 40), "tow": "y", "fill": (0.01, 25, 72)},
+}
+# The rounded edge between two kinds of face mirrors a direction between theirs: a narrow light there (strength, inner and
+# outer half angle) is the clean line of light along each edge the eye sees from in front.
+RIM = {"yz": (12.0, 3, 10), "xz": (8.0, 3, 10), "xy": (12.0, 3, 10)}
+# The soft boxes: each a band of light for one kind of face, `away` beam sides from the picture's middle the way that
+# face looks on the picture (`toward`, in degrees: 0 right, 90 up), `offset` to the left of that line and `width` wide;
+# `soft` is the share of its half width that fades out at each edge. A face mirrors its box as a band across the picture,
+# so the sheen rises and falls along each face, which a far light alone cannot do.
 STUDIO = (
-    {"angle": 82, "away": 4.6, "width": 2.8, "power": 6.5, "soft": 1.0},
-    {"angle": 158, "away": 5.2, "width": 2.8, "power": 3.4, "soft": 1.0},
-    {"angle": 292, "away": 5.2, "width": 2.6, "power": 2.0, "soft": 1.0},
-    {"angle": 125, "away": 9.0, "width": 0.6, "power": 22.0, "soft": 0.6},
-    {"angle": 355, "away": 9.0, "width": 0.6, "power": 10.0, "soft": 0.6},
-    {"angle": 235, "away": 9.0, "width": 0.6, "power": 5.0, "soft": 0.6},
+    {"toward": 60, "offset": -1.7, "away": 7.0, "width": 2.8, "power": 2.8, "soft": 0.75},
+    {"toward": 180, "offset": -1.3, "away": 7.0, "width": 2.8, "power": 1.1, "soft": 0.75},
+    {"toward": -60, "offset": -1.5, "away": 7.0, "width": 2.6, "power": 0.5, "soft": 0.75},
 )
-ROOM = 0.045  # the room's own light, from everywhere
+ROOM = 0.03  # the room's own light, from everywhere
+# The shade in the corner where a beam stands on the end of the last one: how deep it is, and how high a wall it is
+# worked out for, in beam sides (see carbon).
+NOOK = 1.2
+NOOK_WALL = 1.2
+SWELL = 0.3  # the slow unevenness of a laid-up face, which lets the sheen wander a little
 # The same picture with the whole studio moved a little across the picture: left, right, up and down. The page lays them
 # over the first and shows each as far as the pointer is that way, so the light goes with the pointer over the carbon
 # (components/site/hero.tsx). Moving the boxes across the picture keeps them the same along the view's direction.
 REACH = 1.0  # how far the studio is moved, in beam sides
+TILT = 7.0  # and how far the far light is turned with it, in degrees
 LIGHTS = {"": (0.0, 0.0), "left": (-REACH, 0.0), "right": (REACH, 0.0), "up": (0.0, REACH), "down": (0.0, -REACH)}
 FIBER = 0.16  # how much light a fiber gives back
 
@@ -194,11 +221,18 @@ def beam(scene, name: str, place, turn: int, cut: bool = False):
             edge.smooth = False  # the cut is a sharp edge: its face must not bend the faces it meets
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     laid = bm.loops.layers.uv.new("cloth")
+    nook = bm.loops.layers.uv.new("nook")
     for face in bm.faces:
         axis = max(range(3), key=lambda index: abs(face.normal[index]))
+        # The next beam stands on this one's far end, on the side its second axis looks. For the shade in that corner:
+        # how far along the beam a point is, and how far its face looks that way. And whether the face is one of the
+        # beam's four flat ones (1) or part of a rounded edge (0): the cloth's relief is for the flat ones.
+        looks = max(0.0, face.normal[1]) ** 2
+        flat = 1.0 if max(abs(part) for part in face.normal) > 0.999 else 0.0
         for loop in face.loops:
             x, y, z = loop.vert.co
             loop[laid].uv = ((y, z), (z, x), (x, y))[axis]
+            loop[nook].uv = (x / L, 0.25 * looks + 0.5 * flat)
         face.smooth = True
     for vert in bm.verts:
         a, b, c = vert.co
@@ -259,7 +293,9 @@ def carbon(folder: Path):
     link(rough.outputs["Color"], smoothness.inputs["Value"])
     link(smoothness.outputs["Result"], surface.inputs["Roughness"])
     # the sheen is drawn out across the fibers: a quarter turn between the two families of tows
-    surface.inputs["Anisotropic"].default_value = 0.85
+    drawn = node("ShaderNodeMath")  # on a rounded edge the sheen is not drawn out: the edge takes one clean line of light
+    drawn.operation = "MULTIPLY"
+    drawn.inputs[1].default_value = 0.85
     along = node("ShaderNodeTangent")
     along.direction_type = "UV_MAP"
     along.uv_map = "cloth"
@@ -269,10 +305,45 @@ def carbon(folder: Path):
     quarter.inputs[1].default_value = 0.25
     link(family.outputs["Color"], quarter.inputs[0])
     link(quarter.outputs["Value"], surface.inputs["Anisotropic Rotation"])
+    # the slow unevenness of a laid-up face: the sheen wanders over it
+    there = node("ShaderNodeNewGeometry")
+    swell = node("ShaderNodeTexNoise")
+    swell.inputs["Scale"].default_value = 0.9
+    swell.inputs["Detail"].default_value = 1.0
+    link(there.outputs["Position"], swell.inputs["Vector"])
+    uneven = node("ShaderNodeBump")
+    uneven.inputs["Strength"].default_value = SWELL
+    uneven.inputs["Distance"].default_value = 0.25
+    link(swell.outputs[0], uneven.inputs["Height"])
+    # where a point is along its beam, how far its face looks at the next beam, and whether the face is a flat one
+    corner = node("ShaderNodeUVMap")
+    corner.uv_map = "nook"
+    packed = node("ShaderNodeSeparateXYZ")
+    link(corner.outputs["UV"], packed.inputs["Vector"])
+    is_flat = node("ShaderNodeMath")
+    is_flat.operation = "GREATER_THAN"
+    is_flat.inputs[1].default_value = 0.4
+    link(packed.outputs["Y"], is_flat.inputs[0])
+    looks = node("ShaderNodeMath")  # 4 * (y - 0.5 * flat)
+    looks.operation = "MULTIPLY_ADD"
+    looks.inputs[1].default_value = -2.0
+    link(is_flat.outputs["Value"], looks.inputs[0])
+    four = node("ShaderNodeMath")
+    four.operation = "MULTIPLY"
+    four.inputs[1].default_value = 4.0
+    link(packed.outputs["Y"], four.inputs[0])
+    link(four.outputs["Value"], looks.inputs[2])
+    link(is_flat.outputs["Value"], drawn.inputs[0])
+    link(drawn.outputs["Value"], surface.inputs["Anisotropic"])
+    relief_strength = node("ShaderNodeMath")
+    relief_strength.operation = "MULTIPLY"
+    relief_strength.inputs[1].default_value = 0.55
+    link(is_flat.outputs["Value"], relief_strength.inputs[0])
     relief = node("ShaderNodeBump")
-    relief.inputs["Strength"].default_value = 0.55
+    link(relief_strength.outputs["Value"], relief.inputs["Strength"])
     relief.inputs["Distance"].default_value = 0.012
     link(height.outputs["Color"], relief.inputs["Height"])
+    link(uneven.outputs["Normal"], relief.inputs["Normal"])
     link(relief.outputs["Normal"], surface.inputs["Normal"])
 
     # the resin: clear and smooth, with a tenth of the cloth's relief printed through and the slow waviness of a cured face
@@ -294,18 +365,70 @@ def carbon(folder: Path):
     link(height.outputs["Color"], through.inputs[0])
     link(waviness.outputs["Value"], through.inputs[2])
     face = node("ShaderNodeBump")
-    face.inputs["Strength"].default_value = 0.25
+    coat_strength = node("ShaderNodeMath")
+    coat_strength.operation = "MULTIPLY"
+    coat_strength.inputs[1].default_value = 0.25
+    link(is_flat.outputs["Value"], coat_strength.inputs[0])
+    link(coat_strength.outputs["Value"], face.inputs["Strength"])
     face.inputs["Distance"].default_value = 0.012
     link(through.outputs["Value"], face.inputs["Height"])
     link(face.outputs["Normal"], surface.inputs["Coat Normal"])
+
+    # The shade in the corner where the next beam stands on this one: the share of the sky that beam hides from a point
+    # `far` beam sides from it, as a wall NOOK_WALL high would. Worked out, not traced: no piece shadows another here
+    # (see the top of the file), and the piece that closes the triangle takes the same shade by the same rule.
+    far = node("ShaderNodeMath")  # RUN - x, in beam sides, never less than nothing
+    far.operation = "MULTIPLY_ADD"
+    far.inputs[1].default_value = -L
+    far.inputs[2].default_value = RUN
+    link(packed.outputs["X"], far.inputs[0])
+    near = node("ShaderNodeMath")
+    near.operation = "MAXIMUM"
+    near.inputs[1].default_value = 0.0
+    link(far.outputs["Value"], near.inputs[0])
+    square = node("ShaderNodeMath")
+    square.operation = "MULTIPLY_ADD"
+    square.inputs[2].default_value = NOOK_WALL**2
+    link(near.outputs["Value"], square.inputs[0])
+    link(near.outputs["Value"], square.inputs[1])
+    root = node("ShaderNodeMath")
+    root.operation = "SQRT"
+    link(square.outputs["Value"], root.inputs[0])
+    ratio = node("ShaderNodeMath")
+    ratio.operation = "DIVIDE"
+    link(near.outputs["Value"], ratio.inputs[0])
+    link(root.outputs["Value"], ratio.inputs[1])
+    hidden = node("ShaderNodeMath")  # NOOK / 2 * (1 - ratio)
+    hidden.operation = "MULTIPLY_ADD"
+    hidden.inputs[1].default_value = -NOOK / 2
+    hidden.inputs[2].default_value = NOOK / 2
+    link(ratio.outputs["Value"], hidden.inputs[0])
+    shade = node("ShaderNodeMath")
+    shade.operation = "MULTIPLY"
+    shade.use_clamp = True
+    link(hidden.outputs["Value"], shade.inputs[0])
+    link(looks.outputs["Value"], shade.inputs[1])
+    dark = node("ShaderNodeBsdfDiffuse")
+    dark.inputs["Color"].default_value = (0, 0, 0, 1)
+    shaded = node("ShaderNodeMixShader")
+    link(shade.outputs["Value"], shaded.inputs["Fac"])
+    link(surface.outputs["BSDF"], shaded.inputs[1])
+    link(dark.outputs["BSDF"], shaded.inputs[2])
+    out = next(n for n in tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial")
+    for wire in list(out.inputs["Surface"].links):
+        tree.links.remove(wire)
+    link(shaded.outputs["Shader"], out.inputs["Surface"])
     return material
 
 
-def soft_box(scene, name: str, moved, angle: float, away: float, width: float, power: float, soft: float) -> None:
-    """A band of light that is the same all along the view's direction (see STUDIO), `moved` across the picture."""
-    turn = math.radians(angle)
-    middle = SIDE * (math.cos(turn) * away + moved[0]) + UP * (math.sin(turn) * away + moved[1])
+def soft_box(scene, name: str, moved, toward: float, offset: float, away: float, width: float, power: float, soft: float) -> None:
+    """A band of light that is the same all along the view's direction (see STUDIO), `moved` across the picture. It
+    stands `away` beam sides from the picture's middle the way `toward` (degrees: 0 right, 90 up), `offset` to the
+    left of that line, and lies across it."""
+    turn = math.radians(toward)
+    ahead = SIDE * math.cos(turn) + UP * math.sin(turn)
     across = SIDE * -math.sin(turn) + UP * math.cos(turn)
+    middle = ahead * away + across * offset + SIDE * moved[0] + UP * moved[1]
     half, far = width / 2, 600.0
     corners = [middle - across * half - EYE * far, middle + across * half - EYE * far, middle + across * half + EYE * far, middle - across * half + EYE * far]
     mesh = bpy.data.meshes.new(name)
@@ -321,8 +444,13 @@ def soft_box(scene, name: str, moved, angle: float, away: float, width: float, p
     tree = material.node_tree
     tree.nodes.clear()
     node, link = tree.nodes.new, tree.links.new
+    # the band gives its light and hides nothing: the far light behind it is still seen through it
     light = node("ShaderNodeEmission")
-    link(light.outputs["Emission"], node("ShaderNodeOutputMaterial").inputs["Surface"])
+    clear = node("ShaderNodeBsdfTransparent")
+    both = node("ShaderNodeAddShader")
+    link(light.outputs["Emission"], both.inputs[0])
+    link(clear.outputs["BSDF"], both.inputs[1])
+    link(both.outputs["Shader"], node("ShaderNodeOutputMaterial").inputs["Surface"])
     where = node("ShaderNodeUVMap")
     where.uv_map = "across"
     parts = node("ShaderNodeSeparateXYZ")
@@ -352,6 +480,7 @@ def render(out: Path, res: int, samples: int, moved=(0.0, 0.0)) -> None:
     cycles.adaptive_threshold = 0.01
     cycles.use_denoising = True
     cycles.max_bounces, cycles.glossy_bounces, cycles.diffuse_bounces = 6, 4, 2
+    cycles.transparent_max_bounces = 8
     cycles.sample_clamp_indirect = 8
     cycles.pixel_filter_type = "BLACKMAN_HARRIS"
     scene.render.film_transparent = True  # the picture is cut out: the page's own ground is under it
@@ -388,7 +517,89 @@ def render(out: Path, res: int, samples: int, moved=(0.0, 0.0)) -> None:
             soft_box(scene, f"soft box {index}", moved, **box)
         room = bpy.data.worlds.new("room")
         room.use_nodes = True
-        room.node_tree.nodes["Background"].inputs["Color"].default_value = (ROOM, ROOM, ROOM, 1)
+        tree = room.node_tree
+        node, link = tree.nodes.new, tree.links.new
+        ground = tree.nodes["Background"]
+        ground.inputs["Color"].default_value = (1, 1, 1, 1)
+        where = node("ShaderNodeTexCoord")
+        axes = {"x": MIRROR @ Vector((1, 0, 0)), "y": MIRROR @ Vector((0, 1, 0)), "z": MIRROR @ Vector((0, 0, 1))}
+        turn = Matrix.Rotation(math.radians(-TILT * moved[0]), 3, UP) @ Matrix.Rotation(math.radians(TILT * moved[1]), 3, SIDE)
+
+        def mirrored(names: str) -> Vector:
+            normal = sum((axes[name] for name in names), Vector()).normalized()
+            return (turn @ (2 * normal.dot(EYE) * normal - EYE)).normalized()
+
+        def toward(aim: Vector):
+            dot = node("ShaderNodeVectorMath")
+            dot.operation = "DOT_PRODUCT"
+            dot.inputs[1].default_value = aim
+            link(where.outputs["Generated"], dot.inputs[0])
+            return dot.outputs["Value"]
+
+        def eased(value, low: float, high: float, power: float):
+            """`power` where `value` is over `high`, nothing under `low`."""
+            lobe = node("ShaderNodeMapRange")
+            lobe.interpolation_type = "SMOOTHERSTEP"
+            lobe.inputs["From Min"].default_value = low
+            lobe.inputs["From Max"].default_value = high
+            lobe.inputs["To Min"].default_value = 0.0
+            lobe.inputs["To Max"].default_value = power
+            link(value, lobe.inputs["Value"])
+            return lobe.outputs["Result"]
+
+        def round_lobe(aim: Vector, power: float, inner: float, outer: float):
+            return eased(toward(aim), math.cos(math.radians(outer)), math.cos(math.radians(inner)), power)
+
+        def strip(aim: Vector, tow: Vector, power: float, half_width: float, half_length: float):
+            """A strip of light round `aim`, long the way a tow along `tow` draws the light out, narrow the other way."""
+            long = (turn @ tow).cross(aim).normalized()
+            short = aim.cross(long).normalized()
+            front = toward(aim)
+
+            def off(axis: Vector, half: float):
+                angle = node("ShaderNodeMath")
+                angle.operation = "ARCTAN2"
+                link(toward(axis), angle.inputs[0])
+                link(front, angle.inputs[1])
+                size = node("ShaderNodeMath")
+                size.operation = "ABSOLUTE"
+                link(angle.outputs["Value"], size.inputs[0])
+                # full inside 0.55 of the half size, gone at 1.25 of it
+                return eased(size.outputs["Value"], math.radians(half * 1.25), math.radians(half * 0.55), 1.0)
+
+            both = node("ShaderNodeMath")
+            both.operation = "MULTIPLY"
+            link(off(long, half_length), both.inputs[0])
+            link(off(short, half_width), both.inputs[1])
+            ahead = eased(front, 0.0, 0.2, power)
+            out = node("ShaderNodeMath")
+            out.operation = "MULTIPLY"
+            link(both.outputs["Value"], out.inputs[0])
+            link(ahead, out.inputs[1])
+            return out.outputs["Value"]
+
+        parts = []
+        for name, light in FAR.items():
+            aim = mirrored(name)
+            if light["strip"][0] > 0:
+                parts.append(strip(aim, axes[light["tow"]], *light["strip"]))
+            if light["fill"][0] > 0:
+                parts.append(round_lobe(aim, *light["fill"]))
+        for names, (power, inner, outer) in RIM.items():
+            if power > 0:
+                parts.append(round_lobe(mirrored(names), power, inner, outer))
+        total = parts[0]
+        for part in parts[1:]:
+            add = node("ShaderNodeMath")
+            add.operation = "ADD"
+            link(total, add.inputs[0])
+            link(part, add.inputs[1])
+            total = add.outputs["Value"]
+        base = node("ShaderNodeMath")
+        base.operation = "ADD"
+        base.inputs[1].default_value = ROOM
+        link(total, base.inputs[0])
+        link(base.outputs["Value"], ground.inputs["Strength"])
         scene.world = room
 
         scene.render.filepath = str(folder / "render.png")

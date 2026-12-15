@@ -103,6 +103,34 @@ test("the light goes with the pointer: each moved picture is shown as far as the
   assert.match(readFileSync("app/site.css", "utf8"), /\.an-object-light \{\s+opacity: 0;\s+\}/);
 });
 
+// The lead, 2026-12-15, of the render on the page: "this should be 3 dimensional too. its 2d flat rn" (ADR-0228
+// amendment 8). It was lit from below and evenly. The render is the same shape, lit to read as a solid.
+
+test("the triangle is lit as a solid: three tones from the upper left, a shaded corner on each beam, a ground it stands apart from", () => {
+  const render = readFileSync("scripts/site-tribar-render.py", "utf8");
+  // the faces that look up take the most light, the faces that look left less, the faces that look down the least:
+  // from far off, and from the soft boxes
+  const far = [...render.matchAll(/^    "([xyz])": \{"strip": \(([\d.]+),/gm)].map((found) => [found[1], Number(found[2])] as const);
+  const strip = Object.fromEntries(far);
+  assert.equal(far.length, 3);
+  assert.ok(strip.y > strip.x && strip.x > strip.z && strip.z > 0, JSON.stringify(strip));
+  const boxes = [...render.matchAll(/^    \{"toward": (-?\d+), .*"power": ([\d.]+),/gm)].map((found) => [Number(found[1]), Number(found[2])]);
+  assert.deepEqual(boxes.map(([toward]) => toward), [60, 180, -60], "one box to a kind of face: up and right, left, down and right");
+  assert.ok(boxes[0][1] > boxes[1][1] && boxes[1][1] > boxes[2][1]);
+  // a box gives its light and hides nothing, so the far light and the boxes add without an edge between them
+  assert.match(render, /ShaderNodeBsdfTransparent/);
+  // the corner's shade is worked out from where a point is along its own beam; nothing is traced between the pieces,
+  // so the corner that cannot be built is shaded as the two that can
+  assert.match(render, /^NOOK = [\d.]+$/m);
+  assert.match(render, /corner\.uv_map = "nook"/);
+  assert.match(render, /part\.visible_shadow = part\.visible_glossy = part\.visible_diffuse = part\.visible_transmission = False/);
+  // the ground's shadow is not part of what leans: it slides the other way
+  const sheet = readFileSync("app/site.css", "utf8");
+  const shadow = /\.an-object-shadow \{([^}]*)\}/.exec(sheet)?.[1] ?? "";
+  assert.match(shadow, /transform: translateX\(calc\(-50% \+ var\(--lean-x, 0\) \* -\d+px\)\)/);
+  assert.match(readFileSync("components/site/hero.tsx", "utf8"), /<span className="an-object-shadow" aria-hidden="true" \/>\s*\{[^}]*\}\s*<div className="an-object-tilt">/);
+});
+
 // The lead's review of 2026-12-14 (ADR-0228 amendment 4): the hero and the problem are not one long scroll. On a wide
 // window the stage is held, and its words change in place at the beats of the scroll.
 

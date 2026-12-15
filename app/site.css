@@ -731,20 +731,24 @@ html[data-an-seen] .an-stage {
 .an-object-light {
   opacity: 0;
 }
+/* The ground under it (amendment 8: the object has to read as a solid). The render's light comes from the upper left, so
+ * the shadow lies a little to the right of the object's middle, dense where the object is nearest the ground and soft
+ * round that. It is not part of what leans: as the picture leans to the pointer the shadow slides a few pixels the other
+ * way, so the two are seen to be apart. */
 .an-object-shadow {
   position: absolute;
-  left: 50%;
-  bottom: 13%;
-  width: min(62%, 560px);
-  height: 7%;
-  transform: translateX(-50%);
-  background: radial-gradient(closest-side, rgba(15, 17, 21, 0.3), rgba(15, 17, 21, 0));
-  filter: blur(10px);
+  left: 52%;
+  bottom: 12.5%;
+  width: min(74%, 660px);
+  height: 8.5%;
+  transform: translateX(calc(-50% + var(--lean-x, 0) * -12px)) translateY(calc(var(--lean-y, 0) * -4px));
+  background: radial-gradient(closest-side, rgba(15, 17, 21, 0.46), rgba(15, 17, 21, 0.2) 48%, rgba(15, 17, 21, 0));
+  filter: blur(11px);
 }
 @media (min-width: 900px) {
   /* the frame fits the triangle closely here, so the shadow lies nearer the frame's foot to stay as far under it */
   .an-object-shadow {
-    bottom: 8.5%;
+    bottom: 9%;
   }
 }
 /* The hero's parts come in after the opening. */
