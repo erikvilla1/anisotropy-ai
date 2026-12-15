@@ -666,7 +666,24 @@ def asked_back_reason(question: str, sentence: str, shown: Shown = NONE_SHOWN) -
         return f"the question back decides (“{decided}”): it only asks which one is meant"
     if asks_a_result(question):
         return RESULT_ASKED_BACK
+    if asks_of_commas(question, sentence):
+        return COMMAS_ASKED_BACK
     return None
+
+
+_COMMAS_ASKED = re.compile(r"\bcommas?\b", re.IGNORECASE)
+COMMAS_ASKED_BACK = ("the question back asks what the commas mean: a comma between two digits with no space, in a number that has its "
+                     "unit or its name, is a decimal comma (135,5 is 135.5); read the values so and plan the steps")
+
+
+def asks_of_commas(question: str, sentence: str) -> bool:
+    """Whether a question back asks how the sentence's commas are to be read where they can be read one way only (ADR-0139 amendment
+    5): the sentence writes numbers with a comma between digits, none of them with exactly three digits after it (which a thousands
+    separator would also give, so that question stands), and `comma_numbers` already leaves out a list and a layup in brackets."""
+    if not _COMMAS_ASKED.search(question):
+        return False
+    found = _COMMA_NUMBER.findall(sentence)
+    return bool(found) and all(len(part) != 3 for _, part in found)
 
 
 # A question back that asks the engineer for what the work is to find ("How far does the cover deflect at its centre?", "Will the bracket
