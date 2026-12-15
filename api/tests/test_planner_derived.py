@@ -130,7 +130,7 @@ SHARED = "Lay the plate up as six plies of equal thickness, 3 mm thick in total,
 
 
 @needs_test_database
-def test_a_plan_with_a_worked_out_value_is_answered_and_shows_its_working(planning, monkeypatch):
+def test_a_plan_with_a_worked_out_value_is_answered_and_shows_its_working(planning, monkeypatch):  # noqa: F811  (the fixture, imported above)
     """ADR-0207 amendment 2: a step whose value the server worked out is part of the plan the API answers, the working on that step
     alone; before, the answer could not be written and the request failed with a server error."""
     plies = with_derived("stack", "six plies of equal thickness", derived("share", "3 mm thick in total", "six plies of equal thickness"),
