@@ -127,3 +127,21 @@
 **Why (evidence).** The check thread's runs on #445 (the exam) and on #449 (the whole-model question): the client's own words, kept with the run. The fix is checked by the real-model run of the two touched banks, fea-exam and part-tools: on #450's first probe "just pick a support" went from fail to hold; "can I trust the stress right under the point load?" answered from the references without reading the model, so the trust clause was added.
 
 **Consequences.** A request to choose for the engineer is still refused, now with the reason the model reads: what the supports leave free. Answers from the reading carry their basis.
+
+## Amendment 6, 2026-12-15 (a part the solve held only as a whole stands as held; not yet confirmed by the founder)
+
+**Context.** The practice loop's third re-score, on main after ADR-0169 amendment 17: a strip pulled from both ends with nothing else
+holding it was solved, held only against moving as a whole, yet its answer said "the supports leave the part free to move ...: the
+solver held it by its numbers alone, so this answer is not one to use; hold one more edge", and its second solver "stopped on a fault
+of its own". The standing's `held` read the setup's supports alone (`part_reading`'s rigid body check), which knows nothing of the
+holds the solve adds where no load does work (`part_rigid`, ADR-0169 amendments 10 and 17); and the reactions of a sheet loaded in its
+plane joined the supports' nodes, of which there were none.
+
+**Decision.** `held` passes where the reading finds the part free, no load pushes it that way, and the result carries a passed
+`held as a whole` check: "the loads balance one another where the supports leave the part free, so the solve held it only against
+moving as a whole, at the fewest points, where the holds carry no force and change no stress"; the opening says "it is held against
+moving as a whole where its loads balance". A part free where a load pushes it fails as before. `part_solve` reads a part with no
+support's reactions as none (its plane reactions and `support_reactions`), so the second solver solves and compares it.
+
+**Evidence.** `fea/tests/test_part_held_nowhere.py`: a made-up 250 by 40 mm strip pulled from both ends stands trusted with `held`
+passed, and its second solver agrees.
