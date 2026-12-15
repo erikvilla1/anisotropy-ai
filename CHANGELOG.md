@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Fixed
+- Places asked of one result at once no longer answer "These results are no longer available": a job's stored fields are fetched to a name of their own, decoded there and only then moved into place, so no reader finds them half written or moved away (ADR-0181 amendment 3).
 - On the bonded joint's page, places named along every step (the middle, thirds or quarter points) set how many equal parts each step's stations divide it into, a question of the shear at a step's start, middle and end is answered with the stations, and "what does it leave out" is planned and answered with what the hand calculation leaves out; a forces question naming the joint's start beside every step's end is answered at every boundary, not at the start alone (ADR-0184 amendment 7).
 
 ### Fixed
