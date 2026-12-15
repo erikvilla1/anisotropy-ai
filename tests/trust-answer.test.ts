@@ -57,6 +57,17 @@ test("a laminate thick for a shell is the model's own limit: said under the head
   assert.equal(trustAnswer(trust, printed, "has the mesh converged?").title, "Yes for the mesh: every value followed has settled.");
 });
 
+test("a plan's answer step asks in its own words, and the same answer is given: the model's limit first on a thick laminate", () => {
+  for (const ask of ["How far can each of these values be trusted at this thickness?", "How much can the answers be relied on for the deeper cases?"]) {
+    assert.ok(asksTrust(ask), ask);
+  }
+  const s = SETTLED.summary;
+  const thick: Fields = { ...SETTLED, summary: { ...s, deflection: null, shell_thickness: { shear_share: 1.5, limit: 0.05, thick: true } } as Fields["summary"] };
+  const answer = trustAnswer(trustOf(thick, null, false, null, printed), printed, "How far can each of these values be trusted at this thickness?");
+  assert.equal(answer.lines[0], "But the model itself limits it: the laminate is thick for a shell, so its ply stresses can be off by several percent.");
+  assert.ok(!asksTrust("the plate relies on the edge holds"));
+});
+
 test("a preview, a result with no study and no result at all each say so, never a verdict of the mesh", () => {
   assert.equal(said(SETTLED, "", null, true).title, "Not known from a preview");
   const none: Fields = { ...SETTLED, summary: { ...SETTLED.summary, plate_study: null, deflection: null } as Fields["summary"] };
