@@ -83,6 +83,24 @@
    "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
   },
   {
+   "ask": "which adhesive gives the higher elastic limit load?",
+   "kind": "which",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "386.1 N/mm, the elastic limit load",
+    "says": [
+     "its elastic limit is 386.1 N/mm"
+    ],
+    "never": [
+     "highest elastic limit is"
+    ]
+   },
+   "source": "with one adhesive there is no higher to name; with several the answer names it first (tests/joint-chat.test.ts), ADR-0184 amendment 8, 2026-12-15"
+  },
+  {
    "ask": "Is the adhesive still elastic at this load?",
    "kind": "yes-no",
    "style": "plain",
