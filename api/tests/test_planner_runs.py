@@ -670,3 +670,21 @@ def test_a_report_that_changes_nothing_writes_nothing(running, monkeypatch):
     assert row_of(running.engine, plan_id).updated_at == reported
     assert running.client.get(route).json()["steps"][4]["note"] == "every check passes"
     assert row_of(running.engine, plan_id).updated_at == reported  # a read with nothing to settle
+
+
+@needs_test_database
+def test_a_qa_report_with_a_long_note_ends_its_step_and_the_plan_goes_on(running, monkeypatch):
+    # ADR-0144 amendment 22: a QA line longer than a note keeps (a second solver's list of values) was refused (422), left the QA planned
+    # and the plan waiting on it for good; it is kept, shortened, and the plan reaches its end
+    from anisotropy_api.schemas import STEP_NOTE_LIMIT
+
+    route, approval = approved(running, monkeypatch)
+    end_job(running, approval["job"]["job_id"])
+    long = "Second solver: 9 of 30 values within 3 %; " + "; ".join(f"value {i} differs by {i + 4} %" for i in range(30))
+    assert len(long) > STEP_NOTE_LIMIT
+    qa = running.client.post(f"{route}/steps/5", json={"state": "done", "note": long})
+    assert qa.status_code == 200, qa.text
+    kept = next(s for s in qa.json()["steps"] if s["n"] == 5)
+    assert kept["state"] == "done" and len(kept["note"]) <= STEP_NOTE_LIMIT and long.startswith(kept["note"][:-1])
+    done = running.client.post(f"{route}/steps/6", json={"state": "done"}).json()
+    assert done["state"] == "done" and states(done) == ["done"] * 6

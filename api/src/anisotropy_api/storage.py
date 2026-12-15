@@ -36,6 +36,7 @@ import json
 import re
 import shutil
 import tempfile
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 from typing import Callable, Protocol
@@ -96,6 +97,19 @@ def ungzip_in_place(path: Path) -> None:
         plain.replace(path)
     finally:
         plain.unlink(missing_ok=True)
+
+
+def fetch_whole(store: "ObjectStore", key: str, path: Path) -> None:
+    """An object fetched to a name of its own beside `path`, decoded there and only then moved onto `path`, so readers that ask for the
+    same file at once each find it whole or not at all: a file fetched straight onto a shared name could be read half written, or lose its
+    decoded copy to another fetch's (ADR-0181 amendment 3)."""
+    part = path.with_name(f".{uuid.uuid4().hex}-{path.name}")  # its suffix kept, so a gzipped JSON file is still decoded
+    try:
+        store.get(key, part)
+        ungzip_in_place(part)
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def disposition(path: Path) -> str | None:

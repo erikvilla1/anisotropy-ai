@@ -91,6 +91,30 @@
 
 **Evidence.** `cd fea && uv run pytest tests/test_places.py`: 23 passed (2026-12-09), with a share of the thickness placed on the plies, the surfaces named, and a ply named with a height that is not in it refused. `cd api && uv run pytest tests/test_result_questions.py tests/test_assistant_questions.py tests/test_places_api.py`: 123 passed, 1 skipped, with eight plate places kept and six heights refused (a number the message does not write, outside the laminate, unreadable, a laminate mean with a height, a ply's stress with neither). `npx tsx --test tests/place-answer.test.ts tests/assistant-questions.test.ts`: the page's words, and eight new questions in the `result-places` bank on the solved plate with shear through the thickness. What a model makes of the new questions is UNVERIFIED until the Assistant check runs the bank.
 
+## Amendment 3, 2026-12-15 (one result's fields, fetched for several places asked at once, are fetched whole before they are read)
+
+**Context.** Found on the live site, 2026-12-15. A plan's answer steps ask this route for several places of one result at about the same time. On the hosted API a job's fields come back from the object store to one shared name on the disk, and a JSON file stored gzipped is decoded in place there. Three places were asked within 300 ms of each other. The first and third answered 404 ("These results are no longer available") and the second answered 200. Each request found no file and fetched its own copy onto the shared name. One fetch's decoded copy was then moved away under another, which found no file. The same requests asked one at a time of the same fields all answer (checked with the studio tool's place reader).
+
+**Options.**
+1. *A lock around the fetch.* Rejected as the only change: it holds within one process, and the hosted API may run several.
+2. *Fetch to a name of its own beside the shared one, decode it there, and only then move it onto the shared name (chosen).* A move on one disk is whole, so every reader finds the whole file or none, in any number of processes. Two readers may fetch the same file once each; the second move replaces a whole file with the same whole file.
+
+**Decision.** Option 2, `storage.fetch_whole`, used where a job's stored file is read back (`CouponJobs.output_file`).
+
+**Evidence.** `api/tests/test_storage.py`: six readers ask at once for a file a slow store hands out gzipped, in two halves. Every reader gets the whole JSON, and nothing is left beside it. The same test run with the old fetch onto the shared name fails each time (3 of 3 runs).
+
+## Amendment 4, 2026-12-15 (the middle of a straight edge, named by the one coordinate it lies at; follows amendment 3)
+
+**Context.** Found on the live site, 2026-12-15. A plan's answer step asked for a shear stress through the thickness halfway along a plate's edge, the edge named by the one coordinate it lies at. The places on offer were a point by both coordinates, the centre, and lines and a hole's places. The message wrote only the edge's own coordinate, and the guard keeps only numbers the message writes, so the model could not place the point. It asked back where the middle was, and the step answered that no value was given for that point.
+
+**Options.**
+1. *Send the model the model's size, and let it work out the middle.* Rejected: a model writes no number of its own (ADR-0001), and the guard would rightly refuse it.
+2. *A place of its own, the middle of an edge, named by the one coordinate the edge lies at (chosen).* The model copies that coordinate. The fea package finds the edge, the model's extent at that side, and its middle halfway along the nodes on it. A coordinate that is no side of the model is refused in words, with the model's extent.
+
+**Decision.** Option 2: `edge_middle` among the places the reader offers (`result_questions.PLACES`), read into the fea package's point `{"edge_middle": {"x": a}}` or `{"y": b}` (`places._edge_middle`). Its value is read as at any point there, from the elements that hold it, with any height through the thickness.
+
+**Evidence.** `fea/tests/test_places.py`: on the hand-made mesh, halfway along the edge at x = 0 is the same point and value as the middle of its node set, halfway along y = 20 interpolates a linear displacement exactly, and x = 7, both coordinates, or z are refused in words. `api/tests/test_result_questions.py`: the model's edge and a height are kept in the fea package's words, and both coordinates, neither, or one the message does not write are refused. Two new questions in `tests/assistant-questions/result-places.json`, both made up; the real-model run is pending.
+
 ## Amendment 5, 2026-12-15 (a plan's answer step asks the place reader with the numbers its quote writes; follows amendments 3 and 4)
 
 **Context.** Found on the live site, 2026-12-15. A plan's answer step carries the planner's question and the engineer's words it answers (its quote). The page asked the place reader the question alone. The planner had written the question without a coordinate the engineer gave in brackets, so the reader, which keeps only numbers its message writes, could not place the point and asked back.

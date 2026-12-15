@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, adhesiveLine, adhesiveName, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointHeadline, NOT_A_STRENGTH, stateOf, stepLoadsTable,
+  adherendName, adhesiveLine, adhesiveName, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointHeadline, jointTotals, NOT_A_STRENGTH, stateOf, stepLoadsTable,
   type JointAnswer, type JointBasis, type JointReport, type JointState, type JointTable, type JointTableShown,
 } from "@/lib/joint";
 import { shown, unitText } from "@/lib/repair";
@@ -224,6 +224,7 @@ function Answer({ answer, stale, problem }: { answer: JointAnswer; stale: boolea
           {report.adhesives.map((a, i) => (
             <p key={i} className="cv-answer-note" data-testid="joint-adhesive-line">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}{adhesiveLine(a, report)}.</p>
           ))}
+          {jointTotals(report) ? <p className="cv-answer-note" data-testid="joint-totals">{jointTotals(report)}.</p> : null}
           {limits ? <p className="cv-answer-note" data-testid="joint-not-strength">{NOT_A_STRENGTH}</p> : null}
           <div className="cv-answer-actions">
             {slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}

@@ -586,7 +586,9 @@ def far_field(grid: Grid) -> tuple[float, str]:
 # ------------------------------------------------------------------------------------------------ the entry point
 
 def _point(grid: Grid, spec: Any) -> tuple[tuple[float, float], str]:
-    """A point: [x, y], "centre", {"node": label}, {"element": label} (its centroid), {"middle_of": node set}, or a node set of one node."""
+    """A point: [x, y], "centre", {"node": label}, {"element": label} (its centroid), {"middle_of": node set}, {"edge_middle": {"x": a}}
+    or {"edge_middle": {"y": b}} (halfway along the model's straight edge at that x or y, ADR-0181 amendment 4), or a node set of one
+    node."""
     if isinstance(spec, (list, tuple)) and len(spec) == 2:
         return (float(spec[0]), float(spec[1])), f"({float(spec[0]):g}, {float(spec[1]):g}) {grid.length_unit}"
     if spec == "centre" or spec == "center":
@@ -602,6 +604,8 @@ def _point(grid: Grid, spec: Any) -> tuple[tuple[float, float], str]:
             k = _label_index(grid.element_labels, label, "element")
             c = grid.centroids[k]
             return (float(c[0]), float(c[1])), f"the centroid of element {grid.element_labels[k]}"
+        if "edge_middle" in spec:
+            return _edge_middle(grid, spec["edge_middle"])
         if "middle_of" in spec or "set" in spec:
             name = spec.get("middle_of") or spec.get("set")
             if name in grid.node_sets:
@@ -617,6 +621,26 @@ def _point(grid: Grid, spec: Any) -> tuple[tuple[float, float], str]:
             mid = (float((low[0] + high[0]) / 2), float((low[1] + high[1]) / 2))
             return mid, f"the middle of {name}, ({mid[0]:g}, {mid[1]:g}) {grid.length_unit}"
     raise PlaceError(f"a point is [x, y], \"centre\", a node, an element or the middle of a set, not {spec!r}")
+
+
+def _edge_middle(grid: Grid, edge: Any) -> tuple[tuple[float, float], str]:
+    """The middle of the model's straight edge at x = a or y = b: the edge is the model's extent at that side, its middle halfway along
+    the nodes that lie on it. A coordinate that is no side of the model is refused with the model's extent."""
+    if not isinstance(edge, dict) or len(edge) != 1 or next(iter(edge)) not in ("x", "y"):
+        raise PlaceError("an edge is named by the one coordinate it lies at, x or y")
+    axis = 0 if "x" in edge else 1
+    name = "xy"[axis]
+    at = float(edge[name])
+    low, high = grid.nodes.min(axis=0), grid.nodes.max(axis=0)
+    pad = 1e-6 * max(grid.span, 1.0)
+    if not (abs(at - low[axis]) <= pad or abs(at - high[axis]) <= pad):
+        raise PlaceError(f"{name} = {at:g} {grid.length_unit} is no edge of this model, whose {name} runs from {low[axis]:g} to "
+                         f"{high[axis]:g} {grid.length_unit}")
+    on = grid.nodes[np.abs(grid.nodes[:, axis] - at) <= pad]
+    along = on[:, 1 - axis]
+    middle = float((along.min() + along.max()) / 2)
+    point = (at, middle) if axis == 0 else (middle, at)
+    return point, f"halfway along the edge at {name} = {at:g} {grid.length_unit}, ({point[0]:g}, {point[1]:g}) {grid.length_unit}"
 
 
 def _label_index(labels: list[str], label: str, what: str) -> int:

@@ -65,8 +65,8 @@ export function readRepair(text: string): "start" | "about" | null {
 }
 
 /** A bonded joint's own words (ADR-0184 amendment 3): two parts bonded along a lap, a bonded or adhesive joint, a lap joint or splice,
- * single, double or stepped, a strap joint, an adherend; "jiont" too. */
-const JOINT = /\b(bonded (j(oi|io)nts?|splices?|laps?|connections?)|adhesive(ly bonded)? j(oi|io)nts?|(single|double|step(ped)?)[- ]?lap(ped)?( (j(oi|io)nts?|splices?))?|lap[- ](j(oi|io)nts?|splices?)|(butt )?strap j(oi|io)nts?|adherends?)\b/i;
+ * single, double or stepped, a bonded stepped joint or a stepped joint, a strap joint, an adherend; "jiont" too. */
+const JOINT = /\b(bonded ((step(ped)?|lap(ped)?) )?(j(oi|io)nts?|splices?|laps?|connections?)|step(ped)? j(oi|io)nts?|adhesive(ly bonded)? j(oi|io)nts?|(single|double|step(ped)?)[- ]?lap(ped)?( (j(oi|io)nts?|splices?))?|lap[- ](j(oi|io)nts?|splices?)|(butt )?strap j(oi|io)nts?|adherends?)\b/i;
 
 /** Whether a message asks to work on a bonded joint ("start"), only asks about one ("about"), or names none (null), by `readRepair`'s
  * rule. A repair's words win: a stepped or scarf repair is a repair, whatever it joins, and so is a lap said with what it mends. "Joint"
@@ -77,6 +77,12 @@ export function readJoint(text: string): "start" | "about" | null {
   if (/^(a |the )?j(oi|io)nts?[.!]?$/i.test(said)) return "start";
   if (!JOINT.test(said)) return null;
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
+}
+
+/** What a page offered under an answer is opened with (ADR-0124 amendment 3): the message that was asked, when it says a number, so
+ * the page's assistant reads the problem and the engineer does not type it twice; the page's own title otherwise, as a pick of it. */
+export function offerCarries(title: string, asked: string): string {
+  return /\d/.test(asked) ? asked.trim() : title;
 }
 
 /** Whether a message asks for work rather than only about it: a statement does, and a question that asks for the work itself. */
@@ -143,9 +149,15 @@ export function routeStart(text: string, named: string | null = null): StartRout
   const hidden = privateAsked(text);
   if (hidden) return { route: "private", topic: hidden };
   // a repair's words first: "a bonded repair over an open hole" is a repair, though an open hole is a coupon's word too
-  if (readRepair(text) === "start") return { route: "set-up", kind: "repair" };
+  // A repair or a joint stated with its numbers is a problem to set up though it opens or ends by asking what to expect, as a coupon
+  // stated so is (ADR-0124 amendment 2, extended to both by amendment 3): "a bonded joint, three steps of 12 mm, carrying 200 N/mm:
+  // is the adhesive still elastic?" is a joint to work, not a question about joints.
+  const stated = statesValues(text);
+  const repair = readRepair(text);
+  if (repair === "start" || (repair === "about" && stated)) return { route: "set-up", kind: "repair" };
   // then a bonded joint's: "a step-lap joint between a titanium strap and a carbon panel" is a joint, though a panel is a plate's word
-  if (readJoint(text) === "start") return { route: "set-up", kind: "joint" };
+  const joint = readJoint(text);
+  if (joint === "start" || (joint === "about" && stated)) return { route: "set-up", kind: "joint" };
   if (saysNoWord(text)) return { route: "not-here", target: "fea" }; // nothing to read: asked what to analyse, in fixed words
   const intent = readIntent(text);
   if (intent && (intent.start || statesValues(text))) {

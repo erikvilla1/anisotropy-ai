@@ -18,11 +18,11 @@ import re
 from typing import Any
 
 from anisotropy_engine.joint import ADHEREND_KEYS, ADHESIVE_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
-from anisotropy_engine.units import UNIT_SYSTEMS
+from anisotropy_engine.units import UNIT_SYSTEMS, units_of
 
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, plan_with, shown_numbers
-from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, repair_digest
-from .proposals import _squash
+from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, repair_digest
+from .proposals import _squash, line_load_unit
 from . import specialists, tool_list
 
 # The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
@@ -54,7 +54,10 @@ PATH_WORDS = {
     "adhesives.<n>.shear_modulus": "an adhesive's shear modulus", "adhesives.<n>.thickness": "the bondline's thickness",
     "adhesives.<n>.shear_strength": "the adhesive's shear strength or allowable shear stress, where its elastic limit is reached",
     "adhesives.<n>.name": "the adhesive's name, words of the sentence",
-    "applied.load": "the load per unit width, tension positive",
+    "applied.load": "the load per unit width, tension positive, where the sentence writes it per unit width",
+    "applied.force": "the load as a total force, tension positive, where the sentence writes a force and not a load per unit width; "
+                     "with applied.width, and the joint's load per unit width is worked out from the two",
+    "applied.width": "the width the load acts on (the joint's width across the load), where the sentence writes it",
     "stations.divisions": "how many equal parts each step is divided into for the shear stress reported along it, only when the sentence "
                           "asks for places along each step: the count it writes for each step's parts, or the word it writes for "
                           "the places themselves, " + ", ".join(f"{word} ({parts} parts)" for word, parts in (("middle", 2), ("thirds", 3), ("quarter points", 4))),
@@ -89,6 +92,7 @@ def _held(joint: dict[str, Any]) -> dict[str, Any]:
             "adherends": {side: written(row, ADHEREND_KEYS) for side, row in adherends.items() if isinstance(row, dict)},
             "steps": [written(row, STEP_KEYS) for row in rows("steps")], "adhesives": [written(row, ADHESIVE_KEYS) for row in rows("adhesives")],
             "load": None if not isinstance(load, (int, float)) else f"{load:g} {system['N'][1]}",
+            **({"load_width": f"{width:g} {system['length'][1]}"} if isinstance(width := (joint.get("applied") or {}).get("width"), (int, float)) else {}),
             "divisions": (joint.get("stations") or {}).get("divisions", 1)}
 
 
@@ -118,7 +122,7 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
     if key in ("count", "load_in_plies", "load_out_plies") or table == "stations":
         return "count"
     if table == "applied":
-        return "N"
+        return {"load": "N", "force": "force", "width": "length"}[key]
     if key == "ply_thickness":
         return "length"
     return {"adherends": ADHEREND_KEYS, "steps": STEP_KEYS, "adhesives": ADHESIVE_KEYS}[table][key]
@@ -162,12 +166,31 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             reasons.append(reason)
             continue
         converted, unit_reason = _unit(unit, sentence)
+        converted = converted if unit_reason else _spelled(converted, kind)
         missing = None if unit_reason else _no_unit(value, converted, sentence)
         if unit_reason or missing:
             reasons.append(unit_reason or missing)
             continue
         out.append({"path": path, "value": float(value), "unit": converted})
     return out, reasons
+
+
+# A total force's unit as the engine spells it (its `FORCE_UNITS`), from the ways it is written.
+FORCE_SPELLED = {"n": "N", "newton": "N", "newtons": "N", "kn": "kN", "kilonewton": "kN", "kilonewtons": "kN", "lb": "lb", "lbs": "lb",
+                 "lbf": "lb", "pound": "lb", "pounds": "lb", "kip": "kip", "kips": "kip"}
+
+
+def _spelled(unit: str | None, kind: str | None) -> str | None:
+    """A load's unit in the engine's spelling where the sentence writes it in words (amendment 9): a load per unit width as "N per mm",
+    "N per mm of width", "lb per inch", "kN for every metre" (`proposals.line_load_unit`, as a coupon's load is read), and a total
+    force as "lbf" or "pounds". Any other unit goes on as it is, and the engine refuses one it has no name for in its words."""
+    if unit is None:
+        return None
+    if kind == "force":
+        return FORCE_SPELLED.get(unit.lower(), unit)
+    if kind == "N" and unit not in units_of("N") and (line := line_load_unit(unit)):
+        return REPAIR_UNITS.get(f"{line[0]}/{line[1]}".lower(), unit)
+    return unit
 
 
 # Places along every step named by the word for them, each the number of equal parts it divides a step into (amendment 7): "the middle of
