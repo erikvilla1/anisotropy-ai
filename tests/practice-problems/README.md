@@ -11,6 +11,9 @@ up by hand that the answers are checked against. One JSON file per problem, sche
   so no id matters.
 - No number is typed in a key. The runner solves `key.setup` with the same part job the site runs, and that solve is the
   reference.
+- `key.same_as` lists other supports and loads (`{"supports": [...], "loads": [...]}`) that set up the same problem with the
+  same answers, such as a strip pulled at both ends and held only against moving as a whole; a model built either way passes.
+  Name one only where every answer asked is the same both ways.
 - `tags` name what the wording tests (imperial units, a vague ask, a question the AI must ask back), so scores can be
   grouped by them.
 

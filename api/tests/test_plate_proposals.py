@@ -335,3 +335,21 @@ def test_the_model_is_told_how_an_edge_is_placed_how_a_held_thickness_tilts_and_
     schema = plate_schema(PROPOSAL_SCHEMA, ["Face", "Edge-Left"])
     assert schema["properties"]["loads"]["items"]["properties"]["distribution"] == {"type": "string", "enum": ["uniform", "sine"]}
     assert "distribution" in schema["properties"]["loads"]["items"]["required"]
+
+
+def test_a_sine_pressures_peak_named_by_a_symbol_is_read_from_its_sentence():
+    """ADR-0101 amendment 8: a sine whose peak is a symbol given later in the same sentence keeps the value written there; a value the
+    sentence does not write, a uniform pressure and a value from another sentence are still dropped."""
+    message = ("Push the lower face up with w = w0 sin(pi x / 120 mm) sin(pi y / 80 mm), where w0 = 7 kPa at the middle. "
+               "It weighs 30 kPa elsewhere.")
+    def kept(value, quote, distribution="sine"):
+        raw = load("Face", "pressure", value, "kPa", quote)
+        raw["distribution"] = distribution
+        return plate_guard({"loads": [raw]}, message, offer())
+    sine = kept("-7", "Push the lower face up with w = w0 sin(pi x / 120 mm) sin(pi y / 80 mm)")
+    assert [(l["value"], l.get("distribution")) for l in sine.loads] == [("-0.007", "sine")] and not sine.dropped
+    for value, quote, distribution in [("-8", "Push the lower face up", "sine"), ("7", "Push the lower face up", "uniform"),
+                                       ("30", "Push the lower face up", "sine"), ("-12", "Push the lower face up", "sine")]:
+        refused = kept(value, quote, distribution)
+        assert not refused.loads and "not a number the quoted words write" in refused.dropped[0]["reason"], (value, refused.dropped)
+

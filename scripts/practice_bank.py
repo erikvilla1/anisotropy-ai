@@ -47,9 +47,20 @@ SHARE = 0.005  # a value of the setup against the key's: what the customer typed
 ANGLE = 0.05  # degrees, a ply's fibre direction against the key's
 MOST_REPLIES = 4
 PROBLEM_KEYS = {"schema", "id", "source", "ask", "replies", "step", "key", "title", "tags"}
-KEY_KEYS = {"part", "setup", "solve", "asks", "answers", "judge", "within", "factor", "unsettled"}
+KEY_KEYS = {"part", "setup", "solve", "asks", "answers", "judge", "within", "factor", "unsettled", "same_as"}
 FREEDOMS = ("x", "y", "z", "rx", "ry", "rz")
 OUT_OF_PLANE = ("z", "rx", "ry")  # a flat panel's bending freedoms: all that holds it matters to a bending answer of a symmetric stack
+LOAD_ANSWERS = ("failure_load", "buckling_load", "ultimate_load")  # a factor on the loads as stated, said as the loads it makes
+SIZE_FREE = (*LOAD_ANSWERS, "first_ply_failure", "frequency", "trust")  # answers the same whatever size the loads are stated at
+
+
+def size_is_free(answers: list[str] | None) -> bool:
+    """Whether the size a model states its loads at is not the problem's (ADR-0212 amendment 8): a load at which a part fails,
+    buckles or breaks is asked, and nothing that changes with the loads' size (a displacement, a stress, a ratio or margin at the
+    loads stated). Every answer is then the same whatever size they are stated at (a part with no load given is solved on a reference
+    load), so the build is held to the key's loads in proportion, and where the failure load is asked the first ply's failure is
+    answered by its ply and criterion, its factor being that load over the size stated."""
+    return any(a in LOAD_ANSWERS for a in answers or []) and all(a in SIZE_FREE for a in answers or [])
 
 
 class ProblemError(ValueError):
@@ -127,6 +138,10 @@ def problem_faults(problem: Any, path: Path | None = None) -> list[str]:
         out.append("its key's within is a share above 0 and at most 0.1")
     if "judge" in key and (not isinstance(key["judge"], str) or not key["judge"].strip()):
         out.append("its key's judge is words")
+    same_as = key.get("same_as", [])
+    if not isinstance(same_as, list) or not all(isinstance(a, dict) and a and set(a) <= {"supports", "loads"}
+                                                and all(isinstance(v, list) for v in a.values()) for a in same_as):
+        out.append("its key's same_as lists other ways to set up the same problem, each {\"supports\": [...], \"loads\": [...]}")
     factor = key.get("factor")
     if factor is not None and (not isinstance(factor, (int, float)) or isinstance(factor, bool) or not 1 <= factor <= 10):
         out.append("its key's factor is a factor of safety from 1 to 10")
@@ -506,9 +521,10 @@ def _proportions(loads: dict[str, list[float]]) -> dict[str, list[float]]:
     return {k: [x / largest for x in v] for k, v in loads.items()} if largest > 0 else loads
 
 
-def reading_faults(got: dict[str, Any], want: dict[str, Any]) -> list[tuple[str, str]]:
+def reading_faults(got: dict[str, Any], want: dict[str, Any], proportional: bool = False) -> list[tuple[str, str]]:
     """What differs between two readings in the key's geometry, each with its kind: plies, supports, loads, criterion, analysis, probes.
-    Of a buckling analysis the loads are compared in proportion: the factors found scale whatever size the loads are stated at."""
+    Of a buckling analysis, or where `proportional` (the answer is a load at failure), the loads are compared in proportion: the factor
+    found scales whatever size the loads are stated at."""
     out: list[tuple[str, str]] = []
     for wall in sorted(set(want["plies"]) | set(got["plies"])):
         if wall not in got["plies"]:
@@ -526,7 +542,7 @@ def reading_faults(got: dict[str, Any], want: dict[str, Any]) -> list[tuple[str,
         elif g["holds"] != w["holds"] or not ((g["moves"] is None and w["moves"] is None)
                                               or (g["moves"] is not None and w["moves"] is not None and _vectors_close(g["moves"], w["moves"]))):
             out.append(("supports", f"{spot} is held {_holds_words(g)}, the key {_holds_words(w)}"))
-    scaled = want["analysis"].get("analysis") == "buckling"
+    scaled = want["analysis"].get("analysis") == "buckling" or proportional
     got_loads, want_loads = (_proportions(got["loads"]), _proportions(want["loads"])) if scaled else (got["loads"], want["loads"])
     for name in sorted(set(want_loads) | set(got_loads)):
         g, w = got_loads.get(name), want_loads.get(name)
@@ -594,23 +610,29 @@ def solve_faults(got: dict[str, Any] | None, want: dict[str, Any]) -> list[tuple
     return out
 
 
-def build_faults(got: dict[str, Any], key: dict[str, Any]) -> tuple[list[tuple[str, str]], Lay | None]:
-    """The model built against the key's, on the way of laying the parts that leaves fewest differences: `got` and `key` each hold
-    `map`, `setup` and, for a drawn part, `part` (the description); `got` also `solve`, the plan's solve step (mesh_study, sweep). The
-    way chosen is returned, for the report to read the failing ply on the key's numbering."""
+def build_faults(got: dict[str, Any], key: dict[str, Any], answers: list[str] | None = None) -> tuple[list[tuple[str, str]], Lay | None]:
+    """The model built against the key's, on the way of laying the parts and the key's setup (its own, or one its `same_as` names as
+    the same problem) that leave fewest differences: `got` and `key` each hold `map`, `setup` and, for a drawn part, `part` (the
+    description); `got` also `solve`, the plan's solve step (mesh_study, sweep); `key` also `same_as`, those other setups with their
+    places named. Where `answers` leave the loads' size free (`size_is_free`), the loads are compared in proportion. The way chosen is
+    returned, for the report to read the failing ply on the key's numbering."""
     if got.get("map") is None:
         return [("part", "no part was drawn or brought in")], None
     candidates = lays(got["map"], key["map"])
     if not candidates:
         return part_faults(got.get("part"), key["part"], IDENTITY) or [("part", "the part drawn is not the key's")], None
-    bending = _flat(key["map"]) and bending_only(key["setup"])
-    want = model_reading(key["map"], key["setup"], IDENTITY, key["map"], bending)
+    proportional = size_is_free(answers)
+    wants = []
+    for setup in [key["setup"], *(key.get("same_as") or [])]:
+        bending = _flat(key["map"]) and bending_only(setup)
+        wants.append((bending, model_reading(key["map"], setup, IDENTITY, key["map"], bending)))
     best: tuple[list[tuple[str, str]], Lay] | None = None
     for lay in candidates:
-        faults = part_faults(got.get("part"), key["part"], lay) if key.get("part") is not None else []
-        faults += reading_faults(model_reading(got["map"], got["setup"], lay, key["map"], bending), want)
-        if best is None or len(faults) < len(best[0]):
-            best = (faults, lay)
+        drawn = part_faults(got.get("part"), key["part"], lay) if key.get("part") is not None else []
+        for bending, want in wants:
+            faults = drawn + reading_faults(model_reading(got["map"], got["setup"], lay, key["map"], bending), want, proportional)
+            if best is None or len(faults) < len(best[0]):
+                best = (faults, lay)
     faults, lay = best
     return faults + solve_faults(got.get("solve"), key.get("solve") or {}), lay
 
@@ -863,6 +885,8 @@ def report_faults(answers: list[dict[str, Any]], ref: dict[str, Any], key: dict[
                           else says_number(texts, values, within)) and not (asked in (ref.get("flagged") or []) and unsure):
                     out.append(("wrong number", f"no answer gives the {words} of the case {case['value']}, "
                                                 f"{_shown(values[0] / float(key['factor']) - 1.0 if asked == 'margin' else values[0])} (within {within:.0%})"))
+        elif asked == "first_ply_failure" and size_is_free(key["answers"]) and "failure_load" in key["answers"]:
+            pass  # its factor is the failure load over the size stated, which that answer holds: its ply and criterion are checked below
         else:
             values = ref["numbers"].get(asked)
             if not values:
@@ -896,7 +920,7 @@ def graded(attempt: dict[str, Any], key: dict[str, Any]) -> dict[str, Any]:
     steps: dict[str, Any] = {}
     steps["read"] = {"reached": True, "faults": read_faults(attempt, key)}
     built = attempt.get("built") or {}
-    faults, lay = build_faults(built, attempt["key_model"]) if built.get("map") is not None else ([("part", "no part was drawn or brought in")], None)
+    faults, lay = build_faults(built, attempt["key_model"], key["answers"]) if built.get("map") is not None else ([("part", "no part was drawn or brought in")], None)
     steps["build"] = {"reached": True, "faults": faults}
     job = attempt.get("job")
     steps["solve"] = {"reached": job is not None, "faults": solve_step_faults(job) if job is not None else []}

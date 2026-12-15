@@ -93,6 +93,18 @@ TOOLS = SPECIALIST.tools_offered()
 # amendment 7): the page carries each as its solve
 # buckling is the solve with the factors on the loads that buckle the part found after it (ADR-0202 amendment 1, ADR-0171 amendment 11)
 RUNS = ("solve", "design", "repair", "study", "cases", "buckling")
+STUDY_ASKS = "How far can I trust the values?"  # the answer a study's plan carries when it asks none (ADR-0189 amendment 5)
+# Whether a sentence asks how far a result can be trusted: the page's own words for that question (`lib/trust-answer.ts`, TRUST), less
+# those that only name a study or a convergence. A study asked for by name, such as a verification round's step, gets no answer of it
+# (ADR-0189 amendment 5).
+TRUST_ASKED = re.compile("|".join((
+    r"\bhow\s+(?:far|much|well)\s+(?:can|could|should|do|may|would)\s+(?:i|we|you|one)\s+(?:trust|rely\s+on|believe)",
+    r"\b(?:can|could|should|do|may)\s+(?:i|we|you)\s+(?:trust|rely\s+on|believe)\b",
+    r"\btrust(?:worthy|ed|ing)?\b",
+    r"\bhow\s+(?:accurate|reliable|exact|precise|sure|certain|confident)\b",
+    r"\b(?:accuracy|uncertaint(?:y|ies)|error\s+(?:bars?|left|bounds?|estimates?|margin))\b",
+    r"\b(?:has|have|is|are|did)\s+(?:it|they|the\s+(?:mesh|answers?|results?|values?|numbers?))\s+(?:settled|converged)\b",
+)), re.IGNORECASE)
 REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
         "target", "most_plies", "angles", "quantities", "at", "distribution", "freedoms")
@@ -4508,6 +4520,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Solver", "check", LINES["check"]))
             kept.append(_step(0, "Solver", "solve", study_line(check, bool(setup.get("probes"))), quote=quote))
             kept[-1]["mesh_study"] = True
+            if not any(entry[1] == "answer" for entry in planned) and TRUST_ASKED.search(_plain(sentence)):
+                # the sentence asks how far the values can be trusted: answered even when the plan asked it in no step (ADR-0189 am. 5)
+                kept.append(_step(0, "Report", "answer", answer_line(STUDY_ASKS), quote=quote, question=STUDY_ASKS))
         elif tool == "buckling":  # the page carries it as its solve, with the setup's analysis set to buckling (ADR-0171 amendment 11)
             kept.append(_step(0, "Solver", "check", LINES["check"]))
             kept.append(_step(0, "Solver", "solve", buckling_line(), quote=quote))
