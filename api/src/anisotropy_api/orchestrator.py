@@ -523,13 +523,41 @@ def left_out(sentence: str, stages: list[dict[str, Any]], answer: str | None = N
     return [shown for shown in account.not_placed(sentence, words, sizes_mm or []) if shown.startswith("[") or shown.endswith("%") or " " in shown]
 
 
-def whole_for_one(found: Checked, sentence: str) -> Checked:
+# Units a shape is written in: a quantity of the sentence in any other unit (a load, a pressure, a stiffness), or a layup in brackets,
+# is work the CAD agent cannot do (amendment 29).
+SHAPE_UNITS = frozenset({"mm", "cm", "m", "in", "inch", "inches", "ft", "°", "deg", "degree", "degrees", "%"})
+
+
+def beyond_shape(sentence: str, sizes_mm: list[Decimal] | None = None) -> list[str]:
+    """The quantities a sentence writes that are no shape's: each layup in brackets and each number with a unit that is no length,
+    angle or per cent, as written (`account.not_placed` on the sentence with nothing placed)."""
+    found = []
+    for shown in account.not_placed(sentence, [], sizes_mm or []):
+        if shown.startswith("[") or (" " in shown and shown.rsplit(" ", 1)[1].lower() not in SHAPE_UNITS):
+            found.append(shown)
+    return found
+
+
+def whole_for_one(found: Checked, sentence: str, sizes_mm: list[Decimal] | None = None) -> Checked:
     """A list of one stage that works carries the whole sentence (amendment 28). No other stage can take the words its quotes leave
     out, so a clause the quotes drop is work no agent is ever given: a list of results asked for, cut down to one of them, ends with
     the rest unanswered and nothing said. The sentence is the engineer's own words, as every quote is, so the planner's guards read
-    it as they read a quote. A stage that only reads, and every list of two stages or more, keeps the quotes it was given."""
-    if found.ok and len(found.stages) == 1 and not found.stages[0]["only_reads"] and sentence.strip():
-        found.stages[0]["words"] = [sentence.strip()]
+    it as they read a quote. A stage that only reads, and every list of two stages or more, keeps the quotes it was given.
+
+    A lone stage of the CAD agent states or changes a shape and nothing else. Where the sentence writes a quantity that is no shape's
+    (`beyond_shape`: a load, a pressure, a layup), no agent of the list will ever work with it, whatever the stage quotes, and the
+    request would end once the part is drawn: the list is refused with those quantities named, so it is made again with the stage
+    that takes them (amendment 29). Where it writes none, the lone CAD stage is given the whole sentence like any other."""
+    if not (found.ok and len(found.stages) == 1 and not found.stages[0]["only_reads"] and sentence.strip()):
+        return found
+    if found.stages[0]["agents"] == [SHAPE_AGENT]:
+        beyond = beyond_shape(sentence, sizes_mm)
+        if beyond:
+            found.reasons.append(f"the list is the cad agent's stage alone, and the sentence writes {', '.join(beyond)}, which a shape "
+                                 "does not take: list after it the stage of the agents that work with them")
+            found.stages = []
+            return found
+    found.stages[0]["words"] = [sentence.strip()]
     return found
 
 
@@ -676,7 +704,7 @@ def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held
     close to the sentence, shown by name before a part is held (ADR-0215 amendment 3)."""
     system = specialists.orchestrator().instructions("stages")
     def check(raw: dict[str, Any], plain_lines: bool = False) -> Checked:
-        return check_carried(whole_for_one(check_stages(raw, sentence, kind, part_held, sized, plain_lines), sentence), sentence, answer,
+        return check_carried(whole_for_one(check_stages(raw, sentence, kind, part_held, sized, plain_lines), sentence, sizes_mm), sentence, answer,
                              sizes_mm)
 
     # the second list's lines are put right by code where they fail (amendment 19): a line is the card's label, never the work
