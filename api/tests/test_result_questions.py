@@ -310,13 +310,13 @@ def at_place(message, where, hole=True):
 
 def test_a_model_with_a_hole_is_offered_the_holes_places_and_the_tangential_stress():
     holed, plain = model_view("x", OFFERED, PLIES, True, False, True), model_view("x", OFFERED, PLIES, True, False)
-    assert [p["key"] for p in holed["places"]] == ["point", "centre", "line", "from_hole", "hole_edge", "concentration"]
-    assert [p["key"] for p in plain["places"]] == ["point", "centre", "line"]
+    assert [p["key"] for p in holed["places"]] == ["point", "centre", "edge_middle", "line", "from_hole", "hole_edge", "concentration"]
+    assert [p["key"] for p in plain["places"]] == ["point", "centre", "edge_middle", "line"]
     assert "tangential" in [q["key"] for q in holed["place_quantities"]] and "tangential" not in [q["key"] for q in plain["place_quantities"]]
     schema = question_schema(OFFERED, ["default"], True)["properties"]["place"]["anyOf"][0]
-    assert schema["properties"]["at"]["enum"] == ["point", "centre", "line", "from_hole", "hole_edge", "concentration"]
+    assert schema["properties"]["at"]["enum"] == ["point", "centre", "edge_middle", "line", "from_hole", "hole_edge", "concentration"]
     assert sorted(schema["required"]) == sorted(schema["properties"]) and schema["additionalProperties"] is False
-    assert question_schema(OFFERED, ["default"])["properties"]["place"]["anyOf"][0]["properties"]["at"]["enum"] == ["point", "centre", "line"]
+    assert question_schema(OFFERED, ["default"])["properties"]["place"]["anyOf"][0]["properties"]["at"]["enum"] == ["point", "centre", "edge_middle", "line"]
     # every number of a place is a string the guard reads against the message; none is a number the model computes
     assert [k for k, p in schema["properties"].items() if p.get("type") == "number"] == []
 
@@ -359,6 +359,21 @@ def test_a_plates_value_at_its_centre_or_a_point_and_a_height_through_the_thickn
     assert mm.request["place"] == {"point": [20.0, 30.0], "through": {"z": -1.5}}
     share = at_place("sigma_x in the centre at z = -3h/8", place("centre", quantity="sigma_x", height="-3h/8"), hole=False)
     assert share.request["place"]["through"] == {"fraction": -0.375}
+
+
+def test_the_middle_of_an_edge_named_by_its_coordinate_is_read_with_no_coordinate_along_it():
+    # ADR-0181 amendment 4: an edge's midpoint is the fea package's to find; the model copies only the coordinate the edge lies at
+    shear = at_place("txz in ply 2 at the midpoint of the edge y = 0, its top face",
+                     place("edge_middle", quantity="tau_xz", y="0", ply=2, face="top"), hole=False)
+    assert shear.request["place"] == {"point": {"edge_middle": {"y": 0.0}}, "through": {"ply": 2, "face": "top"}} and shear.dropped == []
+    far = at_place("how far does the plate deflect halfway along the edge at x = 240 mm", place("edge_middle", quantity="deflection", x="240"),
+                   hole=False)
+    assert far.request["place"] == {"point": {"edge_middle": {"x": 240.0}}} and far.request["quantity"] == "U3"
+    for where, reason in [(place("edge_middle", quantity="deflection", x="0", y="0"), "not by both"),
+                          (place("edge_middle", quantity="deflection"), "the one coordinate it lies at"),
+                          (place("edge_middle", quantity="deflection", x="35"), "the coordinates hold 35")]:
+        refused = at_place("the deflection halfway along the edge at x = 0", where, hole=False)
+        assert refused.request is None and any(reason in d for d in refused.dropped), refused.dropped
 
 
 @pytest.mark.parametrize("message, where, reason", [
