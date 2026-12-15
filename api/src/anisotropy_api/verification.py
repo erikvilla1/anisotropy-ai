@@ -706,7 +706,7 @@ FIXES: dict[str, Fix] = {
                       agent="fea", tool="study", words="Run a mesh study of the part."),
 }
 # The tools no fix may ever name: what would move a result toward a target by changing what was stated.
-NEVER = frozenset({"material", "layup", "force", "point_force", "moment", "pressure", "hold", "free", "unload", "criterion", "design"})
+NEVER = frozenset({"material", "layup", "force", "point_force", "moment", "pressure", "acceleration", "hold", "free", "unload", "criterion", "design"})
 
 
 def _ask(key: str, says: str) -> Fix:

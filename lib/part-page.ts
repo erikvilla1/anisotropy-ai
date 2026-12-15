@@ -770,15 +770,24 @@ function failingLoad(load: PartFirstPlyFailure["loads"][number]): string {
  * A question the result does not answer says so, with what can be asked. */
 /** A reference load a buckling plan states where the sentence asks the load that buckles the part and gives no size of it (ADR-0171
  * amendment 16): 1 of the unit the sentence asks it in, per length or a force. The factor on it is that load, in that unit. */
-export type ReferenceLoad = { value: number; unit: string; per_length: boolean };
+export type ReferenceLoad = { value: number; unit: string; per_length: boolean; count?: number };
 const FORCE_IN_N: Record<string, number> = { N: 1, kN: 1000, lbf: 4.4482216152605 };
 const LENGTH_IN_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4 };
 
-/** The one reference load a plan's steps state, or null for none or more than one. */
+/** The reference load a plan's steps state, or null for none or for several that differ. Several the same (a part pulled from both
+ * ends, one reference pull at each, ADR-0172 amendment 15) are one, with their `count`: the factor is the load on each. */
 export function referenceLoad(steps: readonly { change: Record<string, unknown> | null }[] | undefined): ReferenceLoad | null {
   const found = (steps ?? []).map((s) => s.change?.reference).filter((r): r is ReferenceLoad =>
     !!r && typeof r === "object" && typeof (r as ReferenceLoad).value === "number" && typeof (r as ReferenceLoad).unit === "string");
-  return found.length === 1 ? found[0] : null;
+  if (found.length === 0) return null;
+  const [first] = found;
+  const same = found.every((r) => r.value === first.value && r.unit === first.unit && !!r.per_length === !!first.per_length);
+  return !same ? null : found.length === 1 ? first : { ...first, count: found.length };
+}
+
+/** " on each of its 2 loads" where a reference stands for several, or "". */
+function eachOf(ref: ReferenceLoad): string {
+  return ref.count && ref.count > 1 ? ` on each of its ${ref.count} loads` : "";
 }
 
 const PRESSURE_IN_KPA: Record<string, number> = { kPa: 1, Pa: 0.001, MPa: 1000, psi: 6.894757293168361, bar: 100, mbar: 0.1 };
@@ -837,8 +846,8 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const ref = referenceLoad(steps);
     if (ref) {
       const load = bucklingLoadWords(b.factor, ref);
-      return { state: "done", heading: `The ${ref.per_length ? "running load" : "load"} that buckles it: ${load}`,
-        more: [`Lowest buckling factor ${b.lowest}, on a reference load of ${ref.value} ${ref.unit}: the load that buckles the part is the factor times it.`,
+      return { state: "done", heading: `The ${ref.per_length ? "running load" : "load"} that buckles it: ${load}${eachOf(ref)}`,
+        more: [`Lowest buckling factor ${b.lowest}, on a reference load of ${ref.value} ${ref.unit}${ref.count && ref.count > 1 ? ` on each of ${ref.count} loads` : ""}: the load that buckles the part is the factor times it.`,
           "Marked on the part.", ...b.modes.slice(1).map((m) => `Mode ${m.mode}: factor ${m.factor}, moving most ${m.where}.`),
           ...(b.reversed ? [b.reversed] : [])],
         note: b.note, mark: b.mark };
@@ -956,13 +965,14 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const loads = failure.loads.map(failingLoad);
     const why = singularWhy(failure.why);
     // a load the sentence gave no size of, stated as 1 of the unit it asks in (ADR-0171 amendment 19): the ratio is that load
-    const ref = loads.length === 1 ? referenceLoad(steps) : null;
+    const stated = referenceLoad(steps);
+    const ref = stated && loads.length === (stated.count ?? 1) ? stated : null;
     const kind = ref ? (PRESSURE_IN_KPA[ref.unit] !== undefined ? "pressure" : ref.per_length ? "running load" : "load") : "";
     const heading = !failure.value_known ? `Not known: first ply fails ${why.place}`
-      : ref ? `The ${kind} at which the first ply fails: ${bucklingLoadWords(failure.ratio, ref)}`
+      : ref ? `The ${kind} at which the first ply fails: ${bucklingLoadWords(failure.ratio, ref)}${eachOf(ref)}`
       : loads.length === 1 ? `First ply failure at ${loads[0].replace(/, (?:along|about) x, y and z$/, "")}` : `First ply failure at ${ratioText(failure.ratio)} × every applied load`;
     return { state: "done", heading,
-      more: [...(ref && failure.value_known ? [`Strength ratio ${ratioText(failure.ratio)} by ${criterion} on a reference ${kind} of ${ref.value} ${ref.unit}: the ${kind} at which the first ply fails is the ratio times it.`] : []),
+      more: [...(ref && failure.value_known ? [`Strength ratio ${ratioText(failure.ratio)} by ${criterion} on a reference ${kind} of ${ref.value} ${ref.unit}${ref.count && ref.count > 1 ? ` on each of ${ref.count} loads` : ""}: the ${kind} at which the first ply fails is the ratio times it.`] : []),
         ...checked,
         ...(!failure.value_known ? [`This mesh gives ${loads.join("; ")}, ${ratioText(failure.ratio)} × the load${loads.length === 1 ? "" : "s"} stated.`]
           : loads.length === 1 ? [`${capital(loads[0])}: ${ratioText(failure.ratio)} × the load stated.`] : loads.map((l) => `${capital(l)}.`)),
