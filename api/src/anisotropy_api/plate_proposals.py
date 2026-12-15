@@ -330,7 +330,13 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             drop("neither a force nor a pressure")
             continue
         target = offer["force_unit"] if kind == "force" else offer["stress_unit"]
+        sine = str(item.get("distribution") or "uniform") == "sine"
         outcome = _row_value({"kind": "number", "unit": target}, value, unit_text, quote)
+        if isinstance(outcome, str) and kind == "pressure" and sine and writes_sine(quote, message):
+            # a sine's peak is often named by a symbol and given later in its sentence ("q = q0 sin(...) ..., where q0 = 2 kPa"):
+            # its value stands when that sentence writes it (ADR-0101 amendment 8)
+            within = _row_value({"kind": "number", "unit": target}, value, unit_text, sentence_of(message, quote) or "")
+            outcome = within if not isinstance(within, str) else outcome
         if isinstance(outcome, str):
             drop(outcome)
             continue
@@ -339,7 +345,6 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             drop("a load of zero is no load")
             continue
         dof: int | None = None
-        sine = str(item.get("distribution") or "uniform") == "sine"
         if sine and (kind != "pressure" or not writes_sine(quote, message)):
             drop("a sine spreads a pressure whose quoted words write the sine" if kind == "pressure" else "only a pressure is spread as a sine")
             continue

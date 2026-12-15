@@ -690,10 +690,13 @@ def test_a_stage_whose_plan_is_refused_stops_the_request_and_a_stop_quotes_the_f
     client.post(f"/v1/projects/{pid}/requests/{rid}/advance")
     stopped = client.post(f"/v1/projects/{pid}/requests/{rid}/advance").json()
     assert stopped["state"] == "stopped" and stopped["stages"][1]["state"] == "failed" and stopped["stages"][1]["plan"]["state"] == "refused"
-    assert stopped["reason"] == stopped["stages"][1]["note"] == stopped["stages"][1]["plan"]["reason"] and len(model.asked) == 6
-    assert stopped["stages"][1]["again"] == [stopped["reason"]] and len(stopped["stages"][1]["replaced"]) == 1
+    why = stopped["stages"][1]["plan"]["reason"]
+    # the engineer is told plainly that nothing changed, what the check found and what to do; the planner was given the reason alone (am. 30)
+    assert stopped["reason"] == stopped["stages"][1]["note"] == orchestrator.refused_words(why) and len(model.asked) == 6
+    assert stopped["reason"].startswith(orchestrator.REFUSED_LEAD) and f"What the check found: {why.rstrip('.')}." in stopped["reason"]
+    assert stopped["stages"][1]["again"] == [why] and len(stopped["stages"][1]["replaced"]) == 1
     given = json.loads(model.asked[4]["messages"][0]["content"])["refused"]
-    assert given["plan"] is None and given["reasons"] == [stopped["reason"]], "the planner is first shown why its plan was refused"
+    assert given["plan"] is None and given["reasons"] == [why], "the planner is first shown why its plan was refused"
     assert client.get(f"/v1/projects/{pid}").json()["content"]["wing"] == capped()
 
     second = client.post(f"/v1/projects/{pid}/requests", json={"ask": ASK}).json()["id"]
@@ -1736,3 +1739,12 @@ def test_a_sentence_on_a_part_that_is_a_library_design_changes_its_named_sizes_a
     refused = main._resize_a_part("browser", SimpleNamespace(app=app, state=SimpleNamespace()), None, change, busy, part_map("product-wing"))
     assert refused.state == "refused" and refused.problem == main.SETUP_NOT_CARRIED and len(sent) == 1
     assert main._same_names(part_map("product-wing"), part_map("product-wing")) and not main._same_names(part_map("product-wing"), other)
+
+
+def test_a_stage_refused_after_its_tries_says_plainly_that_nothing_changed_and_what_to_do():
+    """ADR-0191 amendment 30: the checker's words stay as the cause, after a lead the engineer can act on."""
+    said = orchestrator.refused_words("“Six plies of 0.2 mm”: the quote is not words of the sentence.")
+    assert said == ("No plan for this stage passed the checks, so nothing was changed. What the check found: “Six plies of 0.2 mm”: "
+                    "the quote is not words of the sentence. Say that part again in other words, or set it yourself on the page.")
+    assert orchestrator.refused_words(None) == orchestrator.refused_words("  ") == (
+        "No plan for this stage passed the checks, so nothing was changed. Say that part again in other words, or set it yourself on the page.")
