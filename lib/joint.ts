@@ -169,7 +169,7 @@ export type JointCheck = { run_id: string | null; headline: string; report: Join
 export function jointCheckSaid(check: JointCheck): { heading: string; lines: string[] } {
   const { report } = check;
   const held = report.hand_assumptions, solid = report.solid, beside = report.beside;
-  const percent = (share: number) => `${shown(100 * share)} %`;
+  const percent = (share: number) => `${shown(Number((100 * share).toPrecision(2)))} %`; // two figures: a difference, not a result
   if (!held.agrees || !solid || !beside) {
     return { heading: "The model does not agree with the hand answer under its own assumptions", lines: [
       `Largest difference: ${percent(Math.max(held.largest_shear_difference, held.largest_force_difference))}, where ${percent(held.agrees_within)} is allowed.`,
