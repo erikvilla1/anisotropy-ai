@@ -2343,13 +2343,17 @@ class PlanStep(Contract):
     mesh_study: bool | None = None  # a part's solve the page asks on three meshes (ADR-0189 amendment 2): true on that step alone
     sweep: dict[str, Any] | None = None  # a part's solve the page asks once per value listed (ADR-0171 amendment 7): on that step alone
     analysis: Literal["buckling"] | None = None  # a part's solve the page asks as buckling (ADR-0171 amendment 11): on that step alone
+    # a coupon's or a plate's change whose value the server worked out from values the sentence writes (ADR-0207 amendment 2): the
+    # working, also said in the step's line; on that step alone
+    derived: str | None = None
 
     @model_serializer(mode="wrap")
     def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
         """Every step but a part's design or repair, or its solve as a mesh study, is written as before, with no `design`, `repair` or
-        `mesh_study` key (or `sweep`, ADR-0171 amendment 7), so no other kind's contract changes."""
+        `mesh_study` key (or `sweep`, ADR-0171 amendment 7, or a worked-out value's `derived`, ADR-0207 amendment 2), so no other kind's
+        contract changes."""
         out = handler(self)
-        for key in ("design", "repair", "mesh_study", "sweep", "analysis"):
+        for key in ("design", "repair", "mesh_study", "sweep", "analysis", "derived"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out
