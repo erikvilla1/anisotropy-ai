@@ -8,6 +8,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 - The bonded joint's page reads a question of the bondline's shear stress at every station, or of each adherend's force, asked "at the elastic limit load" as that quantity answered at the limit, not as the elastic limit itself; the forces answer now follows "at its elastic limit" under a stated load too (ADR-0184 amendment 6).
 
 ### Added
+- The practice judge is shown what the scorer already checked against the key's solve (each value asked, the ply, the criterion, and whether an answer gives it) and told to grade the wording, not to work the numbers again; each scores row carries `judge_item` so the change shows where it starts (ADR-0212 amendment 9).
 - The tie strip's practice key tells its judge that the pull asked is the force at each end (the strip's tension, not the two ends added) and that a strip held only against moving as a whole is right; its words on a false corner peak now apply only to a model holding a whole end (practice re-score 4, run 49450993902).
 - A part's answer says the stresses on a reference load are that load's, gives the strength ratio beside a load found to the same figures, says an interactive failure mode in words and names a part's one wall with no name as such (ADR-0172 amendment 16)
 - A part's buckling is solved again on finer meshes until its lowest buckling factor settles, as a static answer's displacement is, and its checks say whether it settled, the error left, or that it is one mesh's (ADR-0202 amendment 4).

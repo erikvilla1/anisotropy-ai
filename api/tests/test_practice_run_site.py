@@ -81,6 +81,20 @@ def test_an_answer_the_judge_should_grade_and_did_not_is_not_graded_never_passed
     assert "Not graded: the judge was not asked" in text.split("### made-up-judged", 1)[1]
 
 
+def test_the_judge_is_shown_what_the_scorer_checked_only_where_the_solve_ended_done():
+    problem = {"id": "made-up-judged", "ask": "How far does the tip move?", "replies": ["The load is 10 N."],
+               "key": {"answers": ["displacement"], "judge": "A good answer gives the tip's movement in mm."}}
+    reference = {"numbers": {"displacement": [2.0]}, "unsettled": [], "flagged": []}
+    model = {"setup": {"regions": [{"plies": [{}] * 8}]}}
+    attempt = {"answers": [{"state": "done", "heading": "The tip moves 2.0 mm.", "more": [], "note": None}], "job": {"state": "done"}}
+    item = run.judge_item(problem, attempt, model, reference)
+    assert item["question"] == "How far does the tip move? The load is 10 N." and item["a good answer"] == problem["key"]["judge"]
+    assert item["checked by the scorer"]["results"] == [{"what": "the displacement", "value": "2 mm", "given": True}]
+    assert "do not work the physics" in item["checked by the scorer"]["what this is"] and item["checked by the scorer"]["within"] == "1%"
+    assert "checked by the scorer" not in run.judge_item(problem, {**attempt, "job": {"state": "failed"}}, model, reference), "no solve, no check"
+    assert "checked by the scorer" not in run.judge_item(problem, attempt), "without the key's model and reference, as before"
+
+
 def test_the_code_behind_a_tool_is_marked_by_its_files_and_a_cache_is_not():
     assert set(run.CODE_BEHIND) == {"draw", "map", "solve", "named", "shown"}
     page = run.code_mark(("scripts/practice-shown.ts",))
