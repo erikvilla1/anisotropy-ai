@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { besidesFea, nameAt, readIntent, readJoint, readRepair, routeStart, saysMore, saysNoWord, sectionOf, statesValues, TARGET_TITLES } from "../lib/work-intent";
+import { besidesFea, nameAt, offerCarries, readIntent, readJoint, readRepair, routeStart, saysMore, saysNoWord, sectionOf, statesValues, TARGET_TITLES } from "../lib/work-intent";
 import { readWingAsk } from "../lib/wing-chat";
 import { privateAsked } from "../lib/chat-private";
 import { PART_TITLE } from "../lib/workspaces";
@@ -219,4 +219,22 @@ test("a statement the words would send elsewhere that names a design of the libr
   assert.equal(nameAt("anything", null), -1);
   // the page it opens is named as its own title names it, which the live check matches an answer that opens it to
   assert.match(readFileSync("app/workspace/part/page.tsx", "utf8"), new RegExp(`title: "${PART_TITLE}"`));
+});
+
+
+test("a joint or a repair stated with its numbers is set up though it asks a question, and a page offered under an answer opens with the message when it says a number (ADR-0124 amendment 3)", () => {
+  // Test values only: made-up problems.
+  for (const text of ["Bonded stepped joint, aluminium into carbon, three steps of 12 mm, carrying 200 N/mm: is the adhesive still elastic?",
+    "Is a double-lap joint with a 25 mm overlap and 0.2 mm of adhesive fine at 150 N/mm?",
+    "A step-lap joint: 2 mm titanium, 3 mm laminate, steps 10 mm long.\n(i) What is the largest shear stress? (ii) What does this leave out?"]) {
+    assert.equal(readJoint(text), "about", text);
+    assert.deepEqual(routeStart(text), { route: "set-up", kind: "joint" }, text);
+  }
+  assert.deepEqual(routeStart("What load can a scarf repair with a 40 mm patch and 0.15 mm of adhesive take?"), { route: "set-up", kind: "repair" });
+  // a question that states no problem is still only a question: one value, or none
+  for (const text of ["what is a double lap joint?", "why does a bonded joint peel at its ends?", "is 0.2 mm a normal adhesive thickness for a bonded joint?"]) {
+    assert.equal(routeStart(text).route, "general", text);
+  }
+  assert.equal(offerCarries("Bonded joint", "  is 0.2 mm a normal adhesive thickness for a bonded joint? "), "is 0.2 mm a normal adhesive thickness for a bonded joint?");
+  assert.equal(offerCarries("Bonded joint", "what is a double lap joint?"), "Bonded joint");
 });

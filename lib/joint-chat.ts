@@ -3,7 +3,7 @@
  * holds is answered from the engine's answer by the page's own patterns, model or not. With no model, a sentence the patterns do not read
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
 import { shown, unitText } from "./repair";
-import { adhesiveLine, adhesiveName, adherendName, jointHeadline, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, type JointPlace,
+import { adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, type JointPlace,
   type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
@@ -30,6 +30,12 @@ const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?
 const CHANGES = /\b(?:make|change|set|add|remove|use|instead|increase|decrease|double|halve)\b/i;
 /** A quantity of the result: what a place question without a question's form still asks for. */
 const QUANTITY = /\b(?:shear|stress|tau|forces?|loads?|tension|carr(?:y|ies))\b/i;
+/** A question that asks which adhesive, and whether for the higher or the lower limit: "which of the two gives the higher load?",
+ * "which adhesive reaches its limit first?", "compare the two: which is better?". */
+const WHICH = /\bwhich\b|\bwhat\s+adhesive\b|\bwho\b|\bcompar/i;
+const HIGHER = /\b(?:high(?:er|est)|great(?:er|est)|larg(?:er|est)|bigg(?:er|est)|more|most|better|best|strong(?:er|est)|later?|last)\b/i;
+const LOWER = /\b(?:low(?:er|est)|small(?:er|est)|less|least|worse|worst|weak(?:er|est)|first|earl(?:ier|iest)|soon(?:er|est))\b/i;
+
 /** The answer at the elastic limit, not under the load stated: "at its elastic limit", "at each adhesive's elastic limit load". */
 const AT_LIMIT = /\b(?:at|on\s+reaching)\s+(?:its|the|their|each(?:\s+[\w-]+)?['’]s|[\w-]+['’]s)\s+(?:own\s+)?(?:elastic\s+)?limits?\b|\bat\s+(?:the\s+)?elastic\s+limits?\b/i;
 /** A step's named place: "the middle of step 2", "step 3's end", "halfway along step 1". */
@@ -107,6 +113,8 @@ export function routeJointAsk(text: string, modelReads: boolean): JointAsk {
 }
 
 const force = (report: JointReport) => unitText(report.units.force);
+/** The loads as totals on the width stated, as a line of an answer; none with no width. */
+const onWidth = (report: JointReport): string[] => { const totals = jointTotals(report); return totals ? [`${totals}.`] : []; };
 const stress = (report: JointReport) => unitText(report.units.stress);
 
 /** The state an adhesive is answered in: under the load stated, else at its elastic limit load; at its elastic limit first when the
@@ -202,7 +210,17 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
     const heading = YES_NO.test(question.trim()) && load !== undefined && limits.length === report.adhesives.length
       ? (elastic ? `Yes, ${several ? "every adhesive stays" : "it stays"} elastic at ${at}` : `No, ${several ? "not every adhesive is" : "it is not"} elastic at ${at}`)
       : several ? "Each adhesive's elastic limit load" : `${shown(Math.abs(limits[0].elastic_limit_load!))} ${force(report)}, the elastic limit load`;
-    return { kind: "answer", heading, asks, lines: [`${jointHeadline(report)}.`, ...each, NOT_A_STRENGTH] };
+    // "which gives the higher load?" is answered by naming that adhesive first (criterion 1), and with several the highest is always
+    // said beside the lowest, so a comparison in any words finds its answer (ADR-0184 amendment 8)
+    const ranked = limits.map((a) => ({ a, i: report.adhesives.indexOf(a), limit: Math.abs(a.elastic_limit_load!) })).sort((x, y) => x.limit - y.limit);
+    const low = ranked[0], high = ranked[ranked.length - 1];
+    const said = (r: typeof low) => `${shown(r.limit)} ${force(report)}`;
+    const compared = several && ranked.length > 1;
+    const equal = compared && shown(low.limit) === shown(high.limit);
+    const highest = !compared ? [] : [equal ? `The elastic limits are equal, ${said(high)}.` : `The highest elastic limit is ${adhesiveName(high.a, high.i)}'s, ${said(high)}.`];
+    const which = compared && !equal && WHICH.test(question) ? (HIGHER.test(question) ? high : LOWER.test(question) ? low : null) : null;
+    const named = which ? `${adhesiveName(which.a, which.i)} has the ${which === high ? "highest" : "lowest"} elastic limit load, ${said(which)}` : null;
+    return { kind: "answer", heading: named ? named[0].toUpperCase() + named.slice(1) : heading, asks, lines: [`${jointHeadline(report)}.`, ...onWidth(report), ...highest, ...each, NOT_A_STRENGTH] };
   }
   if (asks === "place") return jointPlaceAnswer(report, question); // the engine's answer with the place asked for (`withPlaceAsked`)
   if (asks === "steps") {
@@ -244,7 +262,7 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
       lines: [...lines, ...(several ? [`For ${adhesiveName(report.adhesives[0], 0)}; the others are in the forces table.`] : [])] };
   }
   return { kind: "answer", heading: jointHeadline(report), asks: "whole",
-    lines: report.adhesives.map((a, i) => `${adhesiveName(a, i)}: ${adhesiveLine(a, report)}`) };
+    lines: [...report.adhesives.map((a, i) => `${adhesiveName(a, i)}: ${adhesiveLine(a, report)}`), ...onWidth(report)] };
 }
 
 /** What the chat says under words that only asked for a bonded joint, carried from the page that opened this one (ADR-0124

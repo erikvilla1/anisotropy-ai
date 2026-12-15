@@ -66,6 +66,8 @@
   },
   "length": 32.0,
   "divisions": 1,
+  "width": null,
+  "total": null,
   "adhesives": [
    {
     "name": "film adhesive",
@@ -547,6 +549,7 @@
      ]
     },
     "elastic_limit_load": 386.1251027484589,
+    "elastic_limit_total": null,
     "at_limit": {
      "load": 386.1251027484589,
      "peak_shear": {
@@ -1505,6 +1508,7 @@
      ]
     },
     "elastic_limit_load": 339.809069423209,
+    "elastic_limit_total": null,
     "at_limit": {
      "load": 339.809069423209,
      "peak_shear": {

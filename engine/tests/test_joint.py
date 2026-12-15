@@ -325,3 +325,48 @@ def test_what_a_description_stated_is_said_in_the_tables_units():
     assert described_words(table, entries) == [
         "the load 3000 lb/in (525.381 N/mm)", "the load-out adherend: 55 GPa (55000 MPa)", "the load-in adherend: 70000 MPa, plies 0.008 in (0.2032 mm) thick",
         "2 steps", "step 1: load-in 0.6096 mm (3 plies)"]
+
+
+# ------------------------------------------------------------------------------- a load stated as a total force on a width (amendment 9)
+
+def test_a_total_force_on_a_width_is_divided_out_by_the_engine_and_the_answer_gives_totals_too():
+    # an engineer who writes "pulled with 6 kN, 40 mm wide" has stated the load: the engine divides, nobody who reads the sentence does
+    entries = [said("applied.force", 6, "kN"), said("applied.width", 40, "mm")]
+    table = describe_joint(joint(), entries)
+    assert table["applied"] == {"load": 150.0, "width": 40.0}
+    assert described_words(table, entries) == ["the load 6 kN on a width of 40 mm (150 N/mm)"]
+    report = joint_report(joint_from_dict(table))
+    per_width = joint_report(joint_from_dict(joint(applied={"load": 150})))
+    assert report["width"] == 40.0 and report["total"] == {"unit": "N", "load": pytest.approx(6000.0)}
+    assert report["adhesives"][0]["elastic_limit_load"] == pytest.approx(per_width["adhesives"][0]["elastic_limit_load"], rel=1e-12)
+    assert report["adhesives"][0]["elastic_limit_total"] == pytest.approx(40 * report["adhesives"][0]["elastic_limit_load"], rel=1e-12)
+    assert per_width["width"] is None and per_width["total"] is None and per_width["adhesives"][0]["elastic_limit_total"] is None
+    # in inch units the total is in pounds, whatever units the force and the width were typed in
+    us = describe_joint(joint(), [said("units", "psi"), said("applied.force", 450, "lb"), said("applied.width", 50.8, "mm")])
+    assert us["applied"] == {"load": pytest.approx(225.0), "width": pytest.approx(2.0)}
+    in_pounds = joint_report(joint_from_dict(us))
+    assert in_pounds["total"] == {"unit": "lb", "load": pytest.approx(450.0)}
+    assert in_pounds["adhesives"][0]["elastic_limit_total"] == pytest.approx(2 * in_pounds["adhesives"][0]["elastic_limit_load"], rel=1e-9)
+
+
+def test_a_width_is_kept_beside_the_load_and_converted_with_it():
+    both = describe_joint(joint(), [said("applied.load", 200, "N/mm"), said("applied.width", 1, "in")])
+    assert both["applied"] == {"load": 200.0, "width": 25.4}
+    assert described_words(both, [said("applied.load", 200, "N/mm"), said("applied.width", 1, "in")]) == ["the load 200 N/mm on a width of 25.4 mm"]
+    assert describe_joint(both, [said("units", "US")])["applied"]["width"] == pytest.approx(1.0)
+    assert describe_joint(both, [said("applied.width", 30)])["applied"] == {"load": 200.0, "width": 30.0}  # a width alone is the held load's
+    assert describe_joint(both, [said("applied.load", 100)])["applied"] == {"load": 100.0}  # a load stated anew, with no width beside it
+
+
+@pytest.mark.parametrize(("entries", "words"), [
+    ([("applied.force", 6, "kN")], "The load is a total force, so the width it acts on is stated with it"),
+    ([("applied.force", 6, None), ("applied.width", 40, "mm")], "The total force is stated with its unit: N, kN, lb, kip"),
+    ([("applied.force", 6, "N/mm"), ("applied.width", 40, "mm")], "The total force is in 'N/mm', which is not one of its units"),
+    ([("applied.force", 6, "kN"), ("applied.width", 0, "mm")], "The width the load acts on must be a positive, finite number"),
+    ([("applied.force", 6, "kN"), ("applied.width", 40, "mm"), ("applied.load", 150, None)], "The load is stated once"),
+])
+def test_a_total_force_that_cannot_be_read_is_refused_in_words(entries, words):
+    with pytest.raises(ValueError, match=words):
+        describe_joint(joint(), [said(*entry) for entry in entries])
+    with pytest.raises(ValueError, match="The width the load acts on is stated with the load"):
+        describe_joint({"units": "mm-MPa"}, [said("applied.width", 40, "mm")], whole=True)
