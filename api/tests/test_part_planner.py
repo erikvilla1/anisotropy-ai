@@ -495,8 +495,9 @@ def test_how_far_the_values_can_be_trusted_is_a_study_in_place_of_the_solve_carr
 
 
 def test_a_study_planned_with_no_answer_still_answers_how_far_the_values_can_be_trusted():
-    """ADR-0189 amendment 5: a study is planned only when the sentence asks how far its values can be trusted, so a plan that asks that
-    in no step gets the answer in the server's words, after the study; a plan that asks its own question keeps only its own."""
+    """ADR-0189 amendment 5: a sentence that asks how far its values can be trusted, planned as a study with no answer step, gets the
+    answer in the server's words after the study; a plan that asks its own question keeps only its own; a study asked for by name, with
+    no such question, gets none."""
     ask = PANEL_ASK.replace(" and solve", ", solve and say how reliable the numbers are")
     out = checked(plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and say how reliable the numbers are")), ask)
     assert out.ok and [s["tool"] for s in out.steps][-3:] == ["check", "solve", "answer"], out.reasons
@@ -504,6 +505,8 @@ def test_a_study_planned_with_no_answer_still_answers_how_far_the_values_can_be_
     own = checked(plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and say how reliable the numbers are"),
                        step("answer", "say how reliable the numbers are", question="How reliable are the numbers?")), ask)
     assert own.ok and [s.get("question") for s in own.steps if s["tool"] == "answer"] == ["How reliable are the numbers?"], own.reasons
+    named = checked(plan(*PANEL_PLAN["steps"][:-1], step("study", "run a mesh study")), PANEL_ASK.replace(" and solve", " and run a mesh study"))
+    assert named.ok and [s["tool"] for s in named.steps][-2:] == ["check", "solve"], "a study asked for by name asks no question"
 
 
 def test_listed_total_thicknesses_are_cases_carried_as_the_solve_with_its_sweep():
