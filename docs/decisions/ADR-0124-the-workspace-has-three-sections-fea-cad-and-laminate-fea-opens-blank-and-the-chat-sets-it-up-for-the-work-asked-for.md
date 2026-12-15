@@ -87,3 +87,13 @@ Not in this change: the wing as a kind of FEA work (after PR #244 merges, by the
 
 **Evidence.**
 - `npx tsx --test tests/work-intent.test.ts tests/draft.test.ts`: 23 passed. The tests cover seven made-up wordings of a bending coupon, a spar on two supports kept the wing's, "bend" alone naming no test, a stated strip that ends by asking started at the start and not in a section's chat, and two stated strips cut from a panel opened as a coupon, not drafted as a plate.
+
+## Amendment 3, 2026-12-15 (a joint or a repair stated with its numbers is set up though it asks a question, and a page offered under an answer opens with the message; not yet confirmed by the founder)
+
+**Context.** Amendment 2 let a coupon stated with its numbers start its work though the message ends by asking what to expect. A bonded joint and a patch repair were read before that rule and never reached it: a message that stated a whole joint and asked "is the adhesive still elastic?" was sent to the theory pages, which can only say they do not cover it. The button offered under that answer, "Open Bonded joint", opened the page with the page's title for a message, so everything the engineer had typed was dropped. "A bonded stepped joint" was also not among the joint's words, only "a bonded joint" and "a stepped lap".
+
+**Options.** (1) Send every message that names a joint to the joint's page. Rejected: "what is a double lap joint?" is a question, and the page would plan it against the example. (2) Ask a model where the message belongs. Rejected here: the start's reading is fixed words, the same on every page (this record). (3) Amendment 2's own rule for both kinds, and the offered page opening with the message when it states a number. Chosen.
+
+**Decision.** At the start, a message that names a repair or a bonded joint and states two or more values with their units (`statesValues`) is set up on that kind's page with the message (`routeStart`), whether or not it opens or ends as a question. A question that states one value or none is still answered in words. The page offered under such an answer opens with the message when the message says a number, else with its title as before (`offerCarries`). "A bonded stepped joint", "a bonded lap joint" and "a stepped joint" are a joint's words.
+
+**Evidence.** `tests/work-intent.test.ts` (three made-up joints and a repair that end by asking are set up; three questions without a problem stay questions; the offer's hand-over), and two questions in `tests/assistant-questions/sections.json`. The free check of the banks passes. No evidence yet from the live site.

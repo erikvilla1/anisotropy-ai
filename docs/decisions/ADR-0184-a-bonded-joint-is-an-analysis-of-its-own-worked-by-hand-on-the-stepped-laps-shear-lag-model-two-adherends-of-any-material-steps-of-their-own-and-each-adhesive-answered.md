@@ -146,3 +146,13 @@
 - The `answer` tool's words add what the calculation leaves out; the page answers it with what the model is and what it leaves out, as it answers peel or yielding.
 
 **Evidence.** `api/tests/test_joint_planner.py`: 27 passed, with the place words, a count not written and a place word not written; `npx tsx --test tests/joint-chat.test.ts tests/assistant-questions.test.ts`: 60 passed, with four new questions in the joint bank; `api/tests/test_tool_list*.py`, `test_specialists.py`, `test_orchestrator.py`, `test_planner_kinds.py`: 174 passed; `mcp-server`: 429 passed (2026-12-15). A real-model check of the joint bank is owed before merge (the path's and the tool's words change what the model reads).
+
+## Amendment 8, 2026-12-15 (asked which adhesive gives the higher load, the answer names it; not yet confirmed by the founder)
+
+**Context.** With several adhesives the limit answer's headline names the lowest elastic limit, because that one governs. Asked "which of the two gives the higher load?", the page gave that headline and each adhesive's limit: every number right, and the adhesive asked for never named. A which-question is answered by naming the thing first.
+
+**Options.** (1) Leave it: with two adhesives the reader can work it out. Rejected: the question asked was not answered, and with three it cannot be worked out from "the lowest". (2) Name the adhesive asked for in the heading, and always say the highest beside the lowest when there are several. Chosen: the second part answers a comparison in any wording, without a pattern for each.
+
+**Decision.** `jointAnswer` for the limit, with more than one adhesive that has a limit: a line "The highest elastic limit is <name>'s, <value>." follows the headline (or that the limits are equal); and when the question asks which, with a word for the higher or for the lower, the heading is "<Name> has the highest (lowest) elastic limit load, <value>". The headline, each adhesive's line and the sentence that this is not a strength are as before. One adhesive is answered as before.
+
+**Evidence.** `tests/joint-chat.test.ts` on the page's own fixture of two adhesives: four wordings asking for the higher, two for the lower, one asking for neither, and one adhesive. A question in `tests/assistant-questions/joint.json`.
