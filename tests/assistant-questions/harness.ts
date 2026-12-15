@@ -910,6 +910,7 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
   const s = scene(question, true);
   const text = question.ask;
   let parts: ProposalAnswer["unread"] = [];
+  let dropped: ProposalAnswer["dropped"] = []; // what the model read and the guard refused: the page says it, each with why
   for (const r of readings) {
     // as planFor and the plan card show it (ADR-0144): the plan's steps, its question back, or why there is none; the repair's chat the same
     if (r.reader === "plans" || r.reader === "repair-plans" || r.reader === "joint-plans") {
@@ -1000,10 +1001,14 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
         { proposals: Object.fromEntries(answer.proposals.map((p) => [p.key, p.value])), supports: answer.supports.map((x) => x.region), loads: answer.loads.map((x) => x.region) });
     }
     parts = answer?.unread ?? [];
+    dropped = answer?.dropped ?? [];
   }
   if (asksUnread(text, !!s.fields)) return pageAnswer(text, s, { route: "unread" });
   const patterns = pageAnswer(text, s, { route: "patterns" });
-  if (patterns.kind !== "rows" && parts.length) return said("redirect", "Read, but nothing to enter", unreadLines(parts).map((u) => `“${u.quote}”: ${u.words}`));
+  // as the page says it (notApplied in coupon-chat.tsx): "Read, but not applied", each refused item with why, before what was not used
+  const refused = dropped.map((d) => `Read, but not applied: ${d.key}: ${d.reason}`);
+  if (patterns.kind !== "rows" && (parts.length || refused.length))
+    return said("redirect", parts.length ? "Read, but nothing to enter" : "Read, but not applied", [...refused, ...unreadLines(parts).map((u) => `“${u.quote}”: ${u.words}`)]);
   return patterns;
 }
 
