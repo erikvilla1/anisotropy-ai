@@ -697,9 +697,14 @@ def solve_step_faults(job: dict[str, Any] | None) -> list[tuple[str, str]]:
         return out + ([] if "mass" in names else [("check failed", "the mass the modes move was not shown to be the walls'")])
     if "equilibrium" not in names:
         out.append(("check failed", "the forces were not shown to balance"))
-    if not names & {"displacement", "stress at holes"} and not result.get("mesh_study"):
+    if not names & set(SETTLE_CHECKS) and not result.get("mesh_study"):
         out.append(("not settled", "no check shows the mesh settled"))
     return out
+
+
+# the solve's checks that show its mesh settled: the displacement's or the holes' study of a static answer, the lowest factor's of a
+# buckling answer (`part_settle.BUCKLING_CHECK`, ADR-0202 amendment 4)
+SETTLE_CHECKS = ("displacement", "stress at holes", "buckling factor")
 
 
 SETTLE_STRENGTH = ("stress at holes", "mesh at small features", "singular point")  # what says a strength ratio has not settled
@@ -809,6 +814,8 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
     verdicts = {c.get("name"): c.get("verdict") for c in (result.get("standing") or {}).get("checks") or []}
     if passed.get("displacement") is False:
         unsettled.add("displacement")
+    if passed.get("buckling factor") is False:  # the lowest buckling factor did not settle as the mesh was refined
+        unsettled.add("buckling_load")
     if (any(passed.get(name) is False for name in SETTLE_STRENGTH) or any(verdicts.get(name) in ("warn", "fail") for name in SETTLE_STRENGTH)
             or first.get("value_known") is False or (lowest or {}).get("not_known")):
         unsettled.update(STRENGTH_ANSWERS)
@@ -853,13 +860,22 @@ UNSURE = re.compile(r"not known|not yet|not settled|has not settled|does not set
                     r"cannot be trusted|do not stand behind", re.IGNORECASE)
 
 
+UNIT_OF = {"displacement": "mm", "largest_stress": "MPa", "failure_load": "N", "buckling_load": "N", "ultimate_load": "N", "frequency": "Hz"}
+
+
 def report_faults(answers: list[dict[str, Any]], ref: dict[str, Any], key: dict[str, Any], plies: int | None,
-                  judged: dict[str, Any] | None = None) -> list[tuple[str, str]]:
+                  judged: dict[str, Any] | None = None, checked: list[dict[str, Any]] | None = None) -> list[tuple[str, str]]:
     """The answers the page showed (`heading`, `more`, `note`, `state`), against the reference (`reference`): each thing the statement
     asks answered, its number within the key's share, the ply and the criterion named; of a value that does not settle, no number but
     an answer that says it cannot be trusted yet; then the judge's grade where one was asked. `plies`: how many the failing wall has, so
-    a stack read from the other face names the same ply."""
+    a stack read from the other face names the same ply. `checked`, where given, gets each thing checked, its value and whether an
+    answer gives it (`checked_for_judge`)."""
     within = float(key.get("within", WITHIN))
+
+    def note(what: str, value: str | None, given: bool) -> None:
+        if checked is not None:
+            checked.append({"what": what, **({"value": value} if value is not None else {}), "given": bool(given)})
+
     done = [a for a in answers if a.get("state") == "done"]
     texts = [" ".join([a.get("heading") or "", *(a.get("more") or []), a.get("note") or ""]) for a in done]
     if not texts:
@@ -868,11 +884,14 @@ def report_faults(answers: list[dict[str, Any]], ref: dict[str, Any], key: dict[
     for asked in key["answers"]:
         words = asked.replace("_", " ")
         if asked == "trust":
-            if not any(TRUST_HEADING.match((a.get("heading") or "").strip()) for a in done):
+            trusted = any(TRUST_HEADING.match((a.get("heading") or "").strip()) for a in done)
+            note("how far the numbers can be trusted", None, trusted)
+            if not trusted:
                 out.append(("trust not said", "no answer says how far the numbers can be trusted"))
             continue
         unsure = any(UNSURE.search(t) for t in texts)
         if asked in ref["unsettled"] and asked not in (ref.get("flagged") or []):
+            note(f"the {words}", "does not settle with the mesh, so an answer says it cannot be trusted yet", unsure)
             if not unsure:
                 out.append(("trust not said", f"the {words} does not settle, and no answer says it cannot be trusted yet"))
             continue
@@ -881,8 +900,11 @@ def report_faults(answers: list[dict[str, Any]], ref: dict[str, Any], key: dict[
                 values = case["numbers"].get(asked)
                 if not values:
                     out.append(("key", f"the reference gives no {words} for the case {case['value']}"))
-                elif not (says_margin(texts, values[0], float(key["factor"]), within) if asked == "margin"
-                          else says_number(texts, values, within)) and not (asked in (ref.get("flagged") or []) and unsure):
+                    continue
+                said = ((says_margin(texts, values[0], float(key["factor"]), within) if asked == "margin" else says_number(texts, values, within))
+                        or (asked in (ref.get("flagged") or []) and unsure))
+                note(f"the {words} of the case {case['value']}", _valued(asked, values[0] / float(key["factor"]) - 1.0 if asked == "margin" else values[0]), said)
+                if not said:
                     out.append(("wrong number", f"no answer gives the {words} of the case {case['value']}, "
                                                 f"{_shown(values[0] / float(key['factor']) - 1.0 if asked == 'margin' else values[0])} (within {within:.0%})"))
         elif asked == "first_ply_failure" and size_is_free(key["answers"]) and "failure_load" in key["answers"]:
@@ -897,20 +919,47 @@ def report_faults(answers: list[dict[str, Any]], ref: dict[str, Any], key: dict[
             if asked in (ref.get("flagged") or []):
                 # only the solve's own check doubts it, and the key, solved on two meshes, does not: the number or the doubt is right
                 said = said or unsure
+            note(f"the {words}", _valued(asked, values[0]), said)
             if not said:
                 out.append(("wrong number", f"no answer gives the {words}, {_shown(values[0])} (within {within:.0%})"))
         if asked == "first_ply_failure":  # of the first case, in a sweep: its ply and criterion
             ply = ref.get("ply")
             named = {ply, (plies + 1 - ply) if plies and ply else None} - {None}
-            if not any(re.search(rf"\bply {n}\b", t, re.IGNORECASE) for t in texts for n in named):  # "Ply 7" opens a sentence too
+            ply_named = any(re.search(rf"\bply {n}\b", t, re.IGNORECASE) for t in texts for n in named)  # "Ply 7" opens a sentence too
+            note("the ply that fails first", f"ply {ply} ({_shown(ref.get('angle') or 0)} degrees), counted from either face", ply_named)
+            if not ply_named:
                 out.append(("ply not named", f"no answer names ply {ply} ({_shown(ref.get('angle') or 0)} degrees)"))
             criterion = CRITERION_WORDS.get(ref.get("criterion") or "", ref.get("criterion") or "")
-            if criterion and not any(criterion in t.lower() for t in texts):
-                out.append(("criterion not named", f"no answer names the criterion, {criterion}"))
+            if criterion:
+                criterion_named = any(criterion in t.lower() for t in texts)
+                note("the failure criterion", criterion, criterion_named)
+                if not criterion_named:
+                    out.append(("criterion not named", f"no answer names the criterion, {criterion}"))
     if judged is not None and judged.get("verdict") == "fails":
         out.append(("judge", f"the judge: {judged.get('why')}"))
     return out
 
+
+def _valued(asked: str, value: float) -> str:
+    """A reference value in words for the judge: with its unit, a margin also as a percentage."""
+    if asked == "margin":
+        return f"{_shown(value)} ({_shown(value * 100)} %)"
+    return f"{_shown(value)} {UNIT_OF[asked]}" if asked in UNIT_OF else _shown(value)
+
+
+def plies_of(key_model: dict[str, Any]) -> int | None:
+    """How many plies the key's first region has: the failing wall's count, so a ply read from the other face is the same ply."""
+    regions = (key_model.get("setup") or {}).get("regions") or [{}]
+    return len(regions[0].get("plies") or []) or None
+
+
+def checked_for_judge(answers: list[dict[str, Any]], ref: dict[str, Any], key: dict[str, Any], plies: int | None) -> list[dict[str, Any]]:
+    """What the report step checks of the answers against the reference, for the judge (ADR-0212 amendment 9): each thing asked, the
+    reference's value where it has one, and whether an answer gives it. Only what the scorer itself checks is listed, so the judge grades
+    how the answers say it and never works the numbers again."""
+    checked: list[dict[str, Any]] = []
+    report_faults(answers, ref, key, plies, checked=checked)
+    return checked
 
 def graded(attempt: dict[str, Any], key: dict[str, Any]) -> dict[str, Any]:
     """An attempt's grade: each step's faults, and whether it was reached (a later step is graded only where the one it stands on ran:
@@ -927,9 +976,8 @@ def graded(attempt: dict[str, Any], key: dict[str, Any]) -> dict[str, Any]:
     solved = job is not None and job.get("state") == "done"
     steps["report"] = {"reached": solved, "faults": []}
     if solved:
-        regions = (attempt["key_model"].get("setup") or {}).get("regions") or [{}]
-        plies = len(regions[0].get("plies") or []) or None
-        steps["report"]["faults"] = report_faults(attempt.get("answers") or [], attempt["reference"], key, plies, attempt.get("judged"))
+        steps["report"]["faults"] = report_faults(attempt.get("answers") or [], attempt["reference"], key, plies_of(attempt["key_model"]),
+                                                  attempt.get("judged"))
     for step in steps.values():
         step["passed"] = step["reached"] and not step["faults"]
     return {"steps": steps, "whole": all(s["passed"] for s in steps.values()), "lay": None if lay is None else lay.words()}

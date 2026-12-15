@@ -23,11 +23,13 @@ TIP = SIDE * 1e-3  # the nodes lie along x, m; the largest displacement at the f
 
 
 def stand_in(moved_at, element="MITC4", probes=None, spike_at=None, ratio_at=None, plies=8, joint=0.0, analysis="static", strength=None,
-             coarsest=None):
+             coarsest=None, factor_at=None, reversed_at=None):
     """A solve whose nodes along a line move `moved_at(size)` mm at the far end, in proportion along it, listing every size and rows
     it is asked for. `probes` maps a probe to its displacement at a size; `spike_at`, a point force's point (m) whose node moves as the
     mesh's own, more as the size shrinks; `ratio_at(round, size)`, the lowest strength ratio beside a hole, for a part with one;
-    `strength(size)`, the wall's lowest strength ratio on a part with none; `coarsest`, the largest size the part can be meshed at."""
+    `strength(size)`, the wall's lowest strength ratio on a part with none; `coarsest`, the largest size the part can be meshed at;
+    `factor_at(size)` and `reversed_at(size)`, a buckling answer's lowest factor and its loads reversed' (with `analysis` "buckling"),
+    the first raised by `joint` where the corners' check solves it again."""
     asked = []
 
     def solve_at(step, part_map, setup, size=None, workdir=None, ccx=None, most_elements=None, on_stage=None, round_a_hole=None,
@@ -61,6 +63,11 @@ def stand_in(moved_at, element="MITC4", probes=None, spike_at=None, ratio_at=Non
                   "walls": [{"id": "W1", "lowest_strength_ratio": ratio_at(n, size) if ratio_at else strength(size) if strength else 2.0, "criterion": "tsai_wu", "ply": 1}],
                   "checks": [{"name": "equilibrium", "passed": True}] + ([{"name": HOLE_CHECK, "passed": False, "walls": ["W1"]}] if ratio_at else []),
                   "seconds": 1.0}
+        if factor_at is not None:
+            answer["analysis"] = "buckling"
+            lowest = factor_at(size)
+            answer["buckling"] = {"lowest_factor": None if lowest is None else lowest * (1.0 if drilling is None else 1.0 + joint), "modes": [],
+                                  "reversed_lowest_factor": None if reversed_at is None else reversed_at(size)}
         setup_read = SimpleNamespace(regions=[SimpleNamespace(walls=("W1",), plies=(None,) * plies)], analysis=analysis)
         return SimpleNamespace(model=model, answer=answer, setup=setup_read, displacements=displacements,
                                applied=SimpleNamespace(points=points))
@@ -326,10 +333,10 @@ def test_a_part_calculix_answers_is_solved_once_with_no_displacement_check():
     assert len(asked) == 1 and DISPLACEMENT_CHECK not in [c["name"] for c in solved.answer["checks"]]
 
 
-@pytest.mark.parametrize("analysis", ["frequencies", "buckling", "progressive"])
+@pytest.mark.parametrize("analysis", ["frequencies", "progressive"])
 def test_a_part_our_shell_answers_with_other_than_a_static_answer_keeps_its_one_mesh(analysis):
-    """ADR-0182 amendment 16: a part's natural frequencies, its buckling factors and its plies followed to failure keep their one mesh
-    (ADR-0202, ADR-0205); neither the displacement's study nor the hole's refines them."""
+    """ADR-0182 amendment 16: a part's natural frequencies and its plies followed to failure keep their one mesh (ADR-0202, ADR-0205);
+    neither the displacement's study nor the hole's refines them. A part's buckling does not since ADR-0202 amendment 4 (below)."""
     solve_at, asked = stand_in(lambda s: 1.0 + 0.1 * s, ratio_at=lambda n, s: 5.0 + s, analysis=analysis)
     solved = part_settle.settle("part.step", PART_MAP, {}, solve_at=solve_at, coarser_first=False)
     assert len(asked) == 1 and DISPLACEMENT_CHECK not in [c["name"] for c in solved.answer["checks"]]
@@ -364,3 +371,102 @@ def test_a_parts_holes_keep_their_study_on_the_finest_mesh_unless_it_reads_them_
         assert holes["finest"]["moved"] < hole_study.SETTLED
     else:
         assert holes["walls"] == ["W1"] and holes["says"].endswith("so the stress at the holes is not known from this mesh")
+
+
+# ------------------------------------------------------------------------------------------- a buckling answer's factor (ADR-0202 am. 4)
+
+def the_factor_check(solved) -> dict:
+    (check,) = [c for c in solved.answer["checks"] if c["name"] == part_settle.BUCKLING_CHECK]
+    return check
+
+
+@pytest.fixture
+def no_standing(monkeypatch):
+    """A buckling answer's series ends on its factor alone: the standing `steady` reads is never asked."""
+    def asked(*_):
+        raise AssertionError("a buckling answer's series asked whether its static answer was steady")
+    monkeypatch.setattr(part_settle, "standing_of", asked)
+
+
+def test_a_buckling_factor_that_closes_at_second_order_is_refined_until_it_settles_and_the_answer_is_the_finest(no_standing):
+    """The lowest factor of a buckling answer, not its displacement, is judged: a factor 1 % high on the answer's mesh, falling as the
+    square of the size, has not settled on the coarser three, nor on the three ending one step finer, and settles on the next."""
+    solve_at, asked = stand_in(lambda s: 1.0 + 0.003 * (s / SIZE), analysis="buckling", factor_at=lambda s: 2.0 * (1.0 + 0.01 * (s / SIZE) ** 2))
+    solved = part_settle.settle("part.step", PART_MAP, {}, solve_at=solve_at)
+    check = the_factor_check(solved)
+    sizes = [size for size, _, _ in asked]
+    assert sizes[:3] == [SIZE, part_settle.sized(SIZE * 1.5), part_settle.sized(SIZE * 1.5**2)]
+    assert check["passed"] and check["settled"] and check["left"] < hole_study.SETTLED and check["order"] == pytest.approx(2.0, abs=1e-6)
+    assert solved.model.element_size_mm == check["meshes"][-1]["size_mm"] < SIZE
+    assert solved.answer["buckling"]["lowest_factor"] == check["meshes"][-1]["factor"]
+    assert DISPLACEMENT_CHECK not in [c["name"] for c in solved.answer["checks"]]  # its displacement is not what is judged
+    assert check["says"].startswith("refined whole, the element size and the rows across narrow walls together, until the lowest "
+                                    "buckling factor settled: the lowest buckling factor read ")
+    assert "under the 0.5 % taken as settled" in check["says"]
+
+
+def test_a_buckling_factor_settled_on_the_coarser_meshes_is_answered_by_its_first_mesh(no_standing):
+    solve_at, asked = stand_in(lambda s: 1.0 + 0.1 * (s / SIZE) ** 0.3, analysis="buckling", factor_at=lambda s: 3.0 * (1.0 + 0.001 * (s / SIZE) ** 2))
+    solved = part_settle.settle("part.step", PART_MAP, {}, solve_at=solve_at)
+    check = the_factor_check(solved)
+    assert len(asked) == 3 and check["passed"] and check["coarser"] and solved.model.element_size_mm == SIZE
+    assert check["says"].startswith("solved on two coarser meshes as well, the element size and the rows across narrow walls together, "
+                                    "and the lowest buckling factor had settled")
+
+
+def test_a_buckling_factor_that_does_not_settle_says_the_error_left_and_the_job_says_it_may_remain(no_standing):
+    solve_at, asked = stand_in(lambda s: 1.0, analysis="buckling", factor_at=lambda s: 1.0 + 0.05 * (s / SIZE) ** 0.45)
+    solved = part_settle.settle("part.step", PART_MAP, {}, solve_at=solve_at, coarser_first=False)
+    check = the_factor_check(solved)
+    assert len(asked) == part_settle.MOST_MESHES and check["capped"] and not check["passed"] and check["rough"]
+    assert check["says"].startswith(f"refined whole in {part_settle.MOST_MESHES} meshes, the most the study solves, the lowest buckling "
+                                    "factor has not settled")
+    solved.answer.update({"walls": [], "displacement": {"largest_mm": 1.0, "wall": "W1"}})
+    line = headline(solved.answer)
+    assert f"; the lowest buckling factor is {solved.answer['buckling']['lowest_factor']:.4g}; it has not settled: about " in line
+    assert line.endswith(" % may remain")
+
+
+def test_the_loads_reversed_are_judged_where_every_mesh_found_a_factor_for_them(no_standing):
+    solve_at, _ = stand_in(lambda s: 1.0, analysis="buckling", factor_at=lambda s: 2.0 * (1.0 + 0.0001 * (s / SIZE) ** 2),
+                           reversed_at=lambda s: 5.0 * (1.0 + 0.05 * (s / SIZE) ** 0.45))
+    check = the_factor_check(part_settle.settle("part.step", PART_MAP, {}, solve_at=solve_at, coarser_first=False))
+    assert [q["what"] for q in check["quantities"]] == ["lowest", "reversed"]
+    assert not check["passed"] and ", and with the loads reversed " in check["says"]  # the lowest settled, the reversed did not
+    assert all("reversed_factor" in mesh for mesh in check["meshes"])
+
+
+def test_a_buckling_answer_with_no_factor_keeps_its_one_mesh():
+    """Loads that only pull buckle the part at no factor: nothing to settle."""
+    solve_at, asked = stand_in(lambda s: 1.0 + 0.1 * s, analysis="buckling", factor_at=lambda s: None)
+    solved = part_settle.settle("part.step", PART_MAP, {}, solve_at=solve_at)
+    assert len(asked) == 1 and part_settle.BUCKLING_CHECK not in [c["name"] for c in solved.answer["checks"]]
+
+
+@pytest.mark.parametrize(("joint", "passed"), [(0.001, True), (0.02, False)])
+def test_a_buckling_factor_is_solved_again_with_its_joints_held_and_one_they_move_is_not_known_to_better_than_its_corners(joint, passed, no_standing):
+    solve_at, asked = stand_in(lambda s: 1.0, analysis="buckling", factor_at=lambda s: 2.0 * (1.0 + 0.01 * (s / SIZE) ** 2), joint=joint)
+    solved = part_settle.settle("part.step", PART_MAP, {}, solve_at=solve_at, coarser_first=False)
+    check = the_factor_check(solved)
+    corners = check["corners"]
+    assert corners["solved_again"] and corners["moved"] == pytest.approx(joint) and corners["passed"] is passed
+    assert corners["says"].startswith("solved again with each joint between walls held as firmly as on the first mesh, its lowest "
+                                      "buckling factor moves by ")
+    assert check["passed"] is passed
+    if not passed:
+        assert check["left"] is None and check["says"].endswith("the lowest buckling factor is not known to better than how the part's "
+                                                                "corners are modelled")
+        solved.answer.update({"walls": [], "displacement": {"largest_mm": 1.0, "wall": "W1"}})
+        assert headline(solved.answer).endswith("; it is not known to better than how the part's corners are modelled")
+
+
+def test_a_buckling_answers_tie_share_is_the_larger_of_its_solutions_and_its_modes(monkeypatch):
+    """A firmer tie stiffens the mode by its share squared at most and moves the membrane forces by the solution's share: nothing is
+    solved again only where both are at rest; with no mode kept, the share is not known and the mesh is solved again."""
+    shares = {"static": 1e-15, "mode": 3e-4}
+    monkeypatch.setattr(part_settle.facet_shell, "tie_share", lambda solution, drilling: shares[solution])
+    buckled = SimpleNamespace(facet="static", mode_facet="mode", setup=SimpleNamespace(analysis="buckling"))
+    assert part_settle.tie_share_of(buckled, 2.25) == 3e-4
+    assert part_settle.tie_share_of(SimpleNamespace(facet="static", mode_facet=None, setup=SimpleNamespace(analysis="buckling")), 2.25) is None
+    assert part_settle.tie_share_of(SimpleNamespace(facet="static", setup=SimpleNamespace(analysis="static")), 2.25) == 1e-15
+

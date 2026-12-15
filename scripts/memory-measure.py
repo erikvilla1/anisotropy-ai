@@ -167,7 +167,7 @@ def run() -> int:
                 continue
             ended = [p for p in working if not tried[p["id"]].get("ungraded")]
             try:
-                judged = pr.judged(ended, tried, store, spend, client, args.batch)
+                judged = pr.judged(ended, tried, store, spend, client, args.batch, models, references)
             except OverBudget as exc:
                 judged = {}
                 print(f"The judge was not asked: {exc}.", file=sys.stderr)

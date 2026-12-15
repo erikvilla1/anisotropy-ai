@@ -4,7 +4,16 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ## [Unreleased]
 
+### Fixed
+- The bonded joint's page reads a question of the bondline's shear stress at every station, or of each adherend's force, asked "at the elastic limit load" as that quantity answered at the limit, not as the elastic limit itself; the forces answer now follows "at its elastic limit" under a stated load too (ADR-0184 amendment 6).
+
 ### Added
+- The practice judge is shown what the scorer already checked against the key's solve (each value asked, the ply, the criterion, and whether an answer gives it) and told to grade the wording, not to work the numbers again; each scores row carries `judge_item` so the change shows where it starts (ADR-0212 amendment 9).
+- The tie strip's practice key tells its judge that the pull asked is the force at each end (the strip's tension, not the two ends added) and that a strip held only against moving as a whole is right; its words on a false corner peak now apply only to a model holding a whole end (practice re-score 4, run 49450993902).
+- A part's answer says the stresses on a reference load are that load's, gives the strength ratio beside a load found to the same figures, says an interactive failure mode in words and names a part's one wall with no name as such (ADR-0172 amendment 16)
+- A part's buckling is solved again on finer meshes until its lowest buckling factor settles, as a static answer's displacement is, and its checks say whether it settled, the error left, or that it is one mesh's (ADR-0202 amendment 4).
+- The part agent sets an acceleration in g or m/s² on a part's own mass, such as a crash or an inertia case, with a mass fastened on carried as that mass times it at its place, and a mass hung on a part as its weight (ADR-0171 amendment 22)
+- A part held only against moving as a whole, such as a tie pulled from both ends, stands as held in its answer's checks and its second solver checks it; a pull asked at each end with no size is answered as the pull on each (ADR-0186 amendment 6, ADR-0172 amendment 15)
 - A practice key may name other supports and loads that set up the same problem (`same_as`), and a model built either way passes; where only a load at failure, buckling or breaking is asked, the loads are compared in proportion and the first ply's failure by its ply and criterion. The tie strip's key names the strip pulled at both ends and held only as a whole (ADR-0212 amendment 8, FINDINGS row 235).
 - The engine's plate buckling theory says which simple support its results and the buckling charts mean, free in the plate's plane, and names the part setup's "simply supported, free in plane", so a general question about holding a skin bay for buckling finds it (ADR-0169 amendment 18).
 - A run of CalculiX can name its equation solver: `ANISOTROPY_CCX_SOLVER` is `spooles` or `pardiso`, written on the deck's steps while it runs and taken off again after, with PARDISO given the assembly's threads and asked for the same answer on every run. Unset everywhere, so no run changes (ADR-0056 amendment 14). On a 21,684-element made-up part a CalculiX built with PARDISO solved in 30.9 s against 54.5 s on four cores, the same to the last printed digit.
@@ -557,6 +566,8 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ### Fixed
 - A coupon or plate plan with a value the server worked out (such as a ply thickness from a total and a count of equal plies) is answered instead of failing with a server error: the plan step names its working, `derived`, on that step alone (ADR-0207 amendment 2, proposed).
+- A strength given with its value first ("use 70 MPa for the in-plane shear strength") completes a library material that lacks it, where the part's agent asked for it and then asked again (ADR-0171 amendment 23).
+- A question an agent asks back may not ask whether a sentence's commas are decimal commas where they can be nothing else: it is refused with how they are read, and the plan is made again (ADR-0139 amendment 5, `planner.asks_of_commas`).
 - A stage whose plans were refused, after it was given back once, now ends with plain words: no plan passed the checks, so nothing was changed, then what the check found and what to do next; before, the card showed only the check's own words for the planner (ADR-0191 amendment 30, proposed).
 - A part's plan that studies the mesh but asks no question of the result now ends with the answer of how far the values can be trusted, which the sentence asked for (ADR-0189 amendment 5, proposed).
 - A plate's sine pressure whose peak is named by a symbol and given later in the same sentence keeps that value; the assistant check's harness shows what the plate's guard refused, as the page does (ADR-0101 amendment 8, proposed).

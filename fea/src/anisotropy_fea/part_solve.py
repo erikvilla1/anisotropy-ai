@@ -555,6 +555,9 @@ class Solved:
     # our shell's own solution (`facet_shell.FacetSolution`: every node's six freedoms), kept for the displacement study's check of the
     # part's corners, which asks of it whether a firmer tie could move it before it solves the mesh again (ADR-0182 amendment 18)
     facet: object | None = None
+    # a buckling solve's mode 1 as our shell's solution, its shape for the displacement (every node's six freedoms), kept for the study
+    # of the lowest factor's check of the part's corners, which asks the same of the mode as of the solution (ADR-0202 amendment 4)
+    mode_facet: object | None = None
 
 
 def answering_shell(part_map: dict) -> str:
@@ -660,7 +663,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     if stated.analysis == "buckling":  # the answer to the loads and the factors that buckle the part, on our shell (amendment 1)
         from .part_modes import solve_buckling
 
-        return solve_buckling(model, stated, part_map, stage, began)
+        return solve_buckling(model, stated, part_map, stage, began, drilling)
     if stated.elements == "solid":  # the walls as solid layers, in CalculiX whichever shell would answer them (ADR-0201)
         from .part_solid import solve_solid
 
@@ -3421,7 +3424,8 @@ def read_answer(model: PartModel, setup: Setup, applied: Applied, dat: str, part
     if axis is None:
         supports_out, checks = support_reactions(model, setup, applied, printed, printed_element, printed_point, stresses.values[:, :6])
     else:
-        held = np.concatenate(list(held_nodes(model, setup)[0].values()))
+        owned = list(held_nodes(model, setup)[0].values())  # none where the part is held only as a whole (ADR-0169 amendment 17)
+        held = np.concatenate(owned) if owned else np.empty(0, dtype=np.int64)
         forces = plane_node_forces(model, setup, axis, held, printed_element, printed_point, stresses.values[:, :6])
         supports_out, checks = support_reactions(model, setup, applied, printed, printed_element, printed_point, stresses.values[:, :6],
                                                  forces, list(PLANE_COLUMNS[axis]))
@@ -4196,7 +4200,7 @@ def support_reactions(model: PartModel, setup: Setup, applied: Applied, printed,
     node with the reactions CalculiX prints, in the plane deck's turned axes when `columns` gives them (`PLANE_COLUMNS`)."""
     mesh = model.mesh
     owned, _ = held_nodes(model, setup)
-    all_held = np.concatenate(list(owned.values()))
+    all_held = np.concatenate(list(owned.values())) if owned else np.empty(0, dtype=np.int64)  # none: held only as a whole (am. 17)
     expanded = expanded_node_forces(model, setup, all_held, element, point, stress_global) if forces is None else forces
     centre = model.centre
     force_sum, force_scale = applied.nodal.sum(axis=0), float(np.abs(applied.nodal).sum())

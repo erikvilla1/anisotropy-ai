@@ -422,6 +422,19 @@ ANSWERS: dict[str, dict | None] = {
              step("force", "fittings pull the panel from both ends along x with 3 kN each", edges=["end-x-high"], value="3", unit="kN",
                   direction="+x"),
              step("solve", "solve")),
+    "Lay up IM7/8552 [0/90]2s on the panel and clamp its end at x = 0 mm; a 0.25 kg gauge is bonded at the middle of the end at x = 200 mm, "
+    "and a shock of 12 g acts normal to the panel, its own mass included: solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the panel", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp its end at x = 0 mm", edges=["end-x-low"], holds="clamped"),
+             step("acceleration", "a shock of 12 g acts normal to the panel, its own mass included", walls=["W1"], value="12", unit="g",
+                  direction="-z", quantities=[{"what": "mass", "text": "0.25 kg"}], edges=["end-x-high"]),
+             step("solve", "solve")),
+    "Lay up IM7/8552 [0/90]2s on the panel, clamp its end at x = 0 mm and hang 3 kg from its corner at x = 200 mm, y = 80 mm: solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the panel", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp its end at x = 0 mm", edges=["end-x-low"], holds="clamped"),
+             step("point_force", "hang 3 kg from its corner at x = 200 mm, y = 80 mm", walls=["W1"], at=["200 mm", "80 mm", "0"],
+                  value="3", unit="kg", direction="-z"),
+             step("solve", "solve")),
 }
 
 

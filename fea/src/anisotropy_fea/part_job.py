@@ -32,8 +32,8 @@ mesh holds more is refused before it is solved. A part with a hole is then solve
 answer settles (`part_hole_study.settle`, ADR-0169 amendment 6, ADR-0182 amendment 8: the `settle` stage), within the same ceiling.
 A part our shell answers is then solved again with its whole mesh refined until its displacement settles (`part_settle.settle`,
 ADR-0182 amendment 10: the `refine` stage), within the same ceiling, and its twin solves the mesh the answer came from, the finest.
-Both studies refine a static answer only: a part's natural frequencies, its buckling and its plies followed to failure keep the one
-mesh (ADR-0202, ADR-0205), and a mesh study settles them. A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is
+The study of the whole mesh refines a part's buckling too, until its lowest buckling factor settles (ADR-0202 amendment 4); a part's
+natural frequencies and its plies followed to failure keep the one mesh (ADR-0202, ADR-0205), and a mesh study settles them. A request that asks for a mesh study (`"mesh_study": true`, ADR-0189) is
 solved instead on three meshes, each finer everywhere by one factor (`part_mesh_study.study`: the `study` stage), within the same
 ceiling; the answer is the finest mesh's, with the study as its `mesh_study`. A request with a sweep (`"sweep"`, ADR-0171 amendment 7)
 is solved once for each of its values, each as any setup is (`part_cases.solve_cases`: the `cases` stage); the answer is the first
@@ -61,7 +61,7 @@ from .part_hole_study import SETTLE_STAGE
 from .part_mesh_study import STUDY_STAGE, study
 from .part_record import record_of
 from .part_modes import BUCKLING_TWIN, modes_twin_check
-from .part_settle import DISPLACEMENT_CHECK, REFINE_STAGE, settle
+from .part_settle import BUCKLING_CHECK, DISPLACEMENT_CHECK, REFINE_STAGE, settle
 from .part_shell import SOLVER, second_solver_check, twin_not_run
 from .part_size_study import solve_study
 from .part_solve import HOLE_CHECK, MESH_CHECK, PartSolveRefused
@@ -148,10 +148,17 @@ def headline(answer: dict) -> str:
     if answer.get("analysis") == "frequencies":  # ADR-0202
         hz = ", ".join(f"{mode['hz']:.4g}" for mode in answer["modes"])
         return f"Solved: the lowest natural frequencies are {hz} Hz"
-    if answer.get("analysis") == "buckling":  # the static answer's line, and its lowest buckling factor (ADR-0202 amendment 1)
+    if answer.get("analysis") == "buckling":  # the static answer's line, and its lowest buckling factor (ADR-0202 amendment 1), and
+        # where it has not settled as the mesh was refined, the error left, or that it is not known from this mesh (amendment 4)
         lowest = (answer.get("buckling") or {}).get("lowest_factor")
         said = (f"the lowest buckling factor is {lowest:.4g}" if lowest is not None
                 else "no buckling factor of the loads as stated: they pull more than they press")
+        moving = next((check for check in answer.get("checks") or [] if check.get("name") == BUCKLING_CHECK and not check.get("passed")), None)
+        if moving is not None:
+            said += ("; it is not known to better than how the part's corners are modelled"
+                     if moving.get("corners") and not moving["corners"].get("passed")
+                     else "; it is not known from this mesh" if moving.get("left") is None
+                     else f"; it has not settled: about {100 * moving['left']:.2g} % may remain")
         return f"{headline({**answer, 'analysis': 'static'})}; {said}"
     if answer.get("analysis") == "progressive":  # the static answer's line, and its plies followed to failure (ADR-0205)
         found = answer.get("progressive") or {}

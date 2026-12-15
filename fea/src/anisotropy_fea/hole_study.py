@@ -66,6 +66,9 @@ FORMAL_ORDERS: dict[str, float] = {
     "part displacement at a point": FORMAL_ORDER,  # a point read's displacement in that study (ADR-0189 amendment 2), a node's as the largest
     # is; a point read's stress ("part stress at a point") is left out: no order has been shown for it on a part's mesh, so it takes
     # SAFETY_UNSURE, and `oscillating` where its last step turns back (ADR-0182 amendment 16)
+    "part lowest buckling factor": 2.0,  # an eigenvalue: its error is the square of its mode's in the energy norm, which a bilinear
+    # element closes at order 1 (Strang and Fix); 2.02 on the finest three of five published flat panels, 1.5 to 1.8 on coarser ones
+    # (ADR-0202 amendment 4)
 }
 ORDER_AGREES = 0.1  # the order a series shows agrees with the formal order when within this share of it
 SAFETY = 1.25  # then the estimate is the grid convergence index with the formal order and this factor of safety; otherwise

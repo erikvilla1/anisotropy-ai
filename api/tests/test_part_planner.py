@@ -1338,7 +1338,7 @@ def test_the_repairs_values_are_read_only_where_the_words_tie_them():
 REFUSALS = [
     # (what, plan, sentence, part, the reasons)
     ("a tool not on offer", plan(step("check", "check it")), "check it", "skin-panel-surface",
-     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, moment, pressure, criterion, free, unload, probe, bond_walls, solve, study, "
+     ["step 1: check is not a tool on offer here; the tools are material, layup, hold, force, point_force, moment, pressure, acceleration, criterion, free, unload, probe, bond_walls, solve, study, "
       "cases, buckling, design, repair, answer"]),
     ("a quote the sentence does not hold", plan(step("solve", "run it twice")), "solve it", "skin-panel-surface", None),
     ("two solves", plan(*PANEL_PLAN["steps"], step("solve", "solve")), PANEL_ASK, "skin-panel-surface", ["step 5: the plan solves the part once"]),
@@ -1796,7 +1796,7 @@ def test_a_pull_along_the_panels_shorter_side_makes_that_side_the_coupons_length
     (plan(step("layup", "Lay up IM7/8552 [0/90]2s", walls=["all"], material="im7-8552", layup="[0/90]2s"), step("coupon", "pull it"),
           service=None), "Lay up IM7/8552 [0/90]2s and pull it", "open-hole-panel-surface", "the coupon step is the plan's only step"),
     (plan(step("coupon", "pull it"), service=None), "pull it and read the stress at the holes", "skin-panel-surface",
-     "step 1: coupon is not a tool on offer here; the tools are material, layup, hold, force, point_force, moment, pressure, criterion, free, unload, "
+     "step 1: coupon is not a tool on offer here; the tools are material, layup, hold, force, point_force, moment, pressure, acceleration, criterion, free, unload, "
      "probe, bond_walls, solve, study, cases, buckling, design, repair, answer"),
     (plan(step("coupon", "pull it hard"), service=None), "pull it and read the stress at the hole", "open-hole-panel-surface",
      "step 1: "),
@@ -2019,3 +2019,9 @@ def test_an_adhesives_shear_strength_is_not_the_plys_and_a_strength_given_twice_
     found, why = pp.stated_strengths("F6 = 80 MPa, and later the shear strength is 90 MPa", ["F6"])
     assert found == {} and why == ["the sentence gives F6 more than once: 80 MPa and 90 MPa"]
     assert pp.stated_strengths("the shear strength matters here", ["F6"]) == ({}, [])
+    # the value before its label, as an answer to the question is often written (ADR-0171 amendment 23)
+    assert pp.stated_strengths("Use 70 MPa for the in-plane shear strength (at 5 % strain); keep the library's other strengths.",
+                               ["F6"]) == ({"F6": (Decimal("70"), "MPa")}, [])
+    assert pp.stated_strengths("take 1.9 GPa as its longitudinal tensile strength", ["F1t"]) == ({"F1t": (Decimal("1.9"), "GPa")}, [])
+    assert pp.stated_strengths("12 plies for the in-plane shear strength test", ["F6"]) == ({}, []), "no stress unit"
+    assert pp.stated_strengths("30 MPa for the adhesive shear strength", ["F6"]) == ({}, []), "the adhesive's"
