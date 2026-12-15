@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Fixed
+- A step the page reports with a note longer than 400 characters (a QA line listing a second solver's values) is kept, its note shortened at a whole word, instead of refused: the refusal left the step planned and the plan waiting for good, so a statement of several cases stopped after its first (ADR-0144 amendment 22).
 - On the bonded joint's page, places named along every step (the middle, thirds or quarter points) set how many equal parts each step's stations divide it into, a question of the shear at a step's start, middle and end is answered with the stations, and "what does it leave out" is planned and answered with what the hand calculation leaves out; a forces question naming the joint's start beside every step's end is answered at every boundary, not at the start alone (ADR-0184 amendment 7).
 
 ### Fixed
