@@ -556,6 +556,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ### Fixed
 - Three questions of the draft bank say in their judge sentence that the FEA line is the engineer's own text as written, as ADR-0163 amendment 4 decides, and that the draft card is the proposal; no expectation weakened.
+- A statement listed as the CAD agent's stage alone no longer ends once the part is drawn with its load and layup unworked: such a list is refused where the sentence writes a load or a layup, which are named, and the stages are listed again (ADR-0191 amendment 29, `orchestrator.beyond_shape`).
 - A first draft hands FEA the engineer's own text from FEA's first words to its last, as written, with its line breaks, headings, list and the lead-in that says what the list is for, instead of its pieces joined by commas (ADR-0163 amendment 4).
 - A sentence planned as several cases takes the other cases' words out as whole words, so a case of 15 mm keeps its own words when another case is 5 mm, and a ply thickness worked out from each case's total is no longer refused (ADR-0144 amendment 21).
 - The part start gives its own reason for a question back that asks for a result, where the general rule of ADR-0139 amendment 4 finds it too; the two rules landed together and four tests on main disagreed about which reason comes first.
