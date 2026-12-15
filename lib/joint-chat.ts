@@ -31,7 +31,7 @@ const CHANGES = /\b(?:make|change|set|add|remove|use|instead|increase|decrease|d
 /** A quantity of the result: what a place question without a question's form still asks for. */
 const QUANTITY = /\b(?:shear|stress|tau|forces?|loads?|tension|carr(?:y|ies))\b/i;
 /** The answer at the elastic limit, not under the load stated. */
-const AT_LIMIT = /\b(?:at|on\s+reaching)\s+(?:its|the)\s+(?:elastic\s+)?limit\b|\bat\s+(?:the\s+)?elastic\s+limit\b/i;
+const AT_LIMIT = /\b(?:at|on\s+reaching)\s+(?:its|the|their)\s+(?:own\s+)?(?:elastic\s+)?limits?\b|\bat\s+(?:the\s+)?elastic\s+limits?\b/i;
 /** A step's named place: "the middle of step 2", "step 3's end", "halfway along step 1". */
 const STEP_PLACE = /\b(start|beginning|end|midd?le|centre|center|mid-?point|half-?way)\s+(?:of|along|through)\s+step\s+(\d+)\b|\bstep\s+(\d+)(?:'s)?\s+(start|beginning|end|midd?le|centre|center|mid-?point)\b/i;
 const FRACTIONS: Record<string, number> = { start: 0, beginning: 0, end: 1, middle: 0.5, midle: 0.5, centre: 0.5, center: 0.5, midpoint: 0.5, "mid-point": 0.5,
@@ -79,9 +79,13 @@ export function jointQuestion(text: string): JointQuestion | undefined {
   if (asksAtPlace(text)) return "place";
   if (STEPS.test(text)) return "steps"; // before the limit's "how much load"
   if (PEAK.test(text)) return "peak";
-  if (LIMIT.test(text)) return "limit";
-  if (STATIONS.test(text) && /\b(?:shear|stress|tau)\b/i.test(text)) return "stations";
-  if (FORCES.test(text)) return "forces";
+  // "at the elastic limit (load)" names the state a quantity is asked in, not the question: the shear along the joint or the forces
+  // "at the elastic limit load" are those, answered at the limit (ADR-0184 amendment 6)
+  const asked = text.replace(new RegExp(`(?:${AT_LIMIT.source})(?:\\s+loads?)?`, "gi"), " ");
+  const stations = STATIONS.test(asked) && /\b(?:shear|stress|tau)\b/i.test(asked);
+  if (LIMIT.test(asked) || (LIMIT.test(text) && !stations && !FORCES.test(asked))) return "limit";
+  if (stations) return "stations";
+  if (FORCES.test(asked)) return "forces";
   if (/\b(?:result|answer|summary|summari[sz]e|how\s+does\s+it\s+do)\b/i.test(text)) return "whole";
   return undefined;
 }
@@ -227,7 +231,7 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
         ...(several ? [`For ${adhesiveName(report.adhesives[0], 0)}; the others are in the stations table.`] : [])] };
   }
   if (asks === "forces") {
-    const found = stateOf(report, 0);
+    const found = stateOf(report, 0, AT_LIMIT.test(question));
     if (!found) return { kind: "help", heading: "No load to answer at", lines: ["State the load, or the adhesive's shear strength, in the model tree."] };
     const length = unitText(report.units.length);
     const lines = found.state.boundaries.map((b) => `At ${shown(b.x)} ${length}: ${adherendName(report, "load_in")} ${shown(b.load_in_force)} ${force(report)}, `

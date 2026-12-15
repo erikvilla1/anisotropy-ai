@@ -4,6 +4,9 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ## [Unreleased]
 
+### Fixed
+- The bonded joint's page reads a question of the bondline's shear stress at every station, or of each adherend's force, asked "at the elastic limit load" as that quantity answered at the limit, not as the elastic limit itself; the forces answer now follows "at its elastic limit" under a stated load too (ADR-0184 amendment 6).
+
 ### Added
 - A practice key may name other supports and loads that set up the same problem (`same_as`), and a model built either way passes; where only a load at failure, buckling or breaking is asked, the loads are compared in proportion and the first ply's failure by its ply and criterion. The tie strip's key names the strip pulled at both ends and held only as a whole (ADR-0212 amendment 8, FINDINGS row 235).
 - The engine's plate buckling theory says which simple support its results and the buckling charts mean, free in the plate's plane, and names the part setup's "simply supported, free in plane", so a general question about holding a skin bay for buckling finds it (ADR-0169 amendment 18).

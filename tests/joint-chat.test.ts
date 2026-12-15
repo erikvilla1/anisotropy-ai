@@ -113,3 +113,19 @@ test("each step's load is the engine's, the most named with a tie kept, and the 
   assert.match(jointAnswer("steps", LIMIT.report, "how much load does each step pass?").heading, /^The load each step passes, at its elastic limit, 386\.1 N\/mm$/);
 });
 
+
+test("a quantity asked at the elastic limit is that quantity, answered at the limit; the limit alone is still the limit (ADR-0184 amendment 6)", () => {
+  // a plan's answer steps name the state they are asked in: the quantity decides, the state only where it is answered
+  assert.equal(jointQuestion("what is the bondline's shear at every station at the elastic limit load, for each adhesive?"), "stations");
+  assert.equal(jointQuestion("what shear does the adhesive see along the bondline at its elastic limit?"), "stations");
+  assert.equal(jointQuestion("what force does each adherend carry at each step boundary at the elastic limit load?"), "forces");
+  assert.equal(jointQuestion("which forces act in the two sides at their elastic limit loads?"), "forces");
+  for (const limit of ["what is each adhesive's elastic limit load per unit width?", "what is the load at its elastic limit?", "is it still elastic at this load?",
+    "how much load can it carry before the adhesive leaves its elastic range?", "what is the elastic limit load?"]) {
+    assert.equal(jointQuestion(limit), "limit", limit);
+  }
+  // under a stated load, a forces question asked at the limit is answered at the limit, as the stations question already is
+  const at = jointAnswer("forces", EXAMPLE.report, "what force does each adherend carry at each step boundary at the elastic limit load?");
+  assert.match(at.heading, /at its elastic limit, 386\.1 N\/mm$/);
+  assert.match(jointAnswer("forces", EXAMPLE.report).heading, /at 250 N\/mm$/);
+});
