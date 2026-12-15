@@ -41,6 +41,17 @@ A part's holes keep the study of their rings: its check is carried to the finest
 each hole and finer ones beyond; where the finest reads a lowest strength ratio at a hole more than `hole_study.SETTLED` from the
 one the study settled on, the stress at the holes is not known from this mesh. A part CalculiX's shells or one plane-stress layer
 answer is not refined here: their elements' answers do not close on laminate theory's as they shrink (`part_hole_study`).
+
+A part's buckling (ADR-0202 amendment 4) is refined the same way, on our shell, which always answers it: the same series of whole
+meshes, coarser ones first, the same ceiling and the same most meshes, and the same rule, but what is judged is the lowest buckling
+factor, and the lowest factor of the loads reversed where every mesh judged found one: each an eigenvalue, whose error is the square
+of its mode's in the energy norm, so it closes at order 2 (`hole_study.FORMAL_ORDERS`), each judged against itself. The factor alone
+decides where the series ends, from the answer's own mesh on: it is what a buckling answer asks, and the static answer beside it is
+judged by its own checks as on one mesh. The answer is the finest mesh's, and the check (`BUCKLING_CHECK`) says whether the lowest
+factor settled, the error left, or that it is not known from this mesh. The corners' check asks the same of the factor: where the
+tie holds nothing in the static solution and in mode 1's shape (`tie_share_of`), nothing is solved again; otherwise the finest mesh
+is solved again with its joints held as on the first judged, and a lowest factor that moves past the mark is not known to better
+than how the part's corners are modelled. A part's natural frequencies and its plies followed to failure keep their one mesh.
 """
 
 from __future__ import annotations
@@ -77,12 +88,30 @@ TIE_AT_REST = 1e-9  # the corners' check solves the finest mesh again only where
 # share in the energy norm, a firmer penalty could move the answer. Round-off: flat parts measured 3e-20 to 9e-19, a folded channel
 # 3e-3 to 6e-3 (ADR-0182 amendment 18), so nothing lies near it
 QUANTITY = "part largest displacement"  # what the series is in `hole_study.FORMAL_ORDERS`, the one table of the orders a study settles at
+BUCKLING_CHECK = "buckling factor"  # the check's name in a buckling answer: whether its lowest factor settled (ADR-0202 amendment 4)
+FACTOR_QUANTITY = "part lowest buckling factor"  # what a buckling answer's series is in `hole_study.FORMAL_ORDERS`
+FACTORS = (("lowest", "lowest_factor", "the lowest buckling factor"), ("reversed", "reversed_lowest_factor", "the loads reversed"))  # what a
+# buckling answer's series judges: its name, its key in the answer's `buckling`, its words
 
 
 def applies(solved: Solved) -> bool:
-    """Whether the study refines this solve: our shell answered it, a static answer (a part's natural frequencies, buckling and plies
-    followed to failure keep their one mesh, ADR-0202 and ADR-0205)."""
-    return solved.setup.analysis == "static" and solved.answer["mesh"]["element"] == OUR_ELEMENT
+    """Whether the study refines this solve: our shell answered it, a static answer, or a buckling answer with a lowest factor (ADR-0202
+    amendment 4; one whose loads only pull has none to settle). A part's natural frequencies and its plies followed to failure keep
+    their one mesh (ADR-0202, ADR-0205)."""
+    if solved.answer["mesh"]["element"] != OUR_ELEMENT:
+        return False
+    return solved.setup.analysis == "static" or (buckled(solved) and factors_of(solved)["lowest"] is not None)
+
+
+def buckled(solved: Solved) -> bool:
+    """Whether the solve is a buckling answer (ADR-0202 amendment 1)."""
+    return solved.setup.analysis == "buckling"
+
+
+def factors_of(solved: Solved) -> dict[str, float | None]:
+    """A buckling answer's factors the study judges (`FACTORS`), each None where the solve found none."""
+    found = solved.answer.get("buckling") or {}
+    return {name: (None if found.get(key) is None else float(found[key])) for name, key, _ in FACTORS}
 
 
 def rows_at(size_mm: float, size0_mm: float, rows0: int) -> int:
@@ -113,7 +142,8 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
     stage(REFINE_STAGE)
     began = time.perf_counter()
     size0, rows0, round_a_hole = first.model.element_size_mm, first.model.across, first.model.round_a_hole
-    rule = f"the answer's {size0:g} mm refined {RATIO:g} times a step until the displacement settled"
+    buckling = buckled(first)  # the lowest buckling factor is judged, alone (ADR-0202 amendment 4)
+    rule = f"the answer's {size0:g} mm refined {RATIO:g} times a step until the {'lowest buckling factor' if buckling else 'displacement'} settled"
     plies_of = {wall: len(region.plies) for region in first.setup.regions for wall in region.walls}
     most = most_elements_for(most_elements or STUDY_MOST, [plies_of[wall["id"]] for wall in part_map["walls"]],
                              [float(wall["area_mm2"]) for wall in part_map["walls"]])
@@ -152,8 +182,12 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
             entries[size] = {"size_mm": size, "rows": max(done.model.laid_across.values(), default=0),
                              "elements": int(done.answer["mesh"]["elements"]), "seconds": round(seconds, 2),
                              "moved": np.linalg.norm(done.displacements, axis=1) / MM, "nodes": done.model.mesh.nodes,
-                             "probes": {p["id"]: float(np.linalg.norm(p["displacement_mm"])) for p in done.answer.get("probes") or []}}
+                             "probes": {p["id"]: float(np.linalg.norm(p["displacement_mm"])) for p in done.answer.get("probes") or []},
+                             **({"factors": factors_of(done)} if buckling else {})}
         return entries[size]
+
+    def judge(three: list[dict]) -> dict:
+        return judged_factors(three) if buckling else judged(three, points)
 
     series: list[dict] = []
     if coarser_first:  # the meshes coarser than the answer's, the coarsest first: each a fraction of the answer's cost (amendment 19)
@@ -179,8 +213,8 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
             limit = bool(too_large) and not refused
             break
         series.append(made)
-        if len(series) >= 3 and judged(series[-3:], points)["settled"] and (
-                made["size_mm"] <= earliest or steady(solved[series[-2]["size_mm"]], solved[made["size_mm"]], part_map, setup)):
+        if len(series) >= 3 and judge(series[-3:])["settled"] and (
+                buckling or made["size_mm"] <= earliest or steady(solved[series[-2]["size_mm"]], solved[made["size_mm"]], part_map, setup)):
             break
         if len(series) - coarser >= MOST_MESHES:
             capped = True
@@ -193,7 +227,7 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
     # the ceiling reached before three meshes, or before the three settled, with room left below it: the three ending at the finest
     # that fits, going coarser in even steps, so that the study spends what the ceiling allows (ADR-0182 amendment 17)
     room = bool(series) and finest_fitting(fits, series[-1]["size_mm"]) < series[-1]["size_mm"] * (1 - 1e-3)
-    if limit and (len(chosen) < 3 or (room and not judged(chosen, points)["settled"])):
+    if limit and (len(chosen) < 3 or (room and not judge(chosen)["settled"])):
         last: list[dict] = []
         for _ in range(3):  # a size whose mesh passes the ceiling lowers what fits, and the three are sought again above it
             over = len(too_large)
@@ -209,21 +243,27 @@ def settle(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: 
         chosen = last if len(last) == 3 else series[-3:]
     if not chosen:
         return first
-    found = judged(chosen, points)
+    found = judge(chosen)
     answered = solved[chosen[-1]["size_mm"]]
     if answered is not first:
         carry_holes(first, answered)
-    check = study_check(chosen, found, series, limit, most, bool(refused), capped, answered, time.perf_counter() - began,
-                        coarser=chosen[-1]["size_mm"] >= size0 * (1 - 1e-9) and chosen[0]["size_mm"] > size0 * (1 + 1e-9))
+    coarser = chosen[-1]["size_mm"] >= size0 * (1 - 1e-9) and chosen[0]["size_mm"] > size0 * (1 + 1e-9)
+    check = (factor_check if buckling else study_check)(chosen, found, series, limit, most, bool(refused), capped, answered,
+                                                       time.perf_counter() - began, coarser=coarser)
     if len(chosen) >= 2 and chosen[0]["size_mm"] > chosen[-1]["size_mm"]:
         finest, tighter = chosen[-1]["size_mm"], (chosen[0]["size_mm"] / chosen[-1]["size_mm"]) ** 2
         with timed("corner_check_s"):  # what the check costs where it solves nothing again: the bound alone
             share = tie_share_of(answered, tighter)
-        corners = corner_check(entries[finest], points, float(found.get("clear_mm") or 0.0), tighter, lambda: run(
-            step_path, part_map, setup, None, workdir, ccx, None, None, model=answered.model, drilling=facet_shell.DRILLING * tighter),
-            share=share)
-        joined(check, corners)
-    answered.answer["checks"] = [c for c in answered.answer["checks"] if c.get("name") != DISPLACEMENT_CHECK] + [check]
+
+        def again() -> Solved:
+            return run(step_path, part_map, setup, None, workdir, ccx, None, None, model=answered.model,
+                       drilling=facet_shell.DRILLING * tighter)
+
+        corners = (factor_corner_check(entries[finest]["factors"]["lowest"], tighter, again, share=share) if buckling
+                   else corner_check(entries[finest], points, float(found.get("clear_mm") or 0.0), tighter, again, share=share))
+        joined(check, corners, FACTOR_WORDS if buckling else DISPLACEMENT_WORDS)
+    name = BUCKLING_CHECK if buckling else DISPLACEMENT_CHECK
+    answered.answer["checks"] = [c for c in answered.answer["checks"] if c.get("name") != name] + [check]
     return answered
 
 
@@ -252,9 +292,19 @@ def steady(before: Solved, last: Solved, part_map: dict, setup: dict) -> bool:
 
 def tie_share_of(answered: Solved, tighter: float) -> float | None:
     """`facet_shell.tie_share` of the answer's own solution for the penalty `tighter` times larger: the most, in the energy norm, the
-    corners' solve could move it by; None where the solve kept no solution of our shell's (a stand-in's)."""
+    corners' solve could move it by; None where the solve kept no solution of our shell's (a stand-in's). A buckling answer's is the
+    larger of its static solution's and its mode 1's (ADR-0202 amendment 4): the firmer tie stiffens the mode by its share squared at
+    most, as the mode's energy over its stiffness says, and moves the membrane forces the mode is found on by the solution's."""
     solution = getattr(answered, "facet", None)
-    return None if solution is None else facet_shell.tie_share(solution, facet_shell.DRILLING * tighter)
+    if solution is None:
+        return None
+    share = facet_shell.tie_share(solution, facet_shell.DRILLING * tighter)
+    mode = getattr(answered, "mode_facet", None)
+    if buckled(answered):
+        if mode is None:
+            return None
+        share = max(share, facet_shell.tie_share(mode, facet_shell.DRILLING * tighter))
+    return share
 
 
 def corner_check(made: dict, points: list[np.ndarray], clear_mm: float, tighter: float, again: Callable[[], Solved],
@@ -287,27 +337,50 @@ def corner_check(made: dict, points: list[np.ndarray], clear_mm: float, tighter:
             **({} if share is None else {"tie_share": float(share)})}
 
 
-def joined(check: dict, corners: dict) -> None:
+def factor_corner_check(factor: float | None, tighter: float, again: Callable[[], Solved], share: float | None = None) -> dict:
+    """`corner_check` for a buckling answer (ADR-0202 amendment 4): `factor` the finest mesh's lowest buckling factor, and the share it
+    moves by when `again` solves that mesh with the penalty `tighter` times larger; not solved again where `share` is at rest."""
+    started = time.perf_counter()
+    if share is not None and share <= TIE_AT_REST:
+        return {"passed": True, "moved": 0.0, "tighter": round(float(tighter), 6), "factor": factor, "held_factor": factor,
+                "mark": hole_study.SETTLED, "seconds": round(time.perf_counter() - started, 2), "solved_again": False, "tie_share": float(share)}
+    with timed("corner_check_s"):
+        held = factors_of(again())["lowest"]
+    moved = None if factor is None or held is None else abs(held - factor) / max(abs(factor), 1e-300)
+    return {"passed": moved is not None and moved <= hole_study.SETTLED, "moved": moved, "tighter": round(float(tighter), 6),
+            "factor": factor, "held_factor": held, "mark": hole_study.SETTLED, "seconds": round(time.perf_counter() - started, 2),
+            "solved_again": True, **({} if share is None else {"tie_share": float(share)})}
+
+
+# what the corners' check judges, what it reads, and what a tie that carries nothing leaves as it was: in a static answer, and in a
+# buckling answer (ADR-0202 amendment 4)
+DISPLACEMENT_WORDS = ("the displacement", "its largest displacement", "moves no displacement")
+FACTOR_WORDS = ("the lowest buckling factor", "its lowest buckling factor", "changes no buckling factor")
+
+
+def joined(check: dict, corners: dict, words: tuple[str, str] = DISPLACEMENT_WORDS) -> None:
     """The corners' check put in the displacement's: where it moved the displacement past the mark, the study's estimate is no measure
     of the mesh's error, so the check does not pass, states no error left and says the displacement is not known to better than how the
     part's corners are modelled, saying what the meshes read but not the estimate, which is kept beside it as the series gave it. The
-    corners' check says its own sentence in either case."""
+    corners' check says its own sentence in either case. `words`: what is judged and what is read (`FACTOR_WORDS` for a buckling
+    answer's lowest factor)."""
+    what, read, unmoved = words
     check["corners"] = corners
     if corners.get("solved_again") is False:  # nothing for a firmer joint to move: said as it is, with no solve to report
         corners["says"] = ("no joint between walls is held by the tie that loosens as the elements shrink: in this answer the tie carries "
-                           "nothing, so holding it as firmly as on the first mesh moves no displacement, and the finest mesh was not "
-                           "solved again")
+                           f"nothing, so holding it as firmly as on the first mesh {unmoved}, and the finest mesh was not solved again")
         return
-    by = "less than 0.01 %" if corners["moved"] < 1e-4 else f"{100 * corners['moved']:.2g} %"
-    said = f"solved again with each joint between walls held as firmly as on the first mesh, its largest displacement moves by {by}"
+    moved = corners["moved"]
+    by = "an amount not known" if moved is None else "less than 0.01 %" if moved < 1e-4 else f"{100 * moved:.2g} %"
+    said = f"solved again with each joint between walls held as firmly as on the first mesh, {read} moves by {by}"
     corners["says"] = f"{said}, {'within' if corners['passed'] else 'past'} the {100 * hole_study.SETTLED:g} %"
     if corners["passed"]:  # the study's own words stand
         return
     corners["left"], corners["rough"] = check["left"], check["rough"]
     check.update({"passed": False, "settled": False, "left": None, "rough": False,
                   "says": (f"refined whole: {check['read']}; but {said}, past the {100 * hole_study.SETTLED:g} %: where walls meet, our shell's "
-                           "joint loosens as the elements shrink, so the meshes judged differ in their joints as well as their size, and the "
-                           "displacement is not known to better than how the part's corners are modelled")})
+                           "joint loosens as the elements shrink, so the meshes judged differ in their joints as well as their size, and "
+                           f"{what} is not known to better than how the part's corners are modelled")})
 
 
 def finest_fitting(fits: Callable[[float], bool], start: float) -> float:
@@ -334,11 +407,11 @@ def largest_away(made: dict, points: list[np.ndarray], clear_mm: float) -> tuple
     return float(moved[k]), k
 
 
-def share_estimate(values: list[float], sizes: list[float], scale: float) -> dict:
+def share_estimate(values: list[float], sizes: list[float], scale: float, quantity: str = QUANTITY) -> dict:
     """`hole_study.estimate` of three values, its error left a share of `scale`, the largest displacement, not of the value itself;
     and, for three that turn back, settled only when the most the rule would estimate from steps that size, at its least order and
-    larger factor of safety, is under the mark."""
-    found = hole_study.estimate(values, sizes, quantity=QUANTITY) or {"left": None, "monotone": False, "order": None}
+    larger factor of safety, is under the mark. `quantity`: what the values are in `hole_study.FORMAL_ORDERS`."""
+    found = hole_study.estimate(values, sizes, quantity=quantity) or {"left": None, "monotone": False, "order": None}
     found = dict(found)
     last = abs(values[-1])
     if found.get("left") is not None:
@@ -375,6 +448,27 @@ def judged(three: list[dict], points: list[np.ndarray]) -> dict:
     return {"settled": all(q["settled"] for q in quantities), "clear_mm": clear or None, "scale_mm": round(scale, 6),
             "at_mm": [round(float(v) / MM, 6) + 0.0 for v in three[-1]["nodes"][node]], "quantities": quantities, "left": left,
             "order": worst.get("order"), "worst": worst["what"]}
+
+
+def judged_factors(three: list[dict]) -> dict:
+    """The estimate on three meshes of a buckling answer's series (ADR-0202 amendment 4): its lowest factor, and the lowest of its loads
+    reversed where all three found one, each judged against itself by `share_estimate` at the factor's order; settled when both are. A
+    lowest factor missing from one of the three (none found there) cannot be estimated."""
+    sizes = [e["size_mm"] for e in three]
+    quantities = []
+    for name, _, _ in FACTORS:
+        values = [e["factors"][name] for e in three]
+        if any(v is None for v in values):
+            if name == "lowest":
+                quantities.append({"what": name, "values": values, "left": None, "monotone": False, "order": None, "settled": False})
+            continue
+        quantities.append({"what": name, "values": [round(v, 6) for v in values],
+                           **share_estimate(values, sizes, abs(values[-1]) or 1.0, FACTOR_QUANTITY)})
+    lefts = [q["left"] for q in quantities]
+    left = None if any(v is None for v in lefts) else max(lefts)
+    worst = max(quantities, key=lambda q: math.inf if q["left"] is None else q["left"])
+    return {"settled": all(q["settled"] for q in quantities), "quantities": quantities, "left": left, "order": worst.get("order"),
+            "worst": worst["what"]}
 
 
 def carry_holes(first: Solved, answered: Solved) -> None:
@@ -450,3 +544,49 @@ def study_check(chosen: list[dict], found: dict, series: list[dict], limit: bool
             "left": left, "order": order, "rough": bool(rough), "clear_mm": clear, "largest_away_mm": found.get("scale_mm"),
             "at_mm": found.get("at_mm"), "mark": hole_study.SETTLED, "ratio": RATIO, "most": most, "at_the_limit": limit,
             "capped": capped, "seconds": round(seconds, 1), "coarser": bool(coarser)}
+
+
+def factor_check(chosen: list[dict], found: dict, series: list[dict], limit: bool, most: int, refused: bool, capped: bool,
+                 answered: Solved, seconds: float, coarser: bool = False) -> dict:
+    """`study_check` for a buckling answer (ADR-0202 amendment 4): the check of its lowest buckling factor as the study leaves it, in the
+    part-result's words, named `BUCKLING_CHECK`."""
+    settled = bool(found["settled"]) and len(chosen) == 3
+    values = {q["what"]: q["values"] for q in found["quantities"]}
+
+    def figures(what: str) -> str:
+        return ", ".join("none" if v is None else f"{v:.5g}" for v in values[what])
+
+    at = ", ".join(f"{e['size_mm']:.3g}" for e in chosen)
+    of = (f"the lowest buckling factor read {figures('lowest')} with elements of {at} mm"
+          + (f", and with the loads reversed {figures('reversed')}" if "reversed" in values else ""))
+    left, order = found.get("left"), found.get("order")
+    rough = left is not None and not settled and order is not None and order < ROUGH_ORDER
+    estimated = ("the three do not move one way with shrinking steps, so the error left cannot be estimated" if left is None
+                 else f"the error left in the last is estimated at {100 * left:.2g} % of it")
+    if len(chosen) < 3:
+        says = (f"refined whole until the part could not be meshed finer, the lowest buckling factor has not settled: {of}, too few "
+                "meshes to estimate the error left, so it is not known from this mesh")
+    elif settled:
+        how = ("the element size and the rows across narrow walls together" if any(e["rows"] for e in chosen)
+               else f"its elements {RATIO:g} times smaller at each step")
+        opened = (f"solved on two coarser meshes as well, {how.replace('smaller', 'larger')}, and the lowest buckling factor had settled"
+                  if coarser else f"refined whole, {how}, until the lowest buckling factor settled")
+        says = f"{opened}: {of}, and {estimated}, under the {100 * hole_study.SETTLED:g} % taken as settled"
+    else:
+        why = (f"refined whole as far as {most:,} elements allow" if limit and not refused
+               else "refined whole until the part could not be meshed finer" if refused
+               else f"refined whole in {len(series)} meshes, the most the study solves" if capped
+               else "refined whole")
+        says = (f"{why}, the lowest buckling factor has not settled: {of}, and {estimated}"
+                + ("" if left is None else f", past the {100 * hole_study.SETTLED:g} % taken as settled")
+                + (f"; a rough estimate, since the series closes slowly (at order {order:.2g}, below {ROUGH_ORDER:g})" if rough else "")
+                + ("; the lowest buckling factor is not known from this mesh" if left is None else ""))
+    keep = ("size_mm", "rows", "elements", "seconds")
+    shown = [{**{k: e[k] for k in keep}, "factor": e["factors"]["lowest"],
+              **({"reversed_factor": e["factors"]["reversed"]} if "reversed" in values else {})} for e in chosen]
+    solves = None if [e["size_mm"] for e in series] == [e["size_mm"] for e in chosen] else [{k: e[k] for k in keep} for e in series]
+    return {"name": BUCKLING_CHECK, "passed": settled, "says": says, "read": of, "settled": settled, "meshes": shown, "solves": solves,
+            "quantities": [{k: q.get(k) for k in ("what", "values", "left", "order", "order_used", "safety", "monotone", "settled")}
+                           for q in found["quantities"]],
+            "left": left, "order": order, "rough": bool(rough), "mark": hole_study.SETTLED, "ratio": RATIO, "most": most,
+            "at_the_limit": limit, "capped": capped, "seconds": round(seconds, 1), "coarser": bool(coarser)}

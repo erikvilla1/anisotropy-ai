@@ -253,7 +253,7 @@ test("the displacement as the whole mesh is refined: one that settled adds nothi
   assert.match(solvedLine(withCheck({ ...series, left: null })), /; the displacement is not known from this mesh$/);
   for (const line of [settled.line, joined.line, joined.note!, open.note!, unknown.note!]) assert.deepEqual(bannedIn(line), [], line);
   assert.equal(solveWords({ ...polls(WING)[0], state: "running", stage: "refine", stages_done: ["check", "mesh", "solve", "read"],
-    stages: ["check", "mesh", "solve", "read", "settle", "refine", "twin"] }), "Refining the whole mesh until the displacement settles (6 of 7)");
+    stages: ["check", "mesh", "solve", "read", "settle", "refine", "twin"] }), "Refining the whole mesh until the answer settles (6 of 7)");
 });
 
 test("walls that curve tightly for their thickness: the displacement may read large, said beside the answer with the walls; a check that passed adds nothing (ADR-0182 amendment 12)", () => {
