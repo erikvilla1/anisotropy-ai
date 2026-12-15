@@ -165,7 +165,9 @@ export function JointRail() {
       </StepPanel>
       <StepPanel id="joint-load" step={5} title="Load" note={load !== undefined ? `${textOf(load)} ${units.load}` : "Each adhesive's limit"}>
         <Grid fields={[{ path: "applied.load", label: "Load per unit width", unit: "load", optional: true,
-          hint: "Tension positive. Left empty, each adhesive is answered at its own elastic limit load." }]} />
+          hint: "Tension positive. Left empty, each adhesive is answered at its own elastic limit load." },
+          ...(load !== undefined ? [{ path: "applied.width", label: "Width the load acts on", unit: "length" as const, optional: true,
+            hint: "Left empty, loads are per unit width only. With a width, each load is also given as a total on it." }] : [])]} />
       </StepPanel>
       <StepPanel id="joint-stations" step={6} title="Places reported" open={false} note={divisions !== undefined ? `${textOf(divisions)} a step` : "Steps' ends"}>
         <Grid fields={[{ path: "stations.divisions", label: "Equal parts of each step", whole: true, optional: true,

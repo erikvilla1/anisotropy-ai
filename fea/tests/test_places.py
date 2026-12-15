@@ -70,6 +70,19 @@ def test_a_point_several_elements_share_takes_their_mean_and_lists_each():
     assert inside["value"] == 20.0 and "read at its centroid 3.606 mm away" in inside["method"]
 
 
+def test_the_middle_of_an_edge_named_by_its_coordinate_is_halfway_along_it():
+    # ADR-0181 amendment 4: "halfway along the edge at x = 0" is read with no set name and no coordinate along the edge written
+    f = small()
+    left = one(f, {"point": {"edge_middle": {"x": 0}}}, "laminate_sigma_y")  # (0, 10): the same two elements as Edge-Left's middle
+    assert left["value"] == pytest.approx(20.0) and left["values"] == [10.0, 30.0] and "halfway along the edge at x = 0 mm, (0, 10) mm" in left["place"]
+    top = one(f, {"point": {"edge_middle": {"y": 20}}}, "U1")  # (10, 20)
+    assert top["value"] == pytest.approx(1 + 0.01 * 10 + 0.02 * 20, abs=1e-12)
+    for edge, words in [({"x": 7}, "x = 7 mm is no edge of this model, whose x runs from 0 to 20 mm"),
+                        ({"x": 0, "y": 0}, "an edge is named by the one coordinate it lies at"), ({"z": 0}, "an edge is named by")]:
+        with pytest.raises(PlaceError, match=re.escape(words)):
+            value_at(f, {"point": {"edge_middle": edge}}, "U1")
+
+
 def test_a_point_off_the_model_says_how_far_its_nearest_element_is():
     got = one(small(), {"point": [25.0, 5.0]}, "laminate_sigma_y")
     assert got["value"] == 20.0 and got["off"] == pytest.approx(10.0) and "no element holds the point" in got["method"]

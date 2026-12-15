@@ -68,6 +68,8 @@ MAX_PLIES = 200
 PLACES: dict[str, str] = {
     "point": "one point, at the x and y the message writes, in the model's millimetres",
     "centre": "the centre of the model, its middle in plan, when the message names the centre or middle with no coordinates",
+    "edge_middle": "the middle of one straight edge of the model, the edge the message places by the one coordinate it lies at (halfway "
+                   "along the edge at x = 0, or the midpoint of the edge at y = 120 mm): that number in x or in y, the other null",
     "line": "points along a straight line from (x, y) to (to_x, to_y), at the distances from its start the message writes",
     "from_hole": "points out from the hole's centre on a line across the load or along it, at the multiples of the hole's radius the "
                  "message writes, and on the hole's edge itself when it names the edge",
@@ -314,6 +316,11 @@ def place_read(raw: Any, written: list[Decimal], view: dict[str, Any]) -> tuple[
             place: dict[str, Any] = {"point": "centre"}
         elif at == "point":
             place = {"point": numbers("x", "coordinates", False) + numbers("y", "coordinates", False)}
+        elif at == "edge_middle":  # the edge by the one coordinate it lies at; the fea package finds its middle (ADR-0181 amendment 4)
+            given = [key for key in ("x", "y") if raw.get(key) is not None]
+            if len(given) != 1:
+                return None, "an edge is placed by the one coordinate it lies at, x or y, and not by both"
+            place = {"point": {"edge_middle": {given[0]: numbers(given[0], "coordinates", False)[0]}}}
         elif at == "line":
             distances = numbers("distances", "distances")
             if not distances:

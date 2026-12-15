@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  adhesiveLine, boundaryName, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
+  adhesiveLine, boundaryName, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, jointTotals, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
   withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
 } from "../lib/joint";
 import { shown } from "../lib/repair";
+import { jointAnswer } from "../lib/joint-chat";
 
 // The bonded joint's table and words (ADR-0184): the page edits the engine's table and words its answer; it computes no number.
 
@@ -52,6 +53,23 @@ const state = (load: number, peak: number): JointState => ({
 });
 const report = (adhesives: JointReport["adhesives"]): JointReport => ({
   units: { force: "N/mm", stress: "MPa", length: "mm", modulus: "MPa" }, adherends: { load_in: null, load_out: null }, length: 32, divisions: 1, adhesives,
+});
+
+test("with the width the load acts on stated, the loads are also said as totals on it", () => {
+  // ADR-0184 amendment 9: an engineer who gave the pull as a force on a width reads the answer the same way
+  const one = report([{ name: "film", at_load: state(250, 30), elastic_limit_load: 290, elastic_limit_total: 11600, at_limit: state(290, 35) }]);
+  assert.equal(jointTotals(one), null);
+  const wide: JointReport = { ...one, width: 40, total: { unit: "N", load: 10000 } };
+  assert.equal(jointTotals(wide), "On the 40 mm width: 10,000 N applied; the elastic limit is 11,600 N");
+  const two: JointReport = { ...wide, adhesives: [...wide.adhesives, { name: null, at_load: state(250, 40), elastic_limit_load: 200, elastic_limit_total: 8000, at_limit: state(200, 32) }] };
+  assert.equal(jointTotals(two), "On the 40 mm width: 10,000 N applied; elastic limits: film 11,600 N, Adhesive 2 8,000 N");
+  const noStrength: JointReport = { ...wide, adhesives: [{ name: "film", at_load: state(250, 30), elastic_limit_load: null, elastic_limit_total: null, at_limit: null }] };
+  assert.equal(jointTotals(noStrength), "On the 40 mm width: 10,000 N applied");
+  const limit = jointAnswer("limit", wide, "is it still elastic at this load?");
+  assert.ok(limit.kind === "answer" && limit.lines.includes("On the 40 mm width: 10,000 N applied; the elastic limit is 11,600 N."));
+  // a width is the load's: with the load cleared none is kept, so the joint can still be worked
+  const kept = withValue(withValue(EXAMPLE_JOINT, "applied.width", 40), "applied.load", undefined);
+  assert.equal(kept.applied, undefined);
 });
 
 test("the headline names the adhesive that reaches its limit first and says where the load stands beside it", () => {
