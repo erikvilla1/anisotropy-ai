@@ -2154,25 +2154,17 @@ The tied shells against the same joint with every body meshed as bricks (four th
 
 The hand-worked joint (ADR-0184, the engine's theory Section 16) shears the adhesive alone, evenly through its thickness, and stretches the adherends. It gives no peel, nothing through the bondline's thickness and nothing across the width. This model builds the same stated joint in three dimensions so that those can be seen and the hand answer checked (ADR-0231).
 
-### 24.1 The model
-
-$`x`$ runs along the joint from its start, as the table's; $`y`$ across the width $`b`$; $`z`$ through the thickness from the load-out adherend's lower face. In step $`k`$ the load-out adherend fills $`0 \le z \le t_{o,k}`$, the adhesive $`t_{o,k} \le z \le t_{o,k} + t_a`$ and the load-in adherend $`t_{o,k} + t_a \le z \le t_{o,k} + t_a + t_{i,k}`$. Each adherend runs on alone beyond the joint. The three regions are twenty-node bricks with reduced integration (C3D20R), each isotropic, sharing their nodes where they meet: a perfect bond. The adhesive's Young's modulus is $`E_a = 2 G_a (1 + \nu_a)`$ from the table's shear modulus and a stated Poisson's ratio.
+**The model.** $`x`$ runs along the joint from its start, as the table's; $`y`$ across the width $`b`$; $`z`$ through the thickness from the load-out adherend's lower face. In step $`k`$ the load-out adherend fills $`0 \le z \le t_{o,k}`$, the adhesive $`t_{o,k} \le z \le t_{o,k} + t_a`$ and the load-in adherend $`t_{o,k} + t_a \le z \le t_{o,k} + t_a + t_{i,k}`$. Each adherend runs on alone beyond the joint. The three regions are twenty-node bricks with reduced integration (C3D20R), each isotropic, sharing their nodes where they meet: a perfect bond. The adhesive's Young's modulus is $`E_a = 2 G_a (1 + \nu_a)`$ from the table's shear modulus and a stated Poisson's ratio.
 
 Where a step ends, the load-in adherend's ply end stops $`t_a`$ short of the riser, so the step faces carry nothing and the load crosses the treads, as the hand model takes it. Along $`x`$ a brick is `end_size` long at each end of every step and each next one `growth` times longer up to `largest`; the adhesive has `layers` bricks through $`t_a`$.
 
-### 24.2 Supports and load
+**Supports and load.** $`u_z = 0`$ on $`z = 0`$: half of a joint that is the same on both sides of that face, or a joint backed against bending. $`u_x = 0`$ on the load-out adherend's far end face and $`u_y = 0`$ on its mid-width line. The load-in adherend's end face carries the uniform traction $`N / t_{i,1}`$, which adds up to the load per unit width $`N`$.
 
-$`u_z = 0`$ on $`z = 0`$: half of a joint that is the same on both sides of that face, or a joint backed against bending. $`u_x = 0`$ on the load-out adherend's far end face and $`u_y = 0`$ on its mid-width line. The load-in adherend's end face carries the uniform traction $`N / t_{i,1}`$, which adds up to the load per unit width $`N`$.
-
-### 24.3 What is read
-
-At every column of adhesive bricks along $`x`$: the shear $`-\tau_{xz}`$ and the peel $`\sigma_z`$ averaged over the column's integration points through the bondline and across the width, each brick weighed by its width times its thickness, with the extremes at any one point. The mean shear added up along the bond, $`b \sum \bar\tau \, \Delta x`$, is the load less what crosses the adhesive's ends pressed on the risers, a few parts in a hundred; the report states the difference.
+**What is read.** At every column of adhesive bricks along $`x`$: the shear $`-\tau_{xz}`$ and the peel $`\sigma_z`$ averaged over the column's integration points through the bondline and across the width, each brick weighed by its width times its thickness, with the extremes at any one point. The mean shear added up along the bond, $`b \sum \bar\tau \, \Delta x`$, is the load less what crosses the adhesive's ends pressed on the risers, a few parts in a hundred; the report states the difference.
 
 At a square corner where a tread meets a riser or the bond ends, the elastic stress has no finite value: the largest value at a point rises with every refinement. It is reported apart from the column means, which do settle.
 
-### 24.4 The hand model's assumptions on the same mesh
-
-The hand model (ADR-0130) is $`\tau = G_a (u_i - u_o)/t_a`$ with each adherend a bar, $`N_o' = \tau`$. The solid becomes that model when every node has $`u_y = u_z = 0`$, each adherend has $`\nu = 0`$ and $`G_{xz} = 1000\,E`$, so that $`u_x`$ is the same at every height of it, and the adhesive has $`G_{xz} = G_a`$ with $`E_x = 10^{-6} G_a`$, so that it carries shear alone. With each tread bonded to within $`t_a/20`$ of its riser, the solid's shear at a station is held to the hand model's within 1 % of the largest hand shear, and the load passed to the load-out adherend up to each step boundary, $`b \sum \bar\tau\,\Delta x`$, within 1 % of the load. A step's end is read on the straight line through the step's last two columns.
+**The hand model's assumptions on the same bricks.** The hand model (ADR-0130) is $`\tau = G_a (u_i - u_o)/t_a`$ with each adherend a bar, $`N_o' = \tau`$. The solid becomes that model when every node has $`u_y = u_z = 0`$, each adherend has $`\nu = 0`$ and $`G_{xz} = 1000\,E`$, so that $`u_x`$ is the same at every height of it, and the adhesive has $`G_{xz} = G_a`$ with $`E_x = 10^{-6} G_a`$, so that it carries shear alone. With each tread bonded to within $`t_a/20`$ of its riser, the solid's shear at a station is held to the hand model's within 1 % of the largest hand shear, and the load passed to the load-out adherend up to each step boundary, $`b \sum \bar\tau\,\Delta x`$, within 1 % of the load. A step's end is read on the straight line through the step's last two columns.
 
 ## Checks
 
