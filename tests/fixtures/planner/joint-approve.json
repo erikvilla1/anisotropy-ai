@@ -193,6 +193,8 @@
   },
   "length": 1.2,
   "divisions": 1,
+  "width": null,
+  "total": null,
   "adhesives": [
    {
     "name": null,
@@ -563,6 +565,7 @@
      ]
     },
     "elastic_limit_load": 1967.936439804875,
+    "elastic_limit_total": null,
     "at_limit": {
      "load": 1967.936439804875,
      "peak_shear": {

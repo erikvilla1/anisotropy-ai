@@ -10,7 +10,7 @@ import { MAX_MESSAGE, answerGeneral, assistantInfo, designNamed, StudioError, ty
 import { generalLines } from "@/lib/result-why";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
-import { asksToStart, carriedTo, kindOnly, readJoint, readRepair, routeStart, saysNoWord, statesValues, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
+import { asksToStart, carriedTo, kindOnly, offerCarries, readJoint, readRepair, routeStart, saysNoWord, statesValues, TARGET_TITLES, type WorkTarget } from "@/lib/work-intent";
 import { putPartStart } from "@/lib/part-start";
 import { privateAnswerOnStart } from "@/lib/chat-private";
 import { ASKED_KINDS, FEA_KINDS, feaKind, JOINT_HREF, PART_ENTRY, PART_HREF, REPAIR_HREF, SAID_KINDS, type FeaKind } from "@/lib/workspaces";
@@ -123,9 +123,9 @@ export function FeaStartChat() {
   }
 
   /** A page of its own, offered under an answer to a question that names a patch repair or a bonded joint: the model reading the question
-   * is not taught either (ADR-0135, ADR-0184). */
-  const offerPage = (kind: "repair" | "joint") => (
-    <button type="button" key={kind} data-testid="fea-start-offer" data-target={kind} onClick={() => setUp(kind, feaKind(kind).title)}><Plus size={14} /> Open {feaKind(kind).title}</button>
+   * is not taught either (ADR-0135, ADR-0184). It opens with the message when the message says a number (`offerCarries`). */
+  const offerPage = (kind: "repair" | "joint", asked: string) => (
+    <button type="button" key={kind} data-testid="fea-start-offer" data-target={kind} onClick={() => setUp(kind, offerCarries(feaKind(kind).title, asked))}><Plus size={14} /> Open {feaKind(kind).title}</button>
   );
 
   async function ask(text: string, named: WorkTarget | null) {
@@ -154,7 +154,7 @@ export function FeaStartChat() {
         {prose.length ? prose.map((line, i) => <p key={i}>{line}</p>)
           : sources.length ? <p>Our theory pages hold this. Read:</p> : <p>Our theory pages do not cover that yet.</p>}
         {sources.length ? <ul className="chat-understood" data-testid="fea-start-sources">{sources.map((s) => <li key={s}>{s}</li>)}</ul> : null}
-        {offered || page ? <div className="chat-chips">{offered ? offer(offered) : null}{page ? offerPage(page) : null}</div> : null}
+        {offered || page ? <div className="chat-chips">{offered ? offer(offered) : null}{page ? offerPage(page, text) : null}</div> : null}
       </div>
     ) });
   }

@@ -6,6 +6,10 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ### Fixed
 - A plate's edge held along itself through its full thickness in a plan also holds the matching tilt, so the slide is held at every height and not at the mid-surface alone, and the step says so (ADR-0101 amendment 9).
+
+- A bonded joint's load given as a total force on a stated width is set, and a load's unit written in words is read (ADR-0184 amendment 9, proposed): "40 mm wide, pulled with 6 kN" was asked back for a load per unit width and "150 N per mm of width" was refused for its unit. The description now takes the force and the width as written and the engine divides; the answer also gives the applied load and each elastic limit as totals on that width; "N per mm", "N per mm of width" and "lb per inch" are read as their units.
+- A bonded joint or a patch repair stated with its numbers is set up on its page though the message asks a question, and the page offered under an answer opens with the message (ADR-0124 amendment 3, proposed): at the start such a message was sent to the theory pages, which could only say they do not cover it, and "Open Bonded joint" then dropped what was typed. "A bonded stepped joint" is a joint's words too.
+- Asked which adhesive gives the higher load, the joint's answer names it (ADR-0184 amendment 8, proposed): with several adhesives the limit answer named only the lowest elastic limit; it now also says the highest, and a which-question is headed by the adhesive asked for.
 - On the bonded joint's page, places named along every step (the middle, thirds or quarter points) set how many equal parts each step's stations divide it into, a question of the shear at a step's start, middle and end is answered with the stations, and "what does it leave out" is planned and answered with what the hand calculation leaves out; a forces question naming the joint's start beside every step's end is answered at every boundary, not at the start alone (ADR-0184 amendment 7).
 
 ### Fixed

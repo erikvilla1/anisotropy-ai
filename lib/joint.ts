@@ -20,7 +20,8 @@ export type JointTable = {
   adherends: { load_in: JointAdherend; load_out: JointAdherend };
   steps: JointStep[];
   adhesives: JointAdhesive[];
-  applied?: { load?: number };
+  /** `width`: the width the load acts on, where it is stated; the answer then gives each load as a total on it too (amendment 9). */
+  applied?: { load?: number; width?: number };
   /** `at`: places reported besides the stations (ADR-0184 amendment 4), each a step and how far along it, or a distance from the joint's
    * start in the table's length unit or the unit it names. The page asks for one only to answer a question, never in the table it keeps. */
   stations?: { divisions?: number; at?: JointPlace[] };
@@ -95,6 +96,7 @@ export function withValue(joint: JointTable, path: string, value: JointValue | u
     const held = next[table];
     if (held && Object.keys(held).length === 0) delete next[table];
   }
+  if (next.applied && next.applied.load === undefined) delete next.applied; // a width is the load's: with no load there is none
   return next;
 }
 
@@ -134,12 +136,17 @@ export type JointPlaceAnswer = { x: number; step: number; fraction: number; shea
 export type JointStepLoad = { step: number; load: number };
 export type JointState = { load: number; peak_shear: JointPeak; stations: JointStation[]; boundaries: JointBoundary[]; curve: { x: number; shear: number }[];
   step_loads?: JointStepLoad[]; places?: JointPlaceAnswer[] };
-export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | null; elastic_limit_load: number | null; at_limit: JointState | null };
+export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | null; elastic_limit_load: number | null; at_limit: JointState | null;
+  /** The elastic limit load as a total on the width stated (amendment 9); absent or null with no width or no shear strength. */
+  elastic_limit_total?: number | null };
 export type JointReport = {
   units: { force: string; stress: string; length: string; modulus: string };
   adherends: { load_in: string | null; load_out: string | null };
   length: number;
   divisions: number;
+  /** With the width the load acts on stated (amendment 9): the width, and the load stated as a total force on it with its unit. */
+  width?: number | null;
+  total?: { unit: string; load: number } | null;
   adhesives: JointAdhesiveAnswer[];
 };
 export type JointAnswer = { run_id: string | null; engine_version: string; joint: JointTable; report: JointReport };
@@ -197,6 +204,18 @@ export function jointHeadline(report: JointReport): string {
     return several ? `Every adhesive stays elastic at ${load}: the lowest elastic limit is ${name}'s, ${limit}` : `The adhesive stays elastic at ${load}: its elastic limit is ${limit}`;
   }
   return `${several ? name : "The adhesive"} is past its elastic limit at ${load}: the limit is ${limit}`;
+}
+
+/** The loads as totals on the width stated, one line, or null with no width (ADR-0184 amendment 9): an engineer who gave the pull as a
+ * force on a width reads the answer the same way, "On the 30 mm width: 4,500 N applied; the elastic limit is 9,120 N". */
+export function jointTotals(report: JointReport): string | null {
+  if (report.width === undefined || report.width === null || !report.total) return null;
+  const unit = report.total.unit;
+  const said = (value: number) => `${shown(Math.abs(value))} ${unit}`;
+  const limited = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => typeof a.elastic_limit_total === "number");
+  const limits = !limited.length ? "" : report.adhesives.length === 1 ? `; the elastic limit is ${said(limited[0].a.elastic_limit_total as number)}`
+    : `; elastic limits: ${limited.map(({ a, i }) => `${adhesiveName(a, i)} ${said(a.elastic_limit_total as number)}`).join(", ")}`;
+  return `On the ${shown(report.width)} ${unitText(report.units.length)} width: ${said(report.total.load)} applied${limits}`;
 }
 
 /** Which load the result is shown at: the load stated, or each adhesive's own elastic limit load. */
