@@ -398,7 +398,7 @@ Amendment 6 is the open-hole offer, on main; this one is numbered after it.
 
 **Evidence.** 2026-12-14: `api/tests/test_part_planner_words.py` (66 tests, four on this amendment: the words of the kind and the refusals against them; buckling with a hard simple support refused and kept when held along its own line, a static simple support kept, a curved wing's root simply supported for buckling kept and refused free in plane; a squeeze on one end refused, on both ends and with a clamped end taken; a held normal with no simple support named). `api/tests/test_part_plan_questions.py`: two questions of the part bank planned again (the buckling panel now free in plane and squeezed on both ends; "out-of-plane only" now free in plane) and one added ("simply supported but free to slide in the plane"; the part bank counts 146). One question added to `tests/assistant-questions/supports-loads.json`. The words the model sees change, so the real-model check of the part bank runs at the desk.
 
-## Amendment 22, 2026-12-15 (a strength written before its label is read; not yet confirmed by the founder)
+## Amendment 23, 2026-12-15 (a strength written before its label is read; not yet confirmed by the founder)
 
 **Context.** Amendment 17 completes a library material that lacks a strength with the one the sentence states, read as its label and then a number with a stress unit. Asked for the missing strength, an engineer answered with the value first ("use 70 MPa for the in-plane shear strength"). It was not read, and the same question was asked again, so nothing was built.
 

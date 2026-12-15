@@ -2019,7 +2019,7 @@ def test_an_adhesives_shear_strength_is_not_the_plys_and_a_strength_given_twice_
     found, why = pp.stated_strengths("F6 = 80 MPa, and later the shear strength is 90 MPa", ["F6"])
     assert found == {} and why == ["the sentence gives F6 more than once: 80 MPa and 90 MPa"]
     assert pp.stated_strengths("the shear strength matters here", ["F6"]) == ({}, [])
-    # the value before its label, as an answer to the question is often written (ADR-0171 amendment 22)
+    # the value before its label, as an answer to the question is often written (ADR-0171 amendment 23)
     assert pp.stated_strengths("Use 70 MPa for the in-plane shear strength (at 5 % strain); keep the library's other strengths.",
                                ["F6"]) == ({"F6": (Decimal("70"), "MPa")}, [])
     assert pp.stated_strengths("take 1.9 GPa as its longitudinal tensile strength", ["F1t"]) == ({"F1t": (Decimal("1.9"), "GPa")}, [])

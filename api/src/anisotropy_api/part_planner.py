@@ -1428,7 +1428,7 @@ def stated_strengths(sentence: str, roles: tuple[str, ...] | list[str]) -> tuple
             after = UNIT_AFTER.match(plain, value.end()) if value else None
             unit = unit_named(after.group(1)) if after else None
             if value is None or unit not in STRESS_UNITS:
-                # the value before its label: "use 70 MPa for the in-plane shear strength" (ADR-0171 amendment 22)
+                # the value before its label: "use 70 MPa for the in-plane shear strength" (ADR-0171 amendment 23)
                 value = _VALUE_BEFORE.search(plain[:label.start()])
                 unit = unit_named(value.group(2)) if value else None
             if value is None or unit not in STRESS_UNITS or not Decimal(value.group(1)) > 0:
