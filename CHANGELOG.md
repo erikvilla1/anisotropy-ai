@@ -4,6 +4,9 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ## [Unreleased]
 
+### Added
+- A stepped-lap bonded joint is also solved in CalculiX as solid bricks (ADR-0231, proposed): `anisotropy_fea.joint_solid` builds the joint a table states, for one adhesive and a load, as a strip of a stated width in twenty-node bricks: the load-out adherend, the adhesive on every tread as a region of its own with a stated number of bricks through it, and the load-in adherend, sharing their nodes, with each ply end one bondline short of its riser. The answer is the held end's force and, along the bond, shear and peel averaged through the bondline and across the width with the extremes at any point. On a made-up joint the shear inside every step is the hand-worked answer's within 5 % of its largest and the bond carries the load within 4 %. Theory Section 24. Nothing a customer sees changes yet.
+
 ### Fixed
 - On the bonded joint's page, places named along every step (the middle, thirds or quarter points) set how many equal parts each step's stations divide it into, a question of the shear at a step's start, middle and end is answered with the stations, and "what does it leave out" is planned and answered with what the hand calculation leaves out; a forces question naming the joint's start beside every step's end is answered at every boundary, not at the start alone (ADR-0184 amendment 7).
 
