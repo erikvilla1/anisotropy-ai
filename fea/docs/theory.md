@@ -2170,6 +2170,8 @@ At a square corner where a tread meets a riser or the bond ends, the elastic str
 
 Judged: the mean shear at each step's quarter points and middle; the largest mean shear in each half of each step, which peaks just inside the bond's end and falls to nothing at it; and the adhesive's largest shear and peel at one integration point. The last two sit at a square corner, where the elastic stress grows without limit as the bricks shrink, so they are expected not to settle and are then said to be not known from this model.
 
+**Set beside the hand answer.** The whole check is three things kept apart (`joint_check.py`): the bricks under the hand answer's assumptions agree with it, or nothing after is read; the joint as stated is solved and each value judged as above; and at both ends and the quarter points of every step the hand shear $`\tau_h`$ stands beside the bricks' mean shear $`\bar\tau`$, with $`(\bar\tau - \tau_h)/\max|\tau_h|`$. Inside a step this is small. At the bond's free ends it is not, and it is not an error of either: the hand answer puts its peak at the end, where a free face carries no shear.
+
 A place $`x`$ is read on the parabola $`a + b t + c t^2`$, $`t = x - x_0`$, whose mean over each of the three nearest columns of the place's step is that column's mean shear: over a column from $`l`$ to $`r`$ the parabola's mean is $`a + b (l + r)/2 + c (l^2 + l r + r^2)/3`$, three equations for $`a, b, c`$.
 
 ## Checks

@@ -1,0 +1,95 @@
+"""A bonded joint's hand-worked answer checked by its solid model as one command (ADR-0231 amendment 3): the report keeps the
+three steps apart, in the table's units; nothing a solid needs is guessed; a joint or a setting that cannot be modelled is
+refused in words on the last line, with status 2."""
+
+import json
+
+import pytest
+
+from anisotropy_engine.joint import joint_from_dict, joint_report
+from anisotropy_fea import joint_check
+from anisotropy_fea.calculix import ENV_VARIABLE, find_ccx
+from anisotropy_fea.joint_check import PARTS, REFUSED, REPORT, check, main
+from anisotropy_fea.joint_solid import AGREES_WITHIN, SolidJointError
+
+needs_ccx = pytest.mark.skipif(find_ccx() is None, reason=f"CalculiX not found: set {ENV_VARIABLE} or put ccx on PATH (docs/installation-fea-tools.md)")
+
+# Test values only: a made-up joint of two steps, not any source's numbers.
+TABLE = {"units": "mm-MPa", "adherends": {"load_in": {"modulus": 60000}, "load_out": {"modulus": 105000}},
+         "steps": [{"length": 8, "load_in_thickness": 2.0, "load_out_thickness": 0.8}, {"length": 10, "load_in_thickness": 1.0, "load_out_thickness": 1.8}],
+         "adhesives": [{"shear_modulus": 800, "thickness": 0.2, "shear_strength": 24, "name": "paste"}], "applied": {"load": 200}}
+STATED = {"width": 10.0, "poisson_load_in": 0.3, "poisson_load_out": 0.3, "poisson_adhesive": 0.35}
+
+
+@pytest.fixture(scope="module")
+def report(tmp_path_factory):
+    return check(TABLE, 0, out=tmp_path_factory.mktemp("joint-check"), meshes=3, **STATED)
+
+
+@needs_ccx
+def test_the_model_is_first_held_to_the_hand_answer_under_the_hand_calculations_assumptions(report):
+    held = report["hand_assumptions"]
+    assert held["agrees"] and held["agrees_within"] == AGREES_WITHIN
+    assert held["largest_shear_difference"] < AGREES_WITHIN and held["largest_force_difference"] < AGREES_WITHIN
+    hand = joint_report(joint_from_dict(TABLE | {"stations": {"divisions": 4}}))["adhesives"][0]["at_load"]
+    assert [row["hand"] for row in held["stations"]] == pytest.approx([station["shear"] for station in hand["stations"]], rel=1e-9)
+
+
+@needs_ccx
+def test_the_solid_as_stated_is_a_series_of_meshes_with_every_value_judged_and_the_bond_carrying_the_load(report):
+    solid = report["solid"]
+    assert len(solid["meshes"]) == 3 and solid["meshes"][0]["elements"] < solid["meshes"][-1]["elements"]
+    assert solid["meshes"][-1]["end_size"] == pytest.approx(0.2), "the finest mesh's bricks at a step's end are the adhesive's thickness long, in mm"
+    assert {value["name"] for value in solid["values"]} >= {"inside 1 0.5", "start 1", "end 2", "point shear", "point peel"}
+    assert all(isinstance(value["settled"], bool) and len(value["on_each_mesh"]) == 3 for value in solid["values"])
+    assert solid["bond_carries_the_load_within"] < 1e-6
+    assert solid["settled"] == (solid["inside_settled"] and solid["near_ends_settled"]) and solid["words"]
+    assert not solid["points_settled"], "a value at a square corner is never said to have settled"
+    assert solid["along"][0]["x"] > 0 and solid["along"][-1]["x"] < 18 and {"shear", "peel", "step"} <= set(solid["along"][0])
+
+
+@needs_ccx
+def test_the_two_answers_stand_side_by_side_in_the_tables_units_at_the_ends_and_quarter_points_of_every_step(report):
+    beside = report["beside"]
+    places = beside["places"]
+    assert len(places) == 2 * PARTS + 1 and [row["x"] for row in places] == pytest.approx([0, 2, 4, 6, 8, 10.5, 13, 15.5, 18])
+    assert [row["at"] for row in places] == ["start", "inside", "inside", "inside", "end", "inside", "inside", "inside", "end"]
+    assert beside["largest_hand_shear"] == pytest.approx(max(abs(row["hand"]) for row in places))
+    for row in places:
+        assert row["difference"] == pytest.approx((row["solid"] - row["hand"]) / beside["largest_hand_shear"])
+    assert beside["largest_difference_inside"] < 0.1 <= beside["largest_difference"], "inside the steps the two are close; at the bond's free ends they are not"
+    assert report["units"] == {"force": "N/mm", "stress": "MPa", "length": "mm"} and report["load"] == 200 and report["load_is"] == "the load stated"
+    assert report["adhesive"] == {"number": 1, "name": "paste"} and report["stated"] == STATED
+    assert report["headline"].startswith("Under the hand calculation's assumptions the solid agrees with it within") and report["leaves_out"]
+
+
+@needs_ccx
+def test_a_joint_with_no_load_is_checked_at_the_adhesives_elastic_limit_load(tmp_path):
+    table = {key: value for key, value in TABLE.items() if key != "applied"}
+    report = check(table, 0, out=tmp_path, meshes=3, **STATED)
+    limit = joint_report(joint_from_dict(table))["adhesives"][0]["elastic_limit_load"]
+    assert report["load"] == pytest.approx(limit) and report["load_is"] == "the adhesive's elastic limit load"
+    assert report["beside"]["largest_hand_shear"] == pytest.approx(24)
+
+
+def test_what_a_solid_needs_is_never_guessed_and_what_cannot_be_is_refused_in_words(tmp_path):
+    for change, words in (({"width": 0.0}, "width must be greater than zero"), ({"poisson_adhesive": 0.5}, "adhesive's Poisson's ratio must be from 0 to less than 0.5"),
+                          ({"poisson_load_in": -0.1}, "load-in adherend's Poisson's ratio"), ({"width": float("nan")}, "width must be a number")):
+        with pytest.raises(SolidJointError, match=words):
+            check(TABLE, 0, out=tmp_path, **(STATED | change))
+    with pytest.raises(SolidJointError, match="adhesive 2 is not one of them"):
+        check(TABLE, 1, out=tmp_path, **STATED)
+
+
+def test_the_command_refuses_on_its_last_line_with_status_2_and_asks_for_every_stated_value(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(joint_check, "find_ccx", lambda: "ccx")
+    stated = tmp_path / "joint.json"
+    stated.write_text(json.dumps(TABLE | {"steps": []}), encoding="utf-8")
+    options = ["--out", str(tmp_path / "out"), "--width", "10", "--poisson-load-in", "0.3", "--poisson-load-out", "0.3", "--poisson-adhesive", "0.35"]
+    assert main([str(stated), *options]) == REFUSED
+    assert capsys.readouterr().out.strip().splitlines()[-1] == "refused: A joint needs at least one step"
+    assert not (tmp_path / "out" / REPORT).exists()
+    stated.write_text(json.dumps(TABLE), encoding="utf-8")
+    assert main([str(stated), *options, "--adhesive", "3"]) == REFUSED and "adhesive 3 is not one of them" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        main([str(stated), "--out", str(tmp_path / "out"), "--width", "10"])  # the Poisson's ratios are not optional
