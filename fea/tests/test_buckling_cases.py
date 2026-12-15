@@ -287,6 +287,33 @@ def test_a_panel_held_by_the_supports_the_product_names_buckles_at_the_factor_se
     assert any(check["name"] == "held as a whole" for check in answer["checks"]), path.name
 
 
+SETTLED_CASES = {  # ADR-0202 amendment 4, measured 2026-12-15: the answer's mesh, and the lowest factor it settled on
+    "skin-square-simply-supported-compression-tn-3781": (2.5, 1.0003),  # settled on the two coarser meshes and its own
+    "web-square-simply-supported-shear-tn-1222": (2.5 / 1.5**2, 0.996417),  # not on those, nor one finer: two steps finer
+}
+
+
+@pytest.mark.parametrize(("path", "case"), [param for param in params() if param.id in SETTLED_CASES])
+def test_a_panel_solved_as_a_job_solves_it_is_refined_until_its_lowest_factor_settles_within_its_mark(path, case, drawn):
+    """A job refines a buckling answer's whole mesh until its lowest factor settles (`part_settle.settle`, ADR-0202 amendment 4): the
+    finest mesh answers, its check says the factor settled, and the factor is still within the printed load's mark; the standing says
+    it among the checks that hold."""
+    from anisotropy_fea.part_settle import BUCKLING_CHECK, settle
+    from anisotropy_fea.part_standing import standing_of
+
+    build = {"flat panel": flat_panel, "blade-stiffened panel": blade_panel}[case["kind"]]
+    step, mapped, setup = build(case, drawn, case["element_size_mm"], named=True)
+    answered = settle(step, mapped, setup, case["element_size_mm"], most_elements=30_000)
+    size, factor = SETTLED_CASES[path.stem]
+    check = next(c for c in answered.answer["checks"] if c["name"] == BUCKLING_CHECK)
+    assert check["passed"] and check["left"] < 0.005 and not check["corners"]["solved_again"], check["says"]
+    assert answered.model.element_size_mm == pytest.approx(size, rel=1e-4)
+    assert answered.answer["buckling"]["lowest_factor"] == pytest.approx(factor, rel=case["held_to"])
+    assert abs(answered.answer["buckling"]["lowest_factor"] / case["load"]["factor"] - 1) <= case["mark"]
+    verdicts = {c["name"]: c["verdict"] for c in standing_of(answered.answer, mapped, setup)["checks"]}
+    assert verdicts[BUCKLING_CHECK] == "pass"
+
+
 def test_a_panel_simply_supported_free_in_plane_drawn_turned_in_space_buckles_as_drawn_flat(drawn):
     """Every edge of the square plate held in its own axes (`part_solve.node_hold`) and our shell solving in them (`facet_shell`): the
     same factor as the plate drawn along the axes; CalculiX is not asked to check it (`part_solve.one_held_own`)."""
