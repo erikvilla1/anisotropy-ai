@@ -93,6 +93,7 @@ TOOLS = SPECIALIST.tools_offered()
 # amendment 7): the page carries each as its solve
 # buckling is the solve with the factors on the loads that buckle the part found after it (ADR-0202 amendment 1, ADR-0171 amendment 11)
 RUNS = ("solve", "design", "repair", "study", "cases", "buckling")
+STUDY_ASKS = "How far can I trust the values?"  # the answer a study's plan carries when it asks none (ADR-0189 amendment 5)
 REPORTED = (*RUNS, "answer", "coupon")  # the page carries the run (`POST /v1/part-solves`, `/v1/part-designs` or `/v1/part-repairs`) and the answers
 ARGS = ("walls", "edges", "holds", "material", "layup", "value", "unit", "direction", "side", "zero_degrees", "criterion", "question",
         "target", "most_plies", "angles", "quantities", "at", "distribution", "freedoms")
@@ -4500,6 +4501,9 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
             kept.append(_step(0, "Solver", "check", LINES["check"]))
             kept.append(_step(0, "Solver", "solve", study_line(check, bool(setup.get("probes"))), quote=quote))
             kept[-1]["mesh_study"] = True
+            if not any(entry[1] == "answer" for entry in planned):  # a study is planned only when the sentence asks how far its values
+                # can be trusted, so that question is answered even when the plan asked it in no step (ADR-0189 amendment 5)
+                kept.append(_step(0, "Report", "answer", answer_line(STUDY_ASKS), quote=quote, question=STUDY_ASKS))
         elif tool == "buckling":  # the page carries it as its solve, with the setup's analysis set to buckling (ADR-0171 amendment 11)
             kept.append(_step(0, "Solver", "check", LINES["check"]))
             kept.append(_step(0, "Solver", "solve", buckling_line(), quote=quote))

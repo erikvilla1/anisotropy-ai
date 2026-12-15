@@ -494,6 +494,18 @@ def test_how_far_the_values_can_be_trusted_is_a_study_in_place_of_the_solve_carr
     assert not refused.ok and any("a study solves the part on three meshes, so the plan holds no solve beside it" in r for r in refused.reasons)
 
 
+def test_a_study_planned_with_no_answer_still_answers_how_far_the_values_can_be_trusted():
+    """ADR-0189 amendment 5: a study is planned only when the sentence asks how far its values can be trusted, so a plan that asks that
+    in no step gets the answer in the server's words, after the study; a plan that asks its own question keeps only its own."""
+    ask = PANEL_ASK.replace(" and solve", ", solve and say how reliable the numbers are")
+    out = checked(plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and say how reliable the numbers are")), ask)
+    assert out.ok and [s["tool"] for s in out.steps][-3:] == ["check", "solve", "answer"], out.reasons
+    assert out.steps[-1]["question"] == "How far can I trust the values?" and out.steps[-1]["quote"] == "solve and say how reliable the numbers are"
+    own = checked(plan(*PANEL_PLAN["steps"][:-1], step("study", "solve and say how reliable the numbers are"),
+                       step("answer", "say how reliable the numbers are", question="How reliable are the numbers?")), ask)
+    assert own.ok and [s.get("question") for s in own.steps if s["tool"] == "answer"] == ["How reliable are the numbers?"], own.reasons
+
+
 def test_listed_total_thicknesses_are_cases_carried_as_the_solve_with_its_sweep():
     """ADR-0171 amendment 7: the same part at several listed total thicknesses is one cases step in place of the solve; the page's
     solve carries the sweep (the walls, each thickness in mm), its line lists the cases as written; each case's setup is checked."""
