@@ -833,6 +833,25 @@ def test_a_lone_working_stage_carries_the_whole_sentence_and_no_asked_result_is_
     assert not refused.ok and refused.stages == [], "a refused list is not mended"
 
 
+def test_a_lone_cad_stage_is_refused_where_the_sentence_writes_a_load_or_a_layup_and_else_carries_the_whole_sentence():
+    """Amendment 29, on a made-up statement: a part not yet held, listed as the CAD agent's stage alone. Kept, the request would end
+    with the part drawn and the load and the layup worked by no agent, whether the stage quotes them or not."""
+    said = ("A flat hatch lid, 500 x 350 mm, hinged along one long side, with 3 kPa on top, [0/90]3s of glass/epoxy. "
+            "How far does the middle sag?")
+    for words in (["A flat hatch lid, 500 x 350 mm"], [said]):
+        found = orchestrator.whole_for_one(orchestrator.check_stages(listed(stage(["cad"], "Draw the lid", words)), said, "part", False), said)
+        assert not found.ok and found.stages == [] and "3 kPa" in found.reasons[0] and "[0/90]3s" in found.reasons[0], words
+    both = listed(stage(["cad"], "Draw the lid", ["A flat hatch lid, 500 x 350 mm"]),
+                  stage(["layup", "fea"], "Lay it up, hold and load it and solve",
+                        ["hinged along one long side, with 3 kPa on top, [0/90]3s of glass/epoxy", "How far does the middle sag?"]))
+    assert orchestrator.check_carried(orchestrator.whole_for_one(orchestrator.check_stages(both, said, "part", False), said), said).ok
+    # a sentence of a shape alone: the lone CAD stage is given all of it, so a clause with no number is not dropped
+    shape = "A flat hatch lid, 500 x 350 mm, with its corners rounded at 20 mm and a finger notch on one long side, tapered 5 degrees"
+    cut = listed(stage(["cad"], "Draw the lid", ["A flat hatch lid, 500 x 350 mm"]))
+    whole = orchestrator.whole_for_one(orchestrator.check_stages(cut, shape, "part", False), shape)
+    assert whole.ok and whole.stages[0]["words"] == [shape] and orchestrator.beyond_shape(shape) == []
+
+
 @needs_test_database
 def test_a_request_of_one_stage_gives_its_planner_every_result_the_sentence_asks_for(staged, monkeypatch):
     from test_planner import GOOD as PLATE_PLAN
