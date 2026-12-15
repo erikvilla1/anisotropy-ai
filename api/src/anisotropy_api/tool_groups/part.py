@@ -94,9 +94,10 @@ STEPS: tuple[Tool, ...] = (
          words='A force at one point of a wall, as an actuator or a weight puts it on; it takes the place of a force at the same point.',
          takes={'walls': 'the one wall the point is on, by id',
                 'at': AT_WORDS,
-                'value': 'the force as the sentence writes it',
-                'unit': 'the unit written beside it',
-                'direction': 'the direction it acts along: +x, -x, +y, -y, +z or -z'}),
+                'value': 'the force as the sentence writes it, or the mass hung or set on there (such as 2 for "hangs 2 kg"), whose '
+                         'weight it carries',
+                'unit': 'the unit written beside it: a force\'s, or a mass\'s (kg or g) for a weight',
+                'direction': 'the direction it acts along: +x, -x, +y, -y, +z or -z; a weight acts down, -z where z is up'}),
     Tool(group=GROUP, name='moment', kind='changes', fits=PART, doors=PART_PLANNER, carries='moment',
          words=('A moment (a couple) on edges, such as a bending moment at a free end, the total spread evenly along them; it takes the '
                 'place of a moment on the same edges about the same axis.'),
@@ -118,6 +119,21 @@ STEPS: tuple[Tool, ...] = (
                         'of a symmetric stack, only the sign of the displacement and which face it names, and the line names the face',
                 'distribution': 'sine when the sentence says the pressure varies as a sine over the walls, the value written at their '
                                 'middle and nothing on their sides (flat walls in one plane); uniform otherwise'}),
+    Tool(group=GROUP, name='acceleration', kind='changes', fits=PART, doors=PART_PLANNER, carries='acceleration',
+         words=('An acceleration of walls\' own mass, as gravity, a crash case or an inertia load in g puts it on, and a mass the sentence '
+                'fastens to one of them (a sensor, a box glued or bolted on), carried as that mass times the acceleration at its point; '
+                'it takes the place of the acceleration those walls had. The walls\' own mass always counts: their plies\' density '
+                'gives it.'),
+         takes={'walls': 'the walls whose own mass it acts on, by id, or ["all"]; with a mass, the one wall the mass is on',
+                'value': 'the acceleration as the sentence writes it (such as 9 for "9 g")',
+                'unit': 'the unit written beside it: g, m/s^2 or ft/s^2',
+                'direction': ('the direction it acts along: +x, -x, +y, -y, +z or -z; one the sentence gives as normal to the walls '
+                              '(straight through the plate, out of its plane) is the axis of their normal, its sense the one the '
+                              'sentence names, else -; gravity and a weight act down (-z where z is up)'),
+                'quantities': ('a mass fastened on, as [{"what": "mass", "text": ...}] copied as written with its unit (such as '
+                               '"0.5 kg"), one a step (a step for each mass); [] for none and for any other tool'),
+                'edges': 'with a mass at the middle of one straight edge of its wall (the middle of the free end), that edge\'s group',
+                'at': 'with a mass at a point the sentence gives by its coordinates: ' + AT_WORDS}),
     Tool(group=GROUP, name='criterion', kind='changes', fits=PART, doors=PART_PLANNER, carries='criterion',
          words='The failure criterion of the strength ratios; with none stated the solve takes maximum stress.',
          takes={'criterion': 'max_stress, tsai_hill or tsai_wu, as the sentence names it; Tsai-Wu takes its interaction term f12* as '

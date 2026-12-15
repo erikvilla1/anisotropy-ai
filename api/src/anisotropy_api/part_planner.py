@@ -82,7 +82,8 @@ from .tool_groups import part as part_group
 
 MAP_SCHEMA = "anisotropy.part-map.v1"
 SETUP_SCHEMA = "anisotropy.part-setup.v1"
-CHANGES = ("material", "layup", "hold", "force", "point_force", "moment", "pressure", "criterion", "free", "unload", "probe", "bond_walls")
+CHANGES = ("material", "layup", "hold", "force", "point_force", "moment", "pressure", "acceleration", "criterion", "free", "unload", "probe",
+           "bond_walls")
 # What a model may name, in the order it is shown them: the part planner's file's (ADR-0185, api/specialists/planners/part/); `check` is the
 # server's, before the run.
 SPECIALIST = specialists.load("part")
@@ -190,7 +191,7 @@ MATERIAL_STRENGTHS = ("F1t", "F1c", "F2t", "F2c", "F6")
 # Two walls bonded face to face (ADR-0204, ADR-0171 amendment 9): the adhesive's values, each by what it is, and its name as written.
 BOND_QUANTITIES = ("adhesive_thickness", "shear_modulus", "poisson_ratio", "shear_strength", "peel_strength", "adhesive_name")
 QUANTITIES = (*REPAIR_QUANTITIES, *MATERIAL_QUANTITIES[:-1], "density", "total_thickness", "height", "load_size", "ratio_size",
-              "poisson_ratio", "peel_strength", "adhesive_name")
+              "poisson_ratio", "peel_strength", "adhesive_name", "mass")
 MOST_HEIGHTS = 20  # part_setup.MOST_HEIGHTS: the heights one probe reads the plies' stresses at (ADR-0198 amendment 4)
 # A height through a wall as an engineer writes it (ADR-0198 amendment 4), read by fixed patterns: the middle, a face by its side or by
 # up and down, a share of the thickness h along an axis ("z = +h/4", "-3h/8"), or a length along an axis ("z = 0.5 mm"); an axis is the
@@ -1750,6 +1751,8 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
         return out
     if tool in ("point_force", "probe"):
         return _at_point(tool, args, walls, sentence, offer, out)
+    if tool == "acceleration":
+        return _acceleration(args, walls, sentence, quote, offer, out)
     if tool in ("layup", "pressure"):
         if walls is None:
             out.reasons.append(f"a {tool} names the walls it goes on")
@@ -2355,22 +2358,191 @@ def _at_point(tool: str, args: dict[str, Any], walls: list[str] | None, sentence
         out.line = (f"Read the point {place} of {on}: how far it moves and every ply's stress through the thickness there"
                     + (f", and the stresses at {_and_words(said)}" if said else ""))
         return out
-    number, newtons, force_words, reasons = _measure(args.get("value"), args.get("unit"), sentence, FORCE_UNITS, "force")
+    hung = _unit_of(str(args.get("unit") or ""), MASS_UNIT) if not FORCE_UNITS.get(unit_named(str(args.get("unit") or "")) or "") else None
+    if hung is not None:  # a mass hung or set on there: its weight, down (ADR-0171 amendment 22)
+        number, newtons, force_words, reasons = _weight(args.get("value"), hung, args.get("direction"), sentence)
+        if reasons:
+            out.reasons += reasons
+            return out
+    else:
+        number, newtons, force_words, reasons = _measure(args.get("value"), args.get("unit"), sentence, FORCE_UNITS, "force")
+        direction = args.get("direction")
+        if direction not in DIRECTIONS:
+            reasons.append("a force names the direction it acts along: +x, -x, +y, -y, +z or -z")
+        if reasons:
+            out.reasons += reasons
+            return out
+        out.reasons += _direction_reasons(direction, -1 if number < 0 else 1, [], sentence, offer)
+        if out.reasons:
+            return out
     direction = args.get("direction")
-    if direction not in DIRECTIONS:
-        reasons.append("a force names the direction it acts along: +x, -x, +y, -y, +z or -z")
-    if reasons:
-        out.reasons += reasons
-        return out
-    out.reasons += _direction_reasons(direction, -1 if number < 0 else 1, [], sentence, offer)
-    if out.reasons:
-        return out
     k = AXES.index(direction[1])
     force = [0.0, 0.0, 0.0]
     force[k] = float(newtons) * (1 if direction[0] == "+" else -1)
     effective = ("+" if force[k] > 0 else "-") + direction[1]
     out.change = {"action": "point force", "wall": wall, "at_mm": point, "force_N": force}
     out.line = f"A force of {force_words} {_sense_words(effective, [], sentence, offer)} at the point {place} of {on}"
+    return out
+
+
+# An acceleration and a mass as an engineer writes them (ADR-0171 amendment 22): "9 g", "9.81 m/s^2", "32.2 ft/s²"; "0.4 kg", "400 g",
+# "2 lb". In an acceleration's unit g is gravity's; in a mass's, a gram. The first unit of each table is the one the setup takes.
+STANDARD_GRAVITY = Decimal("9.80665")
+ACCELERATION_UNITS = {"m/s^2": Decimal(1), "g": STANDARD_GRAVITY, "ft/s^2": Decimal("0.3048"), "in/s^2": Decimal("0.0254")}
+ACCELERATION_UNIT = re.compile(r"\s*(g(?:'?s)?|gees?|m\s*/\s*s\s*(?:\^?\s*2|²)|ft\s*/\s*s\s*(?:\^?\s*2|²)|in\s*/\s*s\s*(?:\^?\s*2|²))(?![a-z0-9])")
+MASS_UNITS = {"kg": Decimal(1), "g": Decimal("0.001"), "lb": Decimal("0.45359237")}
+MASS_UNIT = re.compile(r"\s*(kg|kilo(?:gram)?s?|g|grams?|lbm?|lbs|pounds?)(?![a-z0-9])")
+MASS_TEXT = re.compile(r"^\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*(kg|kilo(?:gram)?s?|g|grams?|lbm?|lbs|pounds?)\s*$")
+NORMAL_WORDS = re.compile(r"\b(?:normal\s+to|straight\s+through|through\s+(?:the|its)\s+(?:thickness|plate|panel|sheet|wall)|"
+                          r"out[\s-]+of[\s-]+(?:its|the)\s+plane|perpendicular\s+to)\b")
+GRAVITY_WORDS = re.compile(r"\b(?:gravity|own\s+weight|self[\s-]*weight|weighs?|weight)\b")
+MOST_MASSES = 4  # masses one acceleration step fastens to its wall
+
+
+def _unit_of(text: str, pattern: re.Pattern) -> str | None:
+    """A unit as written, by its table's name: g's and gees are g, m/s² is m/s^2, kilograms kg, grams g, pounds lb."""
+    found = pattern.fullmatch(" " + text.strip().lower()) if text else None
+    if found is None:
+        return None
+    word = re.sub(r"\s+", "", found.group(1)).replace("²", "^2")
+    if pattern is ACCELERATION_UNIT:
+        return "g" if word[0] == "g" else word if "^" in word else word.replace("/s2", "/s^2")
+    return "kg" if word.startswith("k") else "g" if word.startswith("g") else "lb"
+
+
+def _written_with(number: Decimal, unit: str, sentence: str, pattern: re.Pattern) -> bool:
+    """Whether the sentence writes the number with that unit (by its table's name) right after it."""
+    text = _plain(sentence)
+    for match in re.finditer(r"(?<![\w.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)", text):
+        if Decimal(match.group()).copy_abs() != number.copy_abs():
+            continue
+        after = pattern.match(text, match.end())
+        if after is not None and _unit_of(after.group(1), pattern) == unit:
+            return True
+    return False
+
+
+def _weight(value: Any, unit: str, direction: Any, sentence: str) -> tuple[Decimal | None, Decimal | None, str, list[str]]:
+    """A mass a point force carries as its weight (ADR-0171 amendment 22: "hangs 2 kg at a corner"): the mass as the sentence writes it
+    with its unit, times standard gravity, acting down (-z, where z is up); the number, the newtons and the line's words, or why not."""
+    number, reason = _number(value, sentence, "mass")
+    if reason:
+        return None, None, "", [reason]
+    if number <= 0 or not _written_with(number, unit, sentence, MASS_UNIT):
+        return None, None, "", [f"the sentence does not write {_written(abs(number))} {unit} as a mass above 0"]
+    if direction != "-z":
+        return None, None, "", ["a mass hung or set on a part is its weight, which acts down: -z, where z is up"]
+    newtons = number * MASS_UNITS[unit] * STANDARD_GRAVITY
+    return number, newtons, f"{_written(number)} {unit}'s weight ({_number_words(newtons.quantize(Decimal('0.0001')).normalize())} N)", []
+
+
+def _mass_place(args: dict[str, Any], wall: str, sentence: str, offer: Offer) -> tuple[list[float] | None, str, list[str]]:
+    """Where a mass is fastened: the point `at` gives, each coordinate the sentence's, or the middle of the one edge of the wall in the
+    edge group `edges` names (the middle of its free end): its point in mm and its words, or why there is none."""
+    at = args.get("at")
+    if isinstance(at, list) and len(at) == 3:
+        mm, words, reasons = [], [], []
+        for axis, value in zip(AXES, at, strict=True):
+            number, word, said = coordinate(value, sentence)
+            reasons += [f"{axis}: {reason}" for reason in said]
+            mm.append(number)
+            words.append(f"{axis} = {word}")
+        return (None, "", reasons) if reasons else ([float(v) for v in mm], "the point " + ", ".join(words), [])
+    edges, _, where, reasons = _edges(args.get("edges"), [wall], offer)
+    if reasons:
+        return None, "", reasons
+    if len(edges) != 1 or edges[0].hole or edges[0].shape == "curve" or edges[0].centre_mm is None:
+        return None, "", [f"a mass is fastened at a point: three values x, y and z, or the edge group of one straight edge of {wall} "
+                          "whose middle it is at"]
+    return [float(v) for v in edges[0].centre_mm], f"the middle of {where}", []
+
+
+def _acceleration(args: dict[str, Any], walls: list[str] | None, sentence: str, quote: str, offer: Offer, out: Typed) -> Typed:
+    """An acceleration of walls' own mass (ADR-0171 amendment 22, the setup's acceleration of ADR-0193 amendment 1): gravity, a crash or
+    an inertia case, its size as the sentence writes it in g or m/s² and its direction one the sentence names (an axis, up or down, or
+    normal to the walls, which lie across that axis; gravity and a weight act down where the sentence gives no sense). Each mass the
+    sentence fastens to a wall (a sensor, a box) is a force of that mass times the acceleration, at its point. Its direction is read in
+    the step's own quote, so a layup's "lay up" elsewhere in the sentence says nothing of it."""
+    if walls is None:
+        out.reasons.append("an acceleration names the walls whose own mass it acts on, or all of them")
+        return out
+    out.walls = walls
+    number, reason = _number(args.get("value"), sentence, "acceleration")
+    if reason:
+        out.reasons.append(reason)
+        return out
+    unit = _unit_of(str(args.get("unit") or ""), ACCELERATION_UNIT)
+    if unit is None:
+        out.reasons.append(f"{shown(args.get('unit'), 'the unit given')} is not a unit of an acceleration; an acceleration is taken in g "
+                           "or m/s^2 (ft/s^2, in/s^2)")
+        return out
+    if not _written_with(number, unit, sentence, ACCELERATION_UNIT):
+        out.reasons.append(f"the sentence does not write {_written(abs(number))} with {unit} beside it")
+        return out
+    direction = args.get("direction")
+    if direction not in DIRECTIONS:
+        out.reasons.append("an acceleration names the direction it acts along: +x, -x, +y, -y, +z or -z")
+        return out
+    text = _plain(quote or sentence)
+    axis = direction[1]
+    up, down, weight = bool(UP.search(text)), bool(DOWN.search(text)), bool(GRAVITY_WORDS.search(text))
+    normals = {(_axis_of(offer.walls[w].normal) or "  ")[1] for w in walls}
+    across = bool(NORMAL_WORDS.search(text)) and normals == {axis}
+    if not (_axis_said(axis, text) or across or (axis == "z" and (up or down or weight or bool(VERTICAL.search(text))))):
+        out.reasons.append("the sentence does not say which way the acceleration acts; it acts only along a direction the sentence names "
+                           "(x, y or z, up or down, or normal to the walls it acts on)")
+        return out
+    size = number * ACCELERATION_UNITS[unit]
+    pointing = (1 if direction[0] == "+" else -1) * (-1 if number < 0 else 1)
+    if axis == "z" and up != down and (pointing > 0) != up:
+        out.reasons.append(f"the sentence says {'up' if up else 'down'}, and the step's acceleration points along {direction[0]}z")
+        return out
+    if axis == "z" and not up and not down and weight and not across and not _axis_said(axis, text) and pointing > 0:
+        out.reasons.append("gravity and a weight act down: the step's acceleration points along +z")
+        return out
+    acceleration = [0.0, 0.0, 0.0]
+    acceleration[AXES.index(axis)] = float(abs(size)) * pointing
+    sense = ("+" if pointing > 0 else "-") + axis
+    masses: list[tuple[Decimal, str]] = []
+    for item in args.get("quantities") or []:
+        what = item.get("what") if isinstance(item, dict) else None
+        typed = item.get("text") if isinstance(item, dict) else None
+        if what != "mass":
+            out.reasons.append(f"{shown(what, 'a value given')} is not a value an acceleration takes: it takes only a mass fastened on")
+            continue
+        found = MASS_TEXT.match(_plain(str(typed or "")))
+        if found is None:
+            out.reasons.append(f"the mass {shown(typed, 'given')} is not one number with its unit (kg, g or lb)")
+            continue
+        kg_unit = _unit_of(found.group(2), MASS_UNIT)
+        value, reason = _number(found.group(1), sentence, "mass")
+        if reason or value is None or value <= 0 or not _written_with(value, kg_unit, sentence, MASS_UNIT):
+            out.reasons.append(reason or f"the sentence does not write the mass {shown(typed, 'given')} as a mass above 0")
+            continue
+        masses.append((value, kg_unit))
+    if len(masses) > 1 or (masses and len(walls) != 1):
+        out.reasons.append("an acceleration step fastens one mass, on its one wall: a step for each mass")
+    if out.reasons:
+        return out
+    loads, words = [], ""
+    if masses:
+        value, kg_unit = masses[0]
+        point, place, reasons = _mass_place(args, walls[0], sentence, offer)
+        if reasons:
+            out.reasons += reasons
+            return out
+        kg = value * MASS_UNITS[kg_unit]
+        force = [float(kg) * a for a in acceleration]
+        loads.append({"wall": walls[0], "at_mm": point, "mass_kg": float(kg), "force_N": force})
+        newtons = Decimal(repr(abs(float(kg) * float(abs(size)))))
+        words = (f", and the {_written(value)} {kg_unit} fastened at {place} of {_walls_words(walls, sentence, offer)}, a force of "
+                 f"{_number_words(newtons)} N there")
+    out.change = {"action": "acceleration", "walls": list(walls), "acceleration_m_s2": acceleration, "masses": loads}
+    shown_size = f"{_written(abs(number))} {unit}" + ("" if unit == "m/s^2" else f" ({_number_words(abs(size))} m/s²)")
+    along = (f"normal to {_id_words(walls)} ({sense})" if across and not _axis_said(axis, text)
+             else f"{'up' if up and not down else 'down'} ({sense})" if axis == "z" and (up != down or (weight and not across))
+             else f"along {sense}")
+    out.line = f"An acceleration of {shown_size} {along} on the own mass of {_walls_words(walls, sentence, offer)}{words}"
     return out
 
 
@@ -3930,10 +4102,15 @@ def _off_pressed_walls(walls: set[str], item: dict[str, Any], before: list) -> l
     return before if item.get("is") != "pressure" else [w for w in before if w not in walls]
 
 
+def _off_accelerated_walls(walls: set[str], item: dict[str, Any], before: list) -> list:
+    """An acceleration's walls without those named; any other load as it was."""
+    return before if item.get("is") != "acceleration" else [w for w in before if w not in walls]
+
+
 def _off_loads(on: set[tuple[str, str]], walls: set[str], pieces: dict[str, dict[str, Any]], item: dict[str, Any], before: list) -> list | None:
-    """A pressure's walls without those named (a piece it presses kept); a force that acts on an edge named, or on a wall named, goes
-    whole."""
-    if item.get("is") == "pressure":
+    """A pressure's or an acceleration's walls without those named (a piece it presses kept); a force that acts on an edge named, or on
+    a wall named, goes whole."""
+    if item.get("is") in ("pressure", "acceleration"):
         return [w for w in before if not isinstance(w, str) or w not in walls]
     if item.get("is") == "point force":
         return None if item.get("wall") in walls else before
@@ -3978,6 +4155,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
     - `probe`: a point of a wall where the solve reads the displacement and the plies' stresses, at the heights it names too, unless
       the setup reads that point already (then its heights are added to it);
     - `pressure`: a pressure, its walls taken out of every other pressure;
+    - `acceleration`: an acceleration of walls' own mass, its walls taken out of every other acceleration, and each mass fastened on a
+      force at its point, in place of a force at the same point (ADR-0171 amendment 22);
     - `criterion`: the criterion;
     - `bond`: two walls bonded face to face (ADR-0204), the wall bonded to first, through the adhesive layer stated or tied directly,
       in place of a bond of the same two walls in either order (ADR-0171 amendment 9);
@@ -4094,6 +4273,24 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                           "force_N": list(change["force_N"])})
             made.append(ident)
             made_ids.append(ident)
+        elif action == "acceleration":  # a wall's own mass is accelerated once: its walls out of every other acceleration (am. 22)
+            walls = set(change["walls"])
+            loads[:] = _take(loads, partial(_off_accelerated_walls, walls), emptied, changed)
+            ident = _next_id(setup.get("loads") or [], "L", made_ids)
+            loads.append({"id": ident, "is": "acceleration", "on": list(change["walls"]),
+                          "acceleration_m_s2": list(change["acceleration_m_s2"])})
+            made.append(ident)
+            made_ids.append(ident)
+            for mass in change.get("masses") or []:  # a mass fastened on: its mass times the acceleration, at its point
+                gone = [load["id"] for load in loads if load.get("is") == "point force" and load.get("wall") == mass["wall"]
+                        and _same_point(load.get("at_mm"), mass["at_mm"])]
+                emptied += gone
+                loads[:] = [load for load in loads if load["id"] not in gone]
+                ident = _next_id(setup.get("loads") or [], "L", made_ids)
+                loads.append({"id": ident, "is": "point force", "wall": mass["wall"], "at_mm": list(mass["at_mm"]),
+                              "force_N": list(mass["force_N"])})
+                made.append(ident)
+                made_ids.append(ident)
         elif action == "probe":
             probes = new.setdefault("probes", [])
             there = next((p for p in probes if p.get("wall") == change["wall"] and _same_point(p.get("at_mm"), change["at_mm"])), None)
@@ -4144,7 +4341,7 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
 
 
 REPLACED = {"layup": "the layup", "hold": "the support", "force": "the force", "point_force": "the force", "moment": "the moment",
-            "pressure": "the pressure",
+            "pressure": "the pressure", "acceleration": "the acceleration of those walls",
             "material": "the stated material of that name", "bond_walls": "the bond of those two walls"}
 
 
