@@ -420,3 +420,13 @@ force: its weight, down (-z); another direction is refused.
 middle of its end; refusals; a 2 kg mass hung at a corner); `fea/tests/test_part_crash_case.py`: the setup it writes on a made-up
 200 by 40 mm strip clamped at one end carries its own and the gauge's weight at 12 g at the clamp, in force and in moment, to 0.1 %.
 Two part bank questions (148).
+
+## Amendment 23, 2026-12-15 (a strength written before its label is read; not yet confirmed by the founder)
+
+**Context.** Amendment 17 completes a library material that lacks a strength with the one the sentence states, read as its label and then a number with a stress unit. Asked for the missing strength, an engineer answered with the value first ("use 70 MPa for the in-plane shear strength"). It was not read, and the same question was asked again, so nothing was built.
+
+**Options.** Ask again with the form to write (as built): rejected, the answer was plain and the question is the planner's own. Let a model read the value: rejected, a strength is set only as the sentence writes it. **Chosen:** code also reads a number with a stress unit that stands just before the label, joined by "for" or "as".
+
+**Decision.** `part_planner._VALUE_BEFORE`, tried by `stated_strengths` where no value follows the label. An adhesive's strength is still not a ply's, and a value given twice with two values is still refused.
+
+**Evidence.** `api/tests/test_part_planner.py`: made-up answers ("Use 70 MPa for the in-plane shear strength (at 5 % strain)", "take 1.9 GPa as its longitudinal tensile strength") are read; a count before the label and an adhesive's strength are not. No evidence yet from a real model.
