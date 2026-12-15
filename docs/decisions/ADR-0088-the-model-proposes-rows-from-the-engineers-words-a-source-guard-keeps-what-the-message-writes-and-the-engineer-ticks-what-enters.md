@@ -272,3 +272,15 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 - `npx tsx --test tests/stated-unset.test.ts`: 6 passed. It covers what is kept and what is not, a mirror ticked alone, the release on a changed row, the names, and the titles.
 - `tests/browser/studio.spec.ts`, "a load the message states and its card does not apply …", run on `next dev` in Chromium: passed. A made-up card leaves its load unapplied: the check passes but is not called ready, and the line under the name says so. Said again in words the reader takes, the load is set and the setup is ready to run.
 - `npm test`: 1139 tests, 1138 passed, 1 skipped. `npm run typecheck` is clean.
+
+## Amendment 13, 2026-12-15 (a plan's layup step turns angles counted from x as the chat's rows do; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-15, by a cross-ply plate whose ply angles were counted from x. Amendment 9 turns ply angles counted from x into the page's count from y (the length) for the rows the chat proposes. A plan's layup step (ADR-0144 amendment 5) copied the layup as written and never turned it. So the plate was laid up a quarter turn round: each ply's fibres lay across the direction stated, and the stresses along x and y were read on the wrong plies' directions. The deflection of a square cross-ply plate does not change under that turn, so only the stresses showed it.
+
+**Options.**
+1. *Tell the model to turn the angles itself.* Rejected: a model writes no number (ADR-0001), and the step quotes the layup as written.
+2. *The server turns a layup counted from x, and the step says so in its line and its working, as a worked-out value is shown (ADR-0207) (chosen).* It uses the same reading as the chat (`proposals.angle_reference`, `_turn_layup`). A sentence that counts the angles from both x and y is refused with that reason. A sentence that counts them from the length, or names no axis, keeps the layup as written, as before.
+
+**Decision.** Option 2, in `planner.check_plan`'s layup step. It applies to a coupon's plan as to a plate's: both pages count from y.
+
+**Evidence.** `api/tests/test_planner_layup_axis.py`, all made-up statements. With "0 along x", [0/45/-45/90]s is planned as [90/-45/45/0]s, and the step's line and working say so. "Angles from the x axis" on a coupon turns too. "0 along the length", and no axis named, keep the layup as written. A sentence naming both axes is refused. Three of the four fail without the change. The planner, orchestrator and bank tests pass (402).

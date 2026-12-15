@@ -190,3 +190,16 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 
 **Evidence.** `api/tests/test_plate_proposals.py` (2026-12-15, passed): a made-up sine with its peak as a symbol keeps the value its sentence writes; a value the sentence does not write, a number inside a longer one, a uniform pressure and a value from the next sentence are dropped. Without the change, the new test fails. No real-model evidence yet: the plate bank's next Assistant check.
 
+
+## Amendment 9, 2026-12-15 (an edge held along itself through its full thickness also holds the matching tilt; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-15, by a plate whose edges were held at their full depth: each edge could neither move out of plane nor slide along itself at any height. A shell's node holds a slide at its mid-surface only. The slide at other heights is the mid-surface slide plus the height times the tilt, so holding it at every height also holds the tilt (about x for a slide along y, about y for a slide along x). The plan's holds took the slide and the out-of-plane direction and left the tilt free. The edge was then held more softly than stated, and on a thick plate the deflection came out about one percent larger.
+
+**Options.**
+1. *Tell the model to add the tilt.* Rejected: the model chose the directions the words name. The tilt follows from them by mechanics, which is the software's to apply, as a worked-out value is (ADR-0207).
+2. *The server adds the tilt of each slide held on a straight edge whose words hold it through the thickness (chosen).* The words count when they are in the hold's quote, or before it in the same sentence with no full stop between ("held across the full thickness: the left edge ...; the bottom edge ..."). The step's line and working say so. Only the tilt of a slide held is added. A hold out of plane alone, the bending tilt about the edge's own line and any other edge are left as written.
+3. *Make every simply supported edge hold the tilt.* Rejected: a support's words decide it, and a plate's simple support on this page holds z alone (the chat's rule).
+
+**Decision.** Option 2, in `planner.thickness_tilts`, applied to a plan's hold steps.
+
+**Evidence.** `api/tests/test_planner_hold_thickness.py`, all made-up statements. Two edges held across the full thickness gain the tilt about x (slide along y) and the tilt about y (slide along x), and their lines say so. The same holds without the words, or with "through the thickness" in another sentence, are kept as written. A hold out of plane alone gains nothing. The planner, orchestrator, plate-proposal and bank tests pass (479).
