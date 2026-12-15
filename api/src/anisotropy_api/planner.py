@@ -38,8 +38,8 @@ from typing import Any
 
 from . import setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
-from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, UNREAD_REASONS, _plain, _squash, line_load_unit,
-                        numbers_written, unit_named)
+from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, UNREAD_REASONS, _plain, _squash, _turn_layup,
+                        angle_reference, line_load_unit, numbers_written, unit_named)
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 
 MAX_STEPS = 24  # a plan's steps, the server's check and qa among them: a whole problem stated in one message (ADR-0144 amendment 5)
@@ -1039,7 +1039,18 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             elif _squash(value) not in _squash(own):
                 refuse("its layup is not written so in the sentence: copy it as written, brackets and all")
             else:
-                planned.append((index, tool, {"action": "layup", "value": value.strip()}, quote, None))
+                # angles the sentence counts from x are turned into the page's count from y, the length, and the step says so, as the
+                # chat's rows are (ADR-0088 amendments 9 and 13); a sentence that counts them from both is asked, not guessed
+                reference = angle_reference(own)
+                turned = _turn_layup(value.strip()) if reference == "x" else value.strip()
+                if reference == "both":
+                    refuse("the sentence counts the ply angles from x and from y: the layup cannot be read until it says which")
+                elif turned is None:
+                    refuse("the layup counted from x could not be turned into this page's count from y: write it ply by ply, as written")
+                else:
+                    if reference == "x":
+                        working[index] = f"{value.strip()} counted from x is {turned} counted from y, as this page counts"
+                    planned.append((index, tool, {"action": "layup", "value": turned}, quote, None))
             continue
         if tool in ROW_TOOLS:
             if change.get("key") not in rows:
