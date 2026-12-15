@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- The tie strip's practice key tells its judge that the pull asked is the force at each end (the strip's tension, not the two ends added) and that a strip held only against moving as a whole is right; its words on a false corner peak now apply only to a model holding a whole end (practice re-score 4, run 49450993902).
 - The part agent sets an acceleration in g or m/s² on a part's own mass, such as a crash or an inertia case, with a mass fastened on carried as that mass times it at its place, and a mass hung on a part as its weight (ADR-0171 amendment 22)
 - A part held only against moving as a whole, such as a tie pulled from both ends, stands as held in its answer's checks and its second solver checks it; a pull asked at each end with no size is answered as the pull on each (ADR-0186 amendment 6, ADR-0172 amendment 15)
 - A practice key may name other supports and loads that set up the same problem (`same_as`), and a model built either way passes; where only a load at failure, buckling or breaking is asked, the loads are compared in proportion and the first ply's failure by its ply and criterion. The tie strip's key names the strip pulled at both ends and held only as a whole (ADR-0212 amendment 8, FINDINGS row 235).
