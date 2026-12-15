@@ -4,7 +4,8 @@ out and the plan shows the working (ADR-0207). Every statement here is made up f
 from __future__ import annotations
 
 from anisotropy_api import planner
-from test_planner import COUPON, PLATE, step
+from conftest import needs_test_database
+from test_planner import COUPON, PLATE, a_plan, planning, project, scripted, step  # noqa: F401  (planning is a fixture)
 
 SENTENCE = "Pull a 16-ply coupon 2.4 mm thick, 30 mm wide, with 15 % of the 8 kN load, and tell me the stress."
 
@@ -123,3 +124,22 @@ def test_a_case_that_ends_a_longer_decimal_or_number_is_taken_out_only_where_it_
     cases = ["10.5 mm", "0.5 mm", "12 mm", "2 mm"]
     assert planner.own_words(sentence, cases, "10.5 mm") == "Cores of 10.5 mm,        and      , then     , each read the same way."
     assert planner.own_words(sentence, cases, "12 mm") == "Cores of        ,        and 12 mm, then     , each read the same way."
+
+
+SHARED = "Lay the plate up as six plies of equal thickness, 3 mm thick in total, and tell me the stress."
+
+
+@needs_test_database
+def test_a_plan_with_a_worked_out_value_is_answered_and_shows_its_working(planning, monkeypatch):
+    """ADR-0207 amendment 2: a step whose value the server worked out is part of the plan the API answers, the working on that step
+    alone; before, the answer could not be written and the request failed with a server error."""
+    plies = with_derived("stack", "six plies of equal thickness", derived("share", "3 mm thick in total", "six plies of equal thickness"),
+                         key="ply_thickness")
+    scripted(monkeypatch, {"steps": [plies, step("run", "tell me the stress")], "question": None, "unread": []})
+    body = a_plan(planning.client, project(planning.client), SHARED).json()
+    assert body["state"] == "proposed", body
+    worked = [s for s in body["steps"] if "derived" in s]
+    assert len(worked) == 1 and worked[0]["change"]["value"] == "0.5" and worked[0]["derived"] in worked[0]["line"], body["steps"]
+    again = planning.client.get(f"/v1/projects/{body['project']}/plans/{body['id']}")
+    assert again.status_code == 200 and again.json()["steps"] == body["steps"], "the kept plan reads back as it was answered"
+

@@ -1,6 +1,6 @@
 # ADR-0207: A value stated by a ratio, a share or a percentage is worked out by fixed code from quoted inputs and shown as a line; the model never does arithmetic
 
-- Status: Accepted; the start of a part from words takes it, with a ratio written as a multiple, a count's whole and plies counted in a layup, since amendment 1 (proposed)
+- Status: Accepted; the start of a part from words takes it, with a ratio written as a multiple, a count's whole and plies counted in a layup, since amendment 1 (proposed); a plan holding a worked-out value is answered with its working on that step, since amendment 2 (proposed)
 - Date: 2026-12-09
 - Decided by: Founder, 2026-12-09 ("Yes, computed and shown": "The software does the arithmetic and the plan shows it, like h = 100 mm / 4 = 25 mm, for the engineer to approve.", on the benchmark researcher's card) | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md), [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), [ADR-0139](ADR-0139-the-models-words-may-not-decide-for-the-engineer-its-calls-are-capped-per-person-per-day-and-how-often-the-guards-set-answers-aside-is-read-each-week.md), `api/src/anisotropy_api/derived.py`, `api/src/anisotropy_api/planner.py`, `api/specialists/planners/coupon-plate/specialist.md`, `api/tests/test_derived.py`, `api/tests/test_planner_derived.py`
@@ -86,3 +86,16 @@ value named in words); `api/tests/test_part_start.py` (a strip and its hole work
 ten refusals; a worked value in kN is no size; the schema within structured outputs' limits); the part-start bank +4 made-up
 questions (78), each plainest answer passing the guards to the description wanted. Real-model check: owed at the merge desk
 (part-start bank, the four new questions). The practice strip itself is not in the repo or the bank.
+
+## Amendment 2, 2026-12-15 (a plan holding a worked-out value is answered, its working on that step; not yet confirmed by the founder)
+
+**Context.** On the live site on 2026-12-15, a plate statement gave a ply thickness as the total over a count of equal plies, for several totals. The planner's plan passed every check, and the server worked each ply thickness out as this record decides. Then the request failed with a server error, and the engineer saw "Analysis is unavailable right now". The step kept its working under `derived` (the line it shows beside the value). The plan's step schema (`schemas.PlanStep`) forbids keys it does not name, and it did not name `derived`. So the plan could not be written back to the page. This had been so since the record was built: its tests checked the plan, never the answer the API writes. The start of a part from words (amendment 1) writes the same key.
+
+**Options.**
+- (a) Drop the key before the plan is kept. Rejected: the working is the record's own evidence of how the value was made, and the kept plan should hold it.
+- (b) Name `derived` on the plan step, written only on a step that has it, as `design`, `repair`, `mesh_study`, `sweep` and `analysis` are. Chosen. No other plan's answer changes. The page already reads the working from the step's line and ignores the key.
+
+**Decision.** `PlanStep.derived`: the working of a value the server worked out from values the sentence writes, on that step alone. It is left out of every other step's answer.
+
+**Evidence.** `cd api && uv run pytest -q tests/test_planner_derived.py` (2026-12-15, passed): a made-up plate statement whose ply thickness is a share of its total is planned through the API. The plan is proposed, the one worked step carries its working (also in its line), and the kept plan reads back the same. Without the change, the test fails with the same validation error as the live request. The page's reader (`lib/studio-api.ts`, `readPlanStep`) is unchanged.
+
