@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Circle, CircleAlert, LoaderCircle, Minus, X } from "lucide-react";
 import { answerResult, readPlace, readResultRequest, reportPlanStep, type Plan, type StepState } from "@/lib/studio-api";
-import { asksPlace, placeShown, placeStepAnswer } from "@/lib/place-answer";
+import { asksPlace, placeAsked, placeShown, placeStepAnswer } from "@/lib/place-answer";
 import { resultOffer } from "@/lib/result-question";
 import { answersDue, planCase, planCount, planDrawing, planPastJobs, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
@@ -121,8 +121,9 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
       // a question of a value at a place ("the stress concentration factor at the hole") is read as a place and answered by the API's
       // reader from the run's stored result (ADR-0181 amendment 1); anything else, or a place not read, is answered in words as before
       const runId = flow.job;
-      if (!apiBaseUrl || !runId || !asksPlace(question)) { void inWords(); continue; }
-      readResultRequest(apiBaseUrl, resultOffer(results, question, null))
+      const atPlace = placeAsked(question, answerStep.quote); // the place's numbers as the engineer wrote them (ADR-0181 amendment 5)
+      if (!apiBaseUrl || !runId || !asksPlace(atPlace)) { void inWords(); continue; }
+      readResultRequest(apiBaseUrl, resultOffer(results, atPlace, null))
         .then(async (reading) => {
           const r = reading.request;
           if (r?.kind !== "place" || !r.place || !r.quantity) return inWords();
