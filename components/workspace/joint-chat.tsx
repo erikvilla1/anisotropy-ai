@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, MessagesSquare } from "lucide-react";
 import { takeHandoff } from "@/lib/handoff";
-import { MAX_MESSAGE, analyzeJoint, approveJointPlan, askJointPlan, assistantInfo, noPlanner, readJointPlan, reportJointPlanStep, StudioError,
+import { MAX_MESSAGE, analyzeJoint, approveJointPlan, askJointPlan, assistantInfo, checkJoint, readJointCheckAsk, noPlanner, readJointPlan, reportJointPlanStep, StudioError,
   type AssistantInfo, type Plan } from "@/lib/studio-api";
 import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type AgentRequest } from "@/lib/agent-requests";
 import { planCount } from "@/lib/plan-steps";
 import { StageCard } from "./stage-card";
 import { JOINT_OPENED, jointAnswer, jointHelp, jointPlaceAnswer, jointQuestion, routeJointAsk, withPlaceAsked, type JointSaid } from "@/lib/joint-chat";
-import type { JointTable } from "@/lib/joint";
-import { kindReports, kindViews, newKindFlow, readyToAnswer, refusalLines, waitingWords, type KindFlow } from "@/lib/plan-kinds";
+import { jointCheckSaid, type JointTable } from "@/lib/joint";
+import { JOINT_PAGE_RUNS, kindReports, kindViews, newKindFlow, readyToAnswer, refusalLines, waitingWords, type KindFlow } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { tabStorage } from "@/components/studio/project-context";
@@ -348,7 +348,7 @@ export function JointChat() {
 }
 
 /** A joint's plan on the coupon's card: its steps, Approve and Edit; once approved, each answer step answered from the engine's answer
- * to the joint the plan left, as the page answers a question, and reported. */
+ * to the joint the plan left, as the page answers a question, and reported; and a check step run on that joint by its solid model. */
 function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, stage: inStage }: {
   flow: KindFlow;
   onFlow: (update: (flow: KindFlow) => KindFlow) => void;
@@ -369,7 +369,7 @@ function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, 
   useEffect(() => {
     if (stage !== "approved") return;
     for (const step of plan.steps) {
-      if (step.tool !== "answer" || flow.answers[step.n] || !readyToAnswer(views, step.n)) continue;
+      if (step.tool !== "answer" || flow.answers[step.n] || !readyToAnswer(views, step.n, JOINT_PAGE_RUNS)) continue;
       if (flow.left !== null && !leftNow) {
         onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "failed", heading: "The joint changed before this was answered", more: [], note: null } } }));
         continue;
@@ -384,6 +384,27 @@ function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, 
         continue;
       }
       ended(jointAnswer(jointQuestion(question), answer.report, question));
+    }
+  }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow, apiBaseUrl, joint]);
+
+  // the check of the hand answer by the solid model (ADR-0231 amendment 4): the page's own run, started once on the joint the plan
+  // left, with the width and the Poisson's ratios the plan's step holds; kept with the answers by its step, and reported as it ends
+  const checking = useRef(new Set<number>());
+  useEffect(() => {
+    if (stage !== "approved" || !apiBaseUrl) return;
+    for (const step of plan.steps) {
+      if (step.tool !== "check" || flow.answers[step.n] || checking.current.has(step.n) || !readyToAnswer(views, step.n)) continue;
+      const failed = (heading: string) => onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "failed", heading, more: [], note: null } } }));
+      if (flow.left !== null && !leftNow) { failed("The joint changed before this was checked"); continue; }
+      if (!answer || stale || working) continue;
+      const ask = readJointCheckAsk(step.change);
+      if (!ask) { failed("This check's values could not be read. Ask for the check again."); continue; }
+      checking.current.add(step.n);
+      onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "running", heading: null, more: [], note: null } } }));
+      void checkJoint(apiBaseUrl, joint, ask).then((check) => {
+        const said = jointCheckSaid(check);
+        onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: check.report.hand_assumptions.agrees ? "done" : "failed", heading: said.heading, more: said.lines, note: null } } }));
+      }).catch((error: unknown) => failed(error instanceof StudioError ? error.message : "The check could not be run. Try again in a minute."));
     }
   }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow, apiBaseUrl, joint]);
 
@@ -416,7 +437,7 @@ function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, 
       agents={inStage?.agents} inStage={!!inStage} editLabel={inStage ? "Change" : undefined}
       waiting={<PlanWaiting words={waitingWords(plan)} since={flow.since} />}
       onApprove={onApprove} onEdit={onEdit} onPlanAgain={onPlanAgain} onUsual={() => { onFlow((f) => ({ ...f, stage: "edited" })); onUsual(); }}>
-      {plan.steps.filter((s) => s.tool === "answer").map((s) => {
+      {plan.steps.filter((s) => s.tool === "answer" || s.tool === "check").map((s) => {
         const given = flow.answers[s.n];
         return given && given.state !== "running" ? <PlanAnswerBlock key={s.n} n={s.n} answer={{ ...given, heading: given.heading && keepUnits(given.heading) }} /> : null;
       })}

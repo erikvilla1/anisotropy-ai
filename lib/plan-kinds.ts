@@ -18,12 +18,17 @@ import { answerWords, FE_STOPPED, feProgress, feWords, type WingAnswer, type Win
 
 export type PlannedKind = "wing" | "repair" | "part" | "joint";
 /** The steps the page reports, by kind: on a wing its check as the job ends, and each answer; on a repair its plies' run, the page's own job,
- * as it starts and as it ends (ADR-0144 amendment 8), and each answer; on a bonded joint each answer; on a part its
+ * as it starts and as it ends (ADR-0144 amendment 8), and each answer; on a bonded joint each answer and its check as it ends; on a part its
  * solve, its layup's design or a repair on one of its walls, the page's own run, as it starts with its job and as it ends (ADR-0171,
  * ADR-0172, amendments 2 and 3), and each answer. */
 export const REPORTED: Record<PlannedKind, ReadonlySet<string>> = {
-  wing: new Set(["check", "answer"]), repair: new Set(["plies", "answer"]), part: new Set(["solve", "design", "repair", "answer"]), joint: new Set(["answer"]),
+  wing: new Set(["check", "answer"]), repair: new Set(["plies", "answer"]), part: new Set(["solve", "design", "repair", "answer"]), joint: new Set(["answer", "check"]),
 };
+/** A bonded joint's check of its hand answer by the solid model (ADR-0231 amendment 4): the page's own run of about a minute, started
+ * on the joint the plan left and kept with the answers by its step. It ends on its own: an answer of the hand result does not wait
+ * for it, and one that fails stops no other step. */
+export const JOINT_PAGE_RUNS: ReadonlySet<string> = new Set(["check"]);
+const NO_TOOLS: ReadonlySet<string> = new Set();
 /** A part's own runs, the page's to start and follow: its solve, its layup's design (ADR-0173) or a repair on one of its walls (slice 6),
  * which a plan holds in place of a solve. */
 export const PART_RUNS: ReadonlySet<string> = new Set(["solve", "design", "repair"]);
@@ -140,6 +145,10 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
       else if (job.state === "done" && job.report) { const words = pliesWords(job.report); state = "done"; note = `${words.headline}. Not the repair's strength.`; }
       else if (job.state === "done") { state = "failed"; note = "The run ended, but its answer could not be read. Carry the repair again from the page."; }
       else { state = "failed"; note = job.message ?? "The run ended without an answer. Carry the repair again from the page."; }
+    } else if (p.approved && !ENDED.has(step.state) && step.tool === "check" && plan.kind === "joint") {
+      const a = p.answers[step.n]; // the page's own run, kept as an answer is
+      if (a) { state = a.state; note = a.heading; }
+      else { state = "planned"; note = null; }
     } else if (p.approved && !ENDED.has(step.state) && step.tool === "check") {
       const c = p.check;
       if (!c || c.state === "queued" || c.state === "running") { state = "running"; note = c ? feProgress(c) : null; }
@@ -153,14 +162,16 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
     } else if (p.approved && step.tool === "analyze" && step.state === "done" && p.analyze && !note) {
       note = answerWords(p.analyze).verdict;
     }
-    if ((state === "failed" || state === "skipped") && step.tool !== "answer") stopped = true; // an answer not given stops no other (ADR-0144 am. 15)
+    // an answer not given stops no other (ADR-0144 am. 15), and neither does a joint's check that did not end
+    if ((state === "failed" || state === "skipped") && step.tool !== "answer" && !(plan.kind === "joint" && step.tool === "check")) stopped = true;
     return { n: step.n, role: step.role, tool: step.tool, line: step.line, state, note };
   });
 }
 
-/** Whether every step before the answer `n` has ended done: the answer reads what they gave. */
-export function readyToAnswer(views: StepView[], n: number): boolean {
-  return views.filter((v) => v.n < n && v.tool !== "answer").every((v) => v.state === "done");
+/** Whether every step before the answer `n` has ended done: the answer reads what they gave. `besides` are the tools whose steps the
+ * answer does not read, so it does not wait for them (a joint's check, `JOINT_PAGE_RUNS`). */
+export function readyToAnswer(views: StepView[], n: number, besides: ReadonlySet<string> = NO_TOOLS): boolean {
+  return views.filter((v) => v.n < n && v.tool !== "answer" && !besides.has(v.tool)).every((v) => v.state === "done");
 }
 
 /** The steps the page carries that changed since last reported, with what to report: each once it ends, an answer also when it starts;
