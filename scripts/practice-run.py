@@ -753,7 +753,9 @@ def key_model(problem: dict[str, Any], tools: Tools) -> dict[str, Any]:
         raise bank.ProblemError(f"{problem['id']}: its key's setup is refused: {exc}") from exc
     if check.get("state") != "ready":
         raise bank.ProblemError(f"{problem['id']}: its key's setup is not ready: " + "; ".join(p.get("says", "") for p in check.get("problems") or []))
-    return {"map": part_map, "setup": setup, "part": description, "solve": key.get("solve") or {}, "file": data}
+    # the other ways the key names of setting up the same problem (a part held only against moving as a whole, say), with their places
+    same_as = [bank.resolve_places({**key["setup"], **other}, part_map) for other in key.get("same_as") or []]
+    return {"map": part_map, "setup": setup, "part": description, "solve": key.get("solve") or {}, "file": data, "same_as": same_as}
 
 
 def reference_of(problem: dict[str, Any], model: dict[str, Any], tools: Tools) -> dict[str, Any]:

@@ -73,6 +73,10 @@ def test_a_problem_that_is_not_one_is_refused_with_every_reason():
     for reason in ("which a problem has not", "its tags are words", "of displacement, strength_ratio", "a margin is asked of a factor of safety",
                    "whose reference does not settle", "a buckling load is asked of a buckling analysis", "its key's within is a share"):
         assert reason in said, reason
+    named = {"part": KEY_PART, "setup": KEY_SETUP, "answers": ["displacement"]}
+    assert bank.problem_faults(problem(key={**named, "same_as": [{"supports": [], "loads": []}]})) == []
+    for broken in ({"supports": "none"}, {"holds": []}, {}, "free"):
+        assert any("same_as" in f for f in bank.problem_faults(problem(key={**named, "same_as": [broken]}))), broken
 
 
 def test_a_bank_with_one_broken_file_is_refused_whole_and_one_named_that_is_not_there_too(tmp_path):
@@ -174,6 +178,42 @@ def test_a_buckling_models_loads_are_compared_in_proportion():
     assert bank.build_faults(built(model={**unit, "modes": 1}), {**KEY, "setup": key})[0] == []
     assert kinds(bank.build_faults(built(model={**unit, "modes": 1}), {**KEY, "setup": {**key, "modes": 3}})[0]) == ["analysis"]
     assert kinds(bank.build_faults(built(model={**unit, "analysis": "static"}), {**KEY, "setup": key})[0]) == ["analysis"]
+
+
+STRIP_MAP = panel(320, 60)
+PULL_KEY = setup(QUASI, [0, 1, 0], [{"id": "S1", "on": [{"wall": "W1", "edge": "E1"}], "holds": "held", "freedoms": ["y", "z", "rx"]},
+                                    {"id": "S2", "on": [{"wall": "W1", "edge": "E4"}], "holds": "held", "freedoms": ["x"]}],
+                 [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": "E3"}], "force_N": [0, 10000, 0]}])
+BOTH_ENDS = {"supports": [], "loads": [{"id": "L1", "is": "edge force", "on": [{"wall": "W1", "edge": "E1"}], "force_N": [0, -10000, 0]},
+                                       {"id": "L2", "is": "edge force", "on": [{"wall": "W1", "edge": "E3"}], "force_N": [0, 10000, 0]}]}
+STRIP_PART = {"schema": "anisotropy.drawn-part.v1", "panel": {"length_mm": 320, "width_mm": 60}, "holes": []}
+
+
+def test_a_model_set_up_another_way_the_key_names_as_the_same_problem_is_the_keys():
+    # a strip pulled at both ends and held only against moving as a whole, where the key holds one end and pulls the other
+    free = {**PULL_KEY, **BOTH_ENDS}
+    key = {"map": STRIP_MAP, "setup": PULL_KEY, "part": STRIP_PART, "solve": {}}
+    assert kinds(bank.build_faults(built(STRIP_MAP, free, STRIP_PART), key)[0]) == ["supports", "supports", "loads"]
+    named = {**key, "same_as": [free]}
+    assert bank.build_faults(built(STRIP_MAP, free, STRIP_PART), named)[0] == []
+    assert bank.build_faults(built(STRIP_MAP, PULL_KEY, STRIP_PART), named)[0] == [], "the key's own setup still passes"
+    one_end = {**free, "loads": free["loads"][1:]}
+    assert kinds(bank.build_faults(built(STRIP_MAP, one_end, STRIP_PART), named)[0]) == ["loads"], "pulled at one end only is not the same"
+
+
+def test_where_only_a_load_at_failure_is_asked_the_loads_are_held_in_proportion_and_otherwise_as_stated():
+    assert bank.size_is_free(["failure_load", "first_ply_failure"]) and bank.size_is_free(["failure_load", "ultimate_load"])
+    assert not bank.size_is_free(["failure_load", "strength_ratio"]) and not bank.size_is_free(["failure_load", "displacement"])
+    assert not bank.size_is_free(["first_ply_failure"]) and not bank.size_is_free([])
+    free = {**PULL_KEY, **BOTH_ENDS}
+    reference_pull = {**free, "loads": [{**load, "force_N": [0, load["force_N"][1] / 10000, 0]} for load in free["loads"]]}  # 1 N each
+    key = {"map": STRIP_MAP, "setup": PULL_KEY, "part": STRIP_PART, "solve": {}, "same_as": [free]}
+    attempt = built(STRIP_MAP, reference_pull, STRIP_PART)
+    assert bank.build_faults(attempt, key, ["failure_load", "first_ply_failure"])[0] == []
+    assert kinds(bank.build_faults(attempt, key, ["failure_load", "strength_ratio"])[0]) == ["loads", "loads"]
+    assert kinds(bank.build_faults(attempt, key)[0]) == ["loads", "loads"]
+    lopsided = {**reference_pull, "loads": [reference_pull["loads"][0], {**reference_pull["loads"][1], "force_N": [0, 2, 0]}]}
+    assert kinds(bank.build_faults(built(STRIP_MAP, lopsided, STRIP_PART), key, ["failure_load"])[0]) == ["loads"], "one end pulled twice as hard"
 
 
 # ----------------------------------------------------------------------------------------------------------------- the reference
@@ -285,6 +325,16 @@ def test_an_answer_is_right_when_it_gives_the_number_names_the_ply_from_either_f
     assert kinds(bank.report_faults(wrong, ref, key, 8)) == ["wrong number", "ply not named", "criterion not named", "wrong number", "wrong number"]
     assert bank.report_faults([], ref, key, 8) == [("no answer", "no answer was shown")]
 
+
+def test_where_the_failure_load_is_asked_with_no_load_given_the_first_ply_failure_is_its_ply_and_criterion():
+    key = {"answers": ["failure_load", "first_ply_failure"]}
+    ref = bank.reference(RESULT, key, KEY_SETUP)
+    on_a_reference = [shown("The load at which the first ply fails: 360 N", "W1, ply 2 (45°), transverse tension by maximum stress; ratio 360 on 1 N.")]
+    assert bank.report_faults(on_a_reference, ref, key, 8) == []
+    unnamed = [shown("The load at which the first ply fails: 360 N", "Ratio 360 on 1 N.")]
+    assert kinds(bank.report_faults(unnamed, ref, key, 8)) == ["ply not named", "criterion not named"]
+    stated = {"answers": ["failure_load", "first_ply_failure", "strength_ratio"]}
+    assert "wrong number" in kinds(bank.report_faults(on_a_reference, bank.reference(RESULT, stated, KEY_SETUP), stated, 8))
 
 def test_a_value_that_does_not_settle_is_not_held_to_its_number_but_to_saying_so_and_trust_is_its_own_answer():
     ref = {**bank.reference(RESULT, {"answers": []}, KEY_SETUP), "unsettled": ["strength_ratio"]}

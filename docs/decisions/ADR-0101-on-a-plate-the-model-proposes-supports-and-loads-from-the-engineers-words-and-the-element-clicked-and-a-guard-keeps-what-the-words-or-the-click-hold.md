@@ -177,3 +177,16 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 
 **Evidence.** `api/tests/test_plate_proposals.py`: a quote with the value and not the sine kept as a sine where its sentence writes one, and refused where the sentence writes none or calls the pressure uniform; passed. No real-model evidence yet: the plate bank's next Assistant check.
 
+## Amendment 8, 2026-12-15 (a sine pressure's peak, named by a symbol, read from its sentence; not yet confirmed by the founder)
+
+**Context.** The real-model Assistant check of 2026-12-15 asked the plate page to press its upper face down with a sine whose peak is a symbol, given further on in the same sentence ("q = q0 sin(...) sin(...), where q0 = ... kPa"). No load was kept. What the model proposed could not be seen, because the check's harness did not show what the guard refused. One reading the guard refuses, and that a model gives naturally, quotes the words that place the load and write the sine and gives the peak's value from later in the sentence. The guard then dropped it, because the value is not in the quote.
+
+**Options.**
+- (a) Tell the model to quote the peak's value too. Rejected on its own: it is a sentence, not a check.
+- (b) Read the value of any load from its whole sentence. Rejected: a uniform pressure or a force would then take any number the sentence writes.
+- (c) Read the value from the quote's sentence only for a pressure spread as a sine whose sentence writes the sine. Chosen. It is the same sentence amendment 7 reads the sine from, so the load's words are read as one.
+
+**Decision.** In `plate_guard`, a pressure spread as a sine whose value is not written in its quote keeps that value when the quote's sentence (`sentence_of`) writes it, whole. A uniform pressure, a force and a value only another sentence writes are dropped as before. The check's harness now shows what the guard refused, as the page does ("Read, but not applied"), so the next run says why a load was dropped if one still is.
+
+**Evidence.** `api/tests/test_plate_proposals.py` (2026-12-15, passed): a made-up sine with its peak as a symbol keeps the value its sentence writes; a value the sentence does not write, a number inside a longer one, a uniform pressure and a value from the next sentence are dropped. Without the change, the new test fails. No real-model evidence yet: the plate bank's next Assistant check.
+
