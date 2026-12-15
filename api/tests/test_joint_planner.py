@@ -179,6 +179,56 @@ def test_a_plan_that_does_not_keep_to_the_sentence_is_refused_with_its_reason(ra
     assert not out.ok and words in " ".join(out.reasons), out.reasons
 
 
+FORCE_ASK = "The doubler is 40 mm wide and is pulled with 6 kN. Is the adhesive still elastic?"
+
+
+def test_a_pull_given_as_a_force_on_a_width_is_stated_as_written_and_divided_out_by_the_engine():
+    # ADR-0184 amendment 9: the model copies the force and the width; the engine makes the load per unit width and keeps the width
+    raw = plan(step("describe", "The doubler is 40 mm wide and is pulled with 6 kN", whole=False,
+                    stated=[said("applied.force", "6", "kN"), said("applied.width", "40", "mm")]),
+               step("answer", "Is the adhesive still elastic?", question="Is the adhesive still elastic?"))
+    out = checked(raw, FORCE_ASK)
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"] == "Describe the joint: the load 6 kN on a width of 40 mm (150 N/mm)"
+    table = jp.described(held(), [{**out.steps[0], "state": "planned"}])
+    assert table["applied"] == {"load": 150.0, "width": 40.0}
+    assert jp.joint_view(FORCE_ASK, table)["joint"]["load_width"] == "40 mm" and "load_width" not in jp.joint_view(FORCE_ASK, held())["joint"]
+    paths = {p["path"]: p["is"] for p in jp.joint_view(FORCE_ASK, held())["paths"]}
+    assert "total force" in paths["applied.force"] and "width" in paths["applied.width"]
+    # a number the sentence does not write is still refused: the load per unit width worked out by the model is not the sentence's
+    worked = plan(step("describe", "The doubler is 40 mm wide and is pulled with 6 kN", whole=False, stated=[said("applied.load", "150", "N/mm")]))
+    assert not checked(worked, FORCE_ASK).ok
+    # a force with no width is refused in the engine's words, which the model is given back to ask for it
+    alone = plan(step("describe", "is pulled with 6 kN", whole=False, stated=[said("applied.force", "6", "kN")]))
+    assert any("the width it acts on is stated with it" in r for r in checked(alone, FORCE_ASK).reasons)
+
+
+@pytest.mark.parametrize("written, unit, held_as", [
+    ("180 N per mm of width", "N per mm", "180 N/mm"), ("180 N per mm of width", "N per mm of width", "180 N/mm"),
+    ("180 N for every millimetre of width", "N for every millimetre", "180 N/mm"), ("90 kN per m", "kN per m", "90 kN/m (90 N/mm)"),
+    ("700 lb per inch", "lb per inch", "700 lb/in (122.589 N/mm)"), ("700 pounds per inch of width", "pounds per inch", "700 lb/in (122.589 N/mm)"),
+])
+def test_a_load_per_unit_width_whose_unit_is_written_in_words_is_read_as_its_unit(written, unit, held_as):
+    # amendment 9: "N per mm" is N/mm; the words are still the sentence's, and a unit it does not write is still refused
+    ask = f"set the load to {written} and tell me the largest shear stress"
+    number = written.split()[0]
+    raw = plan(step("describe", f"set the load to {written}", whole=False, stated=[said("applied.load", number, unit)]))
+    out = checked(raw, ask)
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"] == f"Describe the joint: the load {held_as}"
+    other = plan(step("describe", f"set the load to {written}", whole=False, stated=[said("applied.load", number, "kip per foot")]))
+    assert any("is not written in the sentence" in r for r in checked(other, ask).reasons)
+
+
+@pytest.mark.parametrize("unit, newtons", [("lbf", 4448.2216152605), ("pounds", 4448.2216152605), ("N", 1000.0), ("kips", 4448221.6152605)])
+def test_a_total_forces_unit_is_read_as_it_is_written(unit, newtons):
+    ask = f"it is 25 mm wide and carries 1000 {unit}"
+    raw = plan(step("describe", ask, whole=False, stated=[said("applied.force", "1000", unit), said("applied.width", "25", "mm")]))
+    out = checked(raw, ask)
+    assert out.ok, out.reasons
+    assert jp.described(held(), [{**out.steps[0], "state": "planned"}])["applied"]["load"] == pytest.approx(newtons / 25, rel=1e-9)
+
+
 def test_a_change_that_names_an_adherend_without_what_it_is_made_of_is_refused():
     ask = "make the doubler a titanium doubler"
     out = checked(plan(step("describe", ask, stated=[said("adherends.load_out.name", "titanium doubler")], whole=False)), ask)

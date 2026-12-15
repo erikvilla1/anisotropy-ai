@@ -7,6 +7,7 @@ stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a tim
     [[steps]]   length, load_in_thickness, load_out_thickness, load_in_modulus (optional), load_out_modulus (optional)
     [[adhesives]]  shear_modulus, thickness, shear_strength (optional), name (optional)
     [applied]   load (optional)      # per unit width, tension positive
+                width (optional)     # the width the load acts on: the answer then gives each load as a total on it too
     [stations]  divisions (optional) # equal parts of every step whose ends are reported; 1, the steps' ends alone, when not stated
                 at (optional)        # places reported besides, each {step, fraction} (0 its start, 1 its end) or {x, unit (optional)}
 
@@ -34,7 +35,7 @@ import math
 import re
 
 from .repair.step_lap import Adhesive, Step, StepLap, elastic_limit_load, step_lap
-from .units import UNIT_SYSTEMS, to_si, units_of
+from .units import LBF, UNIT_SYSTEMS, to_si, units_of
 
 ADHEREND_KEYS = {"modulus": "modulus", "name": None}
 STEP_KEYS = {"length": "length", "load_in_thickness": "length", "load_out_thickness": "length", "load_in_modulus": "modulus",
@@ -120,7 +121,10 @@ class Joint:
                 None if strength is None else si(strength, "stress", f"Adhesive {number}'s shear strength"))))
 
         applied = data.get("applied")
-        self.load_n_per_m = None if applied is None else si(_table(applied, "The applied load", {"load"}, {"load"})["load"], "N", "The load", False)
+        applied = None if applied is None else _table(applied, "The applied load", {"load", "width"}, {"load"})
+        self.load_n_per_m = None if applied is None else si(applied["load"], "N", "The load", False)
+        # the width the load acts on, where it is stated: the answer then also gives each load as a total on that width
+        self.width_m = None if applied is None or "width" not in applied else si(applied["width"], "length", "The width the load acts on")
         if self.load_n_per_m == 0:
             raise ValueError("The load must not be zero: state a load, or leave it out and state each adhesive's shear strength")
         if self.load_n_per_m is None and any(adhesive.shear_strength_pa is None for _, adhesive in self.adhesives):
@@ -223,6 +227,7 @@ def joint_report(joint: Joint) -> dict:
     system = UNIT_SYSTEMS[joint.units]
     length = system["length"][0]
     unit = joint.load_n_per_m if joint.load_n_per_m is not None else system["N"][0]  # with no load stated: solved at one unit of load
+    total = TOTAL_FORCE[system["N"][1]][0]
     answers = []
     for name, adhesive in joint.adhesives:
         lap = step_lap(joint.steps, adhesive, unit)
@@ -231,6 +236,7 @@ def joint_report(joint: Joint) -> dict:
             "name": name,
             "at_load": None if joint.load_n_per_m is None else _state(lap, 1.0, joint.divisions, system, joint.places),
             "elastic_limit_load": None if limit is None else limit / system["N"][0],
+            "elastic_limit_total": None if limit is None or joint.width_m is None else limit * joint.width_m / total,
             "at_limit": None if limit is None else _state(lap, limit / abs(unit), joint.divisions, system, joint.places),
         })
     return {
@@ -238,6 +244,9 @@ def joint_report(joint: Joint) -> dict:
         "adherends": joint.names,
         "length": sum(step.length_m for step in joint.steps) / length,
         "divisions": joint.divisions,
+        # with the width the load acts on stated: the width, the unit of a total force on it and the load stated as that total
+        "width": None if joint.width_m is None else joint.width_m / length,
+        "total": None if joint.width_m is None else {"unit": TOTAL_FORCE[system["N"][1]][1], "load": joint.load_n_per_m * joint.width_m / total},
         "adhesives": answers,
     }
 
@@ -249,6 +258,10 @@ def joint_from_dict(data: dict) -> Joint:
 
 # ----------------------------------------------------------------------------------------------- a joint stated in values (ADR-0184 amendment 2)
 
+# A total force's units, each in newtons, and for each unit of load per unit width the unit a total on a stated width is given in.
+FORCE_UNITS = {"N": 1.0, "kN": 1e3, "lb": LBF, "kip": 1e3 * LBF}
+TOTAL_FORCE = {"N/m": (1.0, "N"), "N/mm": (1.0, "N"), "lb/in": (LBF, "lb")}
+
 # What each table's values are: the quantity a number is converted as, None for words.
 _GROUPS = {"adherends": ADHEREND_KEYS, "steps": STEP_KEYS, "adhesives": ADHESIVE_KEYS}
 # What a description may state that the table does not keep: an adherend's ply thickness, and a step's thickness as a number of those
@@ -258,7 +271,7 @@ _WHOLE = {"adherends": {"modulus"}, "steps": STEP_REQUIRED, "adhesives": {"shear
 
 
 def stated_path(path: object) -> tuple[str, object, str] | None:
-    """A path a description states, read: ("units", None, "units"), ("applied", None, "load"), ("stations", None, "divisions"),
+    """A path a description states, read: ("units", None, "units"), ("applied", None, "load", "force" or "width"), ("stations", None, "divisions"),
     ("adherends", "load_in" or "load_out", key), ("steps" or "adhesives", n from 1 or "all", key), or ("steps" or "adhesives", None,
     "count"); None for any other."""
     if not isinstance(path, str):
@@ -266,7 +279,7 @@ def stated_path(path: object) -> tuple[str, object, str] | None:
     parts = path.split(".")
     if parts == ["units"]:
         return "units", None, "units"
-    if parts in (["applied", "load"], ["stations", "divisions"]):
+    if parts in (["applied", "load"], ["applied", "force"], ["applied", "width"], ["stations", "divisions"]):
         return parts[0], None, parts[1]
     if len(parts) == 3 and parts[0] == "adherends" and parts[1] in ("load_in", "load_out") and parts[2] in _keys("adherends"):
         return "adherends", parts[1], parts[2]
@@ -317,7 +330,7 @@ def _in_units(data: dict, units: str) -> dict:
             if isinstance(row, dict):
                 convert(row, _GROUPS[table])
     if isinstance(out.get("applied"), dict):
-        convert(out["applied"], {"load": "N"})
+        convert(out["applied"], {"load": "N", "width": "length"})
     stations = out.get("stations")
     for place in (stations.get("at") if isinstance(stations, dict) else None) or []:
         if isinstance(place, dict) and "unit" not in place:  # a distance in the table's own unit; one with its unit is kept as stated
@@ -337,12 +350,39 @@ def _value(entry: dict, kind: str | None, units: str, where: str) -> object:
         if unit is not None or isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value) or value < 1:
             raise ValueError(f"{where} is a whole number of 1 or more, with no unit")
         return int(value)
-    number = _number(value, where, positive=kind != "N")
+    number = _number(value, where, positive=kind not in ("N", "force"))
+    if kind == "force":  # a total force, kept in newtons until it is divided by its width
+        if unit is None:
+            raise ValueError(f"{where} is stated with its unit: {', '.join(FORCE_UNITS)}")
+        if unit not in FORCE_UNITS:
+            raise ValueError(f"{where} is in {unit!r}, which is not one of its units: {', '.join(FORCE_UNITS)}")
+        return number * FORCE_UNITS[unit]
     if unit is None:
         return number
     if unit not in units_of(kind):
         raise ValueError(f"{where} is in {unit!r}, which is not one of its units: {', '.join(units_of(kind))}")
     return _tidy(to_si(number, unit, kind) / UNIT_SYSTEMS[units][kind][0])
+
+
+def _applied(stated: dict[str, dict], held: object, units: str) -> dict:
+    """The load a description states, as the table keeps it (amendment 9): a load per unit width; or a total force with the width it
+    acts on, which is divided out here, so a load given as a force on a width is never worked out by whoever reads the sentence. The
+    width is kept beside the load, so the answer can give each load as a total on it too. A width alone is the width of the load the
+    joint holds; a load per unit width stated anew with no width leaves no width beside it."""
+    if "force" in stated and "load" in stated:
+        raise ValueError("The load is stated once: per unit width, or as a total force with the width it acts on")
+    width = _value(stated["width"], "length", units, "The width the load acts on") if "width" in stated else None
+    if "force" in stated:
+        if width is None:
+            raise ValueError("The load is a total force, so the width it acts on is stated with it")
+        force = _value(stated["force"], "force", units, "The total force")
+        system = UNIT_SYSTEMS[units]
+        return {"load": _tidy(force / (width * system["length"][0]) / system["N"][0]), "width": width}
+    if "load" in stated:
+        return {"load": _value(stated["load"], "N", units, "The load")} | ({} if width is None else {"width": width})
+    if not isinstance(held, dict) or "load" not in held:
+        raise ValueError("The width the load acts on is stated with the load: a load per unit width, or a total force")
+    return {"load": held["load"], "width": width}
 
 
 def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
@@ -382,13 +422,15 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             rows = out[table]
             out[table] = rows[:count] + [{} for _ in range(count - len(rows))]
     ply = {index: _value(entry, "length", units, _where(table, index, key)) for (table, index, key), entry in read if key == "ply_thickness"}
+    load = {key: entry for (table, _, key), entry in read if table == "applied"}
+    if load:
+        out["applied"] = _applied(load, out.get("applied"), units)
     stated: dict[tuple[str, object], dict] = {}
     for (table, index, key), entry in read:
-        if table == "units" or key in ("count", "ply_thickness"):
+        if table in ("units", "applied") or key in ("count", "ply_thickness"):
             continue
-        if table in ("applied", "stations"):
-            kind = "N" if table == "applied" else "count"
-            out[table] = {key: _value(entry, kind, units, "The load" if table == "applied" else "The stations' divisions")}
+        if table == "stations":
+            out[table] = {key: _value(entry, "count", units, "The stations' divisions")}
             continue
         value = _value(entry, _keys(table)[key], units, _where(table, index, key))
         if key.endswith("_plies"):
@@ -446,7 +488,13 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             count = len(table[name])
             rows[(name, "count")] = [f"{count} {name if count != 1 else name[:-1]}"]
         elif name == "applied":
-            rows[("applied",)] = [f"the load {said(table['applied']['load'], 'N', entry)}"]
+            applied, typed = table["applied"], {stated_path(e["path"])[2]: e for e in entries if stated_path(e["path"])[0] == "applied"}
+            on = f" on a width of {applied['width']:.6g} {system['length'][1]}" if "width" in applied else ""
+            if "force" in typed:  # a total force as typed, with the load per unit width the engine made of it
+                rows[("applied",)] = [f"the load {_as_typed(typed['force']['value'])} {str(typed['force'].get('unit')).strip()}{on} "
+                                      f"({applied['load']:.6g} {system['N'][1]})"]
+            else:
+                rows[("applied",)] = [f"the load {said(applied['load'], 'N', typed['load'])}{on}" if "load" in typed else f"the load{on}"]
         elif name == "stations":
             rows[("stations",)] = [f"each step in {table['stations']['divisions']} equal parts"]
         elif key == "ply_thickness":
