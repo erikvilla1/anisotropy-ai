@@ -19,13 +19,13 @@ export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; l
 const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest)\b.*\b(?:shear|stress|tau)\b|\b(?:shear|stress|tau)\b.*\b(?:peak|largest|highest|maximum|max)\b|\bwhere\b.*\b(?:shear|stress|tau)\b/i;
 const LIMIT = /\belastic\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force)\b|\bwhat\s+load\b/i;
 /** What the calculation leaves out (ADR-0184): asked of, it is said plainly, never answered from the shear-lag model. */
-const OUTSIDE = /\bpeel|\bbending\b|\bplastic|\byield|\bfatigue\b|\bthrough\s+(?:the|its)\s+thickness\b|\bresidual\b|\bcreep\b/i;
+const OUTSIDE = /\bpeel|\bbending\b|\bplastic|\byield|\bfatigue\b|\bthrough\s+(?:the|its)\s+thickness\b|\bresidual\b|\bcreep\b|\b(?:leaves?|left|leaving)\s+out\b|\blimitations?\b|\bassumptions?\b|\bnot\s+(?:included|modell?ed|covered|accounted\s+for)\b|\bneglect/i;
 const FORCES = /\bforces?\b|\bload\s+(?:in|on)\s+(?:each|both|the)\s+(?:adherend|side|part)s?\b|\bcarr(?:y|ies)\b|\btransfer/i;
 /** The load each step's adhesive passes from one adherend to the other (amendment 4): "how much load does each step transfer?", "which
  * step carries the most?", "what does step 2 pass?". */
 const STEPS = /\b(?:each|every|per|which)\s+step\b.*\b(?:transfer|pass|share|takes?|carr)|\bsteps?\s+\d+\b.*\b(?:transfer|pass|share|takes?)\b|\b(?:transfer|pass(?:es)?|share)\b.*\b(?:each|every|per)\s+step\b|\bload\s+per\s+step\b/i;
 /** The shear stress at every station: along the bondline, its distribution or profile, at each point. */
-const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?)\b|\balong\s+the\s+(?:joint|bond(?:line)?|lap|overlap|adhesive)\b|\bdistribution\b|\b(?:profile|curve)\b/i;
+const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?)\b|\b(?:start|beginning|ends?|middles?|mid-?points?|centre|center|quarter[- ]?points?|thirds?)\b[^.?]*\b(?:every|each|all(?:\s+the)?)\s+steps?\b|\balong\s+the\s+(?:joint|bond(?:line)?|lap|overlap|adhesive)\b|\bdistribution\b|\b(?:profile|curve)\b/i;
 /** A change asked for, which a place question never is. */
 const CHANGES = /\b(?:make|change|set|add|remove|use|instead|increase|decrease|double|halve)\b/i;
 /** A quantity of the result: what a place question without a question's form still asks for. */
@@ -65,8 +65,12 @@ const words = (text: string): number => text.trim().split(/\s+/).filter(Boolean)
  * sentence that states a joint and asks at a place in its last words is the planner's. */
 function asksAtPlace(text: string): boolean {
   const numbers = (text.match(/\d+(?:\.\d+)?/g) ?? []).length;
-  return jointPlace(text, 1) !== undefined && numbers <= 2 && words(text) <= 20 && !CHANGES.test(text) && (QUESTION.test(text.trim()) || QUANTITY.test(text));
+  return jointPlace(text, 1) !== undefined && numbers <= 2 && words(text) <= 20 && !CHANGES.test(text) && !EVERY_PLACE.test(text) &&
+    (QUESTION.test(text.trim()) || QUANTITY.test(text));
 }
+/** Places asked along every or each step (or at every station): a question of many places, never one, even when it also names the
+ * joint's start (ADR-0184 amendment 7). */
+const EVERY_PLACE = /\b(?:every|each|all(?:\s+the)?)\s+(?:steps?|stations?|points?|places?|boundar(?:y|ies))\b/i;
 
 const YES_NO = /^(?:is|are|does|do|will|would|can|could|has|have)\b/i;
 const QUESTION = /\?\s*$|^(?:what|where|which|how|is|does|do|can|tell|show|give)\b/i;

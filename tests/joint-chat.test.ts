@@ -131,3 +131,21 @@ test("a quantity asked at the elastic limit is that quantity, answered at the li
   assert.match(at.heading, /at its elastic limit, 386\.1 N\/mm$/);
   assert.match(jointAnswer("forces", EXAMPLE.report).heading, /at 250 N\/mm$/);
 });
+
+test("places named along every step ask for the shear along the joint, and what the calculation leaves out is answered as such (ADR-0184 amendment 7)", () => {
+  assert.equal(jointQuestion("what shear does the bondline see at the start, middle and end of each step?"), "stations");
+  assert.equal(jointQuestion("give me the adhesive stress at the quarter points of every step"), "stations");
+  assert.equal(jointQuestion("what force does each adherend carry at the end of every step?"), "forces", "a force at each step's end stays the forces");
+  // the joint's start named beside every step's end is still the forces at every boundary, not the one place
+  for (const forces of ["what force is in the left laminate at the joint's start and each step's end?",
+    "what force does the left laminate take at the start of the joint and at every step's end?"]) {
+    assert.equal(jointQuestion(forces), "forces", forces);
+  }
+  assert.equal(jointQuestion("what force does the left laminate carry at the joint's start?"), "place", "one place stays a place");
+  for (const outside of ["which effects does this hand method leave out?", "what are the limitations of this answer?", "which assumptions does it make?",
+    "what is not modelled here?"]) {
+    assert.equal(jointQuestion(outside), "outside", outside);
+    assert.equal(jointAnswer(jointQuestion(outside), EXAMPLE.report, outside).heading, "Not in this calculation");
+  }
+  assert.equal(jointQuestion("what is the elastic limit load?"), "limit");
+});

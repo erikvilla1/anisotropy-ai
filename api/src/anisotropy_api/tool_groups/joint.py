@@ -30,7 +30,7 @@ TOOLS: tuple[Tool, ...] = (
     Tool(group="joint", name="answer", kind="reads", fits=FITS, doors=PLANNER,
          words=("Answer a question about the joint's result, after the description: the adhesive's shear stress along the joint and its "
                 "largest, the shear stress and each adherend's force at one place (a step's start, middle or end, or a distance from the "
-                "joint's start with its unit), each adherend's force at every step's end, the load each step passes, and each adhesive's "
-                "elastic limit load."),
+                "joint's start with its unit), each adherend's force at every step's end, the load each step passes, each adhesive's "
+                "elastic limit load, and what the calculation leaves out."),
          takes={"question": "the engineer's question about the result, in one short sentence; a question at a place names that one place"}),
 )
