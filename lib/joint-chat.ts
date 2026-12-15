@@ -19,13 +19,13 @@ export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; l
 const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest)\b.*\b(?:shear|stress|tau)\b|\b(?:shear|stress|tau)\b.*\b(?:peak|largest|highest|maximum|max)\b|\bwhere\b.*\b(?:shear|stress|tau)\b/i;
 const LIMIT = /\belastic\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force)\b|\bwhat\s+load\b/i;
 /** What the calculation leaves out (ADR-0184): asked of, it is said plainly, never answered from the shear-lag model. */
-const OUTSIDE = /\bpeel|\bbending\b|\bplastic|\byield|\bfatigue\b|\bthrough\s+(?:the|its)\s+thickness\b|\bresidual\b|\bcreep\b/i;
+const OUTSIDE = /\bpeel|\bbending\b|\bplastic|\byield|\bfatigue\b|\bthrough\s+(?:the|its)\s+thickness\b|\bresidual\b|\bcreep\b|\b(?:leaves?|left|leaving)\s+out\b|\blimitations?\b|\bassumptions?\b|\bnot\s+(?:included|modell?ed|covered|accounted\s+for)\b|\bneglect/i;
 const FORCES = /\bforces?\b|\bload\s+(?:in|on)\s+(?:each|both|the)\s+(?:adherend|side|part)s?\b|\bcarr(?:y|ies)\b|\btransfer/i;
 /** The load each step's adhesive passes from one adherend to the other (amendment 4): "how much load does each step transfer?", "which
  * step carries the most?", "what does step 2 pass?". */
 const STEPS = /\b(?:each|every|per|which)\s+step\b.*\b(?:transfer|pass|share|takes?|carr)|\bsteps?\s+\d+\b.*\b(?:transfer|pass|share|takes?)\b|\b(?:transfer|pass(?:es)?|share)\b.*\b(?:each|every|per)\s+step\b|\bload\s+per\s+step\b/i;
 /** The shear stress at every station: along the bondline, its distribution or profile, at each point. */
-const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?)\b|\balong\s+the\s+(?:joint|bond(?:line)?|lap|overlap|adhesive)\b|\bdistribution\b|\b(?:profile|curve)\b/i;
+const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?)\b|\b(?:start|beginning|ends?|middles?|mid-?points?|centre|center|quarter[- ]?points?|thirds?)\b[^.?]*\b(?:every|each|all(?:\s+the)?)\s+steps?\b|\balong\s+the\s+(?:joint|bond(?:line)?|lap|overlap|adhesive)\b|\bdistribution\b|\b(?:profile|curve)\b/i;
 /** A change asked for, which a place question never is. */
 const CHANGES = /\b(?:make|change|set|add|remove|use|instead|increase|decrease|double|halve)\b/i;
 /** A quantity of the result: what a place question without a question's form still asks for. */

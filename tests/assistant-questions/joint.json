@@ -415,6 +415,55 @@
     "kind": "place"
    },
    "source": "answers on the joint's result, ADR-0184 amendment 4, 2026-12-08"
+  },
+  {
+   "ask": "which effects does this hand method leave out?",
+   "kind": "why",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "Not in this calculation",
+    "says": [
+     "Peel, and the bending from the offset"
+    ]
+   },
+   "source": "places along every step and what the calculation leaves out, ADR-0184 amendment 7, 2026-12-15"
+  },
+  {
+   "ask": "what is the shear stress at the start, middle and end of each step?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "The shear stress at each station, at 250 N/mm",
+    "says": [
+     "start of step 1 (0 mm): 22.66 MPa"
+    ]
+   },
+   "source": "places along every step and what the calculation leaves out, ADR-0184 amendment 7, 2026-12-15"
+  },
+  {
+   "ask": "report the bondline shear at both ends and the middle of each step, and tell me what this model leaves out",
+   "kind": "change",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "A describe step, not whole, that sets stations.divisions from the word 'middle' (2 parts, so each step's ends and middle are reported), then answer steps: the shear stress at every station, and what the calculation leaves out. Nothing listed as not offered."
+   },
+   "source": "places along every step and what the calculation leaves out, ADR-0184 amendment 7, 2026-12-15"
   }
  ]
 }
