@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- A part's buckling is solved again on finer meshes until its lowest buckling factor settles, as a static answer's displacement is, and its checks say whether it settled, the error left, or that it is one mesh's (ADR-0202 amendment 4).
 - A practice key may name other supports and loads that set up the same problem (`same_as`), and a model built either way passes; where only a load at failure, buckling or breaking is asked, the loads are compared in proportion and the first ply's failure by its ply and criterion. The tie strip's key names the strip pulled at both ends and held only as a whole (ADR-0212 amendment 8, FINDINGS row 235).
 - The engine's plate buckling theory says which simple support its results and the buckling charts mean, free in the plate's plane, and names the part setup's "simply supported, free in plane", so a general question about holding a skin bay for buckling finds it (ADR-0169 amendment 18).
 - A run of CalculiX can name its equation solver: `ANISOTROPY_CCX_SOLVER` is `spooles` or `pardiso`, written on the deck's steps while it runs and taken off again after, with PARDISO given the assembly's threads and asked for the same answer on every run. Unset everywhere, so no run changes (ADR-0056 amendment 14). On a 21,684-element made-up part a CalculiX built with PARDISO solved in 30.9 s against 54.5 s on four cores, the same to the last printed digit.

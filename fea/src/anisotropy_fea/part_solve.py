@@ -555,6 +555,9 @@ class Solved:
     # our shell's own solution (`facet_shell.FacetSolution`: every node's six freedoms), kept for the displacement study's check of the
     # part's corners, which asks of it whether a firmer tie could move it before it solves the mesh again (ADR-0182 amendment 18)
     facet: object | None = None
+    # a buckling solve's mode 1 as our shell's solution, its shape for the displacement (every node's six freedoms), kept for the study
+    # of the lowest factor's check of the part's corners, which asks the same of the mode as of the solution (ADR-0202 amendment 4)
+    mode_facet: object | None = None
 
 
 def answering_shell(part_map: dict) -> str:
@@ -660,7 +663,7 @@ def solve(step_path: Path | str, part_map: dict, setup: dict, element_size_mm: f
     if stated.analysis == "buckling":  # the answer to the loads and the factors that buckle the part, on our shell (amendment 1)
         from .part_modes import solve_buckling
 
-        return solve_buckling(model, stated, part_map, stage, began)
+        return solve_buckling(model, stated, part_map, stage, began, drilling)
     if stated.elements == "solid":  # the walls as solid layers, in CalculiX whichever shell would answer them (ADR-0201)
         from .part_solid import solve_solid
 

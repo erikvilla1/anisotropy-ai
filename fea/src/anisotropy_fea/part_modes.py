@@ -156,10 +156,12 @@ def solve_modes(model: PartModel, stated: Setup, part_map: dict, stage: Callable
     return Solved(model, stated, Applied(np.zeros(mesh.nodes.shape), {}), first, points, answer, mode_shape=modes.shapes[0][:, :3])
 
 
-def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float) -> Solved:
+def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Callable[[str], None], began: float,
+                   drilling: float | None = None) -> Solved:
     """The part's answer to its loads on our shell and the lowest factors on them that buckle it (see the module): the stages `solve`
-    and `read` of `part_solve.solve`."""
-    solved, solution, held, axes = solve_model_kept(model, stated, part_map, stage, began)
+    and `read` of `part_solve.solve`. `drilling`, the drilling penalty's share (`facet_shell.DRILLING` when None), is what the study of
+    the lowest factor's check of the part's corners changes (`part_settle`, ADR-0202 amendment 4)."""
+    solved, solution, held, axes = solve_model_kept(model, stated, part_map, stage, began, drilling)
     solving = time.perf_counter()
     try:
         found = buckling_modes(solution, list(held), stated.modes, ties=model.ties, glued=model.glued, axes=axes)
@@ -177,7 +179,10 @@ def solve_buckling(model: PartModel, stated: Setup, part_map: dict, stage: Calla
     answer["checks"].append(buckling_check(lowest, modes[0]["moves_most"] if modes else None, reversed_lowest))
     answer["solver"]["seconds"] = round(answer["solver"]["seconds"] + time.perf_counter() - solving, 3)
     answer["seconds"] = round(time.perf_counter() - began, 3)
-    return replace(solved, mode_shape=found.shapes[0][:, :3]) if modes else solved  # mode 1's shape for the result field (ADR-0223)
+    if not modes:
+        return solved
+    # mode 1's shape for the result field (ADR-0223), and as our shell's solution for the study of the lowest factor (amendment 4)
+    return replace(solved, mode_shape=found.shapes[0][:, :3], mode_facet=replace(solution, displacement=found.shapes[0]))
 
 
 def buckling_check(lowest: float | None, moves: dict | None, reversed_lowest: float | None) -> dict:
