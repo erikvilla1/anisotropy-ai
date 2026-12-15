@@ -30,8 +30,8 @@ const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?
 const CHANGES = /\b(?:make|change|set|add|remove|use|instead|increase|decrease|double|halve)\b/i;
 /** A quantity of the result: what a place question without a question's form still asks for. */
 const QUANTITY = /\b(?:shear|stress|tau|forces?|loads?|tension|carr(?:y|ies))\b/i;
-/** The answer at the elastic limit, not under the load stated. */
-const AT_LIMIT = /\b(?:at|on\s+reaching)\s+(?:its|the|their)\s+(?:own\s+)?(?:elastic\s+)?limits?\b|\bat\s+(?:the\s+)?elastic\s+limits?\b/i;
+/** The answer at the elastic limit, not under the load stated: "at its elastic limit", "at each adhesive's elastic limit load". */
+const AT_LIMIT = /\b(?:at|on\s+reaching)\s+(?:its|the|their|each(?:\s+[\w-]+)?['’]s|[\w-]+['’]s)\s+(?:own\s+)?(?:elastic\s+)?limits?\b|\bat\s+(?:the\s+)?elastic\s+limits?\b/i;
 /** A step's named place: "the middle of step 2", "step 3's end", "halfway along step 1". */
 const STEP_PLACE = /\b(start|beginning|end|midd?le|centre|center|mid-?point|half-?way)\s+(?:of|along|through)\s+step\s+(\d+)\b|\bstep\s+(\d+)(?:'s)?\s+(start|beginning|end|midd?le|centre|center|mid-?point)\b/i;
 const FRACTIONS: Record<string, number> = { start: 0, beginning: 0, end: 1, middle: 0.5, midle: 0.5, centre: 0.5, center: 0.5, midpoint: 0.5, "mid-point": 0.5,

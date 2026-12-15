@@ -120,6 +120,8 @@ test("a quantity asked at the elastic limit is that quantity, answered at the li
   assert.equal(jointQuestion("what shear does the adhesive see along the bondline at its elastic limit?"), "stations");
   assert.equal(jointQuestion("what force does each adherend carry at each step boundary at the elastic limit load?"), "forces");
   assert.equal(jointQuestion("which forces act in the two sides at their elastic limit loads?"), "forces");
+  assert.equal(jointQuestion("at each adhesive's elastic limit load, what shear does the bondline see at every station?"), "stations");
+  assert.equal(jointQuestion("what does each adherend carry at every step boundary at each one's own elastic limit?"), "forces");
   for (const limit of ["what is each adhesive's elastic limit load per unit width?", "what is the load at its elastic limit?", "is it still elastic at this load?",
     "how much load can it carry before the adhesive leaves its elastic range?", "what is the elastic limit load?"]) {
     assert.equal(jointQuestion(limit), "limit", limit);
