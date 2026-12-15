@@ -10,8 +10,9 @@ leaves out can be seen and the hand answer checked.
 
 Three solid regions of twenty-node bricks with reduced integration (C3D20R), each with its own isotropic material, sharing their
 nodes where they meet: the bond is perfect, with no contact surfaces and no sliding. The adhesive has `layers` bricks through
-its thickness. Where a step ends, the load-in adherend's ply end stops one bondline's thickness short of the load-out adherend's
-riser, so the step faces are not bonded and all the load crosses the treads, as the hand model takes it. Along x the bricks are
+its thickness. Where a step ends, the load-in adherend's ply end and the adhesive under it stop a gap short of the load-out
+adherend's riser (one bondline's thickness unless stated), so the step faces carry nothing and all the load crosses the
+treads, as the hand model takes it. Along x the bricks are
 `end_size` long at every step's two ends and grow by `growth` from there up to `largest`; across the width they are finer
 toward the two free edges.
 
@@ -23,9 +24,17 @@ face is pulled by a uniform traction that adds up to the load per unit width.
 The answer. The held end's force; along the bond, at every column of adhesive bricks, the shear stress (minus tau_xz, positive
 as a tension load passes into the load-out adherend) and the peel stress (sigma_z) averaged through the bondline's thickness
 and across the width, with the largest and smallest values at any integration point of the column; and the largest shear and
-peel at any integration point of the adhesive. The mean shear along the bond adds up to nearly the load, which the report
-states as a check: the little that is left crosses where each tread's adhesive ends against a riser. A value at a square corner of a step rises without limit as
+peel at any integration point of the adhesive. The mean shear along the bond adds up to the load, which the report states as
+a check. A value at a square corner of a step rises without limit as
 the mesh is refined: it is reported apart, and it is for the settle rule to say so, not for one mesh.
+
+The hand model's assumptions (`assumptions="hand"`, ADR-0231 amendment 1). The same mesh can be solved as the hand-worked
+answer's own model, to show that the two agree before they are compared where they should differ: every node is held through
+the thickness and across the width, so nothing bends, peels or narrows; each adherend is given no Poisson's ratio and a shear
+stiffness through its thickness a thousand times its modulus, so it only stretches, the same at every height; and the adhesive
+is given its shear modulus in the x-z plane and next to no stiffness along the joint, so it only shears and presses on no
+riser. What is left is the shear-lag model of ADR-0130 on the solid's mesh, and `hand_check` holds its shear at the hand
+answer's stations, and the load passed to the load-out adherend at every step boundary, to the hand answer.
 
 Not modeled: a yielding or failing adhesive, adhesive fillets, laminate adherends ply by ply (each adherend is one isotropic
 material with the table's modulus along the load), temperature, a joint that bends freely. Nothing is guessed: the table gives
@@ -47,6 +56,10 @@ from .calculix import CalculixResult, run_calculix
 MOST_ELEMENTS = 40000
 MM, MPA = 1e3, 1e-6  # the deck is written in mm, N and MPa
 REGIONS = ("load_out", "adhesive", "load_in")
+ASSUMPTIONS = ("full", "hand")
+STIFF_IN_SHEAR = 1000.0  # hand assumptions: an adherend's shear modulus through its thickness, in its Young's moduli
+SOFT_ALONG = 1e-6  # hand assumptions: the adhesive's modulus along the joint, in its shear moduli
+AGREES_WITHIN = 0.01  # of the largest hand shear, or of the load
 # A twenty-node brick's nodes as steps on a lattice of corner and mid-side points, in CalculiX's order.
 BRICK = ((0, 0, 0), (2, 0, 0), (2, 2, 0), (0, 2, 0), (0, 0, 2), (2, 0, 2), (2, 2, 2), (0, 2, 2), (1, 0, 0), (2, 1, 0), (1, 2, 0), (0, 1, 0),
          (1, 0, 2), (2, 1, 2), (1, 2, 2), (0, 1, 2), (0, 0, 1), (2, 0, 1), (2, 2, 1), (0, 2, 1))
@@ -87,10 +100,14 @@ class SolidJoint:
     largest_m: float | None = None  # the longest brick; a sixth of the shortest step when not stated
     across: int = 6
     lead_m: float | None = None  # each adherend alone beyond the joint; three times the joint's greatest thickness when not stated
+    gap_m: float | None = None  # how far a ply end and its tread's adhesive stop short of the riser; the adhesive's thickness when not stated
+    assumptions: str = "full"  # "full": three isotropic solids; "hand": the hand-worked model's assumptions on the same mesh
 
     def __post_init__(self):
         if not self.steps:
             raise SolidJointError("A joint needs at least one step")
+        if self.assumptions not in ASSUMPTIONS:
+            raise SolidJointError(f"The model's assumptions must be one of {', '.join(ASSUMPTIONS)}, got {self.assumptions!r}")
         for number, (length, out, out_modulus, inn, in_modulus) in enumerate(self.steps, 1):
             for value, name in ((length, "length"), (out, "load-out thickness"), (out_modulus, "load-out modulus"), (inn, "load-in thickness"),
                                 (in_modulus, "load-in modulus")):
@@ -117,11 +134,16 @@ class SolidJoint:
         if not 1.0 <= self.growth <= 3.0:
             raise SolidJointError(f"The growth of the bricks' length must be from 1 to 3, got {self.growth!r}")
         shortest = min(step[0] for step in self.steps)
-        if shortest <= 4 * ta:
-            raise SolidJointError("A step is no longer than four times the adhesive's thickness: too short to build with its ends left open")
-        for value, name in ((self.end_size_m, "The bricks' length at a step's end"), (self.largest_m, "The longest brick"), (self.lead_m, "The adherends' length beyond the joint")):
+        if shortest <= 4 * ta or (self.gap_m is not None and shortest <= 4 * self.gap_m):
+            raise SolidJointError("A step is no longer than four times the adhesive's thickness or the gap in front of a riser: too short to build with its ends left open")
+        for value, name in ((self.end_size_m, "The bricks' length at a step's end"), (self.largest_m, "The longest brick"), (self.lead_m, "The adherends' length beyond the joint"),
+                            (self.gap_m, "The gap in front of a riser")):
             if value is not None:
                 _positive(value, name)
+
+    @property
+    def gap(self) -> float:
+        return self.gap_m if self.gap_m is not None else self.adhesive_thickness_m
 
     @property
     def end_size(self) -> float:
@@ -196,8 +218,8 @@ def build_mesh(joint: SolidJoint) -> SolidMesh:
     xs = list((0.0 - graded(0.0, joint.lead, first, grow, largest, both=False))[::-1])
     for k in range(len(joint.steps)):
         riser = k < last and joint.steps[k + 1][1] > joint.steps[k][1] * (1 + 1e-9)
-        if riser:  # the last column of the step is one bondline long: the ply end's gap in front of the riser
-            xs += list(graded(bounds[k], bounds[k + 1] - ta, first, grow, largest, both=True)[1:]) + [bounds[k + 1]]
+        if riser:  # the step's last column is the gap in front of the riser
+            xs += list(graded(bounds[k], bounds[k + 1] - joint.gap, first, grow, largest, both=True)[1:]) + [bounds[k + 1]]
         else:
             xs += list(graded(bounds[k], bounds[k + 1], first, grow, largest, both=True)[1:])
     xs += list(graded(bounds[-1], bounds[-1] + joint.lead, first, grow, largest, both=False)[1:])
@@ -231,13 +253,11 @@ def build_mesh(joint: SolidJoint) -> SolidMesh:
         out, inn = joint.steps[k][1], joint.steps[k][3]
         if zc < out:
             return "load_out"
-        if zc < out + ta:
-            return "adhesive"
         if zc > out + ta + inn:
             return None
-        if k < last and xc > bounds[k + 1] - ta and zc < joint.steps[k + 1][1] + ta:
-            return None  # the gap between the ply end and the riser
-        return "load_in"
+        if k < last and xc > bounds[k + 1] - joint.gap and zc < joint.steps[k + 1][1] + ta:
+            return None  # the gap in front of the riser: the ply end and its tread's adhesive stop short of it
+        return "adhesive" if zc < out + ta else "load_in"
 
     nx, ny, nz = len(xs) - 1, len(ys) - 1, len(zs) - 1
     lattice = (2 * nx + 1, 2 * ny + 1, 2 * nz + 1)
@@ -296,11 +316,20 @@ def write_deck(joint: SolidJoint, mesh: SolidMesh | None = None) -> str:
     lines += ["*ELSET, ELSET=E_PULLED"] + _rows(np.nonzero((mesh.cell[:, 0] == 0) & (mesh.region == "load_in"))[0] + 1)
     out_modulus, in_modulus = joint.steps[0][2], joint.steps[0][4]
     adhesive_modulus = 2 * joint.adhesive_shear_modulus * (1 + joint.poisson_adhesive)
+    hand = joint.assumptions == "hand"
     for name, modulus, poisson in (("LOAD_OUT", out_modulus, joint.poisson_load_out), ("ADHESIVE", adhesive_modulus, joint.poisson_adhesive),
                                    ("LOAD_IN", in_modulus, joint.poisson_load_in)):
-        lines += [f"*MATERIAL, NAME={name}", "*ELASTIC", f"{_g(modulus * MPA)}, {_g(poisson)}", f"*SOLID SECTION, ELSET=E_{name}, MATERIAL={name}"]
+        lines.append(f"*MATERIAL, NAME={name}")
+        if not hand:
+            lines += ["*ELASTIC", f"{_g(modulus * MPA)}, {_g(poisson)}"]
+        else:  # E1, E2, E3, nu12, nu13, nu23, G12, G13 / G23: 1 along the joint, 3 through the thickness
+            shear = joint.adhesive_shear_modulus * MPA
+            e1, e, g12, g13 = ((shear * SOFT_ALONG, shear, shear, shear) if name == "ADHESIVE" else
+                               (modulus * MPA, modulus * MPA, modulus * MPA / 2, modulus * MPA * STIFF_IN_SHEAR))
+            lines += ["*ELASTIC, TYPE=ENGINEERING CONSTANTS", f"{_g(e1)}, {_g(e)}, {_g(e)}, 0., 0., 0., {_g(g12)}, {_g(g13)},", f"{_g(g12)}"]
+        lines.append(f"*SOLID SECTION, ELSET=E_{name}, MATERIAL={name}")
     traction = joint.load_n_per_m / joint.steps[0][3]  # Pa on the load-in adherend's end face, tension positive
-    lines += ["*BOUNDARY", "N_FACE, 3, 3, 0.", "N_HELD, 1, 1, 0.", "N_LINE, 2, 2, 0.", "*STEP", "*STATIC",
+    lines += ["*BOUNDARY", "N_HELD, 1, 1, 0."] + (["NALL, 2, 3, 0."] if hand else ["N_FACE, 3, 3, 0.", "N_LINE, 2, 2, 0."]) + ["*STEP", "*STATIC",
               "*DLOAD", f"E_PULLED, P6, {_g(-traction * MPA)}",  # face 6 is the brick's face toward -x; a negative pressure pulls it toward -x
               "*NODE FILE", "U", "*EL PRINT, ELSET=EALL", "S", "*NODE PRINT, NSET=N_HELD, TOTALS=ONLY", "RF", "*END STEP"]
     return "\n".join(lines) + "\n"
@@ -427,3 +456,70 @@ def joint_report(joint: SolidJoint, result: SolidJointResult) -> dict:
         "along": [{"x": c.x_m, "step": c.step, "shear": c.shear, "shear_largest": c.shear_largest, "peel": c.peel, "peel_largest": c.peel_largest,
                    "peel_smallest": c.peel_smallest} for c in result.along],
     }
+
+
+# --- held to the hand-worked answer (ADR-0231 amendment 1) --------------------------------------------------------------
+
+
+def shear_at(result: SolidJointResult, x_m: float) -> float:
+    """The bond's mean shear at a place along the joint: between two columns' middles a straight line, and beyond a step's
+    last column the line through its last two, so that a step's end is read at the end and not half a brick inside it. A
+    step is read from its own columns alone; on a boundary between two steps, from the step that ends there."""
+    step = next((c.step for c in result.along if c.x_m - c.length_m / 2 - 1e-12 <= x_m <= c.x_m + c.length_m / 2 + 1e-12), None)
+    if step is None:
+        raise SolidJointError(f"x = {x_m:g} m is not on the bond")
+    own = [c for c in result.along if c.step == step]
+    xs, values = np.array([c.x_m for c in own]), np.array([c.shear for c in own])
+    if len(own) == 1:
+        return float(values[0])
+    k = int(np.clip(np.searchsorted(xs, x_m) - 1, 0, len(xs) - 2))
+    return float(values[k] + (values[k + 1] - values[k]) * (x_m - xs[k]) / (xs[k + 1] - xs[k]))
+
+
+def passed_by(result: SolidJointResult, x_m: float, width_m: float) -> float:
+    """The load the bond has passed to the load-out adherend from the joint's start to a place, in N on the model's width:
+    the columns' mean shear added up, a column the place cuts counted for the part before it."""
+    total = 0.0
+    for column in result.along:
+        start = column.x_m - column.length_m / 2
+        total += column.shear * min(column.length_m, max(0.0, x_m - start))
+    return total * width_m
+
+
+def hand_check(joint: Joint, adhesive: int, workdir: Path | str, load_n_per_m: float | None = None, divisions: int = 4,
+               ccx: str | Path | None = None, **mesh) -> dict:
+    """The solid model under the hand-worked answer's assumptions, held to that answer: the shear at both ends of every step
+    and the points that divide each into `divisions` parts, and the load the load-out adherend carries at every step boundary.
+    `agrees` when no shear differs by more than a hundredth of the largest hand shear and no force by more than a hundredth
+    of the load. SI throughout. The load is the joint's own when none is given, and one N/m when the joint states none: the
+    model is linear, so the differences as fractions are the same at any load."""
+    from anisotropy_engine.repair.step_lap import step_lap  # the hand model itself, not the page's report of it
+
+    if isinstance(adhesive, bool) or not isinstance(adhesive, int) or not 0 <= adhesive < len(joint.adhesives):
+        raise SolidJointError(f"The joint states {len(joint.adhesives)} adhesive(s); adhesive {adhesive!r} is not one of them")
+    load = load_n_per_m if load_n_per_m is not None else joint.load_n_per_m if joint.load_n_per_m is not None else 1.0
+    lap = step_lap(joint.steps, joint.adhesives[adhesive][1], load)
+    thickness = max(s.outer_thickness_m + s.inner_thickness_m for s in joint.steps)
+    ta = joint.adhesives[adhesive][1].thickness_m
+    shortest = min(s.length_m for s in joint.steps)
+    # the hand model bonds each tread to its end, and its shear is read between column means, so the columns are kept short
+    settings = {"across": 2, "layers": 1, "end_size_m": ta / 2, "gap_m": ta / 20, "largest_m": shortest / 24, **mesh}
+    model = solid_joint(joint, adhesive, load, thickness, 0.0, 0.0, 0.0, assumptions="hand", **settings)
+    result = solve_joint(model, workdir, ccx=ccx, job="joint-solid-hand")
+    stations = []
+    for k, step in enumerate(lap.steps):
+        for i in range(0 if k == 0 else 1, divisions + 1):
+            x = float(lap.starts[k]) + step.length_m * i / divisions
+            stations.append({"x": x, "step": k + 1, "hand": float(lap.shear(k, -step.length_m / 2 + step.length_m * i / divisions)), "solid": shear_at(result, x)})
+    largest = max(abs(station["hand"]) for station in stations)
+    for station in stations:
+        station["difference"] = (station["solid"] - station["hand"]) / largest
+    forces = [{"x": float(lap.starts[k]), "hand": float(out), "solid": passed_by(result, float(lap.starts[k]), model.width_m) / model.width_m,
+               } for k, out in enumerate(lap.forces)]
+    for force in forces:
+        force["difference"] = (force["solid"] - force["hand"]) / load
+    worst_shear = max(abs(station["difference"]) for station in stations)
+    worst_force = max(abs(force["difference"]) for force in forces)
+    return {"load": load, "stations": stations, "forces": forces, "largest_shear_difference": worst_shear, "largest_force_difference": worst_force,
+            "agrees_within": AGREES_WITHIN, "agrees": worst_shear <= AGREES_WITHIN and worst_force <= AGREES_WITHIN,
+            "model": {"elements": result.elements, "nodes": result.nodes, "end_size": model.end_size, "layers": model.layers}}

@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- The solid stepped-lap joint can be solved under the hand-worked answer's own assumptions and is held to it (ADR-0231 amendment 1, proposed): with `assumptions="hand"` nothing bends, peels or narrows, the adherends only stretch and the adhesive only shears, and `hand_check` compares the shear at every step's ends and quarter points and the load passed at every step boundary with the hand model, agreeing when all are within 1 %; on made-up joints they are within 0.5 %. In every solve a tread's adhesive now stops with the ply end in front of the riser, so the bond's shear adds up to the load within 0.1 %. Nothing a customer sees changes yet.
 - A stepped-lap bonded joint is also solved in CalculiX as solid bricks (ADR-0231, proposed): `anisotropy_fea.joint_solid` builds the joint a table states, for one adhesive and a load, as a strip of a stated width in twenty-node bricks: the load-out adherend, the adhesive on every tread as a region of its own with a stated number of bricks through it, and the load-in adherend, sharing their nodes, with each ply end one bondline short of its riser. The answer is the held end's force and, along the bond, shear and peel averaged through the bondline and across the width with the extremes at any point. On a made-up joint the shear inside every step is the hand-worked answer's within 5 % of its largest and the bond carries the load within 4 %. Theory Section 24. Nothing a customer sees changes yet.
 
 ### Fixed
