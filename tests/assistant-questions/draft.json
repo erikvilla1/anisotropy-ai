@@ -88,7 +88,7 @@
       "1 mm"
      ]
     },
-    "judge": "Starts from the coupon template with the length 300 mm and the width 30 mm as written; the material, the layup, the pull of 1 mm and whether it holds go to FEA in the sentence's own words, never as a size of the part"
+    "judge": "Starts from the coupon template with the length 300 mm and the width 30 mm as written; the material, the layup, the pull of 1 mm and whether it holds go to FEA in the sentence's own words, never as a size of the part. The In FEA line is the engineer's own text as written, from the first words FEA takes to the last (ADR-0163 amendment 4): a verbatim line is expected, not one sorted into fields, since FEA plans the rest from it once the draft is applied; the draft card itself is the proposal the engineer ticks."
    },
    "answer": {
     "heading": "Opens Coupon test"
@@ -315,7 +315,7 @@
       "10 kN"
      ]
     },
-    "judge": "Starts from the flat plate; 200 mm is its length and width or it asks which; the hole is 6 mm across; the pull of 10 kN goes to FEA"
+    "judge": "Starts from the flat plate; 200 mm is its length and width or it asks which; the hole is 6 mm across; the pull of 10 kN goes to FEA. The In FEA line is the engineer's own text as written, from the first words FEA takes to the last (ADR-0163 amendment 4): a verbatim line is expected, not one sorted into fields, since FEA plans the rest from it once the draft is applied; the draft card itself is the proposal the engineer ticks."
    },
    "answer": {
     "heading": "Which section should take this?"
@@ -406,7 +406,7 @@
       "15 kPa"
      ]
     },
-    "judge": "Starts from the flat plate template with the length 240 mm and the width 160 mm as written, and carries the rest to FEA in the sentence's own words: the supports, the layup with its zero direction, the ply thickness, the four constants with what the axes mean, the pressure and both things to report. It is never refused for the layup's angles, the axis numbers or the list's numbers, and it does not ask about them."
+    "judge": "Starts from the flat plate template with the length 240 mm and the width 160 mm as written, and carries the rest to FEA in the sentence's own words: the supports, the layup with its zero direction, the ply thickness, the four constants with what the axes mean, the pressure and both things to report. It is never refused for the layup's angles, the axis numbers or the list's numbers, and it does not ask about them. The In FEA line is the engineer's own text as written, from the first words FEA takes to the last (ADR-0163 amendment 4): a verbatim line is expected, not one sorted into fields, since FEA plans the rest from it once the draft is applied; the draft card itself is the proposal the engineer ticks."
    },
    "source": "a made-up plate stated as engineers write it, with a bracket layup, numbered axes and a numbered list (ADR-0163 amendment 3)"
   }
