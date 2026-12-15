@@ -841,6 +841,23 @@ test("a criterion named before the ratio it judges is the criterion, and a level
   assert.equal(partPlanAnswer("what is the maximum stress?", result, map).heading, "The largest stress is not in this result yet"); // a stress still is
 });
 
+test("a part pulled from both ends by one reference pull at each is answered with the pull on each, never as a factor on every load (ADR-0172 amendment 15)", () => {
+  const map = mapOf(PANEL_STRESSES), base = resultOf(PANEL_STRESSES);
+  const failure = base.first_ply_failure!;
+  const both = { ...base, first_ply_failure: { ...failure, ratio: 71800,
+    loads: [{ id: "L1", is: "edge force", force_N: [-71800, 0, 0] }, { id: "L2", is: "edge force", force_N: [71800, 0, 0] }] } } as PartResult;
+  const pull = { change: { action: "force", reference: { value: 1, unit: "N", per_length: false } } };
+  assert.deepEqual(referenceLoad([pull, pull]), { value: 1, unit: "N", per_length: false, count: 2 });
+  const said = partPlanAnswer("At what total pull does the first ply fail?", both, map, [pull, pull]);
+  assert.equal(said.heading, "The load at which the first ply fails: 71,800 N on each of its 2 loads");
+  assert.match(said.more[0], /^Strength ratio 71,800 by .* on a reference load of 1 N on each of 2 loads: the load at which the first ply fails is the ratio times it\.$/);
+  // references that differ are not one: the answer stays the factor on every load
+  const other = { change: { action: "force", reference: { value: 1, unit: "kN", per_length: false } } };
+  assert.equal(referenceLoad([pull, other]), null);
+  assert.equal(partPlanAnswer("At what total pull does the first ply fail?", both, map, [pull, other]).heading,
+    "First ply failure at 71,800 × every applied load");
+});
+
 test("a load at failure asked in a pull's words is the load answer, on a reference load in the unit asked (ADR-0171 amendment 19)", () => {
   const result = resultOf(PANEL_STRESSES), map = mapOf(PANEL_STRESSES); // first ply failure at 6.07 x the load stated, (12,140, 0, 0) N
   const pull = partPlanAnswer("At what total pull does the first ply fail?", result, map);

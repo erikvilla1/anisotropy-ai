@@ -295,3 +295,15 @@
 **Decision.** In `partPlanAnswer`'s largest-stress answer, where the largest fibre stress in tension and in compression are known and show the same size, the heading is "{value} along the fibres, the same in tension and in compression, on {walls}", followed by "In tension: {place}; marked on the part." and "In compression: {place}." The fibre lines are not said again. Where they differ, the answer is as before.
 
 **Evidence.** `tests/part-page.test.ts`: the example panel's result with its compression peak set to its tension peak's size is said once with both places; at 99 % of it the answer is as before.
+
+## Amendment 15, 2026-12-15 (one reference load at each of several places is said as the load on each; not yet confirmed by the founder)
+
+**Context.** The practice loop's third re-score: a strip pulled from both ends, its failing pull asked with no size, was planned with a
+reference pull of 1 N at each end (ADR-0171 amendment 19). `referenceLoad` took one reference only, so the answer was headed "First
+ply failure at 71,800 x every applied load", not the pull asked.
+
+**Decision.** References that are all the same (value, unit, per length) are one, with their count: the heading is "The load at which
+the first ply fails: {load} on each of its {n} loads" (and the buckling load the same), and the line beneath says the reference is on
+each. References that differ, or a count that is not the result's loads', leave the answer the factor on every load.
+
+**Evidence.** `tests/part-page.test.ts`: two 1 N references on a result with two failing loads; one 1 N and one 1 kN stays a factor.

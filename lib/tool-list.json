@@ -637,9 +637,9 @@
    "takes": {
     "walls": "the one wall the point is on, by id",
     "at": "the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool",
-    "value": "the force as the sentence writes it",
-    "unit": "the unit written beside it",
-    "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z"
+    "value": "the force as the sentence writes it, or the mass hung or set on there (such as 2 for \"hangs 2 kg\"), whose weight it carries",
+    "unit": "the unit written beside it: a force's, or a mass's (kg or g) for a weight",
+    "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z; a weight acts down, -z where z is up"
    },
    "input": null,
    "route": null,
@@ -698,6 +698,35 @@
    "input": null,
    "route": null,
    "carries": "pressure",
+   "service": null,
+   "generated": false,
+   "words_for": {},
+   "takes_for": {}
+  },
+  {
+   "id": "part.acceleration",
+   "name": "acceleration",
+   "group": "part",
+   "kind": "changes",
+   "fits": [
+    "part"
+   ],
+   "doors": [
+    "part_planner"
+   ],
+   "words": "An acceleration of walls' own mass, as gravity, a crash case or an inertia load in g puts it on, and a mass the sentence fastens to one of them (a sensor, a box glued or bolted on), carried as that mass times the acceleration at its point; it takes the place of the acceleration those walls had. The walls' own mass always counts: their plies' density gives it.",
+   "takes": {
+    "walls": "the walls whose own mass it acts on, by id, or [\"all\"]; with a mass, the one wall the mass is on",
+    "value": "the acceleration as the sentence writes it (such as 9 for \"9 g\")",
+    "unit": "the unit written beside it: g, m/s^2 or ft/s^2",
+    "direction": "the direction it acts along: +x, -x, +y, -y, +z or -z; one the sentence gives as normal to the walls (straight through the plate, out of its plane) is the axis of their normal, its sense the one the sentence names, else -; gravity and a weight act down (-z where z is up)",
+    "quantities": "a mass fastened on, as [{\"what\": \"mass\", \"text\": ...}] copied as written with its unit (such as \"0.5 kg\"), one a step (a step for each mass); [] for none and for any other tool",
+    "edges": "with a mass at the middle of one straight edge of its wall (the middle of the free end), that edge's group",
+    "at": "with a mass at a point the sentence gives by its coordinates: the point's x, y and z in the part's axes, three values each copied exactly as the sentence writes it with its unit (such as [\"250 mm\", \"-40 mm\", \"12.5 mm\"]); a coordinate the sentence writes only in words (the root, a wall's plane) is taken from the part's walls and the sentence's own numbers, never made up; [] for any other tool"
+   },
+   "input": null,
+   "route": null,
+   "carries": "acceleration",
    "service": null,
    "generated": false,
    "words_for": {},

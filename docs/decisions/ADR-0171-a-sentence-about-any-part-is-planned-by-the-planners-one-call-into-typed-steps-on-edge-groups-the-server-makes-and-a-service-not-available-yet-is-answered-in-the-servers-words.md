@@ -397,3 +397,26 @@ Amendment 6 is the open-hole offer, on main; this one is numbered after it.
 - The practice keys of the four panels whose buckling is asked are held free in plane and squeezed on both ends, and the grader reads the new kind as z and the turn along the edge (`scripts/practice_bank.py`).
 
 **Evidence.** 2026-12-14: `api/tests/test_part_planner_words.py` (66 tests, four on this amendment: the words of the kind and the refusals against them; buckling with a hard simple support refused and kept when held along its own line, a static simple support kept, a curved wing's root simply supported for buckling kept and refused free in plane; a squeeze on one end refused, on both ends and with a clamped end taken; a held normal with no simple support named). `api/tests/test_part_plan_questions.py`: two questions of the part bank planned again (the buckling panel now free in plane and squeezed on both ends; "out-of-plane only" now free in plane) and one added ("simply supported but free to slide in the plane"; the part bank counts 146). One question added to `tests/assistant-questions/supports-loads.json`. The words the model sees change, so the real-model check of the part bank runs at the desk.
+
+## Amendment 22, 2026-12-15 (an acceleration in g on the walls' own mass with a mass fastened on, and a mass hung as its weight; not yet confirmed by the founder)
+
+**Context.** The practice loop's fourth re-score (FINDINGS part 2, "a crash case in g and a mass in kg are not set up"): a bracket
+"shaken at 9 g straight through the plate, its own mass counting too" with a sensor of stated mass glued at the middle of its free
+end was planned with no load at all, and the setup check then asked the engineer what load to add; a shelf with a mass "hung at a
+front corner" was asked back for the force in N. The setup took an acceleration of the walls' own mass since ADR-0193 amendment 1;
+the planner had no step to set one, and no step read a mass.
+
+**Decision.** A step `acceleration` (owned by the FEA agent): the walls (or all), the acceleration as written with its unit (g,
+m/s^2, ft/s^2; g is standard gravity, 9.80665 m/s^2) and its direction. The direction is one the step's own quote names: an axis,
+up or down, or normal to the walls when their normals lie along that axis; gravity and a weight with no sense named act down. It
+may carry one mass fastened on (`quantities` [{"what": "mass", "text": "0.4 kg"}], kg, g or lb, written in the sentence), at a
+point given by coordinates or at the middle of one straight edge of its wall (an edge group): that mass times the acceleration is a
+point force there. The change is `{"action": "acceleration", "walls", "acceleration_m_s2", "masses": [{"wall", "at_mm", "mass_kg",
+"force_N"}]}`; applied, an acceleration load takes its walls out of every other acceleration, and each mass is a point force in place
+of one at the same point. An unload of a wall takes its acceleration off. A `point_force` may give a mass in kg or g in place of a
+force: its weight, down (-z); another direction is refused.
+
+**Evidence.** `api/tests/test_part_planner_acceleration.py` (made-up panel: a 12 g shock normal to it with a 0.25 kg gauge at the
+middle of its end; refusals; a 2 kg mass hung at a corner); `fea/tests/test_part_crash_case.py`: the setup it writes on a made-up
+200 by 40 mm strip clamped at one end carries its own and the gauge's weight at 12 g at the clamp, in force and in moment, to 0.1 %.
+Two part bank questions (148).
