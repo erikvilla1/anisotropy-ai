@@ -307,3 +307,19 @@ the first ply fails: {load} on each of its {n} loads" (and the buckling load the
 each. References that differ, or a count that is not the result's loads', leave the answer the factor on every load.
 
 **Evidence.** `tests/part-page.test.ts`: two 1 N references on a result with two failing loads; one 1 N and one 1 kN stays a factor.
+
+## Amendment 16, 2026-12-15 (stresses on a reference load said to be its, a strength ratio beside a load found to its figures, an interactive mode in words and a part's one nameless wall; not yet confirmed by the founder)
+
+**Context.** The practice loop's re-score of a strip pulled from both ends, its failing pull asked with no size (FINDINGS part 2,
+"page words"): the answer gave "Its stresses there: -0.00358 MPa along the fibres ..." with no word that they are the 1 N reference
+load's; the strength ratio, 71,800, to three figures beside the load found, 71,770 N, to four, so the two looked to disagree; the
+mode "interactive" by Tsai-Wu and the wall "W1" were not explained.
+
+**Decision.** On a plan with a reference load (ADR-0171 amendments 16, 19; several the same, amendment 15), the stresses at the
+failing ply's face say "under the reference load of {value} {unit} (on each of n loads) (the strength ratio times them at failure)".
+The line beside a load found on a reference load gives the strength ratio to four figures, as the load. An interactive criterion's
+mode reads "its stresses acting together (an interactive criterion, no one stress alone)". A wall the file names nothing, where it
+is the part's only wall, reads "W1 (the part's one wall)".
+
+**Evidence.** `tests/part-page.test.ts`: the example panel's result with two 1 N references, its wall's name taken off, and its
+mode set to interactive.
