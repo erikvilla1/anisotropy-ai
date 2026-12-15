@@ -1068,6 +1068,13 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             refuse(f"the sentence does not give the pressure as a {shown(change['distribution'], 'distribution')}; a pressure is spread "
                    "that way only when the sentence says so")
             continue
+        if tool == "hold" and isinstance(change.get("dofs"), list):
+            tilts = thickness_tilts(change, own, quote)
+            if tilts:
+                change = {**change, "dofs": sorted({*change["dofs"], *tilts})}
+                working[index] = ("held through the thickness, so held at every height: "
+                                  + " and ".join(f"{'xy'[slide - 1]} with the tilt about {'yx'[slide - 1]}" for slide in sorted(HEIGHT_TILT)
+                                                 if HEIGHT_TILT[slide] in tilts))
         planned.append((index, tool, change, quote, None))
 
     # a coupon's test set by the plan is the first change, so the rows only that test shows are rows when they are set; it stands only when
@@ -1126,6 +1133,33 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         step["n"] = n
     out.steps = kept
     return out
+
+
+# A shell's edge held along x or y through its full thickness is held at every height, which a shell's node holds by also holding its
+# tilt: a slide along x varies through the thickness by the tilt about y, one along y by the tilt about x (ADR-0101 amendment 9)
+THROUGH_THICKNESS = re.compile(r"\b(?:through|across|over)\s+(?:the\s+)?(?:whole\s+|full\s+|entire\s+)?(?:plate'?s?\s+)?thickness\b")
+HEIGHT_TILT = {1: 5, 2: 4}
+EDGES = ("Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top")
+
+
+def thickness_tilts(change: dict[str, Any], sentence: str, quote: str) -> set[int]:
+    """The tilts a hold on a plate's straight edge also holds because its words hold it through the whole thickness: the quote says so,
+    or the words before it in the same sentence do ("held across the full thickness: the left edge ...; the bottom edge ..."); a
+    full stop between them ends it. Only the tilt of a slide held is added, never one of its own."""
+    if change.get("region") not in EDGES:
+        return set()
+    slides = {d for d in change.get("dofs") or [] if d in HEIGHT_TILT}
+    if not slides:
+        return set()
+    m, q = _plain(sentence), _plain(quote)
+    at = m.find(q)
+    if not q or at < 0:
+        return set()
+    said = THROUGH_THICKNESS.search(q) is not None
+    if not said:
+        before = list(THROUGH_THICKNESS.finditer(m[:at]))
+        said = bool(before) and re.search(r"\.(?!\d)", m[before[-1].end():at]) is None
+    return {HEIGHT_TILT[d] for d in slides} if said else set()
 
 
 def done_lines(steps: list[dict[str, Any]]) -> list[str]:
