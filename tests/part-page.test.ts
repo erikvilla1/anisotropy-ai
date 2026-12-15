@@ -858,6 +858,20 @@ test("a part pulled from both ends by one reference pull at each is answered wit
     "First ply failure at 71,800 × every applied load");
 });
 
+test("on a reference load the stresses at the failing ply are said to be that load's, an interactive mode is said in words, and a part's one wall with no name is said so (ADR-0172 amendment 16)", () => {
+  const base = resultOf(PANEL_STRESSES), named = mapOf(PANEL_STRESSES);
+  const map = { ...named, walls: named.walls.map((w) => ({ ...w, name: null })) } as typeof named;
+  const pull = { change: { action: "force", reference: { value: 1, unit: "N", per_length: false } } };
+  const said = partPlanAnswer("Where does it fail first?", base, map, [pull, pull]);
+  assert.equal(said.heading, "W1 (the part's one wall) fails first: ply 2 (90°)");
+  assert.ok(said.more.some((l) => /^Its stresses there under the reference load of 1 N on each of 2 loads \(the strength ratio times them at failure\): −2\.95 MPa along the fibres/.test(l)), said.more.join("\n"));
+  const plain = partPlanAnswer("Where does it fail first?", base, named);
+  assert.ok(plain.more.some((l) => /^Its stresses there: −2\.95 MPa along the fibres/.test(l)), "with no reference load the stresses are the loads' own");
+  const interactive = { ...base, walls: base.walls.map((w) => ({ ...w, mode: "interactive" })) } as PartResult;
+  assert.match(partPlanAnswer("Where does it fail first?", interactive, named).more.join("\n"),
+    /Its stresses acting together \(an interactive criterion, no one stress alone\) by /);
+});
+
 test("a load at failure asked in a pull's words is the load answer, on a reference load in the unit asked (ADR-0171 amendment 19)", () => {
   const result = resultOf(PANEL_STRESSES), map = mapOf(PANEL_STRESSES); // first ply failure at 6.07 x the load stated, (12,140, 0, 0) N
   const pull = partPlanAnswer("At what total pull does the first ply fail?", result, map);
@@ -865,7 +879,7 @@ test("a load at failure asked in a pull's words is the load answer, on a referen
   const lbf = [{ change: { action: "force", reference: { value: 1, unit: "lbf", per_length: false } } }];
   const found = partPlanAnswer("At what total pull does the first ply fail?", result, map, lbf);
   assert.equal(found.heading, "The load at which the first ply fails: 6.071 lbf (27.01 N)");
-  assert.match(found.more[0], /^Strength ratio 6\.07 by .* on a reference load of 1 lbf: the load at which the first ply fails is the ratio times it\.$/);
+  assert.match(found.more[0], /^Strength ratio 6\.071 by .* on a reference load of 1 lbf: the load at which the first ply fails is the ratio times it\.$/);
   const psi = [{ change: { action: "pressure", reference: { value: 1, unit: "psi", per_length: false } } }];
   assert.match(partPlanAnswer("what pressure can it take?", result, map, psi).heading ?? "", /^The pressure at which the first ply fails: 6.071 psi \(41.8\d kPa\)$/);
 });
