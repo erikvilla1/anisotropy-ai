@@ -76,12 +76,10 @@ worker/       The Cloudflare Worker of the hosted site
 
 | Route | Contents |
 | --- | --- |
-| `/` | The home page: what Anisotropy does, a demonstration, the supporters, the services, the team and the news |
-| `/about` | What we are building, the workflow, the roadmap, the lab loop and the team |
-| `/industries` | Aerospace first, research and education next, and the industries that may follow |
-| `/services` | The five services, one card each, from `lib/services.ts` (ADR-0058) |
-| `/services/<slug>` | One page per service: computer-aided design, finite element modeling, test plans, documentation, manufacturing plans |
-| `/contact` | How to reach us |
+| `/` | The public site, one page (ADR-0228): the company, the problems it takes on, its services, a step-patch repair drawn step by step, the industries, the approach, the team and a contact form. Its words are in `lib/site-content.ts` |
+| `/early-access` | The same page, for as long as the hosted site's redirect rule sends visitors there; it passes on to `/` once `/` is open |
+| `/contact` | Passes on to the home page's contact section, `/#contact` |
+| `/login` | Team login: the team's way in to the workspace |
 | `/library` | Material records and physics references |
 | `/sources` | Textbook citations, recorded property values and unit conversions |
 | `/workspace` | The front door (ADR-0062): a tile per kind of work and the projects this browser keeps |

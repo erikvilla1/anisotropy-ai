@@ -1,5 +1,7 @@
 # Putting the early-access page in front of the hosted site
 
+> Since ADR-0228 (proposed, 2026-12-12) the early-access list is gone and `/early-access` shows the home page. Step 1 (the Resend key) no longer applies. Steps 3 and 4 are still what stands in Cloudflare until `public-site.md` is done.
+
 What to set in Cloudflare once the code of ADR-0145 is deployed. Do the steps in this order: until step 4 nothing changes for a visitor, and each step can be undone by deleting what it made.
 
 ## 1. The Resend key

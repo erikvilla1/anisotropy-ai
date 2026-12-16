@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { prepareIntro, type IntroRun } from "@/components/intro-text";
-import { isAppPath as isAppPage, isBarePath } from "@/lib/site-nav";
+import { isAppPath as isAppPage, isBarePath, isPublicPath } from "@/lib/site-nav";
 
 /** The pages that take no veil: the workspace, an app, and the pages that stand alone (ADR-0145). */
 const isAppPath = (pathname: string) => isAppPage(pathname) || isBarePath(pathname);
@@ -37,10 +37,11 @@ function focusRingShown() {
 }
 
 /** How a page that was loaded starts: the workspace, an app, and the old addresses that only pass on to it start without the
- * veil; every page of the site starts black. */
+ * veil, and so does the public page, which has an opening of its own (components/site/opening.tsx, ADR-0228); every other
+ * page of the site starts black. */
 function firstPhase(pathname: string): Phase {
-  if (isAppPath(pathname)) return "idle";
-  return pathname === "/" ? "enter" : "hold";
+  if (isAppPath(pathname) || isPublicPath(pathname)) return "idle";
+  return "hold";
 }
 
 /** Resolves when the page's fonts are in, or after `longest` ms, whichever is first. */
@@ -95,8 +96,13 @@ export function PageTransition() {
   // update of the screen as the page itself: there is no frame of the new page without it. The element is a new one for each
   // such page (its key), so the lift starts again from black even when the last one had not ended.
   if (veil.pathname !== pathname) {
-    const plain = isAppPath(pathname) || reducedMotion() || focusRingShown();
-    setVeil({ pathname, phase: plain ? "idle" : "lift", landing: veil.landing + 1 });
+    // The public page under its other address is the same page (ADR-0228): /early-access sets the address shown to "/"
+    // without loading anything (components/site/pass-to-home.tsx), so no page has come in and the veil stays as it is.
+    if (isPublicPath(veil.pathname) && isPublicPath(pathname)) setVeil({ ...veil, pathname });
+    else {
+      const plain = isAppPath(pathname) || reducedMotion() || focusRingShown();
+      setVeil({ pathname, phase: plain ? "idle" : "lift", landing: veil.landing + 1 });
+    }
   }
   const element = useRef<HTMLDivElement>(null);
   const intro = useRef<IntroRun | null>(null);
@@ -159,6 +165,7 @@ export function PageTransition() {
   useLayoutEffect(() => {
     leavingFor.current = null;
     asked.current = null;
+    let firstPicture = 0;
     if (veil.landing > 0) {
       firstLoad.current = false;
       const restored = traversed.current === withoutSlash(pathname);
@@ -167,8 +174,16 @@ export function PageTransition() {
         intro.current = prepareIntro();
         intro.current?.play();
       }
+      // The lift is held (`data-held`, app/globals.css) until the page is about to be drawn for the first time, and let go
+      // there. The router measures the page in the same update that brings it in, and a browser that starts an
+      // animation's clock at that moment had the lift well under way before a page that takes long to lay out was first
+      // drawn: WebKit read the public page 0.23 s to 0.29 s into the lift (tests/browser/intro.spec.ts, 2026-12-12).
+      // A tab that draws nothing (in the background) is rested by the timer below, held or not.
+      const held = element.current;
+      if (veil.phase === "lift" && held) firstPicture = window.requestAnimationFrame(() => held.removeAttribute("data-held"));
     }
     return () => {
+      window.cancelAnimationFrame(firstPicture);
       intro.current?.finish();
       intro.current = null;
     };
@@ -253,6 +268,8 @@ export function PageTransition() {
       className={`page-transition is-${veil.phase}`}
       // A page that came in without a reload lifts more slowly than one that was loaded (app/globals.css).
       data-arrival={veil.landing > 0 ? "" : undefined}
+      // Held at black until the page's first picture: the layout effect above takes the mark off the element itself.
+      data-held={veil.landing > 0 && veil.phase === "lift" ? "" : undefined}
       aria-hidden="true"
       // The fade to black has ended: the link's page is asked for. A lift has ended (the stylesheet's own, on a first load no
       // script took over, included): the veil rests.

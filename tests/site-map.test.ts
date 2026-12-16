@@ -1,54 +1,46 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { findService, serviceHref, services, statusLabel } from "../lib/services";
-import { INDUSTRIES_IN_NAV, SERVICES_PANEL_IN_HEADER, isSocialAddress, primaryNav, servicesNav, shownSocialLinks, siteNav, socialLinks, type SocialLink } from "../lib/site-nav";
+import { readFileSync } from "node:fs";
+import { sections } from "../lib/site-content";
+import { BARE_PAGES, PUBLIC_PAGES, isAppPath, isBarePath, isPublicPath, isSocialAddress, primaryNav, sectionHref, shownSocialLinks, siteNav, socialLinks, type SocialLink } from "../lib/site-nav";
 
-// The site map of ADR-0058: five services, each with a page, and a header without Calculator or Studio.
+// The site map of ADR-0228: the public site is one page, its navigation is that page's sections, and the one way to the
+// internal software is "Team login".
 
-test("the five services are unique, ordered as the audit lists them, and each has a page file", () => {
-  const slugs = services.map((service) => service.slug);
-  assert.deepEqual(slugs, [
-    "computer-aided-design",
-    "finite-element-modeling",
-    "test-plans",
-    "documentation",
-    "manufacturing-plans",
-  ]);
-  assert.equal(new Set(slugs).size, slugs.length);
-  for (const service of services) {
-    assert.ok(existsSync(join(process.cwd(), "app", "services", service.slug, "page.tsx")), `${service.slug} has no page`);
-    assert.equal(serviceHref(service), `/services/${service.slug}`);
-    assert.ok(service.summary.length > 20, `${service.slug} summary`);
-    assert.ok(statusLabel[service.status]);
-    assert.match(service.access.href, /^\/(workspace(\/[a-z]+)?|contact)$/); // the workspace since ADR-0062
-  }
-  assert.equal(findService("finite-element-modeling")?.status, "built");
-  assert.equal(findService("manufacturing-plans")?.status, "planned");
-  assert.equal(findService("nowhere"), undefined);
+test("the site's navigation is the home page's sections: Services, Industries, Approach, Team and Contact, each a place on it", () => {
+  assert.deepEqual(siteNav.map((item) => item.label), ["Services", "Industries", "Approach", "Team", "Contact"]);
+  assert.deepEqual(siteNav.map((item) => item.href), ["/#services", "/#industries", "/#approach", "/#team", "/#contact"]);
+  // derived from the sections that ask for a place in the header, in the page's order, and nothing folds under an item
+  assert.deepEqual(siteNav.map((item) => item.href), sections.filter((section) => section.nav).map((section) => sectionHref(section.id)));
+  assert.ok(siteNav.every((item) => item.children === undefined));
+  // every target is a section the page draws: the hero carries the first id, the home page the rest
+  const drawn = `${readFileSync("components/site/home.tsx", "utf8")}\n${readFileSync("components/site/hero.tsx", "utf8")}`;
+  for (const item of siteNav) assert.match(drawn, new RegExp(`id="${item.href.slice(2)}"`), `${item.href} has no section on the page`);
+  // nothing the site had before is in it: no About, no Resources, no workspace by its old name
+  const labels = siteNav.map((item) => item.label);
+  for (const gone of ["About", "Resources", "Contact us", "Workspace", "Calculator", "Studio"]) assert.ok(!labels.includes(gone), gone);
 });
 
-test("the site's navigation is About, Services, Resources and Contact, with the services under Services; Industries is hidden for now", () => {
-  // Industries is out of the navigation since ADR-0058 amendment 8; its page keeps its address.
-  assert.equal(INDUSTRIES_IN_NAV, false);
-  assert.deepEqual(
-    siteNav.map((item) => item.label),
-    ["About", "Services", "Resources", "Contact us"],
-  );
-  const labels = siteNav.flatMap((item) => [item.label, ...(item.children ?? []).map((child) => child.label)]);
-  assert.ok(!labels.includes("Calculator"));
-  assert.ok(!labels.includes("Studio"));
-  assert.deepEqual(
-    servicesNav.children?.map((child) => child.href),
-    services.map(serviceHref),
-  );
-  for (const item of siteNav) assert.ok(existsSync(join(process.cwd(), "app", item.href.slice(1), "page.tsx")), `${item.href} has no page`);
-});
-
-test("the header shows the same items, Services as a plain link while its panel is hidden (ADR-0058 amendment 4)", () => {
+test("the header shows the same items as the footer's list", () => {
   assert.deepEqual(primaryNav.map((item) => [item.label, item.href]), siteNav.map((item) => [item.label, item.href]));
-  assert.equal(primaryNav.some((item) => item.children), SERVICES_PANEL_IN_HEADER);
+});
+
+test("the public pages are the home page and the address the closed site sent visitors to; the team's sign-in stands alone", () => {
+  assert.deepEqual([...PUBLIC_PAGES], ["/", "/early-access"]);
+  for (const path of ["/", "/early-access", "/early-access/"]) assert.equal(isPublicPath(path), true, path);
+  for (const path of ["/contact", "/login", "/library", "/workspace", "/early-access/join", "/early", "/about", ""]) assert.equal(isPublicPath(path), false, path);
+  // the early-access page was a bare page while the site was closed (ADR-0145); it carries the site's header and footer now
+  assert.deepEqual([...BARE_PAGES], ["/login"]);
+  for (const path of ["/login", "/login/"]) assert.equal(isBarePath(path), true, path);
+  for (const path of ["/", "/early-access", "/workspace", "/contact"]) assert.equal(isBarePath(path), false, path);
+  for (const path of PUBLIC_PAGES) assert.equal(isAppPath(path), false, path);
+});
+
+test("the email list's path is gone from the Worker: it runs first for the API and the moved pages only, and holds no list key", () => {
+  const config = readFileSync("wrangler.jsonc", "utf8");
+  assert.match(config, /"run_worker_first": \["\/api\/\*", "\/chat", "\/chat\/\*", "\/studio", "\/studio\/\*"\]/);
+  assert.doesNotMatch(config, /early-access|RESEND/);
+  assert.doesNotMatch(readFileSync("worker/index.ts", "utf8"), /early-access|RESEND|resend/);
 });
 
 test("the footer's links to the company's pages elsewhere are LinkedIn and X, and one without a full address is not shown (ADR-0077 amendment 60)", () => {
@@ -61,4 +53,3 @@ test("the footer's links to the company's pages elsewhere are LinkedIn and X, an
   for (const href of ["", "https://www.linkedin.com/", "http://www.linkedin.com/company/example", "https://example.com/company/example", "https://www.linkedin.com/company/an example"])
     assert.equal(isSocialAddress({ ...linkedin, href }), false, href);
 });
-
