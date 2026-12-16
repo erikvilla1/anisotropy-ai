@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Fixed
+- The `result-places` bank accepts one question back, naming both readings, when a laminate's stress along the load is asked at a height (the laminate's value takes none): the chat-answer criterion 2 allows one question where two readings give different numbers; a number of its own or a second question still fails.
 - A plan's answer step asks the place reader with the engineer's own words beside the planner's question when they write a number the question left out, so a coordinate given in brackets is no longer lost and asked back (ADR-0181 amendment 5).
 - A step the page reports with a note longer than 400 characters (a QA line listing a second solver's values) is kept, its note shortened at a whole word, instead of refused: the refusal left the step planned and the plan waiting for good, so a statement of several cases stopped after its first (ADR-0144 amendment 22).
 - Places asked of one result at once no longer answer "These results are no longer available": a job's stored fields are fetched to a name of their own, decoded there and only then moved into place, so no reader finds them half written or moved away (ADR-0181 amendment 3).
