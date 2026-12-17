@@ -31,6 +31,8 @@ NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z_][-+])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?
 PROVIDER_ANTHROPIC = "anthropic"
 MAX_TOKENS = 2000
 EFFORT = "low"  # every call; its tokens and cost are kept per call (ADR-0120)
+# EXPERIMENT (not for main): the planning and verification calls at a higher effort, every other call at EFFORT
+EFFORT_FOR = {"stages": "medium", "targets": "medium"}
 FALLBACK_BETA = "server-side-fallback-2026-07-01"  # the "default" fallbacks form routes a declined request by its category
 CACHE_MARK = {"type": "ephemeral"}  # kept by the provider for five minutes, counted afresh from each reading (ADR-0220)
 # How every explanation reads (ADR-0091, docs/copy-style-guide.md): the product's own words, no model, vendor or tool named. The words are
@@ -522,12 +524,12 @@ class ClaudeAssistant:
         return [{"type": "text", "text": system, "cache_control": dict(CACHE_MARK)}]
 
     def _ask(self, feature: str, system: str, user: str, schema: dict[str, Any] | None = None,
-             max_tokens: int = MAX_TOKENS) -> tuple[str | None, str | None, ModelCall | None]:
+             max_tokens: int = MAX_TOKENS, effort: str = EFFORT) -> tuple[str | None, str | None, ModelCall | None]:
         """The model's text, or None with the reason it gave none; with a schema, the text is JSON in that schema (structured outputs).
         Third, what the call was billed for (ADR-0120), whatever became of its answer; None when no answer came back to bill."""
         import anthropic
 
-        output_config: dict[str, Any] = {"effort": EFFORT}
+        output_config: dict[str, Any] = {"effort": effort}
         if schema is not None:
             output_config["format"] = {"type": "json_schema", "schema": schema}
         request = dict(model=self.model, max_tokens=max_tokens, system=self.marked(system), output_config=output_config,
@@ -550,7 +552,7 @@ class ClaudeAssistant:
         except anthropic.APIConnectionError:
             return None, "the model could not be reached; the template's prose stands", None
         answer = "".join(block.text for block in response.content or [] if getattr(block, "type", "") == "text")
-        call = measure(feature, self.model, EFFORT, response, answer, time.monotonic() - started)
+        call = measure(feature, self.model, effort, response, answer, time.monotonic() - started)
         if response.stop_reason == "refusal":
             return None, "the model declined the request; the template's prose stands", call
         if response.stop_reason == "max_tokens":
@@ -590,9 +592,10 @@ class ClaudeAssistant:
         user = "The fact sheet:\n" + json.dumps(view, ensure_ascii=False, indent=1) + "\n\nThe template's sentences:\n" + "\n".join(template)
         return self._draft("explain_laminate", LAMINATE_SYSTEM, user, view, template)
 
-    def _read(self, feature: str, system: str, view: dict[str, Any], schema: dict[str, Any], max_tokens: int) -> Reading:
+    def _read(self, feature: str, system: str, view: dict[str, Any], schema: dict[str, Any], max_tokens: int, effort: str = EFFORT) -> Reading:
         """The model's answer to a view, as JSON in the schema asked for and not yet judged; none, with the reason, when it gave none."""
-        text, reason, call = self._ask(feature, system, json.dumps(view, ensure_ascii=False, indent=1), schema=schema, max_tokens=max_tokens)
+        text, reason, call = self._ask(feature, system, json.dumps(view, ensure_ascii=False, indent=1), schema=schema, max_tokens=max_tokens,
+                                       effort=effort)
         if text is None:
             return Reading(None, "template", None, (reason or "the model gave no answer").replace("; the template's prose stands", ""), call=call)
         try:
@@ -637,7 +640,7 @@ class ClaudeAssistant:
         what the next stage carries once an earlier one has ended; the orchestrator's checks read it. `view` is what the model may see:
         the sentence, the kind of project, the agents on offer with their tools, and the facts of the stages that ended. Never a name,
         a note, an email or another project (R-11). `system` is the orchestrator's file's words for the call."""
-        return self._read("plan_stages", system, view, schema, STAGES_MAX_TOKENS)
+        return self._read("plan_stages", system, view, schema, STAGES_MAX_TOKENS, EFFORT_FOR["stages"])
 
     def report(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
         """The Report agent's words for a report (ADR-0192), as JSON in the schema asked for and not yet judged: the report's checks read
@@ -653,7 +656,7 @@ class ClaudeAssistant:
         the ids and places of the result's walls, points read and supports, and the values on offer. Never a value of the result, a
         name, a note, an email or another project (R-11). `system` is the agent's file's words for its call. Billed as
         `read_question`: the reading of what an engineer asks (ADR-0120), as `answer_general` is billed as `answer_question`."""
-        return self._read("read_question", system, view, schema, TARGETS_MAX_TOKENS)
+        return self._read("read_question", system, view, schema, TARGETS_MAX_TOKENS, EFFORT_FOR["targets"])
 
     def choose_tools(self, view: dict[str, Any]) -> Reading:
         """The model's choice among the tools on offer (ADR-0094, part 8), in a schema that holds their names and nothing else. `view` is
