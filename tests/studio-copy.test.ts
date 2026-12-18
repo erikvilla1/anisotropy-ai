@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   bannedIn, checkText, CUSTOMER_DOWNLOADS, customerText, downloadable, downloadName, DOWNLOAD_LABELS, downloadsFor, FILE_URL_KEY, heldWords, loadWords, queueAhead,
   holeSettles, previewBanner, previewNote, previewSentence, REPORT_WORDS, reportOnRequest, rowProblems, RUN_STEPS, runDetail, runHeadline, runProblem, runStatus, runSteps, runTook, secondsText, setWords, shownSentence, stepSeconds, verificationOf, NOT_RUN, withSymbols,
-  BY_DESIGN, checkShownOf, shareWords, thickShellLine,
+  BY_DESIGN, checkShownOf, offBy, shareWords, thickShellLine,
 } from "../lib/studio-copy";
 
 const fixture = (name: string, dir = "studio") => JSON.parse(readFileSync(`tests/fixtures/${dir}/${name}.json`, "utf8"));
@@ -333,12 +333,15 @@ test("a laminate thick for a shell is said in one line, with the check that sett
   assert.equal(thickShellLine({ shear_share: 0.0311, limit: 0.05, thick: false }), null);
   const line = thickShellLine({ shear_share: 2.4563, limit: 0.05, thick: true }) ?? "";
   assert.equal(line, "Thick for a shell: the shear through the laminate's thickness stores 2.456 times as much energy as its bending (above 5 %), "
-    + "so its ply stresses can be off by several percent; a model with each ply as a solid is the check.");
+    + "so its ply stresses can be off by tens of percent; a model with each ply as a solid is the check.");
+  // how far off, by the size of the share (ADR-0053 amendment 9; off_by in fea/src/anisotropy_fea/explain.py)
+  assert.deepEqual([0.06, 0.49, 0.5, 1.49, 1.5, 4].map(offBy),
+    ["several percent", "several percent", "ten percent or more", "ten percent or more", "tens of percent", "tens of percent"]);
   assert.ok(line.endsWith("a model with each ply as a solid is the check."), line);
   // what one shear stiffness cannot follow of the plies' shear flexibility, from 1 % (ADR-0053 amendment 8)
   assert.equal(thickShellLine({ shear_share: 0.6549, limit: 0.05, thick: true, direction_spread: 0.0533 }),
     "Thick for a shell: the shear through the laminate's thickness stores 65.49 % as much energy as its bending (above 5 %), so its ply "
-    + "stresses can be off by several percent; a model with each ply as a solid is the check. The shell carries the shear through the thickness "
+    + "stresses can be off by ten percent or more; a model with each ply as a solid is the check. The shell carries the shear through the thickness "
     + "in one stiffness, taken in the laminate's own axes; this laminate's plies change their shear flexibility with direction by up to "
     + "5.33 % more than one stiffness can follow, so the shear's part of the answer is uncertain by about that much.");
   assert.ok(thickShellLine({ shear_share: 0.6549, limit: 0.05, thick: true, direction_spread: 0.004 })?.endsWith("is the check."));

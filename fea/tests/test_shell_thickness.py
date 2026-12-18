@@ -14,7 +14,7 @@ import pytest
 from anisotropy_fea.abaqus_reader import read_deck
 from anisotropy_engine.lamina import Lamina
 from anisotropy_engine.laminate import Ply
-from anisotropy_fea.explain import explanation, printed, spread_sentence
+from anisotropy_fea.explain import explanation, off_by, printed, spread_sentence
 from anisotropy_fea.femodel import build_model
 from anisotropy_fea.fields import THICK_FROM, field_data
 from anisotropy_fea.kernel import solve_deck
@@ -111,6 +111,13 @@ def test_the_share_is_said_in_percent_below_one_and_as_a_multiple_above():
     assert [share_words(x) for x in (0.0078, 0.05, 0.1872, 0.6549, 2.4563)] == ["0.78 %", "5 %", "18.72 %", "65.49 %", "2.456 times"]
 
 
+def test_how_far_off_a_thick_laminate_can_be_grows_with_its_share():
+    """ADR-0053 amendment 9: amendment 5's cross-ply plate is off by about a fifth of its share in the top face's stress, so the words
+    grow at a share of a half (about ten percent) and of one and a half (about thirty)."""
+    assert [off_by(x) for x in (0.06, 0.49, 0.5, 1.49, 1.5, 4.0)] == [
+        "several percent", "several percent", "ten percent or more", "ten percent or more", "tens of percent", "tens of percent"]
+
+
 def test_the_quality_check_passes_a_thin_shell_and_warns_on_a_thick_one_naming_the_check_that_settles_it():
     thin = shell_thickness_check({"shear_share": 0.0311, "limit": THICK_FROM, "thick": False})
     assert thin["verdict"] == "pass" and thin["check"] == "PHYS-SHELL-THICKNESS" and thin["layer"] == "physics"
@@ -120,6 +127,7 @@ def test_the_quality_check_passes_a_thin_shell_and_warns_on_a_thick_one_naming_t
     assert "stores 65.49 % as much energy as its bending, above 5 %" in thick["message"]
     assert "The second solver is a shell model too" in thick["message"] and thick["message"].endswith("a model with each ply as a solid is the check.")
     assert not re.search(r"\bnearer\b|\bcloser\b|\bmore accurate\b", thick["message"])
+    assert "so its stresses can be off by ten percent or more." in thick["message"]
     for c in (thin, thick):
         assert not any(word in c["message"] or word in c["label"] for word in FORBIDDEN), c
     assert shell_thickness_check(None) is None
@@ -140,6 +148,7 @@ def test_the_explanation_says_a_thick_laminate_and_nothing_of_a_thin_one(tmp_pat
     assert (f"The laminate is thick for a shell: the shear through its thickness stores {share_words(shares[10.0])} as much energy as its "
             "bending, above 5 %." in said[10.0]), said[10.0]
     assert "a model with each ply as a solid is the check." in said[10.0]
+    assert f"its stresses can be off by {off_by(shares[10.0])};" in said[10.0] and off_by(shares[10.0]) == "ten percent or more"
     assert "thick for a shell" not in said[50.0] and "as a solid" not in said[50.0]
 
 

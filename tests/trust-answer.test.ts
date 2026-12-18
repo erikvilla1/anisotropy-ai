@@ -48,7 +48,7 @@ test("a laminate thick for a shell is the model's own limit: said under the head
   assert.equal(trust.model[0].share, 1.5);
   const answer = trustAnswer(trust, printed, "how far can I trust these values?");
   assert.equal(answer.title, "Every value followed has settled over 5 meshes.");
-  assert.equal(answer.lines[0], "But the model itself limits it: the laminate is thick for a shell, so its ply stresses can be off by several percent.");
+  assert.equal(answer.lines[0], "But the model itself limits it: the laminate is thick for a shell, so its ply stresses can be off by tens of percent.");
   // the second solver's line as the results card says it on a thick shell, with the values that differ, which the card folds
   const second = answer.lines.find((l) => l.startsWith("Second solver: ")) ?? "";
   assert.ok(second.startsWith(`Second solver: ${BY_DESIGN} A second solver, run on the first mesh (`), second);
@@ -64,7 +64,7 @@ test("a plan's answer step asks in its own words, and the same answer is given: 
   const s = SETTLED.summary;
   const thick: Fields = { ...SETTLED, summary: { ...s, deflection: null, shell_thickness: { shear_share: 1.5, limit: 0.05, thick: true } } as Fields["summary"] };
   const answer = trustAnswer(trustOf(thick, null, false, null, printed), printed, "How far can each of these values be trusted at this thickness?");
-  assert.equal(answer.lines[0], "But the model itself limits it: the laminate is thick for a shell, so its ply stresses can be off by several percent.");
+  assert.equal(answer.lines[0], "But the model itself limits it: the laminate is thick for a shell, so its ply stresses can be off by tens of percent.");
   assert.ok(!asksTrust("the plate relies on the edge holds"));
 });
 
