@@ -326,7 +326,8 @@ export function reserveLine(answer: JointAdhesiveAnswer, report: JointReport): s
   if (!r) return null;
   const times = `${shown(r.factor)} times the load stated`;
   const by = `${shown(Math.abs(r.above))} ${unitText(report.units.force)}`;
-  return r.factor >= 1 ? `${times}: a reserve of ${shown(r.percent)} %, ${by} above it` : `${times}: the load is ${by} over it`;
+  // past the limit, what the load would come down by to sit at it, as a share of the load (amendment 13)
+  return r.factor >= 1 ? `${times}: a reserve of ${shown(r.percent)} %, ${by} above it` : `${times}: the load is ${by} over it, and would come down by ${shown(Math.abs(r.percent))} % to sit at it`;
 }
 
 /** The loads as totals on the width stated, one line, or null with no width (ADR-0184 amendment 9): an engineer who gave the pull as a

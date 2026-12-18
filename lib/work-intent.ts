@@ -68,6 +68,16 @@ export function readRepair(text: string): "start" | "about" | null {
  * single, double or stepped, a bonded stepped joint or a stepped joint, a strap joint, an adherend; "jiont" too. */
 const JOINT = /\b(bonded ((step(ped)?|lap(ped)?) )?(j(oi|io)nts?|splices?|laps?|connections?)|step(ped)? j(oi|io)nts?|adhesive(ly bonded)? j(oi|io)nts?|(single|double|step(ped)?)[- ]?lap(ped)?( (j(oi|io)nts?|splices?))?|lap[- ](j(oi|io)nts?|splices?)|(butt )?strap j(oi|io)nts?|adherends?)\b/i;
 
+/** A bonded joint said without its name: one part bonded to, into or onto another over steps or a lap, in a statement that also names
+ * the adhesive, the glue line or the bondline, or the shear-lag calculation of one ("a lug bonded into a skin over three steps,
+ * glue line 0.2 mm"). The two halves keep a coupon's bonded tabs, or a load put on in steps, from reading as a joint. */
+const BONDED_TO = /\bbonded\s+(?:(?:in|on)?to|together|along|over|through|by|with)\b/i;
+const OVER_STEPS = /\b(?:steps?|stepped|laps?|overlaps?)\b/i;
+/** One sentence of the statement says both: a point inside a number ("0.5 mm") ends no sentence. */
+const bondedOver = (said: string): boolean => said.split(/(?<!\d)[.?!]+(?!\d)|\n+/).some((part) => BONDED_TO.test(part) && OVER_STEPS.test(part));
+const BOND_NAMED = /\b(?:adhesives?|glue[- ]?lines?|bond[- ]?lines?|shear[- ]lag)\b/i;
+const saysJoint = (said: string): boolean => JOINT.test(said) || (bondedOver(said) && BOND_NAMED.test(said));
+
 /** Whether a message asks to work on a bonded joint ("start"), only asks about one ("about"), or names none (null), by `readRepair`'s
  * rule. A repair's words win: a stepped or scarf repair is a repair, whatever it joins, and so is a lap said with what it mends. "Joint"
  * said alone is a pick. */
@@ -75,7 +85,7 @@ export function readJoint(text: string): "start" | "about" | null {
   const said = text.trim();
   if (!said || readRepair(said) || MENDS.test(said)) return null;
   if (/^(a |the )?j(oi|io)nts?[.!]?$/i.test(said)) return "start";
-  if (!JOINT.test(said)) return null;
+  if (!saysJoint(said)) return null;
   return !QUESTION.test(said) || ASKS_FOR.test(said) ? "start" : "about";
 }
 

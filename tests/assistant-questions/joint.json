@@ -829,6 +829,55 @@
     ]
    },
    "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
+  },
+  {
+   "ask": "what are the shortcomings of this method?",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "Not in this calculation",
+    "says": [
+     "Peel, and the bending from the offset"
+    ]
+   },
+   "source": "a joint known however it is said, and six more wordings, ADR-0184 amendment 13, 2026-12-18"
+  },
+  {
+   "ask": "is 250 N/mm more than the bond can take elastically?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "answer"
+     ]
+    },
+    "judge": "One answer step that asks whether 250 N/mm is past the adhesive's elastic limit (or what the elastic limit is). No describe step is needed: 250 N/mm is the load the joint already holds; a describe step that states applied.load 250 N/mm as written is acceptable. No question back."
+   },
+   "source": "a joint known however it is said, and six more wordings, ADR-0184 amendment 13, 2026-12-18"
+  },
+  {
+   "ask": "what is the shear stress at every step boundary?",
+   "kind": "value",
+   "style": "jargon",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "The shear stress at each station, at 250 N/mm",
+    "says": [
+     "start of step 1 (0 mm)",
+     "end of step 4 (32 mm)"
+    ]
+   },
+   "source": "a joint known however it is said, and six more wordings, ADR-0184 amendment 13, 2026-12-18"
   }
  ]
 }

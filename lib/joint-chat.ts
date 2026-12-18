@@ -20,15 +20,15 @@ export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; l
 const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest|most|worst)\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\b(?:shear|stress(?:es|ed)?|tau)\b.*\b(?:peak|largest|highest|maximum|max|most|hardest)\b|\bwhere\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\bcritical\s+(?:point|place|location|station)\b|\b(?:work(?:s|ing|ed)?|load(?:ed)?)\s+(?:the\s+)?hardest\b|\bhardest[- ]worked\b/i;
 // the reserve, the margin or the factor of the limit over the load stated is the limit's question too (amendment 10)
 // and so is the load that takes the adhesive to its strength or allowable, in those words, or whether the load stays below it (amendment 11)
-const LIMIT = /\belastic\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force)\b|\bwhat\s+load\b|\breserve\b|\bmargin\b|\bheadroom\b|\bby\s+what\s+factor\b|\b(?:safety|reserve)\s+factor\b|\bfactor\s+of\s+safety\b|\b(?:to|reach(?:es|ing)?|up\s+to)\s+(?:its|their|the)\s+(?:own\s+)?(?:shear\s+)?(?:strength|allowable)\b|\bstays?\s+(?:below|under|within)\b|\bwhat\s+(?:running\s+load|pull|tension)\b/i;
+const LIMIT = /\belastic(?:ally)?\b|\bcan\s+(?:take|carry|hold|bear|stand|withstand)\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force)\b|\bwhat\s+load\b|\breserve\b|\bmargin\b|\bheadroom\b|\bby\s+what\s+factor\b|\b(?:safety|reserve)\s+factor\b|\bfactor\s+of\s+safety\b|\b(?:to|reach(?:es|ing)?|up\s+to)\s+(?:its|their|the)\s+(?:own\s+)?(?:shear\s+)?(?:strength|allowable)\b|\bstays?\s+(?:below|under|within)\b|\bwhat\s+(?:running\s+load|pull|tension)\b|\b(?:come|comes|brought|bring)\s+down\b|\bback(?:ed)?\s+off\b|\btoo\s+(?:much|high)\b|\b(?:first\s+)?takes?\s+the\s+(?:adhesive|glue|bond)\b/i;
 /** What the calculation leaves out (ADR-0184): asked of, it is said plainly, never answered from the shear-lag model. */
-const OUTSIDE = /\bpeel|\bbending\b|\bplastic|\byield|\bfatigue\b|\bthrough\s+(?:the|its)\s+thickness\b|\bresidual\b|\bcreep\b|\b(?:leaves?|left|leaving)\s+out\b|\blimitations?\b|\bassumptions?\b|\bnot\s+(?:included?|modell?ed|model|covered|cover|considered|consider|captured?|accounted\s+for|account\s+for|take\s+into\s+account|taken\s+into\s+account)\b|\bunaccounted\b|\bneglect|\b(?:what|which|anything)\b.*\bignor/i;
+const OUTSIDE = /\bpeel|\bbending\b|\bplastic|\byield|\bfatigue\b|\bthrough\s+(?:the|its)\s+thickness\b|\bresidual\b|\bcreep\b|\b(?:leaves?|left|leaving)\s+out\b|\blimitations?\b|\bassumptions?\b|\bnot\s+(?:included?|modell?ed|model|covered|cover|considered|consider|captured?|accounted\s+for|account\s+for|take\s+into\s+account|taken\s+into\s+account)\b|\bunaccounted\b|\bneglect|\b(?:what|which|anything)\b.*\bignor|\bshortcomings?\b|\bweakness(?:es)?\b|\bcaveats?\b|\bblind\s+(?:to|spots?)\b|\bdoes\s*n[o']t\s+(?:see|know|include|capture|cover|model)\b/i;
 const FORCES = /\bforces?\b|\bload\s+(?:in|on)\s+(?:each|both|the)\s+(?:adherend|side|part)s?\b|\bcarr(?:y|ies|ying|ied)\b|\btransfer|\bhow\s+much\s+of\s+the\s+(?:load|pull|tension)\b|\bpass(?:ed|es)?\s+(?:in)?to\b|\b(?:taken|takes|picked|picks)\s+up\b|\b(?:still|left|remain(?:s|ing)?)\s+in\b/i;
 /** The load each step's adhesive passes from one adherend to the other (amendment 4): "how much load does each step transfer?", "which
  * step carries the most?", "what does step 2 pass?". */
 const STEPS = /\b(?:each|every|per|which)\s+step\b.*\b(?:transfer|pass|share|takes?|carr)|\bsteps?\s+\d+\b.*\b(?:transfer|pass|share|takes?)\b|\b(?:transfer|pass(?:es)?|share)\b.*\b(?:each|every|per)\s+step\b|\bload\s+per\s+step\b/i;
 /** The shear stress at every station: along the bondline, its distribution or profile, at each point. */
-const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?)\b|\b(?:start|beginning|ends?|middles?|mid-?points?|mid[- ]?lengths?|mid-?way|half-?way|centre|center|quarter[- ]?points?|thirds?)\b[^.?]*\b(?:every|each|all(?:\s+the)?)(?:\s+(?:one\s+)?of\s+(?:the|its|their)(?:\s+\w+)?)?\s+steps?\b|\balong\s+the\s+(?:joint|bond(?:line)?|lap|overlap|adhesive)\b|\bdistribution\b|\b(?:profile|curve)\b/i;
+const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?)\b|\b(?:start|beginning|ends?|middles?|mid-?points?|mid[- ]?lengths?|mid-?way|half-?way|centre|center|quarter[- ]?points?|thirds?)\b[^.?]*\b(?:every|each|all(?:\s+the)?)(?:\s+(?:one\s+)?of\s+(?:the|its|their)(?:\s+\w+)?)?\s+steps?\b|\balong\s+the\s+(?:joint|bond(?:line)?|lap|overlap|adhesive)\b|\bdistribution\b|\b(?:profile|curve)\b|\b(?:every|each|all(?:\s+the)?)\s+(?:change|transition)s?\s+(?:of|in|between)\s+(?:the\s+)?steps?\b|\b(?:every|each|all(?:\s+the)?)\s+step\s+(?:change|transition|boundar(?:y|ies)|end)s?\b/i;
 /** A change asked for, which a place question never is. */
 const CHANGES = /\b(?:make|change|set|add|remove|use|instead|increase|decrease|double|halve)\b/i;
 /** A quantity of the result: what a place question without a question's form still asks for. */
@@ -60,16 +60,17 @@ const LENGTH_FROM = new RegExp(`(\\d+(?:\\.\\d+)?|\\.\\d+)\\s*${LENGTHS}\\s+(?:f
 /** Several positions asked at once, as a sketch's letter gives them (amendment 12): "at x = 2, 5 and 11", "by s = 3 mm, by s = 7 mm
  * and by s = 9 mm". One letter, each number a position, the unit written after any of them the unit of all. */
 const NUM = "(?:\\d+(?:\\.\\d+)?|\\.\\d+)";
-const POSITION_LIST = new RegExp(`\\b([xzsd])\\s*=\\s*(${NUM}(?:\\s*${LENGTHS}\\b)?(?:\\s*(?:,\\s*and|,|and|&)\\s*${NUM}(?:\\s*${LENGTHS}\\b)?(?![\\d.]*\\s*(?:[a-z%]*\\/|k?n\\b|lbf?\\b|kips?\\b|[mgk]?pa\\b|[mk]?si\\b|psi\\b)))*)`, "gi");
+const POSITION_LIST = new RegExp(`\\b(?:([xzsd])\\s*=|(stations?|positions?|distances?))\\s*(${NUM}(?:\\s*${LENGTHS}\\b)?(?:\\s*(?:,\\s*and|,|and|&)\\s*${NUM}(?:\\s*${LENGTHS}\\b)?(?![\\d.]*\\s*(?:[a-z%]*\\/|k?n\\b|lbf?\\b|kips?\\b|[mgk]?pa\\b|[mk]?si\\b|psi\\b)))*)`, "gi");
 
 /** The positions a question lists, each as the engine takes it; fewer than two is no list (`jointPlace` reads one place). */
 export function jointPositions(text: string): JointPlace[] {
   const found: { x: number; unit?: string }[] = [];
   let letter: string | undefined;
   for (const match of text.matchAll(POSITION_LIST)) {
-    if (letter !== undefined && match[1].toLowerCase() !== letter) return []; // two letters: not one axis
-    letter = match[1].toLowerCase();
-    for (const part of match[2].matchAll(new RegExp(`(${NUM})(?:\\s*${LENGTHS}\\b)?`, "gi"))) found.push({ x: Number(part[1]), ...(unitOf(part[2]) ? { unit: unitOf(part[2]) } : {}) });
+    const name = (match[1] ?? "x").toLowerCase(); // "stations 0.5, 1.2 and 2.0": the positions' own word, read as x is
+    if (letter !== undefined && name !== letter) return []; // two letters: not one axis
+    letter = name;
+    for (const part of match[3].matchAll(new RegExp(`(${NUM})(?:\\s*${LENGTHS}\\b)?`, "gi"))) found.push({ x: Number(part[1]), ...(unitOf(part[2]) ? { unit: unitOf(part[2]) } : {}) });
   }
   const unit = found.find((place) => place.unit)?.unit;
   if (found.length < 2 || found.length > 20 || (letter !== "x" && letter !== "z" && !unit)) return [];
@@ -106,6 +107,9 @@ function asksAtPlace(text: string): boolean {
  * joint's start (ADR-0184 amendment 7). */
 const EVERY_PLACE = /\b(?:every|each|all(?:\s+the)?)(?:\s+(?:one\s+)?of\s+(?:the|its|their)(?:\s+\w+)?)?\s+(?:steps?|stations?|points?|places?|boundar(?:y|ies))\b/i;
 
+/** A yes or no asked from the other side (amendment 13): "is 300 N/mm more than it can take?", "does it exceed the limit?", "is that
+ * too much?". Yes then means past the limit. */
+const OVER = /\b(?:more\s+than|exceed(?:s|ed|ing)?|too\s+(?:much|high)|over(?:load(?:ed|s)?)?|past|beyond|above)\b/i;
 const YES_NO = /^(?:is|are|does|do|will|would|can|could|has|have)\b/i;
 const QUESTION = /\?\s*$|^(?:what|where|which|how|is|does|do|can|tell|show|give)\b/i;
 /** A sentence that states a value or asks for a change: a number, or a word that changes the joint. */
@@ -286,7 +290,8 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
     const elastic = limits.every((a) => load === undefined || Math.abs(load) <= Math.abs(a.elastic_limit_load!));
     const at = load === undefined ? "" : `${shown(Math.abs(load))} ${force(report)}`;
     const heading = YES_NO.test(question.trim()) && load !== undefined && limits.length === report.adhesives.length
-      ? (elastic ? `Yes, ${several ? "every adhesive stays" : "it stays"} elastic at ${at}` : `No, ${several ? "not every adhesive is" : "it is not"} elastic at ${at}`)
+      ? (OVER.test(question) ? (elastic ? `No, ${at} is within the elastic limit` : `Yes, ${at} is past the elastic limit`)
+        : elastic ? `Yes, ${several ? "every adhesive stays" : "it stays"} elastic at ${at}` : `No, ${several ? "not every adhesive is" : "it is not"} elastic at ${at}`)
       : several ? "Each adhesive's elastic limit load" : `${shown(Math.abs(limits[0].elastic_limit_load!))} ${force(report)}, the elastic limit load`;
     // "which gives the higher load?" is answered by naming that adhesive first (criterion 1), and with several the highest is always
     // said beside the lowest, so a comparison in any words finds its answer (ADR-0184 amendment 8)
