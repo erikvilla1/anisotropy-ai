@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Fixed
+- A plan whose sentence counts ply angles from x names a ply its answer step asks about by the page's count from y, the angle as written beside it ("the lower -45 ply (45 counted from x)"), so the result is read in that ply and not the one the page numbers so (ADR-0088 amendment 14).
 - The `result-places` bank accepts one question back, naming both readings, when a laminate's stress along the load is asked at a height (the laminate's value takes none): the chat-answer criterion 2 allows one question where two readings give different numbers; a number of its own or a second question still fails.
 - A plate's pressure quoted from its formula on, as in "press the upper face down with q = q0 sin(...) ..., where q0 = ...", is kept on the face when the sentence it stands in names the face and no other area, also on a plate with tabs (ADR-0101 amendment 10); it was dropped as "the quoted words do not name Face".
 - The site check sets up the wing-caps page again: after adding the spar caps it waited for the wing's parts or answer to be visible, but both sit under Details (ADR-0138; no choice between alternatives).

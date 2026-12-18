@@ -39,3 +39,30 @@ def test_a_layup_counted_from_both_axes_is_refused():
     checked = layup_plan("Lay the panel up as [0/90]s with 0 along x; angles from the y axis are also fine. Solve it.", "[0/90]s")
     assert not checked.ok
     assert any("from x and from y" in r for r in checked.reasons)
+
+
+def test_a_ply_named_by_its_angle_in_an_answer_is_named_in_the_pages_count_when_the_sentence_counts_from_x():
+    """ADR-0088 amendment 14: the reader of the result counts ply angles from y, so an answer step's ply named by an angle counted from x
+    is turned, the angle as written kept beside it; a sentence counting from y, or naming no axis, keeps the question as written."""
+    sentence = ("Lay the panel up as [0/45/-45/90]s with 0 along x, clamp its edges and solve it; "
+                "report the shear in the lower 45 ply and the stress across the fibres in the 90° plies.")
+    plan = {"steps": [step("layup", "[0/45/-45/90]s", value="[0/45/-45/90]s"), step("run", "solve it"),
+                      step("answer", "report the shear in the lower 45 ply", question="What is the shear in the lower 45 ply?"),
+                      step("answer", "the stress across the fibres in the 90° plies",
+                           question="What is the stress across the fibres in the 90° plies at the centre?")],
+            "question": None, "unread": []}
+    checked = planner.check_plan(plan, sentence, PLATE)
+    assert checked.ok, checked.reasons
+    asked = [s["question"] for s in checked.steps if s["tool"] == "answer"]
+    assert asked == ["What is the shear in the lower -45 ply (45 counted from x)?",
+                     "What is the stress across the fibres in the 0° plies (90 counted from x) at the centre?"]
+    for kept in ("Lay the panel up as [0/45/-45/90]s with 0 along the length, clamp its edges and solve it; report the shear in the lower 45 ply.",
+                 "Lay the panel up as [0/45/-45/90]s, clamp its edges and solve it; report the shear in the lower 45 ply."):
+        plan_y = {**plan, "steps": plan["steps"][:3]}
+        checked = planner.check_plan(plan_y, kept, PLATE)
+        assert checked.ok, checked.reasons
+        assert [s["question"] for s in checked.steps if s["tool"] == "answer"] == ["What is the shear in the lower 45 ply?"]
+    assert planner.turned_ply_angles("ply 3 and the 2 mm layer at 30 kPa") == "ply 3 and the 2 mm layer at 30 kPa"
+    # a number that is no angle of the sentence's layup counts plies and stays
+    assert planner.turned_ply_angles("the outer 2 plies and the 90 plies", planner.layup_angles("[0/90]2s with 0 along x")) == \
+        "the outer 2 plies and the 0 plies (90 counted from x)"
