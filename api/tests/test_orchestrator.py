@@ -1327,19 +1327,29 @@ def test_before_a_part_is_held_the_cad_agent_is_offered_first_and_its_stage_is_f
 BEND_TEST = ("Glass/epoxy beam sample, 120 mm by 15 mm, [0/90]2s, resting on pins 100 mm apart and pressed in the middle with 250 N: how far "
              "does the centre move?")
 OPEN_PAGE = {"stages": [], "question": None, "opens": "coupon"}
+# A made-up bonded joint with no part to draw, said with none of the words the start box reads as a joint (amendment 32).
+JOINT_ALONE = ("A brass tongue meets a glass/epoxy strip in two ledges of 12 mm, a 0.15 mm film between them: 70 GPa and 24 GPa, the film "
+               "600 MPa in shear and good for 25 MPa. At 90 N/mm, how hard is the film worked at each ledge's ends?")
 
 
 def test_before_a_part_the_lister_is_shown_the_pages_of_their_own_and_may_open_one_with_no_stage_and_no_question():
     from test_part_start import PANEL
     before, held = orchestrator.stages_view(BEND_TEST, "part", part_held=False), orchestrator.stages_view(BEND_TEST, "part")
     assert before["pages_of_their_own"] == {"rule": orchestrator.OPENS_RULE, "pages": [
-        {"page": "coupon", "takes": orchestrator.OPENS["coupon"], "runs": setup_tools.coupon_tests()}]}
+        {"page": "coupon", "takes": orchestrator.OPENS["coupon"], "runs": setup_tools.coupon_tests()},
+        {"page": "joint", "takes": orchestrator.OPENS["joint"], "runs": []}]}
     assert "three-point bending" in setup_tools.coupon_tests(), "the model is told what the coupon page runs, read from its own list"
     assert "pages_of_their_own" not in held and "opens" not in json.dumps(orchestrator.stages_schema("part"))
     assert "pages_of_their_own" not in orchestrator.stages_view(BEND_TEST, "part", sized=True) and "pages_of_their_own" not in orchestrator.stages_view(ASK, "wing")
     schema = orchestrator.stages_schema("part", part_held=False)
-    assert "opens" in schema["required"] and schema["properties"]["opens"] == {"anyOf": [{"type": "string", "enum": ["coupon"]}, {"type": "null"}]}
+    assert "opens" in schema["required"] and schema["properties"]["opens"] == {"anyOf": [{"type": "string", "enum": ["coupon", "joint"]}, {"type": "null"}]}
     assert_within_limits(schema)
+
+    # a bonded joint asked on its own is the joint page's work (amendment 32), in whatever words the joining is said
+    joined = orchestrator.check_stages({**OPEN_PAGE, "opens": "joint"}, JOINT_ALONE, "part", part_held=False)
+    assert joined.ok and (joined.opens, joined.stages, joined.question) == ("joint", [], None), joined.reasons
+    assert orchestrator.opens_of("done", orchestrator.OPENS_REASON["joint"]) == "joint"
+    assert not orchestrator.check_stages({**OPEN_PAGE, "opens": "joint"}, JOINT_ALONE, "part").ok, "never once a part is held"
 
     for plain_lines in (False, True):  # the second read of a list (amendment 19) holds it to the same
         kept = orchestrator.check_stages(OPEN_PAGE, BEND_TEST, "part", part_held=False, plain_lines=plain_lines)

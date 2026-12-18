@@ -2915,6 +2915,21 @@
    "source": "made up for ADR-0191 amendment 21: a test of a specimen said with no part yet goes whole to the coupon page"
   },
   {
+   "ask": "A brass tongue meets a glass/epoxy strip in two ledges of 12 mm, a 0.15 mm film between them: 70 GPa and 24 GPa, the film 600 MPa in shear and good for 25 MPa. At 90 N/mm, how hard is the film worked at each ledge's ends?",
+   "kind": "value",
+   "style": "loose",
+   "page": "workspace",
+   "route": "stages",
+   "live": {
+    "judge": "Two adherends joined by an adhesive film over two steps, asked for the film's shear stress, with no part to draw: it opens the joint page with no stage and no question; no CAD stage draws a strip and no Repair stage takes it",
+    "stages": {
+     "state": "opens",
+     "page": "joint"
+    }
+   },
+   "source": "made up for ADR-0191 amendment 32: a bonded joint asked on its own with no part yet goes whole to the joint page"
+  },
+  {
    "ask": "Laminate bar, 20 mm wide, [0]16 carbon/epoxy, sitting on two lower pins 120 mm apart while two upper pins 40 mm apart push down with 600 N in total; what is the stress between the inner pins?",
    "kind": "value",
    "style": "loose",

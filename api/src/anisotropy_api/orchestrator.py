@@ -100,6 +100,12 @@ OPENS: dict[str, str] = {
     "coupon": ("A test of a specimen by a test method: a strip cut from a laminate and loaded as a test machine loads it (pulled, "
                "pushed, sheared, or bent on supports), with its sizes, layup and load stated. The one model has no test method's "
                "supports or fixture. The coupon page sets up the tests it runs (`runs`) and says plainly which others it does not run yet."),
+    "joint": ("A bonded joint asked on its own, with no part to draw: two adherends joined by an adhesive over one lap or over "
+              "steps, however the joining is said (bonded, glued, stepped onto, spliced), stated by each step's length or where it "
+              "ends, each adherend's thickness there and its modulus, the adhesive's thickness, shear modulus and shear strength, "
+              "and a load, and asked for the adhesive's shear stress, the load at its elastic limit or the load each adherend "
+              "carries along the joint. The joint page works it by hand on the shear-lag model. Walls of a part bonded along a lap, "
+              "where the part's own shape is to be drawn and solved, are worked here."),
 }
 
 
