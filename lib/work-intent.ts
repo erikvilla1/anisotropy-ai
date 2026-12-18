@@ -69,13 +69,14 @@ export function readRepair(text: string): "start" | "about" | null {
 const JOINT = /\b(bonded ((step(ped)?|lap(ped)?) )?(j(oi|io)nts?|splices?|laps?|connections?)|step(ped)? j(oi|io)nts?|adhesive(ly bonded)? j(oi|io)nts?|(single|double|step(ped)?)[- ]?lap(ped)?( (j(oi|io)nts?|splices?))?|lap[- ](j(oi|io)nts?|splices?)|(butt )?strap j(oi|io)nts?|adherends?)\b/i;
 
 /** A bonded joint said without its name: one part bonded to, into or onto another over steps or a lap, in a statement that also names
- * the adhesive, the glue line or the bondline, or the shear-lag calculation of one ("a lug bonded into a skin over three steps,
- * glue line 0.2 mm"). The two halves keep a coupon's bonded tabs, or a load put on in steps, from reading as a joint. */
-const BONDED_TO = /\bbonded\s+(?:(?:in|on)?to|together|along|over|through|by|with)\b/i;
+ * the adhesive, the glue, its line or layer, or the shear-lag calculation of one ("a lug bonded into a skin over three steps,
+ * glue line 0.2 mm"), the joining said as bonded, glued, cemented, stuck, spliced, lapped, or stepped onto or into the other. The two halves keep a coupon's bonded tabs, or a load put on in steps, from reading as a joint. */
+// "stepped" joins only onto or into a part: a load stepped up to a value, or stepped through its levels, joins nothing
+const BONDED_TO = /\b(?:(?:bonded|glued|cemented|adhered|stuck|spliced|lapped)\s+(?:(?:in|on)?to|together|along|across|over|through|by|with)|stepped\s+(?:in|on)\s?to)\b/i;
 const OVER_STEPS = /\b(?:steps?|stepped|laps?|overlaps?)\b/i;
 /** One sentence of the statement says both: a point inside a number ("0.5 mm") ends no sentence. */
 const bondedOver = (said: string): boolean => said.split(/(?<!\d)[.?!]+(?!\d)|\n+/).some((part) => BONDED_TO.test(part) && OVER_STEPS.test(part));
-const BOND_NAMED = /\b(?:adhesives?|glue[- ]?lines?|bond[- ]?lines?|shear[- ]lag)\b/i;
+const BOND_NAMED = /\b(?:adhesives?|glues?|glue[- ]?lines?|bond[- ]?(?:lines?|layers?)|shear[- ]lag)\b/i;
 const saysJoint = (said: string): boolean => JOINT.test(said) || (bondedOver(said) && BOND_NAMED.test(said));
 
 /** Whether a message asks to work on a bonded joint ("start"), only asks about one ("about"), or names none (null), by `readRepair`'s

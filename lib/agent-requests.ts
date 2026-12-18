@@ -8,7 +8,7 @@ export const REQUEST_STATES = ["staged", "working", "waiting", "question", "refu
 export type RequestState = (typeof REQUEST_STATES)[number];
 /** The pages a part's request sent before its part may go to whole, when the sentence is that page's own work (ADR-0191 amendment 21):
  * the server's closed list (`orchestrator.OPENS`). A name not here is read as none. */
-export const OPENED_PAGES = ["coupon"] as const;
+export const OPENED_PAGES = ["coupon", "joint"] as const;
 export type OpenedPage = (typeof OPENED_PAGES)[number];
 export const STAGE_STATES = ["planned", "waiting", "done", "skipped", "failed"] as const;
 export type StageState = (typeof STAGE_STATES)[number];

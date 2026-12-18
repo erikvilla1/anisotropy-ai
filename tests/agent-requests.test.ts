@@ -146,6 +146,7 @@ test("a request asked before its part that is a page's own work names that page 
   const read = readAgentRequest(opened);
   assert.deepEqual([read.state, read.opens, read.stages, read.question], ["done", "coupon", [], null]);
   assert.equal(readAgentRequest({ ...opened, opens: "wing" }).opens, null, "a page the page does not know opens nothing");
+  assert.equal(readAgentRequest({ ...opened, opens: "joint" }).opens, "joint", "a bonded joint asked on its own goes to the joint's page (amendment 32)");
   assert.equal(readAgentRequest({ ...opened, opens: undefined }).opens, null, "an older answer opens nothing");
   assert.equal(at("staged").opens, null);
 });

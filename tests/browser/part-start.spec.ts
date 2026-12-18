@@ -248,6 +248,26 @@ test("a test of a specimen said in words the start box does not read reaches the
   expect(after).toEqual([]);
 });
 
+test("a bonded joint said in words the start box does not read reaches the part's page, whose stage list sends it whole to the joint page (ADR-0191 amendment 32)", async ({ page }) => {
+  // the coupon's request as the API answered it, with the joint's page and a made-up joint in its place
+  const opened = { ...JSON.parse(readFileSync("tests/fixtures/orchestrator/part-request-opens.json", "utf8")).opened, opens: "joint",
+    ask: "A brass tongue meets a glass/epoxy strip in two ledges of 12 mm, a 0.15 mm film between them. At 90 N/mm, how hard is the film worked?" };
+  await api(page, () => PROPOSED);
+  const requested: Record<string, unknown>[] = [];
+  await page.route(/\/v1\/(workspace\/assistant|part-requests.*)$/, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+    if (path === "/v1/part-requests") { requested.push(request.postDataJSON()); return json(opened); }
+    return route.fulfill({ status: 500, body: "nothing more is asked of the request" });
+  });
+  await startWith(page, opened.ask);
+  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect.poll(() => requested).toEqual([{ ask: opened.ask }]);
+  await expect(page.getByTestId("joint-assistant")).toContainText(opened.ask); // the whole statement is left for the joint's assistant
+});
+
 test("with that switch off, a statement that names no section is offered the three sections as before (ADR-0206 amendment 33)", async ({ page }) => {
   await api(page, () => PROPOSED);
   const requested: string[] = [];

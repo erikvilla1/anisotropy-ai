@@ -365,6 +365,13 @@ test("a bonded joint is known however it is said, and the part it names first do
   assert.equal(namedDesignStarts(named, "wing rib", route), false);
   assert.equal(namedDesignStarts("a wing rib with a 450 mm chord", "wing rib", route), true, "a part of the library is still that part");
 
+  // the joining said with another verb (amendment 14): glued, stuck, spliced, or stepped onto or into the other part
+  for (const joined of ["An aluminium fitting is glued onto a glass strap over two steps. The glue is 0.15 mm thick.",
+    "A titanium tongue is stepped into a carbon panel. Adhesive 0.1 mm, 28 MPa in shear.",
+    "Two strips spliced together along a lap of 30 mm with a 0.2 mm bond layer."]) assert.equal(readJoint(joined), "start", joined);
+  for (const not of ["a coupon with glued tabs, the load stepped up to 5 kN in four steps", "the adhesive is cured, then the load is stepped through three levels"])
+    assert.equal(readJoint(not), null, not);
+
   assert.deepEqual(jointPositions("the shear stress at stations 0, 8 and 16"), [{ x: 0 }, { x: 8 }, { x: 16 }]);
   assert.deepEqual(jointPositions("each step in 4 stations"), []);
   assert.equal(jointQuestion("the force remaining in the left laminate at stations 8 and 16"), "place");
