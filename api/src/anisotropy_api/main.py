@@ -7163,6 +7163,19 @@ def answer_result_question(asked: ResultAnswerRequest, actor: Actor, request: Re
                     calls=calls)
 
 
+def _library_for_question(request: Request, actor: str, question: str) -> list[dict[str, Any]] | None:
+    """The library's designs a question asked before a setup is shown (ADR-0214 amendment 7): what `find_designs` answers for its words
+    among those the requester may see, as `part_start.shown_designs` gives them; an empty list when none is close, None when the library
+    cannot be read (the question is then answered from the theory pages alone, as before)."""
+    try:
+        found, _ = part_start.library_for(question, engine=_designs_engine(request), actor=actor,
+                                          user_email=getattr(request.state, "user_email", None))
+    except (ValueError, SQLAlchemyError) as exc:
+        print(f"the design library was not read for a question: {type(exc).__name__}", flush=True)
+        return None
+    return part_start.shown_designs(found)
+
+
 @app.post("/v1/workspace/questions", response_model=GeneralAnswerResponse)
 def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request: Request, response: Response) -> GeneralAnswerResponse:
     """A question asked in the FEA section before anything is set up, answered in words (ADR-0124): from the sections of our theory pages
@@ -7173,6 +7186,7 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
     assistant = _assistant(request, actor)
     kinds = list(dict.fromkeys(asked.kinds))
     found = [section for section, _ in find_theory(asked.question, limit=SECTIONS_SHOWN)]
+    designs = _library_for_question(request, actor, asked.question)
     calls: list[ModelCall] = []
 
     def named(sections) -> list[TheorySource]:
@@ -7182,11 +7196,12 @@ def answer_general_question(asked: GeneralQuestionRequest, actor: Actor, request
         if past_jobs.asks_about_past_jobs(asked.question):  # no page looks past jobs up yet: said so, and no model is asked (ADR-0222 amendment 8)
             return GeneralAnswerResponse(run_id=None, writer="template", model=None, prose=list(past_jobs.NOT_LOOKED_UP_HERE), sources=[],
                                          covered=False, withheld=False, reason=None, start=None)
-        reading = _billed(calls, assistant.answer_general(general_view(asked.question, found, kinds), general_schema([s.id for s in found], kinds)))
+        reading = _billed(calls, assistant.answer_general(general_view(asked.question, found, kinds, designs),
+                                                          general_schema([s.id for s in found], kinds, [d["design"] for d in designs or []])))
         if reading.raw is None:
             return GeneralAnswerResponse(run_id=None, writer=reading.writer, model=None, prose=[], sources=named(found), covered=False, withheld=False,
                                          reason=reading.reason, start=None)
-        kept = general_guard(reading.raw, asked.question, found, kinds)
+        kept = general_guard(reading.raw, asked.question, found, kinds, designs)
         if not kept.prose:  # set aside by the guard: no prose of the model's is shown, and the page says where to read
             return GeneralAnswerResponse(run_id=None, writer="template", model=None, prose=[], sources=named(found), covered=False,
                                          withheld=kept.withheld, reason=kept.reason, start=kept.start)

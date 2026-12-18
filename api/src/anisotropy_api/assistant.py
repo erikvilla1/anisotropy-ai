@@ -222,7 +222,8 @@ ANSWER_SYSTEM = (
 
 # A question asked in the FEA section before anything is set up (ADR-0124), or of a coupon with no result yet (ADR-0121 amendment 5): no
 # result, so the model is shown the sections of our theory pages the question found and the kinds of work the page offers; the number
-# guard then reads the answer against the question alone.
+# guard then reads the answer against the question alone. The design library's designs close to the question come too, under their rule,
+# and their named sizes may be said back (ADR-0214 amendment 7).
 GENERAL_SYSTEM = (
     "You answer an engineer's question in the finite element section of a composite analysis workspace, before any model is set up. You "
     "are given the question, sections of the product's own theory pages, each with an id, and the kinds of work the workspace can set up. "
@@ -234,7 +235,9 @@ GENERAL_SYSTEM = (
     "what it means; a ply may be named by its angle, as the 90-degree ply. Do not name or number a section in the answer; list in 'sections' the ids of those your answer rests on, and the page "
     "names them. Set 'covered' to true only when those sections answer the question. When they do not, set it to false, say in one "
     "sentence that the theory pages do not cover it yet, and give no answer of your own. Set 'start' to the kind of work the engineer "
-    "asks to set up or to analyse, when the question asks for one of those offered, and to 'none' otherwise. Do not use markdown." + VOICE + DECIDES
+    "asks to set up or to analyse, when the question asks for one of those offered, and to 'none' otherwise. Do not use markdown. "
+    "When you are also given library_designs, the product's design library, follow its rule: a question about the library's designs is "
+    "answered from them, not from the sections, and their named sizes may be written as they are listed." + VOICE + DECIDES
 )
 
 

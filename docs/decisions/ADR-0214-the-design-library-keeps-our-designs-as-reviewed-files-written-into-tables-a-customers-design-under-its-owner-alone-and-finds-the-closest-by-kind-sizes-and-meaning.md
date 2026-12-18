@@ -273,3 +273,20 @@ rebuilt from its own file already states its airfoil as three shares of its chor
     (ADR-0215).
   - `fea/tests/test_part_rebuild.py`: an airfoil outline cut by notches is not rebuilt from a file yet (the notch's straight sides
     break the curve fit), so the notched version says why. The box spar version is rebuilt and proved.
+
+## Amendment 7, 2026-12-18 (a question asked before a setup is shown the library's designs close to its words; within the founder's approval of the plan)
+
+**Context.** The answer checker ran the `design-library` bank on main (2026-12-18): 2 hold, 12 fail, one cause. Every question the start page sends to a general answer was answered "The theory pages do not cover that yet". That covers "do we have a C-channel in the design library?", "find me a design like a hat stringer", "is there a starting design for an I-beam 2 m long?" and the rib, box beam, L-plate and Z stiffener questions. `/v1/workspace/questions` (ADR-0124) showed the model only the theory sections the words find. The model never saw `find_designs`, so it could not know that the library holds a C-channel.
+
+**Options.**
+- Send every question that names a design to the part page. Rejected: "do we have ..." asks what the library holds, not to draw a part, and the start page already routes a statement of a part (amendment 5 of ADR-0215).
+- A fixed answer listing the designs found, with no model. Rejected: it cannot tell a question of theory that happens to name a beam from a question about the library.
+- Show the model the designs found beside the sections, under a rule. Chosen.
+
+**Decision.**
+- The endpoint asks `part_start.library_for` for the question's words and shows the designs found as `part_start.shown_designs` gives them, under `library_designs` with its rule (`general_answers.LIBRARY_DESIGNS_RULE`). Each design is shown by its id, its name, what it is and its named sizes. When none is close, an empty list is shown, so "a design for a drone motor arm" is answered that the library has none. When the library cannot be read, nothing of it is shown and the answer comes from the theory pages as before.
+- The rule: a question about the library's designs is answered from them, the closest named first; its named sizes may be given as listed; a size the question gives is the engineer's. When none fits, the answer says so, and no design is invented. A question of theory is answered from the sections, as before.
+- The schema gains `designs`, an enum of the ids shown. The guard keeps a design named only if it was shown, and `covered` needs a section or a design. The number guard reads the shown designs' sizes as numbers the answer may hold, beside the question's; any other number is still set aside.
+- The system prompt gains one sentence pointing at the rule. The response is unchanged: the page shows the prose as before.
+
+**Evidence.** `api/tests/test_general_answers.py`: the C-channel question finds the C-channel (400, 60, 30 mm). The model is shown it under the rule, and an empty list when none is close. An answer giving its sizes stands and is covered by the design. A size it does not have (75 mm) is set aside, and so is the same answer when no design was shown. A design not shown is dropped. With the library unread, the theory pages alone are shown. The real-model check is owed: the 12 general-route questions of `design-library.json`, re-asked by the answer checker once this is on main.

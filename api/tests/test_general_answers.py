@@ -8,7 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from anisotropy_api.assistant import GENERAL_SYSTEM, ClaudeAssistant, TemplateAssistant
-from anisotropy_api.general_answers import NONE, general_guard, general_schema, general_view
+from anisotropy_api import part_start
+from anisotropy_api.general_answers import LIBRARY_DESIGNS_RULE, NONE, general_guard, general_schema, general_view
 from anisotropy_api.main import app
 from anisotropy_api.result_answers import MAX_ANSWER, SECTIONS_SHOWN
 from anisotropy_api.schemas import MAX_MESSAGE
@@ -141,7 +142,8 @@ def test_the_endpoint_returns_the_answer_the_guard_keeps_and_the_kind_named(monk
     body = client.post("/v1/workspace/questions", json={**ASKED, "kinds": ["coupon", "coupon"]}).json()
     assert body["writer"] == "anthropic" and body["prose"] == [GOOD] and body["covered"] is True and body["start"] == "coupon"
     assert [s["id"] for s in body["sources"]] == [first]
-    assert json.loads(stub.calls[0]["messages"][0]["content"]) == general_view(ASKED["question"], PAGES, ["coupon"])  # each kind once
+    # each kind once; the library holds no design close to a shell element, and the model is told so (ADR-0214 amendment 7)
+    assert json.loads(stub.calls[0]["messages"][0]["content"]) == general_view(ASKED["question"], PAGES, ["coupon"], [])
     assert stub.calls[0]["output_config"]["format"]["schema"]["properties"]["start"]["enum"] == ["coupon", NONE]
 
 
@@ -182,3 +184,70 @@ def test_a_question_is_recorded_with_the_kinds_offered_and_the_model(recording, 
     run = recording.get(f"/v1/runs/{body['run_id']}").json()
     assert run["endpoint"] == "/v1/workspace/questions" and run["inputs"] == ASKED
     assert run["llm_provider"] == "anthropic" and run["llm_model_version"] == "claude-opus-5-5" and run["response"]["prose"] == [GOOD]
+
+
+# --------------------------------------------------------------------------------------------- the design library (ADR-0214 amendment 7)
+# The answer checker's design-library bank (2026-12-18): every question asked on the start page of what the library holds was answered
+# "The theory pages do not cover that yet", because the model was shown the theory pages alone.
+
+CHANNEL_ASKED = "do we have a C-channel in the design library?"
+CHANNEL = part_start.shown_designs(part_start.library_for(CHANNEL_ASKED)[0])
+CHANNEL_ANSWER = ("Yes, the library has a C-channel. It is a flat web with two equal flanges turned the same way, drawn 400 mm long "
+                  "with a 60 mm web and 30 mm flanges, each yours to change.")
+
+
+def designs_raw(answer=CHANNEL_ANSWER, designs=("c-channel",), covered=True):
+    return {"answer": answer, "sections": [], "designs": list(designs), "covered": covered, "start": NONE}
+
+
+def test_the_library_finds_the_channel_the_question_names():
+    assert [d["design"] for d in CHANNEL] == ["c-channel"]
+    assert {size["name"]: size["value"] for size in CHANNEL[0]["sizes"]} == {"length_mm": 400.0, "web_mm": 60.0, "flange_mm": 30.0}
+
+
+def test_the_model_is_shown_the_designs_found_by_name_what_each_is_and_its_named_sizes_under_their_rule():
+    view = general_view(CHANNEL_ASKED, [], [], CHANNEL)
+    assert view["library_designs"]["rule"] == LIBRARY_DESIGNS_RULE
+    [shown] = view["library_designs"]["designs"]
+    assert shown["id"] == "c-channel" and shown["name"] == "C-channel" and "web" in shown["is"]
+    assert shown["sizes"][1] == {"name": "web_mm", "is": CHANNEL[0]["sizes"][1]["is"], "value": 60.0, "unit": "mm"}
+    assert general_view(CHANNEL_ASKED, [], [], [])["library_designs"]["designs"] == []  # none close is said, so no design is invented
+    assert "library_designs" not in general_view(CHANNEL_ASKED, [], [])  # the library unread: nothing of it
+    schema = general_schema([], [], ["c-channel"])
+    assert schema["properties"]["designs"]["items"]["enum"] == ["c-channel"] and "designs" in schema["required"]
+    assert "designs" not in general_schema([], [], [])["properties"]
+
+
+def test_an_answer_from_a_design_stands_with_its_named_sizes_and_is_covered_by_it():
+    kept = general_guard(designs_raw(), CHANNEL_ASKED, [], [], CHANNEL)
+    assert kept.prose and not kept.withheld and kept.covered and kept.designs == ("c-channel",) and kept.sources == ()
+
+
+def test_a_size_the_design_does_not_have_is_still_set_aside_and_a_design_not_shown_is_dropped():
+    made_up = general_guard(designs_raw(CHANNEL_ANSWER.replace("60 mm", "75 mm")), CHANNEL_ASKED, [], [], CHANNEL)
+    assert made_up.prose == () and made_up.withheld and "75" in made_up.reason and "designs' sizes" in made_up.reason
+    other = general_guard(designs_raw("Yes, there is a hat stringer.", designs=("hat-stringer",)), CHANNEL_ASKED, [], [], CHANNEL)
+    assert other.designs == () and not other.covered  # named nothing shown: no design covers it
+    unshown = general_guard(designs_raw(), CHANNEL_ASKED, [], [])  # the same answer with no design shown: its sizes are its own
+    assert unshown.withheld and "400" in unshown.reason
+
+
+def test_the_endpoint_shows_the_model_the_library_and_keeps_an_answer_from_a_design(monkeypatch):
+    stub = StubClient(json.dumps(designs_raw()))
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("m", client=stub), raising=False)
+    body = client.post("/v1/workspace/questions", json={"question": CHANNEL_ASKED, "kinds": ["coupon"]}).json()
+    assert body["prose"] and body["covered"] is True and body["withheld"] is False and body["writer"] == "anthropic"
+    shown = json.loads(stub.calls[0]["messages"][0]["content"])
+    assert [d["id"] for d in shown["library_designs"]["designs"]] == ["c-channel"]
+    assert stub.calls[0]["output_config"]["format"]["schema"]["properties"]["designs"]["items"]["enum"] == ["c-channel"]
+    assert "library_designs" in instructions(stub.calls[0])  # the system prompt names the rule's place
+
+
+def test_a_question_is_answered_from_the_theory_pages_alone_when_the_library_cannot_be_read(monkeypatch):
+    def unread(*args, **kwargs):
+        raise ValueError("no library")
+    monkeypatch.setattr(part_start, "library_for", unread)
+    stub = StubClient(json.dumps(raw(sections=(PAGES[0].id,))))
+    monkeypatch.setattr(app.state, "assistant", ClaudeAssistant("m", client=stub), raising=False)
+    body = client.post("/v1/workspace/questions", json=ASKED).json()
+    assert body["prose"] == [GOOD] and "library_designs" not in json.loads(stub.calls[0]["messages"][0]["content"])
