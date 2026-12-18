@@ -353,3 +353,25 @@ def test_a_sine_pressures_peak_named_by_a_symbol_is_read_from_its_sentence():
         refused = kept(value, quote, distribution)
         assert not refused.loads and "not a number the quoted words write" in refused.dropped[0]["reason"], (value, refused.dropped)
 
+
+
+TABBED = [*REGIONS, {"name": "Tab-Bottom", "kind": "area"}, {"name": "Tab-Top", "kind": "area"}]
+
+
+def test_a_pressure_whose_sentence_names_the_face_stands_though_its_quote_is_the_formula_alone():
+    """ADR-0101 amendment 10: on a plate with tabs the face is not its only area, so a pressure quoted from its formula on stands where
+    the sentence it stands in names the face and no other area; a sentence naming no area, or a tab as well, still drops it."""
+    message = ("Load: push the top surface down with p = p0 sin(pi x / 90 mm) sin(pi y / 140 mm), where p0 = 6 kPa at the middle. "
+               "Linear and elastic.")
+    quote = "p = p0 sin(pi x / 90 mm) sin(pi y / 140 mm), where p0 = 6 kPa"
+    raw = {"supports": [], "loads": [dict(load("Face", "pressure", "6", "kPa", quote), distribution="sine")]}
+    kept = plate_guard(raw, message, offer(regions=TABBED))
+    assert kept.dropped == []
+    assert [(l["region"], l["value"], l["unit"], l.get("distribution")) for l in kept.loads] == [("Face", "0.006", "MPa", "sine")]
+    for other in ("Load: push down with p = p0 sin(pi x / 90 mm) sin(pi y / 140 mm), where p0 = 6 kPa at the middle.",
+                  "Load: push the face and the top tab down with p = p0 sin(pi x / 90 mm) sin(pi y / 140 mm), where p0 = 6 kPa at the middle."):
+        dropped = plate_guard(raw, other, offer(regions=TABBED))
+        assert dropped.loads == [] and [d["reason"] for d in dropped.dropped] == ["the quoted words do not name Face, and it is not where you clicked"]
+    # a force is not taken from its sentence: an edge's force names its edge in its own words
+    force = {"supports": [], "loads": [load("Face", "force", "6", "N", "6 N", direction="z")]}
+    assert plate_guard(force, "Push the top surface down with 6 N.", offer(regions=TABBED)).loads == []
