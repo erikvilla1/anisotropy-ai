@@ -29,7 +29,7 @@
     "n": 2,
     "role": "Report",
     "tool": "answer",
-    "line": "Answer: what does the hand answer leave out?",
+    "line": "Answer: what does the hand answer leave out? (read as: the largest shear stress)",
     "quote": "the hand answer",
     "regions": [],
     "change": {

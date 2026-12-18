@@ -34,4 +34,7 @@ writes, and with what it is made of. State the units when the sentence works in 
 number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it
 writes none; never convert, compute, round, complete or guess a number. When the sentence leaves out a value the joint needs, or
 its words fit two readings (such as which adherend the load comes in through, or which end the steps are counted from), plan
-nothing and ask one short question naming what is missing or the readings; otherwise the question is null.
+nothing and ask one short question naming what is missing or the readings; otherwise the question is null. A question that
+only names a value the joint already holds as written (its load, a thickness) states nothing: it is an answer alone, with no
+describe step. A sentence that is not about the joint or its result at all is not asked about: plan nothing, ask nothing, and
+list its words as not read.

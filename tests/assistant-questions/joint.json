@@ -802,7 +802,7 @@
       "answer"
      ]
     },
-    "judge": "A describe step with axis.from load_out (the right laminate is the load-out adherend, so x = 0 is where it carries the whole load) and each step stated by its two positions as written, numbered from the joint's start: step 4 from 0 to 10, step 3 from 10 to 18, step 2 from 18 to 26, step 1 from 26 to 32. No step length worked out by the plan appears in a stated value (the lengths shown in the step's line after \"so\" are the engine's and are right). Then an answer step whose question keeps the three positions x = 0, 10 and 32 as written. No question back asking for lengths; a question back is acceptable only if it asks which adherend the thick end belongs to."
+    "judge": "A describe step with axis.from load_out (the right laminate is the load-out adherend, so x = 0 is where it carries the whole load) and each step stated by its two positions as written, numbered from the joint's start: step 4 from 0 to 10, step 3 from 10 to 18, step 2 from 18 to 26, step 1 from 26 to 32. No step length worked out by the plan appears in a stated value (the lengths shown in the step's line after \"so\" are the engine's and are right). Then an answer step whose question keeps the three positions x = 0, 10 and 32 as written. No question back asking for lengths. One question back is acceptable: which adherend the right laminate is, or which adherend the thick end belongs to (the planner is not shown the names the joint holds, so it cannot know which adherend the engineer's name means)."
    },
    "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
   },

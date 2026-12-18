@@ -33,6 +33,10 @@ JOINT_ARGS = ("stated", "whole", "question", "asks")
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
 JOINT_ASKS = ("limit", "peak", "stations", "forces", "steps", "place", "outside", "whole")
+# How the question was read, said after it in the answer step's line, so the engineer sees it before approving.
+ASKS_WORDS = {"limit": "the elastic limit load", "peak": "the largest shear stress", "stations": "the shear stress at the steps' ends",
+              "forces": "each adherend's load at the steps' ends", "steps": "the load each step passes", "place": "at the place asked",
+              "outside": "what the calculation leaves out", "whole": "the result as a whole"}
 JOINT_REPORTED = ("answer", "check")  # the server makes the description at the approval; the page answers each question and runs the check
 
 # What each path is, in the model's words: `<n>` is a step or an adhesive by its number from 1, or `all` for every one.
@@ -429,7 +433,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     stands = joint  # the joint a check is made of: the one the description leaves
     for index, tool, typed, quote in planned:
         if tool == "answer":
-            kept.append(_step(0, "Report", tool, answer_line(typed[0]), quote=quote, question=typed[0], change={"asks": typed[1]}))
+            kept.append(_step(0, "Report", tool, f"{answer_line(typed[0])} (read as: {ASKS_WORDS[typed[1]]})", quote=quote, question=typed[0],
+                              change={"asks": typed[1]}))
             continue
         if tool == "check":
             try:
