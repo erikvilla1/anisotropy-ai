@@ -203,3 +203,14 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 **Decision.** Option 2, in `planner.thickness_tilts`, applied to a plan's hold steps.
 
 **Evidence.** `api/tests/test_planner_hold_thickness.py`, all made-up statements. Two edges held across the full thickness gain the tilt about x (slide along y) and the tilt about y (slide along x), and their lines say so. The same holds without the words, or with "through the thickness" in another sentence, are kept as written. A hold out of plane alone gains nothing. The planner, orchestrator, plate-proposal and bank tests pass (479).
+
+## Amendment 10, 2026-12-17 (a pressure's area named by the sentence its quote stands in; not yet confirmed by the founder)
+
+**Context.** Found by the real-model check of the plate bank, 2026-12-17: a sine pressure stated as "press the upper face down with q = q0 sin(...) sin(...), where q0 = ..." was read with its formula as the quote. On a plate with tabs the face is not the only area, so the rule that a pressure on the plate's only area stands (amendment 6) did not apply, and the load was dropped: "the quoted words do not name Face". The sentence names the face; the quote only starts after it.
+
+**Options.** (a) Tell the model to quote from the region's name on: rejected alone, the model already quotes what writes the value, and a quote with the sine's whole formula is what amendment 7 asks for. (b) A pressure on an area stands where the sentence its quote stands in names that area and no other area on offer: chosen. It follows amendments 7 and 8, which read a sine and its peak from the same sentence. A force is not read this way: its region and direction are words of its own quote.
+
+**Decision.** `plate_proposals.plate_guard`: a pressure whose quote does not name its area, on no click, stands when `sentence_of(message, quote)` names the area (`_names`) and names no other area on offer. A sentence that names no area, or names a tab too, still drops it with the reason as before.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_proposals.py`: 79 pass; the new test (a made-up plate with tabs, a sine pressure on "the top surface") fails without the change. What a real model makes of the bank's question: UNVERIFIED until the Assistant check runs again.
+
