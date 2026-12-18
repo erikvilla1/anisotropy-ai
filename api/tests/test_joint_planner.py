@@ -441,3 +441,32 @@ def test_a_name_is_the_words_before_the_clause_that_describes_it():
     assert not reasons
     assert [entry["value"] for entry in out] == ["Adhesive A", "The strap", "Epoxy Film", "titanium fitting"]
     assert jp._name_only("is a paste") == "is a paste"  # nothing before the clause: left as written
+
+
+def test_steps_given_by_positions_are_stated_as_written_and_the_engine_works_the_lengths_out():
+    # amendment 12 (test values only): a joint dimensioned from the load-out adherend's full-load end, its steps as ranges; and one
+    # whose steps are given by where each finishes. No length here is a number the sentence writes, and none is asked for.
+    ask = ("A strap of 70 GPa is bonded into a fitting of 200 GPa over two steps, x measured from the fitting's root. From x = 0 to 9 mm: "
+           "fitting 3 mm, strap 1 mm. From x = 9 to 23 mm: fitting 1 mm, strap 3 mm. Adhesive 0.2 mm thick, 1000 MPa in shear. Load 80 N/mm.")
+    stated = [said("axis.from", "load_out", ""), said("adherends.load_in.modulus", "70", "GPa"), said("adherends.load_out.modulus", "200", "GPa"),
+              said("steps.count", "two", ""),
+              said("steps.2.from", "0", ""), said("steps.2.to", "9", "mm"), said("steps.2.load_out_thickness", "3", "mm"), said("steps.2.load_in_thickness", "1", "mm"),
+              said("steps.1.from", "9", ""), said("steps.1.to", "23", "mm"), said("steps.1.load_out_thickness", "1", "mm"), said("steps.1.load_in_thickness", "3", "mm"),
+              said("adhesives.count", "1", ""), said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_modulus", "1000", "MPa"),
+              said("applied.load", "80", "N/mm")]
+    out = checked(plan(step("describe", ask, whole=True, stated=stated)), ask)
+    assert out.ok, out.reasons
+    table = jp.described(held(), [{**out.steps[0], "state": "planned"}])
+    assert [row["length"] for row in table["steps"]] == [14, 9] and table["axis"] == {"from": "load_out"}
+    assert "step 1: from 9 mm, to 23 mm, so 14 mm long" in out.steps[0]["line"] and "positions measured from the load-out end" in out.steps[0]["line"]
+    assert jp._held(table)["positions"] == {"measured_from": "load_out"}
+    # a length worked out by the model is still not a number the sentence writes
+    worked = [entry for entry in stated if ".from" not in entry["path"] and ".to" not in entry["path"]] + [said("steps.1.length", "14", "mm"), said("steps.2.length", "9", "mm")]
+    refused = checked(plan(step("describe", ask, whole=True, stated=worked)), ask)
+    assert not refused.ok and any("14 is not a number the sentence writes" in reason for reason in refused.reasons)
+    assert not checked(plan(step("describe", ask, whole=True, stated=[said("axis.from", "the root", "")] + stated[1:])), ask).ok
+
+    ends = "Make the two steps finish at 5 and 12 mm from the start."
+    out = checked(plan(step("describe", ends, whole=False, stated=[said("steps.1.to", "5", ""), said("steps.2.to", "12", "mm")])), ends)
+    assert out.ok, out.reasons
+    assert [row["length"] for row in jp.described(held(), [{**out.steps[0], "state": "planned"}])["steps"]] == [5, 7]

@@ -6,6 +6,7 @@ import {
   adherendName, adhesiveLine, adhesiveName, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline, jointTotals, meshesTable,
   NOT_A_STRENGTH, stateOf, stepLoadsTable,
   type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointState, type JointTable, type JointTableShown,
+  ownAxis, positionHead, positionOf,
 } from "@/lib/joint";
 import { readSolidView } from "@/lib/joint-solid";
 import { JointSolid3D } from "./joint-solid-3d";
@@ -101,7 +102,7 @@ function ShearChart({ report, basis }: { report: JointReport; basis: Basis }) {
         {boundaries.map((b, k) => (
           <g key={k}>
             <line x1={X(b.x)} x2={X(b.x)} y1={top} y2={height - bottom} className="repair-boundary" />
-            <text x={X(b.x)} y={height - bottom + 15} textAnchor={k === 0 ? "start" : k === boundaries.length - 1 ? "end" : "middle"} className="wing-label wing-label-small">{shown(b.x, 3)}</text>
+            <text x={X(b.x)} y={height - bottom + 15} textAnchor={k === 0 ? "start" : k === boundaries.length - 1 ? "end" : "middle"} className="wing-label wing-label-small">{shown(positionOf(b), 3)}</text>
           </g>
         ))}
         <text x={WIDTH - RIGHT} y={height - 2} textAnchor="end" className="wing-label wing-label-small">{length} from the joint&apos;s start</text>
@@ -118,7 +119,7 @@ function ShearChart({ report, basis }: { report: JointReport; basis: Basis }) {
             {adhesiveName(s.a, s.i)}{basis === "limit" ? ` at ${shown(Math.abs(s.state.load))} ${unitText(report.units.force)}` : ""}</span>
         ))}
         <span className="repair-readout" aria-live="off">{readout
-          ? readout.map((s) => `${adhesiveName(s.a, s.i)} ${shown(s.near.shear)} ${stress} at ${shown(s.near.x)} ${length}`).join(" · ") : "Point at the chart to read a value."}</span>
+          ? readout.map((s) => `${adhesiveName(s.a, s.i)} ${shown(s.near.shear)} ${stress} at ${shown(s.near.x)} ${length}${ownAxis(report) ? " from the start" : ""}`).join(" · ") : "Point at the chart to read a value."}</span>
       </p>
     </>
   );
@@ -134,11 +135,11 @@ function StationsTable({ report, basis }: { report: JointReport; basis: Basis })
     <div className="repair-scroll">
       <table className="studio-table" data-testid="joint-stations">
         <caption>The adhesive&apos;s shear stress at {report.divisions === 1 ? "both ends of every step" : `both ends of every step and where its ${report.divisions} equal parts meet`}, {basis === "load" ? "under the load stated" : "each at its own elastic limit load"}.</caption>
-        <thead><tr><th scope="col">From the start ({length})</th><th scope="col">Step</th>{shownAdhesives.map((s) => <th key={s.i} scope="col">{adhesiveName(s.a, s.i)} ({stress})</th>)}</tr></thead>
+        <thead><tr><th scope="col">{positionHead(report)}</th><th scope="col">Step</th>{shownAdhesives.map((s) => <th key={s.i} scope="col">{adhesiveName(s.a, s.i)} ({stress})</th>)}</tr></thead>
         <tbody>
           {rows.map((row, r) => (
             <tr key={r}>
-              <td>{shown(row.x)}</td>
+              <td>{shown(positionOf(row))}</td>
               <td>{row.fraction === 0 ? `${row.step}, start` : row.fraction === 1 ? `${row.step}, end` : `${row.step}, ${shown(row.fraction, 3)} along`}</td>
               {shownAdhesives.map((s) => <td key={s.i}>{shown(s.state.stations[r]?.shear)}</td>)}
             </tr>

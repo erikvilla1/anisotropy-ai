@@ -46,7 +46,9 @@ export function namedDesignStarts(text: string, named: string | null, route: (wo
   const at = nameAt(text, named);
   if (at < 0) return false;
   const before = text.slice(0, at);
-  if (readRepair(before) || readJoint(before)) return false;
+  // a bonded joint names the two parts it joins before it says how they are joined ("a lug bonded to a boom along a stepped lap"):
+  // its words anywhere in the statement make it a joint, not the part named first (ADR-0184 amendment 13)
+  if (readRepair(before) || readJoint(text)) return false;
   const ask = route(before);
   return ask.route === "workspace-pick" || (ask.route === "workspace-open" && (ask.target === "fea" || ask.target === "cad"));
 }

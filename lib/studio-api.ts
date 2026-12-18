@@ -1791,6 +1791,9 @@ export type PartCheck = { state: string; problems: { where?: string; says: strin
 export type PartResultWall = { id: string; name: string | null; lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null;
   at_mm: number[] | null; criterion: string; mode: string | null; region: string; at_hole_edge?: string | null; at_held_edge?: boolean;
   not_known?: PartNotKnown | null;
+  /** With `not_known`, the wall's lowest away from every point where the model's stress has no finite value (ADR-0182 amendment 20). */
+  away?: { lowest_strength_ratio: number | null; ply: number | null; angle_degrees: number | null; at_mm: number[] | null; mode: string | null;
+    at_held_edge?: boolean; at_free_edge?: boolean; at_hole_edge?: string | null } | null;
   /** The wall's largest ply stresses over every face it reads (ADR-0198 amendment 3): each null where no face has that sign. */
   largest_stress?: Partial<Record<PartStressKey, PartStressAt | null>> | null;
   /** The face at the wall's lowest strength ratio, with its three stresses (ADR-0198 amendment 3). */

@@ -74,10 +74,11 @@ STEPS: tuple[Tool, ...] = (
                           'plane, and so is a flat wall\'s edge simply supported in a sentence that asks for buckling, unless the words '
                           'hold it along its own line: a simple support holding a side that runs along the load would carry it. held '
                           'when the sentence names the freedoms held or left free with no simple support: "held out-of-plane only" holds '
-                          'the wall\'s normal alone, and "built in against rotation but free to slide in the plane" every freedom but the '
-                          'in-plane translations',
+                          'the wall\'s normal alone, and "built in against rotation but free to slide in the plane" the wall\'s normal and '
+                          'the turns about the two in-plane axes, never the turn about the normal, which a thin wall has not',
                 'freedoms': 'with held, the freedoms held, of x, y and z (translations along the part\'s axes) and rx, ry and rz (turns '
-                            'about them), such as ["z"] for out-of-plane only on a wall lying in x and y; [] for any other kind and tool'}),
+                            'about them), such as ["z"] for out-of-plane only and ["z", "rx", "ry"] for built in but free to slide '
+                            'in the plane, on a wall lying in x and y; [] for any other kind and tool'}),
     Tool(group=GROUP, name='force', kind='changes', fits=PART, doors=PART_PLANNER, carries='force',
          words='A force on edges, the total spread evenly along them; it takes the place of a force on the same edges along the same axis.',
          takes={'edges': 'the edge groups, by id (never a hole\'s bore)',

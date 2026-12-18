@@ -204,7 +204,7 @@ test("an answer step after a repair answers a question about the repair from it,
   const about = repairPlanAnswer("What load does the adhesive see at the repair?", done, MAP);
   assert.deepEqual([about.heading, about.more.length, about.note], ["The adhesive stays elastic at the lower skin's load at the repair.", 3, NOT_THE_STRENGTH]);
   const part = repairPlanAnswer("Which wall has the lowest strength ratio?", done, MAP);
-  assert.equal(part.heading, "W2 (Lower skin) has the lowest strength ratio, 17.2.", "asked of the part solved as it is set up");
+  assert.equal(part.heading, "Not known from this model: the lowest strength ratio by maximum stress, 17.2, is on W2 (Lower skin), where walls meet at a held edge, where the stress has no finite value.", "asked of the part solved as it is set up");
 });
 
 test("a repair step ticks with the repair's stages, ends with its line, is reported with its job, and a refused one skips what follows", () => {

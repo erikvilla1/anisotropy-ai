@@ -46,8 +46,8 @@
    {
     "edges": "the edge groups, by id: an end, the free edges of a wall, one edge of a wall's own outline (edge-W1-E2, such as a curved lower edge) or the bore of one hole (hole-W1-H1) a bolt, a pin or a spar goes through; a bore is clamped, pinned or held, never simply supported",
     "walls": "the walls whose edges in those groups are held, or null for all of them",
-    "holds": "clamped, pinned, simply supported or simply supported, free in plane, as the sentence says, in these words or the supports library's: an edge that rests or sits on a support, or is latched, is simply supported; one gripped, fixed, built in or bolted solidly or rigidly is clamped; one hinged is pinned. A simple support said free in its plane or out-of-plane only (\"simply supported, out-of-plane only\") is simply supported, free in plane, and so is a flat wall's edge simply supported in a sentence that asks for buckling, unless the words hold it along its own line: a simple support holding a side that runs along the load would carry it. held when the sentence names the freedoms held or left free with no simple support: \"held out-of-plane only\" holds the wall's normal alone, and \"built in against rotation but free to slide in the plane\" every freedom but the in-plane translations",
-    "freedoms": "with held, the freedoms held, of x, y and z (translations along the part's axes) and rx, ry and rz (turns about them), such as [\"z\"] for out-of-plane only on a wall lying in x and y; [] for any other kind and tool"
+    "holds": "clamped, pinned, simply supported or simply supported, free in plane, as the sentence says, in these words or the supports library's: an edge that rests or sits on a support, or is latched, is simply supported; one gripped, fixed, built in or bolted solidly or rigidly is clamped; one hinged is pinned. A simple support said free in its plane or out-of-plane only (\"simply supported, out-of-plane only\") is simply supported, free in plane, and so is a flat wall's edge simply supported in a sentence that asks for buckling, unless the words hold it along its own line: a simple support holding a side that runs along the load would carry it. held when the sentence names the freedoms held or left free with no simple support: \"held out-of-plane only\" holds the wall's normal alone, and \"built in against rotation but free to slide in the plane\" the wall's normal and the turns about the two in-plane axes, never the turn about the normal, which a thin wall has not",
+    "freedoms": "with held, the freedoms held, of x, y and z (translations along the part's axes) and rx, ry and rz (turns about them), such as [\"z\"] for out-of-plane only and [\"z\", \"rx\", \"ry\"] for built in but free to slide in the plane, on a wall lying in x and y; [] for any other kind and tool"
    }
   ],
   "force": [
@@ -76,7 +76,7 @@
     "edges": "the edge groups, by id (never a hole's bore)",
     "walls": "the walls whose edges in those groups carry it, or null for all of them",
     "value": "the moment as the sentence writes it",
-    "unit": "the unit written beside it, such as in-lb, lbf·in, ft-lb, N·m or N·mm",
+    "unit": "the unit written beside it, such as in-lb, lbf\u00b7in, ft-lb, N\u00b7m or N\u00b7mm",
     "direction": "the axis it turns about by the right-hand rule: +x, -x, +y, -y, +z or -z; a moment that bends a wall out of its plane turns about an axis in that plane, along the edge it is on"
    }
   ],

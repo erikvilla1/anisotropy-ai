@@ -1116,6 +1116,17 @@ def read_our_answer(model: PartModel, setup: Setup, part_map: dict, ours: OurShe
                 node = int(shell.elements[rows.element[k]][np.argmin(named[shell.elements[rows.element[k]]])])
                 meeting = sorted({str(model.wall_of[e]) for e in np.flatnonzero((shell.elements == node).any(axis=1))} - {wall["id"]})
                 entry["not_known"] = {"is": SINGULAR[kind], "walls": meeting if SINGULAR[kind] == "held joint" else []}
+                # the wall's lowest away from every such point, which the answer gives beside the one not known (ADR-0182
+                # amendment 20): read off the elements that touch none of them
+                away = None
+                for rows, rows_ratio, at_edge in ((faces, ratio, False), (edge, edge_ratio, True)):
+                    chosen = np.flatnonzero((model.wall_of[rows.element] == wall["id"]) & (beside[rows.element] == len(SINGULAR)))
+                    finite = chosen[np.isfinite(rows_ratio[chosen])]
+                    if finite.size:
+                        j = int(finite[np.argmin(rows_ratio[finite])])
+                        if away is None or rows_ratio[j] < away[0]:
+                            away = (float(rows_ratio[j]), rows, j, at_edge)
+                entry["away"] = where_read(away[1], away[2], away[3], region_index) if away is not None else None
         walls_out.append(entry)
     unrated = sorted({ply_.material for region in setup.regions for ply_ in region.plies if ply_.lamina.strengths is None and not ply_.core})
 
