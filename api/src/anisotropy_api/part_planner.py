@@ -1985,9 +1985,10 @@ def _freedom_words(freedoms: list[str]) -> str:
 
 def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, quote: str, offer: Offer, out: Typed) -> Typed:
     """A support on edges: clamped, pinned, simply supported or simply supported free in plane as the sentence names it (`HOLD_NAMED`),
-    or held in the freedoms it names alone (ADR-0171 amendment 19): "built in against rotation but free to slide in the plane" every
-    freedom but the two in-plane translations. A kind the step's own words go against is refused, naming what they say: a clamp or a
-    pin of an edge they leave free to slide, a clamp of one free to turn, a simple support (which also holds each edge along its own
+    or held in the freedoms it names alone (ADR-0171 amendment 19): "built in against rotation but free to slide in the plane" the
+    wall's normal and the turns about the two in-plane axes, never the turn about the normal, which a thin wall has not (ADR-0171
+    amendment 24; `part_rigid.held_rows`). A kind the step's own words go against is refused, naming what they say: a clamp or a pin
+    of an edge they leave free to slide, a clamp of one free to turn, a simple support (which also holds each edge along its own
     line) of edges held out of plane only, and a hold of the walls' normal alone where the words name a simple support out of plane
     only, which is the simple support free in plane: it holds the turn along each edge too (ADR-0169 amendment 18). A flat wall's edges
     simply supported in a sentence that asks for buckling are simply supported free in plane, as the buckling charts mean them, unless
@@ -2050,6 +2051,11 @@ def _hold(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, qu
     elif FREE_TO_SLIDE.search(said) and any(f in in_plane for f in freedoms) and re.search(r"\bin[\s-]+(?:its\s+|the\s+)?plane\b", said):
         out.reasons.append(f"the words leave the edges free to slide in their plane, along {_and_words(in_plane)}, and the step holds "
                            f"{_and_words([f for f in freedoms if f in in_plane])}")
+    elif (FREE_TO_SLIDE.search(said) and normal is not None and flat and f"r{AXES[normal]}" in freedoms
+          and re.search(r"\bin[\s-]+(?:its\s+|the\s+)?plane\b", said)):
+        out.reasons.append(f"the words leave the edges free to slide in their plane, and the step holds r{AXES[normal]}, the turn about "
+                           f"the wall's normal, which a thin wall has not: free to slide in its plane, an edge is held in "
+                           f"{_and_words([AXES[normal], *(f'r{a}' for a in in_plane)])} alone")
     elif FREE_TO_TURN.search(said) and any(len(f) == 2 for f in freedoms):
         out.reasons.append("the words leave the edges free to turn, and the step holds a turn")
     elif HELD_TURNS.search(said) and not any(len(f) == 2 for f in freedoms):

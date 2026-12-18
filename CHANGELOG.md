@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Fixed
+- A flat panel whose edges hold the turn about its own normal is held against turning in its plane at a corner, as when that turn is free, so a squeezed panel free to slide in its plane no longer reads a buckling factor of that turn's penalty (ADR-0169 amendment 19, proposed); and the part planner holds an edge "built in against rotation but free to slide in the plane" along the normal and in the two turns across it alone (ADR-0171 amendment 24, proposed).
 - CI installs CalculiX again when the cached packages no longer install (ADR-0114 amendment 2's cache): the fallback first finishes the half-installed packages with apt's fix-broken install and no package named, since naming the packages left the missing dependency out on 2026-12-18 and every finite element job failed before its tests.
 - A plan whose sentence counts ply angles from x names a ply its answer step asks about by the page's count from y, the angle as written beside it ("the lower -45 ply (45 counted from x)"), so the result is read in that ply and not the one the page numbers so (ADR-0088 amendment 14).
 - The `result-places` bank accepts one question back, naming both readings, when a laminate's stress along the load is asked at a height (the laminate's value takes none): the chat-answer criterion 2 allows one question where two readings give different numbers; a number of its own or a second question still fails.

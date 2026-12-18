@@ -406,11 +406,17 @@ def test_an_edge_held_out_of_plane_only_with_no_simple_support_named_is_held_in_
     assert "along z alone; free along x and y and to turn about x, y and z" in out.steps[0]["line"], out.steps[0]["line"]
 
 
-def test_built_in_against_rotation_but_free_to_slide_in_the_plane_holds_all_but_the_in_plane_moves():
+def test_built_in_against_rotation_but_free_to_slide_in_the_plane_holds_the_normal_and_the_out_of_plane_turns():
+    # a thin wall has no turn of its own about its normal: an edge free to slide in the wall's plane is held along the normal and
+    # against the two turns across it, and a step that also holds the turn about the normal is refused (ADR-0171 amendment 24)
     words = "the end at x = 0 is built in against rotation but free to slide in the plane"
-    out = _held(words, "held", ["z", "rx", "ry", "rz"], edges=("end-x-low",))
+    out = _held(words, "held", ["z", "rx", "ry"], edges=("end-x-low",))
     assert out.ok, out.reasons
-    assert "along z and against turning about x, y and z alone; free along x and y" in out.steps[0]["line"], out.steps[0]["line"]
+    assert "along z and against turning about x and y alone; free along x and y and to turn about z" in out.steps[0]["line"], \
+        out.steps[0]["line"]
+    drilled = _held(words, "held", ["z", "rx", "ry", "rz"], edges=("end-x-low",))
+    assert not drilled.ok and any("holds rz, the turn about the wall's normal, which a thin wall has not" in r
+                                  and "held in z, rx and ry alone" in r for r in drilled.reasons), drilled.reasons
     clamped = _held(words, "clamped", [], edges=("end-x-low",))
     assert not clamped.ok and any("free to slide, and a clamp holds every translation" in r for r in clamped.reasons)
     sliding = _held(words, "held", ["x", "z", "rx", "ry", "rz"], edges=("end-x-low",))

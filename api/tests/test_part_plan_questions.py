@@ -435,6 +435,20 @@ ANSWERS: dict[str, dict | None] = {
              step("point_force", "hang 3 kg from its corner at x = 200 mm, y = 80 mm", walls=["W1"], at=["200 mm", "80 mm", "0"],
                   value="3", unit="kg", direction="-z"),
              step("solve", "solve")),
+    # sides built in but free to slide in the plane: held along the normal and against the turns across it, never the turn about the
+    # normal, which a thin wall has not (ADR-0171 amendment 24)
+    "Lay up IM7/8552 [0/90]2s on all walls; the ends at x = 0 and x = 200 are simply supported, free in plane, and the sides at y = 0 "
+    "and y = 80 are built in against rotation but free to slide in the plane. Compress the panel along x on both ends: what running "
+    "load in N/mm buckles it?":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "the ends at x = 0 and x = 200 are simply supported, free in plane", edges=["end-x-low", "end-x-high"],
+                  holds="simply supported, free in plane"),
+             step("hold", "the sides at y = 0 and y = 80 are built in against rotation but free to slide in the plane",
+                  edges=["end-y-low", "end-y-high"], holds="held", freedoms=["z", "rx", "ry"]),
+             step("force", "Compress the panel along x on both ends", edges=["end-x-high"], value=None, unit="N/mm", direction="-x"),
+             step("force", "Compress the panel along x on both ends", edges=["end-x-low"], value=None, unit="N/mm", direction="+x"),
+             step("buckling", "what running load in N/mm buckles it?"),
+             step("answer", "what running load in N/mm buckles it?", question="What running load in N/mm buckles it?")),
 }
 
 
