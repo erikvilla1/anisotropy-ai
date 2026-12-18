@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Fixed
+- A sentence of several cases worked as a stage plans its next case once the first has run, as a plan alone does: the card said "Case 2 of 5 is planned next, below" and nothing came (ADR-0191 amendment 31).
 - CI installs CalculiX again when the cached packages no longer install (ADR-0114 amendment 2's cache): the fallback first finishes the half-installed packages with apt's fix-broken install and no package named, since naming the packages left the missing dependency out on 2026-12-18 and every finite element job failed before its tests.
 - A plan whose sentence counts ply angles from x names a ply its answer step asks about by the page's count from y, the angle as written beside it ("the lower -45 ply (45 counted from x)"), so the result is read in that ply and not the one the page numbers so (ADR-0088 amendment 14).
 - The `result-places` bank accepts one question back, naming both readings, when a laminate's stress along the load is asked at a height (the laminate's value takes none): the chat-answer criterion 2 allows one question where two readings give different numbers; a number of its own or a second question still fails.
