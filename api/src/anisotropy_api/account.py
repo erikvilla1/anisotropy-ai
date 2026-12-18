@@ -27,7 +27,8 @@ from .planner import decimal_points
 from .proposals import _plain, unit_named
 
 # a number as a statement writes it (the same lookbehind as `draft.WRITTEN_NUMBER`: "IM7" and "D3039" write none), and what may name it
-_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
+# with its power of ten where it is written with one ("16.0e6 psi" is one number, sixteen million)
+_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?:e[-+]?\d+(?![\w.]))?")
 _NAMED_BY = re.compile(r'\s*(%|"|[a-zµμ°]+(?:/[a-z]+)?)')
 LENGTH_MM: dict[str, Decimal] = {"mm": Decimal(1), "cm": Decimal(10), "m": Decimal(1000), "in": Decimal("25.4")}
 # the units of one quantity, each as its base unit, for a value a step states in another unit than the statement's
