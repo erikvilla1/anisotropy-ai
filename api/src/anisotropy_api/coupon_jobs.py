@@ -64,11 +64,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy import Engine
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from .processes import OWN_GROUP, run_tool, stop_tool
-from .records import (EVERYONE, claim_coupon, claim_job, coupon_owners, coupons_of, fetch_job, insert_job, insert_qa_checks, jobs_started_since, list_jobs, naming_lock,
-                      qa_rows, queue_position, running_job_of, sweep_stale, update_job)
+from .records import (EVERYONE, claim_coupon, claim_job, coupon_owners, coupons_of, fetch_job, insert_job, insert_qa_checks, jobs_started_since, list_jobs,
+                      lock_timed_out, naming_lock, owns_job, qa_rows, queue_position, running_job_of, sweep_stale, update_job, write_own_job)
 from .storage import ObjectStore, content_type, fetch_whole, input_key, job_output_key, owner_key, store_file, store_folder, store_job, sync
 
 REPO = Path(__file__).resolve().parents[3]
@@ -95,6 +95,18 @@ HEARTBEAT_S = 5.0  # a solver writes a running job's row at least this often: it
 LOOK_S = 1.0  # how often a solver looks at its running job: a new stage or file is filed and written to the row then, not at the next beat (ADR-0056 amendment 11)
 SILENT_AFTER = dt.timedelta(minutes=2)  # a running job whose solver has written nothing for this long has lost its container
 QUEUED_AFTER = dt.timedelta(hours=1)  # a job queued this long was lost by the queue or ran out of retries
+# The most a solver's job may run before the sweep stops its row whatever its heartbeat says (ADR-0056 amendment 16): the Worker's per-job
+# limit (JOB_TIMEOUT_MS, 12 minutes, worker/solver-queue.ts), the minute its stop is given (STOP_GRACE_MS) and a minute to spare, so the
+# sweep ends only a job whose solver kept beating but did not end it, as a solver the Worker could no longer reach does
+OVERRAN_AFTER = dt.timedelta(minutes=14)
+NAMING_WAIT_S = 90.0  # the longest a job waits for the naming lock; past it the job goes back to the queue (ADR-0056 amendment 16)
+SHUTDOWN_WAIT_S = 20.0  # how long a solver that is shutting down waits for its stopped job to write its own end (`shut_down`)
+# Why a solver that is shutting down stopped its job (`shut_down`): its host stops the container with SIGTERM when a release replaces it, or
+# to restart it (ADR-0056 amendment 16). scripts/check-hosted.py starts its job once more on these words (SHUT_DOWN_WORDS).
+SHUT_DOWN = ("the solver running this job was shut down before the job ended (a new release of the site, or a restart), so it did not "
+             "finish; start it again")
+# Why a solver ended a job whose row was taken from it (`write_own_job`): the sweep stopped it, past OVERRAN_AFTER or after a silence
+LOST = "the job's row was stopped while it ran (it ran too long, or its solver went silent), so it did not finish; start it again"
 SWEEP_EVERY_S = 10.0  # a process looks for lost jobs at most this often, on the requests that read jobs
 SYNC_EVERY_S = 30.0  # the API's container brings its coupons level with the store at most this often, for the list, values and check
 PART_EARLY_KEY = "part_result_early"  # a part's answer before its second solver's check ends (`anisotropy_fea.part_job.EARLY_KEY`,
@@ -421,6 +433,9 @@ class Job:
     filed: dict = field(default_factory=lambda: {"outputs": {}, "result": None})
     report: str | None = None  # the report asked for after the run (ADR-0064 amendment 3): "writing", "failed", or None
     ending: bool = False  # the run has ended and its early answer is being removed: nothing more of it is filed (`_live_files`)
+    lost: bool = False  # a solver's job whose row is no longer its own (`write_own_job`): nothing more of it is written to the row
+    worker: threading.Thread | None = field(default=None, repr=False, compare=False)  # a solver's thread that runs the job (`_solve`)
+    beat: threading.Event | None = field(default=None, repr=False, compare=False)  # set to end the job's heartbeat and its filing of files
 
     def answer(self) -> dict | None:
         """The answer in a few values once the job is done (ADR-0109); None before, and for a job that kept none."""
@@ -567,7 +582,8 @@ class CouponJobs:
             return 0
         self.swept_at = time.monotonic()
         try:
-            stopped = sweep_stale(self.table, dt.datetime.now(dt.timezone.utc), silent_after=SILENT_AFTER, queued_after=QUEUED_AFTER)
+            stopped = sweep_stale(self.table, dt.datetime.now(dt.timezone.utc), silent_after=SILENT_AFTER, queued_after=QUEUED_AFTER,
+                                  overran_after=OVERRAN_AFTER)
         except SQLAlchemyError:
             return 0  # a sweep is housekeeping; the request it rides on goes on
         self.forget_ended(stopped)  # a part's solve's file goes with its job, whether or not anyone asks after it (ADR-0170)
@@ -953,7 +969,10 @@ class CouponJobs:
             job.stored.pop(PART_EARLY_KEY, None)
         self.forget_inputs(job)
         state = outcome["status"] if outcome.get("status") in STATES[1:] else "stopped"
-        if state in ("done", "stopped") and self.store is not None and outcome.get("coupon") and outcome.get("attempt"):
+        lost = self._lost_row(job)
+        if lost:  # the row was stopped while the job ran: no result past it, and nothing of it is filed (ADR-0056 amendment 16)
+            state, outcome = "stopped", {**outcome, "status": "stopped", "message": job.stop_reason or LOST, "outputs": {}}
+        if not lost and state in ("done", "stopped") and self.store is not None and outcome.get("coupon") and outcome.get("attempt"):
             # the files outlive this container only in the store (ADR-0050 amendment 2); a stopped run's deck, console and status files too, so the
             # fault can be read later (ADR-0030 amendment 3)
             uploading = time.monotonic()
@@ -986,15 +1005,22 @@ class CouponJobs:
             row = {**row, "heartbeat_at": dt.datetime.now(dt.timezone.utc)}
         if self.table is not None:  # the row first, then this process's state: whoever sees the job ended here finds its row ended too
             progress = job.progress() or {}
+            fields = dict(state=state, stage=progress.get("stage"), stages_done=list(progress.get("done", [])), stages=list(progress.get("stages", [])),
+                          coupon=outcome.get("coupon"), attempt=outcome.get("attempt"), message=outcome.get("message"), outputs=dict(outcome.get("outputs") or {}),
+                          stored=dict(job.stored), finished_at=finished_at, run_id=run_id, log_tail=job.log_tail(), timings=job.all_timings(),
+                          claimed_at=job.claimed_at, answer=answer_of_outcome(outcome) if state == "done" else None, **row)
             try:
-                update_job(self.table, job.id, state=state, stage=progress.get("stage"), stages_done=list(progress.get("done", [])),
-                           stages=list(progress.get("stages", [])), coupon=outcome.get("coupon"), attempt=outcome.get("attempt"), message=outcome.get("message"),
-                           outputs=dict(outcome.get("outputs") or {}), stored=dict(job.stored), finished_at=finished_at, run_id=run_id, log_tail=job.log_tail(),
-                           timings=job.all_timings(), claimed_at=job.claimed_at, answer=answer_of_outcome(outcome) if state == "done" else None, **row)
+                if self.role != "solver":
+                    update_job(self.table, job.id, **fields)
+                    written = True
+                else:  # a solver writes the end of a row that is still its own, never over an end written elsewhere
+                    written = not lost and write_own_job(self.table, job.id, self.process, **fields)
+                    if not written:
+                        print(f"coupon job {job.id}: its row was no longer this solver's at the end, so it was left as it was", flush=True)
             except (SQLAlchemyError, LookupError) as exc:
                 outcome = {**outcome, "message": f"{outcome.get('message')}; its row in the jobs table could not be updated: {str(exc).splitlines()[0]}"}
             else:
-                if state == "done" and not is_tool_job(job):  # a coupon run's checks; a wing's check or a repair's ply run writes none
+                if written and state == "done" and not is_tool_job(job):  # a coupon run's checks; a wing's check or a repair's ply run writes none
                     self._record_qa(job, outcome, finished_at)
         with self.lock:
             job.outcome, job.run_id, job.finished_at = outcome, run_id, finished_at
@@ -1226,9 +1252,10 @@ class CouponJobs:
         shutil.rmtree(folder, ignore_errors=True)  # a job sent back to the queue and given to this container again starts afresh
         folder.mkdir(parents=True)
         job = Job(row.id, row.actor, dict(row.inputs), folder, row.started_at, user_email=row.user_email, project_id=row.project_id, claimed_at=now)
+        job.worker = threading.Thread(target=self._solve, args=(job, row.source, list(row.options)), name=f"coupon-solve-{job.id}", daemon=True)
         with self.lock:
             self.jobs[job.id] = job
-        threading.Thread(target=self._solve, args=(job, row.source, list(row.options)), name=f"coupon-solve-{job.id}", daemon=True).start()
+        job.worker.start()
         return job
 
     def stop(self, job_id: uuid.UUID, reason: str) -> Job | None:
@@ -1243,10 +1270,44 @@ class CouponJobs:
             stop_tool(process)  # uv, the tool and the solver it started (ADR-0051 amendment 1)
         return job
 
+    def shut_down(self, reason: str = SHUT_DOWN, wait_s: float = SHUTDOWN_WAIT_S) -> int:
+        """This solver's process is stopping: its host sends SIGTERM when a release replaces its container, or to restart it, and may let
+        it run for minutes before it ends it (ADR-0056 amendment 16). Every job it runs is stopped with the reason, as at the per-job
+        limit, and given `wait_s` to write its own end; the row of one that has not by then is ended here, while it is still this
+        solver's, and its heartbeat stopped, so no row stays `running` behind a solver that will not finish it. Returns how many jobs
+        were stopped; 0 outside a solver."""
+        if self.role != "solver" or self.table is None:
+            return 0
+        with self.lock:
+            running = [job for job in self.jobs.values() if job.state == "running"]
+        for job in running:
+            self.stop(job.id, reason)
+        until = time.monotonic() + wait_s
+        for job in running:
+            if job.worker is not None:
+                job.worker.join(max(0.0, until - time.monotonic()))
+        for job in running:
+            if job.state != "running":
+                continue
+            with self.lock:
+                job.lost = True  # whatever the run does later, it writes nothing more to the row
+            if job.beat is not None:
+                job.beat.set()
+            now = dt.datetime.now(dt.timezone.utc)
+            try:
+                write_own_job(self.table, job.id, self.process, state="stopped", message=reason, finished_at=now, heartbeat_at=now, coupon=None)
+            except SQLAlchemyError as exc:  # the sweep stops the row once its beat is old
+                print(f"coupon job {job.id}: its row could not be ended as the solver shut down: {str(exc).splitlines()[0]}", flush=True)
+            with self.lock:
+                job.outcome = {"status": "stopped", "message": reason, "coupon": None, "attempt": None, "outputs": {}}
+                job.state, job.finished_at = "stopped", now
+        return len(running)
+
     def _solve(self, job: Job, source: str, options: list[str]) -> None:
         """A solver's job: the heartbeat from here to the row's last write, the finish's uploads included, and the running job's files
         on a thread of their own (ADR-0056 amendment 5), so neither a slow bucket nor the end of the job silences the row."""
         beat = threading.Event()
+        job.beat = beat
         beating = threading.Thread(target=self._heartbeat, args=(job, beat), name=f"coupon-heartbeat-{job.id}", daemon=True)
         filing = threading.Thread(target=self._live_files, args=(job, beat), name=f"coupon-live-files-{job.id}", daemon=True)
         beating.start()
@@ -1301,21 +1362,30 @@ class CouponJobs:
         with job.log.open("wb") as log:
             # The tool starts outside the naming lock: its Python start-up and the setup check owe nothing to other solvers. It holds
             # before it names the coupon; the lock then covers one sync and the naming, up to the second hold (ADR-0056 amendment 6).
-            process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._tool_env(job.user_email), **OWN_GROUP)
-            with self.lock:
+            with self.lock:  # a job stopped before its tool started (the per-job limit, the solver shutting down) never starts it
+                if job.stop_reason is not None:
+                    return {"status": "stopped", "message": job.stop_reason, "coupon": None, "attempt": None, "outputs": {}}, None
+                process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._tool_env(job.user_email), **OWN_GROUP)
                 job.process = process
             first = self._first_hold(job, process)
             waiting = None
             if process.poll() is None:
                 started = time.monotonic()
-                with naming_lock(self.table):
-                    job.timings["lock_wait_s"] = round(time.monotonic() - started, 1)
-                    started = time.monotonic()
-                    sync(self.store, coupons, owner=owner)
-                    if first == "unnamed":
-                        open_gate(gate, GATE_GO)
-                    waiting = self._at_gate(job, process)
-                    job.timings["gate_s"] = round(time.monotonic() - started, 1)
+                try:
+                    with naming_lock(self.table, NAMING_WAIT_S):
+                        job.timings["lock_wait_s"] = round(time.monotonic() - started, 1)
+                        started = time.monotonic()
+                        sync(self.store, coupons, owner=owner)
+                        if first == "unnamed":
+                            open_gate(gate, GATE_GO)
+                        waiting = self._at_gate(job, process)
+                        job.timings["gate_s"] = round(time.monotonic() - started, 1)
+                except OperationalError as exc:  # the lock held past NAMING_WAIT_S: no stop reaches a wait for it, so it is bounded here
+                    if not lock_timed_out(exc):
+                        raise
+                    waiting = (f"waiting: another job held the naming of coupons for more than {NAMING_WAIT_S:g} s; this one goes back to the "
+                               "queue and runs shortly")
+                    open_gate(gate, waiting)  # the tool, held before it named its coupon, is refused there and ends
             if waiting is not None:
                 process.wait()
                 return {}, waiting
@@ -1336,8 +1406,10 @@ class CouponJobs:
                 self.store.get(input_key(str(job.id), name), job.folder / PART_INPUT / name)
         args, result = self._tool_args(job), job.folder / "outcome.json"
         with job.log.open("wb") as log:
-            process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._env_of(job), **OWN_GROUP)
-            with self.lock:
+            with self.lock:  # as `_solve_steps`: a job stopped before its tool started never starts it
+                if job.stop_reason is not None:
+                    return {"status": "stopped", "message": job.stop_reason, "coupon": None, "attempt": None, "outputs": {}}
+                process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, cwd=FEA, env=self._env_of(job), **OWN_GROUP)
                 job.process = process
             process.wait()
         return json.loads(result.read_text(encoding="utf-8")) if result.is_file() else {
@@ -1387,11 +1459,46 @@ class CouponJobs:
 
     def _requeue(self, job: Job, reason: str) -> None:
         """Back to the queue: the row `queued` again with the reason, its coupon let go; the solver's timer sends the job to the queue again.
-        The row first, then this process's state, so whoever sees the job `queued` here finds the row so too."""
-        update_job(self.table, job.id, state="queued", coupon=None, attempt=None, stage=None, stages_done=[], stages=[], outputs={}, stored={},
-                   message=reason, heartbeat_at=None, log_tail=job.log_tail())
+        The row first, then this process's state, so whoever sees the job `queued` here finds the row so too. A row no longer this
+        solver's (the sweep stopped it while the job waited) stays as it is, and the job ends here as stopped (ADR-0056 amendment 16)."""
+        if write_own_job(self.table, job.id, self.process, state="queued", coupon=None, attempt=None, stage=None, stages_done=[], stages=[], outputs={},
+                         stored={}, message=reason, heartbeat_at=None, log_tail=job.log_tail()):
+            with self.lock:
+                job.state, job.process = "queued", None
+            return
         with self.lock:
-            job.state, job.process = "queued", None
+            job.lost = True
+            job.outcome = {"status": "stopped", "message": LOST, "coupon": None, "attempt": None, "outputs": {}}
+            job.state, job.process, job.finished_at = "stopped", None, dt.datetime.now(dt.timezone.utc)
+        self._ended(job.id, "stopped")
+
+    def _lost(self, job: Job) -> None:
+        """The job's row is no longer this solver's (`write_own_job` refused a beat): the sweep stopped it, past OVERRAN_AFTER or after a
+        silence, or another process did. Its tool is stopped, its heartbeat and its filing end, and nothing more of it is written to the
+        row (ADR-0056 amendment 16)."""
+        with self.lock:
+            if job.lost:
+                return
+            job.lost = True
+            job.stop_reason = job.stop_reason or LOST
+            process = job.process
+        print(f"coupon job {job.id}: its row is no longer this solver's, so its tool is stopped and the row is left as it is", flush=True)
+        if process is not None:
+            stop_tool(process)
+        if job.beat is not None:
+            job.beat.set()
+
+    def _lost_row(self, job: Job) -> bool:
+        """Whether a solver's ended job has lost its row: known already, or the row no longer `running` under this process. False outside
+        a solver, and when the row cannot be read now: the row's last write is guarded all the same (`write_own_job`)."""
+        if self.role != "solver" or self.table is None:
+            return False
+        if job.lost:
+            return True
+        try:
+            return not owns_job(self.table, job.id, self.process)
+        except SQLAlchemyError:
+            return False
 
     def _heartbeat(self, job: Job, stop: threading.Event) -> None:
         """From the claim to the row's last write, the finish's uploads included: the row's sign of life, stage, files, log and where
@@ -1410,10 +1517,12 @@ class CouponJobs:
                 saying = json.dumps([progress.get("stage"), progress.get("done"), progress.get("attempt"), filed, stored], sort_keys=True, default=str)
                 if saying == said and last is not None and started - last < HEARTBEAT_S:
                     continue
-                update_job(self.table, job.id, heartbeat_at=dt.datetime.now(dt.timezone.utc), stage=progress.get("stage"),
-                           stages_done=list(progress.get("done", [])), stages=list(progress.get("stages", [])), attempt=progress.get("attempt"),
-                           outputs=dict(filed.get("outputs") or {}), stored=stored, log_tail=job.log_tail(), message=filed.get("result"),
-                           timings=job.all_timings(), claimed_at=job.claimed_at)
+                if not write_own_job(self.table, job.id, self.process, heartbeat_at=dt.datetime.now(dt.timezone.utc), stage=progress.get("stage"),
+                                     stages_done=list(progress.get("done", [])), stages=list(progress.get("stages", [])), attempt=progress.get("attempt"),
+                                     outputs=dict(filed.get("outputs") or {}), stored=stored, log_tail=job.log_tail(), message=filed.get("result"),
+                                     timings=job.all_timings(), claimed_at=job.claimed_at):
+                    self._lost(job)  # the row was taken from this solver: it beats no more, so it never keeps a row it will not end alive
+                    return
                 said, last = saying, started
             except Exception as exc:  # the database for a moment: the next look tries again
                 print(f"coupon job {job.id}: a heartbeat failed: {str(exc).splitlines()[0]}", flush=True)

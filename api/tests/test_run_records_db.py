@@ -359,6 +359,86 @@ def test_the_naming_lock_lets_one_holder_in_at_a_time(engine):
     assert order == ["first", "second"]
 
 
+
+def test_a_solvers_job_past_the_most_a_job_may_run_is_swept_however_fresh_its_heartbeat(engine):
+    """ADR-0056 amendment 16: with `overran_after`, a running row claimed longer ago than that is stopped even while its solver beats;
+    one claimed later is not, nor a local job's row (no heartbeat), and a row with no claim's time counts from its start."""
+    from anisotropy_api.records import claim_job, sweep_stale
+
+    now = _dt.datetime.now(_dt.timezone.utc)
+    minutes = _dt.timedelta(minutes=1)
+    rows = {name: uuid.uuid4() for name in ("overran", "young", "local", "unclaimed")}
+    for name, job_id in rows.items():
+        insert_job(engine, job_id=job_id, actor="test", user_email=None, inputs={"coupon": name}, process="p", state="queued" if name != "local" else "running",
+                   started_at=now - 30 * minutes)
+    for name in ("overran", "young", "unclaimed"):
+        assert claim_job(engine, rows[name], "solver-1", now).claimed_at == now  # the claim's time is kept on the row
+    update_job(engine, rows["overran"], claimed_at=now - 20 * minutes, heartbeat_at=now - _dt.timedelta(seconds=3))
+    update_job(engine, rows["young"], claimed_at=now - 5 * minutes, heartbeat_at=now - _dt.timedelta(seconds=3))
+    update_job(engine, rows["unclaimed"], claimed_at=None, heartbeat_at=now - _dt.timedelta(seconds=3))  # a row from before the column
+    assert sweep_stale(engine, now, silent_after=2 * minutes, queued_after=60 * minutes) == []  # without the bound, as before
+    swept = sweep_stale(engine, now, silent_after=2 * minutes, queued_after=60 * minutes, overran_after=14 * minutes)
+    assert sorted(swept) == sorted([(rows["overran"], {"coupon": "overran"}), (rows["unclaimed"], {"coupon": "unclaimed"})])
+    states = {name: fetch_job(engine, job_id).state for name, job_id in rows.items()}
+    assert states == {"overran": "stopped", "young": "running", "local": "running", "unclaimed": "stopped"}
+    assert "ran for more than 14 minutes" in fetch_job(engine, rows["overran"]).message
+    for job_id in rows.values():
+        update_job(engine, job_id, state="done")
+
+
+def test_a_solver_writes_only_the_row_of_a_job_still_its_own(engine):
+    """ADR-0056 amendment 16: `write_own_job` writes while the row is `running` under the solver's process and refuses, writing nothing,
+    once the row was stopped or taken by another; `owns_job` says which."""
+    from anisotropy_api.records import claim_job, owns_job, write_own_job
+
+    now = _dt.datetime.now(_dt.timezone.utc)
+    job_id = uuid.uuid4()
+    insert_job(engine, job_id=job_id, actor="test", user_email=None, inputs={}, process="p", state="queued", started_at=now)
+    claim_job(engine, job_id, "solver-1", now)
+    assert owns_job(engine, job_id, "solver-1") and not owns_job(engine, job_id, "solver-2")
+    assert write_own_job(engine, job_id, "solver-1", stage="CalculiX") and fetch_job(engine, job_id).stage == "CalculiX"
+    assert not write_own_job(engine, job_id, "solver-2", stage="taken") and fetch_job(engine, job_id).stage == "CalculiX"
+    update_job(engine, job_id, state="stopped", message="swept")
+    assert not owns_job(engine, job_id, "solver-1")
+    assert not write_own_job(engine, job_id, "solver-1", state="done", message="done") and fetch_job(engine, job_id).message == "swept"
+    assert not write_own_job(engine, uuid.uuid4(), "solver-1", stage="x")  # no such row
+
+
+def test_a_bounded_wait_for_the_naming_lock_fails_with_the_lock_timeout(engine):
+    """ADR-0056 amendment 16: `naming_lock(engine, wait_s)` waits at most that long for a holder; past it the statement fails and
+    `lock_timed_out` says so. Without `wait_s` it waits as before, and the timeout does not outlive the transaction."""
+    import threading
+    import time
+
+    from sqlalchemy.exc import OperationalError
+
+    from anisotropy_api.records import lock_timed_out, naming_lock
+
+    held, release = threading.Event(), threading.Event()
+
+    def holder():
+        with naming_lock(engine):
+            held.set()
+            release.wait(10)
+
+    other = threading.Thread(target=holder)
+    other.start()
+    assert held.wait(5)
+    started = time.monotonic()
+    try:
+        with pytest.raises(OperationalError) as refused:
+            with naming_lock(engine, 0.2):
+                pass
+    finally:
+        release.set()
+        other.join(10)
+    assert lock_timed_out(refused.value) and time.monotonic() - started < 5
+    assert not lock_timed_out(DBAPIError("x", {}, Exception("another fault")))
+    with naming_lock(engine, 0.2):  # free now: taken at once
+        pass
+    with engine.connect() as connection:
+        assert connection.scalar(text("SHOW lock_timeout")) == "0"  # set for the lock's transaction only
+
 def test_the_jobs_table_keeps_each_status_and_a_new_process_marks_the_jobs_a_stopped_one_left(engine):
     first, second = uuid.uuid4(), uuid.uuid4()
     _started(engine, first, user_email="engineer@example.com")

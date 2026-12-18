@@ -299,6 +299,13 @@ async def lifespan(app: FastAPI):
     app.state.loop_watch.start()
     yield
     app.state.loop_watch.stop()
+    # A solver's host stops its container with SIGTERM when a release replaces it, and may let the process run for minutes before it
+    # ends it: the job it runs is stopped now and its row says so, not left `running` behind a solver that will not finish it
+    # (ADR-0056 amendment 16). Nothing anywhere else.
+    jobs = getattr(app.state, "coupon_jobs", None)
+    stopped = jobs.shut_down() if jobs is not None else 0
+    if stopped:
+        print(f"this solver is shutting down: stopped {stopped} running job(s)", flush=True)
     app.state.live.close()
     app.state.access_verifier = None
     app.state.connector_uploads = False

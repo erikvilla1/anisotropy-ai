@@ -99,11 +99,18 @@ const NOT_FOR_SOLVERS: readonly ContainerVariable[] = [
   "ANISOTROPY_AGENTS_PLAN", "ANISOTROPY_PLATES_ON_MODEL", "ANISOTROPY_START_ON_MODEL",
 ];
 
-/** A solver container: the database, the store and the commit, and the role `solver`. */
+/** How long a solver's server waits for its open connections once its host stops it, before it shuts down anyway (uvicorn reads
+ * `--timeout-graceful-shutdown` from this variable): its shutdown stops the job it runs and says so on the job's row, and a connection
+ * held open must not keep it running for the minutes the host allows before it kills the container (ADR-0056 amendment 16). */
+export const SOLVER_SHUTDOWN_VARIABLE = "UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN";
+export const SOLVER_SHUTDOWN_S = "10";
+
+/** A solver container: the database, the store and the commit, the role `solver`, and a bounded shutdown. */
 export function solverEnvironment(env: object): Record<string, string> {
   const out = containerEnvironment(env);
   for (const name of NOT_FOR_SOLVERS) delete out[name];
   out[JOB_ROLE_VARIABLE] = "solver";
+  out[SOLVER_SHUTDOWN_VARIABLE] = SOLVER_SHUTDOWN_S;
   return out;
 }
 

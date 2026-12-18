@@ -6,10 +6,13 @@ tests need neither CalculiX nor the fea environment; fea/tests/test_run_coupon.p
 
 import datetime as dt
 import json
+import math
+import re
 import sys
 import threading
 import time
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,7 +20,7 @@ from fastapi.testclient import TestClient
 from anisotropy_api import coupon_jobs
 from anisotropy_api.coupon_jobs import CouponJobs, JobRefused
 from anisotropy_api.main import ENQUEUE_HEADER, app, job_recorder
-from anisotropy_api.records import fetch_job, update_job
+from anisotropy_api.records import fetch_job, naming_lock, update_job
 from anisotropy_api.storage import input_key, owner_key
 
 from conftest import needs_test_database
@@ -315,14 +318,14 @@ def test_the_row_says_the_result_once_the_fields_that_go_with_it_are_filed(queue
     assert json.loads(store.objects[key][0]) == {"attempt": 2} and fetch_job(table, job_id).message is None
 
     seen: list[dict] = []
-    real = coupon_jobs.update_job
+    real = coupon_jobs.write_own_job
 
-    def spied(engine, job, **fields):
+    def spied(engine, job, process, **fields):
         if fields.get("message") == "attempt 02" and "state" not in fields:  # the beat that first says the result
             seen.append(json.loads(store.objects[key][0]))
-        return real(engine, job, **fields)
+        return real(engine, job, process, **fields)
 
-    monkeypatch.setattr(coupon_jobs, "update_job", spied)
+    monkeypatch.setattr(coupon_jobs, "write_own_job", spied)
     (tmp_path / "solver-1" / "again-WAIT-AGAIN").touch()
     held_until(job, lambda: fetch_job(table, job_id).message == "attempt 02", "writing its result to the row")
     assert seen and seen[0] == {"attempt": 2, "calculix": "beside ours"}  # filed before the row said so
@@ -340,14 +343,14 @@ def test_a_new_stage_reaches_the_row_without_waiting_for_the_next_beat(queue, mo
     solver = CouponJobs(front.command, front.recorder, tmp_path / "looking" / "jobs", store=MemoryStore(), table=table,
                         local_root=tmp_path / "looking" / "coupons", role="solver")
     beats: list[str | None] = []
-    real = coupon_jobs.update_job
+    real = coupon_jobs.write_own_job
 
-    def spied(engine, job, **fields):
+    def spied(engine, job, process, **fields):
         if "state" not in fields and "heartbeat_at" in fields:
             beats.append(fields.get("stage"))
-        return real(engine, job, **fields)
+        return real(engine, job, process, **fields)
 
-    monkeypatch.setattr(coupon_jobs, "update_job", spied)
+    monkeypatch.setattr(coupon_jobs, "write_own_job", spied)
     job_id = uuid.UUID(queued("WAIT-G"))
     job = solving(solver, job_id, monkeypatch, until=("running",))
     held_until(job, lambda: "fields" in (fetch_job(table, job_id).stored or {}), "its fields on the row within the looks, not after a 30 s beat")
@@ -579,14 +582,14 @@ def test_the_heartbeat_goes_on_through_the_finishs_uploads(queue, monkeypatch):
     solver = CouponJobs(front.command, front.recorder, tmp_path / "slow" / "jobs", store=store, table=table, local_root=tmp_path / "slow" / "coupons",
                         role="solver")
     beats: list[float] = []
-    real = coupon_jobs.update_job
+    real = coupon_jobs.write_own_job
 
-    def spied(engine, job_id, **fields):
+    def spied(engine, job_id, process, **fields):
         if "state" not in fields:  # a heartbeat; the end writes the state
             beats.append(time.monotonic())
-        return real(engine, job_id, **fields)
+        return real(engine, job_id, process, **fields)
 
-    monkeypatch.setattr(coupon_jobs, "update_job", spied)
+    monkeypatch.setattr(coupon_jobs, "write_own_job", spied)
     job = solving(solver, uuid.UUID(queued("IM7-UNT-L1")), monkeypatch)
     assert job.state == "done" and store.slow_since is not None
     assert any(t > store.slow_since + 0.3 for t in beats), "no beat landed while the coupon's folder was uploading"
@@ -619,6 +622,122 @@ def test_a_job_whose_solver_went_silent_is_swept_and_its_coupon_freed(queue, mon
     job = solving(solver, after, monkeypatch)  # the gate finds the coupon held by a silent job, sweeps it, and runs
     assert job.state == "done" and fetch_job(table, lost).state == "stopped" and "stopped answering" in fetch_job(table, lost).message
 
+
+
+def test_a_job_past_the_most_a_job_may_run_is_swept_whatever_its_heartbeat_and_its_solver_lets_it_go(queue, monkeypatch):
+    """ADR-0056 amendment 16 (2026-12-18: the deploy check's job read `running` for 15 minutes while its solver kept beating): the
+    sweep stops a solver's job claimed longer ago than OVERRAN_AFTER however fresh its heartbeat, and the solver, finding its row
+    taken, stops its tool and its beat and never writes over the sweep's end."""
+    front, solver, _, _, table, _ = queue
+    job_id = uuid.UUID(queued("WAIT-OVERRAN"))
+    job = solving(solver, job_id, monkeypatch, until=("running",))
+    held_until(job, lambda: (job.progress() or {}).get("stage") == "CalculiX", "past the gate")
+    long_ago = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=20)
+    job.claimed_at = long_ago  # the beat writes the claim's time with the rest
+    held_until(job, lambda: fetch_job(table, job_id).claimed_at <= long_ago + dt.timedelta(seconds=1), "claimed 20 minutes ago on its row")
+    assert fetch_job(table, job_id).heartbeat_at > dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=5)  # alive by its heartbeat
+    assert front.sweep(force=True) == 1
+    row = fetch_job(table, job_id)
+    assert row.state == "stopped" and "ran for more than 14 minutes" in row.message
+    held_until(job, lambda: job.state == "stopped", "ended in its solver once its row was taken")
+    assert job.lost and job.outcome["message"] == coupon_jobs.LOST and job.process.poll() is not None  # its tool was stopped
+    time.sleep(0.3)  # six beats' time
+    after = fetch_job(table, job_id)
+    assert (after.state, after.message, after.heartbeat_at, after.finished_at) == (row.state, row.message, row.heartbeat_at, row.finished_at)
+
+
+def test_a_solver_that_shuts_down_stops_its_job_and_says_so_on_its_row(queue, monkeypatch):
+    """ADR-0056 amendment 16: a release stops a solver's container with SIGTERM and may let it run for minutes; its shutdown stops the
+    job it runs, which writes its own end with the reason, so no row stays `running` behind it."""
+    front, solver, _, _, table, _ = queue
+    job_id = uuid.UUID(queued("WAIT-SHUT"))
+    job = solving(solver, job_id, monkeypatch, until=("running",))
+    held_until(job, lambda: (job.progress() or {}).get("stage") == "CalculiX", "past the gate")
+    assert solver.shut_down(wait_s=20) == 1
+    row = fetch_job(table, job_id)
+    assert job.state == "stopped" and not job.lost and job.process.poll() is not None
+    assert row.state == "stopped" and row.message == coupon_jobs.SHUT_DOWN and row.coupon is None
+    assert solver.shut_down() == 0 and front.shut_down() == 0  # nothing more to stop; the API's container runs no job
+
+
+class BlockingStore(MemoryStore):
+    """A store whose reads hang until let go, as a bucket that stops answering does; it shares its objects with another store."""
+
+    def __init__(self, objects):
+        super().__init__()
+        self.objects = objects
+        self.waiting, self.go = threading.Event(), threading.Event()
+
+    def get(self, key, path):
+        self.waiting.set()
+        self.go.wait(30)
+        super().get(key, path)
+
+
+def test_a_solver_that_shuts_down_ends_the_row_of_a_job_that_does_not_end_in_time_and_its_tool_never_starts(queue, monkeypatch):
+    """ADR-0056 amendment 16: a job held outside its tool (here a read of its input that hangs) cannot write its own end when its solver
+    shuts down; the shutdown ends its row itself and stops its beat, and the job, once let go, neither starts its tool nor writes again."""
+    front, _, _, store, table, tmp_path = queue
+    blocking = BlockingStore(store.objects)
+    solver = CouponJobs(front.command, front.recorder, tmp_path / "blocked" / "jobs", store=blocking, table=table,
+                        local_root=tmp_path / "blocked" / "coupons", role="solver")
+    monkeypatch.setenv("STAND_IN_ROOT", str(solver.local_root))
+    job_id = uuid.UUID(queued(values={"coupon": "IM7-UNT-L1", "form_version": "0.7"}))
+    job = solver.take(job_id)
+    assert blocking.waiting.wait(10), "the job never read its input"
+    started = time.monotonic()
+    assert solver.shut_down(wait_s=0.5) == 1
+    assert time.monotonic() - started < 5
+    row = fetch_job(table, job_id)
+    assert job.state == "stopped" and job.lost and row.state == "stopped" and row.message == coupon_jobs.SHUT_DOWN
+    beat = row.heartbeat_at
+    time.sleep(0.3)
+    assert fetch_job(table, job_id).heartbeat_at == beat  # no beat after the end
+    blocking.go.set()
+    job.worker.join(10)
+    assert not job.worker.is_alive() and job.process is None  # the tool was never started
+    after = fetch_job(table, job_id)
+    assert (after.state, after.message, after.heartbeat_at) == ("stopped", coupon_jobs.SHUT_DOWN, beat)
+    assert job.outcome["message"] == coupon_jobs.SHUT_DOWN
+
+
+def test_a_job_that_waits_too_long_for_the_naming_lock_goes_back_to_the_queue_and_runs_later(queue, monkeypatch):
+    """ADR-0056 amendment 16: no stop reaches a wait for the naming lock, so the wait is bounded (NAMING_WAIT_S); past it the job goes
+    back to the queue with the reason, and runs once the lock is free."""
+    _, solver, _, _, table, _ = queue
+    monkeypatch.setattr(coupon_jobs, "NAMING_WAIT_S", 0.5)
+    held, release = threading.Event(), threading.Event()
+
+    def holder():
+        with naming_lock(table):
+            held.set()
+            release.wait(30)
+
+    holding = threading.Thread(target=holder, daemon=True)
+    holding.start()
+    assert held.wait(10)
+    job_id = uuid.UUID(queued("IM7-UNT-L1"))
+    try:
+        job = solving(solver, job_id, monkeypatch, until=("queued",))
+        row = fetch_job(table, job_id)
+        assert row.state == "queued" and "held the naming of coupons for more than 0.5 s" in row.message and row.heartbeat_at is None
+    finally:
+        release.set()
+        holding.join(10)
+    job = solving(solver, job_id, monkeypatch)
+    assert job.state == "done" and fetch_job(table, job_id).state == "done"
+
+
+def test_the_sweeps_bound_on_a_running_job_lies_past_the_workers_limit_and_its_stop():
+    """ADR-0056 amendment 16: the sweep stops a beating job only once the Worker's own per-job limit and the grace it gives the stop
+    have passed (worker/solver-queue.ts), so it never ends a job the Worker is still ending."""
+    timer = (Path(__file__).resolve().parents[2] / "worker" / "solver-queue.ts").read_text(encoding="utf-8")
+
+    def milliseconds(name):
+        return math.prod(int(factor) for factor in re.search(rf"export const {name} = ([0-9_* ]+);", timer).group(1).replace("_", "").split("*"))
+
+    assert dt.timedelta(milliseconds=milliseconds("JOB_TIMEOUT_MS") + milliseconds("STOP_GRACE_MS")) < coupon_jobs.OVERRAN_AFTER
+    assert coupon_jobs.OVERRAN_AFTER < dt.timedelta(minutes=15)  # within the time a release lets a stopped container run
 
 def test_the_roles_keep_to_their_own_routes(queue, monkeypatch):
     front, solver, _, _, _, _ = queue
