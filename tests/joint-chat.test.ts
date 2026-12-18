@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { jointAnswer, jointPlace, jointPlaceAnswer, jointQuestion, routeJointAsk, withPlaceAsked } from "../lib/joint-chat";
-import { jointCheckSaid, jointHeadline, type JointCheck } from "../lib/joint";
+import { jointAnswer, jointPlace, jointPlaceAnswer, jointPositions, jointQuestion, routeJointAsk, withPlaceAsked } from "../lib/joint-chat";
+import { forcesTable, jointCheckSaid, jointHeadline, positionHead, type JointCheck } from "../lib/joint";
 import { shown } from "../lib/repair";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import { readJointCheckAsk, readJointPlanApproval, readPlanOutput } from "../lib/studio-api";
@@ -311,4 +311,38 @@ test("a place named by another letter with its unit is a place, and one adherend
   // the shear stress asked there is still the shear stress, whatever load the sentence names
   assert.match(jointPlaceAnswer(report, "what is the shear stress there at the service load?").heading, / MPa, at /);
   assert.match(jointPlaceAnswer(report, `what is the shear stress there, where the ${outWord} carries most?`).heading, / MPa, at /);
+});
+
+test("several positions asked at once are answered at each, and a joint measured from its other end is answered at the engineer's own positions (ADR-0184 amendment 12)", () => {
+  // Test values only: the page's example measured from its load-out end, three positions asked (scripts/joint-fixtures.py).
+  const OWN: { report: JointReport } = JSON.parse(readFileSync("tests/fixtures/joint/example-own-axis.json", "utf8"));
+  assert.deepEqual(jointPositions("the shear stress at x = 0, 9 and 21"), [{ x: 0 }, { x: 9 }, { x: 21 }]);
+  assert.deepEqual(jointPositions("how much has the right laminate taken up by z = 9, by z = 21 and by z = 30 mm?"), [{ x: 9, unit: "mm" }, { x: 21, unit: "mm" }, { x: 30, unit: "mm" }]);
+  assert.deepEqual(jointPositions("shear at s = 5, 10 and 15 mm"), [{ x: 5, unit: "mm" }, { x: 10, unit: "mm" }, { x: 15, unit: "mm" }]);
+  for (const not of ["shear at d = 5, 10 and 15", "a strap with E = 70, 80 GPa", "the shear at x = 12 and 250 N/mm", "what is the shear at x = 12?", "shear at x = 3 and s = 4 mm"]) assert.deepEqual(jointPositions(not), [], not);
+  assert.equal(jointQuestion("At 250 N/mm, the shear in the bondline at x = 0, 9 and 21."), "place");
+  assert.equal(jointQuestion("the force still in the left laminate at x = 9 and at x = 21"), "place");
+  assert.equal(jointQuestion("which spot of the bondline works hardest?"), "peak");
+  const held: { steps: unknown[]; stations?: { divisions?: number; at?: unknown[] } } = { steps: [{}, {}, {}, {}], stations: { divisions: 2 } };
+  assert.deepEqual(withPlaceAsked(held as Parameters<typeof withPlaceAsked>[0], "shear at x = 0, 9 and 21?")?.stations?.at, [{ x: 0 }, { x: 9 }, { x: 21 }]);
+
+  const report = OWN.report, places = report.adhesives[0].at_load!.places!;
+  assert.deepEqual(places.map((p) => [p.at, p.step]), [[0, 4], [9, 3], [21, 2]]);
+  const shear = jointPlaceAnswer(report, "the shear in the bondline at x = 0, 9 and 21");
+  assert.equal(shear.heading, "The adhesive's shear stress at the 3 places asked");
+  assert.equal(shear.lines[0], "at 250 N/mm, by hand.");
+  assert.equal(shear.lines[1], `End of step 4 (0 mm as you measure it): ${shown(Math.abs(places[0].shear))} MPa`);
+  assert.equal(shear.lines[2], `9 mm as you measure it, in step 3: ${shown(Math.abs(places[1].shear))} MPa`);
+  const one = jointPlaceAnswer(report, "the force still in the left laminate at x = 9 and at x = 21");
+  assert.equal(one.heading, "The left laminate's force at the 3 places asked");
+  assert.equal(one.lines[2], `9 mm as you measure it, in step 3: ${shown(places[1].load_in_force)} N/mm`);
+  assert.match(jointPlaceAnswer(report, "what force does each adherend carry at x = 9 and 21?").lines[2], /the left laminate .* N\/mm, the right laminate .* N\/mm$/);
+  // the largest shear stress is said at the engineer's own position, and the tables' positions are theirs too
+  assert.match(jointAnswer("peak", report).heading, /at the start of step 1 \(32 mm as you measure it\)$/);
+  assert.equal(positionHead(report), "Position as you measure it (mm), from the right laminate's full-load end");
+  assert.deepEqual(forcesTable(report, "load")!.rows.map((row) => row[0]), ["32", "24", "16", "8", "0"]);
+  assert.match(jointAnswer("forces", report).lines[1], /^At 24 mm as you measure it: /);
+  // an answer measured from the joint's start reads as it always did
+  assert.equal(positionHead(EXAMPLE.report), "From the start (mm)");
+  assert.match(jointAnswer("peak", EXAMPLE.report).heading, /at the start of step 1 \(0 mm\)$/);
 });

@@ -407,3 +407,83 @@ def test_a_total_force_that_cannot_be_read_is_refused_in_words(entries, words):
         describe_joint(joint(), [said(*entry) for entry in entries])
     with pytest.raises(ValueError, match="The width the load acts on is stated with the load"):
         describe_joint({"units": "mm-MPa"}, [said("applied.width", 40, "mm")], whole=True)
+
+
+# ----------------------------------------------------------------------------------------------- positions (ADR-0184 amendment 12)
+
+def _by_positions(axis: str | None, ends: dict[int, dict[str, float]]) -> list[dict]:
+    """A made-up three-step joint stated whole, its steps by positions."""
+    entries = [{"path": "units", "value": "mm-MPa", "unit": None}, {"path": "adherends.load_in.modulus", "value": 60, "unit": "GPa"},
+               {"path": "adherends.load_out.modulus", "value": 110, "unit": "GPa"}, {"path": "steps.count", "value": 3, "unit": None},
+               {"path": "adhesives.1.shear_modulus", "value": 900, "unit": "MPa"}, {"path": "adhesives.1.thickness", "value": 0.2, "unit": "mm"},
+               {"path": "adhesives.1.shear_strength", "value": 30, "unit": "MPa"}, {"path": "applied.load", "value": 150, "unit": "N/mm"}]
+    if axis:
+        entries.append({"path": "axis.from", "value": axis, "unit": None})
+    for n, (thick_in, thick_out) in enumerate([(3.0, 1.0), (2.0, 2.0), (1.0, 3.0)], 1):
+        entries += [{"path": f"steps.{n}.load_in_thickness", "value": thick_in, "unit": "mm"}, {"path": f"steps.{n}.load_out_thickness", "value": thick_out, "unit": "mm"}]
+        entries += [{"path": f"steps.{n}.{key}", "value": value, "unit": None} for key, value in ends.get(n, {}).items()]
+    return entries
+
+
+def test_steps_stated_by_positions_are_the_joint_stated_by_lengths():
+    # Test values only. The steps finish at 7, 16 and 21 mm from the joint's start: 7, 9 and 5 mm long.
+    entries = _by_positions(None, {1: {"to": 7}, 2: {"to": 16}, 3: {"to": 21}})
+    table = describe_joint(None, entries, whole=True)
+    assert [step["length"] for step in table["steps"]] == [7, 9, 5] and "axis" not in table
+    assert "step 2: load-in 2 mm, load-out 2 mm, to 16 mm, so 9 mm long" in described_words(table, entries)
+    both = describe_joint(None, _by_positions("load_in", {1: {"from": 0, "to": 7}, 2: {"from": 7, "to": 16}, 3: {"from": 16, "to": 21}}), whole=True)
+    assert both == table
+    report = joint_report(joint_from_dict(table))
+    assert report["axis"] == {"from": "load_in", "offset": 0.0}
+    state = report["adhesives"][0]["at_load"]
+    assert all(place["at"] == pytest.approx(place["x"]) for place in state["stations"] + state["boundaries"]) and state["peak_shear"]["at"] == state["peak_shear"]["x"]
+
+
+def test_positions_measured_from_the_other_end_give_the_same_joint_and_the_answer_at_those_positions():
+    # the same joint dimensioned from the load-out adherend's full-load end: step 1, at the joint's start, is at the largest positions
+    entries = _by_positions("load_out", {3: {"from": 0, "to": 5}, 2: {"from": 5, "to": 14}, 1: {"from": 14, "to": 21}})
+    table = describe_joint(None, entries, whole=True)
+    assert [step["length"] for step in table["steps"]] == [7, 9, 5] and table["axis"] == {"from": "load_out"}
+    assert "positions measured from the load-out end" in described_words(table, entries)
+    plain = joint_report(joint_from_dict({key: value for key, value in table.items() if key != "axis"}))["adhesives"][0]
+    asked = {**table, "stations": {"at": [{"x": 0}, {"x": 5}, {"x": 0.5, "unit": "cm"}, {"x": 21}]}}
+    report = joint_report(joint_from_dict(asked))
+    own = report["adhesives"][0]
+    assert report["axis"] == {"from": "load_out", "offset": 0.0}
+    assert own["elastic_limit_load"] == pytest.approx(plain["elastic_limit_load"])  # the joint is the same joint
+    assert [(place["at"], place["x"]) for place in own["at_load"]["boundaries"]] == [(21.0, 0.0), (14.0, 7.0), (5.0, 16.0), (0.0, 21.0)]
+    places = own["at_load"]["places"]
+    assert [(place["at"], place["step"], place["fraction"]) for place in places] == [(0.0, 3, 1.0), (5.0, 2, 1.0), (5.0, 2, 1.0), (21.0, 1, 0.0)]
+    assert places[0]["load_out_force"] == pytest.approx(150) and places[3]["load_in_force"] == pytest.approx(150)
+    assert own["at_load"]["peak_shear"]["at"] == pytest.approx(21 - own["at_load"]["peak_shear"]["x"])
+    with pytest.raises(ValueError, match="is not on the joint: it runs from 0 to 21 mm"):
+        joint_from_dict({**table, "stations": {"at": [{"x": 22}]}})
+    # in another unit system the axis' offset is converted with every other length
+    shifted = describe_joint(None, _by_positions("load_out", {3: {"from": 10, "to": 15}, 2: {"from": 15, "to": 24}, 1: {"from": 24, "to": 31}}), whole=True)
+    assert shifted["axis"] == {"from": "load_out", "offset": 10} and [step["length"] for step in shifted["steps"]] == [7, 9, 5]
+    assert describe_joint(shifted, [{"path": "units", "value": "US", "unit": None}])["axis"]["offset"] == pytest.approx(10 / 25.4)
+    # a joint stated anew is measured its own way
+    assert "axis" not in describe_joint(shifted, _by_positions(None, {1: {"to": 7}, 2: {"to": 16}, 3: {"to": 21}}), whole=True)
+
+
+@pytest.mark.parametrize("ends, words", [
+    ({1: {"from": 0, "to": 7}, 2: {"from": 8, "to": 16}, 3: {"from": 16, "to": 21}}, "Step 2 starts at 8 mm, where step 1 ends at 7 mm: the steps follow one another"),
+    ({1: {"to": 7}, 2: {"to": 7}, 3: {"to": 21}}, "Step 2 runs from 7 mm to 7 mm"),
+    ({1: {"to": 7}, 3: {"to": 21}}, "state where step 3 starts"),
+    ({1: {"from": 0}, 2: {"from": 7}, 3: {"from": 16}}, "Step 3 is stated by where it starts alone: state where it ends"),
+])
+def test_positions_that_do_not_state_the_steps_are_refused_in_words(ends, words):
+    entries = _by_positions(None, ends) + ([{"path": "steps.2.length", "value": 9, "unit": "mm"}] if 2 not in ends else [])
+    with pytest.raises(ValueError, match=words):
+        describe_joint(None, entries, whole=True)
+
+
+def test_a_step_is_stated_by_its_length_or_by_positions_not_both_and_the_axis_end_is_one_of_two():
+    entries = _by_positions(None, {1: {"to": 7}, 2: {"to": 16}, 3: {"to": 21}})
+    with pytest.raises(ValueError, match="Step 2 is stated once"):
+        describe_joint(None, entries + [{"path": "steps.2.length", "value": 9, "unit": "mm"}], whole=True)
+    with pytest.raises(ValueError, match="one of load_in, load_out"):
+        describe_joint(None, entries + [{"path": "axis.from", "value": "the left", "unit": None}], whole=True)
+    with pytest.raises(ValueError, match="for each step by its number"):
+        describe_joint(None, entries + [{"path": "steps.all.to", "value": 7, "unit": "mm"}], whole=True)
+    assert stated_path("steps.2.from") == ("steps", 2, "from") and stated_path("axis.from") == ("axis", None, "from")

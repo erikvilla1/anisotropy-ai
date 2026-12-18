@@ -193,6 +193,10 @@
   },
   "length": 1.2,
   "divisions": 1,
+  "axis": {
+   "from": "load_in",
+   "offset": 0.0
+  },
   "width": null,
   "total": null,
   "adhesives": [
@@ -204,29 +208,34 @@
       "value": 6.987014276418064,
       "step": 1,
       "end": "start",
-      "x": 0.0
+      "x": 0.0,
+      "at": 0.0
      },
      "stations": [
       {
        "x": 0.0,
+       "at": 0.0,
        "step": 1,
        "fraction": 0.0,
        "shear": 6.987014276418064
       },
       {
        "x": 0.4,
+       "at": 0.4,
        "step": 1,
        "fraction": 1.0,
        "shear": 2.581678535130106
       },
       {
        "x": 0.8,
+       "at": 0.8,
        "step": 2,
        "fraction": 1.0,
        "shear": 1.358850748105492
       },
       {
        "x": 1.2,
+       "at": 1.2,
        "step": 3,
        "fraction": 1.0,
        "shear": 1.4466412527858359
@@ -235,21 +244,25 @@
      "boundaries": [
       {
        "x": 0.0,
+       "at": 0.0,
        "load_in_force": 2500.0,
        "load_out_force": 0.0
       },
       {
        "x": 0.4,
+       "at": 0.4,
        "load_in_force": 993.1039172314587,
        "load_out_force": 1506.8960827685414
       },
       {
        "x": 0.8,
+       "at": 0.8,
        "load_in_force": 380.3149123038934,
        "load_out_force": 2119.6850876961066
       },
       {
        "x": 1.2,
+       "at": 1.2,
        "load_in_force": 0.0,
        "load_out_force": 2500.0
       }
@@ -577,29 +590,34 @@
       "value": 5.499999999999999,
       "step": 1,
       "end": "start",
-      "x": 0.0
+      "x": 0.0,
+      "at": 0.0
      },
      "stations": [
       {
        "x": 0.0,
+       "at": 0.0,
        "step": 1,
        "fraction": 0.0,
        "shear": 5.499999999999999
       },
       {
        "x": 0.4,
+       "at": 0.4,
        "step": 1,
        "fraction": 1.0,
        "shear": 2.0322317060578423
       },
       {
        "x": 0.8,
+       "at": 0.8,
        "step": 2,
        "fraction": 1.0,
        "shear": 1.069652761381165
       },
       {
        "x": 1.2,
+       "at": 1.2,
        "step": 3,
        "fraction": 1.0,
        "shear": 1.1387592146728889
@@ -608,21 +626,25 @@
      "boundaries": [
       {
        "x": 0.0,
+       "at": 0.0,
        "load_in_force": 1967.936439804875,
        "load_out_force": 0.0
       },
       {
        "x": 0.4,
+       "at": 0.4,
        "load_in_force": 781.7461548931008,
        "load_out_force": 1186.1902849117741
       },
       {
        "x": 0.8,
+       "at": 0.8,
        "load_in_force": 299.37422980961077,
        "load_out_force": 1668.5622099952643
       },
       {
        "x": 1.2,
+       "at": 1.2,
        "load_in_force": 0.0,
        "load_out_force": 1967.936439804875
       }

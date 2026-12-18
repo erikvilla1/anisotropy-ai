@@ -3,7 +3,7 @@
  * holds is answered from the engine's answer by the page's own patterns, model or not. With no model, a sentence the patterns do not read
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
 import { shown, unitText } from "./repair";
-import { aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, type JointPlace,
+import { aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, positionSaid, type JointPlace,
   type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
@@ -17,13 +17,13 @@ export type JointAsk = { route: JointRoute; text: string; asks?: JointQuestion }
 export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; lines: string[]; asks?: JointQuestion };
 
 // "stressed" too: "where is the adhesive most highly stressed?" asks for the largest shear stress and its place (amendment 10)
-const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest|most|worst)\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\b(?:shear|stress(?:es|ed)?|tau)\b.*\b(?:peak|largest|highest|maximum|max|most|hardest)\b|\bwhere\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\bcritical\s+(?:point|place|location|station)\b/i;
+const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest|most|worst)\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\b(?:shear|stress(?:es|ed)?|tau)\b.*\b(?:peak|largest|highest|maximum|max|most|hardest)\b|\bwhere\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\bcritical\s+(?:point|place|location|station)\b|\b(?:work(?:s|ing|ed)?|load(?:ed)?)\s+(?:the\s+)?hardest\b|\bhardest[- ]worked\b/i;
 // the reserve, the margin or the factor of the limit over the load stated is the limit's question too (amendment 10)
 // and so is the load that takes the adhesive to its strength or allowable, in those words, or whether the load stays below it (amendment 11)
 const LIMIT = /\belastic\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force)\b|\bwhat\s+load\b|\breserve\b|\bmargin\b|\bheadroom\b|\bby\s+what\s+factor\b|\b(?:safety|reserve)\s+factor\b|\bfactor\s+of\s+safety\b|\b(?:to|reach(?:es|ing)?|up\s+to)\s+(?:its|their|the)\s+(?:own\s+)?(?:shear\s+)?(?:strength|allowable)\b|\bstays?\s+(?:below|under|within)\b|\bwhat\s+(?:running\s+load|pull|tension)\b/i;
 /** What the calculation leaves out (ADR-0184): asked of, it is said plainly, never answered from the shear-lag model. */
 const OUTSIDE = /\bpeel|\bbending\b|\bplastic|\byield|\bfatigue\b|\bthrough\s+(?:the|its)\s+thickness\b|\bresidual\b|\bcreep\b|\b(?:leaves?|left|leaving)\s+out\b|\blimitations?\b|\bassumptions?\b|\bnot\s+(?:included?|modell?ed|model|covered|cover|considered|consider|captured?|accounted\s+for|account\s+for|take\s+into\s+account|taken\s+into\s+account)\b|\bunaccounted\b|\bneglect|\b(?:what|which|anything)\b.*\bignor/i;
-const FORCES = /\bforces?\b|\bload\s+(?:in|on)\s+(?:each|both|the)\s+(?:adherend|side|part)s?\b|\bcarr(?:y|ies|ying|ied)\b|\btransfer|\bhow\s+much\s+of\s+the\s+(?:load|pull|tension)\b|\bpass(?:ed|es)?\s+(?:in)?to\b/i;
+const FORCES = /\bforces?\b|\bload\s+(?:in|on)\s+(?:each|both|the)\s+(?:adherend|side|part)s?\b|\bcarr(?:y|ies|ying|ied)\b|\btransfer|\bhow\s+much\s+of\s+the\s+(?:load|pull|tension)\b|\bpass(?:ed|es)?\s+(?:in)?to\b|\b(?:taken|takes|picked|picks)\s+up\b|\b(?:still|left|remain(?:s|ing)?)\s+in\b/i;
 /** The load each step's adhesive passes from one adherend to the other (amendment 4): "how much load does each step transfer?", "which
  * step carries the most?", "what does step 2 pass?". */
 const STEPS = /\b(?:each|every|per|which)\s+step\b.*\b(?:transfer|pass|share|takes?|carr)|\bsteps?\s+\d+\b.*\b(?:transfer|pass|share|takes?)\b|\b(?:transfer|pass(?:es)?|share)\b.*\b(?:each|every|per)\s+step\b|\bload\s+per\s+step\b/i;
@@ -50,12 +50,31 @@ const JOINT_END = /\b(?:the\s+)?joint'?s\s+(start|far\s+end|end)\b|\b(?:the\s+)?
 /** A distance from the joint's start: "x = 12", "at 12 mm", "0.3 in from the start". A number with no length unit is a place only after
  * "x =", so "at 250 N/mm" is a load and never a place. */
 const LENGTHS = "(mm|cm|in|inch(?:es)?|m)";
-const X_IS = new RegExp(`\\bx\\s*=\\s*(\\d+(?:\\.\\d+)?|\\.\\d+)\\s*(?:${LENGTHS}\\b)?`, "i");
+const X_IS = new RegExp(`\\b[xz]\\s*=\\s*(\\d+(?:\\.\\d+)?|\\.\\d+)\\s*(?:${LENGTHS}\\b)?`, "i");
 /** Another letter for the distance, as the engineer's own sketch names it ("s = 12 mm", "d = 0.5 in"): a place only with a length unit
  * written, so "E = 70 GPa" or "t = 2" never is (amendment 11). */
 const LETTER_IS = new RegExp(`\\b[a-z]\\s*=\\s*(\\d+(?:\\.\\d+)?|\\.\\d+)\\s*${LENGTHS}\\b(?!\\s*\\/)(?!\\s+(?:thick|long|wide)\\b)`, "i");
 const AT_LENGTH = new RegExp(`\\b(?:at|from)\\s+(\\d+(?:\\.\\d+)?|\\.\\d+)\\s*${LENGTHS}\\b(?!\\s*\\/)(?!\\s+(?:steps?|the|each|every|of|this|that|thick|long|wide)\\b)`, "i");
 const LENGTH_FROM = new RegExp(`(\\d+(?:\\.\\d+)?|\\.\\d+)\\s*${LENGTHS}\\s+(?:from|along)\\s+(?:the\\s+)?(?:joint'?s\\s+)?(?:start|tip|beginning)\\b`, "i");
+
+/** Several positions asked at once, as a sketch's letter gives them (amendment 12): "at x = 2, 5 and 11", "by s = 3 mm, by s = 7 mm
+ * and by s = 9 mm". One letter, each number a position, the unit written after any of them the unit of all. */
+const NUM = "(?:\\d+(?:\\.\\d+)?|\\.\\d+)";
+const POSITION_LIST = new RegExp(`\\b([xzsd])\\s*=\\s*(${NUM}(?:\\s*${LENGTHS}\\b)?(?:\\s*(?:,\\s*and|,|and|&)\\s*${NUM}(?:\\s*${LENGTHS}\\b)?(?![\\d.]*\\s*(?:[a-z%]*\\/|k?n\\b|lbf?\\b|kips?\\b|[mgk]?pa\\b|[mk]?si\\b|psi\\b)))*)`, "gi");
+
+/** The positions a question lists, each as the engine takes it; fewer than two is no list (`jointPlace` reads one place). */
+export function jointPositions(text: string): JointPlace[] {
+  const found: { x: number; unit?: string }[] = [];
+  let letter: string | undefined;
+  for (const match of text.matchAll(POSITION_LIST)) {
+    if (letter !== undefined && match[1].toLowerCase() !== letter) return []; // two letters: not one axis
+    letter = match[1].toLowerCase();
+    for (const part of match[2].matchAll(new RegExp(`(${NUM})(?:\\s*${LENGTHS}\\b)?`, "gi"))) found.push({ x: Number(part[1]), ...(unitOf(part[2]) ? { unit: unitOf(part[2]) } : {}) });
+  }
+  const unit = found.find((place) => place.unit)?.unit;
+  if (found.length < 2 || found.length > 20 || (letter !== "x" && letter !== "z" && !unit)) return [];
+  return found.map((place) => (unit ? { x: place.x, unit } : { x: place.x }));
+}
 
 const unitOf = (written: string | undefined): string | undefined => written === undefined ? undefined : /^inch/i.test(written) ? "in" : written.toLowerCase();
 
@@ -77,6 +96,9 @@ const words = (text: string): number => text.trim().split(/\s+/).filter(Boolean)
  * sentence that states a joint and asks at a place in its last words is the planner's. */
 function asksAtPlace(text: string): boolean {
   const numbers = (text.match(/\d+(?:\.\d+)?/g) ?? []).length;
+  // a list of positions is a question of those places: its numbers are the positions, with the load it is asked at beside them
+  const listed = jointPositions(text).length;
+  if (listed) return numbers <= listed + 2 && words(text) <= 40 && !CHANGES.test(text) && !EVERY_PLACE.test(text) && (QUESTION.test(text.trim()) || QUANTITY.test(text));
   return jointPlace(text, 1) !== undefined && numbers <= 2 && words(text) <= 20 && !CHANGES.test(text) && !EVERY_PLACE.test(text) &&
     (QUESTION.test(text.trim()) || QUANTITY.test(text));
 }
@@ -140,8 +162,8 @@ function stateOf(report: JointReport, index: number, limit = false): { state: Jo
 }
 
 /** Where a place is, in words: "at the middle of step 2 (12 mm)", "at 12.7 mm, in step 2". */
-export function placeWords(place: { x: number; step: number; fraction: number }, report: JointReport): string {
-  const at = `${shown(place.x)} ${unitText(report.units.length)}`;
+export function placeWords(place: { x: number; at?: number; step: number; fraction: number }, report: JointReport): string {
+  const at = positionSaid(place, report);
   if (place.fraction === 0) return `at the start of step ${place.step} (${at})`;
   if (place.fraction === 1) return `at the end of step ${place.step} (${at})`;
   if (Math.abs(place.fraction - 0.5) < 1e-9) return `at the middle of step ${place.step} (${at})`;
@@ -157,16 +179,28 @@ export function jointPlaceAnswer(report: JointReport, question: string): JointSa
   // an adherend's force is asked for in many words: "the force in", "how much load is the strap carrying", "what has passed into the
   // skin"; a question that names the shear or the stress asks for that (amendment 11)
   const limit = AT_LIMIT.test(question);
-  const forces = /\bforces?\b|\bcarr(?:y|ies|ying|ied)\b|\btension\b|\bloads?\b|\bpass(?:ed|es)?\b|\btransferr?(?:ed|s)?\b|\bpull\b/i.test(question.replace(new RegExp(`(?:${AT_LIMIT.source})(?:\\s+loads?)?`, "gi"), " "))
+  const forces = /\bforces?\b|\bcarr(?:y|ies|ying|ied)\b|\btension\b|\bloads?\b|\bpass(?:ed|es)?\b|\btransferr?(?:ed|s)?\b|\bpull\b|\b(?:taken|takes|picked|picks)\s+up\b|\b(?:still|left|remain(?:s|ing)?)\s+in\b/i.test(question.replace(new RegExp(`(?:${AT_LIMIT.source})(?:\\s+loads?)?`, "gi"), " "))
     && !/\b(?:shear|stress(?:es|ed)?|tau)\b/i.test(question);
   const one = forces ? namedAdherend(report, question) : null;
   const several = report.adhesives.length > 1;
   const found = report.adhesives.map((_, i) => stateOf(report, i, limit));
   const first = found[0], place: JointPlaceAnswer | undefined = first?.state.places?.[0];
   if (!first || !place) return first ? { kind: "help", heading: "That place was not answered", lines: ["Ask again with the step, or a distance from the joint's start."] } : NO_LOAD;
-  const where = placeWords(place, report);
   const inName = theName(adherendName(report, "load_in")), outName = theName(adherendName(report, "load_out"));
   const forceLine = (p: JointPlaceAnswer) => `${inName} ${shown(p.load_in_force)} ${force(report)}, ${outName} ${shown(p.load_out_force)} ${force(report)}`;
+  const places = first.state.places ?? [];
+  if (places.length > 1) {
+    // several positions asked at once (amendment 12): each on its line, the quantity asked for at each, with every adhesive beside it
+    const value = (p: JointPlaceAnswer) => !forces ? `${shown(Math.abs(p.shear))} ${stress(report)}`
+      : one ? `${shown(one === "load_in" ? p.load_in_force : p.load_out_force)} ${force(report)}` : forceLine(p);
+    const sameState = found.every((f) => f?.at === first.at);
+    const lines = places.map((p, k) => `${capital(placeWords(p, report).replace(/^at (the )?/, ""))}: ` + (!several ? value(p)
+      : report.adhesives.map((a, i) => `${adhesiveName(a, i)} ${found[i]?.state.places?.[k] ? value(found[i]!.state.places![k]) : "no load to answer at"}`).join(", ")));
+    const what = !forces ? "The adhesive's shear stress" : one ? `${capital(one === "load_in" ? inName : outName)}'s force` : "Each adherend's force";
+    return { kind: "answer", heading: `${what} at the ${places.length} places asked`, asks: "place",
+      lines: [`${forces ? "Per unit width, " : ""}${several && !sameState ? "each adhesive at its own elastic limit" : first.at}, by hand.`, ...lines] };
+  }
+  const where = placeWords(place, report);
   if (several) {
     const each = report.adhesives.map((a, i) => {
       const p = found[i]?.state.places?.[0];
@@ -212,8 +246,9 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 /** The table to ask the engine with for a question at a place: the joint the page holds with that one place asked for. Null when the
  * question names no place. */
 export function withPlaceAsked<T extends { stations?: { divisions?: number; at?: JointPlace[] }; steps: unknown[] }>(joint: T, question: string): T | null {
-  const place = jointPlace(question, joint.steps.length);
-  return place ? { ...joint, stations: { ...(joint.stations ?? {}), at: [place] } } : null;
+  const listed = jointPositions(question);
+  const place = listed.length ? undefined : jointPlace(question, joint.steps.length);
+  return listed.length || place ? { ...joint, stations: { ...(joint.stations ?? {}), at: listed.length ? listed : [place!] } } : null;
 }
 
 /** A question of the result answered from the engine's answer (`asks`), or the answer whole. */
@@ -307,8 +342,7 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
   if (asks === "forces") {
     const found = stateOf(report, 0, AT_LIMIT.test(question));
     if (!found) return { kind: "help", heading: "No load to answer at", lines: ["State the load, or the adhesive's shear strength, in the model tree."] };
-    const length = unitText(report.units.length);
-    const rows = (state: JointState) => state.boundaries.map((b) => `At ${shown(b.x)} ${length}: ${adherendName(report, "load_in")} ${shown(b.load_in_force)} ${force(report)}, `
+    const rows = (state: JointState) => state.boundaries.map((b) => `At ${positionSaid(b, report)}: ${adherendName(report, "load_in")} ${shown(b.load_in_force)} ${force(report)}, `
       + `${adherendName(report, "load_out").replace(/^The /, "the ")} ${shown(b.load_out_force)} ${force(report)}`);
     if (!several) return { kind: "answer", heading: `Each adherend's force at every step's end, ${found.at}`, asks, lines: rows(found.state) };
     // every adhesive's forces, one after another under its name (amendment 11): the first alone read as the answer for all

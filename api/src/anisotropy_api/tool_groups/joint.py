@@ -20,7 +20,7 @@ PLANNER = ("joint_planner",)
 TOOLS: tuple[Tool, ...] = (
     Tool(group="joint", name="describe", kind="changes", fits=FITS, doors=PLANNER, carries="describe",
          words=("State the joint, or any part of it, in values as the sentence writes them: its units, each adherend's modulus and name, "
-                "the steps (how many, each one's length, and each adherend's thickness there, as a thickness or as a number of plies with "
+                "the steps (how many, each one's length or the positions where it starts and ends, and each adherend's thickness there, as a thickness or as a number of plies with "
                 "the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength and name), the load (per "
                 "unit width, or as a total force with the width it acts on) and the stations. A value the sentence leaves out is kept as the joint holds it, unless the sentence states a "
                 "joint of its own."),
@@ -31,10 +31,11 @@ TOOLS: tuple[Tool, ...] = (
                          "for a change to the joint as it stands"}),
     Tool(group="joint", name="answer", kind="reads", fits=FITS, doors=PLANNER,
          words=("Answer a question about the joint's result, after the description: the adhesive's shear stress along the joint and its "
-                "largest, the shear stress and each adherend's force at one place (a step's start, middle or end, or a distance from the "
-                "joint's start with its unit), each adherend's force at every step's end, the load each step passes, each adhesive's "
+                "largest, the shear stress and each adherend's force at one place (a step's start, middle or end, or a position along the "
+                "joint as the sentence measures it), or at each of several positions it lists, each adherend's force at every step's end, the load each step passes, each adhesive's "
                 "elastic limit load, and what the calculation leaves out."),
-         takes={"question": "the engineer's question about the result, in one short sentence; a question at a place names that one place"}),
+         takes={"question": "the engineer's question about the result, in one short sentence; a question at a place names that place, or "
+                            "the positions it lists, each as the sentence writes it"}),
     Tool(group="joint", name="check", kind="starts_run", fits=FITS, doors=PLANNER,
          words=("Check the hand-worked answer by a finite element model of the joint as a solid, after the description, and only when the "
                 "sentence asks for such a check: a finite element or 3D model of the joint, or its answer verified by one. The solid needs "
