@@ -1025,7 +1025,8 @@
        "shear": 35.0
       }
      ]
-    }
+    },
+    "above_lowest": null
    }
   ]
  }
