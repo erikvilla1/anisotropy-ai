@@ -284,3 +284,14 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 **Decision.** Option 2, in `planner.check_plan`'s layup step. It applies to a coupon's plan as to a plate's: both pages count from y.
 
 **Evidence.** `api/tests/test_planner_layup_axis.py`, all made-up statements. With "0 along x", [0/45/-45/90]s is planned as [90/-45/45/0]s, and the step's line and working say so. "Angles from the x axis" on a coupon turns too. "0 along the length", and no axis named, keep the layup as written. A sentence naming both axes is refused. Three of the four fail without the change. The planner, orchestrator and bank tests pass (402).
+
+## Amendment 14, 2026-12-18 (a ply named by its angle in a plan's answer step is named in the page's count when the sentence counts from x; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-17: a plan turned a layup counted from x into the page's count from y (amendment 13), and then its answer step asked for a stress "in the upper 90 ply", the angle still counted from x. The reader of the result counts ply angles from y, as the page does, so it read the top ply, whose fibres run the other way. Every other value of that case was right.
+
+**Options.** (a) Tell the planner to name plies by number: rejected alone, the model names a ply as the sentence does, and a sentence names it by angle. (b) Read the answer's angles from x in the reader: rejected, the reader sees the page's plies and has no sentence. (c) The planner turns each ply the answer step names by an angle of the sentence's layup into the page's count, the angle as written kept beside it: chosen, as the layup step itself is turned and says so.
+
+**Decision.** `planner.turned_ply_angles` and `layup_angles`. In a sentence that counts angles from x (`angle_reference`), an answer step's "<angle> ply", "<angle>° plies" or "<angle> layer" is written "<page angle> ply (<angle> counted from x)", the question the card shows and the reader reads. Only a number that is an angle of a layup the sentence writes in brackets is turned, so "the outer 2 plies" still counts plies. A sentence counting from y, or naming no axis, keeps the question as written.
+
+**Evidence.** `cd api && uv run pytest tests/test_planner_layup_axis.py`: 5 pass, the new test on made-up statements ("the lower 45 ply" becomes "the lower -45 ply (45 counted from x)"; a count of plies stays; from the length or no axis, kept as written). The planner, orchestrator and proposal tests pass (534). What the reader makes of the turned words on the hosted site: not yet seen.
+

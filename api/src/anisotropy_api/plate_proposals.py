@@ -285,9 +285,19 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
             return "the quoted words are not in the message"
         if pressure and region == "Face" and only_area:
             return None
+        if pressure and kinds[region] == "area" and _named_in_sentence(region, quote):
+            return None
         if not _names(region, quote) and not _placed_at(region, quote, offer.get("size"), by_coordinate=not turned) and region not in here:
             return f"the quoted words do not name {region}, and it is not where you clicked"
         return None
+
+    def _named_in_sentence(region: str, quote: str) -> bool:
+        """Whether a pressure's area is named by the sentence its quote stands in, and no other area on offer is: "press the upper face
+        down with q = q0 sin(...) ..., where q0 = 20 kPa", quoted from the formula on, is on the face (ADR-0101 amendment 10)."""
+        sentence = sentence_of(message, quote)
+        if sentence is None or not _names(region, sentence):
+            return False
+        return not any(_names(other, sentence) for other, kind in kinds.items() if kind == "area" and other != region)
 
     held: set[str] = set()
     for item in list(raw.get("supports") or [])[:MAX_ENTRIES]:

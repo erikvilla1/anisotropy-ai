@@ -16,9 +16,14 @@ else
   sudo apt-get update
   # Dir::Cache::Archives puts every package this install downloads, the ones the image lacks, in the folder the cache saves.
   # APT::Sandbox::User=root: apt's own download user cannot write into the runner's home folder.
-  # -f: a cached set that no longer installs (on 2026-12-01 libfabric1 wanted librdmacm1t64, which the set lacked) leaves its
-  # packages half installed, and apt refuses any install until they are finished; -f finishes them with this one.
-  sudo apt-get install -y -f -o Dir::Cache::Archives="$debs" -o APT::Sandbox::User=root "$@"
+  # A cached set that no longer installs (on 2026-12-01 and again on 2026-12-18 libfabric1 wanted librdmacm1t64, which the set
+  # lacked: runners of one image do not all carry the same packages) leaves its packages half installed, and apt refuses any
+  # install until they are finished. -f with no package named finishes them, fetching what they lack; -f beside the package
+  # names stopped doing so once those packages counted as already the newest ("Unmet dependencies. Try 'apt --fix-broken
+  # install' with no packages"). If that fails too, the install below reports it.
+  apt_opts=(-o Dir::Cache::Archives="$debs" -o APT::Sandbox::User=root)
+  sudo apt-get install -y -f "${apt_opts[@]}" || true
+  sudo apt-get install -y -f "${apt_opts[@]}" "$@"
   sudo chown -R "$(id -u):$(id -g)" "$debs"
   echo "installed $* from Ubuntu's archive ($(ls "$debs"/*.deb | wc -l) packages kept for the cache)"
 fi
