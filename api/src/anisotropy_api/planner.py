@@ -38,8 +38,8 @@ from typing import Any
 
 from . import setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
-from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, UNREAD_REASONS, _plain, _squash, _turn_layup,
-                        angle_reference, line_load_unit, numbers_written, unit_named)
+from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, UNREAD_REASONS, _angle_text, _layup_parts, _plain,
+                        _squash, _turn_layup, angle_reference, line_load_unit, numbers_written, turned_from_x, unit_named)
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 
 MAX_STEPS = 24  # a plan's steps, the server's check and qa among them: a whole problem stated in one message (ADR-0144 amendment 5)
@@ -939,6 +939,34 @@ def test_reason(test: str, keys: list[str], sentence: str, content: dict[str, An
             "sentence names it, or with the rows of that test its words give")
 
 
+PLY_ANGLE = re.compile(r"(?<![\w.+-])([+-]?\d+(?:\.\d+)?)(\s*(?:°|-?\s*deg(?:rees?)?)?\s*-?\s*)(ply|plies|layers?)\b", re.I)
+
+
+LAYUP_WRITTEN = re.compile(r"\[[^\[\]]{1,200}\][a-z0-9]{0,4}", re.I)
+
+
+def layup_angles(sentence: str) -> set[Decimal]:
+    """The ply angles of every layup the sentence writes in brackets ("[0/90/90/0]", "[0/45/-45/90]s")."""
+    angles: set[Decimal] = set()
+    for m in LAYUP_WRITTEN.finditer(sentence):
+        parts = _layup_parts(m.group(0))
+        if parts is not None:
+            angles |= {Decimal(str(a)) for a in parts[0]}
+    return angles
+
+
+def turned_ply_angles(question: str, angles: set[Decimal] | None = None) -> str:
+    """An answer step's question with each ply named by an angle counted from x named by the page's count from y, the angle as written
+    kept beside it: "the upper 90 ply" -> "the upper 0 ply (90 counted from x)" (ADR-0088 amendment 14). Only a number that is an angle
+    of the sentence's layup is turned, when `angles` is given: "the outer 2 plies" counts plies and stays."""
+    def turn(m: re.Match[str]) -> str:
+        if angles is not None and Decimal(m.group(1)) not in angles:
+            return m.group(0)
+        page = _angle_text(turned_from_x(Decimal(m.group(1))))
+        return f"{page}{m.group(2)}{m.group(3)} ({m.group(1)} counted from x)"
+    return PLY_ANGLE.sub(turn, question)
+
+
 def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
     """The model's answer judged against the sentence and the setup it was worked out on. A question asked back stands alone, with no
     step; otherwise every check below must pass, or the plan is not kept and each reason says which step failed and why. A sentence of
@@ -1016,7 +1044,10 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             elif ran_at is None:
                 refuse("an answer reads the result of the plan's run, so it comes after a run")
             else:
-                planned.append((index, tool, None, quote, args["question"].strip()))
+                # a ply named by its angle in a sentence that counts angles from x is the page's ply turned by 90 degrees: the reader of
+                # the result counts from y, so the question names it so, with the sentence's angle beside it (ADR-0088 amendment 14)
+                asked = args["question"].strip()
+                planned.append((index, tool, None, quote, turned_ply_angles(asked, layup_angles(own)) if angle_reference(own) == "x" else asked))
             continue
         change = _change(tool, args)
         if ran_at is not None:
