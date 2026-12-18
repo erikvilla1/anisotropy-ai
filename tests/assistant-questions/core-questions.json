@@ -492,7 +492,7 @@
       "solved": true,
       "answer": {
         "kind": "answer",
-        "heading": "First ply failure at (12,140, 0, 0) N on L1",
+        "heading": "First ply failure at 12,140 N along +x on L1",
         "says": [
           "6.07 × the load stated",
           "ply 2 (90°)",

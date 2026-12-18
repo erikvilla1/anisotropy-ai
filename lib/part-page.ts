@@ -778,18 +778,39 @@ const stressValue = (key: PartStressKey, MPa: number): string => `${key === "tau
 function faceStresses(wall: PartResultWall | null, ref: ReferenceLoad | null = null): string {
   const face = wall?.lowest_face;
   if (!face || face.stress_MPa.length !== 3) return "";
-  const [s1, s2, t12] = face.stress_MPa.map((v) => shown(v, 4).replace("-", "−"));
+  // a stress the solver leaves as residue beside the others (10⁻¹⁵ MPa beside 10⁻³) reads 0, as an engineer reads it (ADR-0172 am. 17)
+  const largest = Math.max(...face.stress_MPa.map((v) => Math.abs(v)));
+  // and a small one is written out as a decimal, not with a power of ten, down to a millionth of an MPa
+  const said4 = (v: number) => (Math.abs(v) >= 1e-6 && Math.abs(v) < 1e-3
+    ? Number(v.toPrecision(4)).toLocaleString("en-US", { maximumFractionDigits: 12 }) : shown(v, 4)).replace("-", "−");
+  const [s1, s2, t12] = face.stress_MPa.map((v) => (Math.abs(v) <= largest * RESIDUE ? "0" : said4(v)));
   const under = ref ? ` under the reference load of ${ref.value} ${ref.unit}${ref.count && ref.count > 1 ? ` on each of ${ref.count} loads` : ""} (the strength ratio times them at failure)` : "";
   const said = `Its stresses there${under}: ${s1} MPa along the fibres, ${s2} MPa across them and ${t12} MPa in-plane shear`;
   return face.value_known === false ? `${said}: the mesh's values, as it lies ${singularWhy(face.why).place.replace(/^it lies /, "")}, where a ply's stress has no finite value in this model.` : `${said}.`;
 }
 
-/** A load at first ply failure in its own kind (ADR-0198 amendment 3): each value is the solve's, the load stated times the ratio. */
+/** A share of a value's largest below which the solver's residue beside it reads 0. */
+const RESIDUE = 5e-5;
+
+/** A vector along one of the part's axes in words, "71,770 N along −y", or null where it has more than one component (the others the
+ * solver's residue, `RESIDUE`, aside). */
+function oneAxis(values: readonly number[], unit: string, along: "along" | "about"): string | null {
+  const largest = Math.max(...values.map((v) => Math.abs(v)));
+  const big = values.map((v, k) => [v, k] as const).filter(([v]) => Math.abs(v) > largest * RESIDUE);
+  if (big.length !== 1) return null;
+  const [v, k] = big[0];
+  return `${shown(Math.abs(v), 4)} ${unit} ${along} ${v < 0 ? "−" : "+"}${"xyz"[k]}`;
+}
+
+/** A load at first ply failure in its own kind (ADR-0198 amendment 3): each value is the solve's, the load stated times the ratio; one
+ * along a single axis said so, "71,770 N along −y on L1" (ADR-0172 amendment 17). */
 function failingLoad(load: PartFirstPlyFailure["loads"][number]): string {
   if (load.pressure_kPa !== undefined) return `${shown(load.pressure_kPa, 4)} kPa on ${load.id}`;
-  if (load.force_N) return `(${vectorShown(load.force_N)}) N on ${load.id}, along x, y and z`;
-  if (load.moment_N_mm) return `(${vectorShown(load.moment_N_mm)}) N·mm on ${load.id}, about x, y and z`;
-  if (load.acceleration_m_s2) return `(${vectorShown(load.acceleration_m_s2)}) m/s² on ${load.id}, along x, y and z`;
+  const one = (values: readonly number[], unit: string, along: "along" | "about", vector: string) =>
+    { const said = oneAxis(values, unit, along); return said ? `${said} on ${load.id}` : `(${vectorShown(values)}) ${unit} on ${load.id}, ${vector}`; };
+  if (load.force_N) return one(load.force_N, "N", "along", "along x, y and z");
+  if (load.moment_N_mm) return one(load.moment_N_mm, "N·mm", "about", "about x, y and z");
+  if (load.acceleration_m_s2) return one(load.acceleration_m_s2, "m/s²", "along", "along x, y and z");
   return load.id;
 }
 
@@ -1010,8 +1031,11 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const heading = !failure.value_known ? `Not known: first ply fails ${why.place}`
       : ref ? `The ${kind} at which the first ply fails: ${bucklingLoadWords(failure.ratio, ref)}${eachOf(ref)}`
       : loads.length === 1 ? `First ply failure at ${loads[0].replace(/, (?:along|about) x, y and z$/, "")}` : `First ply failure at ${ratioOf(failure.ratio)} × every applied load`;
+    // the basis in one plain line: what was solved, the ply that fails first and by what (ADR-0172 amendment 17)
+    const basis = `From the whole part solved, static and linear: the first ply to fail is ${plyNamed} of ${where}, by ${criterion}.`;
     return { state: "done", heading,
       more: [...(ref && failure.value_known ? [`Strength ratio ${shown(failure.ratio, 4)} by ${criterion} on a reference ${kind} of ${ref.value} ${ref.unit}${ref.count && ref.count > 1 ? ` on each of ${ref.count} loads` : ""}: the ${kind} at which the first ply fails is the ratio times it.`] : []),
+        basis,
         ...checked,
         ...(!failure.value_known ? [`This mesh gives ${loads.join("; ")}, ${ratioOf(failure.ratio)} × the load${loads.length === 1 ? "" : "s"} stated.`]
           : loads.length === 1 ? [`${capital(loads[0])}: ${ratioOf(failure.ratio)} × the load stated.`] : loads.map((l) => `${capital(l)}.`)),
