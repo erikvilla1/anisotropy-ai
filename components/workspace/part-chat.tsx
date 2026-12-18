@@ -14,7 +14,8 @@ import { designWords } from "@/lib/one-tree";
 import { bytesOf, DRAWN_FILE_NAME, statedDesign, takePartStart } from "@/lib/part-start";
 import { applyMessage } from "@/lib/studio-chat";
 import { blankForm } from "@/lib/studio-form";
-import { canCarry } from "@/lib/handoff";
+import { canCarry, putHandoff } from "@/lib/handoff";
+import { JOINT_HREF } from "@/lib/workspaces";
 import { carriedTo, TARGET_TITLES } from "@/lib/work-intent";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
@@ -167,11 +168,14 @@ export function PartChat() {
   /** A sentence that is a page's own work, as the stages' lister read it before any part (ADR-0191 amendment 21): carried whole to that
    * page, as the start box carries one (ADR-0124 amendment 1). Where this tab keeps nothing to carry, it says where to say it. */
   function openPage(page: OpenedPage, ask: string) {
+    const title = page === "joint" ? "Bonded joint" : TARGET_TITLES[page];
     if (!canCarry(tabStorage())) {
-      setEntries((list) => [...list, { id: nextId(), role: "problem", title: TARGET_TITLES[page],
-        text: `This is set up on the ${TARGET_TITLES[page]} page, and this tab keeps nothing to take it there. Open ${TARGET_TITLES[page]} and say it there.` }]);
+      setEntries((list) => [...list, { id: nextId(), role: "problem", title,
+        text: `This is set up on the ${title} page, and this tab keeps nothing to take it there. Open ${title} and say it there.` }]);
       return;
     }
+    // a bonded joint goes as the start box and the FEA start send one (ADR-0184 amendment 3): its words left for the joint's assistant
+    if (page === "joint") { putHandoff(tabStorage(), carriedTo("joint", ask)); router.push(JOINT_HREF); return; }
     goTo(page, carriedTo(page, ask, couponReads), router.push);
   }
 

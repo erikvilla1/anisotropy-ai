@@ -3533,7 +3533,7 @@ class AgentRequestOutput(Contract):
     withheld: bool = False
     run_id: str | None = None
     not_placed: list[str] | None = None
-    opens: Literal["coupon"] | None = None
+    opens: Literal["coupon", "joint"] | None = None
 
 
 class LibraryDesignSize(Contract):

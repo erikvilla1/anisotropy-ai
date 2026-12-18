@@ -217,3 +217,12 @@
 
 **Known and left.** A joint said with neither a known phrase nor "bonded ... over steps" (riveted-and-bonded, "glued in a staircase") is still not read at the start; the pick it gets has no joint among its choices.
 
+## Amendment 14, 2026-12-18 (the joining said with another verb; a joint the start does not read is sent on by the part's page; not yet confirmed by the founder)
+
+**Context.** Amendment 13 left a joint said with neither a known phrase nor "bonded ... over steps" unread at the start. One came: the parts were glued, one stepped onto the other, and the word "bonded" was never used.
+
+**Options.** (a) Add verbs to the pattern. (b) Let the reader that understands the statement send it to the joint's page. Both chosen: (a) costs nothing and no model call for the common verbs; (b) is the net under every other wording ([ADR-0191](ADR-0191-an-orchestrator-lists-a-sentences-work-as-stages-of-agents-each-stage-a-plan-of-the-projects-planner-on-words-quoted-from-the-sentence-or-from-what-an-earlier-stage-found.md) amendment 32). Amendment 13 rejected (b) as the only way for a joint the patterns can read; it stays the second way.
+
+**Decision.** `lib/work-intent.ts`: `BONDED_TO` also reads glued, cemented, adhered, stuck, spliced and lapped before the same prepositions (and "across"), and "stepped onto" or "stepped into"; "stepped" joins nothing before any other word, so a load stepped up or through its levels is no joint. `BOND_NAMED` also reads "glue" and "bond layer".
+
+**Evidence.** `tests/joint-chat.test.ts`: three made-up joints said with these verbs are read; a coupon with glued tabs under a load stepped up, and a load stepped through levels beside a cured adhesive, are not.
