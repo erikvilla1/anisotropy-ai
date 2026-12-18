@@ -29,14 +29,21 @@ PLACES = {"example-at": [{"step": 2, "fraction": 0.5}], "example-at-x": [{"x": 0
 SECOND_ADHESIVE = {"name": "paste adhesive", "shear_modulus": 1100, "thickness": 0.25, "shear_strength": 30}
 
 
+# the example measured from its other end, with several positions asked at once (ADR-0184 amendment 12): each place of the answer
+# carries the position the engineer's own axis gives it
+OWN_AXIS = {"axis": {"from": "load_out"}, "at": [{"x": 0}, {"x": 9}, {"x": 21}]}
+
+
 def fixtures() -> dict[str, dict]:
     """Each fixture's name and its answer: the example under its load, the example with no load (each adhesive at its limit), the
-    example with a place asked for (`PLACES`), and the example with a second adhesive (`SECOND_ADHESIVE`)."""
+    example with a place asked for (`PLACES`), the example with a second adhesive (`SECOND_ADHESIVE`), and the example measured from
+    its other end with several positions asked (`OWN_AXIS`)."""
     joint = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     unloaded = {key: value for key, value in joint.items() if key != "applied"}
     asked = {name: answer({**joint, "stations": {**joint.get("stations", {}), "at": at}}) for name, at in PLACES.items()}
     two = answer({**joint, "adhesives": [*joint["adhesives"], SECOND_ADHESIVE]})
-    return {"example-answer": answer(joint), "example-limit": answer(unloaded), **asked, "example-two-adhesives": two}
+    own = answer({**joint, "axis": OWN_AXIS["axis"], "stations": {**joint.get("stations", {}), "at": OWN_AXIS["at"]}})
+    return {"example-answer": answer(joint), "example-limit": answer(unloaded), **asked, "example-two-adhesives": two, "example-own-axis": own}
 
 
 def main() -> None:

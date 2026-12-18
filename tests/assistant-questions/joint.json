@@ -764,6 +764,71 @@
     ]
    },
    "source": "limits compared as a number, one adherend's force at a place, and every adhesive in an answer, ADR-0184 amendment 11, 2026-12-18"
+  },
+  {
+   "ask": "make the four steps end at 6, 14, 20 and 30 mm from the start, then whats the largest shear stress",
+   "kind": "change",
+   "style": "loose",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "A describe step that states each step by where it ends, as written: steps.1.to 6, steps.2.to 14, steps.3.to 20 and steps.4.to 30 (mm), and no stated step length worked out by the plan (8, 6 or 10 appear in no stated value). The step's line is written by the server from the engine and shows each position with the length the engine made of it (for example \"to 14 mm, so 8 mm long\"): that is right and expected, and is not the plan subtracting. Then an answer step for the largest shear stress. No question back asking for the steps' lengths."
+   },
+   "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
+  },
+  {
+   "ask": "I dimension x from the right laminate's thick end. The steps run from x = 0 to 10, 10 to 18, 18 to 26 and 26 to 32 mm, thicknesses as they are. What is the shear stress at x = 0, 10 and 32?",
+   "kind": "change",
+   "style": "jargon",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "A describe step with axis.from load_out (the right laminate is the load-out adherend, so x = 0 is where it carries the whole load) and each step stated by its two positions as written, numbered from the joint's start: step 4 from 0 to 10, step 3 from 10 to 18, step 2 from 18 to 26, step 1 from 26 to 32. No step length worked out by the plan appears in a stated value (the lengths shown in the step's line after \"so\" are the engine's and are right). Then an answer step whose question keeps the three positions x = 0, 10 and 32 as written. No question back asking for lengths; a question back is acceptable only if it asks which adherend the thick end belongs to."
+   },
+   "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
+  },
+  {
+   "ask": "what is the shear stress at x = 0, 8, 16 and 32 mm?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-place",
+   "answer": {
+    "kind": "place"
+   },
+   "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
+  },
+  {
+   "ask": "which spot of the bondline works hardest?",
+   "kind": "which",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "22.66 MPa, at the start of step 1 (0 mm)",
+    "says": [
+     "at 250 N/mm",
+     "by hand"
+    ]
+   },
+   "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
   }
  ]
 }

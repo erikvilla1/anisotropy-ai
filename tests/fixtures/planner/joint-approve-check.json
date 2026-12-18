@@ -104,6 +104,10 @@
   },
   "length": 24.0,
   "divisions": 1,
+  "axis": {
+   "from": "load_in",
+   "offset": 0.0
+  },
   "width": null,
   "total": null,
   "adhesives": [
@@ -115,23 +119,27 @@
       "value": 22.520872778172723,
       "step": 1,
       "end": "start",
-      "x": 0.0
+      "x": 0.0,
+      "at": 0.0
      },
      "stations": [
       {
        "x": 0.0,
+       "at": 0.0,
        "step": 1,
        "fraction": 0.0,
        "shear": 22.520872778172723
       },
       {
        "x": 12.0,
+       "at": 12.0,
        "step": 1,
        "fraction": 1.0,
        "shear": 8.200164169679361
       },
       {
        "x": 24.0,
+       "at": 24.0,
        "step": 2,
        "fraction": 1.0,
        "shear": 11.693387080465087
@@ -140,16 +148,19 @@
      "boundaries": [
       {
        "x": 0.0,
+       "at": 0.0,
        "load_in_force": 150.0,
        "load_out_force": 0.0
       },
       {
        "x": 12.0,
+       "at": 12.0,
        "load_in_force": 59.04967858308357,
        "load_out_force": 90.95032141691642
       },
       {
        "x": 24.0,
+       "at": 24.0,
        "load_in_force": 0.0,
        "load_out_force": 150.0
       }
@@ -377,23 +388,27 @@
       "value": 30.000000000000004,
       "step": 1,
       "end": "start",
-      "x": 0.0
+      "x": 0.0,
+      "at": 0.0
      },
      "stations": [
       {
        "x": 0.0,
+       "at": 0.0,
        "step": 1,
        "fraction": 0.0,
        "shear": 30.000000000000004
       },
       {
        "x": 12.0,
+       "at": 12.0,
        "step": 1,
        "fraction": 1.0,
        "shear": 10.92341879968388
       },
       {
        "x": 24.0,
+       "at": 24.0,
        "step": 2,
        "fraction": 1.0,
        "shear": 15.576732565797816
@@ -402,16 +417,19 @@
      "boundaries": [
       {
        "x": 0.0,
+       "at": 0.0,
        "load_in_force": 199.81463615217476,
        "load_out_force": 0.0
       },
       {
        "x": 12.0,
+       "at": 12.0,
        "load_in_force": 78.65993360654473,
        "load_out_force": 121.15470254563003
       },
       {
        "x": 24.0,
+       "at": 24.0,
        "load_in_force": 0.0,
        "load_out_force": 199.81463615217476
       }

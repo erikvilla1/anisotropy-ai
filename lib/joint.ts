@@ -25,6 +25,8 @@ export type JointTable = {
   /** `at`: places reported besides the stations (ADR-0184 amendment 4), each a step and how far along it, or a distance from the joint's
    * start in the table's length unit or the unit it names. The page asks for one only to answer a question, never in the table it keeps. */
   stations?: { divisions?: number; at?: JointPlace[] };
+  /** The end the engineer's positions are measured from, and the position written there (amendment 12); left out, the joint's start at 0. */
+  axis?: { from?: "load_in" | "load_out"; offset?: number };
 };
 export type JointPlace = { step: number; fraction: number } | { x: number; unit?: string };
 export type JointValue = number | string;
@@ -127,11 +129,13 @@ export function withAdhesiveRemoved(joint: JointTable, index: number): JointTabl
 
 // ----------------------------------------------------------------------------------------------- the engine's answer
 
-export type JointPeak = { value: number; step: number; end: "start" | "end"; x: number };
-export type JointStation = { x: number; step: number; fraction: number; shear: number };
-export type JointBoundary = { x: number; load_in_force: number; load_out_force: number };
+/** `at`, on every place of an answer: its position on the engineer's own axis (amendment 12), beside `x` from the joint's start; absent
+ * from an answer made before it was kept. */
+export type JointPeak = { value: number; step: number; end: "start" | "end"; x: number; at?: number };
+export type JointStation = { x: number; at?: number; step: number; fraction: number; shear: number };
+export type JointBoundary = { x: number; at?: number; load_in_force: number; load_out_force: number };
 /** A place asked for, answered (amendment 4): where it is, the shear stress there and each adherend's force there. */
-export type JointPlaceAnswer = { x: number; step: number; fraction: number; shear: number; load_in_force: number; load_out_force: number };
+export type JointPlaceAnswer = { x: number; at?: number; step: number; fraction: number; shear: number; load_in_force: number; load_out_force: number };
 /** The load a step's adhesive passes from the load-in adherend to the load-out one (amendment 4). */
 export type JointStepLoad = { step: number; load: number };
 export type JointState = { load: number; peak_shear: JointPeak; stations: JointStation[]; boundaries: JointBoundary[]; curve: { x: number; shear: number }[];
@@ -150,6 +154,8 @@ export type JointReport = {
   adherends: { load_in: string | null; load_out: string | null };
   length: number;
   divisions: number;
+  /** The end the positions are measured from and the position written there (amendment 12); absent from an older answer. */
+  axis?: { from: "load_in" | "load_out"; offset: number };
   /** With the width the load acts on stated (amendment 9): the width, and the load stated as a total force on it with its unit. */
   width?: number | null;
   total?: { unit: string; load: number } | null;
@@ -246,9 +252,25 @@ export function adherendName(report: JointReport, which: "load_in" | "load_out")
   return report.adherends[which]?.trim() || (which === "load_in" ? "The load-in adherend" : "The load-out adherend");
 }
 
+/** A place's position as the engineer measures it (amendment 12): the engine's `at`, or the distance from the start in an older answer. */
+export const positionOf = (place: { x: number; at?: number }): number => place.at ?? place.x;
+/** Whether the positions are the engineer's own and not distances from the joint's start. */
+export const ownAxis = (report: JointReport): boolean => !!report.axis && (report.axis.from !== "load_in" || report.axis.offset !== 0);
+/** A position with its unit, said as the engineer's own where it is: "12 mm", "x = 12 mm as you measure it". */
+export function positionSaid(place: { x: number; at?: number }, report: JointReport): string {
+  const at = `${shown(positionOf(place))} ${unitText(report.units.length)}`;
+  return ownAxis(report) ? `${at} as you measure it` : at;
+}
+/** The head of a table's column of positions. */
+export function positionHead(report: JointReport): string {
+  const length = unitText(report.units.length);
+  if (!ownAxis(report)) return `From the start (${length})`;
+  return `Position as you measure it (${length}), from ${adherendName(report, report.axis!.from).replace(/^(?:The )?/, "the ")}'s full-load end`;
+}
+
 /** Where the largest shear stress is, in words: "at the start of step 1 (0 mm)". */
 export function peakPlace(peak: JointPeak, report: JointReport): string {
-  return `at the ${peak.end} of step ${peak.step} (${shown(peak.x)} ${unitText(report.units.length)})`;
+  return `at the ${peak.end} of step ${peak.step} (${positionSaid(peak, report)})`;
 }
 
 /** One line for an adhesive's answer: its largest shear stress under the load, where, and its elastic limit load. */
@@ -354,14 +376,14 @@ export function forcesTable(report: JointReport, basis: JointBasis): JointTableS
   const states = shownStates(report, basis);
   if (!states.length) return null;
   const several = states.length > 1;
-  const force = unitText(report.units.force), length = unitText(report.units.length);
+  const force = unitText(report.units.force);
   const boundaries = states[0].state.boundaries;
   const sides = ["load_in", "load_out"] as const;
   const named = (which: (typeof sides)[number]) => `${adherendName(report, which)} (${force})`;
   return {
     caption: `Each adherend's force per unit width at the steps' boundaries, ${basisWords(basis, several, adhesiveName(states[0].a, states[0].i))}.`,
-    head: [`From the start (${length})`, "Boundary", ...(several ? sides.flatMap(() => states.map((s) => adhesiveName(s.a, s.i))) : sides.map(named))],
-    rows: boundaries.map((b, k) => [shown(b.x), boundaryName(k, boundaries.length - 1),
+    head: [positionHead(report), "Boundary", ...(several ? sides.flatMap(() => states.map((s) => adhesiveName(s.a, s.i))) : sides.map(named))],
+    rows: boundaries.map((b, k) => [shown(positionOf(b)), boundaryName(k, boundaries.length - 1),
       ...sides.flatMap((which) => states.map((s) => shown(s.state.boundaries[k]?.[`${which}_force`])))]),
     ...(several ? { groups: sides.map((which) => ({ label: named(which), span: states.length })) } : {}),
   };
