@@ -141,7 +141,10 @@ export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | n
   elastic_limit_total?: number | null;
   /** The elastic limit beside the load stated (amendment 10): the limit over the load, what it is above the load as a percentage of
    * it, and by how much; absent or null with no load or no shear strength. */
-  reserve?: { factor: number; percent: number; above: number } | null };
+  reserve?: { factor: number; percent: number; above: number } | null;
+  /** The elastic limit beside the lowest of the joint's limits (amendment 11): how many times it, what it is above it as a percentage
+   * of it, and by how much; absent or null with fewer than two limits. */
+  above_lowest?: { factor: number; percent: number; above: number } | null };
 export type JointReport = {
   units: { force: string; stress: string; length: string; modulus: string };
   adherends: { load_in: string | null; load_out: string | null };
@@ -274,7 +277,24 @@ export function jointHeadline(report: JointReport): string {
   if (Math.abs(applied) <= Math.abs(lowest.a.elastic_limit_load as number)) {
     return several ? `Every adhesive stays elastic at ${load}: the lowest elastic limit is ${name}'s, ${limit}` : `The adhesive stays elastic at ${load}: its elastic limit is ${limit}`;
   }
+  // with several past it, the headline says so: naming only the lowest read as if the others still held (amendment 11)
+  const past = limited.filter(({ a }) => Math.abs(applied) > Math.abs(a.elastic_limit_load as number)).length;
+  if (several && past > 1) {
+    const all = past === report.adhesives.length;
+    const who = all ? (past === 2 ? "Both adhesives are" : "Every adhesive is") : `${past} of the ${report.adhesives.length} adhesives are`;
+    return `${who} past ${all && past > 2 ? "its" : "their"} elastic limit at ${load}: the lowest limit is ${name}'s, ${limit}`;
+  }
   return `${several ? name : "The adhesive"} is past its elastic limit at ${load}: the limit is ${limit}`;
+}
+
+/** One adhesive's limit beside the lowest of the joint's, or null where there is nothing to compare or it is the lowest (ADR-0184
+ * amendment 11): "11.5 % above Film's (27.6 N/mm more)". Asked by what percentage one adhesive carries more, the number is given. */
+export function aboveLowestLine(answer: JointAdhesiveAnswer, report: JointReport): string | null {
+  const c = answer.above_lowest;
+  if (!c || !(c.above > 0)) return null;
+  const lowest = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => a.above_lowest && !(a.above_lowest.above > 0));
+  const than = lowest.length === 1 ? `${adhesiveName(lowest[0].a, lowest[0].i)}'s` : "the lowest";
+  return `${shown(c.percent)} % above ${than} (${shown(c.above)} ${unitText(report.units.force)} more)`;
 }
 
 /** The elastic limit beside the load stated, one sentence, or null with no load or no limit (ADR-0184 amendment 10): asked for the
