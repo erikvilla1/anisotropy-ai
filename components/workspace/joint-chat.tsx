@@ -360,7 +360,7 @@ function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, 
    * step has ended and been reported, so the request can go on */
   stage?: { agents: Record<number, string>; onEnded: () => void };
 }) {
-  const { apiBaseUrl, joint, answer, stale, working } = useJoint();
+  const { apiBaseUrl, joint, answer, stale, working, setChecked } = useJoint();
   const { plan, stage } = flow;
   const views = useMemo(() => kindViews(plan, { approved: stage === "approved", check: null, answers: flow.answers }), [plan, stage, flow.answers]);
 
@@ -403,10 +403,11 @@ function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, 
       onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "running", heading: null, more: [], note: null } } }));
       void checkJoint(apiBaseUrl, joint, ask).then((check) => {
         const said = jointCheckSaid(check);
+        setChecked(check, joint); // the stage draws the solid model and sets the two answers side by side
         onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: check.report.hand_assumptions.agrees ? "done" : "failed", heading: said.heading, more: said.lines, note: null } } }));
       }).catch((error: unknown) => failed(error instanceof StudioError ? error.message : "The check could not be run. Try again in a minute."));
     }
-  }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow, apiBaseUrl, joint]);
+  }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow, apiBaseUrl, joint, setChecked]);
 
   // each answer is reported to the plan as it ends; a report that does not go through is not tried again
   const sent = useRef(new Set<string>());
