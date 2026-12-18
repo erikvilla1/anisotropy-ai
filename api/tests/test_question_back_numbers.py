@@ -136,3 +136,16 @@ def test_a_question_back_about_commas_is_refused_where_they_are_decimal_commas_a
     assert asked_back_reason("Is 1,500 N written with a decimal comma or a thousands comma?", thousands) is None
     assert asked_back_reason("Do the commas separate the angles?", "plies at 0, 45 and 90 on every wall") is None, "no decimal comma written"
 
+
+
+def test_a_decimal_comma_is_written_as_a_point_and_every_other_comma_is_left():
+    """ADR-0139 amendment 6: what every planner's model is shown and its checks read. The length never changes."""
+    points = planner.decimal_points
+    assert points("E1 = 135,5 GPa, E2 = 9,2 GPa, nu12 = 0,31 and plies 0,15 mm") == "E1 = 135.5 GPa, E2 = 9.2 GPa, nu12 = 0.31 and plies 0.15 mm"
+    assert points("plies of 0,125 mm (2,5 kN at 12,75 mm)") == "plies of 0.125 mm (2.5 kN at 12.75 mm)"
+    for left in ("a load of 1,250 N", "[0,90]s and 0,45,90", "0,90 degree plies", "45,90 plies", "a hole at (100,50)", "take 3,4 or 5 plies",
+                 "1.250,5 N", "walls W1,2"):
+        assert points(left) == left, left
+    assert points("12,5 and 13,5 mm") == "12.5 and 13.5 mm"
+    long = "push with 2,5 kN, then 1,250 N, on a 0,4 m span"
+    assert len(points(long)) == len(long) and points(long) == "push with 2.5 kN, then 1,250 N, on a 0.4 m span"

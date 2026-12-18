@@ -1958,6 +1958,11 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
       content = <StageCard request={entry.request} problem={entry.problem} approved={entry.approved} changing={changing?.id === id ? changing.n : null} onKeep={() => setChanging(null)} planOf={(stage) => (entry.flows[stage.n] ? (
         <PlanCard flow={entry.flows[stage.n]} onFlow={(update) => updateFlow(id, update, stage.n)} onApprove={() => void approvePlanOf(id, stage.n)}
           onEdit={() => beginChange(id, stage.n)} onPlanAgain={() => void planFor(null, ask)} onUsual={() => send(said, true)}
+          onRun={() => { // a stage's plan of one case of several plans the next case below, once it has run, as a plan alone does (ADR-0191 amendment 31)
+            const plan = entry.flows[stage.n]?.plan;
+            const of = plan ? planCase(plan) : null;
+            if (plan && of?.next) void planFor(null, plan.ask, of.done);
+          }}
           stage={{ agents: stage.stepAgents, onEnded: () => void closeStage(id, stage.n) }} />
       ) : null)} />;
     }

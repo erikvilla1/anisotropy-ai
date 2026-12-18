@@ -73,7 +73,7 @@ from anisotropy_engine.units import INCH, LBF, PSI
 from . import derived, part_services, specialists, tool_list
 from .theory import SUPPORTS_LOADS
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
-                      plan_with, run_leaves_out, shown, shown_numbers, units_beside)
+                      decimal_points, plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
 from .proposals import _plain, _squash, _written, line_load_unit, numbers_written, unit_named
 from .setup_tools import LAYUP_WRITTEN, NUMBER_IN_TEXT, UNIT_AFTER, layup_parts, read_listed
@@ -2630,6 +2630,32 @@ def read_height(text: str, wall: Wall, sentence: str) -> tuple[dict[str, float] 
                       "the thickness h such as z = +h/4, or a length such as z = 0.5 mm"]
 
 
+# the statistical basis a sentence asks a material's strengths on ("B-basis allowables", "A basis"): the library's own word for it
+_BASIS_ASKED = re.compile(r"(?<![\w-])([ab])[\s-]?basis\b", re.IGNORECASE)
+
+
+def basis_asked(text: str) -> str | None:
+    """The one strength basis the words name ("B-basis"), as the library names it; None when they name none or more than one."""
+    named = {f"{letter.upper()}-basis" for letter in _BASIS_ASKED.findall(text)}
+    return named.pop() if len(named) == 1 else None
+
+
+def basis_dataset(material_id: str, basis: str) -> tuple[str, str] | None:
+    """The library's dataset of a material whose strengths are on that basis, its id and its name: the first the library lists that
+    makes a ply; None when the library holds none (ADR-0171 amendment 25)."""
+    for dataset in list_datasets():
+        if dataset["material_id"] == material_id and dataset.get("strength_basis") == basis and dataset.get("elastic_inputs"):
+            return str(dataset["dataset_id"]), str(dataset.get("dataset") or dataset["dataset_id"])
+    return None
+
+
+def _basis_read(quote: str, typed: list["Typed | None"]) -> bool:
+    """Whether words left unread name the strength basis a kept layup step took its dataset on ("with B-basis allowables")."""
+    basis = basis_asked(quote)
+    return basis is not None and any(t is not None and t.change and t.change.get("action") == "layup" and t.change.get("basis") == basis
+                                     for t in typed)
+
+
 def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, stated: dict[str, Any] | None = None) -> Typed:
     material = args.get("material")
     own_name = None
@@ -2711,6 +2737,17 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
     if completed is not None:
         out.change.update(material=STATED, completed=completed)
     name = f"the stated material, {own_name}," if material == STATED else offer.materials[material]["name"]
+    # a library material asked on a strength basis (ADR-0171 amendment 25): the library's dataset on that basis, named in the line;
+    # where the library holds none, the line says whose values the plies take
+    basis = basis_asked(sentence) if partly is None and material in offer.materials else None
+    if basis is not None:
+        on_basis = basis_dataset(material, basis)
+        if on_basis is not None:
+            out.change.update(dataset=on_basis[0], basis=basis)
+            name = f"{name} on its {basis} strengths ({on_basis[1]})"
+        else:
+            primary = str(find_dataset(material, None).get("dataset") or "primary dataset")
+            strength_words = f"the library holds no {basis} strengths for it, so its values are the library's {primary}"
     if counted is not None:  # a count the sentence writes in words is not repeated after the name (ADR-0171 amendment 14)
         angle = _written(Decimal(repr(angles[0])))
         warp = f" (a woven ply, its warp at {angle} degrees)" if woven else ""
@@ -4232,6 +4269,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                 if material is None:
                     raise ChangeRefused(index, "a layup of the stated material comes after the material step that states it")
             plies = [{"material": material, "angle_degrees": angle, "thickness_mm": change["thickness_mm"]} for angle in change["angles"]]
+            if change.get("dataset") is not None:  # the library's dataset on the basis the sentence asks (ADR-0171 amendment 25)
+                plies = [{**ply, "dataset": change["dataset"]} for ply in plies]
             for group in change["regions"]:
                 ident = _next_id(setup.get("regions") or [], "R", made_ids)
                 regions.append({"id": ident, "walls": list(group["walls"]), "plies": copy.deepcopy(plies),
@@ -4636,6 +4675,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         out.reasons.append(f"the plan has {total} steps with the check the software adds; a plan has at most {MAX_STEPS}")
     # words naming the 0 degree direction a kept layup step set are read, whatever the model listed (ADR-0171 amendment 20)
     out.unread = [u for u in out.unread if not _zero_read(str(u.get("quote") or ""), [entry[2] for entry in planned], offer)]
+    # and words naming the strength basis a kept layup step took its dataset on (ADR-0171 amendment 25)
+    out.unread = [u for u in out.unread if not _basis_read(str(u.get("quote") or ""), [entry[2] for entry in planned])]
     out.reasons += run_leaves_out(out.unread, ran=solved_at is not None, changes=any(entry[2] is not None for entry in planned),
                                   refused=bool(out.reasons))
     if out.reasons:
@@ -4806,6 +4847,7 @@ def make_part_plan(assistant: Any, sentence: str, offer: Offer, checker: Checker
     `agents`, a stage's, the model is given the words of those agents alone and their tools, and a step of another's tool is refused.
     With `past_jobs` (ADR-0222 amendment 5), the model is also shown the engineer's own closed jobs on parts like this one; the checks
     are the same, and they read the sentence alone: nothing a past job had passes them unless the sentence writes it too."""
+    sentence = decimal_points(sentence)
     specialist = stage_specialist(agents)
     if specialist is not SPECIALIST:
         offer = dataclasses.replace(offer, stage_tools=specialist.tools_offered("part"))
