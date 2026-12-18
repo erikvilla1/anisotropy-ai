@@ -27,6 +27,7 @@ const TRUST = new RegExp([
   String.raw`\bhow\s+(?:far|much|well)\s+(?:can|could|should|do|may|would)\s+(?:i|we|you|one)\s+(?:trust|rely\s+on|believe)`,
   String.raw`\b(?:can|could|should|do|may)\s+(?:i|we|you)\s+(?:trust|rely\s+on|believe)\b`,
   String.raw`\btrust(?:worthy|ed|ing)?\b`,
+  String.raw`\b(?:be|is|are)\s+relied\s+(?:up)?on\b`,
   String.raw`\bhow\s+(?:accurate|reliable|exact|precise|sure|certain|confident)\b`,
   String.raw`\b(?:accuracy|uncertaint(?:y|ies)|error\s+(?:bars?|left|bounds?|estimates?|margin))\b`,
   String.raw`\b(?:mesh[- ]?(?:independen\w*|converge\w*|convergence|study|sensitivit\w*))\b`,

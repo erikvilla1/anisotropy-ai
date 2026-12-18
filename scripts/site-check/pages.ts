@@ -80,7 +80,7 @@ const SETUPS: Record<string, Setup> = {
     const caps = page.getByTestId("wing-spar_caps");
     if (!(await caps.getByTestId("wing-add-caps").isVisible())) await caps.locator("summary").first().click();
     await caps.getByTestId("wing-add-caps").click();
-    await expect(page.getByTestId("wing-parts").or(page.getByTestId("wing-answer")), "the wing worked with its spar caps").toBeVisible({ timeout: 90_000 });
+    await expect(page.getByTestId("wing-parts").or(page.getByTestId("wing-answer")).first(), "the wing worked with its spar caps").toBeAttached({ timeout: 90_000 }); // both sit under Details, hidden until opened
     await page.waitForTimeout(2_000); // the change is worked once the typing settles
   },
   repair: async (page) => {
