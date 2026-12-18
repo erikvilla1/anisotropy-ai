@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { jointAnswer, jointPlace, jointPlaceAnswer, jointQuestion, routeJointAsk, withPlaceAsked } from "../lib/joint-chat";
-import { jointCheckSaid, type JointCheck } from "../lib/joint";
+import { jointCheckSaid, jointHeadline, type JointCheck } from "../lib/joint";
+import { shown } from "../lib/repair";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
 import { readJointCheckAsk, readJointPlanApproval, readPlanOutput } from "../lib/studio-api";
 import type { JointReport } from "../lib/joint";
@@ -256,4 +257,58 @@ test("the limit is said beside the load as a number, and three more wordings are
   // the mid-length of every step is a question of the stations, as its middle is
   assert.equal(jointQuestion("what is the shear stress at both ends of each step and at its mid-length?"), "stations");
   assert.equal(jointQuestion("which step carries the most load?"), "steps", "still the steps' question");
+});
+
+test("with two adhesives the limits are compared as a number, both past the limit are both said so, and stations and forces give every adhesive (ADR-0184 amendment 11)", () => {
+  // Test values only: the page's own fixture of two made-up adhesives.
+  const two: { report: JointReport } = JSON.parse(readFileSync("tests/fixtures/joint/example-two-adhesives.json", "utf8"));
+  const [film, paste] = two.report.adhesives;
+  assert.ok(Math.abs(film.elastic_limit_load as number) > Math.abs(paste.elastic_limit_load as number));
+  // by what percentage one carries more: the engine's number, in the heading when asked and always in the lines
+  const asked = jointAnswer("limit", two.report, "which adhesive has the larger elastic limit load, and by what percentage?");
+  assert.equal(asked.heading, "Film adhesive has the highest elastic limit load, 386.1 N/mm: 13.63 % above paste adhesive's (46.32 N/mm more)");
+  assert.ok(asked.lines.includes("The highest elastic limit is film adhesive's, 386.1 N/mm: 13.63 % above paste adhesive's (46.32 N/mm more)."), asked.lines.join(" | "));
+  assert.equal(jointAnswer("limit", two.report, "which has the highest elastic limit?").heading, "Film adhesive has the highest elastic limit load, 386.1 N/mm");
+  assert.equal(jointQuestion("which adhesive has the larger elastic limit load, and by what percentage?"), "limit");
+  // a fixture written before the engine compared the limits says nothing of it
+  const before: JointReport = { ...two.report, adhesives: two.report.adhesives.map(({ above_lowest: _, ...a }) => a) };
+  assert.doesNotMatch(jointAnswer("limit", before, "which is higher, and by what percentage?").lines.join(" "), /% above/);
+  // both past the limit: the headline says both, not the lowest alone
+  const load = 400, past = (a: typeof film) => ({ ...a, at_load: { ...a.at_load!, load } });
+  const over: JointReport = { ...two.report, adhesives: [past(film), past(paste)] };
+  assert.equal(jointHeadline(over), "Both adhesives are past their elastic limit at 400 N/mm: the lowest limit is paste adhesive's, 339.8 N/mm");
+  const one: JointReport = { ...two.report, adhesives: [{ ...film, at_load: { ...film.at_load!, load: 360 } }, { ...paste, at_load: { ...paste.at_load!, load: 360 } }] };
+  assert.equal(jointHeadline(one), "paste adhesive is past its elastic limit at 360 N/mm: the limit is 339.8 N/mm");
+  // the stress at the start and end of each of the steps, for each adhesive: every station with both values
+  const ask = "what is the adhesive shear stress at the start and end of each of the four steps, for each adhesive?";
+  assert.equal(jointQuestion(ask), "stations");
+  const stations = jointAnswer("stations", two.report, ask);
+  assert.equal(stations.lines.length, film.at_load!.stations.length);
+  assert.match(stations.lines[0], /^start of step 1 \(0 mm\): film adhesive [\d.]+ MPa, paste adhesive [\d.]+ MPa$/);
+  assert.doesNotMatch(stations.lines.join(" "), /the others are in/);
+  // each adherend's force at every step's end: each adhesive under its name
+  const forces = jointAnswer("forces", two.report, "what force does each adherend carry?");
+  assert.equal(forces.lines.filter((line) => /adhesive:$/.test(line)).join(" "), "film adhesive: paste adhesive:");
+  assert.equal(forces.lines.length, 2 * (film.at_load!.boundaries.length + 1));
+});
+
+test("a place named by another letter with its unit is a place, and one adherend's force asked there heads the answer (ADR-0184 amendment 11)", () => {
+  assert.deepEqual(jointPlace("what force has passed into the skin at s = 12 mm?", 4), { x: 12, unit: "mm" });
+  assert.deepEqual(jointPlace("the shear stress at d = 0.5 in", 4), { x: 0.5, unit: "in" });
+  for (const not of ["a strap with E = 70 GPa", "make t = 2", "set the thickness t = 2 mm thick", "a load p = 300 N/mm"]) assert.equal(jointPlace(not, 4), undefined, not);
+  assert.equal(routeJointAsk("what force has passed into the right laminate at s = 12 mm?", true).route, "joint-place");
+  // Test values only: the example's joint asked at a place, by the page's own fixture.
+  const report = AT.report, place = report.adhesives[0].at_load!.places![0];
+  const names = `${report.adherends.load_in} / ${report.adherends.load_out}`;
+  const outWord = /^(\w+)/.exec(String(report.adherends.load_out))![1], inWord = /^(\w+)/.exec(String(report.adherends.load_in))![1];
+  assert.notEqual(outWord, inWord, names);
+  const out = jointPlaceAnswer(report, `how much load is the ${outWord} carrying there?`);
+  assert.match(out.heading, new RegExp(`^${shown(place.load_out_force).replace(".", "\\.")} N/mm in the ${outWord} \\w+$`), out.heading);
+  assert.match(out.lines.join(" "), /At the middle of step 2 \(12 mm\), per unit width, at 250 N\/mm, by hand/);
+  const inn = jointPlaceAnswer(report, `how much of the load has passed out of the ${inWord} there?`);
+  assert.match(inn.heading, new RegExp(`^${shown(place.load_in_force).replace(".", "\\.")} N/mm in the ${inWord} \\w+$`), inn.heading);
+  assert.match(jointPlaceAnswer(report, "what force does each adherend carry there?").heading, /^Forces at /);
+  // the shear stress asked there is still the shear stress, whatever load the sentence names
+  assert.match(jointPlaceAnswer(report, "what is the shear stress there at the service load?").heading, / MPa, at /);
+  assert.match(jointPlaceAnswer(report, `what is the shear stress there, where the ${outWord} carries most?`).heading, / MPa, at /);
 });

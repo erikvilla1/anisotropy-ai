@@ -367,6 +367,25 @@ def test_the_limit_is_given_beside_the_load_stated_as_a_factor_a_share_and_a_dif
     assert pulled["factor"] == pytest.approx(limit / load)
 
 
+def test_each_limit_is_given_beside_the_lowest_of_the_joints_limits():
+    # amendment 11: "which adhesive carries more, and by what percentage?" is answered with the engine's number
+    paste = {"name": "paste", "shear_modulus": 400, "thickness": 0.3, "shear_strength": 22}
+    none = {"name": "no strength", "shear_modulus": 600, "thickness": 0.2}
+    two = joint_report(joint_from_dict(joint(adhesives=[joint()["adhesives"][0], paste, none])))["adhesives"]
+    limits = [a["elastic_limit_load"] for a in two[:2]]
+    low, high = (0, 1) if limits[0] < limits[1] else (1, 0)
+    assert two[low]["above_lowest"] == {"factor": pytest.approx(1.0), "percent": pytest.approx(0.0), "above": pytest.approx(0.0)}
+    assert two[high]["above_lowest"] == {"factor": pytest.approx(limits[high] / limits[low]),
+                                         "percent": pytest.approx((limits[high] / limits[low] - 1) * 100),
+                                         "above": pytest.approx(limits[high] - limits[low])}
+    assert limits[high] / limits[low] > 1.01, "the two limits differ, so the comparison is not empty"
+    assert two[2]["above_lowest"] is None  # no shear strength, no limit to compare
+    assert joint_report(joint_from_dict(joint()))["adhesives"][0]["above_lowest"] is None  # one limit: nothing to compare it with
+    unloaded = joint(adhesives=[joint()["adhesives"][0], paste])
+    del unloaded["applied"]
+    assert joint_report(joint_from_dict(unloaded))["adhesives"][high]["above_lowest"]["percent"] == pytest.approx(two[high]["above_lowest"]["percent"])
+
+
 def test_a_width_is_kept_beside_the_load_and_converted_with_it():
     both = describe_joint(joint(), [said("applied.load", 200, "N/mm"), said("applied.width", 1, "in")])
     assert both["applied"] == {"load": 200.0, "width": 25.4}
