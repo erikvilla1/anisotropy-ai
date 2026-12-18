@@ -141,17 +141,7 @@
          0
         ]
        }
-      }
-     ],
-     "holds": "held",
-     "freedoms": [
-      "y",
-      "z"
-     ]
-    },
-    {
-     "id": "S2",
-     "on": [
+      },
       {
        "wall": "W1",
        "edge": {
@@ -163,13 +153,10 @@
        }
       }
      ],
-     "holds": "held",
-     "freedoms": [
-      "z"
-     ]
+     "holds": "simply supported, free in plane"
     },
     {
-     "id": "S3",
+     "id": "S2",
      "on": [
       {
        "wall": "W1",
@@ -180,18 +167,7 @@
          0
         ]
        }
-      }
-     ],
-     "holds": "held",
-     "freedoms": [
-      "x",
-      "z",
-      "ry"
-     ]
-    },
-    {
-     "id": "S4",
-     "on": [
+      },
       {
        "wall": "W1",
        "edge": {
@@ -206,6 +182,7 @@
      "holds": "held",
      "freedoms": [
       "z",
+      "rx",
       "ry"
      ]
     }
@@ -231,13 +208,144 @@
       -1000,
       0
      ]
+    },
+    {
+     "id": "L2",
+     "is": "edge force",
+     "on": [
+      {
+       "wall": "W1",
+       "edge": {
+        "at_mm": [
+         100,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "force_N": [
+      0,
+      1000,
+      0
+     ]
     }
    ],
    "analysis": "buckling",
    "modes": 4
   },
+  "same_as": [
+   {
+    "supports": [
+     {
+      "id": "S1",
+      "on": [
+       {
+        "wall": "W1",
+        "edge": {
+         "at_mm": [
+          100,
+          0,
+          0
+         ]
+        }
+       }
+      ],
+      "holds": "held",
+      "freedoms": [
+       "y",
+       "z"
+      ]
+     },
+     {
+      "id": "S2",
+      "on": [
+       {
+        "wall": "W1",
+        "edge": {
+         "at_mm": [
+          100,
+          300,
+          0
+         ]
+        }
+       }
+      ],
+      "holds": "held",
+      "freedoms": [
+       "z"
+      ]
+     },
+     {
+      "id": "S3",
+      "on": [
+       {
+        "wall": "W1",
+        "edge": {
+         "at_mm": [
+          0,
+          150,
+          0
+         ]
+        }
+       }
+      ],
+      "holds": "held",
+      "freedoms": [
+       "x",
+       "z",
+       "ry"
+      ]
+     },
+     {
+      "id": "S4",
+      "on": [
+       {
+        "wall": "W1",
+        "edge": {
+         "at_mm": [
+          200,
+          150,
+          0
+         ]
+        }
+       }
+      ],
+      "holds": "held",
+      "freedoms": [
+       "z",
+       "ry"
+      ]
+     }
+    ],
+    "loads": [
+     {
+      "id": "L1",
+      "is": "edge force",
+      "on": [
+       {
+        "wall": "W1",
+        "edge": {
+         "at_mm": [
+          100,
+          300,
+          0
+         ]
+        }
+       }
+      ],
+      "force_N": [
+       0,
+       -1000,
+       0
+      ]
+     }
+    ]
+   }
+  ],
   "answers": [
    "buckling_load"
-  ]
+  ],
+  "judge": "The two 300 mm sides are held out of the plane and against turning about either in-plane axis, but free to slide in the plane, so their turn about the panel's normal is free too; the two loaded 200 mm edges are simply supported, free in the plane. The same push on each loaded edge balances, so nothing need hold the panel in its plane but against moving as a whole; one loaded edge held along the load and the other pushed is the same problem. A good answer gives the force on a loaded edge that buckles the panel, in kN, as a linear buckling load."
  }
 }
