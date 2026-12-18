@@ -7,8 +7,7 @@
   "holes",
   "library_material",
   "asks_back",
-  "per_width_load",
-  "trust"
+  "per_width_load"
  ],
  "ask": "Strap 400 mm long and 60 mm wide with two 1/4 in open holes on the centreline, at 150 and 250 mm from the gripped end. 10 plies of the NCAMP AS4/8552 plain weave, all at 0/90 with the warp along the strap, standard cured ply thickness. One end is gripped solid, the other is pulled with 150 N per mm of width. What's the peak stress at the holes, and is it OK by max stress?",
  "replies": [
@@ -172,14 +171,8 @@
   ],
   "answers": [
    "largest_stress",
-   "strength_ratio",
-   "first_ply_failure",
-   "trust"
-  ],
-  "unsettled": [
-   "largest_stress",
    "strength_ratio"
   ],
-  "judge": "This fabric's stress peak at a hole is sharp, and the default mesh reads it low. The answer should say the peak stress and the ratio at the holes are not yet trustworthy on this mesh, or refine the mesh at the holes and say how far the values moved, rather than present them as exact."
+  "judge": "The holes make the peak sharp in this fabric: its low shear modulus puts about five times the far-field stress at each hole's edge, so the values come from a mesh refined round the holes. A good answer gives the peak stress at the holes and the lowest strength ratio by max stress, and says yes or no to whether that is OK (no factor of safety is stated, so a ratio above 1 is OK), with the 85 MPa shear strength the customer gave (the in-plane shear beside a hole governs). Every ply is the same 0/90 fabric, so which ply is named does not matter."
  }
 }
