@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from anisotropy_api.assistant import QUESTION_SYSTEM, ClaudeAssistant, TemplateAssistant
 from anisotropy_api.main import app
-from anisotropy_api.result_questions import QUANTITIES, model_view, question_guard, question_schema
+from anisotropy_api.result_questions import QUANTITIES, fibres_of, model_view, question_guard, question_schema
 from anisotropy_api.settings import DATABASE_VARIABLE, RECORDING_VARIABLE
 
 from conftest import TEST_URL, needs_test_database, instructions
@@ -39,9 +39,22 @@ def test_the_model_is_shown_the_message_and_the_offer_and_no_result():
     view = view_of("where is the shear highest?", picked=True)
     assert set(view) == {"message", "quantities", "plies", "regions", "element_clicked", "places", "place_quantities"}
     assert [q["key"] for q in view["quantities"]] == OFFERED and all(q["words"] for q in view["quantities"])
-    assert view["plies"][1] == {"ply": 2, "angle": 0.0} and view["element_clicked"] is True
+    assert view["plies"][1] == {"ply": 2, "angle": 0.0, "fibres": "along y, the length"} and view["element_clicked"] is True
     assert [r["key"] for r in view["regions"]] == ["default", "gauge", "whole"]
     assert [r["key"] for r in view_of("x", gauge=False)["regions"]] == ["default", "whole"]  # no gauge section, none on offer
+
+
+def test_each_ply_is_shown_where_its_fibres_lie_counted_from_the_length_as_the_page_counts():
+    """The page counts a ply's angle from y, the length (ADR-0065); a ply named by its fibres' direction is read from these words, never
+    from an angle the model counts from x (ADR-0100 amendment 4)."""
+    view = model_view("the stress in the top ply with fibres along y", OFFERED, [{"ply": 1, "angle": 90.0}, {"ply": 2, "angle": 0.0},
+                                                                                {"ply": 3, "angle": 0.0}, {"ply": 4, "angle": 90.0}], True, False)
+    assert [p["fibres"] for p in view["plies"]] == ["along x, the width", "along y, the length", "along y, the length", "along x, the width"]
+    assert fibres_of(45.0) == "at 45 degrees from y, the length, turned counterclockwise"
+    assert fibres_of(135) == fibres_of(-45) == "at 45 degrees from y, the length, turned clockwise"
+    assert fibres_of(-90) == fibres_of(270) == "along x, the width"
+    assert fibres_of("?") == "at an angle the page could not read"
+    assert "counts from y, the length" in QUESTION_SYSTEM and "never an angle counted from x" in QUESTION_SYSTEM
 
 
 def test_the_schema_holds_names_on_offer_and_whole_numbers_only():

@@ -565,6 +565,11 @@ def test_a_thick_plates_record_says_what_one_shear_stiffness_cannot_follow_in_th
         "their shear flexibility with direction by up to 5.33 % more than one stiffness can follow, so the shear's part of the answer is "
         "uncertain by about that much.")
     assert len(said.limits) == len(plain.limits) + 1
+    # how far off grows with the share, in the explanation's words (ADR-0053 amendment 9): 65.49 % is ten percent or more, 2.4 times tens
+    assert "so on a laminate this thick its stresses can be off by ten percent or more;" in said.limits[thick[0]]
+    times = report.coupon_record("plate", content, {**sheet("studio-plate-clamped"), "shear_share_times": 2.4, "shear_share_limit_percent": 5.0},
+                                 result=None, materials=planner.library(), title="Bracket")
+    assert any("stores 2.4 times as much energy" in limit and "off by tens of percent;" in limit for limit in times.limits), times.limits
 
 
 @pytest.mark.parametrize("folder, kind", [("studio", "coupon"), ("studio-standards", "coupon"), ("studio-plate-clamped", "plate"),

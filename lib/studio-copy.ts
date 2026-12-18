@@ -452,12 +452,18 @@ export function shareWords(share: number): string {
   return share >= 1 ? `${formatNumber(share, { zeros: false })} times` : `${formatNumber(100 * share, { zeros: false })} %`;
 }
 
+/** How far a thick laminate's ply stresses can be off, by the size of its shear's share (ADR-0053 amendment 9; `off_by` in
+ * fea/src/anisotropy_fea/explain.py). */
+export function offBy(share: number): string {
+  return share >= 1.5 ? "tens of percent" : share >= 0.5 ? "ten percent or more" : "several percent";
+}
+
 /** A shell that is thick for its first-order theory, in one line (ADR-0053 amendment 5); null when it is not, or the result says nothing. */
 export function thickShellLine(thickness: { shear_share: number; limit: number; thick: boolean; direction_spread?: number | null } | null | undefined): string | null {
   if (!thickness?.thick) return null;
   const spread = thickness.direction_spread;
   return `Thick for a shell: the shear through the laminate's thickness stores ${shareWords(thickness.shear_share)} as much energy as its bending `
-    + `(above ${shareWords(thickness.limit)}), so its ply stresses can be off by several percent; a model with each ply as a solid is the check.`
+    + `(above ${shareWords(thickness.limit)}), so its ply stresses can be off by ${offBy(thickness.shear_share)}; a model with each ply as a solid is the check.`
     + (spread != null && spread >= SPREAD_FROM ? ` ${spreadSentence(spread)}` : "");
 }
 
