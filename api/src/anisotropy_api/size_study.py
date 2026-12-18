@@ -27,7 +27,7 @@ from typing import Any
 from . import specialists, tool_list
 from .part_planner import LINES, not_ready_question
 from .part_start import LENGTH_MM, UNITS_WORDS, _length, _mm, opening, size_said
-from .planner import Checked, Planned, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with, said_back
+from .planner import Checked, Planned, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, decimal_points, plan_with, said_back
 from .planner_kinds import _number, _step
 from .proposals import UNREAD_REASONS, _plain, unit_named
 
@@ -304,6 +304,7 @@ def make_study(assistant: Any, sentence: str, calls: list, part: dict[str, Any],
                check: dict[str, Any], may_change: dict[str, Any] | None = None) -> Planned:
     """The study a stage's sentence asks of a part that is a library design: asked back at once in the check's words when the setup is
     not ready to solve (no model asked), else one call to the model and one more try with the reasons."""
+    sentence = decimal_points(sentence)
     if check.get("state") != "ready":
         return Planned("question", question=not_ready_question(check, "study"), writer="template")
     shown = study_part(part, may_change)

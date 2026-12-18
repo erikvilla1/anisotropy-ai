@@ -229,7 +229,8 @@ def _reserve(limit: float, load: float, force: float) -> dict:
 def joint_report(joint: Joint) -> dict:
     """The joint's answer in its own units: its length and steps, and for each adhesive in the order stated, its name, the state
     under the load stated (`at_load`, None with no load), its elastic limit load (None with no shear strength) and the state at
-    that load (`at_limit`)."""
+    that load (`at_limit`); with two limits or more, each limit beside the lowest (`above_lowest`: how many times it, what it is above
+    it as a share of it, and by how much in the joint's unit of load)."""
     system = UNIT_SYSTEMS[joint.units]
     length = system["length"][0]
     unit = joint.load_n_per_m if joint.load_n_per_m is not None else system["N"][0]  # with no load stated: solved at one unit of load
@@ -248,6 +249,14 @@ def joint_report(joint: Joint) -> dict:
             "reserve": None if limit is None or joint.load_n_per_m is None else _reserve(limit, abs(joint.load_n_per_m), system["N"][0]),
             "at_limit": None if limit is None else _state(lap, limit / abs(unit), joint.divisions, system, joint.places),
         })
+    # each limit beside the lowest of the joint's (amendment 11): asked by what percentage one adhesive's limit is above another's,
+    # the number is the engine's; None with fewer than two limits to compare
+    limits = [a["elastic_limit_load"] for a in answers if a["elastic_limit_load"] is not None]
+    lowest = min(limits, key=abs) if len(limits) > 1 else None
+    for a in answers:
+        own = a["elastic_limit_load"]
+        a["above_lowest"] = None if lowest is None or own is None else {
+            "factor": abs(own) / abs(lowest), "percent": (abs(own) / abs(lowest) - 1) * 100, "above": abs(own) - abs(lowest)}
     return {
         "units": {"force": system["N"][1], "stress": system["stress"][1], "length": system["length"][1], "modulus": system["modulus"][1]},
         "adherends": joint.names,

@@ -718,6 +718,102 @@ test.describe("the planner (ADR-0144)", () => {
     expect(browserErrors).toEqual([]);
   });
 
+  test("a stage's plan of one case of several plans the next case below once it has run, as a plan alone does (ADR-0191 amendment 31)", async ({ page }) => {
+    const browserErrors: string[] = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    const store: Record<string, Record<string, unknown>> = {};
+    const versions: Record<string, Kept[]> = {};
+    await quietApi(page, store, [], versions);
+    const contract = JSON.parse(readFileSync("tests/fixtures/orchestrator/plate-request.json", "utf8"));
+    const planner = (name: string) => JSON.parse(readFileSync(`tests/fixtures/planner/${name}.json`, "utf8"));
+    const stored = (name: string, dir = "studio") => JSON.parse(readFileSync(`tests/fixtures/${dir}/${name}.json`, "utf8"));
+    const running = planner("approve-running"), proposed = planner("plan-proposed");
+    const cases = ["a. 2 kN", "b. 3 kN"];
+    // the request's one stage planned for the first case of two, as the API plans a sentence of several cases
+    const plan = { ...contract.planned.stages[0].plan, cases, case: cases[0] };
+    const planned_ = { ...contract.planned, stages: [{ ...contract.planned.stages[0], plan }] };
+    const done = { ...planned_, state: "done", stages: [{ ...planned_.stages[0], state: "done" }] };
+    const JOB = running.job.job_id as string;
+    const planned: unknown[] = [], reported: string[] = [];
+    let polls = 0;
+    await page.route(API, async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (path === "/v1/coupon-tests") return json({ all: false, plates: true, ansys_model: false });
+      if (path === "/v1/workspace/assistant") return json({ proposes: true, provider: "anthropic", model: "claude-stand-in", stages: true });
+      if (path === "/v1/wake") return json({ waking: false }, 202);
+      if (path === "/v1/coupon-jobs/live") return;
+      if (path === "/v1/coupon-jobs/check") {
+        return json({ run_id: "run-4", state: "ready", designation: "NOM-PLT-L1", checklist: stored("checklist", "studio-plate"), preview: stored("preview", "studio-plate") });
+      }
+      const requests = /^\/v1\/projects\/([^/]+)\/requests(?:\/([^/]+))?(\/advance)?$/.exec(path);
+      if (requests) {
+        const [, , id] = requests;
+        if (!id) return json(contract.staged);
+        return json(reported.includes("6 done") ? done : planned_);
+      }
+      const plans = /^\/v1\/projects\/([^/]+)\/plans(?:\/([^/]+))?(\/approve|\/steps\/(\d+))?$/.exec(path);
+      if (plans) {
+        const [, id, planId, tail, n] = plans;
+        if (!planId) { // the next case, asked as a plan alone with the case done
+          planned.push(request.postDataJSON());
+          return json({ ...proposed, id: "5d1f2c3a-7777-4888-9999-0000000000b3", project: id, cases, case: cases[1] });
+        }
+        if (tail === "/approve") {
+          const kept = store[id] as { content: { form: Record<string, string> } };
+          const content = { form: kept.content.form, plate: running.project.content.plate };
+          store[id] = { ...kept, content, updated_at: new Date().toISOString() };
+          const list = (versions[id] ??= []);
+          const version = { ...running.version, n: (list[list.length - 1]?.n ?? 0) + 1, form: content.form, plate: content.plate };
+          list.push(version);
+          return json({ ...running, plan: { ...running.plan, id: plan.id, project: id, ask: plan.ask, cases, case: cases[0], version }, project: store[id], version });
+        }
+        if (n) { reported.push(`${n} ${(request.postDataJSON() as { state: string }).state}`); return json({ ...running.plan, id: plan.id, project: id }); }
+        return json(plan);
+      }
+      if (path === `/v1/coupon-jobs/${JOB}`) {
+        polls += 1;
+        return json({ ...stored(polls < 2 ? "job-running" : "job-done"), job_id: JOB });
+      }
+      if (path === `/v1/coupon-jobs/${JOB}/files/fields`) return json(stored("fields", "studio-plate"));
+      if (path === `/v1/coupon-jobs/${JOB}/files/explanation`) return json(stored("explanation", "studio-plate"));
+      if (path === "/v1/workspace/result-answers") {
+        while (!reported.includes("6 running")) await new Promise((ended) => setTimeout(ended, 20));
+        return json({ run_id: "run-a", writer: "anthropic", model: "claude-stand-in", prose: ["Yes, it holds at 2 kN."], sources: [], covered: false,
+          withheld: false, reason: null });
+      }
+      return route.fallback();
+    });
+
+    await page.goto("/workspace/fea?for=coupon");
+    await page.getByTestId("panel-test").locator("summary").click();
+    await page.getByTestId("tension-screen").getByRole("radio", { name: "Plate", exact: true }).check();
+    await page.getByLabel("Material", { exact: true }).selectOption("im7-8552");
+    await page.getByTestId("panel-geometry").evaluate((panel) => { (panel as HTMLDetailsElement).open = true; });
+    await page.locator("#studio-length").fill("100");
+    await page.locator("#studio-width").fill("100");
+    const message = page.getByLabel("Message the coupon assistant", { exact: true });
+    await message.fill(contract.staged.ask as string);
+    await message.press("Enter");
+    const card = page.getByTestId("stage-card").last();
+    await expect(card).toHaveAttribute("data-state", "waiting", { timeout: 15_000 });
+    const stage = card.locator("[data-stage='1']");
+    await expect(stage.getByTestId("plan-case")).toHaveText(`Case 1 of 2: ${cases[0]}`);
+    expect(planned).toEqual([]);
+    await stage.getByTestId("plan-approve").click();
+    await expect(stage.locator("[data-tool=run]")).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+    await expect(stage.getByTestId("plan-next-case")).toHaveText("Case 2 of 2 is planned next, below.", { timeout: 15_000 });
+    // the next case is asked once, with the case done, and shown below for its own approval: nothing of it is applied yet
+    const next = page.getByTestId("plan-card").last();
+    await expect(next.getByTestId("plan-case")).toHaveText(`Case 2 of 2: ${cases[1]}`, { timeout: 15_000 });
+    await expect(next).toHaveAttribute("data-state", "proposed");
+    expect(planned).toEqual([{ ask: plan.ask, cases_done: [cases[0]] }]);
+    await page.waitForTimeout(500);
+    expect(planned).toHaveLength(1);
+    expect(browserErrors).toEqual([]);
+  });
+
   test("a sentence of several cases is planned one case at a time: once a case has run, the next is planned with the cases done (ADR-0144 amendment 5)", async ({ page }) => {
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
