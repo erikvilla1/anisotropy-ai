@@ -130,3 +130,13 @@ On 2026-11-24 the founder read IBM and Anthropic's guide "Architecting secure en
 **Decision.** `planner.decimal_points`, called first by `make_plan`, `make_part_plan`, `make_start`, `make_resize`, `make_study`, `make_draft`, `make_wing_plan`, `make_repair_plan`, `make_joint_plan`, `orchestrator.make_stages` (its answer too) and `orchestrator.make_next`, and by `account.not_placed` on the statement and each span. `_COMMA_NUMBER` now also reads a number that a comma or a full stop of the sentence follows ("nu12 = 0,3, 1,2 mm thick."). Amendment 5's refusal stays for what is left.
 
 **Evidence.** `api/tests/test_question_back_numbers.py` (what is written with a point and what is left, on made-up sentences) and `api/tests/test_part_planner.py::test_a_sentence_written_with_decimal_commas_is_shown_and_read_with_points` (a stand-in model is shown points, its plan written with points is kept, the values are read). One question added to the part planner's bank. No evidence yet from a real model.
+
+## Amendment 7, 2026-12-18 (the live site allows 250 calls to the model per person per day; confirmed by the founder)
+
+**Context.** The cap of 100 calls to the model per signed-in person per day is set on the Worker in `wrangler.jsonc`. On a day when one sign-in drives several live checks of the assistant, the 100 are used up before the day's work is done; from then on the page reads with its own patterns until midnight UTC, so a request that needs a plan cannot be made at all. The cap on planned requests was raised the same day (ADR-0144 amendment 23) and this second cap then stopped the same work.
+
+**Options.** (a) Keep 100 and wait for the reset: no change, and the work waits up to a day. (b) Raise the Worker's value to 250: one line, takes effect when the merge deploys, and one person's day is still bounded. (c) Remove the cap: rejected, the bound on one person's daily spend is the reason the cap exists. (d) Exempt one sign-in: rejected, a rule for one person is not a rule of the product.
+
+**Decision.** (b), the founder's choice of 2026-12-18 ("Raise it to 250 a day", on the question "Raise the second daily limit (AI calls)"): `ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY` is "250" in `wrangler.jsonc`. Locally there is still no cap, and what happens past the cap is unchanged.
+
+**Evidence.** `api/tests/test_settings.py` (the setting is read from the variable and refused when it is not a whole number of at least 1); the value itself is configuration, no evidence yet of its effect on spend.
