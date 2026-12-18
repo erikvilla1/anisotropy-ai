@@ -34,7 +34,7 @@ from pydantic import ValidationError
 from anisotropy_engine.wing.shape_changes import WingShapeChange, change_wing_shape, wing_shape_map
 
 from . import repair_shape_tools, setup_tools, shape_tools, specialists, tool_list, wing_shape_tools
-from .planner import (Checked, Planned, _nullable, _quote_reason, _unread, _value_reasons, asked_back_reason, no_step_reason, plan_with, said_back,
+from .planner import (Checked, Planned, _nullable, _quote_reason, _unread, _value_reasons, asked_back_reason, no_step_reason, decimal_points, plan_with, said_back,
                       shown_numbers)
 from .planner_kinds import _count, _first_error, _number, _step
 from .account import LENGTH_MM, list_markers
@@ -664,6 +664,7 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
 
 def make_draft(assistant: Any, sentence: str, offered: dict[str, dict[str, Any]], every: bool, calls: list) -> Planned:
     """The draft for a sentence: one call to the model and one more try with the reasons (`planner.plan_with`)."""
+    sentence = decimal_points(sentence)
     return plan_with(assistant, calls, view=lambda refused: draft_view(sentence, offered, every, refused), schema=draft_schema(offered),
                      check=lambda raw: check_draft(raw, sentence, offered, every), system=SPECIALIST.instructions)
 

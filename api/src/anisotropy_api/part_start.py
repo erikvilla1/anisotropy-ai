@@ -51,7 +51,7 @@ from anisotropy_engine.shape_standing import drawn_standing
 from . import specialists, tool_list
 from .derived import INPUTS as RELATIONS
 from .derived import KNOWN, Derived, NotDerived, _same, derive, inputs_of
-from .planner import (RESULT_ASKED_BACK, Checked, Planned, _decimal, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, plan_with,
+from .planner import (RESULT_ASKED_BACK, Checked, Planned, _decimal, _nullable, _quote_reason, _unread, asked_back_reason, no_step_reason, decimal_points, plan_with,
                       said_back)
 from .planner_kinds import _count, _number, _step
 from .proposals import UNREAD_REASONS, _plain, numbers_written, unit_named
@@ -621,6 +621,7 @@ def make_start(assistant: Any, statement: str, calls: list, draw: Drawer | None 
     library's find answered for the statement and `recipes` each found design's description by its id: with them the model is shown
     the designs and may state the part as one (ADR-0215); with none, exactly what it was shown before."""
     designs = [d for d in shown_designs(found) if d["design"] in (recipes or {})]
+    statement = decimal_points(statement)
     return plan_with(assistant, calls, view=lambda refused: start_view(statement, refused, designs), schema=start_schema(bool(designs)),
                      check=lambda raw: check_start(raw, statement, draw, designs, recipes), system=SPECIALIST.instructions)
 
@@ -830,6 +831,7 @@ def make_resize(assistant: Any, sentence: str, calls: list, part: dict[str, Any]
     """The size changes a sentence asks of a part that has named sizes (a library design, or rebuilt from its own file): one call to
     the model and one more try with the reasons. `may_change`, what the engineer lets change (ADR-0224 amendment 1), is held by code
     alone: the model is shown the part as before."""
+    sentence = decimal_points(sentence)
     return plan_with(assistant, calls, view=lambda refused: resize_view(sentence, part, refused), schema=resize_schema(),
                      check=lambda raw: check_resize(raw, sentence, part, description, draw, may_change), system=SPECIALIST.instructions)
 
