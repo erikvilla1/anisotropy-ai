@@ -341,6 +341,9 @@ def test_a_total_force_on_a_width_is_divided_out_by_the_engine_and_the_answer_gi
     assert report["adhesives"][0]["elastic_limit_load"] == pytest.approx(per_width["adhesives"][0]["elastic_limit_load"], rel=1e-12)
     assert report["adhesives"][0]["elastic_limit_total"] == pytest.approx(40 * report["adhesives"][0]["elastic_limit_load"], rel=1e-12)
     assert per_width["width"] is None and per_width["total"] is None and per_width["adhesives"][0]["elastic_limit_total"] is None
+    # a width typed in another unit than the joint's is shown as typed, with what the joint holds beside it
+    inch = [said("applied.force", 900, "lb"), said("applied.width", 3, "in")]
+    assert described_words(describe_joint(joint(), inch), inch) == ["the load 900 lb on a width of 3 in (52.5381 N/mm on 76.2 mm)"]
     # in inch units the total is in pounds, whatever units the force and the width were typed in
     us = describe_joint(joint(), [said("units", "psi"), said("applied.force", 450, "lb"), said("applied.width", 50.8, "mm")])
     assert us["applied"] == {"load": pytest.approx(225.0), "width": pytest.approx(2.0)}
@@ -367,7 +370,7 @@ def test_the_limit_is_given_beside_the_load_stated_as_a_factor_a_share_and_a_dif
 def test_a_width_is_kept_beside_the_load_and_converted_with_it():
     both = describe_joint(joint(), [said("applied.load", 200, "N/mm"), said("applied.width", 1, "in")])
     assert both["applied"] == {"load": 200.0, "width": 25.4}
-    assert described_words(both, [said("applied.load", 200, "N/mm"), said("applied.width", 1, "in")]) == ["the load 200 N/mm on a width of 25.4 mm"]
+    assert described_words(both, [said("applied.load", 200, "N/mm"), said("applied.width", 1, "in")]) == ["the load 200 N/mm on a width of 1 in (25.4 mm)"]
     assert describe_joint(both, [said("units", "US")])["applied"]["width"] == pytest.approx(1.0)
     assert describe_joint(both, [said("applied.width", 30)])["applied"] == {"load": 200.0, "width": 30.0}  # a width alone is the held load's
     assert describe_joint(both, [said("applied.load", 100)])["applied"] == {"load": 100.0}  # a load stated anew, with no width beside it

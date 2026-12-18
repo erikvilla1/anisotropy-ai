@@ -498,11 +498,15 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             rows[(name, "count")] = [f"{count} {name if count != 1 else name[:-1]}"]
         elif name == "applied":
             applied, typed = table["applied"], {stated_path(e["path"])[2]: e for e in entries if stated_path(e["path"])[0] == "applied"}
-            on = f" on a width of {applied['width']:.6g} {system['length'][1]}" if "width" in applied else ""
+            # the width as typed; where its unit is not the joint's, what the joint holds is said beside it, as for every value
+            held = f"{applied['width']:.6g} {system['length'][1]}" if "width" in applied else ""
+            width = said(applied["width"], "length", typed.get("width")) if "width" in applied else ""
+            other = width != held  # typed in another unit: "3 in (76.2 mm)"
             if "force" in typed:  # a total force as typed, with the load per unit width the engine made of it
-                rows[("applied",)] = [f"the load {_as_typed(typed['force']['value'])} {str(typed['force'].get('unit')).strip()}{on} "
-                                      f"({applied['load']:.6g} {system['N'][1]})"]
+                rows[("applied",)] = [f"the load {_as_typed(typed['force']['value'])} {str(typed['force'].get('unit')).strip()} on a width of "
+                                      f"{width.split(' (')[0]} ({applied['load']:.6g} {system['N'][1]}{f' on {held}' if other else ''})"]
             else:
+                on = f" on a width of {width}" if width else ""
                 rows[("applied",)] = [f"the load {said(applied['load'], 'N', typed['load'])}{on}" if "load" in typed else f"the load{on}"]
         elif name == "stations":
             rows[("stations",)] = [f"each step in {table['stations']['divisions']} equal parts"]
