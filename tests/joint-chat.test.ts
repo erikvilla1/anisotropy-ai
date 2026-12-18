@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { jointAnswer, jointPlace, jointPlaceAnswer, jointPositions, jointQuestion, routeJointAsk, withPlaceAsked } from "../lib/joint-chat";
+import { askedOf, jointAnswer, jointPlace, jointPlaceAnswer, jointPositions, jointQuestion, routeJointAsk, withPlaceAsked } from "../lib/joint-chat";
 import { forcesTable, jointCheckSaid, jointHeadline, positionHead, type JointCheck } from "../lib/joint";
 import { shown } from "../lib/repair";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
@@ -387,3 +387,48 @@ test("a bonded joint is known however it is said, and the part it names first do
   assert.match(jointAnswer("limit", over, "does it stay elastic?").heading, /^No, it is not elastic at /);
   assert.ok(jointAnswer("limit", over, "by what percentage must the load come down?").lines.some((line) => /would come down by 20 % to sit at it/.test(line)));
 });
+
+test("a plan's answer is given for what its reader says the question asks, however it is worded; a place the page reads comes first (ADR-0184 amendment 15)", () => {
+  // Test values only. Words the page's own patterns read as nothing, or as another answer.
+  const ledges = "how hard is the film worked at the two ends of each land?";
+  assert.equal(askedOf(ledges, "stations"), "stations");
+  assert.equal(askedOf("what pull has the plate gathered once lands 1 and 2 are behind it?", "forces"), "forces");
+  assert.equal(askedOf("what does the tongue give up to the strip on each land?", "steps"), "steps");
+  assert.equal(askedOf("what is the bond good for?", "limit"), "limit");
+  // a place the page reads is asked of the engine there, whatever the reader said
+  assert.equal(askedOf("the shear stress at x = 4 mm", "stations"), "place");
+  assert.equal(askedOf("the shear stress at the middle of step 2", "peak"), "place");
+  // a place the reader names that the page cannot read is answered at the steps' ends: the stress, or the forces
+  assert.equal(askedOf("the film's shear stress two thirds of the way along the second land", "place"), "stations");
+  assert.equal(askedOf("what the tongue still holds partway along the last land", "place"), "forces");
+  // nothing said (a plan kept before this), or a name the page does not know: the page's patterns as before
+  assert.equal(askedOf("where is the shear stress highest?", undefined), "peak");
+  assert.equal(askedOf("where is the shear stress highest?", "biggest"), "peak");
+  assert.equal(askedOf(ledges, null), jointQuestion(ledges));
+  assert.match(jointAnswer(askedOf(ledges, "stations"), EXAMPLE.report, ledges).heading, /shear stress/i);
+  // two different questions in one message are planned, one answer each, where a model reads; the same thing asked twice stays the page's
+  const two = "where is the shear stress highest, and what is the elastic limit?";
+  assert.equal(routeJointAsk(two, true).route, "joint-plan");
+  assert.equal(routeJointAsk(two, false).route, "joint-answer");
+  assert.equal(routeJointAsk("what is the margin and what load fails it?", true).route, "joint-answer");
+  assert.equal(routeJointAsk("where is the shear stress highest?", true).route, "joint-answer");
+});
+
+test("among several adhesives the ones within their elastic limit at the load stated are named, and a choice among them is answered by that (ADR-0184 amendment 15)", () => {
+  // Test values only: the page's fixture of two made-up adhesives, with the load set between, below and above their limits.
+  const two: { report: JointReport } = JSON.parse(readFileSync("tests/fixtures/joint/example-two-adhesives.json", "utf8"));
+  const [film, paste] = two.report.adhesives.map((a) => Math.abs(a.elastic_limit_load as number));
+  const at = (load: number): JointReport => ({ ...two.report, adhesives: two.report.adhesives.map((a) => ({ ...a, at_load: { ...a.at_load!, load } })) });
+  const between = at((film + paste) / 2);
+  const choice = jointAnswer("limit", between, "which adhesive should stay for this load?");
+  assert.match(choice.heading, /^Film adhesive is within its elastic limit at .* N\/mm; paste adhesive is past its$/);
+  assert.ok(choice.lines.some((line) => /not the joint's strength/.test(line)), "never said as the joint's strength");
+  // asked another way, the same fact is a line of the answer
+  assert.ok(jointAnswer("limit", between, "what is each elastic limit?").lines.some((line) => /^Film adhesive is within its elastic limit at .*; paste adhesive is past its\.$/.test(line)));
+  assert.match(jointAnswer("limit", at(paste / 2), "which one should I use?").heading, /^Every adhesive is within its elastic limit at /);
+  assert.match(jointAnswer("limit", at(film * 2), "which would you pick?").heading, /^No adhesive is within its elastic limit at /);
+  // a comparison of the limits still names the highest
+  assert.match(jointAnswer("limit", between, "which has the highest elastic limit?").heading, /^Film adhesive has the highest elastic limit load/);
+  assert.equal(askedOf("which adhesive should stay for this load?", "limit"), "limit");
+});
+

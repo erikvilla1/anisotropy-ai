@@ -49,7 +49,10 @@ def said(path: str, value: str, unit: str = "") -> dict:
 
 
 def step(tool: str, quote: str, **given) -> dict:
-    return {"tool": tool, "args": {"stated": given.get("stated", []), "whole": given.get("whole"), "question": given.get("question")}, "quote": quote}
+    # an answer says what its question asks for (amendment 15): the largest shear stress unless a test says another
+    asks = given.get("asks", "peak" if tool == "answer" else None)
+    return {"tool": tool, "args": {"stated": given.get("stated", []), "whole": given.get("whole"), "question": given.get("question"), "asks": asks},
+            "quote": quote}
 
 
 def plan(*steps, question=None, unread=()) -> dict:
@@ -101,6 +104,23 @@ def test_the_model_sees_the_joints_values_and_never_its_names():
 
 # ------------------------------------------------------------------------------------------- the checks a plan passes
 
+def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_the_page():
+    """ADR-0184 amendment 15: the reader of the sentence names what each question asks, so the page answers by that, not by its words."""
+    ask = "How hard is the film worked at the two ends of each land?"
+    out = checked(plan(step("answer", ask, question=ask, asks="stations")), ask)
+    assert out.ok and out.steps[0]["change"] == {"asks": "stations"} and out.steps[0]["question"] == ask
+    assert out.steps[0]["line"] == "Answer: how hard is the film worked at the two ends of each land? (read as: the shear stress at the steps' ends)"
+    assert set(jp.ASKS_WORDS) == set(jp.JOINT_ASKS)
+    for words in ("states nothing: it is an answer alone", "plan nothing, ask nothing"):
+        assert words in jp.SPECIALIST.instructions
+    for missing in (None, "", "shear", "Stations"):
+        refused = checked(plan(step("answer", ask, question=ask, asks=missing)), ask)
+        assert not refused.ok and "asks is one of limit, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
+    assert jp.joint_schema()["properties"]["steps"]["items"]["properties"]["args"]["properties"]["asks"]["anyOf"][0]["enum"] == list(jp.JOINT_ASKS)
+    assert "chosen by what the question wants and not by its words" in jp.SPECIALIST.instructions
+    assert all(kind in jp.JOINT_TOOL_WORDS["answer"][1]["asks"] for kind in jp.JOINT_ASKS)
+
+
 def test_a_joint_stated_whole_is_described_by_the_engine_in_the_units_it_was_written_in():
     out = checked(GOOD)
     assert out.ok, out.reasons
@@ -112,7 +132,7 @@ def test_a_joint_stated_whole_is_described_by_the_engine_in_the_units_it_was_wri
                                 "65 ksi, 0.006 in thick, shear strength 5.5 ksi; the load 2500 lb/in")
     assert describe["change"]["whole"] is True and describe["change"]["stated"][5] == {"path": "steps.count", "value": 3, "unit": None}
     assert describe["change"]["stated"][1] == {"path": "adherends.load_out.modulus", "value": 29.0, "unit": "Msi"}
-    assert answer["question"] == "Where is the shear stress highest?" and answer["line"] == "Answer: where is the shear stress highest?"
+    assert answer["question"] == "Where is the shear stress highest?" and answer["line"] == "Answer: where is the shear stress highest? (read as: the largest shear stress)"
     table = describe_joint(held(), describe["change"]["stated"], True)
     assert table["adherends"]["load_out"] == {"modulus": 29.0, "name": "steel strap"} and len(table["steps"]) == 3
     assert joint_report(joint_from_dict(table))["adhesives"][0]["elastic_limit_load"] is not None

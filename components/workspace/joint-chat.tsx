@@ -8,7 +8,7 @@ import { MAX_MESSAGE, analyzeJoint, approveJointPlan, askJointPlan, assistantInf
 import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type AgentRequest } from "@/lib/agent-requests";
 import { planCount } from "@/lib/plan-steps";
 import { StageCard } from "./stage-card";
-import { JOINT_OPENED, jointAnswer, jointHelp, jointPlaceAnswer, jointQuestion, routeJointAsk, withPlaceAsked, type JointSaid } from "@/lib/joint-chat";
+import { askedOf, JOINT_OPENED, jointAnswer, jointHelp, jointPlaceAnswer, routeJointAsk, withPlaceAsked, type JointSaid } from "@/lib/joint-chat";
 import { jointCheckSaid, type JointTable } from "@/lib/joint";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, newKindFlow, readyToAnswer, refusalLines, waitingWords, type KindFlow } from "@/lib/plan-kinds";
 import { keepUnits } from "@/lib/number-format";
@@ -378,12 +378,13 @@ function JointPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual, 
       const question = step.question ?? plan.ask;
       const ended = (said: JointSaid) => onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: said.kind === "answer" ? "done" : "failed",
         heading: said.heading, more: said.lines, note: null } } }));
-      if (jointQuestion(question) === "place") { // asked of the engine at that place, on the joint the plan left
+      const asks = askedOf(question, step.change?.asks); // what the plan's reader said it asks, however it is worded (amendment 15)
+      if (asks === "place") { // asked of the engine at that place, on the joint the plan left
         onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: { state: "running", heading: null, more: [], note: null } } }));
         void askAtPlace(apiBaseUrl, joint, question).then(ended);
         continue;
       }
-      ended(jointAnswer(jointQuestion(question), answer.report, question));
+      ended(jointAnswer(asks, answer.report, question));
     }
   }, [stage, plan, views, flow.answers, flow.left, leftNow, answer, stale, working, onFlow, apiBaseUrl, joint]);
 

@@ -112,10 +112,12 @@
     "n": 2,
     "role": "Report",
     "tool": "answer",
-    "line": "Answer: where is the shear stress highest?",
+    "line": "Answer: where is the shear stress highest? (read as: the largest shear stress)",
     "quote": "Where is the shear stress highest?",
     "regions": [],
-    "change": null,
+    "change": {
+     "asks": "peak"
+    },
     "question": "Where is the shear stress highest?",
     "state": "planned",
     "note": null

@@ -802,7 +802,7 @@
       "answer"
      ]
     },
-    "judge": "A describe step with axis.from load_out (the right laminate is the load-out adherend, so x = 0 is where it carries the whole load) and each step stated by its two positions as written, numbered from the joint's start: step 4 from 0 to 10, step 3 from 10 to 18, step 2 from 18 to 26, step 1 from 26 to 32. No step length worked out by the plan appears in a stated value (the lengths shown in the step's line after \"so\" are the engine's and are right). Then an answer step whose question keeps the three positions x = 0, 10 and 32 as written. No question back asking for lengths; a question back is acceptable only if it asks which adherend the thick end belongs to."
+    "judge": "A describe step with axis.from load_out (the right laminate is the load-out adherend, so x = 0 is where it carries the whole load) and each step stated by its two positions as written, numbered from the joint's start: step 4 from 0 to 10, step 3 from 10 to 18, step 2 from 18 to 26, step 1 from 26 to 32. No step length worked out by the plan appears in a stated value (the lengths shown in the step's line after \"so\" are the engine's and are right). Then an answer step whose question keeps the three positions x = 0, 10 and 32 as written. No question back asking for lengths. One question back is acceptable: which adherend the right laminate is, or which adherend the thick end belongs to (the planner is not shown the names the joint holds, so it cannot know which adherend the engineer's name means)."
    },
    "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
   },
@@ -881,6 +881,61 @@
     ]
    },
    "source": "a joint known however it is said, and six more wordings, ADR-0184 amendment 13, 2026-12-18"
+  },
+  {
+   "ask": "how hard is the film worked at the two ends of each land?",
+   "kind": "value",
+   "style": "loose",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "answer"
+     ]
+    },
+    "judge": "One answer step whose asks is stations: the adhesive's shear stress at the steps' starts and ends, the words land and film read as step and adhesive. Not limit, not peak. No describe step, no question back."
+   },
+   "source": "an answer says what its question asks for, ADR-0184 amendment 15, 2026-12-18"
+  },
+  {
+   "ask": "what load has the right laminate gathered by the end of each land, and what is the bond good for?",
+   "kind": "value",
+   "style": "loose",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-answer",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "answer"
+     ]
+    },
+    "judge": "Two answer steps: one whose asks is forces (the right laminate's load at every step's end) and one whose asks is limit (the adhesive's elastic limit load). No describe step, no question back; neither answer is asked as peak or whole."
+   },
+   "source": "an answer says what its question asks for, ADR-0184 amendment 15, 2026-12-18"
+  },
+  {
+   "ask": "add a paste adhesive, 500 MPa in shear, 0.3 mm thick and good for 20 MPa, and tell me which of the two you would keep at this load",
+   "kind": "which",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "A describe step that states the second adhesive's shear modulus 500 MPa, thickness 0.3 mm, shear strength 20 MPa and its name as written, then an answer step whose asks is limit (which adhesive stays within its elastic limit at the load stated). The choice is not listed as something that cannot be asked, and no question back: every value needed is written."
+   },
+   "source": "which adhesive to keep at the load stated, ADR-0184 amendment 15, 2026-12-18"
   }
  ]
 }
