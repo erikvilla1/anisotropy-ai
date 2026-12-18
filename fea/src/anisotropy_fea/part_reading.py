@@ -587,6 +587,26 @@ def _simply_held(wall: dict, points: list, free: bool = False) -> list | None:
     return out
 
 
+def _flat_held(walls: dict[str, dict], pieces: dict[str, dict], item: dict, line: dict, freedoms: tuple[int, ...]) -> tuple | None:
+    """The directions a support holds the points of an item of its `on` in, as (the displacements' directions, the turnings'), where
+    the item lies on a flat wall away from any other wall: its turns held only across the wall's normal (ADR-0169 amendment 19), since
+    a thin wall has no turn of its own about its normal and holding it does not hold the wall from turning in its plane
+    (`part_rigid.held_rows`). None where the wall is curved, the item's edge meets another wall (whose bending that turn is), or no turn
+    is held: the freedoms then stand as stated."""
+    if not any(d >= 3 for d in freedoms):
+        return None
+    normal = _vector(walls[line["wall"]].get("normal"))
+    if normal is None or not np.linalg.norm(normal):
+        return None
+    edge_id = item.get("edge") if "piece" not in item else (pieces.get(item["piece"]) or {}).get("edge")
+    edge = _edge(walls, line["wall"], edge_id) if edge_id is not None else None
+    if edge is not None and edge.get("meets"):
+        return None
+    n = normal / np.linalg.norm(normal)
+    turns = [a - float(a @ n) * n for a in (np.eye(3)[d - 3] for d in freedoms if d >= 3)]
+    return tuple(np.eye(3)[d] for d in freedoms if d < 3), tuple(a for a in turns if np.linalg.norm(a) > 1e-9)
+
+
 def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict], mass_of: dict[str, float | None] | None = None) -> dict:
     lows, highs = [], []
     for body in part_map.get("bodies") or []:
@@ -622,7 +642,8 @@ def _supports_and_loads(part_map: dict, setup: dict, walls: dict[str, dict], mas
                 certain = certain and own is not None  # a wall with no one normal: its simply supported edge is not read here
                 held.extend(own or [])
                 continue
-            held.extend((p, held_freedoms(support)) for p in line["points"])
+            stated = _flat_held(walls, pieces, pair, line, held_freedoms(support)) or held_freedoms(support)
+            held.extend((p, stated) for p in line["points"])
         freedoms = held_freedoms(support)
         supports.append({"id": support.get("id"), "holds": support.get("holds"), "freedoms": [FREEDOMS[d] for d in freedoms], "edges": names,
                          "length_mm": None if length is None else _r(length, 6)})

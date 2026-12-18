@@ -35,6 +35,7 @@ import numpy as np
 ANALYSES = ("static", "progressive", "buckling")  # the analyses whose part may be held at the fewest points
 NO_WORK = 1e-6  # a load does no work in a free motion when its work is within this share of the loads' own size
 FREE = 1e-8  # a motion is free when the held rows stop it by less than this share of the largest
+FLAT = 1e-9  # elements lie in one plane when their unit normals differ by less than this; a turn axis this short is no turn
 AXIS_NAMES = ("x", "y", "z")
 
 
@@ -52,18 +53,53 @@ def scale(nodes: np.ndarray) -> tuple[np.ndarray, float]:
     return (low + high) / 2, float(np.linalg.norm(high - low)) or 1.0
 
 
-def held_rows(nodes: np.ndarray, holds: dict, centre: np.ndarray, size: float) -> np.ndarray:
-    """The rows, (k, 6), each held freedom of `holds` (node -> `part_solve.Hold`) stops the part's motion q by."""
+def flat_normals(model, nodes: list[int]) -> dict[int, np.ndarray]:
+    """Each of `nodes` at which every element lies in one plane, a flat wall's inside or its outline away from any other wall, with
+    that plane's unit normal (ADR-0169 amendment 19). A node where walls meet at an angle, or on a curved wall, is not among them: there
+    a turn about one element's normal is another's bending."""
+    if not nodes:
+        return {}
+    elements = model.mesh.elements
+    rows = np.repeat(np.arange(elements.shape[0]), elements.shape[1])
+    at = elements.ravel()
+    keep = np.isin(at, nodes)
+    normals = np.asarray(model.normals, dtype=float)
+    normals = normals / np.linalg.norm(normals, axis=1)[:, None]
+    seen: dict[int, list[int]] = {}
+    for node, element in zip(at[keep].tolist(), rows[keep].tolist()):
+        seen.setdefault(node, []).append(element)
+    out = {}
+    for node, around in seen.items():
+        n = normals[around]
+        if np.all(np.abs(n @ n[0]) >= 1 - FLAT):
+            out[node] = n[0]
+    return out
+
+
+def held_rows(nodes: np.ndarray, holds: dict, centre: np.ndarray, size: float,
+              flat: dict[int, np.ndarray] | None = None) -> np.ndarray:
+    """The rows, (k, 6), each held freedom of `holds` (node -> `part_solve.Hold`) stops the part's motion q by. A turn held at a node
+    of `flat` (`flat_normals`) stops only its part across the plane's normal (ADR-0169 amendment 19): a thin wall has no turn of its
+    own about its normal, the drilling turn (`facet_shell.DRILLING`), only a penalty that ties it to the wall's own in-plane turning,
+    so holding it along an edge does not hold the wall from turning in its plane; counted as held, a panel free to slide in its plane
+    whose edges hold that turn is left turning in its plane against that penalty alone, which buckles at a factor of the penalty's."""
     rows = []
+    flat = flat or {}
     for node, hold in holds.items():
         axes = np.eye(3) if hold.axes is None else np.asarray(hold.axes, dtype=float)
         arm = (nodes[node] - centre) / size
+        normal = flat.get(node)
         for freedom in hold.freedoms:
             if freedom <= 3:
                 a = axes[freedom - 1]
                 rows.append(np.concatenate([a, np.cross(arm, a)]))
             else:
-                rows.append(np.concatenate([np.zeros(3), axes[freedom - 4] / size]))
+                a = axes[freedom - 4]
+                if normal is not None:
+                    a = a - float(a @ normal) * normal
+                    if np.linalg.norm(a) <= FLAT:
+                        continue
+                rows.append(np.concatenate([np.zeros(3), a / size]))
     return np.array(rows) if rows else np.zeros((0, 6))
 
 
@@ -136,7 +172,7 @@ def rigid_holds(model, setup, holds: dict) -> list[Added]:
     corner_nodes = np.unique(model.mesh.elements[:, :4])
     nodes = model.mesh.nodes
     centre, size = scale(nodes[corner_nodes])
-    free = free_motions(held_rows(nodes, holds, centre, size))
+    free = free_motions(held_rows(nodes, holds, centre, size, flat_normals(model, [n for n, h in holds.items() if max(h.freedoms) > 3])))
     if free.shape[1] == 0:
         return []
     resultant, size_of_loads = load_resultant(model, setup, centre, size)
