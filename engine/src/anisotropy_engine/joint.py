@@ -220,6 +220,12 @@ def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: lis
             "stations": stations, "boundaries": boundaries, "step_loads": step_loads, "places": asked, "curve": curve}
 
 
+def _reserve(limit: float, load: float, force: float) -> dict:
+    """The elastic limit load beside the load stated, both in N/m: `factor` (the limit over the load), `percent` (what the limit is
+    above the load, as a share of the load) and `above` (the limit less the load, in the joint's unit of load)."""
+    return {"factor": limit / load, "percent": (limit / load - 1) * 100, "above": (limit - load) / force}
+
+
 def joint_report(joint: Joint) -> dict:
     """The joint's answer in its own units: its length and steps, and for each adhesive in the order stated, its name, the state
     under the load stated (`at_load`, None with no load), its elastic limit load (None with no shear strength) and the state at
@@ -237,6 +243,9 @@ def joint_report(joint: Joint) -> dict:
             "at_load": None if joint.load_n_per_m is None else _state(lap, 1.0, joint.divisions, system, joint.places),
             "elastic_limit_load": None if limit is None else limit / system["N"][0],
             "elastic_limit_total": None if limit is None or joint.width_m is None else limit * joint.width_m / total,
+            # the limit beside the load stated (amendment 10): how many times the load it is, what it is above the load as a share
+            # of it, and by how much; below 1 and negative when the load is past the limit
+            "reserve": None if limit is None or joint.load_n_per_m is None else _reserve(limit, abs(joint.load_n_per_m), system["N"][0]),
             "at_limit": None if limit is None else _state(lap, limit / abs(unit), joint.divisions, system, joint.places),
         })
     return {

@@ -176,3 +176,26 @@ test("asked which adhesive gives the higher load, the answer names it first, and
   // one adhesive has no highest to name
   assert.doesNotMatch(jointAnswer("limit", EXAMPLE.report, "which gives the higher load?").lines.join(" "), /highest/);
 });
+
+test("the limit is said beside the load as a number, and three more wordings are read (ADR-0184 amendment 10)", () => {
+  // the reserve, the margin or the factor asked for is the limit's question, and its answer gives the number
+  for (const ask of ["what is the reserve over the applied load?", "is the load under the limit, and by what factor?", "what margin is there?"]) {
+    assert.equal(jointQuestion(ask), "limit", ask);
+    const said = jointAnswer("limit", EXAMPLE.report, ask);
+    assert.ok(said.lines.includes("The elastic limit is 1.545 times the load stated: a reserve of 54.45 %, 136.1 N/mm above it."), said.lines.join(" | "));
+  }
+  const over: JointReport = { ...EXAMPLE.report, adhesives: [{ ...EXAMPLE.report.adhesives[0], reserve: { factor: 0.8, percent: -20, above: -50 } }] };
+  assert.ok(jointAnswer("limit", over, "").lines.includes("The elastic limit is 0.8 times the load stated: the load is 50 N/mm over it."));
+  assert.ok(!jointAnswer("limit", LIMIT.report, "").lines.some((line) => line.includes("times the load")), "no load stated, no reserve");
+  // what the method does not account for is the question of what the calculation leaves out
+  for (const ask of ["what does the method not account for?", "what is not taken into account here?", "what does it ignore?", "what does this not consider?"]) {
+    assert.equal(jointQuestion(ask), "outside", ask);
+  }
+  // where the adhesive is most highly stressed is the question of the largest shear stress and its place
+  for (const ask of ["where along the joint is the adhesive most highly stressed?", "where is the bondline stressed the most?", "which is the critical point?"]) {
+    assert.equal(jointQuestion(ask), "peak", ask);
+  }
+  // the mid-length of every step is a question of the stations, as its middle is
+  assert.equal(jointQuestion("what is the shear stress at both ends of each step and at its mid-length?"), "stations");
+  assert.equal(jointQuestion("which step carries the most load?"), "steps", "still the steps' question");
+});
