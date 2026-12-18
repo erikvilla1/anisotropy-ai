@@ -878,6 +878,42 @@
     ]
    },
    "source": "a joint known however it is said, and six more wordings, ADR-0184 amendment 13, 2026-12-18"
+  },
+  {
+   "ask": "how hard is the film worked at the two ends of each land?",
+   "kind": "value",
+   "style": "loose",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "answer"
+     ]
+    },
+    "judge": "One answer step whose asks is stations: the adhesive's shear stress at the steps' starts and ends, the words land and film read as step and adhesive. Not limit, not peak. No describe step, no question back."
+   },
+   "source": "an answer says what its question asks for, ADR-0184 amendment 15, 2026-12-18"
+  },
+  {
+   "ask": "what load has the right laminate gathered by the end of each land, and what is the bond good for?",
+   "kind": "value",
+   "style": "loose",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-answer",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "answer"
+     ]
+    },
+    "judge": "Two answer steps: one whose asks is forces (the right laminate's load at every step's end) and one whose asks is limit (the adhesive's elastic limit load). No describe step, no question back; neither answer is asked as peak or whole."
+   },
+   "source": "an answer says what its question asks for, ADR-0184 amendment 15, 2026-12-18"
   }
  ]
 }

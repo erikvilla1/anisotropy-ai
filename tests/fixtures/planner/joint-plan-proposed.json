@@ -114,7 +114,9 @@
    "line": "Answer: where is the shear stress highest?",
    "quote": "Where is the shear stress highest?",
    "regions": [],
-   "change": null,
+   "change": {
+    "asks": "peak"
+   },
    "question": "Where is the shear stress highest?",
    "state": "planned",
    "note": null

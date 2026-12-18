@@ -32,7 +32,9 @@
     "line": "Answer: what does the hand answer leave out?",
     "quote": "the hand answer",
     "regions": [],
-    "change": null,
+    "change": {
+     "asks": "peak"
+    },
     "question": "What does the hand answer leave out?",
     "state": "planned",
     "note": null

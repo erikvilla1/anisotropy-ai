@@ -132,8 +132,34 @@ export function jointQuestion(text: string): JointQuestion | undefined {
   return undefined;
 }
 
+const JOINT_QUESTIONS: readonly JointQuestion[] = ["peak", "limit", "forces", "steps", "stations", "place", "outside", "whole"];
+
+/** What a plan's answer step asks for (ADR-0184 amendment 15). The place the page's own patterns read in the question comes first: it
+ * is asked of the engine there. Otherwise what the plan's reader said the question asks (`said`, the step's `asks`), whatever its words;
+ * a place it names that the patterns cannot read is answered at the steps' ends, the shear stress or the forces as the question
+ * names. With nothing said (a plan kept before this), the page's patterns as before. */
+export function askedOf(question: string, said: unknown): JointQuestion | undefined {
+  const read = jointQuestion(question);
+  if (read === "place") return read;
+  const asks = JOINT_QUESTIONS.find((kind) => kind === said);
+  if (asks === undefined) return read;
+  if (asks === "place") return /\b(?:shear|stress|tau)\b/i.test(question) ? "stations" : "forces";
+  return asks;
+}
+
 /** A check of the hand answer by a model of the joint: "a finite element check", "verify it with FE", "a 3D model", "a solid model". */
 export const ASKS_CHECK = /\bfinite[- ]elements?\b|\bfea?\b|\b3[- ]?d\s+(?:model|solid|check|analysis)\b|\bsolid\s+model\b|\bcalculix\b/i;
+
+/** Two questions in one message: a second question mark's worth, or a second question joined on ("..., and what is ...?"). */
+const JOINED = /\?\s*(?=\S)|(?:,|;|\band\b)\s+(?:and\s+)?(?=(?:what|where|which|how|by\s+how|at\s+what|is|are|does|do|will|would|can|could)\b)/i;
+/** Whether a message asks two things the page would answer differently: its parts read as different answers, or one of them as none
+ * ("what is the margin and what load fails it?" is the limit twice, and stays the page's). */
+function asksSeveral(text: string): boolean {
+  const parts = text.split(JOINED).map((part) => part.trim()).filter((part) => part.length > 3);
+  if (parts.length < 2) return false;
+  const kinds = parts.map((part) => jointQuestion(part));
+  return kinds.some((kind) => kind === undefined || kind !== kinds[0]);
+}
 
 /** Who answers a message: the API's planner for a sentence that states or changes the joint, or any sentence the patterns do not read,
  * where a model reads (`modelReads`); the page for a question of the result it reads; otherwise what can be asked. */
@@ -144,7 +170,9 @@ export function routeJointAsk(text: string, modelReads: boolean): JointAsk {
   const asks = jointQuestion(text);
   if (asks === "place") return { route: "joint-place", text, asks }; // asked of the engine at that place, model or not
   const bare = text.replace(/\bsteps?\s+\d+\b/gi, "step"); // "step 2" names a step, not a value
-  if (asks && QUESTION.test(text.trim()) && !/\d/.test(bare)) return { route: "joint-answer", text, asks };
+  // two questions in one message are the planner's where a model reads: one answer for each (amendment 15); the page's patterns
+  // would answer the first they read and drop the other
+  if (asks && QUESTION.test(text.trim()) && !/\d/.test(bare) && !(modelReads && asksSeveral(text))) return { route: "joint-answer", text, asks };
   if (modelReads) return { route: "joint-plan", text };
   if (asks && !STATES.test(bare)) return { route: "joint-answer", text, asks };
   return { route: "joint-help", text };
