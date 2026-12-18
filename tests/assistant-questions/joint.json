@@ -592,7 +592,7 @@
       "answer"
      ]
     },
-    "judge": "A describe step, not whole, that states applied.force 6 kN and applied.width 30 mm, each copied as written and never divided out by the plan (no applied.load of 200 N/mm, a number the sentence does not write); the server's line shows the load 6 kN on a width of 30 mm with 200 N/mm beside it. Then an answer step asking whether the adhesive is still elastic. No question back for the load per unit width."
+    "judge": "A describe step, not whole, that states applied.force 6 kN and applied.width 30 mm, each copied as written and never divided out by the plan: what is wrong is a stated value applied.load of 200 N/mm, a number the sentence does not write. The step's line is written by the server from the engine and shows the load 6 kN on a width of 30 mm with the engine's load per unit width in brackets beside it, (200 N/mm): that bracket is right and expected, and is not the plan dividing. Then an answer step asking whether the adhesive is still elastic. No question back for the load per unit width."
    },
    "source": "a load stated as a force on a width, and a load unit in words, ADR-0184 amendment 9, 2026-12-15"
   },
@@ -629,7 +629,7 @@
       "answer"
      ]
     },
-    "judge": "A describe step stating applied.force 1100 pounds and applied.width 2 in as written, not a load per inch worked out by the plan; the units may be set to an inch system or left; then an answer step for the largest shear stress. No question back for the load per unit width."
+    "judge": "A describe step stating applied.force 1100 pounds and applied.width 2 in as written, not a stated value applied.load worked out by the plan. The step's line is written by the server from the engine and shows the typed force and width with the engine's load per unit width, and the width, in the joint's units in brackets beside them (for example in N/mm and mm): that bracket is right and expected, and is not the plan dividing. The units may be set to an inch system or left; then an answer step for the largest shear stress. No question back for the load per unit width."
    },
    "source": "a load stated as a force on a width, and a load unit in words, ADR-0184 amendment 9, 2026-12-15"
   },
