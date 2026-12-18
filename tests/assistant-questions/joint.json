@@ -793,7 +793,10 @@
    "offline": "joint-help",
    "live": {
     "plan": {
-     "state": "proposed",
+     "state": [
+      "proposed",
+      "question"
+     ],
      "has": [
       "describe",
       "answer"
