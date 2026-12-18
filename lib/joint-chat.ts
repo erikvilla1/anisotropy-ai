@@ -132,6 +132,9 @@ export function jointQuestion(text: string): JointQuestion | undefined {
   return undefined;
 }
 
+/** A choice among the adhesives asked for: "which should stay", "which one should I use", "the better choice", "paste or film?". */
+const CHOOSE = /\b(?:keep|stay|choose|chosen|choice|pick|select|use|prefer|recommend|go\s+with|better|best|suit(?:s|ed|able)?)\b/i;
+
 const JOINT_QUESTIONS: readonly JointQuestion[] = ["peak", "limit", "forces", "steps", "stations", "place", "outside", "whole"];
 
 /** What a plan's answer step asks for (ADR-0184 amendment 15). The place the page's own patterns read in the question comes first: it
@@ -335,7 +338,18 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
     const byHowMuch = /\bpercent|%|\bby\s+(?:what|how\s+much)\b|\bhow\s+much\s+(?:more|higher|larger|greater|better|lower|less)\b/i.test(question);
     const named = which ? `${adhesiveName(which.a, which.i)} has the ${which === high ? "highest" : "lowest"} elastic limit load, ${said(which)}`
       + (which === high && more && byHowMuch ? `: ${more}` : "") : null;
-    return { kind: "answer", heading: named ? named[0].toUpperCase() + named.slice(1) : heading, asks, lines: [`${jointHeadline(report)}.`, ...onWidth(report), ...highest, ...each, NOT_A_STRENGTH] };
+    // among several adhesives under a load stated, which stay within their elastic limit there is said by name (amendment 15):
+    // "which would you keep for this load?" is answered by that, from the engine's limits, and never as the joint's strength
+    const within = load === undefined ? [] : ranked.filter((r) => Math.abs(load) <= r.limit);
+    const names = (list: typeof ranked) => list.map((r) => adhesiveName(r.a, r.i)).sort().join(" and ");
+    const kept = !compared || load === undefined || limits.length !== report.adhesives.length ? null
+      : within.length === 0 ? `No adhesive is within its elastic limit at ${at}`
+      : within.length === ranked.length ? `Every adhesive is within its elastic limit at ${at}`
+      : `${names(within)} ${within.length === 1 ? "is" : "are"} within ${within.length === 1 ? "its" : "their"} elastic limit at ${at}; ${names(ranked.filter((r) => !within.includes(r)))} ${ranked.length - within.length === 1 ? "is" : "are"} past ${ranked.length - within.length === 1 ? "its" : "theirs"}`;
+    const keptSaid = kept ? kept[0].toUpperCase() + kept.slice(1) : null;
+    const chosen = keptSaid && CHOOSE.test(question) && !named ? keptSaid : null;
+    return { kind: "answer", heading: named ? named[0].toUpperCase() + named.slice(1) : chosen ?? heading, asks,
+      lines: [`${jointHeadline(report)}.`, ...onWidth(report), ...(keptSaid && !chosen ? [`${keptSaid}.`] : []), ...highest, ...each, NOT_A_STRENGTH] };
   }
   if (asks === "place") return jointPlaceAnswer(report, question); // the engine's answer with the place asked for (`withPlaceAsked`)
   if (asks === "steps") {

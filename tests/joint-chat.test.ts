@@ -414,3 +414,21 @@ test("a plan's answer is given for what its reader says the question asks, howev
   assert.equal(routeJointAsk("where is the shear stress highest?", true).route, "joint-answer");
 });
 
+test("among several adhesives the ones within their elastic limit at the load stated are named, and a choice among them is answered by that (ADR-0184 amendment 15)", () => {
+  // Test values only: the page's fixture of two made-up adhesives, with the load set between, below and above their limits.
+  const two: { report: JointReport } = JSON.parse(readFileSync("tests/fixtures/joint/example-two-adhesives.json", "utf8"));
+  const [film, paste] = two.report.adhesives.map((a) => Math.abs(a.elastic_limit_load as number));
+  const at = (load: number): JointReport => ({ ...two.report, adhesives: two.report.adhesives.map((a) => ({ ...a, at_load: { ...a.at_load!, load } })) });
+  const between = at((film + paste) / 2);
+  const choice = jointAnswer("limit", between, "which adhesive should stay for this load?");
+  assert.match(choice.heading, /^Film adhesive is within its elastic limit at .* N\/mm; paste adhesive is past its$/);
+  assert.ok(choice.lines.some((line) => /not the joint's strength/.test(line)), "never said as the joint's strength");
+  // asked another way, the same fact is a line of the answer
+  assert.ok(jointAnswer("limit", between, "what is each elastic limit?").lines.some((line) => /^Film adhesive is within its elastic limit at .*; paste adhesive is past its\.$/.test(line)));
+  assert.match(jointAnswer("limit", at(paste / 2), "which one should I use?").heading, /^Every adhesive is within its elastic limit at /);
+  assert.match(jointAnswer("limit", at(film * 2), "which would you pick?").heading, /^No adhesive is within its elastic limit at /);
+  // a comparison of the limits still names the highest
+  assert.match(jointAnswer("limit", between, "which has the highest elastic limit?").heading, /^Film adhesive has the highest elastic limit load/);
+  assert.equal(askedOf("which adhesive should stay for this load?", "limit"), "limit");
+});
+

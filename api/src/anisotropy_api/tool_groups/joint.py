@@ -37,8 +37,9 @@ TOOLS: tuple[Tool, ...] = (
          takes={"question": "the engineer's question about the result, in one short sentence; a question at a place names that place, or "
                             "the positions it lists, each as the sentence writes it",
                 "asks": "what the question asks for, whatever words it uses for a step, an adherend or the adhesive: limit (the load "
-                        "at which an adhesive reaches its shear strength, whether the load stated is within it, and the factor, "
-                        "margin or percentage between the two); peak (the largest shear stress and where it is); stations (the "
+                        "at which an adhesive reaches its shear strength, whether the load stated is within it, the factor, "
+                        "margin or percentage between the two, and, among several adhesives, which stay within it at the load "
+                        "stated: which one to keep or choose for that load); peak (the largest shear stress and where it is); stations (the "
                         "adhesive's shear stress at the steps' starts and ends, or at every station); forces (the "
                         "load each adherend carries at the steps' ends); steps (the load each step passes from one adherend to the "
                         "other); place (the shear stress or an adherend's load at a step's middle or at positions that are not the "
