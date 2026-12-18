@@ -6,7 +6,7 @@
  * package's, and a verdict only compares the study's own estimate with its own mark.
  */
 import type { BendStudy, Fields, HoleStudy, PlateStudy } from "./studio-api";
-import { checkShownOf, firstMeshOf, thickShellLine, verificationOf } from "./studio-copy";
+import { checkShownOf, firstMeshOf, offBy, thickShellLine, verificationOf } from "./studio-copy";
 
 /** One value followed over a study's meshes: the part page's `PartStudied` shape (ADR-0189 amendment 2). `left` is the error estimated
  * left in the last, a fraction; null where the study gives none of this value's own. */
@@ -131,7 +131,7 @@ export function trustOf(fields: Fields, result: string | null, preview: boolean,
   const study = s.plate_study ?? s.bend_study ?? s.hole_study ?? null;
   const numbers = preview || !study ? [] : s.plate_study ? plateNumbers(s.plate_study, fields, print)
     : s.bend_study ? bendNumbers(s.bend_study, fields, print) : holeNumbers(s.hole_study!, fields, print);
-  const doubts = [s.shell_thickness?.thick ? "the laminate is thick for a shell, so its ply stresses can be off by several percent" : null,
+  const doubts = [s.shell_thickness?.thick ? `the laminate is thick for a shell, so its ply stresses can be off by ${offBy(s.shell_thickness.shear_share)}` : null,
     s.deflection?.past_linear && !s.followed ? "it deflects past where a linear solve holds" : null].filter((d): d is string => d !== null);
   return { meshes: study && !preview ? study.meshes : 1, numbers, model: limitsOf(fields, preview ? null : result, print),
     mark: study && !preview ? study.mark : null, mesh: numbers.length ? null : meshLine, preview,

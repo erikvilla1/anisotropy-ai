@@ -713,9 +713,11 @@ def coupon_record(kind: str, setup: dict[str, Any], facts: dict[str, Any], *, re
                       "deflection; following the plate's shape as the load rises gives the truer answer.")
     if "shear_share_percent" in facts or "shear_share_times" in facts:
         share = (f"{number(facts['shear_share_percent'])} %" if "shear_share_percent" in facts else f"{number(facts['shear_share_times'])} times")
+        ratio = facts["shear_share_percent"] / 100.0 if "shear_share_percent" in facts else facts["shear_share_times"]
+        off = "tens of percent" if ratio >= 1.5 else "ten percent or more" if ratio >= 0.5 else "several percent"  # as fea's explain.off_by
         limits.append(f"The laminate is thick for a shell: the shear through its thickness stores {share} as much energy as its bending, above "
                       f"{number(facts['shear_share_limit_percent'])} %. A shell keeps each ply's in-plane stress straight through its "
-                      "thickness, so on a laminate this thick its stresses can be off by several percent; a model with each ply as a solid "
+                      f"thickness, so on a laminate this thick its stresses can be off by {off}; a model with each ply as a solid "
                       "is the check.")
         if "shear_spread_percent" in facts:
             limits.append("The shell carries the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's "

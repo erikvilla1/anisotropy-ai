@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .case_pages import reaction_row, record_rows
-from .explain import SPREAD_FROM, number, printed, spread_sentence
+from .explain import SPREAD_FROM, number, off_by, printed, spread_sentence
 from .report import differing, differing_words
 
 LAYERS = ("data", "physics", "fea", "output", "software")
@@ -374,7 +374,7 @@ def shell_thickness_check(thickness: dict[str, Any] | None) -> dict[str, Any] | 
     if share <= limit:
         return check(layer, check_id, "pass", label, f"{said}, below {share_words(limit)}.", evidence, basis)
     return check(layer, check_id, "warn", label, f"{said}, above {share_words(limit)}: the laminate is thick for a shell, which keeps each "
-                 "ply's in-plane stress straight through its thickness, so its stresses can be off by several percent. The second solver "
+                 f"ply's in-plane stress straight through its thickness, so its stresses can be off by {off_by(share)}. The second solver "
                  "is a shell model too, so where the two differ neither is the three-dimensional answer; a model with each ply as a solid "
                  "is the check." + spread_words(thickness), evidence, basis)
 

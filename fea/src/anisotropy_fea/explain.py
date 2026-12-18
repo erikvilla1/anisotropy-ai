@@ -73,6 +73,18 @@ def number(value: float) -> str:
 SPREAD_FROM = 0.01
 
 
+# How far a thick laminate's ply stresses may be off, said by the size of its shear's share (ADR-0053 amendment 9): on the cross-ply plate
+# of amendment 5 the top face's stress is off by about a fifth of the share, so a share of a half is about ten percent and one and a half
+# about thirty.
+OFF_BY_TENS = 1.5
+OFF_BY_TEN = 0.5
+
+
+def off_by(share: float) -> str:
+    """How far a shell's ply stresses can be off on a laminate whose shear through the thickness stores `share` of its bending's energy."""
+    return "tens of percent" if share >= OFF_BY_TENS else "ten percent or more" if share >= OFF_BY_TEN else "several percent"
+
+
 def spread_sentence(percent: float) -> str:
     """The limit of the shell's one shear stiffness on a thick laminate, in the words the explanation, the check and the report say."""
     return (f"The shell carries the shear through the thickness in one stiffness, taken in the laminate's own axes; this laminate's plies "
@@ -300,9 +312,10 @@ def result_sentences(facts: dict[str, Any]) -> list[str]:
                           "the Analysis step, follows the shape as the load rises.")
     if "shear_share_percent" in facts or "shear_share_times" in facts:
         share = f"{number(facts['shear_share_percent'])} %" if "shear_share_percent" in facts else f"{number(facts['shear_share_times'])} times"
+        ratio = facts["shear_share_percent"] / 100.0 if "shear_share_percent" in facts else facts["shear_share_times"]
         context.append(f"The laminate is thick for a shell: the shear through its thickness stores {share} as much "
                        f"energy as its bending, above {number(facts['shear_share_limit_percent'])} %. A shell keeps each ply's in-plane stress "
-                       "straight through its thickness, so on a laminate this thick its stresses can be off by several percent; a model with "
+                       f"straight through its thickness, so on a laminate this thick its stresses can be off by {off_by(ratio)}; a model with "
                        "each ply as a solid is the check.")
         if "shear_spread_percent" in facts:
             context.append(spread_sentence(facts["shear_spread_percent"]))
