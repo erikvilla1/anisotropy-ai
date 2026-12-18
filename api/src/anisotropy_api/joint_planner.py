@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import ADHEREND_KEYS, ADHESIVE_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
+from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
 from anisotropy_engine.units import UNIT_SYSTEMS, to_si, units_of
 
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, decimal_points, plan_with, shown_numbers
@@ -45,6 +45,14 @@ PATH_WORDS = {
     "adherends.load_out.ply_thickness": "one ply's thickness of the load-out adherend, for its thicknesses counted in plies",
     "steps.count": "the number of steps",
     "steps.<n>.length": "a step's length along the joint; the steps are numbered from the joint's start",
+    "steps.<n>.from": "where a step starts, as a position along the joint the sentence writes (x = 6, from 6 to 16) in place of its "
+                      "length; with steps.<n>.to. The length is worked out from the two positions, never by you",
+    "steps.<n>.to": "where a step ends or finishes, as a position the sentence writes. A step the sentence gives only by where it ends "
+                    "is stated by that alone: it starts where the step before it along the positions ends, the first at 0",
+    "axis.from": "which end the sentence's positions are measured from, stated whenever it gives positions: load_in when its zero is "
+                 "where the load-in adherend still carries the whole load (the joint's start), load_out when its zero is where the "
+                 "load-out adherend carries the whole load. The steps are numbered from the joint's start either way, so with load_out "
+                 "the step at the largest positions is step 1; the answers are then given at the sentence's own positions",
     "steps.<n>.load_in_thickness": "the load-in adherend's thickness in that step",
     "steps.<n>.load_out_thickness": "the load-out adherend's thickness in that step",
     "steps.<n>.load_in_plies": "the load-in adherend's thickness in that step as a number of its plies",
@@ -107,6 +115,10 @@ def _held(joint: dict[str, Any]) -> dict[str, Any]:
             "steps": [written(row, STEP_KEYS) for row in rows("steps")], "adhesives": [written(row, ADHESIVE_KEYS) for row in rows("adhesives")],
             "load": None if not isinstance(load, (int, float)) else f"{load:g} {system['N'][1]}",
             **({"load_width": f"{width:g} {system['length'][1]}"} if isinstance(width := (joint.get("applied") or {}).get("width"), (int, float)) else {}),
+            # the end the engineer's positions are measured from, where it is not the joint's start at 0 (amendment 12)
+            **({"positions": {"measured_from": axis.get("from", "load_in"),
+                              **({"zero_at": f"{axis['offset']:g} {system['length'][1]}"} if isinstance(axis.get("offset"), (int, float)) else {})}}
+               if isinstance(axis := joint.get("axis"), dict) and axis else {}),
             "divisions": (joint.get("stations") or {}).get("divisions", 1)}
 
 
@@ -133,6 +145,10 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
     table, _, key = found
     if table == "units":
         return "units"
+    if table == "axis":
+        return "axis"
+    if table == "steps" and key in ("from", "to"):
+        return "length"
     if key in ("count", "load_in_plies", "load_out_plies") or table == "stations":
         return "count"
     if table == "applied":
@@ -168,6 +184,12 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             reasons.append(f"{path!r} is not a path a description states")
             continue
         kind = _kind(found)
+        if kind == "axis":
+            if unit is not None or written not in AXIS_ENDS:
+                reasons.append(f"axis.from is one of {', '.join(AXIS_ENDS)}, with no unit, not {written!r}")
+            else:
+                out.append({"path": path, "value": written, "unit": None})
+            continue
         if kind in ("units", None):
             if unit is not None:
                 reasons.append(f"{path} is stated in words, and takes no unit")

@@ -10,12 +10,19 @@ stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a tim
                 width (optional)     # the width the load acts on: the answer then gives each load as a total on it too
     [stations]  divisions (optional) # equal parts of every step whose ends are reported; 1, the steps' ends alone, when not stated
                 at (optional)        # places reported besides, each {step, fraction} (0 its start, 1 its end) or {x, unit (optional)}
+    [axis]      from (optional)      # "load_in" (the joint's start, when not stated) or "load_out": the end positions are measured from
+                offset (optional)    # the position written for that end, 0 when not stated
 
 x runs along the joint from its start, where the load-out adherend's tip is and the load-in adherend carries the whole load, to
 its far end, where the load-in adherend ends and the load-out adherend carries it all. The steps are listed from x = 0. In the
 lap's own terms (`step_lap`), the load-out adherend is the outer one and the load-in adherend the inner one. A modulus is the
 adherend's along the load: an isotropic metal's Young's modulus, or a laminate's in-plane modulus as a whole. A step's own
 modulus, where it is stated, replaces the adherend's in that step.
+
+A position is where the engineer's own drawing puts a point (amendment 12): measured from the end `axis.from` names, where the
+position `axis.offset` is written. A place asked for by its x is such a position, and every place of the answer carries it as `at`
+beside its `x` from the joint's start, so an engineer who dimensions from the other end reads the answer at their own positions.
+The steps are numbered from the joint's start whichever end the positions are measured from.
 
 Each adhesive is answered under the load stated, and at its own elastic limit load when its shear strength is stated: the model
 is linear, so the shear stress and the forces at that load are those under any load scaled by the same factor. The answer
@@ -42,7 +49,8 @@ STEP_KEYS = {"length": "length", "load_in_thickness": "length", "load_out_thickn
              "load_out_modulus": "modulus"}
 STEP_REQUIRED = {"length", "load_in_thickness", "load_out_thickness"}
 ADHESIVE_KEYS = {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "name": None}
-TOP_KEYS = {"units", "adherends", "steps", "adhesives", "applied", "stations"}
+TOP_KEYS = {"units", "adherends", "steps", "adhesives", "applied", "stations", "axis"}
+AXIS_ENDS = ("load_in", "load_out")
 MAX_STEPS = 50
 MAX_ADHESIVES = 8
 MAX_DIVISIONS = 20
@@ -130,6 +138,15 @@ class Joint:
         if self.load_n_per_m is None and any(adhesive.shear_strength_pa is None for _, adhesive in self.adhesives):
             raise ValueError("State the load, or each adhesive's shear strength so that the joint is answered at its elastic limit")
 
+        # the end the engineer's positions are measured from, and the position written there (amendment 12)
+        axis = data.get("axis")
+        axis = {} if axis is None else _table(axis, "The axis", {"from", "offset"}, set())
+        self.axis_from = axis.get("from", "load_in")
+        if self.axis_from not in AXIS_ENDS:
+            raise ValueError(f"The axis is measured from one of {', '.join(AXIS_ENDS)}, got {self.axis_from!r}")
+        self.axis_offset_m = si(axis["offset"], "length", "The axis' offset", False) if "offset" in axis else 0.0
+        self.length_m = sum(step.length_m for step in self.steps)
+
         stations = data.get("stations")
         self.divisions = 1
         self.places: list[tuple[int, float]] = []  # each place asked for: its step (from 0) and how far along it, 0 to 1
@@ -143,7 +160,7 @@ class Joint:
 
     def _places(self, given: object, system: dict) -> list[tuple[int, float]]:
         """The places asked for, each as its step and how far along it: a step and a fraction of it, or a distance from the joint's start in
-        the table's length unit or the unit it names. A distance on a boundary between two steps is the end of the first, as the stations
+        the table's length unit or the unit it names, read as a position on the joint's axis (`from_position`). A distance on a boundary between two steps is the end of the first, as the stations
         list it; the shear stress and the forces are continuous there (ADR-0130)."""
         if not isinstance(given, list):
             raise ValueError("The places asked for (at) must be a list")
@@ -161,15 +178,19 @@ class Joint:
                 unit = place.get("unit", length_unit[1])
                 if unit not in units_of("length"):
                     raise ValueError(f"{name} is in {unit!r}, which is not one of its units: {', '.join(units_of('length'))}")
-                x = to_si(_number(place["x"], f"{name}'s x", positive=False), unit, "length")
-                if x < 0 or x > total * (1 + 1e-9):
-                    raise ValueError(f"{name}, x = {place['x']:g} {unit}, is not on the joint: it runs from 0 to "
-                                     f"{_tidy(total / length_unit[0]):g} {length_unit[1]}")
+                x = self.from_position(to_si(_number(place["x"], f"{name}'s x", positive=False), unit, "length"))
+                if x < -total * 1e-9 or x > total * (1 + 1e-9):
+                    low, high = sorted((self.position(0.0), self.position(total)))
+                    raise ValueError(f"{name}, x = {place['x']:g} {unit}, is not on the joint: it runs from {_tidy(low / length_unit[0]):g} to "
+                                     f"{_tidy(high / length_unit[0]):g} {length_unit[1]}")
+                x = min(total, max(0.0, x))
                 k, start = 0, 0.0
                 while k < len(self.steps) - 1 and x > start + self.steps[k].length_m * (1 + 1e-12):
                     start += self.steps[k].length_m
                     k += 1
-                places.append((k, min(1.0, max(0.0, (x - start) / self.steps[k].length_m))))
+                fraction = min(1.0, max(0.0, (x - start) / self.steps[k].length_m))
+                # a position turned from the other end lands on a step's end to the last bits: it is that end
+                places.append((k, 1.0 if abs(fraction - 1) < 1e-9 else 0.0 if abs(fraction) < 1e-9 else fraction))
                 continue
             place = _table(place, name, {"step", "fraction"}, {"step", "fraction"})
             step, fraction = place["step"], place["fraction"]
@@ -181,31 +202,43 @@ class Joint:
             places.append((step - 1, fraction))
         return places
 
+    def position(self, x_m: float) -> float:
+        """A distance from the joint's start as the position the engineer's axis gives it, in metres."""
+        return self.axis_offset_m + (x_m if self.axis_from == "load_in" else self.length_m - x_m)
 
-def _along(lap: StepLap, scale: float, divisions: int, length: float, stress: float) -> list[dict]:
+    def from_position(self, position_m: float) -> float:
+        """A position on the engineer's axis as the distance from the joint's start, in metres."""
+        along = position_m - self.axis_offset_m
+        return along if self.axis_from == "load_in" else self.length_m - along
+
+
+def _along(lap: StepLap, scale: float, divisions: int, length: float, stress: float, at=None) -> list[dict]:
     """The shear stress at both ends of every step and the points dividing each into `divisions` equal parts, a boundary between two
     steps listed once (where the shear is continuous, ADR-0130)."""
     places = []
     for k, part in enumerate(lap.steps):
         for i in range(0 if k == 0 else 1, divisions + 1):
             x = -part.length_m / 2 + part.length_m * i / divisions
-            places.append({"x": float(lap.starts[k] + part.length_m * i / divisions) / length, "step": k + 1, "fraction": i / divisions,
+            along = float(lap.starts[k] + part.length_m * i / divisions)
+            places.append({"x": along / length, **({} if at is None else {"at": at(along)}), "step": k + 1, "fraction": i / divisions,
                            "shear": lap.shear(k, x) * scale / stress})
     return places
 
 
-def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: list[tuple[int, float]] = ()) -> dict:
+def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: list[tuple[int, float]] = (), position=None) -> dict:
     """The joint under the lap's load times `scale`, in a unit system: the load, the largest shear stress and its place, the shear
     stress at the stations, each adherend's force at every step boundary, the load each step's adhesive passes from the load-in
     adherend to the load-out one (`step_loads`), the shear stress and both forces at each place asked for (`places`), and the shear
-    stress at `CURVE_PARTS` equal parts of every step (`curve`), for drawing it; the stations and the places are what is reported."""
+    stress at `CURVE_PARTS` equal parts of every step (`curve`), for drawing it; the stations and the places are what is reported.
+    Every place but the curve's carries `at`, its position on the engineer's axis (`position`, amendment 12), beside `x` from the start."""
     force, stress, length = system["N"][0], system["stress"][0], system["length"][0]
     starts = lap.starts
     value, step, end = lap.peak_shear
-    stations = _along(lap, scale, divisions, length, stress)
+    at = lambda x_m: _tidy((x_m if position is None else position(x_m)) / length)  # noqa: E731
+    stations = _along(lap, scale, divisions, length, stress, at)
     curve = [{"x": place["x"], "shear": place["shear"]} for place in _along(lap, scale, CURVE_PARTS, length, stress)]
     load = lap.load_n_per_m * scale
-    boundaries = [{"x": float(starts[k]) / length, "load_in_force": (load - float(out) * scale) / force, "load_out_force": float(out) * scale / force}
+    boundaries = [{"x": float(starts[k]) / length, "at": at(float(starts[k])), "load_in_force": (load - float(out) * scale) / force, "load_out_force": float(out) * scale / force}
                   for k, out in enumerate(lap.forces)]
     step_loads = [{"step": k + 1, "load": float(lap.forces[k + 1] - lap.forces[k]) * scale / force} for k in range(len(lap.steps))]
     asked = []
@@ -213,10 +246,10 @@ def _state(lap: StepLap, scale: float, divisions: int, system: dict, places: lis
         part = lap.steps[k]
         local = -part.length_m / 2 + part.length_m * fraction
         out = lap.outer_force(k, local) * scale
-        asked.append({"x": float(starts[k] + part.length_m * fraction) / length, "step": k + 1, "fraction": fraction,
+        asked.append({"x": float(starts[k] + part.length_m * fraction) / length, "at": at(float(starts[k] + part.length_m * fraction)), "step": k + 1, "fraction": fraction,
                       "shear": lap.shear(k, local) * scale / stress, "load_in_force": (load - out) / force, "load_out_force": out / force})
-    return {"load": load / force, "peak_shear": {"value": value * scale / stress, "step": step + 1, "end": end,
-                                                 "x": float(starts[step] + (0 if end == "start" else lap.steps[step].length_m)) / length},
+    peak_x = float(starts[step] + (0 if end == "start" else lap.steps[step].length_m))
+    return {"load": load / force, "peak_shear": {"value": value * scale / stress, "step": step + 1, "end": end, "x": peak_x / length, "at": at(peak_x)},
             "stations": stations, "boundaries": boundaries, "step_loads": step_loads, "places": asked, "curve": curve}
 
 
@@ -241,13 +274,13 @@ def joint_report(joint: Joint) -> dict:
         limit = elastic_limit_load(lap) if adhesive.shear_strength_pa is not None else None
         answers.append({
             "name": name,
-            "at_load": None if joint.load_n_per_m is None else _state(lap, 1.0, joint.divisions, system, joint.places),
+            "at_load": None if joint.load_n_per_m is None else _state(lap, 1.0, joint.divisions, system, joint.places, joint.position),
             "elastic_limit_load": None if limit is None else limit / system["N"][0],
             "elastic_limit_total": None if limit is None or joint.width_m is None else limit * joint.width_m / total,
             # the limit beside the load stated (amendment 10): how many times the load it is, what it is above the load as a share
             # of it, and by how much; below 1 and negative when the load is past the limit
             "reserve": None if limit is None or joint.load_n_per_m is None else _reserve(limit, abs(joint.load_n_per_m), system["N"][0]),
-            "at_limit": None if limit is None else _state(lap, limit / abs(unit), joint.divisions, system, joint.places),
+            "at_limit": None if limit is None else _state(lap, limit / abs(unit), joint.divisions, system, joint.places, joint.position),
         })
     # each limit beside the lowest of the joint's (amendment 11): asked by what percentage one adhesive's limit is above another's,
     # the number is the engine's; None with fewer than two limits to compare
@@ -262,6 +295,8 @@ def joint_report(joint: Joint) -> dict:
         "adherends": joint.names,
         "length": sum(step.length_m for step in joint.steps) / length,
         "divisions": joint.divisions,
+        # the end the positions (`at`) are measured from, and the position written there (amendment 12)
+        "axis": {"from": joint.axis_from, "offset": _tidy(joint.axis_offset_m / length)},
         # with the width the load acts on stated: the width, the unit of a total force on it and the load stated as that total
         "width": None if joint.width_m is None else joint.width_m / length,
         "total": None if joint.width_m is None else {"unit": TOTAL_FORCE[system["N"][1]][1], "load": joint.load_n_per_m * joint.width_m / total},
@@ -285,6 +320,9 @@ _GROUPS = {"adherends": ADHEREND_KEYS, "steps": STEP_KEYS, "adhesives": ADHESIVE
 # What a description may state that the table does not keep: an adherend's ply thickness, and a step's thickness as a number of those
 # plies, which the description multiplies out here, so a thickness given in plies is never worked out by whoever reads the sentence.
 _PLIES = {"adherends": {"ply_thickness": "length"}, "steps": {"load_in_plies": "count", "load_out_plies": "count"}}
+# Where a step starts and ends, as positions on the engineer's axis (amendment 12): the description works each length out of them here,
+# so a length that is the difference of two written positions is never worked out by whoever reads the sentence.
+_POSITIONS = {"steps": {"from": "position", "to": "position"}}
 _WHOLE = {"adherends": {"modulus"}, "steps": STEP_REQUIRED, "adhesives": {"shear_modulus", "thickness"}}  # a row stated whole
 
 
@@ -297,7 +335,7 @@ def stated_path(path: object) -> tuple[str, object, str] | None:
     parts = path.split(".")
     if parts == ["units"]:
         return "units", None, "units"
-    if parts in (["applied", "load"], ["applied", "force"], ["applied", "width"], ["stations", "divisions"]):
+    if parts in (["applied", "load"], ["applied", "force"], ["applied", "width"], ["stations", "divisions"], ["axis", "from"]):
         return parts[0], None, parts[1]
     if len(parts) == 3 and parts[0] == "adherends" and parts[1] in ("load_in", "load_out") and parts[2] in _keys("adherends"):
         return "adherends", parts[1], parts[2]
@@ -311,7 +349,7 @@ def stated_path(path: object) -> tuple[str, object, str] | None:
 
 def _keys(table: str) -> dict:
     """The values a description may state in a table's rows, with what each is."""
-    return {**_GROUPS[table], **_PLIES.get(table, {})}
+    return {**_GROUPS[table], **_PLIES.get(table, {}), **_POSITIONS.get(table, {})}
 
 
 def _where(table: str, index: object, key: str) -> str:
@@ -349,6 +387,8 @@ def _in_units(data: dict, units: str) -> dict:
                 convert(row, _GROUPS[table])
     if isinstance(out.get("applied"), dict):
         convert(out["applied"], {"load": "N", "width": "length"})
+    if isinstance(out.get("axis"), dict):
+        convert(out["axis"], {"offset": "length"})
     stations = out.get("stations")
     for place in (stations.get("at") if isinstance(stations, dict) else None) or []:
         if isinstance(place, dict) and "unit" not in place:  # a distance in the table's own unit; one with its unit is kept as stated
@@ -368,7 +408,8 @@ def _value(entry: dict, kind: str | None, units: str, where: str) -> object:
         if unit is not None or isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value) or value < 1:
             raise ValueError(f"{where} is a whole number of 1 or more, with no unit")
         return int(value)
-    number = _number(value, where, positive=kind not in ("N", "force"))
+    number = _number(value, where, positive=kind not in ("N", "force", "position"))
+    kind = "length" if kind == "position" else kind  # a position is a length from the axis' zero, and may be 0 or below it
     if kind == "force":  # a total force, kept in newtons until it is divided by its width
         if unit is None:
             raise ValueError(f"{where} is stated with its unit: {', '.join(FORCE_UNITS)}")
@@ -427,7 +468,7 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             if entry.get("value") not in UNIT_SYSTEMS or entry.get("unit") is not None:
                 raise ValueError(f"units must be one of {', '.join(UNIT_SYSTEMS)}, got {entry.get('value')!r}")
             units = entry["value"]
-    if whole:
+    if whole:  # a joint of its own is measured its own way: the axis of the joint before is not kept
         out = {"units": units, "adherends": {}, "steps": [], "adhesives": []}
     else:
         out = _in_units({**held, "adherends": held.get("adherends") or {}, "steps": held.get("steps") or [], "adhesives": held.get("adhesives") or []}, units)
@@ -444,7 +485,18 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
     if load:
         out["applied"] = _applied(load, out.get("applied"), units)
     stated: dict[tuple[str, object], dict] = {}
+    ends: dict[int, dict[str, float]] = {}  # each step stated by positions: where it starts and ends, as written
     for (table, index, key), entry in read:
+        if table == "axis":
+            if entry.get("value") not in AXIS_ENDS or entry.get("unit") is not None:
+                raise ValueError(f"The end the positions are measured from is one of {', '.join(AXIS_ENDS)}, got {entry.get('value')!r}")
+            out["axis"] = {**(out.get("axis") or {}), "from": entry["value"]}
+            continue
+        if table == "steps" and key in _POSITIONS["steps"]:
+            if index == "all":
+                raise ValueError("Where a step starts and ends is stated for each step by its number")
+            ends.setdefault(index, {})[key] = _value(entry, "position", units, _where(table, index, key))
+            continue
         if table in ("units", "applied") or key in ("count", "ply_thickness"):
             continue
         if table == "stations":
@@ -458,6 +510,15 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
                                  "is stated with them")
             key, value = f"{side}_thickness", _tidy(value * ply[side])
         stated.setdefault((table, index), {})[key] = value
+    if ends:
+        lengths, offset = _lengths(ends, (out.get("axis") or {}).get("from", "load_in"), stated, len(out["steps"]),
+                                   (out.get("axis") or {}).get("offset", 0.0), UNIT_SYSTEMS[units]["length"][1])
+        for index, length in lengths.items():
+            stated.setdefault(("steps", index), {})["length"] = length
+        out["axis"] = {**(out.get("axis") or {}), "offset": offset}
+    if "axis" in out:  # the axis as the table keeps it: left out where it is the joint's own, from its start at 0
+        kept = {key: value for key, value in out["axis"].items() if (key, value) not in (("from", "load_in"), ("offset", 0.0), ("offset", 0))}
+        out.pop("axis") if not kept else out.__setitem__("axis", kept)
     for (table, index), values in stated.items():
         if table == "adherends":
             row = out["adherends"].get(index) if isinstance(out["adherends"].get(index), dict) else {}
@@ -471,6 +532,47 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             rows[k - 1] = dict(values) if _WHOLE[table] <= set(values) and index != "all" else {**rows[k - 1], **values}
     Joint(out)  # read as any table is read: what is missing or unknown is refused in words
     return out
+
+
+def _lengths(ends: dict[int, dict[str, float]], measured_from: str, stated: dict, count: int, offset: float, unit: str) -> tuple[dict[int, float], float]:
+    """Each step's length from the positions a description states (amendment 12), and the position of the axis' own end of the joint.
+    A step with both positions is as long as they are apart. A step with one takes the other from the step beside it: where it ends
+    alone ("the steps finish at ..."), it starts where the step before it along the axis ends, the first at the axis' offset; where it
+    starts alone, it ends where the next one starts. The steps follow one another: a gap or an overlap between two is refused, and so
+    is a step stated both by a length and by positions."""
+    for index in ends:
+        if "length" in stated.get(("steps", index), {}):
+            raise ValueError(f"Step {index} is stated once: by its length, or by where it starts and ends")
+    order = sorted(ends, reverse=measured_from == "load_out")  # along the axis, from its zero: the steps are numbered from the joint's start
+    first = 1 if measured_from == "load_in" else max(count, max(ends))
+    said = lambda value: f"{_tidy(value):g} {unit}"  # noqa: E731
+    spans: dict[int, tuple[float, float]] = {}
+    for n, index in enumerate(order):
+        here = ends[index]
+        before = order[n - 1] if n and abs(order[n - 1] - index) == 1 else None
+        after = order[n + 1] if n + 1 < len(order) and abs(order[n + 1] - index) == 1 else None
+        if "from" in here and "to" in here:
+            low, high = sorted((here["from"], here["to"]))
+        elif "to" in here:
+            if before is not None:
+                low = spans[before][1]
+            elif index == first:
+                low = offset
+            else:
+                raise ValueError(f"Step {index} is stated by where it ends alone, and the step before it along the axis by no position: state where step {index} starts")
+            high = here["to"]
+        else:
+            if after is None or "from" not in ends[after]:
+                raise ValueError(f"Step {index} is stated by where it starts alone: state where it ends")
+            low, high = here["from"], ends[after]["from"]
+        if not high > low:
+            raise ValueError(f"Step {index} runs from {said(low)} to {said(high)}: a step ends past where it starts along the axis")
+        if before is not None and abs(low - spans[before][1]) > 1e-9 * max(1.0, abs(high)):
+            raise ValueError(f"Step {index} starts at {said(low)}, where step {before} ends at {said(spans[before][1])}: the steps follow one another")
+        spans[index] = (low, high)
+    if first in spans:
+        offset = spans[first][0]
+    return {index: _tidy(high - low) for index, (low, high) in spans.items()}, _tidy(offset)
 
 
 def _as_typed(value: object) -> str:
@@ -517,6 +619,14 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             else:
                 on = f" on a width of {width}" if width else ""
                 rows[("applied",)] = [f"the load {said(applied['load'], 'N', typed['load'])}{on}" if "load" in typed else f"the load{on}"]
+        elif name == "axis":
+            rows[("axis",)] = [f"positions measured from the {table.get('axis', {}).get('from', 'load_in').replace('_', '-')} end"]
+        elif key in _POSITIONS.get(name, {}):
+            parts = rows.setdefault((name, index), [])
+            parts.append(f"{'from' if key == 'from' else 'to'} {said(_value(entry, 'position', table['units'], key), 'length', entry)}")
+            if not any(e is not entry and stated_path(e["path"])[:2] == (name, index) and stated_path(e["path"])[2] in _POSITIONS[name]
+                       for e in entries[entries.index(entry) + 1:]):  # after the step's last position: the length the engine made of them
+                parts.append(f"so {table[name][index - 1]['length']:.6g} {system['length'][1]} long")
         elif name == "stations":
             rows[("stations",)] = [f"each step in {table['stations']['divisions']} equal parts"]
         elif key == "ply_thickness":

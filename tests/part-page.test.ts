@@ -300,7 +300,7 @@ test("a ratio read at a clamped edge says so; one beside a point where the stres
     + "there has no finite value in it and keeps rising as the mesh is refined, so the real joint decides them.");
   const verdict = partVerdict(wing, map);
   assert.deepEqual([verdict.lead, verdict.value, verdict.tone], ["Not known from this model.", "17.2", "none"]);
-  assert.equal(verdict.after, ", on W2 (Lower skin), where walls meet at a held edge: the stress there has no finite value. Elsewhere the lowest is 20.4, on W1 (Upper skin).");
+  assert.equal(verdict.after, ", on W2 (Lower skin), where walls meet at a held edge: the stress there has no finite value. Away from it the lowest is 20.4, on W1 (Upper skin), ply 3 (0°), at a held edge.");
   const words = resultWords(wing, map);
   assert.equal(words.singular?.line, said.line);
   assert.deepEqual(words.walls.map((w) => [w.id, w.notKnown, w.where]).slice(0, 4),
@@ -720,8 +720,8 @@ test("a largest stress at a singular place is said not to be known from this mod
 
 test("the load at first ply failure is the solve's, in the load's own kind; at a singular place it is said to be the mesh's", () => {
   const panel = partPlanAnswer("at what load does the first ply fail?", resultOf(PANEL_STRESSES), mapOf(PANEL_STRESSES));
-  assert.equal(panel.heading, "First ply failure at (12,140, 0, 0) N on L1");
-  assert.ok(panel.more.includes("(12,140, 0, 0) N on L1, along x, y and z: 6.07 × the load stated."));
+  assert.equal(panel.heading, "First ply failure at 12,140 N along +x on L1");
+  assert.ok(panel.more.includes("12,140 N along +x on L1: 6.07 × the load stated."));
   const wing = partPlanAnswer("what is the margin and what load fails it?", resultOf(WING_STRESSES), mapOf(WING_STRESSES));
   assert.equal(wing.heading, "Not known: first ply fails at the joint where W2 meets W3");
   assert.ok(wing.more.includes("This mesh gives 8.625 kPa on L1, 17.3 × the load stated."));
@@ -875,11 +875,41 @@ test("on a reference load the stresses at the failing ply are said to be that lo
 test("a load at failure asked in a pull's words is the load answer, on a reference load in the unit asked (ADR-0171 amendment 19)", () => {
   const result = resultOf(PANEL_STRESSES), map = mapOf(PANEL_STRESSES); // first ply failure at 6.07 x the load stated, (12,140, 0, 0) N
   const pull = partPlanAnswer("At what total pull does the first ply fail?", result, map);
-  assert.equal(pull.heading, "First ply failure at (12,140, 0, 0) N on L1");
+  assert.equal(pull.heading, "First ply failure at 12,140 N along +x on L1");
   const lbf = [{ change: { action: "force", reference: { value: 1, unit: "lbf", per_length: false } } }];
   const found = partPlanAnswer("At what total pull does the first ply fail?", result, map, lbf);
   assert.equal(found.heading, "The load at which the first ply fails: 6.071 lbf (27.01 N)");
   assert.match(found.more[0], /^Strength ratio 6\.071 by .* on a reference load of 1 lbf: the load at which the first ply fails is the ratio times it\.$/);
   const psi = [{ change: { action: "pressure", reference: { value: 1, unit: "psi", per_length: false } } }];
   assert.match(partPlanAnswer("what pressure can it take?", result, map, psi).heading ?? "", /^The pressure at which the first ply fails: 6.071 psi \(41.8\d kPa\)$/);
+});
+
+test("a droop or a sink is a displacement asked; a lowest ratio beside a point force leads with not known and gives the wall's own lowest away from it; on a reference load every answer gives the ratio to the load's four figures (ADR-0172 amendment 17)", () => {
+  const result = resultOf(PANEL_STRESSES), named = mapOf(PANEL_STRESSES);
+  for (const q of ["How far does the free end droop?", "how much does that corner droop?", "How far does the middle sink?"]) {
+    const answer = partPlanAnswer(q, result, named);
+    assert.equal(answer.state, "done", q);
+    assert.match(answer.heading ?? "", /^The largest displacement is /, q);
+  }
+  // one wall, its lowest beside a point force, and its own lowest away from it, as our shell reads it (ADR-0182 amendment 20)
+  const map = { ...named, walls: named.walls.map((w) => ({ ...w, name: null })) } as typeof named;
+  const wall = { ...result.walls[0], lowest_strength_ratio: 16.5, not_known: { is: "point force" as const, walls: [] },
+    away: { lowest_strength_ratio: 19.53, ply: 4, angle_degrees: 0, at_mm: [0, 20, 0], mode: "fibre tension", at_held_edge: true } };
+  const beside: PartResult = { ...result, walls: [wall] };
+  const asked = partPlanAnswer("What is the lowest strength ratio?", beside, map);
+  assert.equal(asked.heading, "Not known from this model: the lowest strength ratio by maximum stress, 16.5, is on W1 (the part's one wall), beside a point force, where the stress has no finite value.");
+  assert.ok(asked.more.includes("Away from it the lowest is 19.5, on W1 (the part's one wall), ply 4 (0°), at a held edge."), asked.more.join("\n"));
+  assert.match(partVerdict(beside, map).after, /Away from it the lowest is 19\.5, on W1 \(the part's one wall\), ply 4 \(0°\), at a held edge\.$/);
+  const known: PartResult = { ...result, walls: [{ ...wall, not_known: null, away: null }] };
+  assert.equal(partPlanAnswer("What is the lowest strength ratio?", known, map).heading, "W1 (the part's one wall) has the lowest strength ratio, 16.5.");
+  // on a reference load the ratio is the load in its unit: given to four figures in every answer, as the load is
+  const pull = { change: { action: "force", reference: { value: 1, unit: "N", per_length: false } } };
+  const where = partPlanAnswer("Which ply fails first?", result, named, [pull]);
+  assert.ok(where.more.some((l) => /^Strength ratio 6\.071\b/.test(l)), where.more.join("\n"));
+  assert.ok(!partPlanAnswer("Which ply fails first?", result, named).more.some((l) => /^Strength ratio 6\.071\b/.test(l)), "with no reference, three figures");
+  // the load answer says its basis in one plain line, and a stress that is the solver's residue beside the others reads 0
+  const load = partPlanAnswer("At what total pull does the first ply fail?", result, named, [pull]);
+  assert.ok(load.more.includes("From the whole part solved, static and linear: the first ply to fail is ply 2 (90°) of W1 (Skin panel), by maximum stress."), load.more.join("\n"));
+  const residue = { ...result, walls: result.walls.map((w) => ({ ...w, lowest_face: w.lowest_face && { ...w.lowest_face, stress_MPa: [-0.00358, 7.922e-4, 7.5e-15] } })) } as PartResult;
+  assert.ok(partPlanAnswer("Which ply fails first?", residue, named).more.some((l) => /: −0\.00358 MPa along the fibres, 0\.0007922 MPa across them and 0 MPa in-plane shear\.$/.test(l)));
 });
