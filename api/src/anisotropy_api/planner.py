@@ -357,13 +357,37 @@ def stray_numbers(text: str, sentence: str, shown: Shown = NONE_SHOWN) -> list[s
 
 # a number written with a decimal comma ("135,5 GPa", "0,15 mm"): digits, one comma, digits, with no space, and no part of a list
 # written the same way ("0,45,90") or of a layup in brackets or between slashes ("[0,90]s")
-_COMMA_NUMBER = re.compile(r"(?<![\w,.\[/])(\d+),(\d+)(?![\w,.\]/]|\s*,\s*\d)")
+# (a comma or a full stop of the sentence may follow it: "nu12 = 0,3, 1,2 mm thick.")
+_COMMA_NUMBER = re.compile(r"(?<![\w.\[/])(?<!\d,)(\d+),(\d+)(?![\w\]/]|[,.]\d)")
 
 
 def comma_numbers(sentence: str) -> set[Decimal]:
     """The numbers a sentence writes with a decimal comma, read with a point (ADR-0139 amendment 3): what a model's words may write
     for them ("135.5" for "135,5"). Never a value a step sets: a step's value is still read from the sentence as the planner reads it."""
     return {Decimal(f"{whole}.{part}") for whole, part in _COMMA_NUMBER.findall(sentence)}
+
+
+# a comma between digits that is no decimal comma for sure: an angle's ("0,90 degree plies" is two plies) or a pair in parentheses
+_NOT_DECIMAL_AFTER = re.compile(r"\s*(?:°|deg\b|degrees?\b|pl(?:y|ies)\b|(?:or|and)\s+\d+(?![\d,.]))", re.IGNORECASE)
+
+
+def decimal_points(sentence: str) -> str:
+    """The sentence with each decimal comma written as a point ("135,5 GPa" as "135.5 GPa", "0,15 mm" as "0.15 mm"), every other
+    character where it was (ADR-0139 amendment 6): what every planner's model is shown and what its checks read, so a value is
+    read once, one way. A comma is left as written where it may be something else: three digits after it behind a whole part
+    that is not 0 ("1,250 N" may be a thousand), a list of three or more, a layup in brackets or between slashes
+    (`_COMMA_NUMBER`), an angle or a ply count ("0,90 degree plies"), a list ended by "or" or "and" ("3,4 or 5"), and a pair alone in parentheses
+    ("(100,50)")."""
+    def point(found: re.Match[str]) -> str:
+        whole, part = found.groups()
+        if len(part) == 3 and whole.strip("0"):
+            return found.group()
+        if _NOT_DECIMAL_AFTER.match(sentence, found.end()):
+            return found.group()
+        if sentence[:found.start()].endswith("(") and sentence[found.end():].startswith(")"):
+            return found.group()
+        return f"{whole}.{part}"
+    return _COMMA_NUMBER.sub(point, sentence)
 
 
 # what names a number: the word right after it, or, in a list or a size, the word after the list's last number (ADR-0139 amendment 1)
@@ -1296,6 +1320,7 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
 def make_plan(assistant: Any, sentence: str, content: dict[str, Any], calls: list, cases_done: list[str] | None = None) -> Planned:
     """The plan for a sentence on a coupon's or a plate's setup: `plan_with` this module's view, schema and checks; a sentence of several
     cases, the next case after `cases_done`."""
+    sentence = decimal_points(sentence)
     return plan_with(assistant, calls, view=lambda refused: plan_view(sentence, content, refused, cases_done), schema=plan_schema(content),
                      check=lambda raw: check_plan(raw, sentence, content, cases_done))
 

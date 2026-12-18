@@ -435,6 +435,17 @@ ANSWERS: dict[str, dict | None] = {
              step("point_force", "hang 3 kg from its corner at x = 200 mm, y = 80 mm", walls=["W1"], at=["200 mm", "80 mm", "0"],
                   value="3", unit="kg", direction="-z"),
              step("solve", "solve")),
+    "Lay up IM7/8552 [0/90]2s on the panel with B-basis allowables, clamp its end at x = 0 mm and pull its end at x = 200 mm with 2 kN: solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the panel", walls=["W1"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp its end at x = 0 mm", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull its end at x = 200 mm with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+             step("solve", "solve"), unread=[{"quote": "with B-basis allowables", "reason": "not_offered"}]),
+    "Lay up IM7/8552 [0/90]2s on the panel with 0,15 mm plies, clamp its end at x = 0 mm and pull its end at x = 200 mm with 2,5 kN: solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on the panel with 0.15 mm plies", walls=["W1"], material="im7-8552", layup="[0/90]2s",
+                  value="0.15", unit="mm"),
+             step("hold", "clamp its end at x = 0 mm", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull its end at x = 200 mm with 2.5 kN", edges=["end-x-high"], value="2.5", unit="kN", direction="+x"),
+             step("solve", "solve")),
 }
 
 
