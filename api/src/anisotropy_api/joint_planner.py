@@ -60,7 +60,7 @@ PATH_WORDS = {
     "applied.width": "the width the load acts on (the joint's width across the load), where the sentence writes it",
     "stations.divisions": "how many equal parts each step is divided into for the shear stress reported along it, only when the sentence "
                           "asks for places along each step: the count it writes for each step's parts, or the word it writes for "
-                          "the places themselves, " + ", ".join(f"{word} ({parts} parts)" for word, parts in (("middle", 2), ("thirds", 3), ("quarter points", 4))),
+                          "the places themselves, " + ", ".join(f"{word} ({parts} parts)" for word, parts in (("middle, mid-length or halfway", 2), ("thirds", 3), ("quarter points", 4))),
 }
 
 JOINT_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = tool_list.step_words("joint_planner", JOINT_TOOLS, "joint")
@@ -196,7 +196,8 @@ def _spelled(unit: str | None, kind: str | None) -> str | None:
 # Places along every step named by the word for them, each the number of equal parts it divides a step into (amendment 7): "the middle of
 # every step" is each step in two, as "each step in two" is. The word is the sentence's; the table turns it into the count, as
 # `COUNT_WORDS` turns "five" into 5.
-PLACE_PARTS = {"middle": 2, "middles": 2, "mid-point": 2, "mid-points": 2, "midpoint": 2, "midpoints": 2, "halfway": 2, "centre": 2,
+PLACE_PARTS = {"middle": 2, "middles": 2, "mid-length": 2, "mid length": 2, "midlength": 2, "mid-lengths": 2, "midway": 2, "mid-way": 2,
+               "half-way": 2, "half way": 2, "mid-point": 2, "mid-points": 2, "midpoint": 2, "midpoints": 2, "halfway": 2, "centre": 2,
                "center": 2, "half": 2, "halves": 2, "third": 3, "thirds": 3, "third points": 3, "third-points": 3, "quarter": 4,
                "quarters": 4, "quarter points": 4, "quarter-points": 4}
 

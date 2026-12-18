@@ -138,7 +138,10 @@ export type JointState = { load: number; peak_shear: JointPeak; stations: JointS
   step_loads?: JointStepLoad[]; places?: JointPlaceAnswer[] };
 export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | null; elastic_limit_load: number | null; at_limit: JointState | null;
   /** The elastic limit load as a total on the width stated (amendment 9); absent or null with no width or no shear strength. */
-  elastic_limit_total?: number | null };
+  elastic_limit_total?: number | null;
+  /** The elastic limit beside the load stated (amendment 10): the limit over the load, what it is above the load as a percentage of
+   * it, and by how much; absent or null with no load or no shear strength. */
+  reserve?: { factor: number; percent: number; above: number } | null };
 export type JointReport = {
   units: { force: string; stress: string; length: string; modulus: string };
   adherends: { load_in: string | null; load_out: string | null };
@@ -204,6 +207,16 @@ export function jointHeadline(report: JointReport): string {
     return several ? `Every adhesive stays elastic at ${load}: the lowest elastic limit is ${name}'s, ${limit}` : `The adhesive stays elastic at ${load}: its elastic limit is ${limit}`;
   }
   return `${several ? name : "The adhesive"} is past its elastic limit at ${load}: the limit is ${limit}`;
+}
+
+/** The elastic limit beside the load stated, one sentence, or null with no load or no limit (ADR-0184 amendment 10): asked for the
+ * reserve, the margin or by what factor the load is under the limit, the engineer is given the number, not left to divide. */
+export function reserveLine(answer: JointAdhesiveAnswer, report: JointReport): string | null {
+  const r = answer.reserve;
+  if (!r) return null;
+  const times = `${shown(r.factor)} times the load stated`;
+  const by = `${shown(Math.abs(r.above))} ${unitText(report.units.force)}`;
+  return r.factor >= 1 ? `${times}: a reserve of ${shown(r.percent)} %, ${by} above it` : `${times}: the load is ${by} over it`;
 }
 
 /** The loads as totals on the width stated, one line, or null with no width (ADR-0184 amendment 9): an engineer who gave the pull as a

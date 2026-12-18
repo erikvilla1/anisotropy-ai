@@ -65,6 +65,7 @@
     "at_load": null,
     "elastic_limit_load": 386.1251027484589,
     "elastic_limit_total": null,
+    "reserve": null,
     "at_limit": {
      "load": 386.1251027484589,
      "peak_shear": {
