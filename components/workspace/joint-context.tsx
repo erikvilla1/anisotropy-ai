@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { analyzeJoint, StudioError } from "@/lib/studio-api";
 import {
   EXAMPLE_JOINT, JOINT_STORAGE_KEY, readKeptJoint, withAdhesiveAdded, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue,
-  type JointAnswer, type JointTable, type JointValue,
+  type JointAnswer, type JointCheck, type JointTable, type JointValue,
 } from "@/lib/joint";
 import { browserStorage } from "@/components/studio/project-context";
 
@@ -35,6 +35,11 @@ export type JointContextValue = {
   working: boolean;
   /** The engine's refusal of the newest table, in its words, or empty. */
   problem: string;
+  /** The last check of the hand answer by the solid model (ADR-0231 amendment 5) and the joint it was run on, kept on the page only;
+   * `current` while the joint is still that one. */
+  checked: { check: JointCheck; current: boolean } | null;
+  /** A check as it ends, with the joint it was run on. */
+  setChecked(check: JointCheck, joint: JointTable): void;
 };
 
 const JointContext = createContext<JointContextValue | null>(null);
@@ -52,6 +57,8 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
   const loaded = useRef(false);
+  const [checked, setCheckedState] = useState<{ check: JointCheck; on: string } | null>(null);
+  const setChecked = useCallback((check: JointCheck, on: JointTable) => setCheckedState({ check, on: JSON.stringify(on) }), []);
 
   useEffect(() => { // after the first paint, so the server's page and the browser's first one agree
     let kept = null;
@@ -87,7 +94,8 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
     if (reshaped) setRevision((r) => r + 1);
   }, []);
   const value: JointContextValue = {
-    apiBaseUrl, joint, title, revision, answer, working, problem,
+    apiBaseUrl, joint, title, revision, answer, working, problem, setChecked,
+    checked: checked ? { check: checked.check, current: checked.on === JSON.stringify(joint) } : null,
     stale: answer !== null && answered !== joint,
     setTitle: (next) => { setTitleState(next); setKeep(true); },
     setValue: (path, v) => change((j) => withValue(j, path, v)),

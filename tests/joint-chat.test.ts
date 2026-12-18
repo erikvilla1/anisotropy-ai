@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { jointAnswer, jointPlace, jointPlaceAnswer, jointQuestion, routeJointAsk, withPlaceAsked } from "../lib/joint-chat";
-import { kindReports, kindViews, waitingWords } from "../lib/plan-kinds";
-import { readJointPlanApproval, readPlanOutput } from "../lib/studio-api";
+import { jointCheckSaid, type JointCheck } from "../lib/joint";
+import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
+import { readJointCheckAsk, readJointPlanApproval, readPlanOutput } from "../lib/studio-api";
 import type { JointReport } from "../lib/joint";
 
 // The bonded joint's chat (ADR-0184 amendment 2): who answers a message, the page's words for a question of the result, and the
@@ -148,4 +149,62 @@ test("places named along every step ask for the shear along the joint, and what 
     assert.equal(jointAnswer(jointQuestion(outside), EXAMPLE.report, outside).heading, "Not in this calculation");
   }
   assert.equal(jointQuestion("what is the elastic limit load?"), "limit");
+});
+
+
+test("a check of the hand answer by the solid model is the planner's to plan and the page's to run, kept and reported as an answer is (ADR-0231 amendment 4)", () => {
+  // asked in any of its words, with or without values, it goes to the planner; with no model to read it, to what can be asked
+  for (const ask of ["check the hand answer with a finite element model: 20 mm wide, Poisson's ratio 0.3", "can you verify this with FE?",
+    "run a 3D model of the joint and compare the peel", "is the hand answer right? solve it as a solid model"]) {
+    assert.equal(routeJointAsk(ask, true).route, "joint-plan", ask);
+    assert.equal(routeJointAsk(ask, false).route, "joint-help", ask);
+  }
+  assert.equal(routeJointAsk("where is the shear stress highest?", true).route, "joint-answer");
+  // the plan's contract (written by api/tests/test_joint_planner.py): a check step, then an answer
+  const plan = readPlanOutput(planner("joint-plan-check"));
+  assert.deepEqual(plan.steps.map((s) => [s.tool, s.role]), [["check", "Solver"], ["answer", "Report"]]);
+  const ask = readJointCheckAsk(plan.steps[0].change);
+  assert.deepEqual(ask, { adhesive: 1, width: 20, poisson_load_in: 0.28, poisson_load_out: 0.33, poisson_adhesive: 0.4 });
+  assert.equal(readJointCheckAsk({ action: "check", adhesive: 1, width: "20" }), null);
+  assert.equal(readJointCheckAsk(plan.steps[1].change), null);
+  // before it starts the check is planned and the answer after it does not wait for it
+  const none = kindViews(plan, { approved: true, check: null, answers: {} });
+  assert.deepEqual(none.map((v) => v.state), ["planned", "planned"]);
+  assert.equal(readyToAnswer(none, 2), false);
+  assert.equal(readyToAnswer(none, 2, JOINT_PAGE_RUNS), true);
+  // running is not reported; its end is, with its heading; and a check that did not end stops no answer
+  const running = kindViews(plan, { approved: true, check: null, answers: { 1: { state: "running", heading: null, more: [], note: null } } });
+  assert.equal(running[0].state, "running");
+  assert.deepEqual(kindReports("joint", running, {}), []);
+  const failed = kindViews(plan, { approved: true, check: null, answers: { 1: { state: "failed", heading: "The joint's check took too long", more: [], note: null },
+    2: { state: "done", heading: "Not in this calculation", more: [], note: null } } });
+  assert.deepEqual(failed.map((v) => v.state), ["failed", "done"]);
+  assert.deepEqual(kindReports("joint", failed, {}).map((r) => [r.n, r.state, r.note]), [[1, "failed", "The joint's check took too long"], [2, "done", "Not in this calculation"]]);
+});
+
+test("the check is said with each of its three things apart, and a model that does not agree with the hand answer gives no other value", () => {
+  // Test values only: a made-up check's report.
+  const report: JointCheck["report"] = {
+    units: { force: "N/mm", stress: "MPa", length: "mm" }, adhesive: { number: 1, name: "paste" }, load: 150, load_is: "the load stated",
+    stated: { width: 20, poisson_load_in: 0.28, poisson_load_out: 0.33, poisson_adhesive: 0.4 },
+    hand_assumptions: { agrees: true, agrees_within: 0.01, largest_shear_difference: 0.0012, largest_force_difference: 0.0004, elements: 3000 },
+    solid: { settled: false, inside_settled: true, near_ends_settled: false, points_settled: false, capped: false,
+      words: ["The bond's shear inside the steps has settled on 3 meshes: the error left is estimated at 0.3 % of the bond's largest shear or less at each of 6 places."],
+      meshes: [{ elements: 900, nodes: 5000, end_size: 0.5, largest: 4, through_adhesive: 1, across: 2, seconds: 1 },
+        { elements: 1600, nodes: 9000, end_size: 0.33, largest: 2.7, through_adhesive: 1, across: 3, seconds: 2 },
+        { elements: 3300, nodes: 17000, end_size: 0.22, largest: 1.8, through_adhesive: 2, across: 4, seconds: 5 }],
+      values: [], largest_mean_shear: 21, bond_carries_the_load_within: 1e-9, along: [] },
+    beside: { largest_hand_shear: 30, largest_difference_inside: 0.029, largest_difference: 0.35, places: [] },
+    leaves_out: "The hand calculation lets the adhesive only shear.",
+  };
+  const said = jointCheckSaid({ run_id: null, headline: "", report });
+  assert.equal(said.heading, "Checked by a solid model: inside the steps within 2.9 % of the hand answer");
+  assert.match(said.lines[0], /^For paste, at 150 N\/mm \(the load stated\), 20 mm wide\.$/);
+  assert.match(said.lines[1], /agrees with the hand answer within 0\.12 %/);
+  assert.match(said.lines[2], /on 3 meshes of 900, 1,600, 3,300 bricks/);
+  assert.match(said.lines.join(" "), /by 35 % at the steps' ends/);
+  assert.equal(said.lines.at(-1), "The hand calculation lets the adhesive only shear.");
+  const off = jointCheckSaid({ run_id: null, headline: "", report: { ...report, hand_assumptions: { ...report.hand_assumptions, agrees: false, largest_shear_difference: 0.04 }, solid: null, beside: null } });
+  assert.equal(off.heading, "The model does not agree with the hand answer under its own assumptions");
+  assert.match(off.lines[0], /Largest difference: 4 %, where 1 % is allowed/);
 });

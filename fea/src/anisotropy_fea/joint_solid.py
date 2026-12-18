@@ -354,6 +354,31 @@ class AlongTheBond:
 
 
 @dataclass(frozen=True)
+class BrickValues:
+    """The solved mesh for a picture of it: the lattice's lines in metres, each brick's place on it and region, and each brick's
+    mean stresses in Pa as columns (along the joint, the shear the bond passes (minus tau_xz), through the thickness, equivalent)."""
+
+    xs: np.ndarray
+    ys: np.ndarray
+    zs: np.ndarray
+    cell: np.ndarray  # (e, 3)
+    region: np.ndarray  # (e,)
+    values: np.ndarray  # (e, 4)
+
+
+BRICK_VALUES = ("axial", "shear", "peel", "equivalent")
+
+
+def brick_values(mesh: SolidMesh, stress: np.ndarray) -> BrickValues:
+    """Each brick's mean over its eight integration points; the equivalent (von Mises) stress is each point's own, then the mean."""
+    s = stress / MPA
+    xx, yy, zz, xy, xz, yz = (s[:, :, c] for c in range(6))
+    equivalent = np.sqrt(((xx - yy) ** 2 + (yy - zz) ** 2 + (zz - xx) ** 2) / 2 + 3 * (xy ** 2 + xz ** 2 + yz ** 2))
+    values = np.column_stack([xx.mean(axis=1), -xz.mean(axis=1), zz.mean(axis=1), equivalent.mean(axis=1)])
+    return BrickValues(xs=mesh.xs, ys=mesh.ys, zs=mesh.zs, cell=mesh.cell, region=mesh.region, values=values)
+
+
+@dataclass(frozen=True)
 class SolidJointResult:
     load: float  # N on the model's width
     reaction: tuple[float, float, float]  # N, the held end's force
@@ -364,6 +389,7 @@ class SolidJointResult:
     elements: dict[str, int]
     nodes: int
     solve: CalculixResult
+    bricks: BrickValues | None = None  # the solved mesh and each brick's mean stresses, for a picture of it
 
 
 def read_stresses(dat_text: str, elements: int) -> np.ndarray:
@@ -441,7 +467,8 @@ def solve_joint(joint: SolidJoint, workdir: Path | str, ccx: str | Path | None =
     return SolidJointResult(load=joint.load_n_per_m * joint.width_m, reaction=_reaction(run.dat_text), along=along,
                             carried=sum(column.shear * column.length_m for column in along) * joint.width_m,
                             largest_shear=(largest_shear.shear_largest, largest_shear.x_m), largest_peel=(largest_peel.peel_largest, largest_peel.x_m),
-                            elements={name: mesh.count(name) for name in REGIONS}, nodes=len(mesh.nodes), solve=run)
+                            elements={name: mesh.count(name) for name in REGIONS}, nodes=len(mesh.nodes), solve=run,
+                            bricks=brick_values(mesh, stress))
 
 
 def joint_report(joint: SolidJoint, result: SolidJointResult) -> dict:
@@ -461,19 +488,36 @@ def joint_report(joint: SolidJoint, result: SolidJointResult) -> dict:
 # --- held to the hand-worked answer (ADR-0231 amendment 1) --------------------------------------------------------------
 
 
+def _curve(own: list[AlongTheBond], x_m: float) -> tuple[float, float, float, float]:
+    """The parabola whose mean over each of the three columns of a step nearest a place is that column's mean shear, as
+    (a, b, c, x0) of a + b t + c t^2 with t = x - x0. A column's value is a mean over its length, not a value at its middle:
+    on a curve that bends, a straight line between middles reads high by the bend, which this does not."""
+    near = sorted(sorted(own, key=lambda c: abs(c.x_m - x_m))[:3], key=lambda c: c.x_m)
+    x0 = near[1].x_m
+    rows, means = [], []
+    for column in near:
+        low, high = column.x_m - column.length_m / 2 - x0, column.x_m + column.length_m / 2 - x0
+        rows.append([1.0, (low + high) / 2, (low * low + low * high + high * high) / 3])
+        means.append(column.shear)
+    a, b, c = np.linalg.solve(np.array(rows), np.array(means))
+    return float(a), float(b), float(c), x0
+
+
 def shear_at(result: SolidJointResult, x_m: float) -> float:
-    """The bond's mean shear at a place along the joint: between two columns' middles a straight line, and beyond a step's
-    last column the line through its last two, so that a step's end is read at the end and not half a brick inside it. A
-    step is read from its own columns alone; on a boundary between two steps, from the step that ends there."""
+    """The bond's mean shear at a place along the joint, from the columns of the place's own step: the parabola that has the
+    three nearest columns' means (`_curve`), which also carries a step's end to the end and not half a brick inside it. On a
+    boundary between two steps the place is read from the step that ends there. A step of fewer than three columns is read
+    on the straight line through its two, or as its one."""
     step = next((c.step for c in result.along if c.x_m - c.length_m / 2 - 1e-12 <= x_m <= c.x_m + c.length_m / 2 + 1e-12), None)
     if step is None:
         raise SolidJointError(f"x = {x_m:g} m is not on the bond")
     own = [c for c in result.along if c.step == step]
-    xs, values = np.array([c.x_m for c in own]), np.array([c.shear for c in own])
     if len(own) == 1:
-        return float(values[0])
-    k = int(np.clip(np.searchsorted(xs, x_m) - 1, 0, len(xs) - 2))
-    return float(values[k] + (values[k + 1] - values[k]) * (x_m - xs[k]) / (xs[k + 1] - xs[k]))
+        return float(own[0].shear)
+    if len(own) == 2:
+        return float(own[0].shear + (own[1].shear - own[0].shear) * (x_m - own[0].x_m) / (own[1].x_m - own[0].x_m))
+    a, b, c, x0 = _curve(own, x_m)
+    return a + b * (x_m - x0) + c * (x_m - x0) ** 2
 
 
 def passed_by(result: SolidJointResult, x_m: float, width_m: float) -> float:
