@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Fixed
+- A plan whose sentence counts ply angles from x names a ply its answer step asks about by the page's count from y, the angle as written beside it ("the lower -45 ply (45 counted from x)"), so the result is read in that ply and not the one the page numbers so (ADR-0088 amendment 14).
 - The site check sets up the wing-caps page again: after adding the spar caps it waited for the wing's parts or answer to be visible, but both sit under Details (ADR-0138; no choice between alternatives).
 - A plan whose last step asks how far the values can be trusted answers it as the chat does, from the run's mesh study with the model's own limit first (a laminate thick for a shell), with no model (ADR-0099 amendment 7); "be relied on" is read as a question of trust.
 - A plan's answer step asks the place reader with the engineer's own words beside the planner's question when they write a number the question left out, so a coordinate given in brackets is no longer lost and asked back (ADR-0181 amendment 5).
