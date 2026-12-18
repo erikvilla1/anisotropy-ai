@@ -206,6 +206,64 @@ def test_an_answer_alone_asks_of_the_joint_on_the_page():
     assert out.ok and [s["tool"] for s in out.steps] == ["answer"]
 
 
+# ------------------------------------------------------------------------------------------- the check by the solid model (ADR-0231 amendment 4)
+
+CHECK_ASK = ("check the hand answer with a finite element model of the joint: 20 mm wide, Poisson's ratio 0.28 for the laminate, "
+             "0.33 for the doubler and 0.4 for the adhesive")
+CHECK_QUOTE = "check the hand answer with a finite element model of the joint"
+SOLID = [said("solid.width", "20", "mm"), said("solid.poisson_load_in", "0.28"), said("solid.poisson_load_out", "0.33"), said("solid.poisson_adhesive", "0.4")]
+
+
+def test_a_check_is_planned_with_the_width_and_the_poissons_ratios_the_sentence_writes_in_the_joints_own_units():
+    out = checked(plan(step("check", CHECK_QUOTE, stated=SOLID)), CHECK_ASK)
+    assert out.ok, out.reasons
+    (only,) = out.steps
+    assert (only["tool"], only["role"], only["question"]) == ("check", "Solver", None)
+    assert only["change"] == {"action": "check", "adhesive": 1, "width": 20.0, "poisson_load_in": 0.28, "poisson_load_out": 0.33, "poisson_adhesive": 0.4}
+    assert only["line"] == ("Check the hand answer by a solid finite element model of the joint: the adhesive; width 20 mm; Poisson's ratios "
+                            "0.28 (load-in adherend), 0.33 (load-out adherend), 0.4 (adhesive)")
+    # a width written in another unit is the engine's conversion to the joint's own, and the joint a check is made of is the one the
+    # description leaves: stated in inches, 0.8 in stays 0.8 in
+    inches = checked(plan(step("check", CHECK_QUOTE, stated=[said("solid.width", "2", "cm"), *SOLID[1:]])), CHECK_ASK.replace("20 mm", "2 cm"))
+    assert inches.ok and inches.steps[0]["change"]["width"] == pytest.approx(20.0)
+    ask = WHOLE_ASK + " Then check it with a 3D model 0.8 in wide, Poisson's ratio 0.3 for the strap, 0.31 for the panel and 0.35 for the adhesive."
+    after = checked(plan(GOOD["steps"][0], step("check", "check it with a 3D model 0.8 in wide", stated=[
+        said("solid.width", "0.8", "in"), said("solid.poisson_load_out", "0.3"), said("solid.poisson_load_in", "0.31"), said("solid.poisson_adhesive", "0.35")]),
+        GOOD["steps"][1]), ask)
+    assert after.ok, after.reasons
+    assert [s["tool"] for s in after.steps] == ["describe", "check", "answer"] and after.steps[1]["change"]["width"] == pytest.approx(0.8)
+    assert "width 0.8 in" in after.steps[1]["line"]
+
+
+@pytest.mark.parametrize("stated, ask, words", [
+    (SOLID[:1], CHECK_ASK, "needs the load-in adherend's Poisson's ratio, the load-out adherend's Poisson's ratio, the adhesive's Poisson's ratio, which the sentence does not state: ask for them, none is assumed"),
+    (SOLID[1:], CHECK_ASK, "needs the width modelled, which the sentence does not state: ask for it, none is assumed"),
+    ([said("solid.width", "25", "mm"), *SOLID[1:]], CHECK_ASK, "25"),
+    ([said("solid.width", "20"), *SOLID[1:]], CHECK_ASK, "with no unit"),
+    ([SOLID[0], said("solid.poisson_load_in", "0.28", "mm"), *SOLID[2:]], CHECK_ASK, "is a ratio, and takes no unit"),
+    ([*SOLID[:3], said("solid.poisson_adhesive", "0.5")], CHECK_ASK.replace("0.4 for", "0.5 for"), "must be from 0 to less than 0.5"),
+    ([*SOLID, said("solid.thickness", "20", "mm")], CHECK_ASK, "is not a value a check states"),
+    ([*SOLID, SOLID[0]], CHECK_ASK, "solid.width is stated twice"),
+    ([*SOLID, said("solid.adhesive", "2")], CHECK_ASK + " for adhesive 2", "adhesive 2 is not one of them"),
+])
+def test_a_check_missing_a_value_or_not_keeping_to_the_sentence_is_refused_and_nothing_is_assumed(stated, ask, words):
+    out = checked(plan(step("check", CHECK_QUOTE, stated=stated)), ask)
+    assert not out.ok and any(words in reason for reason in out.reasons), out.reasons
+
+
+def test_a_check_asks_no_question_is_planned_once_and_a_description_cannot_state_its_values():
+    twice = checked(plan(step("check", CHECK_QUOTE, stated=SOLID), step("check", "20 mm wide", stated=SOLID)), CHECK_ASK)
+    assert not twice.ok and "checked once" in twice.reasons[0]
+    asking = checked(plan(step("check", CHECK_QUOTE, stated=SOLID, question="Is it right?")), CHECK_ASK)
+    assert not asking.ok and "a check asks no question" in asking.reasons[0]
+    misplaced = checked(plan(step("describe", "20 mm wide", stated=[said("solid.width", "20", "mm")])), CHECK_ASK)
+    assert not misplaced.ok and "is not a path a description states" in misplaced.reasons[0]
+    assert jp.JOINT_REPORTED == ("answer", "check") and "check" in jp.JOINT_TOOLS
+    shown = jp.joint_view(CHECK_ASK, held())
+    assert {"solid.width", "solid.poisson_adhesive"} <= {path["path"] for path in shown["paths"]}
+    assert [tool["name"] for tool in shown["tools"]] == ["describe", "answer", "check"]
+
+
 # ------------------------------------------------------------------------------------------- the routes
 
 @pytest.fixture
@@ -260,6 +318,22 @@ def test_a_joint_is_planned_approved_and_worked_and_its_answer_reported_by_the_p
     assert again.status_code == 409, "approved once"
     record = run_of(joints_api.engine, done.headers[RUN_ID_HEADER])
     assert record.endpoint == f"{JOINT_PLANS}/{{plan_id}}/approve" and "stations" not in json.dumps(record.response)
+
+
+@needs_test_database
+def test_a_check_is_the_pages_to_run_and_report_after_the_approval(joints_api, monkeypatch):
+    scripted(monkeypatch, plan(step("check", CHECK_QUOTE, stated=SOLID), step("answer", "the hand answer", question="What does the hand answer leave out?")))
+    client = joints_api.client
+    body = a_joint_plan(client, ask=CHECK_ASK).json()
+    contract("joint-plan-check.json", body)
+    assert (body["state"], [s["tool"] for s in body["steps"]]) == ("proposed", ["check", "answer"])
+    approved = client.post(f"{JOINT_PLANS}/{body['id']}/approve", json={"joint": held(), "base": body["base"]}).json()
+    contract("joint-approve-check.json", approved)
+    assert approved["joint"] == held() and [s["state"] for s in approved["plan"]["steps"]] == ["planned", "planned"], "the check is not the server's"
+    running = client.post(f"{JOINT_PLANS}/{body['id']}/steps/1", json={"state": "running"})
+    assert running.status_code == 200, running.text
+    ended = client.post(f"{JOINT_PLANS}/{body['id']}/steps/1", json={"state": "done", "note": "Under the hand calculation's assumptions the solid agrees with it within 0.1 %."})
+    assert ended.status_code == 200 and ended.json()["steps"][0]["state"] == "done"
 
 
 @needs_test_database

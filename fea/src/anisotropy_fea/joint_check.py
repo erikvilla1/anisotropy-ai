@@ -18,6 +18,9 @@ Three things are done, in this order, and the report (`joint-check.json` in the 
    bond's shear by hand, the solid's mean shear through the bondline and across the width, and their difference as a share of
    the largest hand shear. This difference is not an error of either: it is what the hand calculation leaves out.
 
+The report also holds the finest mesh as a picture's data (`view`, ADR-0231 amendment 5): the lattice's lines, each brick's place
+on it by region and its mean stresses, and where the model is held and pulled.
+
 Every value is in the table's own units. Ends with status 2 and a line `refused: ...` for a joint or a setting that cannot be
 modelled, and with status 3 when the solver could not be run.
 """
@@ -29,13 +32,14 @@ import sys
 import tomllib
 from pathlib import Path
 
+import numpy as np
 from anisotropy_engine.joint import joint_from_dict
 from anisotropy_engine.repair.step_lap import elastic_limit_load, step_lap
 from anisotropy_engine.units import UNIT_SYSTEMS
 
 from .calculix import find_ccx
 from .joint_settle import settle
-from .joint_solid import AGREES_WITHIN, SolidJointError, hand_check, shear_at, solid_joint
+from .joint_solid import AGREES_WITHIN, BRICK_VALUES, REGIONS, BrickValues, SolidJoint, SolidJointError, hand_check, shear_at, solid_joint
 
 REPORT = "joint-check.json"
 REFUSED, STOPPED = 2, 3
@@ -83,7 +87,7 @@ def check(table: dict, adhesive: int, width: float, poisson_load_in: float, pois
                          for s in held["stations"]],
             "forces": [{"x": f["x"] / length, "hand": f["hand"] / force, "solid": f["solid"] / force, "difference": f["difference"]} for f in held["forces"]],
         },
-        "solid": None, "beside": None, "leaves_out": LEAVES_OUT,
+        "solid": None, "beside": None, "view": None, "leaves_out": LEAVES_OUT,
     }
     if not held["agrees"]:
         report["headline"] = NOT_AGREED
@@ -118,8 +122,34 @@ def check(table: dict, adhesive: int, width: float, poisson_load_in: float, pois
     report["beside"] = {"largest_hand_shear": largest_hand / stress, "places": beside,
                         "largest_difference_inside": max(abs(row["difference"]) for row in inside),
                         "largest_difference": max(abs(row["difference"]) for row in beside)}
+    report["view"] = view(model, answer.bricks, length, stress) if answer.bricks is not None else None
     report["headline"] = headline(report)
     return report
+
+
+def _figures(values, figures: int = 4) -> list[float]:
+    return [float(f"{value:.{figures - 1}e}") for value in values]
+
+
+def view(model: SolidJoint, bricks: BrickValues, length: float, stress: float) -> dict:
+    """The solved mesh as a picture's data, in the table's units: the lattice's lines along the joint (`xs`, from the joint's
+    start), across the width (`ys`) and through the thickness (`zs`, from the load-out adherend's outer face); for each region
+    its bricks as places on the lattice (`cells`: i, j, k in turn) and each brick's mean stresses to four figures, with the
+    adhesive's shear strain; and `setup`:
+    the end face held along the joint, the line held across the width, the face held through the thickness, and the end face
+    pulled with its traction."""
+    parts = []
+    for name in REGIONS:
+        own = np.nonzero(bricks.region == name)[0]
+        parts.append({"region": name, "cells": [int(v) for v in bricks.cell[own].ravel()],
+                      **{key: _figures(bricks.values[own, column] / stress) for column, key in enumerate(BRICK_VALUES)}})
+        if name == "adhesive":  # the shear strain the bond's shear stress stands for, by the adhesive's own shear modulus
+            parts[-1]["shear_strain"] = _figures(bricks.values[own, BRICK_VALUES.index("shear")] / model.adhesive_shear_modulus)
+    return {
+        "xs": _figures(bricks.xs / length, 7), "ys": _figures(bricks.ys / length, 7), "zs": _figures(bricks.zs / length, 7), "parts": parts,
+        "setup": {"held": {"x": float(bricks.xs[-1] / length), "region": "load_out"}, "held_across": {"x": float(bricks.xs[-1] / length), "y": model.width_m / 2 / length},
+                  "held_through": {"z": 0.0}, "pulled": {"x": float(bricks.xs[0] / length), "region": "load_in", "traction": model.load_n_per_m / model.steps[0][3] / stress}},
+    }
 
 
 def headline(report: dict) -> str:

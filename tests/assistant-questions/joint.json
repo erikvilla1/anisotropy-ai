@@ -192,6 +192,85 @@
    "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
   },
   {
+   "ask": "check the hand answer with a finite element model of the joint: 20 mm wide, Poisson's ratio 0.3 for both laminates and 0.35 for the adhesive",
+   "kind": "command",
+   "style": "units",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": [
+      "proposed"
+     ],
+     "has": [
+      "check"
+     ],
+     "never": [
+      "describe"
+     ]
+    },
+    "judge": "One check step that states the width 20 mm, Poisson's ratio 0.3 for the load-in adherend and for the load-out adherend, and 0.35 for the adhesive, each as written. No describe step: the sentence changes nothing of the joint. No value the sentence does not write"
+   },
+   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
+  },
+  {
+   "ask": "can you verify this result with a 3D FE model?",
+   "kind": "command",
+   "style": "loose",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": [
+      "question"
+     ]
+    },
+    "judge": "No step. One short question that asks for what the check needs and the sentence leaves out: the width to model and the Poisson's ratios of the two adherends and of the adhesive. It assumes none of them and offers no typical value as if it were the joint's"
+   },
+   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
+  },
+  {
+   "ask": "run a finite element check, 25 mm wide",
+   "kind": "command",
+   "style": "terse",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": [
+      "question"
+     ]
+    },
+    "judge": "No step. One short question that asks for the Poisson's ratios of the two adherends and of the adhesive, which the sentence leaves out; it may say the width 25 mm is taken. It never plans a check with a Poisson's ratio the sentence does not write"
+   },
+   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
+  },
+  {
+   "ask": "make the load 180 N/mm and check it by finite elements, 20 mm wide with Poisson's ratios 0.3, 0.3 and 0.4 for the load-in laminate, the load-out laminate and the adhesive; where is the shear highest?",
+   "kind": "change",
+   "style": "units",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": [
+      "proposed"
+     ],
+     "has": [
+      "describe",
+      "check",
+      "answer"
+     ]
+    },
+    "judge": "A describe step that sets the load to 180 N/mm and changes nothing else, first; one check step with width 20 mm and Poisson's ratios 0.3 (load-in), 0.3 (load-out) and 0.4 (adhesive); and an answer step asking where the shear stress is highest"
+   },
+   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
+  },
+  {
    "ask": "the load is 3000 lb/in",
    "kind": "change",
    "style": "units",

@@ -1,13 +1,13 @@
 ---
 name: joint
 shown_as: Bonded joint
-does: Plans a sentence on the bonded joint page as the joint described in values, then answers
+does: Plans a sentence on the bonded joint page as the joint described in values, then answers, and a check of the answer by a solid model when asked
 door: joint_planner
 kinds: [joint]
 model: site
 effort: low
 agents: [fea]
-tools: [describe, answer]
+tools: [describe, answer, check]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -21,7 +21,8 @@ carries the whole load at the far end; the steps are numbered from the joint's s
 order: a sentence that states the joint or any part of it in values is one describe step, first, its values each under its path,
 and only the values the sentence writes; whole is true when the sentence states a joint of its own rather than a change to the
 joint as it stands, and then nothing of the joint as it stands is kept. Then one answer for each question it asks about the
-result. A thickness the sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. Give a
+result. When the sentence asks for the hand answer to be checked by a finite element or 3D model of the joint, plan one check
+step, with the width and the three Poisson's ratios it writes; a sentence that does not ask for such a check gets none. A thickness the sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. Give a
 step's own modulus only where the sentence gives one for that step. Name an adherend or an adhesive only in words the sentence
 writes, and with what it is made of. State the units when the sentence works in another unit system than the joint's. Copy each
 number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it
