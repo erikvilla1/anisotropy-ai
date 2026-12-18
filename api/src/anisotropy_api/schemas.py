@@ -3088,6 +3088,28 @@ class JointAnswer(Contract):
     report: dict[str, Any]
 
 
+class JointCheckRequest(JointRequest):
+    """A bonded joint whose hand-worked answer is to be checked by its solid model (ADR-0231 amendment 3): the joint as for the hand
+    calculation, which of its adhesives (counted from 1), and what a solid needs that the table does not state: the width modelled, in
+    the table's length unit, and the three Poisson's ratios. None of these is guessed (ADR-0003)."""
+
+    adhesive: Annotated[int, Field(ge=1, le=8)] = 1
+    width: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    poisson_load_in: Annotated[float, Field(ge=0, lt=0.5)]
+    poisson_load_out: Annotated[float, Field(ge=0, lt=0.5)]
+    poisson_adhesive: Annotated[float, Field(ge=0, lt=0.5)]
+
+
+class JointCheckAnswer(Contract):
+    """A bonded joint's hand-worked answer checked by its solid model (ADR-0231 amendment 3): the check in one line, and the report in
+    the table's units: the solid under the hand calculation's assumptions held to the hand answer (`hand_assumptions`), the solid as
+    stated on its series of meshes with what settled (`solid`), and the two answers side by side (`beside`)."""
+
+    run_id: str | None = None
+    headline: str
+    report: dict[str, Any]
+
+
 class RepairSolveAnswer(Contract):
     """A repair's slice solved (ADR-0132, ADR-0135): `slice_report` in the file's units (the model and its checks, the bondline's
     stresses, the forces along the slice and at the lap's boundaries beside the hand calculation, the plies, what reaches its limit

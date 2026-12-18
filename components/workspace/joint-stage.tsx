@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, adhesiveLine, adhesiveName, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointHeadline, jointTotals, NOT_A_STRENGTH, stateOf, stepLoadsTable,
-  type JointAnswer, type JointBasis, type JointReport, type JointState, type JointTable, type JointTableShown,
+  adherendName, adhesiveLine, adhesiveName, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline, jointTotals, meshesTable,
+  NOT_A_STRENGTH, stateOf, stepLoadsTable,
+  type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointState, type JointTable, type JointTableShown,
 } from "@/lib/joint";
+import { readSolidView } from "@/lib/joint-solid";
+import { JointSolid3D } from "./joint-solid-3d";
 import { shown, unitText } from "@/lib/repair";
 import { axisTicks } from "./repair-drawings";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
@@ -175,11 +178,93 @@ function ShownTable({ table, testId }: { table: JointTableShown | null; testId: 
   );
 }
 
+const HAND = "#d7dade", SOLID = "#4f9cff";
+
+/** The bond's shear along the joint by hand and by the solid model (ADR-0231 amendment 5): the hand answer's curve where the page
+ * holds it for the load the check was run at, the solid's mean shear brick column by brick column, and both at the places the
+ * report sets side by side. */
+function BesideChart({ check, report }: { check: JointCheck; report: JointReport }) {
+  const { solid, beside } = check.report;
+  if (!solid || !beside) return null;
+  const stress = unitText(check.report.units.stress), length = unitText(check.report.units.length);
+  const height = 230, top = 14, bottom = 30;
+  const adhesive = report.adhesives[check.report.adhesive.number - 1] ?? null;
+  const state = adhesive ? stateOf(adhesive, check.report.load_is === "the load stated" ? "load" : "limit") : null;
+  const sameLoad = state !== null && Math.abs(Math.abs(state.load) - Math.abs(check.report.load)) <= 1e-6 * Math.abs(check.report.load);
+  const hand = sameLoad && state ? state.curve.map((c) => ({ x: c.x, shear: c.shear })) : beside.places.map((p) => ({ x: p.x, shear: p.hand }));
+  const all = [...hand.map((c) => c.shear), ...solid.along.map((c) => c.shear)];
+  const low = Math.min(0, ...all), high = Math.max(0, ...all);
+  const pad = (high - low || 1) * 0.06;
+  const lowest = low < 0 ? low - pad : 0, highest = high + pad;
+  const total = beside.places[beside.places.length - 1].x;
+  const X = (x: number) => LEFT + (x / total) * (WIDTH - LEFT - RIGHT);
+  const Y = (v: number) => top + (1 - (v - lowest) / (highest - lowest)) * (height - top - bottom);
+  const ends = beside.places.filter((p) => p.at !== "inside");
+  const line = (points: { x: number; shear: number }[]) => points.map((c) => `${X(c.x).toFixed(1)},${Y(c.shear).toFixed(1)}`).join(" ");
+  return (
+    <>
+      <svg viewBox={`0 0 ${WIDTH} ${height}`} className="wing-svg repair-svg" role="img" data-testid="joint-beside-chart"
+        aria-label={`The bond's shear stress along the joint, in ${stress}, by hand and as the solid model's mean through the bondline and across the width`}>
+        {axisTicks(lowest, highest).map((t) => (
+          <g key={t}>
+            <line x1={LEFT} x2={WIDTH - RIGHT} y1={Y(t)} y2={Y(t)} className={t === 0 ? "repair-zero" : "wing-grid"} />
+            <text x={LEFT - 6} y={Y(t) + 4} textAnchor="end" className="wing-label wing-label-small">{shown(t, 3)}</text>
+          </g>
+        ))}
+        <text x={12} y={top + (height - top - bottom) / 2} className="wing-label wing-label-small" textAnchor="middle" transform={`rotate(-90 12 ${top + (height - top - bottom) / 2})`}>{stress}</text>
+        {[{ x: 0 }, ...ends.filter((p) => p.at === "end")].map((b, k, list) => (
+          <g key={k}>
+            <line x1={X(b.x)} x2={X(b.x)} y1={top} y2={height - bottom} className="repair-boundary" />
+            <text x={X(b.x)} y={height - bottom + 15} textAnchor={k === 0 ? "start" : k === list.length - 1 ? "end" : "middle"} className="wing-label wing-label-small">{shown(b.x, 3)}</text>
+          </g>
+        ))}
+        <text x={WIDTH - RIGHT} y={height - 2} textAnchor="end" className="wing-label wing-label-small">{length} from the joint&apos;s start</text>
+        <polyline points={line(hand)} fill="none" stroke={HAND} strokeWidth={1.6} strokeDasharray="5 4" strokeLinejoin="round" data-series="hand" />
+        <polyline points={line(solid.along)} fill="none" stroke={SOLID} strokeWidth={2} strokeLinejoin="round" data-series="solid" />
+        {beside.places.map((p, k) => (
+          <g key={k}>
+            <circle cx={X(p.x)} cy={Y(p.hand)} r={3} fill="none" stroke={HAND} strokeWidth={1.4} />
+            <circle cx={X(p.x)} cy={Y(p.solid)} r={3} fill={SOLID} />
+          </g>
+        ))}
+      </svg>
+      <p className="wing-legend repair-chart-key joint-beside-key" data-testid="joint-beside-key">
+        <span><span className="wing-swatch repair-swatch-line" style={{ borderTopColor: HAND, borderTopStyle: "dashed" }} />By hand</span>
+        <span><span className="wing-swatch repair-swatch-line" style={{ borderTopColor: SOLID }} />Solid model, mean through the bondline and across the width</span>
+        <span>Marked where the two are set side by side.</span>
+      </p>
+    </>
+  );
+}
+
+/** The check of the hand answer by the solid model, in the page's column (ADR-0231 amendment 5): the model as it was solved, then
+ * the two answers side by side. Shown for the joint it was run on; once the joint changes, only that it no longer applies. */
+function CheckedViews({ check, current, report }: { check: JointCheck; current: boolean; report: JointReport }) {
+  const view = useMemo(() => readSolidView(check.report.view), [check]);
+  const names = useMemo(() => ({ load_in: adherendName(report, "load_in"), load_out: adherendName(report, "load_out") }), [report]);
+  if (!current) return <p className="studio-muted" data-testid="joint-check-stale">The joint has changed since its hand answer was checked by the solid model. Ask for the check again to see it for this joint.</p>;
+  if (!check.report.solid || !check.report.beside) return null;
+  return (
+    <>
+      {view ? (
+        <figure className="wing-figure">
+          <h3>The solid model as it was solved{check.report.adhesive.name ? `, with ${check.report.adhesive.name}` : ""}</h3>
+          <JointSolid3D view={view} report={check.report} names={names} />
+        </figure>
+      ) : null}
+      <figure className="wing-figure" data-testid="joint-beside">
+        <h3>The bond&apos;s shear stress: by hand and by the solid model</h3>
+        <BesideChart check={check} report={report} />
+      </figure>
+    </>
+  );
+}
+
 /** The centre of the joint's page (ADR-0184): what the answer is and leaves out, the joint drawn from its side, and each adhesive's
  * shear stress along it, under the load or at its own elastic limit; the short answer in the card and the tables under Details.
  * Every number is the engine's; the page draws and words. */
 export function JointStage() {
-  const { answer, stale, working, problem } = useJoint();
+  const { answer, stale, working, problem, checked } = useJoint();
   if (!answer) {
     return (
       <div className="studio-panel wing-stage wing-waiting" data-testid="joint-stage" data-state="waiting">
@@ -188,20 +273,23 @@ export function JointStage() {
       </div>
     );
   }
-  return <Answer answer={answer} stale={stale} problem={problem} />;
+  return <Answer answer={answer} stale={stale} problem={problem} checked={checked} />;
 }
 
-function Answer({ answer, stale, problem }: { answer: JointAnswer; stale: boolean; problem: string }) {
+function Answer({ answer, stale, problem, checked }: { answer: JointAnswer; stale: boolean; problem: string; checked: { check: JointCheck; current: boolean } | null }) {
   const { report, joint } = answer;
   const slots = useCanvasSlots();
   const hasLoad = report.adhesives.some((a) => a.at_load !== null);
   const [asked, setBasis] = useState<Basis>("load");
   const basis: Basis = hasLoad ? asked : "limit";
   const limits = report.adhesives.some((a) => a.at_limit !== null);
+  const check = checked?.current && !stale ? checked.check : null;
+  const said = check ? jointCheckSaid(check) : null;
   return (
     <div className="wing-stage wing-canvas repair-canvas joint-canvas" data-testid="joint-stage" data-state={stale ? "stale" : "current"}>
       <div className="repair-views">
         <JointScope />
+        {checked ? <CheckedViews check={checked.check} current={checked.current && !stale} report={report} /> : null}
         <figure className="wing-figure">
           <h3>The joint from its side</h3>
           <JointDrawing joint={joint} report={report} />
@@ -226,6 +314,7 @@ function Answer({ answer, stale, problem }: { answer: JointAnswer; stale: boolea
           ))}
           {jointTotals(report) ? <p className="cv-answer-note" data-testid="joint-totals">{jointTotals(report)}.</p> : null}
           {limits ? <p className="cv-answer-note" data-testid="joint-not-strength">{NOT_A_STRENGTH}</p> : null}
+          {said ? <p className="cv-answer-note" data-testid="joint-check-line">{said.heading}.</p> : null}
           <div className="cv-answer-actions">
             {slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}
           </div>
@@ -245,6 +334,14 @@ function Answer({ answer, stale, problem }: { answer: JointAnswer; stale: boolea
           <h3>Forces at the steps&apos; boundaries</h3>
           <ShownTable table={forcesTable(report, basis)} testId="joint-forces" />
         </section>
+        {check && said ? (
+          <section className="studio-panel" data-testid="joint-check-details">
+            <h3>The hand answer checked by the solid model</h3>
+            <ul className="joint-check-words">{said.lines.map((line, k) => <li key={k}>{line}</li>)}</ul>
+            <ShownTable table={besideTable(check.report)} testId="joint-beside-table" />
+            <ShownTable table={meshesTable(check.report)} testId="joint-meshes-table" />
+          </section>
+        ) : null}
         {stepLoadsTable(report, basis) ? (
           <section className="studio-panel">
             <h3>The load each step passes</h3>
