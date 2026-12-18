@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Fixed
+- The `result-places` bank accepts one question back, naming both readings, when a laminate's stress along the load is asked at a height (the laminate's value takes none): the chat-answer criterion 2 allows one question where two readings give different numbers; a number of its own or a second question still fails.
 - A plate's pressure quoted from its formula on, as in "press the upper face down with q = q0 sin(...) ..., where q0 = ...", is kept on the face when the sentence it stands in names the face and no other area, also on a plate with tabs (ADR-0101 amendment 10); it was dropped as "the quoted words do not name Face".
 - The site check sets up the wing-caps page again: after adding the spar caps it waited for the wing's parts or answer to be visible, but both sit under Details (ADR-0138; no choice between alternatives).
 - A plan whose last step asks how far the values can be trusted answers it as the chat does, from the run's mesh study with the model's own limit first (a laminate thick for a shell), with no model (ADR-0099 amendment 7); "be relied on" is read as a question of trust.
