@@ -550,6 +550,11 @@
     },
     "elastic_limit_load": 386.1251027484589,
     "elastic_limit_total": null,
+    "reserve": {
+     "factor": 1.5445004109938356,
+     "percent": 54.45004109938356,
+     "above": 136.12510274845891
+    },
     "at_limit": {
      "load": 386.1251027484589,
      "peak_shear": {
@@ -1509,6 +1514,11 @@
     },
     "elastic_limit_load": 339.809069423209,
     "elastic_limit_total": null,
+    "reserve": {
+     "factor": 1.359236277692836,
+     "percent": 35.9236277692836,
+     "above": 89.809069423209
+    },
     "at_limit": {
      "load": 339.809069423209,
      "peak_shear": {

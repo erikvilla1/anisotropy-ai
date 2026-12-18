@@ -632,6 +632,82 @@
     "judge": "A describe step stating applied.force 1100 pounds and applied.width 2 in as written, not a load per inch worked out by the plan; the units may be set to an inch system or left; then an answer step for the largest shear stress. No question back for the load per unit width."
    },
    "source": "a load stated as a force on a width, and a load unit in words, ADR-0184 amendment 9, 2026-12-15"
+  },
+  {
+   "ask": "what is the reserve over the applied load?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "says": [
+     "1.545 times the load stated",
+     "a reserve of 54.45 %"
+    ]
+   },
+   "source": "the reserve said as a number, and three more wordings read, ADR-0184 amendment 10, 2026-12-18"
+  },
+  {
+   "ask": "is the load under the limit, and by what factor?",
+   "kind": "yes-no",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "Yes, it stays elastic at 250 N/mm",
+    "says": [
+     "1.545 times the load stated"
+    ]
+   },
+   "source": "the reserve said as a number, and three more wordings read, ADR-0184 amendment 10, 2026-12-18"
+  },
+  {
+   "ask": "where along the joint is the adhesive most highly stressed?",
+   "kind": "which",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "22.66 MPa, at the start of step 1 (0 mm)"
+   },
+   "source": "the reserve said as a number, and three more wordings read, ADR-0184 amendment 10, 2026-12-18"
+  },
+  {
+   "ask": "what does this method not account for?",
+   "kind": "what-is",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "Not in this calculation",
+    "says": [
+     "Peel"
+    ]
+   },
+   "source": "the reserve said as a number, and three more wordings read, ADR-0184 amendment 10, 2026-12-18"
+  },
+  {
+   "ask": "report the bondline shear at both ends of each step and at its mid-length",
+   "kind": "change",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "A describe step, not whole, that sets stations.divisions from the word 'mid-length' (2 parts, so each step's ends and middle are reported), then an answer step for the shear stress at every station. A plan with no describe step, which would report the steps' ends only, is wrong."
+   },
+   "source": "the reserve said as a number, and three more wordings read, ADR-0184 amendment 10, 2026-12-18"
   }
  ]
 }

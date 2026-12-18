@@ -3,7 +3,7 @@
  * holds is answered from the engine's answer by the page's own patterns, model or not. With no model, a sentence the patterns do not read
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
 import { shown, unitText } from "./repair";
-import { adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, type JointPlace,
+import { adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, type JointPlace,
   type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
@@ -16,16 +16,18 @@ export type JointQuestion = "peak" | "limit" | "forces" | "steps" | "stations" |
 export type JointAsk = { route: JointRoute; text: string; asks?: JointQuestion };
 export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; lines: string[]; asks?: JointQuestion };
 
-const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest)\b.*\b(?:shear|stress|tau)\b|\b(?:shear|stress|tau)\b.*\b(?:peak|largest|highest|maximum|max)\b|\bwhere\b.*\b(?:shear|stress|tau)\b/i;
-const LIMIT = /\belastic\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force)\b|\bwhat\s+load\b/i;
+// "stressed" too: "where is the adhesive most highly stressed?" asks for the largest shear stress and its place (amendment 10)
+const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest|most|worst)\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\b(?:shear|stress(?:es|ed)?|tau)\b.*\b(?:peak|largest|highest|maximum|max|most|hardest)\b|\bwhere\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\bcritical\s+(?:point|place|location|station)\b/i;
+// the reserve, the margin or the factor of the limit over the load stated is the limit's question too (amendment 10)
+const LIMIT = /\belastic\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force)\b|\bwhat\s+load\b|\breserve\b|\bmargin\b|\bheadroom\b|\bby\s+what\s+factor\b|\b(?:safety|reserve)\s+factor\b|\bfactor\s+of\s+safety\b/i;
 /** What the calculation leaves out (ADR-0184): asked of, it is said plainly, never answered from the shear-lag model. */
-const OUTSIDE = /\bpeel|\bbending\b|\bplastic|\byield|\bfatigue\b|\bthrough\s+(?:the|its)\s+thickness\b|\bresidual\b|\bcreep\b|\b(?:leaves?|left|leaving)\s+out\b|\blimitations?\b|\bassumptions?\b|\bnot\s+(?:included|modell?ed|covered|accounted\s+for)\b|\bneglect/i;
+const OUTSIDE = /\bpeel|\bbending\b|\bplastic|\byield|\bfatigue\b|\bthrough\s+(?:the|its)\s+thickness\b|\bresidual\b|\bcreep\b|\b(?:leaves?|left|leaving)\s+out\b|\blimitations?\b|\bassumptions?\b|\bnot\s+(?:included?|modell?ed|model|covered|cover|considered|consider|captured?|accounted\s+for|account\s+for|take\s+into\s+account|taken\s+into\s+account)\b|\bunaccounted\b|\bneglect|\b(?:what|which|anything)\b.*\bignor/i;
 const FORCES = /\bforces?\b|\bload\s+(?:in|on)\s+(?:each|both|the)\s+(?:adherend|side|part)s?\b|\bcarr(?:y|ies)\b|\btransfer/i;
 /** The load each step's adhesive passes from one adherend to the other (amendment 4): "how much load does each step transfer?", "which
  * step carries the most?", "what does step 2 pass?". */
 const STEPS = /\b(?:each|every|per|which)\s+step\b.*\b(?:transfer|pass|share|takes?|carr)|\bsteps?\s+\d+\b.*\b(?:transfer|pass|share|takes?)\b|\b(?:transfer|pass(?:es)?|share)\b.*\b(?:each|every|per)\s+step\b|\bload\s+per\s+step\b/i;
 /** The shear stress at every station: along the bondline, its distribution or profile, at each point. */
-const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?)\b|\b(?:start|beginning|ends?|middles?|mid-?points?|centre|center|quarter[- ]?points?|thirds?)\b[^.?]*\b(?:every|each|all(?:\s+the)?)\s+steps?\b|\balong\s+the\s+(?:joint|bond(?:line)?|lap|overlap|adhesive)\b|\bdistribution\b|\b(?:profile|curve)\b/i;
+const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?)\b|\b(?:start|beginning|ends?|middles?|mid-?points?|mid[- ]?lengths?|mid-?way|half-?way|centre|center|quarter[- ]?points?|thirds?)\b[^.?]*\b(?:every|each|all(?:\s+the)?)\s+steps?\b|\balong\s+the\s+(?:joint|bond(?:line)?|lap|overlap|adhesive)\b|\bdistribution\b|\b(?:profile|curve)\b/i;
 /** A change asked for, which a place question never is. */
 const CHANGES = /\b(?:make|change|set|add|remove|use|instead|increase|decrease|double|halve)\b/i;
 /** A quantity of the result: what a place question without a question's form still asks for. */
@@ -207,8 +209,11 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
     // the heading short (criterion 8); "is it still elastic at this load?" opens with Yes or No (criterion 1), from the engine's answer
     // under the load stated, and the headline follows in full
     const limits = report.adhesives.filter((a) => a.elastic_limit_load !== null);
+    // each limit beside the load stated, as a number: the reserve, the margin or the factor asked for (amendment 10)
+    const beside = (a: JointReport["adhesives"][number]) => reserveLine(a, report);
     const each = several ? report.adhesives.map((a, i) => `${adhesiveName(a, i)}: ${a.elastic_limit_load === null ? "no shear strength stated, so no elastic limit"
-      : `elastic limit ${shown(Math.abs(a.elastic_limit_load))} ${force(report)}`}`) : [];
+      : `elastic limit ${shown(Math.abs(a.elastic_limit_load))} ${force(report)}${beside(a) ? `, ${beside(a)}` : ""}`}`)
+      : report.adhesives.flatMap((a) => (beside(a) ? [`The elastic limit is ${beside(a)}.`] : []));
     if (!limits.length) return { kind: "answer", heading: "No elastic limit: no shear strength is stated", asks, lines: [`${jointHeadline(report)}.`] };
     const load = report.adhesives[0].at_load?.load;
     const elastic = limits.every((a) => load === undefined || Math.abs(load) <= Math.abs(a.elastic_limit_load!));
