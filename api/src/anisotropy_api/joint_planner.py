@@ -142,6 +142,16 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
     return {"adherends": ADHEREND_KEYS, "steps": STEP_KEYS, "adhesives": ADHESIVE_KEYS}[table][key]
 
 
+# Where a name ends and what the sentence says of it begins: "Adhesive A is a film", "film FM, 0.12 mm thick", "paste (two-part)".
+_NAME_ENDS = re.compile(r"\s+(?:is|are|was|were)\s+|\s*[,:;(]")
+
+
+def _name_only(written: str) -> str:
+    """A name without the clause that describes it (amendment 11): a model that quotes "Adhesive A is a film" as the name gives every
+    answer that reads "Adhesive A is a film has the highest limit". The words before the clause are still the sentence's."""
+    return _NAME_ENDS.split(written, maxsplit=1)[0].strip() or written
+
+
 def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str]]:
     """A description's entries in the engine's form (`describe_joint`'s): every path on offer, every number and count the sentence's
     with its unit as written, every name words of the sentence, a unit system one on offer; or why not."""
@@ -166,7 +176,7 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             elif kind is None and (not written or _squash(written) not in _squash(sentence)):
                 reasons.append(f"{path} {written!r} is not words the sentence writes")
             else:
-                out.append({"path": path, "value": written, "unit": None})
+                out.append({"path": path, "value": written if kind == "units" else _name_only(written), "unit": None})
             continue
         if kind == "count":
             count, reason = _parts(written, sentence) if path == "stations.divisions" else _count(written, sentence, path)
