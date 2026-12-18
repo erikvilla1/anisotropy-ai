@@ -323,3 +323,16 @@ is the part's only wall, reads "W1 (the part's one wall)".
 
 **Evidence.** `tests/part-page.test.ts`: the example panel's result with two 1 N references, its wall's name taken off, and its
 mode set to interactive.
+
+## Amendment 17, 2026-12-18 (a droop is a displacement asked, a lowest ratio not known leads with not known and gives the lowest away from it, and a ratio on a reference load given to the load's figures in every answer; not yet confirmed by the founder)
+
+**Context.** The practice loop's re-score 5 (FINDINGS part 2, 2026-12-18) found three faults in the part page's answers. "How far does the free end droop?" and "how much does that corner droop?" were answered "This is not answered from the result yet", though the point was read and solved. A sensor bracket's answer led with "W1 (the part's one wall) has the lowest strength ratio, 16.5.", while the line below said that 16.5, beside a point force, is not known from this model, and the lowest away from it was not given. A tie strip solved on 1 N references said "Strength ratio 71,800" in its ply answer beside the load answer's 71,770 N (row 240, left open by amendment 16, which gave the four figures beside the found load only).
+
+**Options.** For the ratio, three figures everywhere and the load to three: rejected, the load is the answer asked and four figures is its precision elsewhere. **Chosen:** where a reference load was solved, the ratio is the load in the reference's unit, so every answer gives it to four figures; with no reference, three as before.
+
+**Decision.**
+- `partPlanAnswer` reads a displacement asked in "droop", "sink", "sag", "dip", "drop" and "sway" too, and "how far/much ... go/give".
+- A lowest strength ratio asked whose wall is not known there (`not_known`) leads with "Not known from this model: the lowest strength ratio by <criterion>, <r>, is on <wall>, <place>, where the stress has no finite value." and gives "Away from it the lowest is <r>, on <wall>, ply <n> (<angle>°), <where>." (`lowestElsewhere`: the wall's own `away`, [ADR-0182](ADR-0182-a-parts-walls-are-solved-on-our-own-shell-set-in-each-elements-axes-six-freedoms-a-node-the-drilling-rotation-tied-by-a-penalty-so-curved-and-joined-walls-keep-laminate-theory.md) amendment 20, or another wall's lowest, whichever is lower). A "does it hold" answer that is not known gives the same line, and so does the summary's "Not known from this model." line, which gave only another wall's before.
+- On a reference load (`referenceLoad(steps)`) every ratio in the plan's answers is given to four figures (`ratioOf`).
+
+**Evidence.** `tests/part-page.test.ts` (45 pass): the droop and sink questions answered with the displacement; a one-wall result beside a point force leads with not known and says "Away from it the lowest is 19.5, on W1 (the part's one wall), ply 4 (0°), at a held edge."; the summary says the same; the ply answer on a 1 N reference says "Strength ratio 6.071", and three figures with no reference. Not yet seen on a real model's run. Left open from row 240: the judge's fault with "W1" labels and symbols, whose exact words the run did not record.

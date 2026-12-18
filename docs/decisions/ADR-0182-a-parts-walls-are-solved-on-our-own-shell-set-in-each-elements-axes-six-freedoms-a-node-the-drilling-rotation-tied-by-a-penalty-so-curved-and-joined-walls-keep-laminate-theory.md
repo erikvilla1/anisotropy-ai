@@ -335,3 +335,13 @@ The theory's sections of the FEA agent's answers are numbered 20.14 to 20.18, af
 - `fea/tests/test_part_job.py`: a 20 mm strip clamped and bent, solved at 10 mm, two elements across: its lowest ratio lies within reach of the clamp's corner on that mesh, so the study does not end early and the job's answer is the finest mesh's, trusted, as before. Without the singular-point test the job answered on the first mesh, not trusted.
 - The standing of each of the five parts is the same before and after (four trusted, the channel not).
 - UNVERIFIED: a curved wall, a closed box and a part with bonded walls were not among the five; nothing in the rule is particular to a shape, and where it does not settle or is not steady the earlier series runs.
+
+## Amendment 20, 2026-12-18 (a wall's lowest away from a point where the stress has no finite value)
+
+**Context.** Amendment 14 keeps a wall's lowest strength ratio beside a point force, a clamp's end beside a free edge, a held joint or a held corner, and says it is not known from this model. The page could then give only another wall's lowest as what holds elsewhere. On a part of one wall there is no other wall, and the practice loop's re-score 5 (FINDINGS part 2) found the answer stating the not-known 16.5 as the headline, with nothing said of the lowest on the rest of the wall (about 19.5 at its clamped root).
+
+**Options.** Work it out on the page: rejected, the page has only each wall's lowest. Drop the elements beside such a point from the lowest itself: rejected, amendment 14 keeps the number in view on purpose. **Chosen:** our shell's answer gives, beside a wall's `not_known`, the wall's lowest read off every element that touches no such point.
+
+**Decision.** `part_shell` adds `away` to a wall entry that has `not_known`: the lowest ratio, its ply counted from side A, angle, place, mode and where it was read (as the wall's own lowest), over the faces and edge places of the elements whose nodes touch no singular node, or null where there are none. A wall with no `not_known` has no `away`. The page gives it ([ADR-0172](ADR-0172-a-part-is-worked-on-a-page-of-its-own-its-step-file-held-in-the-pages-memory-each-wall-drawn-by-role-every-sentence-planned-in-the-chat-and-one-approval-that-sets-it-up-and-solves-it.md) amendment 17).
+
+**Evidence.** `fea/tests/test_part_lowest_away.py` (2), on a made-up strip 200 by 40 mm clamped along both long sides: a 20 N point force on its middle line puts the lowest beside it, and `away` is higher and read off the force's elements; under a pressure, `away` comes exactly with `not_known`.

@@ -535,6 +535,26 @@ export function notKnown(result: PartResult): NotKnown | null {
   return { line, walls: marked.map((w) => w.id), elsewhere };
 }
 
+/** The lowest strength ratio away from every point where the model's stress has no finite value (ADR-0172 amendment 17): a not-known
+ * wall's own lowest away from its point (ADR-0182 amendment 20) or another wall's lowest, whichever is lower, in words: its ratio, the
+ * wall, the ply and where. Null where no wall is not known, or nothing is read away from such a point. */
+export function lowestElsewhere(result: PartResult, map: PartMap): { ratio: number; words: string } | null {
+  const sorted = wallsByRatio(result);
+  if (!sorted.some((w) => w.not_known)) return null;
+  const found = [
+    ...sorted.filter((w) => w.not_known && w.away && w.away.lowest_strength_ratio !== null).map((w) => ({ wall: w, read: w.away! })),
+    ...sorted.filter((w) => !w.not_known && w.lowest_strength_ratio !== null).map((w) => ({ wall: w, read: w as NonNullable<PartResultWall["away"]> })),
+  ].sort((a, b) => a.read.lowest_strength_ratio! - b.read.lowest_strength_ratio!);
+  const best = found[0];
+  if (!best) return null;
+  const wall = map.walls.find((w) => w.id === best.wall.id);
+  const name = wallName(wall, best.wall.id) + (!wall?.name && map.walls.length === 1 ? " (the part's one wall)" : "");
+  const { read } = best;
+  const place = read.at_held_edge ? ", at a held edge" : read.at_hole_edge ? `, at the edge of hole ${read.at_hole_edge}` : read.at_mm ? `, at ${at(read.at_mm)}` : "";
+  const ply = read.ply !== null ? `, ply ${read.ply} (${angle(read.angle_degrees ?? 0)}°)` : "";
+  return { ratio: read.lowest_strength_ratio!, words: `${ratioText(read.lowest_strength_ratio)}, on ${name}${ply}${place}` };
+}
+
 /** The elements a part was solved with, in words: shell elements, or, for a flat part loaded only in its plane (ADR-0169 amendment 5),
  * plane-stress elements of the laminate as one layer in its plane. */
 const elementWords = (result: PartResult): string =>
@@ -618,8 +638,8 @@ export function partVerdict(result: PartResult, map: PartMap): CardVerdict {
   }
   // The lowest beside a point where the stress has no single value: kept in view, said not known from this model, and the lowest elsewhere given.
   if (lowest.not_known) {
-    const elsewhere = notKnown(result)?.elsewhere ?? null;
-    const other = elsewhere ? ` Elsewhere the lowest is ${ratioText(elsewhere.lowest_strength_ratio)}, on ${wallName(map.walls.find((w) => w.id === elsewhere.id), elsewhere.id)}.` : "";
+    const elsewhere = lowestElsewhere(result, map);
+    const other = elsewhere ? ` Away from it the lowest is ${elsewhere.words}.` : "";
     return { lead: "Not known from this model.", text: `Lowest strength ratio by ${criterionWords(lowest.criterion)} `, value: ratioText(r),
       after: `, on ${where}, ${SINGULAR_PLACES[lowest.not_known.is].place}: the stress there has no finite value.${other}`, tone: "none" };
   }
@@ -822,6 +842,10 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const safety = safetyAsked(q);
   const words = resultWords(result, map);
   const lowest = words.lowest;
+  // a load solved at a reference (1 of the unit asked) is the ratio times it: the ratio is then given to the load's four figures in
+  // every answer, so the ratio and the load found agree (ADR-0172 amendment 17)
+  const reference = referenceLoad(steps);
+  const ratioOf = (x: number | null | undefined): string => (reference && x !== null && x !== undefined ? shown(x, 4) : ratioText(x));
   const wall = lowest ? map.walls.find((w) => w.id === lowest.id) : undefined;
   // a wall the file names nothing is said as the part's one wall, where it is the only one (ADR-0172 amendment 16)
   const where = lowest ? wallName(wall, lowest.id) + (!wall?.name && map.walls.length === 1 ? " (the part's one wall)" : "") : "";
@@ -830,7 +854,7 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const plyNamed = lowest ? `ply ${lowest.ply} (${angle(lowest.angle_degrees ?? 0)}°)` : "";
   const criterion = criterionWords(lowest?.criterion);
   const mode = modeWords(lowest?.mode);
-  const ratioLine = lowest ? `${where}: ${ratioText(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${mode}, by ${criterion}${edge ? `, read ${edge}` : ""}.` : "";
+  const ratioLine = lowest ? `${where}: ${ratioOf(lowest.lowest_strength_ratio)}, ply ${lowest.ply} at ${angle(lowest.angle_degrees ?? 0)}°, ${mode}, by ${criterion}${edge ? `, read ${edge}` : ""}.` : "";
   // the place the lowest ratio is at, in one line, and the mark on the part that goes with it
   const placeLine = lowest ? `${capital(mode)} by ${criterion}, ${edge || (point ? `at ${point}` : "at a point the result does not give")}${point ? "; marked on the part" : ""}.` : "";
   const mark = lowest?.at_mm ? { wall: lowest.id, at_mm: lowest.at_mm } : null;
@@ -840,6 +864,8 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   const said = [...(holes ? [holes.line] : []), ...(coarse ? [coarse.line] : []), ...(words.singular ? [words.singular.line] : []),
     ...(words.edges ? [words.edges.line] : [])];
   const spot = lowest?.not_known ? SINGULAR_PLACES[lowest.not_known.is].place : "";
+  const away = spot ? lowestElsewhere(result, map) : null;
+  const awayLine = away ? [`Away from it the lowest is ${away.words}.`] : [];
   // The answer's own checks open what is said of its numbers (ADR-0186 amendment 1): what stands against it, or what holds; the
   // stress at the holes and the plies at an angle beside them are said after them, the mesh check being one of the standing's own.
   const standing = standingWords(result);
@@ -901,18 +927,19 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const level = safety?.factor ?? 1;
     const fails = r < level;
     const asksFail = ASKS_FAILS.test(q.replace(/\b(?:factor\s+of\s+safety|safety\s+factor|failure\s+criteri\w*)\b/g, " "));
-    const said = `the lowest strength ratio is ${ratioText(r)}, on ${where}`;
+    const said = `the lowest strength ratio is ${ratioOf(r)}, on ${where}`;
     const factor = shown(level, 3);
     const verdict = level === 1 ? `${fails === asksFail ? "Yes" : "No"}: ${said}${fails ? ", below 1" : ""}.`
       : asksFail ? (fails ? `Yes: a ply fails at a factor of safety of ${factor}` : `No: no ply fails at a factor of safety of ${factor}`)
       : fails ? `No: it does not hold at a factor of safety of ${factor}` : `Yes: it holds at a factor of safety of ${factor}`;
-    const heading = holes ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the stress at the holes of ${wallList(holes.walls)} is not known from it.`
+    const heading = holes ? `Not known from this mesh: the lowest strength ratio is ${ratioOf(r)}, on ${where}, but the stress at the holes of ${wallList(holes.walls)} is not known from it.`
       : fails ? verdict
-      : coarse ? `Not known from this mesh: the lowest strength ratio is ${ratioText(r)}, on ${where}, but the strength ratio of ${wallList(coarse.walls)} can read high.`
-      : spot ? `Not known from this model: the lowest strength ratio by ${criterion}, ${ratioText(r)}, is on ${where}, ${spot}, where the stress has no finite value.`
-      : standing && !standing.trusted ? `Not known yet: the lowest strength ratio is ${ratioText(r)}, on ${where}, but its own checks do not stand behind it yet.`
+      : coarse ? `Not known from this mesh: the lowest strength ratio is ${ratioOf(r)}, on ${where}, but the strength ratio of ${wallList(coarse.walls)} can read high.`
+      : spot ? `Not known from this model: the lowest strength ratio by ${criterion}, ${ratioOf(r)}, is on ${where}, ${spot}, where the stress has no finite value.`
+      : standing && !standing.trusted ? `Not known yet: the lowest strength ratio is ${ratioOf(r)}, on ${where}, but its own checks do not stand behind it yet.`
       : verdict;
-    return { state: "done", heading, more: [...(safety ? [marginWords(r, safety.factor, criterion)] : []), ...checked, ratioLine, ...more], note: FIRST_PLY, mark };
+    return { state: "done", heading, more: [...(safety ? [marginWords(r, safety.factor, criterion)] : []), ...checked, ...(spot && !fails ? awayLine : []), ratioLine, ...more],
+      note: FIRST_PLY, mark };
   }
   // the stresses at a height through a point read (ADR-0198 amendment 4): each height asked, the ply that holds it (both plies on an
   // interface, where the in-plane stress jumps), in the wall's 0 and 90 degree directions, and the transverse shear there
@@ -957,17 +984,17 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
         ...(unknown ? [`The largest fibre stress lies there. This mesh gives ${stressValue(sign(lead), lead.at.MPa)} in ${sense(sign(lead))}, ${stressPlace(lead, map)}, but a ply's stress has no finite value at that place: the number grows as the mesh is refined.`,
           ...(why.instead ? [`${capital(why.instead)}.`] : [])] : placed),
         ...(away ? [`Away from such places, the largest is ${stressValue(sign(away), away.at.MPa)} along the fibres in ${sense(sign(away))}, ${stressPlace(away, map)}.`] : []),
-        ...lines, ...misses, ...(lowest ? [`A ply's stress is nearest its strength on ${where}, ${plyNamed}: strength ratio ${ratioText(r)}.`] : [])],
+        ...lines, ...misses, ...(lowest ? [`A ply's stress is nearest its strength on ${where}, ${plyNamed}: strength ratio ${ratioOf(r)}.`] : [])],
       note: "Each ply's stress, read on both its faces, in the fibre axes.", mark: { wall: tension.wall.id, at_mm: tension.at.at_mm } };
   }
   // the largest stress in a result made before the solve kept it: said so, with where a ply's stress is nearest its strength
   if (ASKS_STRESS.test(qs)) {
     return { state: "failed", heading: "The largest stress is not in this result yet",
-      more: [...(lowest ? [`A ply's stress is nearest its strength on ${where}, ${plyNamed}: strength ratio ${ratioText(r)}; ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`] : []),
+      more: [...(lowest ? [`A ply's stress is nearest its strength on ${where}, ${plyNamed}: strength ratio ${ratioOf(r)}; ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`] : []),
         "Ask where it fails first, or the strength ratio there."], note: null, mark };
   }
   if (ASKS_CRITERION.test(q) && !ASKS_LOAD.test(qs) && lowest) {
-    return { state: "done", heading: `${capital(criterion)}: strength ratio ${ratioText(r)}, on ${lowest.id}`,
+    return { state: "done", heading: `${capital(criterion)}: strength ratio ${ratioOf(r)}, on ${lowest.id}`,
       more: [...checked, `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`, ...[faceStresses(lowest, referenceLoad(steps))].filter(Boolean), ...more], note: FIRST_PLY, mark };
   }
   const failure = result.first_ply_failure ?? null;
@@ -982,12 +1009,12 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
     const kind = ref ? (PRESSURE_IN_KPA[ref.unit] !== undefined ? "pressure" : ref.per_length ? "running load" : "load") : "";
     const heading = !failure.value_known ? `Not known: first ply fails ${why.place}`
       : ref ? `The ${kind} at which the first ply fails: ${bucklingLoadWords(failure.ratio, ref)}${eachOf(ref)}`
-      : loads.length === 1 ? `First ply failure at ${loads[0].replace(/, (?:along|about) x, y and z$/, "")}` : `First ply failure at ${ratioText(failure.ratio)} × every applied load`;
+      : loads.length === 1 ? `First ply failure at ${loads[0].replace(/, (?:along|about) x, y and z$/, "")}` : `First ply failure at ${ratioOf(failure.ratio)} × every applied load`;
     return { state: "done", heading,
       more: [...(ref && failure.value_known ? [`Strength ratio ${shown(failure.ratio, 4)} by ${criterion} on a reference ${kind} of ${ref.value} ${ref.unit}${ref.count && ref.count > 1 ? ` on each of ${ref.count} loads` : ""}: the ${kind} at which the first ply fails is the ratio times it.`] : []),
         ...checked,
-        ...(!failure.value_known ? [`This mesh gives ${loads.join("; ")}, ${ratioText(failure.ratio)} × the load${loads.length === 1 ? "" : "s"} stated.`]
-          : loads.length === 1 ? [`${capital(loads[0])}: ${ratioText(failure.ratio)} × the load stated.`] : loads.map((l) => `${capital(l)}.`)),
+        ...(!failure.value_known ? [`This mesh gives ${loads.join("; ")}, ${ratioOf(failure.ratio)} × the load${loads.length === 1 ? "" : "s"} stated.`]
+          : loads.length === 1 ? [`${capital(loads[0])}: ${ratioOf(failure.ratio)} × the load stated.`] : loads.map((l) => `${capital(l)}.`)),
         ...failure.supports_moved.map((s) => `${s.id} moves (${vectorShown(s.moves_mm)}) mm along x, y and z.`),
         ...(r < 1 ? ["Below 1: a ply fails at the loads stated."] : []),
         `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`,
@@ -998,21 +1025,23 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   if (ASKS_LOAD.test(q) && lowest) {
     const margin = safety ? [marginWords(r, safety.factor, criterion)]
       : /\bmargins?\b|\bsafety\b/.test(q) ? ["No margin of safety is worked out here: no factor of safety is stated."] : [];
-    return { state: "done", heading: `First ply failure at ${ratioText(r)} × every applied load`,
+    return { state: "done", heading: `First ply failure at ${ratioOf(r)} × every applied load`,
       more: [...checked, ...(r < 1 ? ["Below 1: a ply fails at the loads stated."] : []), `${where}, ${plyNamed}: ${placeLine.charAt(0).toLowerCase()}${placeLine.slice(1)}`, ...margin, "Static, linear: the loads at failure are the loads stated times the strength ratio."],
       note: FIRST_PLY, mark };
   }
   if (ASKS_RATIO.test(q) && !/\b(?:where|fails?|frist|ply)\b/.test(q) && lowest) {
     // a level asked ("at least 1.5", a factor of safety) is answered Yes or No against it, with the margin of safety
-    const heading = safety ? `${r >= safety.factor ? "Yes" : "No"}: the lowest strength ratio, ${ratioText(r)}, is ${r >= safety.factor ? "at least" : "below"} ${shown(safety.factor, 3)}`
-      : `${where} has the lowest strength ratio, ${ratioText(r)}.`;
-    return { state: "done", heading, more: [...(safety ? [marginWords(r, safety.factor, criterion)] : []), ...checked, ratioLine, ...more], note: FIRST_PLY, mark };
+    // the lowest beside a point where the stress has no finite value leads with not known, and the lowest away from it is given
+    const heading = safety ? `${r >= safety.factor ? "Yes" : "No"}: the lowest strength ratio, ${ratioOf(r)}, is ${r >= safety.factor ? "at least" : "below"} ${shown(safety.factor, 3)}`
+      : spot ? `Not known from this model: the lowest strength ratio by ${criterion}, ${ratioOf(r)}, is on ${where}, ${spot}, where the stress has no finite value.`
+      : `${where} has the lowest strength ratio, ${ratioOf(r)}.`;
+    return { state: "done", heading, more: [...(safety ? [marginWords(r, safety.factor, criterion)] : []), ...checked, ...awayLine, ratioLine, ...more], note: FIRST_PLY, mark };
   }
   if (ASKS_WHERE.test(q) && lowest) {
     return { state: "done", heading: `${where} fails first: ${plyNamed}`,
-      more: [...checked, `Strength ratio ${ratioText(r)}${r < 1 ? ", below 1: it fails at the loads stated" : ""}. ${placeLine}`, ...[faceStresses(lowest, referenceLoad(steps))].filter(Boolean), ...more], note: FIRST_PLY, mark };
+      more: [...checked, `Strength ratio ${ratioOf(r)}${r < 1 ? ", below 1: it fails at the loads stated" : ""}. ${placeLine}`, ...[faceStresses(lowest, referenceLoad(steps))].filter(Boolean), ...more], note: FIRST_PLY, mark };
   }
-  if (/(displac|deflect|move|tip|bend|sag|twist|point)/.test(q)) {
+  if (/(displac|deflect|move|tip|bend|sag|droop|sink|sunk|dip|drop|sway|twist|point)/.test(q) || /\bhow\s+(?:far|much)\b.*\b(?:go|give|gives)\b/.test(q)) {
     const largest = `The largest displacement is ${words.displacement}.`;
     const probes = words.probes.map((p) => `${p.id}, ${p.where}: ${p.moved} along x, y and z.`);
     const moving = [...(words.settle?.note ? [words.settle.note] : []), ...(words.curved ? [words.curved.note] : [])];
