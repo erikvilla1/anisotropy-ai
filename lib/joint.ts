@@ -154,6 +154,74 @@ export type JointReport = {
 };
 export type JointAnswer = { run_id: string | null; engine_version: string; joint: JointTable; report: JointReport };
 
+/** What a check of the hand answer by the joint's solid model needs beside the joint (ADR-0231 amendment 4), in the table's units: a
+ * plan's check step holds it as its change. */
+export type JointCheckAsk = { adhesive: number; width: number; poisson_load_in: number; poisson_load_out: number; poisson_adhesive: number };
+/** The check's report, as `POST /v1/joints/check` answers it: the solid under the hand calculation's assumptions held to the hand
+ * answer; the joint as stated on its series of meshes (none where the first did not agree); and the two answers side by side. */
+export type JointCheckReport = {
+  units: { force: string; stress: string; length: string };
+  adhesive: { number: number; name: string | null };
+  load: number; load_is: string;
+  stated: { width: number; poisson_load_in: number; poisson_load_out: number; poisson_adhesive: number };
+  hand_assumptions: { agrees: boolean; agrees_within: number; largest_shear_difference: number; largest_force_difference: number; elements: number };
+  solid: null | { settled: boolean; inside_settled: boolean; near_ends_settled: boolean; points_settled: boolean; capped: boolean; words: string[];
+    meshes: { elements: number; nodes: number; end_size: number; largest: number; through_adhesive: number; across: number; seconds: number }[];
+    values: { name: string; x: number; value: number; on_each_mesh: number[]; settled: boolean; left: number | null; last_step: number }[];
+    largest_mean_shear: number; bond_carries_the_load_within: number; along: { x: number; step: number; shear: number; peel: number }[] };
+  beside: null | { largest_hand_shear: number; largest_difference_inside: number; largest_difference: number;
+    places: { x: number; step: number; at: "start" | "inside" | "end"; hand: number; solid: number; difference: number }[] };
+  leaves_out: string;
+  /** the finest mesh as a picture's data (`lib/joint-solid.ts` reads it); absent from a report made before it was kept */
+  view?: unknown;
+};
+export type JointCheck = { run_id: string | null; headline: string; report: JointCheckReport };
+
+/** What the check found, as the plan's card says it: the headline's first sentence for a heading, then each thing apart. */
+export function jointCheckSaid(check: JointCheck): { heading: string; lines: string[] } {
+  const { report } = check;
+  const held = report.hand_assumptions, solid = report.solid, beside = report.beside;
+  const percent = (share: number) => `${shown(Number((100 * share).toPrecision(2)))} %`; // two figures: a difference, not a result
+  if (!held.agrees || !solid || !beside) {
+    return { heading: "The model does not agree with the hand answer under its own assumptions", lines: [
+      `Largest difference: ${percent(Math.max(held.largest_shear_difference, held.largest_force_difference))}, where ${percent(held.agrees_within)} is allowed.`,
+      "So this model is not a check of the hand answer, and its other values are not given."] };
+  }
+  const which = report.adhesive.name ? `${report.adhesive.name}` : `adhesive ${report.adhesive.number}`;
+  const bricks = solid.meshes.map((m) => m.elements.toLocaleString("en-US")).join(", ");
+  return { heading: `Checked by a solid model: inside the steps within ${percent(beside.largest_difference_inside)} of the hand answer`, lines: [
+    `For ${which}, at ${shown(Math.abs(report.load))} ${unitText(report.units.force)} (${report.load_is}), ${shown(report.stated.width)} ${unitText(report.units.length)} wide.`,
+    `First the model itself: under the hand calculation's assumptions it agrees with the hand answer within ${percent(Math.max(held.largest_shear_difference, held.largest_force_difference))}.`,
+    `Then the joint as stated, on ${solid.meshes.length} meshes of ${bricks} bricks:`,
+    ...solid.words,
+    `Side by side, the bond's shear differs from the hand answer by ${percent(beside.largest_difference_inside)} of the largest hand shear at most inside the steps, and by ${percent(beside.largest_difference)} at the steps' ends.`,
+    report.leaves_out] };
+}
+
+/** The two answers side by side as a table (ADR-0231 amendment 5): each place with the hand answer, the solid's mean shear through the
+ * bondline and across the width, and their difference as a share of the largest hand shear. */
+export function besideTable(report: JointCheckReport): JointTableShown | null {
+  if (!report.beside) return null;
+  const stress = unitText(report.units.stress), length = unitText(report.units.length);
+  return {
+    caption: `The bond's shear stress by hand and by the solid model, at both ends of every step and the points that divide each into four. The difference is a share of the largest hand shear, ${shown(report.beside.largest_hand_shear)} ${stress}; it is what the hand calculation leaves out, not an error of either.`,
+    head: [`From the start (${length})`, "Step", `By hand (${stress})`, `Solid model (${stress})`, "Difference"],
+    rows: report.beside.places.map((row) => [shown(row.x), row.at === "inside" ? `${row.step}` : `${row.step}, ${row.at}`, shown(row.hand), shown(row.solid),
+      `${row.difference > 0 ? "+" : row.difference < 0 ? "−" : ""}${shown(Number((100 * Math.abs(row.difference)).toPrecision(2)))} %`]),
+  };
+}
+
+/** The meshes the solid was solved on, coarsest first, as a table. */
+export function meshesTable(report: JointCheckReport): JointTableShown | null {
+  if (!report.solid) return null;
+  const length = unitText(report.units.length);
+  return {
+    caption: "The joint as stated was solved on each of these meshes, every one finer than the one before; a value has settled when the finer meshes no longer move it.",
+    head: ["Mesh", "Bricks", "Corners", `Brick length at a step's end (${length})`, "Bricks through the adhesive", "Bricks across the width", "Solved in (s)"],
+    rows: report.solid.meshes.map((m, i) => [`${i + 1}`, m.elements.toLocaleString("en-US"), m.nodes.toLocaleString("en-US"), shown(m.end_size, 3), `${m.through_adhesive}`, `${m.across}`, shown(m.seconds, 2)]),
+  };
+}
+
 /** What the answer is, said before any number (ADR-0184). */
 export const JOINT_IS = "Worked by hand on the stepped lap's shear-lag model: the adhesive only shears, evenly through its thickness, and the adherends only stretch.";
 /** What it leaves out, said from the start, because an elastic limit load is easily read as a strength. */

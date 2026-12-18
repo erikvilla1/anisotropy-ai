@@ -169,3 +169,78 @@ def test_the_pages_fixtures_are_what_the_api_answers_today():
         body = client.post(ENDPOINT, json={"joint": joint}).json()
         assert stored["joint"] == body["joint"] == joint and stored["run_id"] is None
         assert close(stored["report"], body["report"]), f"{name}: run scripts/joint-fixtures.py again"
+
+
+# ---------------------------------------------------------------- the hand-worked answer checked by the solid model (ADR-0231 amendment 3)
+
+CHECK = "/v1/joints/check"
+SOLID = {"width": 10, "poisson_load_in": 0.3, "poisson_load_out": 0.3, "poisson_adhesive": 0.35}
+FAKE_CHECK = '''import json, pathlib, sys, time
+table = json.load(open(sys.argv[1], encoding="utf-8"))
+mode = table["adherends"]["load_in"].get("name")
+out = pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
+said = {name: sys.argv[sys.argv.index(name) + 1] for name in ("--adhesive", "--width", "--poisson-load-in", "--poisson-load-out", "--poisson-adhesive")}
+if mode == "refuse":
+    print("refused: The model would have 61000 bricks, more than the 40000 it solves")
+    sys.exit(2)
+if mode == "crash":
+    print("ccx at /secret/path ended with status 1", file=sys.stderr)
+    sys.exit(3)
+if mode == "slow":
+    time.sleep(30)
+out.mkdir(parents=True, exist_ok=True)
+json.dump({"headline": "Under the hand calculation's assumptions the solid agrees with it within 0.1 %.", "adhesive": {"number": int(said["--adhesive"]), "name": None},
+           "load": 200.0, "stated": said, "hand_assumptions": {"agrees": True, "largest_shear_difference": 0.001}, "solid": {"settled": False, "meshes": [{"elements": 500}]},
+           "beside": {"largest_difference_inside": 0.02}}, open(out / "joint-check.json", "w", encoding="utf-8"))
+'''
+
+
+@pytest.fixture
+def fake_check(monkeypatch, tmp_path):
+    import sys
+    import anisotropy_api.main as main_module
+    script = tmp_path / "fake_joint_check.py"
+    script.write_text(FAKE_CHECK, encoding="utf-8")
+    monkeypatch.setattr(main_module, "joint_check_command", lambda: [sys.executable, str(script)])
+    return main_module
+
+
+def named(mode: str) -> dict:
+    table = tomllib.loads(TOML)
+    table["adherends"]["load_in"]["name"] = mode
+    return table
+
+
+def test_the_check_comes_back_as_the_tools_report_with_its_headline_apart_and_what_was_stated_passed_on(fake_check):
+    answer = client.post(CHECK, json={"joint": tomllib.loads(TOML), **SOLID, "adhesive": 2})
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["headline"].startswith("Under the hand calculation's assumptions") and "headline" not in body["report"]
+    assert body["report"]["stated"] == {"--adhesive": "2", "--width": "10.0", "--poisson-load-in": "0.3", "--poisson-load-out": "0.3", "--poisson-adhesive": "0.35"}
+    assert client.post(CHECK, json={"toml": TOML, **SOLID}).json()["report"]["adhesive"]["number"] == 1, "the first adhesive unless another is named"
+
+
+def test_what_a_solid_needs_must_be_stated_and_a_joint_the_engine_refuses_is_refused_before_the_tool(fake_check, monkeypatch):
+    for left_out in SOLID:
+        assert client.post(CHECK, json={"toml": TOML} | {key: value for key, value in SOLID.items() if key != left_out}).status_code == 422, left_out
+    assert client.post(CHECK, json={"toml": TOML, **SOLID, "poisson_adhesive": 0.5}).status_code == 422
+    assert client.post(CHECK, json={"toml": TOML, **SOLID, "width": 0}).status_code == 422
+    monkeypatch.setattr(fake_check, "joint_check_command", lambda: pytest.fail("a joint that cannot be read is not handed to the tool"))
+    table = tomllib.loads(TOML)
+    unread = client.post(CHECK, json={"joint": table | {"steps": []}, **SOLID})
+    assert unread.status_code == 422 and unread.json()["detail"] == "A joint needs at least one step"
+    beyond = client.post(CHECK, json={"joint": table, **SOLID, "adhesive": len(table["adhesives"]) + 1})
+    assert beyond.status_code == 422 and "is not one of them" in beyond.json()["detail"]
+
+
+def test_the_tools_refusal_is_passed_on_a_failure_says_nothing_of_itself_and_a_long_check_is_ended(fake_check, monkeypatch, capsys):
+    refused = client.post(CHECK, json={"joint": named("refuse"), **SOLID})
+    assert refused.status_code == 422 and refused.json()["detail"] == "The model would have 61000 bricks, more than the 40000 it solves"
+    failed = client.post(CHECK, json={"joint": named("crash"), **SOLID})
+    assert failed.status_code == 503 and failed.json()["detail"] == fake_check.JOINT_CHECK_NOT_NOW
+    assert "ccx at /secret/path ended with status 1" in capsys.readouterr().out, "the cause is in the log"
+    monkeypatch.setattr(fake_check, "JOINT_CHECK_TIMEOUT_S", 0.5)
+    late = client.post(CHECK, json={"joint": named("slow"), **SOLID})
+    assert late.status_code == 504 and late.json()["detail"] == "The joint's check took too long"
+    monkeypatch.setattr(fake_check, "joint_check_command", lambda: None)
+    assert client.post(CHECK, json={"toml": TOML, **SOLID}).status_code == 503
