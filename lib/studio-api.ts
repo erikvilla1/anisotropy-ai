@@ -4,7 +4,7 @@
  */
 import { readSizeLimits, type SizeLimits } from "./size-limits";
 import type { RepairAnswer, RepairBond, RepairDescription, RepairPliesJob, RepairShape, RepairSolve } from "./repair";
-import type { JointAnswer, JointReport, JointTable } from "./joint";
+import type { JointAnswer, JointCheck, JointCheckAsk, JointReport, JointTable } from "./joint";
 import type { RepairChange, RepairChangePreview, RepairSweep, RepairSweepAnswer } from "./repair-chat";
 import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing";
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
@@ -998,6 +998,28 @@ export async function analyzeJoint(apiBaseUrl: string, request: { joint: JointTa
     throw unreadable("the joint calculation: not a joint's answer");
   }
   return payload as unknown as JointAnswer;
+}
+
+/** A bonded joint's hand answer checked by its solid model in CalculiX (ADR-0231 amendment 4): about a minute, waited for. The engine
+ * reads the table first, so a joint the calculation refuses is refused here in the same words, and one the solid cannot model in the
+ * tool's. */
+export async function checkJoint(apiBaseUrl: string, joint: JointTable, ask: JointCheckAsk, signal?: AbortSignal): Promise<JointCheck> {
+  const body = JSON.stringify({ joint, adhesive: ask.adhesive, width: ask.width, poisson_load_in: ask.poisson_load_in, poisson_load_out: ask.poisson_load_out,
+    poisson_adhesive: ask.poisson_adhesive });
+  const payload = await call(`${base(apiBaseUrl)}/v1/joints/check`, { method: "POST", headers, body, signal }, "the joint's check");
+  if (!isObject(payload) || typeof payload.headline !== "string" || !isObject(payload.report) || !isObject(payload.report.hand_assumptions)
+    || !isObject(payload.report.units) || !isObject(payload.report.stated) || !isObject(payload.report.adhesive)) {
+    throw unreadable("the joint's check: not a check's answer");
+  }
+  return payload as unknown as JointCheck;
+}
+
+/** A plan's check step's request, read from its change: null when it is not one (every value a number). */
+export function readJointCheckAsk(change: unknown): JointCheckAsk | null {
+  if (!isObject(change) || change.action !== "check") return null;
+  const keys = ["adhesive", "width", "poisson_load_in", "poisson_load_out", "poisson_adhesive"] as const;
+  if (!keys.every((key) => typeof change[key] === "number" && Number.isFinite(change[key] as number))) return null;
+  return Object.fromEntries(keys.map((key) => [key, change[key]])) as JointCheckAsk;
 }
 
 /** A repair's slice solved in CalculiX (ADR-0132, ADR-0135): a few seconds, waited for. The engine reads the description first, so a

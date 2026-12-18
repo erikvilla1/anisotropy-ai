@@ -1,10 +1,12 @@
-"""The tool list's `joint` group (ADR-0185 amendment 5): the bonded joint planner's two steps (ADR-0184 amendment 2), defined once.
+"""The tool list's `joint` group (ADR-0185 amendment 5): the bonded joint planner's steps (ADR-0184 amendment 2), defined once.
 
 - `describe`: the joint, or any part of it, stated in values, each under its path; carried by the plan's approval as the description
   the engine's `describe_joint` makes (`joint_planner.described`), never by the model.
 - `answer`: a question of the joint's result, which the page answers from the engine's answer and reports (`JOINT_REPORTED`).
+- `check`: the hand-worked answer checked by the joint's solid model (ADR-0231 amendment 4), with the width and the Poisson's ratios
+  the sentence states; the page runs it on `POST /v1/joints/check` after the approval and reports it (`JOINT_REPORTED`).
 
-Neither calls a route of its own. `joint_planner.JOINT_TOOL_WORDS` is made from these by `tool_list.step_words`, so the planner shows
+None is carried by the plan's own route. `joint_planner.JOINT_TOOL_WORDS` is made from these by `tool_list.step_words`, so the planner shows
 exactly these words, the words it showed before the move (held by `api/tests/test_specialists.py` and the request comparison).
 """
 
@@ -33,4 +35,12 @@ TOOLS: tuple[Tool, ...] = (
                 "joint's start with its unit), each adherend's force at every step's end, the load each step passes, each adhesive's "
                 "elastic limit load, and what the calculation leaves out."),
          takes={"question": "the engineer's question about the result, in one short sentence; a question at a place names that one place"}),
+    Tool(group="joint", name="check", kind="starts_run", fits=FITS, doors=PLANNER,
+         words=("Check the hand-worked answer by a finite element model of the joint as a solid, after the description, and only when the "
+                "sentence asks for such a check: a finite element or 3D model of the joint, or its answer verified by one. The solid needs "
+                "what the joint's table does not state: the width modelled and the Poisson's ratio of each adherend and of the adhesive, "
+                "each as the sentence writes it. Where the sentence leaves one of them out, plan nothing and ask for it: none is assumed."),
+         takes={"stated": "one entry for each of the solid's values: solid.width with the unit written beside it; solid.poisson_load_in, "
+                          "solid.poisson_load_out and solid.poisson_adhesive, each a number with an empty unit; and solid.adhesive, the "
+                          "number from 1 of the adhesive checked, only when the sentence says which"}),
 )
