@@ -21,6 +21,14 @@ def test_a_number_no_quote_holds_is_listed_as_written_in_order_and_once():
     assert account.not_placed("pull it 12 kN", ["Pull it  12 kN"]) == [], "compared as the quote guard compares: case and spaces aside"
 
 
+def test_a_number_written_with_its_power_of_ten_is_one_number_and_a_step_that_states_it_places_it():
+    from decimal import Decimal
+    said = "Brass 9.7e10 Pa, the strip 2.4E6 psi, the film 1e-4 m thick"
+    assert account.not_placed(said, []) == ["9.7e10 Pa", "2.4e6 psi", "1e-4 m"], "listed whole, never as 9.7, 2.4 and 1"
+    assert account.not_placed(said, [], [], [Decimal("97000000000"), Decimal("2400000"), Decimal("0.0001")]) == []
+    assert account.not_placed("an e6 bolt and 3 enamel coats", []) == ["3"], "a letter e that writes no power is no part of a number"
+
+
 def test_a_designations_digits_are_no_quantity_and_a_bracketed_layup_is_listed_whole():
     assert account.not_placed("IM7/8552 and AS4/3501-6 to ASTM D3039/D3039M-17, [0/45/-45/90]2s and [0/90]s", ["[0/90]s"]) == ["[0/45/-45/90]2s"]
     assert account.not_placed("T300 plies, 8 of them", []) == ["8"]
