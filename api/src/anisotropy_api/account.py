@@ -23,6 +23,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable
 
+from .planner import decimal_points
 from .proposals import _plain, unit_named
 
 # a number as a statement writes it (the same lookbehind as `draft.WRITTEN_NUMBER`: "IM7" and "D3039" write none), and what may name it
@@ -55,7 +56,7 @@ def _held(said: str, spans: Iterable[str]) -> list[tuple[int, int]]:
     """Where each span stands in the statement, every time it does (`draft.left_out`'s rule)."""
     held: list[tuple[int, int]] = []
     for span in spans:
-        whole = _plain(span) if isinstance(span, str) else ""
+        whole = _plain(decimal_points(span)) if isinstance(span, str) else ""
         # a stage's planner reads its quotes joined as sentences (`orchestrator.sentence_of`), so a step's quote may run over a join:
         # each of its sentences is then looked for on its own
         for part in [whole] if whole in said else [p.strip() for p in re.split(r"\.\s+", whole)]:
@@ -144,6 +145,7 @@ def step_values(steps: Iterable[dict[str, Any]]) -> list[Decimal]:
 def not_placed(statement: str, spans: Iterable[str], lengths_mm: Iterable[Decimal] = (), values: Iterable[Decimal] = ()) -> list[str]:
     """The numbers the statement writes that no span holds, that are no size of the part and that no step states (`values`), as written
     with their unit, in order, once each."""
+    statement = decimal_points(statement)  # as every planner read it (ADR-0139 amendment 6)
     said = _plain(statement)
     held = _held(said, spans)
     # the markers are read where the statement keeps its lines, then found again in its plain form by their order

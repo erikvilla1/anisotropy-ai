@@ -36,7 +36,7 @@ from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, previe
 
 from . import setup_tools, specialists, tool_list
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason,
-                      no_step_reason, own_words, read_cases, run_leaves_out, said_back, plan_with, shown_numbers, stray_numbers)
+                      no_step_reason, own_words, read_cases, run_leaves_out, said_back, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, _plain, _squash, numbers_written
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
@@ -316,6 +316,7 @@ def check_wing_plan(raw: dict[str, Any], sentence: str, wing: dict[str, Any]) ->
 
 
 def make_wing_plan(assistant: Any, sentence: str, wing: dict[str, Any], calls: list) -> Planned:
+    sentence = decimal_points(sentence)
     return plan_with(assistant, calls, view=lambda refused: wing_view(sentence, wing, refused), schema=wing_schema(wing),
                      check=lambda raw: check_wing_plan(raw, sentence, wing), system=WING.instructions)
 
@@ -1072,6 +1073,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
 
 def make_repair_plan(assistant: Any, sentence: str, repair: dict[str, Any], calls: list, cases_done: list[str] | None = None) -> Planned:
     """The plan for a sentence on a repair; a sentence of several cases, the next case after `cases_done` (ADR-0144 amendment 7)."""
+    sentence = decimal_points(sentence)
     return plan_with(assistant, calls, view=lambda refused: repair_view(sentence, repair, refused, cases_done), schema=repair_schema(),
                      check=lambda raw: check_repair_plan(raw, sentence, repair, cases_done), system=REPAIR.instructions)
 

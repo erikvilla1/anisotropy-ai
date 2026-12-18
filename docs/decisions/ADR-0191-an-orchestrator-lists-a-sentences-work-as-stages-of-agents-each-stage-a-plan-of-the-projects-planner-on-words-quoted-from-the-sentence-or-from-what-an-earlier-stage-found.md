@@ -412,3 +412,14 @@ Known limit: the rule reads quantities as amendment 16's check does. A statement
 **Evidence.**
 - `cd api && uv run pytest -q tests/test_orchestrator.py`: 63 passed against a local test database. Without the change in `main.py`, the refused-stage test fails.
 - The refused-stage test now holds that the reason and the note read the same plain words, and that the planner was given the guard's reason alone. A new test holds the words for a made-up reason and for none.
+
+## Amendment 31, 2026-12-18 (a stage's plan of one case of several plans the next case, as a plan alone does; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-18: a sentence of five cases was worked as one stage. Its plan for case 1 was approved, ran and answered, and the card said "Case 2 of 5 is planned next, below." Nothing followed: the request and its stage closed as done, and case 2 was never asked. A plan alone plans its next case once it has run (ADR-0144 amendment 5) through the card's `onRun`; the stage's plan card was given none.
+
+**Options.** (a) The server plans the next case when the stage closes: rejected for now, the stage's request has one plan a stage and the next case needs its own approval, which the page already asks for a plan alone. (b) The stage's plan card plans the next case below, as a plan alone does, with the cases done: chosen. The same card, the same words, the same approval for each case.
+
+**Decision.** `components/studio/coupon-chat.tsx`: the stage's `PlanCard` gets `onRun`, which, when the plan is one case of several (`planCase`) with a case after it, plans the next case with the stage plan's sentence and the cases done (`planFor`), shown below for its own approval. The stage closes as before.
+
+**Evidence.** `tests/browser/workspace.spec.ts`, the new test "a stage's plan of one case of several plans the next case below once it has run": the stage's plan for case 1 of 2 is approved and runs, the next case is asked once with the case done and shown for its own approval; it fails without the change (the next case never comes). The stage test and the plan-alone test of several cases pass beside it. `npx tsc --noEmit -p .` clean.
+

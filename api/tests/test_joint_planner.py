@@ -430,3 +430,14 @@ def test_with_no_model_a_joint_plan_is_unavailable_and_a_joints_plan_has_no_proj
     assert [tuple(row) for row in rows] == [("joint", None)]
     assert joints_api.client.get(f"/v1/workspace/repair-plans/{body['id']}").status_code == 404, "a joint's plan is read at its own route"
     assert joints_api.client.get(f"{JOINT_PLANS}/{uuid.uuid4()}").status_code == 404
+
+
+def test_a_name_is_the_words_before_the_clause_that_describes_it():
+    # amendment 11: a model quoting "Adhesive A is a film" as the name made every answer read "Adhesive A is a film has the highest ..."
+    sentence = "Adhesive A is a film: bondline 0.3 mm. The strap, a titanium fitting, is 200 GPa. Use Epoxy Film (cured) too."
+    entries = [{"path": "adhesives.1.name", "value": "Adhesive A is a film"}, {"path": "adherends.load_out.name", "value": "The strap, a titanium fitting"},
+               {"path": "adhesives.2.name", "value": "Epoxy Film (cured)"}, {"path": "adherends.load_in.name", "value": "titanium fitting"}]
+    out, reasons = jp._stated(entries, sentence)
+    assert not reasons
+    assert [entry["value"] for entry in out] == ["Adhesive A", "The strap", "Epoxy Film", "titanium fitting"]
+    assert jp._name_only("is a paste") == "is a paste"  # nothing before the clause: left as written
