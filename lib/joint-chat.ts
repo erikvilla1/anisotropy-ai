@@ -3,7 +3,7 @@
  * holds is answered from the engine's answer by the page's own patterns, model or not. With no model, a sentence the patterns do not read
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
 import { shown, unitText } from "./repair";
-import { adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, type JointPlace,
+import { aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, type JointPlace,
   type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
 
 /** Who answers (amendment 4 adds `joint-place`: a question at a place the stations do not hold, asked of the engine at that place). */
@@ -19,19 +19,20 @@ export type JointSaid = { kind: "answer" | "help" | "opened"; heading: string; l
 // "stressed" too: "where is the adhesive most highly stressed?" asks for the largest shear stress and its place (amendment 10)
 const PEAK = /\b(?:peak|largest|highest|maximum|max|biggest|greatest|most|worst)\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\b(?:shear|stress(?:es|ed)?|tau)\b.*\b(?:peak|largest|highest|maximum|max|most|hardest)\b|\bwhere\b.*\b(?:shear|stress(?:es|ed)?|tau)\b|\bcritical\s+(?:point|place|location|station)\b/i;
 // the reserve, the margin or the factor of the limit over the load stated is the limit's question too (amendment 10)
-const LIMIT = /\belastic\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force)\b|\bwhat\s+load\b|\breserve\b|\bmargin\b|\bheadroom\b|\bby\s+what\s+factor\b|\b(?:safety|reserve)\s+factor\b|\bfactor\s+of\s+safety\b/i;
+// and so is the load that takes the adhesive to its strength or allowable, in those words, or whether the load stays below it (amendment 11)
+const LIMIT = /\belastic\b|\blimit\s+load\b|\bhow\s+much\s+(?:load|force)\b|\bwhat\s+load\b|\breserve\b|\bmargin\b|\bheadroom\b|\bby\s+what\s+factor\b|\b(?:safety|reserve)\s+factor\b|\bfactor\s+of\s+safety\b|\b(?:to|reach(?:es|ing)?|up\s+to)\s+(?:its|their|the)\s+(?:own\s+)?(?:shear\s+)?(?:strength|allowable)\b|\bstays?\s+(?:below|under|within)\b|\bwhat\s+(?:running\s+load|pull|tension)\b/i;
 /** What the calculation leaves out (ADR-0184): asked of, it is said plainly, never answered from the shear-lag model. */
 const OUTSIDE = /\bpeel|\bbending\b|\bplastic|\byield|\bfatigue\b|\bthrough\s+(?:the|its)\s+thickness\b|\bresidual\b|\bcreep\b|\b(?:leaves?|left|leaving)\s+out\b|\blimitations?\b|\bassumptions?\b|\bnot\s+(?:included?|modell?ed|model|covered|cover|considered|consider|captured?|accounted\s+for|account\s+for|take\s+into\s+account|taken\s+into\s+account)\b|\bunaccounted\b|\bneglect|\b(?:what|which|anything)\b.*\bignor/i;
-const FORCES = /\bforces?\b|\bload\s+(?:in|on)\s+(?:each|both|the)\s+(?:adherend|side|part)s?\b|\bcarr(?:y|ies)\b|\btransfer/i;
+const FORCES = /\bforces?\b|\bload\s+(?:in|on)\s+(?:each|both|the)\s+(?:adherend|side|part)s?\b|\bcarr(?:y|ies|ying|ied)\b|\btransfer|\bhow\s+much\s+of\s+the\s+(?:load|pull|tension)\b|\bpass(?:ed|es)?\s+(?:in)?to\b/i;
 /** The load each step's adhesive passes from one adherend to the other (amendment 4): "how much load does each step transfer?", "which
  * step carries the most?", "what does step 2 pass?". */
 const STEPS = /\b(?:each|every|per|which)\s+step\b.*\b(?:transfer|pass|share|takes?|carr)|\bsteps?\s+\d+\b.*\b(?:transfer|pass|share|takes?)\b|\b(?:transfer|pass(?:es)?|share)\b.*\b(?:each|every|per)\s+step\b|\bload\s+per\s+step\b/i;
 /** The shear stress at every station: along the bondline, its distribution or profile, at each point. */
-const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?)\b|\b(?:start|beginning|ends?|middles?|mid-?points?|mid[- ]?lengths?|mid-?way|half-?way|centre|center|quarter[- ]?points?|thirds?)\b[^.?]*\b(?:every|each|all(?:\s+the)?)\s+steps?\b|\balong\s+the\s+(?:joint|bond(?:line)?|lap|overlap|adhesive)\b|\bdistribution\b|\b(?:profile|curve)\b/i;
+const STATIONS = /\b(?:every|each|all(?:\s+the)?)\s+(?:stations?|points?|places?)\b|\b(?:start|beginning|ends?|middles?|mid-?points?|mid[- ]?lengths?|mid-?way|half-?way|centre|center|quarter[- ]?points?|thirds?)\b[^.?]*\b(?:every|each|all(?:\s+the)?)(?:\s+(?:one\s+)?of\s+(?:the|its|their)(?:\s+\w+)?)?\s+steps?\b|\balong\s+the\s+(?:joint|bond(?:line)?|lap|overlap|adhesive)\b|\bdistribution\b|\b(?:profile|curve)\b/i;
 /** A change asked for, which a place question never is. */
 const CHANGES = /\b(?:make|change|set|add|remove|use|instead|increase|decrease|double|halve)\b/i;
 /** A quantity of the result: what a place question without a question's form still asks for. */
-const QUANTITY = /\b(?:shear|stress|tau|forces?|loads?|tension|carr(?:y|ies))\b/i;
+const QUANTITY = /\b(?:shear|stress|tau|forces?|loads?|tension|carr(?:y|ies|ying|ied))\b/i;
 /** A question that asks which adhesive, and whether for the higher or the lower limit: "which of the two gives the higher load?",
  * "which adhesive reaches its limit first?", "compare the two: which is better?". */
 const WHICH = /\bwhich\b|\bwhat\s+adhesive\b|\bwho\b|\bcompar/i;
@@ -50,6 +51,9 @@ const JOINT_END = /\b(?:the\s+)?joint'?s\s+(start|far\s+end|end)\b|\b(?:the\s+)?
  * "x =", so "at 250 N/mm" is a load and never a place. */
 const LENGTHS = "(mm|cm|in|inch(?:es)?|m)";
 const X_IS = new RegExp(`\\bx\\s*=\\s*(\\d+(?:\\.\\d+)?|\\.\\d+)\\s*(?:${LENGTHS}\\b)?`, "i");
+/** Another letter for the distance, as the engineer's own sketch names it ("s = 12 mm", "d = 0.5 in"): a place only with a length unit
+ * written, so "E = 70 GPa" or "t = 2" never is (amendment 11). */
+const LETTER_IS = new RegExp(`\\b[a-z]\\s*=\\s*(\\d+(?:\\.\\d+)?|\\.\\d+)\\s*${LENGTHS}\\b(?!\\s*\\/)(?!\\s+(?:thick|long|wide)\\b)`, "i");
 const AT_LENGTH = new RegExp(`\\b(?:at|from)\\s+(\\d+(?:\\.\\d+)?|\\.\\d+)\\s*${LENGTHS}\\b(?!\\s*\\/)(?!\\s+(?:steps?|the|each|every|of|this|that|thick|long|wide)\\b)`, "i");
 const LENGTH_FROM = new RegExp(`(\\d+(?:\\.\\d+)?|\\.\\d+)\\s*${LENGTHS}\\s+(?:from|along)\\s+(?:the\\s+)?(?:joint'?s\\s+)?(?:start|tip|beginning)\\b`, "i");
 
@@ -62,7 +66,7 @@ export function jointPlace(text: string, steps: number): JointPlace | undefined 
   if (named) return { step: Number(named[2] ?? named[3]), fraction: FRACTIONS[(named[1] ?? named[4]).toLowerCase()] };
   const end = JOINT_END.exec(text);
   if (end) return /end/i.test(end[1] ?? end[2] ?? "") ? { step: Math.max(1, steps), fraction: 1 } : { step: 1, fraction: 0 };
-  const distance = X_IS.exec(text) ?? AT_LENGTH.exec(text) ?? LENGTH_FROM.exec(text);
+  const distance = X_IS.exec(text) ?? AT_LENGTH.exec(text) ?? LENGTH_FROM.exec(text) ?? LETTER_IS.exec(text);
   if (!distance) return undefined;
   const unit = unitOf(distance[2]);
   return unit ? { x: Number(distance[1]), unit } : { x: Number(distance[1]) };
@@ -78,7 +82,7 @@ function asksAtPlace(text: string): boolean {
 }
 /** Places asked along every or each step (or at every station): a question of many places, never one, even when it also names the
  * joint's start (ADR-0184 amendment 7). */
-const EVERY_PLACE = /\b(?:every|each|all(?:\s+the)?)\s+(?:steps?|stations?|points?|places?|boundar(?:y|ies))\b/i;
+const EVERY_PLACE = /\b(?:every|each|all(?:\s+the)?)(?:\s+(?:one\s+)?of\s+(?:the|its|their)(?:\s+\w+)?)?\s+(?:steps?|stations?|points?|places?|boundar(?:y|ies))\b/i;
 
 const YES_NO = /^(?:is|are|does|do|will|would|can|could|has|have)\b/i;
 const QUESTION = /\?\s*$|^(?:what|where|which|how|is|does|do|can|tell|show|give)\b/i;
@@ -102,9 +106,15 @@ export function jointQuestion(text: string): JointQuestion | undefined {
   return undefined;
 }
 
+/** A check of the hand answer by a model of the joint: "a finite element check", "verify it with FE", "a 3D model", "a solid model". */
+export const ASKS_CHECK = /\bfinite[- ]elements?\b|\bfea?\b|\b3[- ]?d\s+(?:model|solid|check|analysis)\b|\bsolid\s+model\b|\bcalculix\b/i;
+
 /** Who answers a message: the API's planner for a sentence that states or changes the joint, or any sentence the patterns do not read,
  * where a model reads (`modelReads`); the page for a question of the result it reads; otherwise what can be asked. */
 export function routeJointAsk(text: string, modelReads: boolean): JointAsk {
+  // a check of the hand answer by a finite element model is the planner's, whatever else the sentence names: it plans the check with
+  // the width and the Poisson's ratios stated, or asks for them (ADR-0231 amendment 4). With no model to read it, what can be asked.
+  if (ASKS_CHECK.test(text)) return modelReads ? { route: "joint-plan", text } : { route: "joint-help", text };
   const asks = jointQuestion(text);
   if (asks === "place") return { route: "joint-place", text, asks }; // asked of the engine at that place, model or not
   const bare = text.replace(/\bsteps?\s+\d+\b/gi, "step"); // "step 2" names a step, not a value
@@ -144,7 +154,12 @@ const MOST = 1 - 1e-9; // two steps that pass the same load to the last bits pas
 /** A question at a place, answered from the engine's answer at that place (`report`, the joint worked with the place asked for): the
  * shear stress there, or each adherend's force when the question asks for the force, under the load stated or at the elastic limit. */
 export function jointPlaceAnswer(report: JointReport, question: string): JointSaid {
-  const limit = AT_LIMIT.test(question), forces = /\bforces?\b|\bcarr(?:y|ies)\b|\btension\b/i.test(question);
+  // an adherend's force is asked for in many words: "the force in", "how much load is the strap carrying", "what has passed into the
+  // skin"; a question that names the shear or the stress asks for that (amendment 11)
+  const limit = AT_LIMIT.test(question);
+  const forces = /\bforces?\b|\bcarr(?:y|ies|ying|ied)\b|\btension\b|\bloads?\b|\bpass(?:ed|es)?\b|\btransferr?(?:ed|s)?\b|\bpull\b/i.test(question.replace(new RegExp(`(?:${AT_LIMIT.source})(?:\\s+loads?)?`, "gi"), " "))
+    && !/\b(?:shear|stress(?:es|ed)?|tau)\b/i.test(question);
+  const one = forces ? namedAdherend(report, question) : null;
   const several = report.adhesives.length > 1;
   const found = report.adhesives.map((_, i) => stateOf(report, i, limit));
   const first = found[0], place: JointPlaceAnswer | undefined = first?.state.places?.[0];
@@ -157,15 +172,37 @@ export function jointPlaceAnswer(report: JointReport, question: string): JointSa
       const p = found[i]?.state.places?.[0];
       return p ? `${adhesiveName(a, i)}: ${forces ? forceLine(p) : `${shown(Math.abs(p.shear))} ${stress(report)}`}, ${found[i]!.at}` : `${adhesiveName(a, i)}: no load to answer at`;
     });
+    if (one) { // the one adherend asked of, with each adhesive
+      const own = report.adhesives.map((a, i) => {
+        const p = found[i]?.state.places?.[0];
+        return p ? `${adhesiveName(a, i)}: ${shown(one === "load_in" ? p.load_in_force : p.load_out_force)} ${force(report)}, ${found[i]!.at}` : `${adhesiveName(a, i)}: no load to answer at`;
+      });
+      return { kind: "answer", heading: `${capital(one === "load_in" ? inName : outName)}'s force`, asks: "place", lines: [`${capital(where)}, per unit width, by hand.`, ...own] };
+    }
     return { kind: "answer", heading: `${forces ? "Each adherend's force" : "The shear stress"} ${where}`, asks: "place", lines: each };
   }
   if (forces) {
-    return { kind: "answer", heading: `Forces ${where}`, asks: "place",
+    // the adherend asked of heads the answer with its force (criterion 1); with neither named, both stand under a plain heading
+    // (the place in the first line: a heading stays short, criterion 8)
+    const heading = one ? `${shown(one === "load_in" ? place.load_in_force : place.load_out_force)} ${force(report)} in ${one === "load_in" ? inName : outName}` : `Forces ${where}`;
+    return { kind: "answer", heading, asks: "place",
       lines: [`${capital(inName)}: ${shown(place.load_in_force)} ${force(report)}`, `${capital(outName)}: ${shown(place.load_out_force)} ${force(report)}`,
-        `Per unit width, ${first.at}, by hand. The shear stress in the adhesive there is ${shown(Math.abs(place.shear))} ${stress(report)}.`] };
+        `${one ? `${capital(where)}, per` : "Per"} unit width, ${first.at}, by hand. The shear stress in the adhesive there is ${shown(Math.abs(place.shear))} ${stress(report)}.`] };
   }
   return { kind: "answer", heading: `${shown(Math.abs(place.shear))} ${stress(report)}, ${where}`, asks: "place",
     lines: [`The shear stress in the adhesive there, ${first.at}, by hand.`, `Each adherend's force there: ${forceLine(place)}.`] };
+}
+
+/** The one adherend a question names, by a word of its own name the other's does not hold ("the strap", "the skin") or as "load-in" /
+ * "load-out"; null when it names neither or both. */
+export function namedAdherend(report: JointReport, question: string): "load_in" | "load_out" | null {
+  const tokens = (name: string) => new Set(name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !/^(?:the|and|load|adherend)$/.test(w)));
+  const asked = new Set(question.toLowerCase().split(/[^a-z0-9]+/));
+  const names = { load_in: tokens(adherendName(report, "load_in")), load_out: tokens(adherendName(report, "load_out")) };
+  const hit = (which: "load_in" | "load_out", other: "load_in" | "load_out") =>
+    new RegExp(`\\bload[- ]?${which === "load_in" ? "in" : "out"}\\b`, "i").test(question) || [...names[which]].some((w) => !names[other].has(w) && asked.has(w));
+  const a = hit("load_in", "load_out"), b = hit("load_out", "load_in");
+  return a === b ? null : a ? "load_in" : "load_out";
 }
 
 /** A part's name in a sentence: "the titanium strap", "the load-in adherend". */
@@ -206,7 +243,8 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
     // each limit beside the load stated, as a number: the reserve, the margin or the factor asked for (amendment 10)
     const beside = (a: JointReport["adhesives"][number]) => reserveLine(a, report);
     const each = several ? report.adhesives.map((a, i) => `${adhesiveName(a, i)}: ${a.elastic_limit_load === null ? "no shear strength stated, so no elastic limit"
-      : `elastic limit ${shown(Math.abs(a.elastic_limit_load))} ${force(report)}${beside(a) ? `, ${beside(a)}` : ""}`}`)
+      : `elastic limit ${shown(Math.abs(a.elastic_limit_load))} ${force(report)}${beside(a) ? `, ${beside(a)}` : ""}`
+        + `${report.adhesives.length > 2 && aboveLowestLine(a, report) ? `; ${aboveLowestLine(a, report)}` : ""}`}`)
       : report.adhesives.flatMap((a) => (beside(a) ? [`The elastic limit is ${beside(a)}.`] : []));
     if (!limits.length) return { kind: "answer", heading: "No elastic limit: no shear strength is stated", asks, lines: [`${jointHeadline(report)}.`] };
     const load = report.adhesives[0].at_load?.load;
@@ -222,9 +260,13 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
     const said = (r: typeof low) => `${shown(r.limit)} ${force(report)}`;
     const compared = several && ranked.length > 1;
     const equal = compared && shown(low.limit) === shown(high.limit);
-    const highest = !compared ? [] : [equal ? `The elastic limits are equal, ${said(high)}.` : `The highest elastic limit is ${adhesiveName(high.a, high.i)}'s, ${said(high)}.`];
+    // beside the lowest, as a number: "by what percentage does it carry more?" is not left to the engineer to divide (amendment 11)
+    const more = compared && !equal ? aboveLowestLine(high.a, report) : null;
+    const highest = !compared ? [] : [equal ? `The elastic limits are equal, ${said(high)}.` : `The highest elastic limit is ${adhesiveName(high.a, high.i)}'s, ${said(high)}${more ? `: ${more}` : ""}.`];
     const which = compared && !equal && WHICH.test(question) ? (HIGHER.test(question) ? high : LOWER.test(question) ? low : null) : null;
-    const named = which ? `${adhesiveName(which.a, which.i)} has the ${which === high ? "highest" : "lowest"} elastic limit load, ${said(which)}` : null;
+    const byHowMuch = /\bpercent|%|\bby\s+(?:what|how\s+much)\b|\bhow\s+much\s+(?:more|higher|larger|greater|better|lower|less)\b/i.test(question);
+    const named = which ? `${adhesiveName(which.a, which.i)} has the ${which === high ? "highest" : "lowest"} elastic limit load, ${said(which)}`
+      + (which === high && more && byHowMuch ? `: ${more}` : "") : null;
     return { kind: "answer", heading: named ? named[0].toUpperCase() + named.slice(1) : heading, asks, lines: [`${jointHeadline(report)}.`, ...onWidth(report), ...highest, ...each, NOT_A_STRENGTH] };
   }
   if (asks === "place") return jointPlaceAnswer(report, question); // the engine's answer with the place asked for (`withPlaceAsked`)
@@ -251,20 +293,29 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
     const found = stateOf(report, 0, AT_LIMIT.test(question));
     if (!found) return NO_LOAD;
     const SHOWN = 41;
-    const lines = found.state.stations.slice(0, SHOWN).map((st) => `${placeWords(st, report).replace(/^at (the )?/, "")}: ${shown(Math.abs(st.shear))} ${stress(report)}`);
+    // with several adhesives each station's line gives every adhesive's value, each in its own state: "for each adhesive" is answered
+    // in the chat, not left to the table (amendment 11)
+    const states = report.adhesives.map((_, i) => stateOf(report, i, AT_LIMIT.test(question)));
+    const lines = found.state.stations.slice(0, SHOWN).map((st, k) => `${placeWords(st, report).replace(/^at (the )?/, "")}: ` + (!several
+      ? `${shown(Math.abs(st.shear))} ${stress(report)}`
+      : report.adhesives.map((a, i) => `${adhesiveName(a, i)} ${states[i]?.state.stations[k] ? `${shown(Math.abs(states[i]!.state.stations[k].shear))} ${stress(report)}` : "no load to answer at"}`).join(", ")));
     const more = found.state.stations.length - SHOWN;
-    return { kind: "answer", heading: `The shear stress at each station, ${found.at}`, asks,
-      lines: [...lines, ...(more > 0 ? [`And ${more} more in the stations table under Details.`] : []),
-        ...(several ? [`For ${adhesiveName(report.adhesives[0], 0)}; the others are in the stations table.`] : [])] };
+    const sameState = states.every((st) => st?.at === found.at);
+    return { kind: "answer", heading: `The shear stress at each station${several && !sameState ? ", each adhesive at its own elastic limit" : `, ${found.at}`}`, asks,
+      lines: [...lines, ...(more > 0 ? [`And ${more} more in the stations table under Details.`] : [])] };
   }
   if (asks === "forces") {
     const found = stateOf(report, 0, AT_LIMIT.test(question));
     if (!found) return { kind: "help", heading: "No load to answer at", lines: ["State the load, or the adhesive's shear strength, in the model tree."] };
     const length = unitText(report.units.length);
-    const lines = found.state.boundaries.map((b) => `At ${shown(b.x)} ${length}: ${adherendName(report, "load_in")} ${shown(b.load_in_force)} ${force(report)}, `
+    const rows = (state: JointState) => state.boundaries.map((b) => `At ${shown(b.x)} ${length}: ${adherendName(report, "load_in")} ${shown(b.load_in_force)} ${force(report)}, `
       + `${adherendName(report, "load_out").replace(/^The /, "the ")} ${shown(b.load_out_force)} ${force(report)}`);
-    return { kind: "answer", heading: `Each adherend's force at every step's end, ${found.at}`, asks,
-      lines: [...lines, ...(several ? [`For ${adhesiveName(report.adhesives[0], 0)}; the others are in the forces table.`] : [])] };
+    if (!several) return { kind: "answer", heading: `Each adherend's force at every step's end, ${found.at}`, asks, lines: rows(found.state) };
+    // every adhesive's forces, one after another under its name (amendment 11): the first alone read as the answer for all
+    const states = report.adhesives.map((_, i) => stateOf(report, i, AT_LIMIT.test(question)));
+    const sameState = states.every((st) => st?.at === found.at);
+    const lines = report.adhesives.flatMap((a, i) => (states[i] ? [`${adhesiveName(a, i)}${sameState ? "" : `, ${states[i]!.at}`}:`, ...rows(states[i]!.state)] : [`${adhesiveName(a, i)}: no load to answer at`]));
+    return { kind: "answer", heading: `Each adherend's force at every step's end${sameState ? `, ${found.at}` : ""}`, asks, lines };
   }
   return { kind: "answer", heading: jointHeadline(report), asks: "whole",
     lines: [...report.adhesives.map((a, i) => `${adhesiveName(a, i)}: ${adhesiveLine(a, report)}`), ...onWidth(report)] };

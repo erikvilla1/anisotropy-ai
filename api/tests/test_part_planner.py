@@ -12,9 +12,11 @@ import dataclasses
 import json
 import re
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
+from anisotropy_api import account
 from anisotropy_api import part_planner as pp
 from anisotropy_api import part_services
 from anisotropy_api.planner import MAX_STEPS
@@ -667,6 +669,28 @@ def test_a_ply_material_the_sentence_states_by_its_constants_is_its_own_and_its_
     assert pp.part_view("solve it again", offer("skin-panel-surface", setup))["setup"]["materials"] == [{"id": "M1", "strengths": False}]
 
 
+def test_a_sentence_written_with_decimal_commas_is_shown_and_read_with_points():
+    """ADR-0139 amendment 6: the planner's model is shown each decimal comma as a point and the checks read the same words, so the
+    plan a model writes with points is kept and no question about the commas is needed."""
+    ask = MATERIAL_ASK.replace("nu12 = 0.3", "nu12 = 0,3").replace("1.2 mm", "1,2 mm")
+    assert ask != MATERIAL_ASK
+
+    class Model:
+        seen: list = []
+
+        def plan(self, view, schema, system=None):
+            self.seen.append(view)
+            return SimpleNamespace(raw=copy.deepcopy(MATERIAL_PLAN), reason=None, writer="model", model="stand-in", call=None)
+
+    made = pp.make_part_plan(Model(), ask, offer("skin-panel-surface"), checker, [])
+    assert made.state == "proposed", (made.reason, made.question)
+    assert len(Model.seen) == 1 and "nu12 = 0.3, 1.2 mm thick" in json.dumps(Model.seen[0]) and "0,3" not in json.dumps(Model.seen[0])
+    assert made.steps[0]["change"]["material"]["nu12"] == 0.3 and made.steps[1]["change"]["thickness_mm"] == pytest.approx(0.15)
+    # the account of the request reads the statement the same way: a quote written with a point holds its place
+    spans = [s["quote"] for s in made.steps if s.get("quote")]
+    assert account.not_placed(ask, spans) == account.not_placed(MATERIAL_ASK, spans) == ["1.2 mm"]
+
+
 def test_a_material_in_msi_with_its_strengths_and_density_is_converted_by_the_tables():
     ask = ("our tape: E11 = 22 Msi, E22 = 1.3 Msi, G12 = 0.7 Msi, nu12 = 0.28, F1t = 300 ksi, F1c = 200 ksi, F2t = 9 ksi, F2c = 30 ksi, "
            "F6 = 14 ksi, density 0.057 lb/in^3")
@@ -836,6 +860,33 @@ def test_a_layup_with_its_ply_thickness_in_inches_and_a_named_zero_degrees():
     assert out.ok, out.reasons
     assert out.steps[0]["line"] == "Lay up W1 with IM7 / 8552 [0/90]2s: 8 plies of 0.005 in (0.127 mm) from side A, 0 degrees along y"
     assert out.steps[0]["change"]["thickness_mm"] == pytest.approx(0.127) and out.steps[0]["change"]["regions"][0]["zero_degrees"] == [0.0, 1.0, 0.0]
+
+
+def test_a_library_material_asked_on_a_strength_basis_takes_the_librarys_dataset_on_it_and_the_words_are_read():
+    """ADR-0171 amendment 25: "with B-basis allowables" picks the library's B-basis dataset, named in the line, set on every ply, and
+    the words are no longer left unread; a material the library holds no such dataset for says whose values its plies take."""
+    ask = "Lay up IM7/8552 [0/90]2s on all walls with B-basis allowables please"
+    raw = plan(step("layup", ask, walls=["all"], material="im7-8552", layup="[0/90]2s"),
+               unread=[{"quote": "with B-basis allowables", "reason": "not_offered"}])
+    out = checked(raw, ask)
+    assert out.ok, out.reasons
+    change = out.steps[0]["change"]
+    assert change["dataset"] == "ncamp-im7-8552-2019-rtd-bbasis-v2" and change["basis"] == "B-basis"
+    assert "with IM7 / 8552 on its B-basis strengths (NCAMP 2019 · B-basis) [0/90]2s" in out.steps[0]["line"]
+    assert out.unread == [], "the basis words were read by the layup step"
+    new, _ = pp.change_part_setup(page_setup("skin-panel-surface"), [change])
+    assert {ply.get("dataset") for ply in new["regions"][-1]["plies"]} == {"ncamp-im7-8552-2019-rtd-bbasis-v2"}
+    plain = "Lay up IM7/8552 [0/90]2s on all walls"
+    mean = checked(plan(step("layup", plain, walls=["all"], material="im7-8552", layup="[0/90]2s")), plain)
+    assert mean.ok and "dataset" not in mean.steps[0]["change"], "no basis asked: the library's own dataset, as before"
+    none = "Lay up T650/5320-1 [0/90]2s on all walls, B basis values"
+    without = checked(plan(step("layup", none, walls=["all"], material="t650-5320-1", layup="[0/90]2s"),
+                           unread=[{"quote": "B basis values", "reason": "not_offered"}]), none)
+    assert without.ok, without.reasons
+    assert "dataset" not in without.steps[0]["change"]
+    assert without.steps[0]["line"].endswith("the library holds no B-basis strengths for it, so its values are the library's NCAMP 2017 · measured means")
+    assert [u["quote"] for u in without.unread] == ["B basis values"], "words the library cannot take stay unread"
+    assert pp.basis_asked("on an A-basis") == "A-basis" and pp.basis_asked("A-basis or B-basis") is None and pp.basis_asked("the basis of design") is None
 
 
 def test_the_wings_ribs_take_their_own_length_unless_the_sentence_names_a_direction_the_check_then_holds_to_the_walls():

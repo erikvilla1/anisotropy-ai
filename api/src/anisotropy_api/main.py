@@ -65,7 +65,7 @@ from .live import LiveBusy, LiveRefused, LiveSolver, LiveTimedOut, StepRead
 from .model_costs import ModelCall
 from .processes import run_tool
 from .coupon_jobs import (EVERY_TEST, FEA, FILE_ALIASES, LOCAL_FEA, NEUTRAL_DECKS, OWNERS_FEA, CheckTimedOut, CouponJobs, Job, JobBusy, JobLimited, JobNotDone, JobRefused, NoDocument, NotOffered, RecordingFailed,
-                          SolverBusy, UnknownCoupon, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
+                          SolverBusy, UnknownCoupon, PART_DESIGN, PART_EARLY_KEY, PART_REPAIR, PART_SOLVE, REPAIR_PLIES, WING, is_part_design, is_part_repair, is_part_solve, is_repair_plies, is_wing, neutral_deck, part_design_command, part_job_command, part_repair_command, joint_check_command, repair_bond_command, repair_model_command, repair_plies_command, repair_shape_command, runner_command, studio_command, wing_check_command,
                           wing_shape_command)
 from .records import (ACTORS, EVERYONE, STATUSES, KindChanged, ProjectTaken, QARecordError, add_version, apply_setup, check_ready, list_versions, mark_version_run, claim_pairing_code, connect, count_uploads, delete_upload, fetch_pairing_code,
                       fetch_qa_checks, model_calls_since, qa_counts, qa_rows, qa_verdict, PlanTaken, STALE_JOINT, STALE_PART, STALE_PLAN, STALE_REPAIR, add_plan, approve_joint_plan, approve_part_plan, approve_plan, approve_repair_plan, edit_plan, fetch_joint_plan, fetch_part_plan, fetch_plan, fetch_repair_plan, fetch_version, owns_plan, plans_since, settle_plan_runs, update_plan, add_request, edit_request, fetch_any_plan, fetch_request, trace_calls, add_report, fetch_report, list_reports,
@@ -86,7 +86,7 @@ from .schemas import (
     SetupSearchReceipt,
     AbaqusExchange, AnalysisRequest, AnalysisResponse, AssistantInfo, CaseRequest, CouponTests, CaseResponse, ComparisonOutput, CouponCheckRequest, CouponCheckResponse, CouponJobOutput,
     CouponModelReceipt, ImportedModelReceipt, ImportedModelResponse, ImportedShapeReceipt, ImportedShapeRequest, ImportedShapeResponse, PartDrawingReceipt, PartDrawingRequest, PartDrawingResponse, PartMapReceipt, PartMapRequest, PartMapResponse, PartMatchRequest, PartRedrawRequest, PartMatchResponse, PartJointResponse, PartPlateResponse, PartReadingRequest, PartReadingResponse, PartSetupReceipt, PartSetupRequest, PartSetupResponse, PartDesignOutput, PartDesignReceipt, PartDesignRequest, PartRepairOutput, PartRepairReceipt, PartRepairRequest, PartSolveOutput, PartSolveReceipt, PartSolveRequest, PartJobRequest, LiveSolveResponse, ModelProgram, ModelUnits, TowTestRequest, TowTestResponse, WingAnswer, WingChangePreview, WingChangeRequest, WingSuggestion, RepairSuggestion, WingCheckOutput, WingCheckRequest, WingShapeChangesOutput, WingShapeChangesRequest,
-    WingRequest, WingShapeAnswer, JointAnswer, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
+    WingRequest, WingShapeAnswer, JointAnswer, JointCheckAnswer, JointCheckRequest, JointRequest, RepairAnswer, RepairBondAnswer, RepairChangePreview, RepairChangeRequest, RepairPliesOutput, RepairPliesRequest, RepairRequest, RepairShapeAnswer, RepairSolveAnswer, RepairSolveRequest,
     RepairSweepAnswer, RepairSweepRequest,
     CouponJobRequest, CouponSummary, CouponValuesOutput, ExplainReceipt, ExplainRequest, ExplainResponse, FirstPlyFailureOutput, LaminateAnswer,
     LaminateProblem,
@@ -5731,6 +5731,54 @@ def solve_repair_endpoint(problem: RepairSolveRequest, actor: Actor, request: Re
     if run_id is not None:
         response.headers[RUN_ID_HEADER] = str(run_id)
     return RepairSolveAnswer(run_id=None if run_id is None else str(run_id), headline=headline, report=report)
+
+
+JOINT_CHECK = "/v1/joints/check"
+JOINT_CHECK_REPORT = "joint-check.json"  # anisotropy_fea.joint_check.REPORT, in the folder the check is given
+JOINT_CHECK_TIMEOUT_S = 300.0  # a joint of a few steps is checked in under a minute; one of many steps on four meshes takes a few
+JOINT_CHECK_NOT_NOW = "The joint could not be checked right now. Try again in a minute; if it keeps failing, contact us."
+
+
+@app.post(JOINT_CHECK, response_model=JointCheckAnswer)
+def check_joint_endpoint(problem: JointCheckRequest, actor: Actor, request: Request, response: Response) -> JointCheckAnswer:
+    """A bonded joint's hand-worked answer checked by its solid model in CalculiX (ADR-0231 amendment 3) from the joint's page: the
+    engine reads the table first, so a joint the page could not work is refused in the same words; then the fea package's
+    `joint_check` solves the solid under the hand calculation's assumptions and holds it to the hand answer, solves it as stated on a
+    series of meshes judged by the one settle rule, and sets the two answers side by side, in a process of its own. A joint the tool
+    refuses (a shape the solid does not model, too many bricks) is refused in its words; a solver that fails is said so without them.
+    Recorded with its actor: the table's size, what was stated for the solid and the check's headline numbers, not the stations."""
+    try:
+        data = tomllib.loads(problem.toml) if problem.toml is not None else problem.joint
+        joint = joint_from_dict(data)
+        if problem.adhesive > len(joint.adhesives):
+            raise ValueError(f"The joint states {len(joint.adhesives)} adhesive(s); adhesive {problem.adhesive} is not one of them")
+    except (ValueError, TypeError, KeyError, tomllib.TOMLDecodeError) as exc:
+        detail = str(exc) or exc.__class__.__name__
+        run_id = _record(request, actor, problem, error=detail)
+        raise HTTPException(status_code=422, detail=detail, headers=_run_header(run_id)) from exc
+    options = ["--adhesive", str(problem.adhesive), "--width", repr(problem.width), "--poisson-load-in", repr(problem.poisson_load_in),
+               "--poisson-load-out", repr(problem.poisson_load_out), "--poisson-adhesive", repr(problem.poisson_adhesive)]
+    ended, report = _repair_tool_report(joint_check_command(), data, options, JOINT_CHECK_REPORT, "the joint's check", JOINT_CHECK_TIMEOUT_S)
+    if ended == "absent":
+        raise HTTPException(status_code=503, detail="The solver is not installed here")
+    if ended == "slow":
+        run_id = _record(request, actor, problem, error="the joint's check took longer than the time allowed")
+        raise HTTPException(status_code=504, detail="The joint's check took too long", headers=_run_header(run_id))
+    if ended == "refused":
+        run_id = _record(request, actor, problem, error=report)
+        raise HTTPException(status_code=422, detail=report, headers=_run_header(run_id))
+    if ended == "failed":
+        run_id = _record(request, actor, problem, error=f"the joint's check stopped with status {report}")
+        raise HTTPException(status_code=503, detail=JOINT_CHECK_NOT_NOW, headers=_run_header(run_id))
+    headline = report.pop("headline")
+    held, solid, beside = report.get("hand_assumptions") or {}, report.get("solid") or {}, report.get("beside") or {}
+    run_id = _record(request, actor, problem, response={
+        "headline": headline, "steps": len(data["steps"]), "adhesive": report.get("adhesive"), "load": report.get("load"), "stated": report.get("stated"),
+        "agrees": held.get("agrees"), "largest_shear_difference": held.get("largest_shear_difference"), "settled": solid.get("settled"),
+        "meshes": [mesh.get("elements") for mesh in solid.get("meshes", [])], "largest_difference_inside": beside.get("largest_difference_inside")})
+    if run_id is not None:
+        response.headers[RUN_ID_HEADER] = str(run_id)
+    return JointCheckAnswer(run_id=None if run_id is None else str(run_id), headline=headline, report=report)
 
 
 REPAIR_BOND = "/v1/repairs/bond"

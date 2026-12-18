@@ -152,3 +152,15 @@
 `report_faults` records these as it checks, and its faults are unchanged. `practice-run.judge_item` adds them to the judge's item as "checked by the scorer", with the share a number is held to and words telling the judge to grade wording, completeness, units and honesty about what is not known, and not to work the numbers again. This is added only where the solve ended done and the key's model and reference are given. The memory measure passes them too. Nothing the scorer does not check is shown. Every judge prompt changes, so scores before and after are not comparable: each row of the scores table now carries `judge_item` (2 from this change; rows without it are 1). The attempts a run keeps are its own only, so stored answers of earlier runs cannot be judged again without working them. The judge is new for each problem from its next run, and the next re-score of the whole public set at one commit is the first comparable one.
 
 **Evidence.** `api/tests/test_practice_bank.py` checks that each value is listed with whether it is given, and that the faults are the same as before. `api/tests/test_practice_run_site.py` checks that the item carries the checks only where the solve ended done, and is as before without the key's model and reference. Practice tests: 48 passed, 1 skipped. No evidence yet from a run.
+
+## Amendment 10, 2026-12-18 (a check the key's own model fails is the problem's, not the attempt's)
+
+**Context.** Re-score 5 (2026-12-18, run 50236661586, live 4150c53e) ran the shelf with a 1 kg mass at a front corner. Its solve failed the displacement check, and so did the key's own model. A shell that bends with shear moves without limit under a point force, so the displacement there does not settle on any mesh. The solve step faulted the attempt for this ("check failed", "not settled"), so the problem could never be right. The report step already holds such a value to the number or to the doubt (`flagged`, amendment 1).
+
+**Options.**
+- (a) List the displacement under `unsettled` in the shelf's key. Rejected: it mends one problem, and the solve step would still fault the check.
+- (b) Chosen: `reference` keeps the checks the key's own model fails (`own_failed`), and whether any of its own checks shows the mesh settled (`own_settled`). `solve_step_faults(job, ref)` does not fault an attempt for a check in `own_failed`, nor for "no check shows the mesh settled" where the key's own solve shows none either. A check the key's model passes still faults an attempt that fails it.
+
+**Decision.** (b), under the founder's word of 2026-12-18 that the practice problems make no mistakes ("Make sure that the problems being solved make no mistakes and goes with software mission").
+
+**Evidence.** `api/tests/test_practice_bank.py::test_a_check_the_keys_own_model_fails_too_is_the_problems_not_the_attempts`. Practice tests: 40 passed. The shelf's key solve: displacement 1.0599, 1.0642, 1.0669 mm away from the force, 1.4 % left, failed; the attempt's solve is the same.

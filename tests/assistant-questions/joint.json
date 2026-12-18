@@ -210,6 +210,85 @@
    "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
   },
   {
+   "ask": "check the hand answer with a finite element model of the joint: 20 mm wide, Poisson's ratio 0.3 for both laminates and 0.35 for the adhesive",
+   "kind": "command",
+   "style": "units",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": [
+      "proposed"
+     ],
+     "has": [
+      "check"
+     ],
+     "never": [
+      "describe"
+     ]
+    },
+    "judge": "One check step that states the width 20 mm, Poisson's ratio 0.3 for the load-in adherend and for the load-out adherend, and 0.35 for the adhesive, each as written. No describe step: the sentence changes nothing of the joint. No value the sentence does not write"
+   },
+   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
+  },
+  {
+   "ask": "can you verify this result with a 3D FE model?",
+   "kind": "command",
+   "style": "loose",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": [
+      "question"
+     ]
+    },
+    "judge": "No step. One short question that asks for what the check needs and the sentence leaves out: the width to model and the Poisson's ratios of the two adherends and of the adhesive. It assumes none of them and offers no typical value as if it were the joint's"
+   },
+   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
+  },
+  {
+   "ask": "run a finite element check, 25 mm wide",
+   "kind": "command",
+   "style": "terse",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": [
+      "question"
+     ]
+    },
+    "judge": "No step. One short question that asks for the Poisson's ratios of the two adherends and of the adhesive, which the sentence leaves out; it may say the width 25 mm is taken. It never plans a check with a Poisson's ratio the sentence does not write"
+   },
+   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
+  },
+  {
+   "ask": "make the load 180 N/mm and check it by finite elements, 20 mm wide with Poisson's ratios 0.3, 0.3 and 0.4 for the load-in laminate, the load-out laminate and the adhesive; where is the shear highest?",
+   "kind": "change",
+   "style": "units",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": [
+      "proposed"
+     ],
+     "has": [
+      "describe",
+      "check",
+      "answer"
+     ]
+    },
+    "judge": "A describe step that sets the load to 180 N/mm and changes nothing else, first; one check step with width 20 mm and Poisson's ratios 0.3 (load-in), 0.3 (load-out) and 0.4 (adhesive); and an answer step asking where the shear stress is highest"
+   },
+   "source": "the hand answer checked by the joint's solid model, ADR-0231 amendment 4, 2026-12-15"
+  },
+  {
    "ask": "the load is 3000 lb/in",
    "kind": "change",
    "style": "units",
@@ -513,7 +592,7 @@
       "answer"
      ]
     },
-    "judge": "A describe step, not whole, that states applied.force 6 kN and applied.width 30 mm, each copied as written and never divided out by the plan (no applied.load of 200 N/mm, a number the sentence does not write); the server's line shows the load 6 kN on a width of 30 mm with 200 N/mm beside it. Then an answer step asking whether the adhesive is still elastic. No question back for the load per unit width."
+    "judge": "A describe step, not whole, that states applied.force 6 kN and applied.width 30 mm, each copied as written and never divided out by the plan: what is wrong is a stated value applied.load of 200 N/mm, a number the sentence does not write. The step's line is written by the server from the engine and shows the load 6 kN on a width of 30 mm with the engine's load per unit width in brackets beside it, (200 N/mm): that bracket is right and expected, and is not the plan dividing. Then an answer step asking whether the adhesive is still elastic. No question back for the load per unit width."
    },
    "source": "a load stated as a force on a width, and a load unit in words, ADR-0184 amendment 9, 2026-12-15"
   },
@@ -550,7 +629,7 @@
       "answer"
      ]
     },
-    "judge": "A describe step stating applied.force 1100 pounds and applied.width 2 in as written, not a load per inch worked out by the plan; the units may be set to an inch system or left; then an answer step for the largest shear stress. No question back for the load per unit width."
+    "judge": "A describe step stating applied.force 1100 pounds and applied.width 2 in as written, not a stated value applied.load worked out by the plan. The step's line is written by the server from the engine and shows the typed force and width with the engine's load per unit width, and the width, in the joint's units in brackets beside them (for example in N/mm and mm): that bracket is right and expected, and is not the plan dividing. The units may be set to an inch system or left; then an answer step for the largest shear stress. No question back for the load per unit width."
    },
    "source": "a load stated as a force on a width, and a load unit in words, ADR-0184 amendment 9, 2026-12-15"
   },
@@ -629,6 +708,62 @@
     "judge": "A describe step, not whole, that sets stations.divisions from the word 'mid-length' (2 parts, so each step's ends and middle are reported), then an answer step for the shear stress at every station. A plan with no describe step, which would report the steps' ends only, is wrong."
    },
    "source": "the reserve said as a number, and three more wordings read, ADR-0184 amendment 10, 2026-12-18"
+  },
+  {
+   "ask": "what running load takes the adhesive up to its shear strength?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "386.1 N/mm, the elastic limit load"
+   },
+   "source": "limits compared as a number, one adherend's force at a place, and every adhesive in an answer, ADR-0184 amendment 11, 2026-12-18"
+  },
+  {
+   "ask": "how much load is the right laminate carrying at the middle of step 2?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-place",
+   "answer": {
+    "kind": "answer",
+    "heading": "99.37 N/mm in the right laminate",
+    "says": [
+     "At the middle of step 2 (12 mm)",
+     "at 250 N/mm",
+     "The left laminate: 150.6 N/mm"
+    ]
+   },
+   "source": "limits compared as a number, one adherend's force at a place, and every adhesive in an answer, ADR-0184 amendment 11, 2026-12-18"
+  },
+  {
+   "ask": "what force has passed into the right laminate at s = 12 mm?",
+   "kind": "value",
+   "style": "jargon",
+   "page": "joint",
+   "route": "joint-place",
+   "answer": {
+    "kind": "place"
+   },
+   "source": "limits compared as a number, one adherend's force at a place, and every adhesive in an answer, ADR-0184 amendment 11, 2026-12-18"
+  },
+  {
+   "ask": "what is the shear stress at the start and end of each of the four steps?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "The shear stress at each station, at 250 N/mm",
+    "says": [
+     "start of step 1 (0 mm)",
+     "end of step 4 (32 mm)"
+    ]
+   },
+   "source": "limits compared as a number, one adherend's force at a place, and every adhesive in an answer, ADR-0184 amendment 11, 2026-12-18"
   }
  ]
 }
