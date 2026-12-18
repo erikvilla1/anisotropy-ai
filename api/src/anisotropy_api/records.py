@@ -1530,13 +1530,32 @@ NAMING_LOCK = 0x616E69736F  # the advisory lock taken while a job names its coup
 
 
 def claim_job(engine: Engine, job_id: uuid.UUID, process: str, now: dt.datetime) -> JobRow | None:
-    """The queued job, now `running` in this process with its first heartbeat; None when the row is not queued (taken already, ended,
-    or unknown), so a message delivered twice runs the job once."""
+    """The queued job, now `running` in this process with its first heartbeat and the time of the claim, from which the sweep counts
+    the most a job may run (`sweep_stale`); None when the row is not queued (taken already, ended, or unknown), so a message delivered
+    twice runs the job once."""
     with Session(engine, expire_on_commit=False) as session:
         claimed = session.execute(update(JobRow).where(JobRow.id == job_id, JobRow.state == "queued")
-                                  .values(state="running", process=process, heartbeat_at=now, message=None).returning(JobRow.id)).first()
+                                  .values(state="running", process=process, heartbeat_at=now, claimed_at=now, message=None).returning(JobRow.id)).first()
         session.commit()
         return None if claimed is None else session.get(JobRow, job_id)
+
+
+def write_own_job(engine: Engine, job_id: uuid.UUID, process: str, **fields) -> bool:
+    """A solver's write of the row of the job it runs, made only while the row is still that solver's: `running`, under its
+    `process`. False when the row was taken from it (the sweep stopped it, or another process did), and then nothing is written: a
+    solver that lost its job never writes over the row's end (ADR-0056 amendment 16)."""
+    with Session(engine) as session:
+        written = session.execute(update(JobRow).where(JobRow.id == job_id, JobRow.state == "running", JobRow.process == process)
+                                  .values(**fields).returning(JobRow.id)).first()
+        session.commit()
+        return written is not None
+
+
+def owns_job(engine: Engine, job_id: uuid.UUID, process: str) -> bool:
+    """Whether the job's row is still `running` under this process."""
+    with Session(engine) as session:
+        return session.scalar(select(func.count()).select_from(JobRow).where(JobRow.id == job_id, JobRow.state == "running",
+                                                                              JobRow.process == process)) == 1
 
 
 def claim_coupon(engine: Engine, job_id: uuid.UUID, coupon: str) -> JobRow | None:
@@ -1552,31 +1571,53 @@ def claim_coupon(engine: Engine, job_id: uuid.UUID, coupon: str) -> JobRow | Non
             return session.scalars(select(JobRow).where(JobRow.coupon == coupon, JobRow.state == "running", JobRow.id != job_id)).first()
 
 
+LOCK_TIMED_OUT = "55P03"  # PostgreSQL's lock_not_available: a lock waited for longer than lock_timeout
+
+
 @contextmanager
-def naming_lock(engine: Engine):
+def naming_lock(engine: Engine, wait_s: float | None = None):
     """One job at a time names its coupon (the designation's codes and the attempt's number are read from the coupons there are), held
     for one transaction by PostgreSQL's transaction-level advisory lock, which works through a transaction-mode pooler and is let go
-    when the transaction ends, a lost connection included."""
+    when the transaction ends, a lost connection included. With `wait_s`, the wait for it is at most that long (`lock_timeout`, which
+    bounds an advisory lock's wait too): past it the lock's statement fails with `LOCK_TIMED_OUT` (`lock_timed_out`), so a holder
+    whose session never ends cannot hold every later job for good (ADR-0056 amendment 16)."""
     with engine.connect() as connection, connection.begin():
+        if wait_s is not None:
+            connection.execute(text("SELECT set_config('lock_timeout', :wait, true)"), {"wait": f"{max(1, round(wait_s * 1000))}ms"})
         connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": NAMING_LOCK})
         yield
 
 
-def sweep_stale(engine: Engine, now: dt.datetime, *, silent_after: dt.timedelta, queued_after: dt.timedelta) -> list[tuple[uuid.UUID, dict]]:
+def lock_timed_out(error: BaseException) -> bool:
+    """Whether a database error is a lock's wait that ran past `lock_timeout` (`naming_lock`)."""
+    original = getattr(error, "orig", None)
+    return LOCK_TIMED_OUT in (getattr(original, "sqlstate", None), getattr(original, "pgcode", None))
+
+
+def sweep_stale(engine: Engine, now: dt.datetime, *, silent_after: dt.timedelta, queued_after: dt.timedelta,
+                overran_after: dt.timedelta | None = None) -> list[tuple[uuid.UUID, dict]]:
     """Stop the jobs nothing will finish: a running job whose container has sent no heartbeat for `silent_after` (the container is
-    gone), and a job queued longer than `queued_after` (its message was lost or ran out of retries). Returns each stopped job's id and
-    inputs, read in the same statement that stops it, so whoever swept it removes what it left beside its row (ADR-0170)."""
+    gone), a job queued longer than `queued_after` (its message was lost or ran out of retries), and, with `overran_after`, a solver's
+    running job claimed longer ago than that, however fresh its heartbeat: past the most a job may run, its solver kept beating but
+    did not end it (ADR-0056 amendment 16). A running row with no heartbeat is a local job's and is never swept. Returns each stopped
+    job's id and inputs, read in the same statement that stops it, so whoever swept it removes what it left beside its row (ADR-0170)."""
     with Session(engine) as session:
         silent = session.execute(update(JobRow).where(JobRow.state == "running", JobRow.heartbeat_at.is_not(None), JobRow.heartbeat_at < now - silent_after)
                                  .values(state="stopped", finished_at=now, message=f"the solver running this job stopped answering for "
                                                                                    f"{silent_after.total_seconds():g} s, so it did not finish; start it again")
                                  .returning(JobRow.id, JobRow.inputs)).all()
+        overran = [] if overran_after is None else session.execute(
+            update(JobRow).where(JobRow.state == "running", JobRow.heartbeat_at.is_not(None),
+                                 func.coalesce(JobRow.claimed_at, JobRow.started_at) < now - overran_after)
+            .values(state="stopped", finished_at=now, message=f"this job ran for more than {overran_after.total_seconds() / 60:g} minutes, longer than "
+                                                              "any job may run, and its solver did not end it, so it did not finish; start it again")
+            .returning(JobRow.id, JobRow.inputs)).all()
         waiting = session.execute(update(JobRow).where(JobRow.state == "queued", JobRow.started_at < now - queued_after)
                                   .values(state="stopped", finished_at=now, message=f"no solver took this job up in {queued_after.total_seconds() / 60:g} minutes; "
                                                                                     "start it again")
                                   .returning(JobRow.id, JobRow.inputs)).all()
         session.commit()
-        return [(job_id, inputs) for job_id, inputs in (*silent, *waiting)]
+        return [(job_id, inputs) for job_id, inputs in (*silent, *overran, *waiting)]
 
 
 def queue_position(engine: Engine, job_id: uuid.UUID, queued_at: dt.datetime) -> int:
