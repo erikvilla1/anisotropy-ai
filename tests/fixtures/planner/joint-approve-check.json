@@ -104,6 +104,8 @@
   },
   "length": 24.0,
   "divisions": 1,
+  "width": null,
+  "total": null,
   "adhesives": [
    {
     "name": "paste",
@@ -363,6 +365,7 @@
      ]
     },
     "elastic_limit_load": 199.81463615217476,
+    "elastic_limit_total": null,
     "at_limit": {
      "load": 199.81463615217476,
      "peak_shear": {

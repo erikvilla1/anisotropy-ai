@@ -382,3 +382,46 @@ def test_each_persons_coupons_are_stored_restored_and_pruned_apart(tmp_path):
     assert {p.name: (p / "C-1" / "ours" / "C-1.toml").read_text(encoding="utf-8") for p in owners.iterdir()} == {MINE: "mine", THEIRS: "theirs"}
     assert storage.restore_owners(store, owners) == (0, 2) and not list((tmp_path / "fresh").rglob("escape.txt"))
     assert storage.restore_owners(MemoryStore(), tmp_path / "none") == (0, 0)
+
+
+def test_one_file_fetched_by_several_readers_at_once_is_found_whole_or_not_at_all(tmp_path):
+    # ADR-0181 amendment 3: places asked of one result at once each fetched its fields onto the same name; one fetch's decoded copy was
+    # moved away under another, which then found no file (a 404 for a result that was there)
+    import gzip as gz
+    import threading
+    import time
+
+    from anisotropy_api.storage import fetch_whole
+
+    whole = json.dumps({"values": list(range(20000))}).encode()
+
+    class SlowGzipStore(MemoryStore):
+        def get(self, key, path):  # the bytes as stored, gzipped, written in two halves with a pause between
+            packed = gz.compress(self.objects[key][0])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("wb") as out:
+                out.write(packed[: len(packed) // 2])
+                out.flush()
+                time.sleep(0.05)
+                out.write(packed[len(packed) // 2:])
+
+    store = SlowGzipStore()
+    store.objects["coupons/a/jobs/b/fields.json"] = (whole, "application/json", None)
+    cached = tmp_path / "stored" / "fields" / "fields.json"
+    seen, failed = [], []
+
+    def reader():
+        try:
+            if not cached.is_file():
+                fetch_whole(store, "coupons/a/jobs/b/fields.json", cached)
+            seen.append(cached.read_bytes())
+        except Exception as exc:  # noqa: BLE001  (any failure is the fault this test guards against)
+            failed.append(exc)
+
+    threads = [threading.Thread(target=reader) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not failed and len(seen) == 6 and all(s == whole for s in seen)
+    assert sorted(p.name for p in cached.parent.iterdir()) == ["fields.json"]  # no part left beside it

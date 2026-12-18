@@ -208,3 +208,29 @@ test("the check is said with each of its three things apart, and a model that do
   assert.equal(off.heading, "The model does not agree with the hand answer under its own assumptions");
   assert.match(off.lines[0], /Largest difference: 4 %, where 1 % is allowed/);
 });
+
+test("asked which adhesive gives the higher load, the answer names it first, and with several the highest is always said beside the lowest (ADR-0184 amendment 8)", () => {
+  // Test values only: the example's joint with a second, made-up adhesive, answered by the page's own fixture of two adhesives.
+  const two: { report: JointReport } = JSON.parse(readFileSync("tests/fixtures/joint/example-two-adhesives.json", "utf8"));
+  const limits = two.report.adhesives.map((a) => Math.abs(a.elastic_limit_load as number));
+  assert.equal(limits.length, 2);
+  assert.notEqual(limits[0], limits[1]);
+  const high = limits[0] > limits[1] ? 0 : 1, low = 1 - high;
+  const name = (i: number) => two.report.adhesives[i].name ?? `adhesive ${i + 1}`;
+  for (const ask of ["for each adhesive, what is the elastic limit load, and which gives the higher load?", "which of the two has the highest elastic limit?",
+    "compare the two adhesives: which one is better on limit load?", "Which adhesive takes more load before its limit"]) {
+    const said = jointAnswer("limit", two.report, ask);
+    assert.match(said.heading.toLowerCase(), new RegExp(`^${name(high).toLowerCase()} has the highest elastic limit load, `), ask);
+    assert.match(said.lines.join(" "), new RegExp(`The highest elastic limit is ${name(high)}'s`), ask);
+    assert.match(said.lines.join(" "), new RegExp(`lowest elastic limit is ${name(low)}'s`, "i"), ask);
+  }
+  for (const ask of ["which adhesive reaches its elastic limit first?", "which has the lower limit load?"]) {
+    assert.match(jointAnswer("limit", two.report, ask).heading.toLowerCase(), new RegExp(`^${name(low).toLowerCase()} has the lowest elastic limit load, `), ask);
+  }
+  // asked without a which, the heading is as before, and both ends are still in the lines
+  const plain = jointAnswer("limit", two.report, "what are the elastic limit loads?");
+  assert.equal(plain.heading, "Each adhesive's elastic limit load");
+  assert.match(plain.lines.join(" "), /The highest elastic limit is /);
+  // one adhesive has no highest to name
+  assert.doesNotMatch(jointAnswer("limit", EXAMPLE.report, "which gives the higher load?").lines.join(" "), /highest/);
+});

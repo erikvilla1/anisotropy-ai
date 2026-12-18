@@ -2577,11 +2577,33 @@ class RepairApproveOutput(Contract):
     run_id: str | None = None
 
 
+STEP_NOTE_LIMIT = 400  # the characters a reported step's note keeps
+
+
+def note_within(note: str) -> str:
+    """A step's note kept to `STEP_NOTE_LIMIT` characters: a longer one is cut after the last whole word that fits and ends with an
+    ellipsis, so a long line (a second solver's list of values) is kept, shortened, and never refuses the report (ADR-0144 amendment 22)."""
+    if len(note) <= STEP_NOTE_LIMIT:
+        return note
+    cut = note[:STEP_NOTE_LIMIT - 1]
+    space = cut.rfind(" ")
+    if space > STEP_NOTE_LIMIT // 2:
+        cut = cut[:space]
+    return cut.rstrip(" ,;:.") + "\u2026"
+
+
 class StepReport(Contract):
-    """A step the page carries (`run`, `qa`, `answer`) reported as it goes: its state and a note of at most 400 characters."""
+    """A step the page carries (`run`, `qa`, `answer`) reported as it goes: its state and a note, a longer one kept to its first
+    `STEP_NOTE_LIMIT` characters (ADR-0144 amendment 22): a report refused for its note's length left its step planned and the plan
+    waiting on it for good."""
 
     state: Literal["running", "done", "failed", "skipped"]
-    note: Annotated[str, Field(max_length=400)] | None = None
+    note: Annotated[str, Field(max_length=STEP_NOTE_LIMIT)] | None = None
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _note_kept_short(cls, note: Any) -> Any:
+        return note_within(note) if isinstance(note, str) else note
 
 
 class PartPlanRequest(PlanRequest):

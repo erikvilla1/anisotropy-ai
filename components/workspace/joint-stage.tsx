@@ -3,8 +3,8 @@
 import { useMemo, useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
-  adherendName, adhesiveLine, adhesiveName, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline, meshesTable, NOT_A_STRENGTH,
-  stateOf, stepLoadsTable,
+  adherendName, adhesiveLine, adhesiveName, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline, jointTotals, meshesTable,
+  NOT_A_STRENGTH, stateOf, stepLoadsTable,
   type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointState, type JointTable, type JointTableShown,
 } from "@/lib/joint";
 import { readSolidView } from "@/lib/joint-solid";
@@ -312,6 +312,7 @@ function Answer({ answer, stale, problem, checked }: { answer: JointAnswer; stal
           {report.adhesives.map((a, i) => (
             <p key={i} className="cv-answer-note" data-testid="joint-adhesive-line">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}{adhesiveLine(a, report)}.</p>
           ))}
+          {jointTotals(report) ? <p className="cv-answer-note" data-testid="joint-totals">{jointTotals(report)}.</p> : null}
           {limits ? <p className="cv-answer-note" data-testid="joint-not-strength">{NOT_A_STRENGTH}</p> : null}
           {said ? <p className="cv-answer-note" data-testid="joint-check-line">{said.heading}.</p> : null}
           <div className="cv-answer-actions">

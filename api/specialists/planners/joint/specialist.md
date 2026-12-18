@@ -22,7 +22,9 @@ order: a sentence that states the joint or any part of it in values is one descr
 and only the values the sentence writes; whole is true when the sentence states a joint of its own rather than a change to the
 joint as it stands, and then nothing of the joint as it stands is kept. Then one answer for each question it asks about the
 result. When the sentence asks for the hand answer to be checked by a finite element or 3D model of the joint, plan one check
-step, with the width and the three Poisson's ratios it writes; a sentence that does not ask for such a check gets none. A thickness the sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. Give a
+step, with the width and the three Poisson's ratios it writes; a sentence that does not ask for such a check gets none. A thickness the sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. A load
+the sentence gives as a total force on a stated width is stated as that force and that width, each as written, and never
+divided out by you; a load it gives per unit width is stated as that load, and the width too where the sentence writes one. Give a
 step's own modulus only where the sentence gives one for that step. Name an adherend or an adhesive only in words the sentence
 writes, and with what it is made of. State the units when the sentence works in another unit system than the joint's. Copy each
 number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it

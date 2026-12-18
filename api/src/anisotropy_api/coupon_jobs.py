@@ -69,7 +69,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .processes import OWN_GROUP, run_tool, stop_tool
 from .records import (EVERYONE, claim_coupon, claim_job, coupon_owners, coupons_of, fetch_job, insert_job, insert_qa_checks, jobs_started_since, list_jobs, naming_lock,
                       qa_rows, queue_position, running_job_of, sweep_stale, update_job)
-from .storage import ObjectStore, content_type, input_key, job_output_key, owner_key, store_file, store_folder, store_job, sync
+from .storage import ObjectStore, content_type, fetch_whole, input_key, job_output_key, owner_key, store_file, store_folder, store_job, sync
 
 REPO = Path(__file__).resolve().parents[3]
 FEA = REPO / "fea"
@@ -1095,8 +1095,8 @@ class CouponJobs:
             raise KeyError(", ".join(sorted(outputs)) or "no file yet")
         if job.folder is None and self.store is not None and key in job.stored and key != "package":  # read back from its row: from the store
             cached = self._folder() / str(job.id) / "stored" / key / Path(job.stored[key]).name
-            if not cached.is_file():
-                self.store.get(job.stored[key], cached)
+            if not cached.is_file():  # several places asked of one result at once each fetch it whole (ADR-0181 amendment 3)
+                fetch_whole(self.store, job.stored[key], cached)
             return cached
         if key == "package":
             return self.package_archive(job)

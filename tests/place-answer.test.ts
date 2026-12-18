@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { asksPlace, hasHole, placeShown } from "../lib/place-answer";
+import { asksPlace, hasHole, placeAsked, placeShown } from "../lib/place-answer";
 import { readPlaceReading } from "../lib/studio-api";
 import { bannedIn } from "../lib/studio-copy";
 
@@ -82,4 +82,16 @@ test("a value at a height says where through the thickness it was read; at an in
   assert.ok(both.kind === "values" && both.heading === "Ply stress along x: −8.25 MPa on ply 3's top face, −1.5 MPa on ply 4's bottom face");
   const named = placeShown(reading({ value: 12.5, ply: "ply 3, top face" }));
   assert.ok(named.kind === "values" && named.basis.includes(", in ply 3, top face, in the model's axes"));
+});
+
+test("a plan's answer step asks the place reader with the numbers its quote writes and the question left out (ADR-0181 amendment 5)", () => {
+  // made up: the planner's question dropped the bracketed coordinate the engineer wrote
+  const asked = placeAsked("What is the shear stress at the right edge on the mid-plane?",
+    "the shear stress tau_yz on the right edge x = 300 (y = 75 mm), mid-plane");
+  assert.equal(asked, "What is the shear stress at the right edge on the mid-plane? (as written: the shear stress tau_yz on the right edge x = 300 (y = 75 mm), mid-plane)");
+  assert.ok(asksPlace(asked));
+  // every number already in the question, or no quote: the question alone
+  assert.equal(placeAsked("What is the deflection at x = 300, y = 75?", "deflection at x = 300 and y = 75"), "What is the deflection at x = 300, y = 75?");
+  assert.equal(placeAsked("How far does the middle move?", null), "How far does the middle move?");
+  assert.equal(placeAsked("How far does the middle move?", "how far the middle moves"), "How far does the middle move?");
 });

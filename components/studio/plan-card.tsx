@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Circle, CircleAlert, LoaderCircle, Minus, X } from "lucide-react";
 import { answerResult, readPlace, readResultRequest, reportPlanStep, type Plan, type StepState } from "@/lib/studio-api";
-import { asksPlace, placeShown, placeStepAnswer } from "@/lib/place-answer";
+import { asksPlace, placeAsked, placeShown, placeStepAnswer } from "@/lib/place-answer";
+import { asksTrust, trustAnswer, trustOf } from "@/lib/trust-answer";
 import { resultOffer } from "@/lib/result-question";
 import { answersDue, planCase, planCount, planDrawing, planPastJobs, stepsToReport, stepViews, type StepView } from "@/lib/plan-steps";
 import { qaNote, qaReady, readQa, type QaReading } from "@/lib/plan-qa";
@@ -109,6 +110,14 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
       given({ state: "running", heading: null, more: [], note: null });
       const facts = factsOf(run.explanation);
       const question = answerStep.question ?? plan.ask;
+      // how far the result can be trusted: the chat's own answer from the run's study of its mesh and what the model leaves out, the
+      // same words the chat gives, with no model (ADR-0099 amendment 7)
+      if (asksTrust(question)) {
+        const meshLine = readQa({ result: job?.result ?? null }, results).checks.find((c) => c.id === "mesh") ?? null;
+        const said = trustAnswer(trustOf(results, job?.result ?? null, false, meshLine, printed), printed, question);
+        given({ state: "done", heading: said.title, more: said.lines, note: null });
+        continue;
+      }
       // no answer in words: the run's own reading of the question where it asks for the reaction, a displacement or the modulus, else
       // the verdict beside its number as before (ADR-0144 amendment 16)
       const fallback = () => plannedAnswer(question, results, printed);
@@ -121,8 +130,9 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
       // a question of a value at a place ("the stress concentration factor at the hole") is read as a place and answered by the API's
       // reader from the run's stored result (ADR-0181 amendment 1); anything else, or a place not read, is answered in words as before
       const runId = flow.job;
-      if (!apiBaseUrl || !runId || !asksPlace(question)) { void inWords(); continue; }
-      readResultRequest(apiBaseUrl, resultOffer(results, question, null))
+      const atPlace = placeAsked(question, answerStep.quote); // the place's numbers as the engineer wrote them (ADR-0181 amendment 5)
+      if (!apiBaseUrl || !runId || !asksPlace(atPlace)) { void inWords(); continue; }
+      readResultRequest(apiBaseUrl, resultOffer(results, atPlace, null))
         .then(async (reading) => {
           const r = reading.request;
           if (r?.kind !== "place" || !r.place || !r.quantity) return inWords();

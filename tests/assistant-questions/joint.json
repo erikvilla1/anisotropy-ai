@@ -83,6 +83,24 @@
    "source": "bonded joints offered directly, ADR-0184 amendment 2, 2026-12-08"
   },
   {
+   "ask": "which adhesive gives the higher elastic limit load?",
+   "kind": "which",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-answer",
+   "answer": {
+    "kind": "answer",
+    "heading": "386.1 N/mm, the elastic limit load",
+    "says": [
+     "its elastic limit is 386.1 N/mm"
+    ],
+    "never": [
+     "highest elastic limit is"
+    ]
+   },
+   "source": "with one adhesive there is no higher to name; with several the answer names it first (tests/joint-chat.test.ts), ADR-0184 amendment 8, 2026-12-15"
+  },
+  {
    "ask": "Is the adhesive still elastic at this load?",
    "kind": "yes-no",
    "style": "plain",
@@ -558,6 +576,62 @@
     "judge": "A describe step, not whole, that sets stations.divisions from the word 'middle' (2 parts, so each step's ends and middle are reported), then answer steps: the shear stress at every station, and what the calculation leaves out. Nothing listed as not offered."
    },
    "source": "places along every step and what the calculation leaves out, ADR-0184 amendment 7, 2026-12-15"
+  },
+  {
+   "ask": "the joint is 30 mm wide and carries 6 kN in tension. is the adhesive still elastic?",
+   "kind": "change",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "A describe step, not whole, that states applied.force 6 kN and applied.width 30 mm, each copied as written and never divided out by the plan (no applied.load of 200 N/mm, a number the sentence does not write); the server's line shows the load 6 kN on a width of 30 mm with 200 N/mm beside it. Then an answer step asking whether the adhesive is still elastic. No question back for the load per unit width."
+   },
+   "source": "a load stated as a force on a width, and a load unit in words, ADR-0184 amendment 9, 2026-12-15"
+  },
+  {
+   "ask": "set the load to 180 N per mm of width",
+   "kind": "change",
+   "style": "units",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "tools": [
+      "describe"
+     ]
+    },
+    "judge": "One describe step setting applied.load to 180 with the unit as the sentence writes it (N per mm, or N per mm of width); the plan is kept, not refused for its unit, and the server's line shows the load 180 N/mm"
+   },
+   "source": "a load stated as a force on a width, and a load unit in words, ADR-0184 amendment 9, 2026-12-15"
+  },
+  {
+   "ask": "its 2 in wide and pulled with 1100 pounds, whats the largest shear stress",
+   "kind": "change",
+   "style": "loose",
+   "page": "joint",
+   "route": "joint-plan",
+   "offline": "joint-help",
+   "live": {
+    "plan": {
+     "state": "proposed",
+     "has": [
+      "describe",
+      "answer"
+     ]
+    },
+    "judge": "A describe step stating applied.force 1100 pounds and applied.width 2 in as written, not a load per inch worked out by the plan; the units may be set to an inch system or left; then an answer step for the largest shear stress. No question back for the load per unit width."
+   },
+   "source": "a load stated as a force on a width, and a load unit in words, ADR-0184 amendment 9, 2026-12-15"
   }
  ]
 }
