@@ -159,13 +159,29 @@ def question_schema(quantities: list[str], regions: list[str], hole: bool = Fals
     }
 
 
+def fibres_of(angle: Any) -> str:
+    """Where a ply's fibres lie, in words: the page counts a ply's angle from y, the length (ADR-0065), so 0 is along y and 90 along x.
+    The model reads a ply named by the direction of its fibres ("the ply with fibres along y") from these words, never from a count of
+    its own (ADR-0100 amendment 4)."""
+    try:
+        a = Decimal(str(angle))
+    except ArithmeticError:
+        return "at an angle the page could not read"
+    a = (a + 90) % 180 - 90  # a fibre has no arrow: into [-90, 90)
+    if a == 0:
+        return "along y, the length"
+    if a == -90:
+        return "along x, the width"
+    return f"at {_written(abs(a))} degrees from y, the length, turned {'counterclockwise' if a > 0 else 'clockwise'}"
+
+
 def model_view(message: str, quantities: list[str], plies: list[dict[str, Any]], gauge: bool, picked: bool, hole: bool = False) -> dict[str, Any]:
     """What the model may see: the message, the quantities and regions on offer in words, the plies with their angles, whether an
     element is clicked, and the places a value may be read at (a hole's only where the model has one). No result, no file, no name, note
     or source (R-11), no size of the model, and no region the engineer named."""
     regions = [key for key in REGIONS if key != "gauge" or gauge]
     return {"message": message, "quantities": [{"key": key, "words": QUANTITIES[key]} for key in quantities],
-            "plies": [{"ply": int(p["ply"]), "angle": p["angle"]} for p in plies],
+            "plies": [{"ply": int(p["ply"]), "angle": p["angle"], "fibres": fibres_of(p["angle"])} for p in plies],
             "regions": [{"key": key, "words": REGIONS[key]} for key in regions], "element_clicked": bool(picked),
             "places": [{"key": key, "words": words} for key, words in PLACES.items() if hole or key not in HOLE_PLACES],
             "place_quantities": [{"key": key, "words": PLACE_QUANTITIES[key][1]} for key in place_quantities(hole)]}
