@@ -447,3 +447,13 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 **Decision.** Option 2, in `schemas.StepReport` (`note_within`, `STEP_NOTE_LIMIT`). It covers every plan's step report, a part's included (`PartStepReport`).
 
 **Evidence.** `api/tests/test_step_note.py`: a made-up line of 40 values is kept to 400 characters, cut after a whole word, and a short note or none is kept as written. `api/tests/test_planner_runs.py`: a QA reported with such a line ends its step and the plan reaches its end; that test fails without the change (422).
+
+## Amendment 23, 2026-12-18 (the live site allows 60 planned requests per person per day; not yet confirmed by the founder)
+
+**Context.** The cap of 30 planned requests per signed-in person per day (the Limits paragraph above) is set on the Worker in `wrangler.jsonc`. On days when one sign-in drives several live checks of the assistant, the 30 are used up before the day's work is done, and a multi-case request started near the cap would stop part-way: a five-case plate request alone keeps about seven plans. The count resets at midnight UTC.
+
+**Options.** (a) Keep 30 and wait for the reset: no change, and the work waits up to a day. (b) Raise the Worker's value to 60: one line, takes effect when the merge deploys, and one person's day is still bounded. (c) Remove the cap: rejected, the bound on one person's daily spend is the reason the cap exists. (d) Exempt one sign-in: rejected, a rule for one person is not a rule of the product.
+
+**Decision.** (b), proposed: `ANISOTROPY_AGENT_REQUESTS_PER_DAY` is "60" in `wrangler.jsonc`. The default in the code when the variable is unset stays 30, and the cap on model calls per person per day is unchanged.
+
+**Evidence.** `api/tests/test_planner.py` (the setting is read from the variable and refused when it is not a whole number of at least 1); the value itself is configuration, no evidence yet of its effect on spend.
