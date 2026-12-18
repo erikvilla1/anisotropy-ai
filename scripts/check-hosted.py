@@ -28,6 +28,7 @@ what the site answered.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import gzip
 import http.client
 import http.cookiejar
@@ -151,6 +152,22 @@ def step(text: str) -> None:
     if SUMMARY:
         with open(SUMMARY, "a", encoding="utf-8") as out:
             out.write(f"- {text}\n")
+
+
+def where(job: dict) -> str:
+    """Where a coupon job got to, from its status: when it was filed and when a solver took it up, the stage the tool reached, and the
+    seconds of each phase so far (the solver's own: the input fetched, the coupons brought level with the store, the wait for the
+    naming lock, the gate; then the tool's stages). A job that stalls is placed by what is missing (ADR-0056 amendment 17)."""
+    filed, claimed = job.get("started_at"), job.get("claimed_at")
+    took = ""
+    if filed and claimed:
+        try:
+            took = f", {(dt.datetime.fromisoformat(claimed) - dt.datetime.fromisoformat(filed)).total_seconds():.0f} s after it was filed"
+        except ValueError:
+            took = ""
+    timings = ", ".join(f"{name} {seconds:g}" for name, seconds in (job.get("timings") or {}).items()) or "none yet"
+    return (f"  the job was filed at {filed}, taken up by a solver at {claimed or 'no time yet'}{took}; stage {job.get('stage')}; "
+            f"its seconds so far: {timings}")
 
 
 def fail(text: str) -> int:
@@ -340,6 +357,7 @@ def main() -> int:
         while job["state"] in ("queued", "running"):
             if time.monotonic() > deadline:
                 print("\n".join(job.get("log_tail") or []))
+                print(where(job), flush=True)
                 return fail(f"the coupon job is still {job['state']} after {args.timeout:.0f} s (stage {job.get('stage')})")
             time.sleep(3.0)
             try:
@@ -357,6 +375,7 @@ def main() -> int:
                 print(f"  {result_at:6.1f} s  result: {job['result']}", flush=True)
         # A release replaces the solvers' containers while the check runs: the solver that runs the job is stopped and ends it with
         # these words (ADR-0056 amendment 16). That is the rollout, not a fault of the site, so the job is started again, a few times.
+        print(where(job), flush=True)
         if job["state"] == "stopped" and SHUT_DOWN_WORDS in (job.get("message") or "") and restarts < SHUT_DOWN_RESTARTS:
             restarts += 1
             print(f"  the job's solver was shut down by the rollout before the job ended; started again ({restarts} of {SHUT_DOWN_RESTARTS})", flush=True)
