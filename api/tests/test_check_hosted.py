@@ -111,10 +111,11 @@ def _handler(site: Site):
                     return self._answer(200, FIELDS, "application/json", given)
                 return self._answer(307, extra=[*given, ("location", f"http://{self.headers['Host']}/store/fields.json?X-Amz-Signature=x")])
             if self.path == "/api/v1/coupon-jobs/j1":
+                filed = {"started_at": "2026-12-18T21:55:20+00:00", "claimed_at": "2026-12-18T21:55:31+00:00", "timings": {"restore_s": 12.0}}
                 if site.jobs <= len(site.endings):
                     state, message = site.endings[site.jobs - 1]
-                    return self._json(200, {"job_id": "j1", "state": state, "stage": None, "result": None, "message": message}, given)
-                return self._json(200, {"job_id": "j1", "state": "done", "stage": None, "result": {"fpf": 1.0}}, given)
+                    return self._json(200, {"job_id": "j1", "state": state, "stage": None, "result": None, "message": message, **filed}, given)
+                return self._json(200, {"job_id": "j1", "state": "done", "stage": None, "result": {"fpf": 1.0}, **filed}, given)
             return self._answer(404)
 
         def do_GET(self):
@@ -343,3 +344,13 @@ def test_a_job_shut_down_every_time_or_stopped_for_another_reason_fails_the_chec
 
 def test_the_shutdown_s_words_are_the_api_s_own():
     assert check.SHUT_DOWN_WORDS in SHUT_DOWN
+
+
+def test_the_check_says_where_its_job_got_to_whatever_its_end(run):
+    """ADR-0056 amendment 17: when the job was filed and taken up, its stage and the seconds of each phase so far, so a job that stalls
+    is placed by what is missing; for a job that ended well too."""
+    code, out, _ = run(Site(endings=[("stopped", "this job ran for more than 14 minutes")]))
+    assert code == 1 and "taken up by a solver at 2026-12-18T21:55:31+00:00, 11 s after it was filed" in out and "restore_s 12" in out, out
+    code, out, _ = run(Site())
+    assert code == 0 and "its seconds so far: restore_s 12" in out, out
+    assert check.where({"started_at": None, "claimed_at": None}).endswith("taken up by a solver at no time yet; stage None; its seconds so far: none yet")

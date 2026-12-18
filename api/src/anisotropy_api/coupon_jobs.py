@@ -69,7 +69,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from .processes import OWN_GROUP, run_tool, stop_tool
 from .records import (EVERYONE, claim_coupon, claim_job, coupon_owners, coupons_of, fetch_job, insert_job, insert_qa_checks, jobs_started_since, list_jobs,
                       lock_timed_out, naming_lock, owns_job, qa_rows, queue_position, running_job_of, sweep_stale, update_job, write_own_job)
-from .storage import ObjectStore, content_type, fetch_whole, input_key, job_output_key, owner_key, store_file, store_folder, store_job, sync
+from .storage import ObjectStore, Stopped, content_type, fetch_whole, input_key, job_output_key, owner_key, store_file, store_folder, store_job, sync
 
 REPO = Path(__file__).resolve().parents[3]
 FEA = REPO / "fea"
@@ -1342,9 +1342,14 @@ class CouponJobs:
             return self._solve_wing(job), None
         argument = source
         started = time.monotonic()
+
+        def stopped() -> bool:  # the per-job limit, the solver shutting down or a row taken: the copies below end, not the job's wait
+            return job.stop_reason is not None
+
         if "/" in source:  # an object key: the form or the values as sent, filed by the API's container
             argument = str(job.folder / Path(source).name)
             self.store.get(source, Path(argument))
+            job.timings["input_s"] = round(time.monotonic() - started, 1)
         # This container's coupons are the store's, nothing else: a warm solver fetches only what changed since its last job and deletes
         # what the store no longer holds, where wiping the disk first fetched every coupon on every job (ADR-0056 amendment 9). The bulk
         # of it outside the lock; only what changes meanwhile is fetched under it. The coupons are the job's owner's (ADR-0106): the
@@ -1355,7 +1360,10 @@ class CouponJobs:
         for left in (sorted(self.owners_root.iterdir()) if self.owners_root.is_dir() else []):
             if left != coupons:
                 shutil.rmtree(left, ignore_errors=True)
-        sync(self.store, coupons, prune=True, owner=owner)
+        try:  # a stop reaches the copy too (ADR-0056 amendment 17): a copy that stalls never keeps a stopped job running
+            sync(self.store, coupons, prune=True, owner=owner, stop=stopped)
+        except Stopped:
+            return {"status": "stopped", "message": job.stop_reason, "coupon": None, "attempt": None, "outputs": {}}, None
         job.timings["restore_s"] = round(time.monotonic() - started, 1)
         result, gate = job.folder / "outcome.json", job.folder / GATE
         args = [*self.command, argument, *options, "--result", str(result), "--progress", str(job.folder / PROGRESS), "--gate", str(gate)]
@@ -1375,7 +1383,7 @@ class CouponJobs:
                     with naming_lock(self.table, NAMING_WAIT_S):
                         job.timings["lock_wait_s"] = round(time.monotonic() - started, 1)
                         started = time.monotonic()
-                        sync(self.store, coupons, owner=owner)
+                        sync(self.store, coupons, owner=owner, stop=stopped)
                         if first == "unnamed":
                             open_gate(gate, GATE_GO)
                         waiting = self._at_gate(job, process)
@@ -1386,6 +1394,9 @@ class CouponJobs:
                     waiting = (f"waiting: another job held the naming of coupons for more than {NAMING_WAIT_S:g} s; this one goes back to the "
                                "queue and runs shortly")
                     open_gate(gate, waiting)  # the tool, held before it named its coupon, is refused there and ends
+                except Stopped:  # stopped under the lock: the stop has ended the tool already; the naming lock is let go on the way out
+                    process.wait()
+                    return {"status": "stopped", "message": job.stop_reason, "coupon": None, "attempt": None, "outputs": {}}, None
             if waiting is not None:
                 process.wait()
                 return {}, waiting

@@ -701,6 +701,47 @@ def test_a_solver_that_shuts_down_ends_the_row_of_a_job_that_does_not_end_in_tim
     assert job.outcome["message"] == coupon_jobs.SHUT_DOWN
 
 
+
+class ListingStore(MemoryStore):
+    """A store whose first listing hangs until let go, as a bucket that answers slowly does; it shares its objects with another store
+    and counts its fetches."""
+
+    def __init__(self, objects):
+        super().__init__()
+        self.objects = objects
+        self.waiting, self.go = threading.Event(), threading.Event()
+        self.fetched = 0
+
+    def tags(self, prefix):
+        if not self.waiting.is_set():
+            self.waiting.set()
+            self.go.wait(30)
+        return super().tags(prefix)
+
+    def get(self, key, path):
+        self.fetched += 1
+        super().get(key, path)
+
+
+def test_a_job_stopped_while_its_solver_fetches_its_coupons_ends_with_the_stop_and_never_starts_its_tool(queue, monkeypatch):
+    """ADR-0056 amendment 17: the stop reaches a solver's copy of the coupons from the store, which runs before the tool and which a
+    stop did not end before: the files not yet fetched are not, and the job ends with the stop's reason without its tool."""
+    front, solver, _, store, table, tmp_path = queue
+    assert solving(solver, uuid.UUID(queued("IM7-UNT-L1")), monkeypatch).state == "done"  # a coupon in the store, for a cold solver to fetch
+    listing = ListingStore(store.objects)
+    cold = CouponJobs(front.command, front.recorder, tmp_path / "cold" / "jobs", store=listing, table=table, local_root=tmp_path / "cold" / "coupons",
+                      role="solver")
+    monkeypatch.setenv("STAND_IN_ROOT", str(cold.local_root))
+    job_id = uuid.UUID(queued("IM7-UNT-L1"))
+    job = cold.take(job_id)
+    assert listing.waiting.wait(10), "the solver never listed the store's coupons"
+    cold.stop(job_id, "the job ran longer than 12 minutes, the per-job limit")
+    listing.go.set()
+    held_until(job, lambda: job.state == "stopped" and fetch_job(table, job_id).state == "stopped", "stopped, here and on its row")
+    row = fetch_job(table, job_id)
+    assert row.message == "the job ran longer than 12 minutes, the per-job limit" and job.process is None and listing.fetched == 0
+    assert "restore_s" not in job.all_timings()  # the copy did not end, so no time is given for it
+
 def test_a_job_that_waits_too_long_for_the_naming_lock_goes_back_to_the_queue_and_runs_later(queue, monkeypatch):
     """ADR-0056 amendment 16: no stop reaches a wait for the naming lock, so the wait is bounded (NAMING_WAIT_S); past it the job goes
     back to the queue with the reason, and runs once the lock is free."""
