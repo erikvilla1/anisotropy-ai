@@ -349,6 +349,21 @@ def test_a_total_force_on_a_width_is_divided_out_by_the_engine_and_the_answer_gi
     assert in_pounds["adhesives"][0]["elastic_limit_total"] == pytest.approx(2 * in_pounds["adhesives"][0]["elastic_limit_load"], rel=1e-9)
 
 
+def test_the_limit_is_given_beside_the_load_stated_as_a_factor_a_share_and_a_difference():
+    # amendment 10: "what is the reserve over the load?" and "by what factor is the load under the limit?" are answered with numbers
+    answer = joint_report(joint_from_dict(joint()))["adhesives"][0]
+    limit, load = answer["elastic_limit_load"], answer["at_load"]["load"]
+    assert answer["reserve"] == {"factor": pytest.approx(limit / load), "percent": pytest.approx((limit / load - 1) * 100),
+                                 "above": pytest.approx(limit - load)}
+    over = joint_report(joint_from_dict(joint(applied={"load": 2 * limit})))["adhesives"][0]["reserve"]
+    assert over["factor"] == pytest.approx(0.5) and over["percent"] == pytest.approx(-50) and over["above"] == pytest.approx(-limit)
+    unloaded = joint()
+    del unloaded["applied"]
+    assert joint_report(joint_from_dict(unloaded))["adhesives"][0]["reserve"] is None
+    pulled = joint_report(joint_from_dict(joint(applied={"load": -load})))["adhesives"][0]["reserve"]  # a load's sense changes nothing
+    assert pulled["factor"] == pytest.approx(limit / load)
+
+
 def test_a_width_is_kept_beside_the_load_and_converted_with_it():
     both = describe_joint(joint(), [said("applied.load", 200, "N/mm"), said("applied.width", 1, "in")])
     assert both["applied"] == {"load": 200.0, "width": 25.4}

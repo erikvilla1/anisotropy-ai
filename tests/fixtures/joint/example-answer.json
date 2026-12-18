@@ -544,6 +544,11 @@
     },
     "elastic_limit_load": 386.1251027484589,
     "elastic_limit_total": null,
+    "reserve": {
+     "factor": 1.5445004109938356,
+     "percent": 54.45004109938356,
+     "above": 136.12510274845891
+    },
     "at_limit": {
      "load": 386.1251027484589,
      "peak_shear": {

@@ -134,6 +134,17 @@ def test_a_change_keeps_the_rest_and_a_thickness_in_plies_is_multiplied_out_by_t
 PLACES_ASK = "report the bondline's shear at the ends and the middle of each step, and at the quarter points if that is easy"
 
 
+@pytest.mark.parametrize("written", ["mid-length", "midway", "half-way"])
+def test_other_words_for_the_middle_of_every_step_set_its_two_parts(written):
+    # amendment 10: "at its mid-length" is the middle of every step, as "the middle" is; the word is still the sentence's
+    ask = f"give the shear stress at both ends of each step and at its {written}"
+    raw = plan(step("describe", ask, stated=[said("stations.divisions", written)], whole=False))
+    out = checked(raw, ask)
+    assert out.ok, out.reasons
+    assert out.steps[0]["change"]["stated"] == [{"path": "stations.divisions", "value": 2, "unit": None}]
+    assert not checked(raw, "give the shear stress at both ends of each step").ok
+
+
 @pytest.mark.parametrize("written, parts", [("middle", 2), ("quarter points", 4), ("two", None), ("3", None), ("thirds", None)])
 def test_places_along_every_step_are_set_from_the_word_the_sentence_writes_for_them(written, parts):
     # "the middle of each step" is each step in two parts, as "each step in two" is (ADR-0184 amendment 7): the word is the sentence's,
@@ -147,7 +158,7 @@ def test_places_along_every_step_are_set_from_the_word_the_sentence_writes_for_t
     else:
         assert out.ok, out.reasons
         assert out.steps[0]["change"]["stated"] == [{"path": "stations.divisions", "value": parts, "unit": None}]
-    assert any(p["path"] == "stations.divisions" and "middle (2 parts)" in p["is"] for p in jp.joint_view(PLACES_ASK, held())["paths"])
+    assert any(p["path"] == "stations.divisions" and "middle, mid-length or halfway (2 parts)" in p["is"] for p in jp.joint_view(PLACES_ASK, held())["paths"])
 
 
 def test_a_value_typed_in_another_unit_is_shown_as_typed_beside_the_joints_own():
