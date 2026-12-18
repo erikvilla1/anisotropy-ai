@@ -684,20 +684,26 @@ def read_faults(attempt: dict[str, Any], key: dict[str, Any]) -> list[tuple[str,
     return out
 
 
-def solve_step_faults(job: dict[str, Any] | None) -> list[tuple[str, str]]:
-    """The solve as it ended: `job` is the solve as the page holds it (`state`, `message`, `problem`, `result`)."""
+def solve_step_faults(job: dict[str, Any] | None, ref: dict[str, Any] | None = None) -> list[tuple[str, str]]:
+    """The solve as it ended: `job` is the solve as the page holds it (`state`, `message`, `problem`, `result`). `ref`, the
+    reference (`reference`): a check the key's own model fails too (`own_failed`), such as the displacement under a point force,
+    which a shell that bends with shear moves without limit, and a settle no check of the key's own solve shows (`own_settled`
+    false), are the problem's and not the attempt's: the report step holds the values they doubt to the number or to the doubt
+    (ADR-0212 amendment 10)."""
     if job is None:
         return [("not solved", "no plan solved the part")]
     if job.get("state") != "done" or not isinstance(job.get("result"), dict):
         return [("not solved", f"the solve ended {job.get('state')}: {job.get('problem') or job.get('message')}")]
     result = job["result"]
-    out = [("check failed", f"{c.get('name')}: {c.get('says')}") for c in result.get("checks") or [] if c.get("passed") is False]
+    own = set((ref or {}).get("own_failed") or [])
+    out = [("check failed", f"{c.get('name')}: {c.get('says')}") for c in result.get("checks") or []
+           if c.get("passed") is False and c.get("name") not in own]
     names = {c.get("name") for c in result.get("checks") or [] if c.get("passed")}
     if result.get("analysis") == "frequencies":  # no load on the part: the modes' mass against the walls' stands for the balance
         return out + ([] if "mass" in names else [("check failed", "the mass the modes move was not shown to be the walls'")])
     if "equilibrium" not in names:
         out.append(("check failed", "the forces were not shown to balance"))
-    if not names & set(SETTLE_CHECKS) and not result.get("mesh_study"):
+    if not names & set(SETTLE_CHECKS) and not result.get("mesh_study") and (ref or {}).get("own_settled", True):
         out.append(("not settled", "no check shows the mesh settled"))
     return out
 
@@ -824,10 +830,15 @@ def reference(result: dict[str, Any], key: dict[str, Any], setup: dict[str, Any]
     if progressive and progressive.get("ultimate_settled") is False:  # a ply discount's ultimate load depends on the mesh it starts in
         unsettled.add("ultimate_load")
     failing = hashin if hashin is not None else {**(lowest or {}), **first}  # the first failure's ply, angle and mode
+    # the checks the key's own model fails, and whether any of its own shows the mesh settled: the solve step does not hold an
+    # attempt to what the problem itself cannot give (ADR-0212 amendment 10)
+    own_failed = sorted({str(c.get("name")) for c in result.get("checks") or [] if c.get("passed") is False})
+    own_settled = bool({c.get("name") for c in result.get("checks") or [] if c.get("passed")} & set(SETTLE_CHECKS) or result.get("mesh_study"))
     return {"numbers": numbers, "other_units": other, "ratio": ratio, "ply": failing.get("ply"), "angle": failing.get("angle_degrees"),
             "criterion": "hashin" if hashin is not None else (lowest or {}).get("criterion"), "mode": failing.get("mode"),
             "unsettled": sorted(unsettled),
-            "flagged": sorted(unsettled - set(key.get("unsettled") or [])), "cases": sweep_cases(result, key)}
+            "flagged": sorted(unsettled - set(key.get("unsettled") or [])), "cases": sweep_cases(result, key),
+            "own_failed": own_failed, "own_settled": own_settled}
 
 
 SWEPT = ("displacement", "strength_ratio", "first_ply_failure", "margin")  # what a sweep's cases each give (`part_cases.case_numbers`)
@@ -972,7 +983,7 @@ def graded(attempt: dict[str, Any], key: dict[str, Any]) -> dict[str, Any]:
     faults, lay = build_faults(built, attempt["key_model"], key["answers"]) if built.get("map") is not None else ([("part", "no part was drawn or brought in")], None)
     steps["build"] = {"reached": True, "faults": faults}
     job = attempt.get("job")
-    steps["solve"] = {"reached": job is not None, "faults": solve_step_faults(job) if job is not None else []}
+    steps["solve"] = {"reached": job is not None, "faults": solve_step_faults(job, attempt.get("reference")) if job is not None else []}
     solved = job is not None and job.get("state") == "done"
     steps["report"] = {"reached": solved, "faults": []}
     if solved:

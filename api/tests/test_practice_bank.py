@@ -309,6 +309,21 @@ def test_a_buckling_solve_shows_its_mesh_settled_by_its_lowest_factors_check_and
     assert "buckling_load" in ref["unsettled"] and "buckling_load" in ref["flagged"]
 
 
+def test_a_check_the_keys_own_model_fails_too_is_the_problems_not_the_attempts():
+    """ADR-0212 amendment 10: the displacement under a point force moves without limit in a shell that bends with shear, so the key's
+    own solve fails its displacement check too; the attempt's solve is not faulted for it, and the report step holds the value to
+    the number or the doubt. A check the key's own model passes still faults an attempt that fails it."""
+    moving = {**RESULT, "checks": [{"name": "equilibrium", "passed": True}, {"name": "displacement", "passed": False, "says": "it has not settled"}]}
+    assert kinds(bank.solve_step_faults({"state": "done", "result": moving})) == ["check failed", "not settled"]
+    own = bank.reference(moving, {"answers": ["displacement"]}, KEY_SETUP)
+    assert own["own_failed"] == ["displacement"] and own["own_settled"] is False
+    assert bank.solve_step_faults({"state": "done", "result": moving}, own) == []
+    assert "displacement" in own["flagged"]  # held to the number or the doubt at the report step
+    settled = bank.reference(RESULT, {"answers": ["displacement"]}, KEY_SETUP)
+    assert settled["own_failed"] == [] and settled["own_settled"] is True
+    assert kinds(bank.solve_step_faults({"state": "done", "result": moving}, settled)) == ["check failed", "not settled"]
+
+
 def test_a_value_only_the_solves_own_check_doubts_is_right_given_or_doubted_and_one_the_key_doubts_only_doubted():
     flagged = {**RESULT, "checks": [*RESULT["checks"][:1], {"name": "displacement", "passed": False}, *RESULT["checks"][2:]]}
     key = {"answers": ["displacement"]}
