@@ -94,9 +94,15 @@ export function jointQuestion(text: string): JointQuestion | undefined {
   return undefined;
 }
 
+/** A check of the hand answer by a model of the joint: "a finite element check", "verify it with FE", "a 3D model", "a solid model". */
+export const ASKS_CHECK = /\bfinite[- ]elements?\b|\bfea?\b|\b3[- ]?d\s+(?:model|solid|check|analysis)\b|\bsolid\s+model\b|\bcalculix\b/i;
+
 /** Who answers a message: the API's planner for a sentence that states or changes the joint, or any sentence the patterns do not read,
  * where a model reads (`modelReads`); the page for a question of the result it reads; otherwise what can be asked. */
 export function routeJointAsk(text: string, modelReads: boolean): JointAsk {
+  // a check of the hand answer by a finite element model is the planner's, whatever else the sentence names: it plans the check with
+  // the width and the Poisson's ratios stated, or asks for them (ADR-0231 amendment 4). With no model to read it, what can be asked.
+  if (ASKS_CHECK.test(text)) return modelReads ? { route: "joint-plan", text } : { route: "joint-help", text };
   const asks = jointQuestion(text);
   if (asks === "place") return { route: "joint-place", text, asks }; // asked of the engine at that place, model or not
   const bare = text.replace(/\bsteps?\s+\d+\b/gi, "step"); // "step 2" names a step, not a value

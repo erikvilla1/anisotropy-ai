@@ -4,7 +4,8 @@ joint is not a kept project: the page holds its table and sends it with the sent
 
 - The tools: `describe` (the joint, or any part of it, stated in values: each value under its path, with the unit written beside it,
   converted and multiplied out by the engine's `describe_joint`, never by the model) and `answer` (a question of the joint's result,
-  which the page answers from the engine's answer and reports, `JOINT_REPORTED`).
+  which the page answers from the engine's answer and reports, `JOINT_REPORTED`) and `check` (the hand-worked answer checked by the
+  joint's solid model, ADR-0231 amendment 4: the width and the Poisson's ratios the sentence states, which the page runs and reports).
 - `joint_view`: what the model is shown, never a name the joint holds (R-11). `joint_schema`: its answer in a fixed schema.
   `check_joint_plan`: the checks a plan passes before it is kept. `make_joint_plan`: one call and one more try (`planner.plan_with`).
 - `described`: a plan's description made by the engine, for its approval.
@@ -18,7 +19,7 @@ import re
 from typing import Any
 
 from anisotropy_engine.joint import ADHEREND_KEYS, ADHESIVE_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
-from anisotropy_engine.units import UNIT_SYSTEMS
+from anisotropy_engine.units import UNIT_SYSTEMS, to_si
 
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, plan_with, shown_numbers
 from .planner_kinds import REFUSALS, _count, _no_unit, _number, _opened, _schema, _step, _unit, repair_digest
@@ -29,7 +30,7 @@ from . import specialists, tool_list
 SPECIALIST = specialists.load("joint")
 JOINT_TOOLS = SPECIALIST.tools_offered("joint")
 JOINT_ARGS = ("stated", "whole", "question")
-JOINT_REPORTED = ("answer",)  # the server makes the description at the approval; the page answers each question
+JOINT_REPORTED = ("answer", "check")  # the server makes the description at the approval; the page answers each question and runs the check
 
 # What each path is, in the model's words: `<n>` is a step or an adhesive by its number from 1, or `all` for every one.
 PATH_WORDS = {
@@ -59,6 +60,19 @@ PATH_WORDS = {
                           "asks for places along each step: the count it writes for each step's parts, or the word it writes for "
                           "the places themselves, " + ", ".join(f"{word} ({parts} parts)" for word, parts in (("middle", 2), ("thirds", 3), ("quarter points", 4))),
 }
+
+# What a check of the hand answer by the solid model states (ADR-0231 amendment 4): what the joint's table does not hold and a solid
+# needs. A check step's paths, never a description's; every one but the adhesive's number is required, and none is assumed (ADR-0003).
+SOLID_WORDS = {
+    "solid.width": "a check step's: the width of the joint the solid models, with its unit",
+    "solid.poisson_load_in": "a check step's: the load-in adherend's Poisson's ratio",
+    "solid.poisson_load_out": "a check step's: the load-out adherend's Poisson's ratio",
+    "solid.poisson_adhesive": "a check step's: the adhesive's Poisson's ratio",
+    "solid.adhesive": "a check step's: which adhesive is checked, by its number from 1, where the sentence says; the first otherwise",
+}
+SOLID_NEEDS = {"solid.width": "the width modelled", "solid.poisson_load_in": "the load-in adherend's Poisson's ratio",
+               "solid.poisson_load_out": "the load-out adherend's Poisson's ratio", "solid.poisson_adhesive": "the adhesive's Poisson's ratio"}
+PATH_WORDS |= SOLID_WORDS
 
 JOINT_TOOL_WORDS: dict[str, tuple[str, dict[str, str]]] = tool_list.step_words("joint_planner", JOINT_TOOLS, "joint")
 
@@ -193,6 +207,75 @@ def _parts(written: str, sentence: str) -> tuple[int | None, str | None]:
     return count, None
 
 
+def _solid(entries: Any, sentence: str) -> tuple[dict[str, Any], list[str]]:
+    """A check's values as the sentence writes them: each under a path of `SOLID_WORDS`, once; the width a number with its unit as
+    written, a Poisson's ratio a number with none, from 0 to less than 0.5, the adhesive a count; every needed one there. Or why not."""
+    found: dict[str, Any] = {}
+    reasons: list[str] = []
+    for n, entry in enumerate(entries if isinstance(entries, list) else [], start=1):
+        if not isinstance(entry, dict):
+            reasons.append(f"its value {n} is not a path and a value")
+            continue
+        path, written, unit = entry.get("path"), str(entry.get("value") or "").strip(), str(entry.get("unit") or "").strip() or None
+        if path not in SOLID_WORDS:
+            reasons.append(f"{path!r} is not a value a check states; they are {', '.join(SOLID_WORDS)}")
+            continue
+        if path in found:
+            reasons.append(f"{path} is stated twice")
+            continue
+        if path == "solid.adhesive":
+            count, reason = _count(written, sentence, path)
+            if reason or unit is not None:
+                reasons.append(reason or f"{path} is a count, and takes no unit")
+            else:
+                found[path] = count
+            continue
+        value, reason = _number(written, sentence, path)
+        if reason:
+            reasons.append(reason)
+            continue
+        if path == "solid.width":
+            converted, unit_reason = _unit(unit, sentence)
+            missing = None if unit_reason else _no_unit(value, converted, sentence)
+            if unit_reason or missing:
+                reasons.append(unit_reason or missing)
+            elif value <= 0:
+                reasons.append("the width modelled must be greater than zero")
+            else:
+                found[path] = (float(value), converted)
+            continue
+        if unit is not None:
+            reasons.append(f"{path} is a ratio, and takes no unit")
+        elif not 0 <= value < 0.5:
+            reasons.append(f"{SOLID_NEEDS[path]} must be from 0 to less than 0.5, and the sentence writes {written}")
+        else:
+            found[path] = float(value)
+    left_out = [words for path, words in SOLID_NEEDS.items() if path not in found]
+    if left_out and not reasons:
+        reasons.append(f"a check by the solid model needs {', '.join(left_out)}, which the sentence does not state: ask for {'it' if len(left_out) == 1 else 'them'}, "
+                       "none is assumed")
+    return found, reasons
+
+
+def _check_change(found: dict[str, Any], table: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """A check's request in the table's own units, as `POST /v1/joints/check` takes it beside the joint, and the line that shows it;
+    a ValueError when the adhesive named is not one of the joint's or the width's unit is not a length."""
+    system = UNIT_SYSTEMS[table["units"]]
+    value, unit = found["solid.width"]
+    width = value if unit is None else to_si(value, unit, "length") / system["length"][0]
+    adhesives = table.get("adhesives") or []
+    number = found.get("solid.adhesive", 1)
+    if not 1 <= number <= len(adhesives):
+        raise ValueError(f"the joint states {len(adhesives)} adhesive(s); adhesive {number} is not one of them")
+    name = adhesives[number - 1].get("name")
+    change = {"action": "check", "adhesive": number, "width": float(f"{width:.12g}"), "poisson_load_in": found["solid.poisson_load_in"],
+              "poisson_load_out": found["solid.poisson_load_out"], "poisson_adhesive": found["solid.poisson_adhesive"]}
+    which = f"adhesive {number}" + (f", “{name}”" if name else "") if len(adhesives) > 1 else "the adhesive"
+    line = (f"Check the hand answer by a solid finite element model of the joint: {which}; width {change['width']:g} {system['length'][1]}; Poisson's ratios "
+            f"{change['poisson_load_in']:g} (load-in adherend), {change['poisson_load_out']:g} (load-out adherend), {change['poisson_adhesive']:g} (adhesive)")
+    return change, line
+
+
 def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str]:
     """A change that names an adherend or an adhesive and states not what it is made of: the name would stand beside the values of the
     one before. A joint stated whole keeps nothing, and the engine names what it lacks."""
@@ -215,7 +298,8 @@ def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str
 def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) -> Checked:
     """A joint's plan judged against the sentence and the joint it was worked out on: only the tools on offer; every quote words of the
     sentence; one description at most, first, every number in it the sentence's with its unit as written, every name the sentence's
-    words; then the answers; at most `MAX_STEPS` steps. Then the description made by the engine on the joint as it stands, which refuses
+    words; then the answers, and one check at most, its width and Poisson's ratios the sentence's, every one stated; at most
+    `MAX_STEPS` steps. Then the description made by the engine on the joint as it stands, which refuses
     it in its words when a value is missing or cannot be read."""
     out, steps = _opened(raw, sentence, shown=shown_numbers(joint_view(sentence, joint)))
     if steps is None:
@@ -248,11 +332,23 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             else:
                 planned.append((index, tool, args["question"].strip(), quote))
             continue
+        if tool == "check":
+            if args.get("question"):
+                refuse("a check asks no question: an answer step asks it")
+            elif "check" in before:
+                refuse("the joint is checked once, in one step")
+            else:
+                found, reasons = _solid(args.get("stated"), sentence)
+                for reason in reasons:
+                    refuse(reason)
+                if not reasons:
+                    planned.append((index, tool, found, quote))
+            continue
         if args.get("question"):
             refuse("a description asks no question: an answer step asks it, after the description")
             continue
         if before:
-            refuse("the joint is described once, in one step, before any answer")
+            refuse("the joint is described once, in one step, before any answer or check")
             continue
         whole = args.get("whole") is True
         entries, reasons = _stated(args.get("stated"), sentence)
@@ -269,12 +365,22 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         return out
 
     kept = []
+    stands = joint  # the joint a check is made of: the one the description leaves
     for index, tool, typed, quote in planned:
         if tool == "answer":
             kept.append(_step(0, "Report", tool, answer_line(typed), quote=quote, question=typed))
             continue
+        if tool == "check":
+            try:
+                change, line = _check_change(typed, stands)
+            except (ValueError, KeyError, TypeError) as exc:
+                out.reasons.append(f"step {index}: {exc}")
+                return out
+            kept.append(_step(0, "Solver", tool, line, quote=quote, change=change))
+            continue
         try:
             table = describe_joint(joint, typed["stated"], typed["whole"])
+            stands = table
         except REFUSALS as exc:
             out.reasons.append(f"step {index}: {exc}")
             return out

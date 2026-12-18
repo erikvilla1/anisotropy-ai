@@ -247,6 +247,13 @@ def repair_model_command() -> list[str] | None:
     return None if uv is None else [uv, "run", "--project", str(FEA), "python", "-m", "anisotropy_fea.repair_model"]
 
 
+def joint_check_command() -> list[str] | None:
+    """`uv run --project fea python -m anisotropy_fea.joint_check`, a bonded joint's hand-worked answer checked by its solid model in
+    CalculiX (ADR-0231 amendment 3); None when uv is not on PATH. It needs no Gmsh: the solid's mesh is a lattice of bricks."""
+    uv = shutil.which("uv")
+    return None if uv is None else [uv, "run", "--project", str(FEA), "python", "-m", "anisotropy_fea.joint_check"]
+
+
 def repair_bond_command() -> list[str] | None:
     """`uv run --project fea python -m anisotropy_fea.repair_bond`, a repair's bond followed until it lets go (ADR-0140); None when
     uv is not on PATH. It needs neither Gmsh nor CalculiX: the solve is the fea package's own."""
