@@ -5,6 +5,9 @@ import { jointAnswer, jointPlace, jointPlaceAnswer, jointPositions, jointQuestio
 import { forcesTable, jointCheckSaid, jointHeadline, positionHead, type JointCheck } from "../lib/joint";
 import { shown } from "../lib/repair";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
+import { readJoint, routeStart } from "../lib/work-intent";
+import { namedDesignStarts } from "../lib/part-start";
+import { routeWorkspace } from "../lib/draft";
 import { readJointCheckAsk, readJointPlanApproval, readPlanOutput } from "../lib/studio-api";
 import type { JointReport } from "../lib/joint";
 
@@ -244,7 +247,7 @@ test("the limit is said beside the load as a number, and three more wordings are
     assert.ok(said.lines.includes("The elastic limit is 1.545 times the load stated: a reserve of 54.45 %, 136.1 N/mm above it."), said.lines.join(" | "));
   }
   const over: JointReport = { ...EXAMPLE.report, adhesives: [{ ...EXAMPLE.report.adhesives[0], reserve: { factor: 0.8, percent: -20, above: -50 } }] };
-  assert.ok(jointAnswer("limit", over, "").lines.includes("The elastic limit is 0.8 times the load stated: the load is 50 N/mm over it."));
+  assert.ok(jointAnswer("limit", over, "").lines.includes("The elastic limit is 0.8 times the load stated: the load is 50 N/mm over it, and would come down by 20 % to sit at it."));
   assert.ok(!jointAnswer("limit", LIMIT.report, "").lines.some((line) => line.includes("times the load")), "no load stated, no reserve");
   // what the method does not account for is the question of what the calculation leaves out
   for (const ask of ["what does the method not account for?", "what is not taken into account here?", "what does it ignore?", "what does this not consider?"]) {
@@ -345,4 +348,35 @@ test("several positions asked at once are answered at each, and a joint measured
   // an answer measured from the joint's start reads as it always did
   assert.equal(positionHead(EXAMPLE.report), "From the start (mm)");
   assert.match(jointAnswer("peak", EXAMPLE.report).heading, /at the start of step 1 \(0 mm\)$/);
+});
+
+test("a bonded joint is known however it is said, and the part it names first does not take it; six more wordings are read (ADR-0184 amendment 13)", () => {
+  // Test values only. A joint said without its name: one part bonded into another over steps, with the glue line or the adhesive named.
+  const unnamed = "A steel lug is bonded into an aramid skin through three steps. Glue line 0.2 mm, adhesive 900 MPa in shear. It carries 120 N/mm.";
+  assert.equal(readJoint(unnamed), "start");
+  assert.deepEqual(routeStart(unnamed), { route: "set-up", kind: "joint" });
+  assert.deepEqual(routeWorkspace(unnamed, { modelReads: true, plates: true }), { route: "workspace-open", target: "fea" });
+  assert.equal(readJoint("A strap is bonded to a 2.5 mm skin over three steps. Bondline 0.2 mm."), "start", "a point in a number ends no sentence");
+  for (const not of ["pull a coupon with bonded tabs in 3 steps of 0.5 mm", "a doubler bonded onto the web. Adhesive 0.2 mm. Load it in two steps.",
+    "a panel with stiffeners, loaded in four steps", "a bonded patch repair over three steps, adhesive 0.2 mm"]) assert.equal(readJoint(not), null, not);
+  // the library names a design in the statement's first words; the joint's words come after, and it is still a joint
+  const named = "A wing rib bonded to a boom along a stepped lap of three 10 mm steps, adhesive 0.2 mm, 150 N/mm.";
+  const route = (words: string) => routeWorkspace(words, { modelReads: true, plates: true });
+  assert.equal(namedDesignStarts(named, "wing rib", route), false);
+  assert.equal(namedDesignStarts("a wing rib with a 450 mm chord", "wing rib", route), true, "a part of the library is still that part");
+
+  assert.deepEqual(jointPositions("the shear stress at stations 0, 8 and 16"), [{ x: 0 }, { x: 8 }, { x: 16 }]);
+  assert.deepEqual(jointPositions("each step in 4 stations"), []);
+  assert.equal(jointQuestion("the force remaining in the left laminate at stations 8 and 16"), "place");
+  assert.equal(jointQuestion("the shear at every change of step"), "stations");
+  assert.equal(jointQuestion("by what percentage would the load have to come down?"), "limit");
+  assert.equal(jointQuestion("is 250 N/mm more than the bond can take elastically?"), "limit");
+  for (const asks of ["the shortcomings of this method", "what is this calculation blind to?"]) assert.equal(jointQuestion(asks), "outside", asks);
+  // asked from the other side, yes means past the limit
+  const report = EXAMPLE.report, limit = report.adhesives[0].elastic_limit_load!;
+  assert.match(jointAnswer("limit", report, "is 250 N/mm more than the bond can take elastically?").heading, /^No, 250 N\/mm is within the elastic limit$/);
+  const over: JointReport = { ...report, adhesives: [{ ...report.adhesives[0], at_load: { ...report.adhesives[0].at_load!, load: limit * 1.25 }, reserve: { factor: 0.8, percent: -20, above: -limit * 0.25 } }] };
+  assert.match(jointAnswer("limit", over, "is that more than the bond can take?").heading, /^Yes, .* is past the elastic limit$/);
+  assert.match(jointAnswer("limit", over, "does it stay elastic?").heading, /^No, it is not elastic at /);
+  assert.ok(jointAnswer("limit", over, "by what percentage must the load come down?").lines.some((line) => /would come down by 20 % to sit at it/.test(line)));
 });
