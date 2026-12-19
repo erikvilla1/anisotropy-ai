@@ -21,6 +21,7 @@ from anisotropy_fea.fields import field_data
 from anisotropy_fea.intake import check_form, designation_for, read_values, spec_from_values
 from anisotropy_fea.kernel import solve_deck
 from anisotropy_fea.units import deck_units_of
+from anisotropy_fea.mesh import shear_integrals, shear_of_gradients
 from anisotropy_fea.recovery import TRANSVERSE_SHEAR, shear_through_thickness, transverse_shear_stresses
 from anisotropy_fea.write_abaqus import write_abaqus
 
@@ -83,7 +84,18 @@ def test_on_the_cross_ply_plate_the_shear_at_an_edge_is_the_navier_solutions_and
     W, X, _ = np.linalg.solve(M, [q0, 0.0, 0.0])
     Qx = H[0, 0] * (X + W * p) * math.cos(p * centroids[e, 0]) * math.sin(q * centroids[e, 1])
     assert solution.shear_force[e, 0] == pytest.approx(Qx, rel=5e-3)
-    expected = shear_through_thickness(section.plies)[2, 0, 0] * Qx  # the interface between plies 2 and 3, z = 0
+    # the plies' equilibrium with the Navier solution's moment gradients at the centroid (ADR-0053 amendment 10): the twisting moment
+    # carries part of Q_x, so the shear at z = 0 differs from the cylindrical bending estimate, here by about 1 %
+    x, y = centroids[e]
+    _, X, Y = np.linalg.solve(M, [q0, 0.0, 0.0])  # the rotations X cos sin and Y sin cos; the curvatures are their gradients
+    cx, sx, cy, sy = math.cos(p * x), math.sin(p * x), math.cos(q * y), math.sin(q * y)
+    curvature_x = np.array([-p * p * X * cx * sy, -p * q * Y * cx * sy, -(q * X + p * Y) * p * sx * cy])  # d/dx of [k_x, k_y, k_xy]
+    curvature_y = np.array([-p * q * X * sx * cy, -q * q * Y * sx * cy, -(q * X + p * Y) * q * cx * sy])
+    G = np.stack([D @ curvature_x, D @ curvature_y], axis=-1)[None]
+    assert G[0, 0, 0] + G[0, 2, 1] == pytest.approx(Qx, rel=1e-9)  # moment equilibrium: dM_x/dx + dM_xy/dy = Q_x
+    expected = shear_of_gradients(shear_integrals(section.plies)[0], G)[0, 2, 0]  # the interface between plies 2 and 3, z = 0
+    cylindrical = shear_through_thickness(section.plies)[2, 0, 0] * Qx
+    assert abs(expected / cylindrical - 1) > 5e-3  # the test tells the two apart
     tau = shear["xy"][e]
     assert tau[1, 1, 0] == pytest.approx(expected, rel=5e-3) and tau[2, 0, 0] == tau[1, 1, 0]  # continuous across the interface
     assert tau[0, 0] == pytest.approx([0, 0]) and tau[3, 1] == pytest.approx([0, 0])  # free faces
@@ -148,3 +160,43 @@ def test_the_plate_page_the_question_banks_ask_shear_on_is_the_products_own_resu
         assert local[:, k, :, 1] == pytest.approx(-s * xy[:, k, :, 0] + c * xy[:, k, :, 1], abs=5e-8)
     today, then = (np.abs(np.array(f["element"]["ply"]["transverse_shear_xy"])).max() for f in (fields, pinned))
     assert today == pytest.approx(then, rel=1e-6)
+
+
+@pytest.mark.parametrize("angles", [[0, 90, 90, 0], [0, 90], [45, -45, 0, 90, 30]])
+def test_the_shear_from_any_moment_gradients_integrates_to_them_and_is_cylindrical_bending_for_the_cylindrical_ones(angles):
+    """ADR-0053 amendment 10. With the moments' gradients G = [dM/dx, dM/dy] the plies' equilibrium gives the shear at each interface and
+    each ply's middle; Simpson's rule over each ply is exact for the quadratic it is, so the integral through the thickness is
+    [dM_x/dx + dM_xy/dy, dM_xy/dx + dM_y/dy] whatever G is. With G = [[Q_x, 0], [0, Q_y], [0, 0]] it is `shear_through_thickness` and
+    `shear_at_ply_middles`."""
+    from anisotropy_fea.mesh import shear_at_ply_middles
+
+    plies = stack(CARBON, angles, 0.000125)
+    faces, middles = shear_integrals(plies)
+    G = np.array([[[3.0, -1.0], [0.5, 2.0], [-0.7, 1.3]]]) * 1e3  # made-up gradients, N/m
+    at_faces, at_middles = shear_of_gradients(faces, G)[0], shear_of_gradients(middles, G)[0]
+    z = ply_interfaces(plies)
+    integral = sum((z[k + 1] - z[k]) / 6 * (at_faces[k] + 4 * at_middles[k] + at_faces[k + 1]) for k in range(len(plies)))
+    assert integral == pytest.approx([G[0, 0, 0] + G[0, 2, 1], G[0, 2, 0] + G[0, 1, 1]], rel=1e-9)
+    assert not at_faces[0].any() and not at_faces[-1].any()  # both free faces
+    Q = np.array([2.0e3, -1.5e3])
+    cylindrical = np.array([[[Q[0], 0.0], [0.0, Q[1]], [0.0, 0.0]]])
+    assert shear_of_gradients(faces, cylindrical)[0] == pytest.approx(shear_through_thickness(plies) @ Q, rel=1e-9, abs=1e-9)
+    assert shear_of_gradients(middles, cylindrical)[0] == pytest.approx(shear_at_ply_middles(plies) @ Q, rel=1e-9, abs=1e-9)
+
+
+def test_the_moments_gradients_of_a_plane_moment_field_are_its_slopes_at_every_element(tmp_path):
+    """`moment_gradients` fits a plane through the moments of an element and its node-sharing neighbours: moments made linear in x and y
+    over the Navier plate's mesh come back with their slopes at every element, edges and corners included."""
+    import dataclasses
+
+    from anisotropy_fea.recovery import moment_gradients
+
+    spec = sine_plate()
+    path = tmp_path / "plate.inp"
+    path.write_text(write_abaqus(build_model(spec)), encoding="utf-8")
+    solution = solve_deck(read_deck(path, spec.units))
+    centroids = solution.mesh.xy[solution.mesh.connectivity[:, :4]].mean(axis=1)
+    slopes = np.array([[2.0, -3.0], [0.5, 4.0], [-1.0, 1.5]])  # N/m: rows M_x, M_y, M_xy; columns d/dx, d/dy
+    planar = dataclasses.replace(solution, moment=7.0 + centroids @ slopes.T)
+    G = moment_gradients(planar)
+    assert G.shape == (solution.mesh.element_count, 3, 2) and G == pytest.approx(np.broadcast_to(slopes, G.shape), rel=1e-6)

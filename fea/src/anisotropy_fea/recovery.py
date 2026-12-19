@@ -19,7 +19,7 @@ import numpy as np
 from anisotropy_engine.failure import CRITERIA, check_criterion, scaled_strength_ratios
 from anisotropy_engine.response import ply_surface_arrays
 
-from .mesh import KernelError, shear_through_thickness  # noqa: F401  shear_through_thickness is used here and named here by theory 8.6
+from .mesh import KernelError, shear_at_ply_middles, shear_integrals, shear_of_gradients, shear_through_thickness  # noqa: F401  shear_through_thickness is used here and named here by theory 8.6
 from .model import Deck, ElementKey
 from .results import MembraneSolution, ShellSolution, Solution
 
@@ -110,30 +110,79 @@ def laminate_stress(solution: Solution) -> np.ndarray:
 TRANSVERSE_SHEAR = ("S13", "S23")  # the stress through the thickness of a shell's plies, in each ply's material axes, as Abaqus names them
 
 
+def moment_gradients(solution: ShellSolution) -> np.ndarray:
+    """G (ne, 3, 2): at each element's centroid the gradient of its moments [M_x, M_y, M_xy] along x (column 0) and y (column 1), N/m,
+    the slopes of the least-squares plane through the moments at the centroids of the element and of every element of its section that
+    shares a node with it (ADR-0053 amendment 10). An element whose neighbours do not span the plane, a strip one element wide, gets
+    zeros, and its shear through the thickness is the cylindrical bending estimate alone (`transverse_shear_stresses`)."""
+    import scipy.sparse as sp
+
+    mesh = solution.mesh
+    connectivity = np.asarray(mesh.connectivity)
+    count = len(connectivity)
+    centroid = np.asarray(mesh.xy, dtype=float)[connectivity].mean(axis=1)[:, :2]
+    rows = np.repeat(np.arange(count), connectivity.shape[1])
+    touching = sp.csr_matrix((np.ones(rows.size), (rows, connectivity.ravel())), shape=(count, len(mesh.xy)))
+    pairs = (touching @ touching.T).tocoo()
+    section = np.asarray(mesh.element_section)
+    same = section[pairs.row] == section[pairs.col]
+    i, j = pairs.row[same], pairs.col[same]
+    offset = centroid[j] - centroid[i]
+    reach = np.zeros(count)
+    np.maximum.at(reach, i, np.abs(offset).max(axis=1))
+    reach[reach == 0.0] = 1.0
+    basis = np.concatenate([np.ones((len(i), 1)), offset / reach[i][:, None]], axis=1)  # (pairs, 3): 1, dx, dy in each element's reach
+    normal = np.zeros((count, 3, 3))
+    np.add.at(normal, i, basis[:, :, None] * basis[:, None, :])
+    right = np.zeros((count, 3, 3))
+    np.add.at(right, i, basis[:, :, None] * np.asarray(solution.moment, dtype=float)[j][:, None, :])
+    neighbours = np.bincount(i, minlength=count)
+    spans = np.abs(np.linalg.det(normal)) > 1e-6 * np.maximum(neighbours, 1) ** 3
+    out = np.zeros((count, 3, 2))
+    if spans.any():
+        fit = np.linalg.solve(normal[spans], right[spans])  # (m, 3 basis, 3 moments)
+        out[spans] = np.stack([fit[:, 1, :], fit[:, 2, :]], axis=-1) / reach[spans][:, None, None]
+    return out
+
+
 def transverse_shear_stresses(solution: Solution) -> dict[str, list[np.ndarray]] | None:
-    """Each ply's transverse shear stress on its two faces, element -> (plies, 2, 2), bottom face first, SI: `xy` in the laminate axes
-    [tau_xz, tau_yz] and `12` in the ply's material axes [tau_13, tau_23] (`TRANSVERSE_SHEAR`), from the element's shear forces by
-    `shear_through_thickness`. A ply's two faces are its interfaces, so the top face of one ply is the bottom face of the next. None for a
-    membrane state, which carries no shear through the thickness."""
+    """Each ply's transverse shear stress on its two faces, element -> (plies, 2, 2), bottom face first, and at its mid-height, element ->
+    (plies, 2) (`xy_mid`, `12_mid`), SI: `xy` in the laminate axes [tau_xz, tau_yz] and `12` in the ply's material axes [tau_13, tau_23]
+    (`TRANSVERSE_SHEAR`). From the plies' equilibrium with the moments' gradients round the element (`moment_gradients`,
+    `shear_of_gradients`), which carry the twisting moment's share of the shear, and the rest of the element's own shear forces, those
+    less the gradients' [dM_x/dx + dM_xy/dy, dM_xy/dx + dM_y/dy], shared by cylindrical bending (`shear_through_thickness`), so the
+    shear through the thickness always integrates to the element's shear forces (ADR-0053 amendment 10). A ply's two faces are its
+    interfaces, so the top face of one ply is the bottom face of the next. None for a membrane state, which carries no shear through the
+    thickness."""
     if not isinstance(solution, ShellSolution):
         return None
     mesh = solution.mesh
     count = mesh.element_count
-    out: dict[str, list] = {"xy": [None] * count, "12": [None] * count}
+    out: dict[str, list] = {"xy": [None] * count, "12": [None] * count, "xy_mid": [None] * count, "12_mid": [None] * count}
     element_section = np.asarray(mesh.element_section)
+    gradients = moment_gradients(solution)
     for s, section in enumerate(mesh.sections):
         members = np.flatnonzero(element_section == s)
         if not members.size:
             continue
+        G = gradients[members]
+        rest = solution.shear_force[members] - np.stack([G[:, 0, 0] + G[:, 2, 1], G[:, 2, 0] + G[:, 1, 1]], axis=-1)
+        at_faces, at_middles = shear_integrals(section.plies)
         T = shear_through_thickness(section.plies, section.rotation_deg)
-        tau = np.einsum("kij,mj->mki", T, solution.shear_force[members])  # (m, plies + 1, 2)
+        tau = shear_of_gradients(at_faces, G) + np.einsum("kij,mj->mki", T, rest)  # (m, plies + 1, 2)
         faces = np.stack([tau[:, :-1], tau[:, 1:]], axis=2)  # (m, plies, 2, 2): each ply's bottom then top face
         angle = np.radians([ply.angle_deg for ply in section.plies])[None, :, None]  # the fibre angle from global x
         c, sn = np.cos(angle), np.sin(angle)
         local = np.stack([c * faces[..., 0] + sn * faces[..., 1], -sn * faces[..., 0] + c * faces[..., 1]], axis=-1)
+        # each ply's mid-height too: inside a ply the shear is a parabola, which its faces alone cannot give (ADR-0181 amendment 6)
+        middle = shear_of_gradients(at_middles, G) + np.einsum("kij,mj->mki", shear_at_ply_middles(section.plies, section.rotation_deg), rest)
+        c1, s1 = c[..., 0], sn[..., 0]
+        middle_local = np.stack([c1 * middle[..., 0] + s1 * middle[..., 1], -s1 * middle[..., 0] + c1 * middle[..., 1]], axis=-1)
         for i, e in enumerate(members.tolist()):
             out["xy"][e] = faces[i].copy()
             out["12"][e] = local[i].copy()
+            out["xy_mid"][e] = middle[i].copy()
+            out["12_mid"][e] = middle_local[i].copy()
     return out
 
 
