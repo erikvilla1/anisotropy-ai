@@ -1,6 +1,6 @@
 # ADR-0181: A stored result's value at a place named in words is read by one rule in the fea package, and asked of the API by the run
 
-- Status: Proposed; the chat and a plan's answer step read a question at a place through the model since amendment 1; a plate's centre and a height through the thickness since amendment 2
+- Status: Proposed; the chat and a plan's answer step read a question at a place through the model since amendment 1; a plate's centre and a height through the thickness since amendment 2; a height inside a ply read on the shear's parabola since amendment 6
 - Date: 2026-12-04
 - Decided by: Founder, 2026-12-02 ("our Ai in the software needs to be able to solve the benchmarks", on what the benchmarks examine); the reader's contract agreed among the benchmark runners on 2026-12-04 (one reader shared by every benchmark that reads a value at a place) | Drafted by: Claude Code
 - Related: [ADR-0001](ADR-0001-deterministic-engine.md) (every number is the engine's), [ADR-0051](ADR-0051-the-coupon-studio-a-browser-page-through-the-api-with-the-fea-package-computing-every-number.md) (the studio tool), [ADR-0099](ADR-0099-the-assistant-answers-a-question-about-a-result-by-reading-its-place-with-fixed-patterns-and-looking-the-value-up-in-the-results-the-page-shows.md) and [ADR-0100](ADR-0100-a-model-reads-a-loose-question-about-a-result-into-a-fixed-request-and-the-page-looks-the-values-up-the-model-is-shown-no-result-and-writes-none.md) (a question about a result), [ADR-0104](ADR-0104-behind-the-sign-in-a-run-a-job-its-files-and-a-coupon-are-their-owners-alone-a-stranger-is-answered-as-if-there-were-none-and-the-local-api-narrows-nothing.md) (a job is its owner's), [ADR-0107](ADR-0107-an-mcp-client-reaches-anisotropy-through-a-local-server-over-stdio-that-calls-the-api-it-solves-a-preview-and-starts-no-full-run-and-the-clients-model-writes-the-words.md) (the MCP server), [ADR-0169](ADR-0169-a-parts-surfaces-are-solved-in-calculix-as-composite-shells-on-a-mesh-cut-where-they-meet-the-plies-stacked-from-side-a-and-each-support-reaction-taken-from-the-elements-forces.md) (a part's points, placed during its solve); `fea/src/anisotropy_fea/places.py`, `fea/src/anisotropy_fea/fields.py`, `fea/tools/studio_tool.py`, `fea/tests/test_places.py`, `api/src/anisotropy_api/coupon_jobs.py`, `api/src/anisotropy_api/main.py`, `api/src/anisotropy_api/schemas.py`, `api/tests/test_places_api.py`, `lib/studio-api.ts`, `api/src/anisotropy_api/result_questions.py`, `lib/place-answer.ts`, `lib/chat-route.ts`, `components/studio/coupon-chat.tsx`, `components/studio/plan-card.tsx`, [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md) (a plan's answer step)
@@ -126,3 +126,24 @@
 **Decision.** Option 2, `placeAsked` in `lib/place-answer.ts`, used by the plan card's answer steps for the place reader. The answer in words from the fact sheet is asked as before.
 
 **Evidence.** `tests/place-answer.test.ts`: a made-up question that dropped a bracketed coordinate is asked with its quote beside it and is still read as a place. A question that keeps every number, or a step with no quote, is asked alone. The page's bank tests pass (60).
+
+## Amendment 6, 2026-12-19 (a shear through the thickness at a height inside a ply is read on the ply's parabola)
+
+**Context.** Amendment 2 reads a height inside a ply on the straight line between the ply's two faces. That is exact for the in-plane stresses, which are linear in each ply. The shear through the thickness is not: the plies' equilibrium makes it quadratic in each ply (ADR-0053 amendment 2). A hand-set check on 2026-12-19 read the midplane shear of a laminate with a middle ply between its faces and got the faces' value, well below the parabola's peak. On a thick middle ply the gap was several times the value.
+
+**Options.**
+1. *Refuse a shear asked inside a ply.* Rejected: the engineer asks there, and the model knows the answer.
+2. *Keep each ply's mid-height value in the fields and read on the parabola through the faces and the middle (chosen).* Three values fix a quadratic exactly.
+
+**Decision.** Option 2. `transverse_shear_stresses` also gives each ply's mid-height shear (`xy_mid`, `12_mid`, from `mesh.shear_at_ply_middles` and `mesh.shear_integrals`), and the fields keep it as `transverse_shear_xy_mid` and `transverse_shear_12_mid`. `places.value_at_point` reads a shear between a ply's faces on that parabola, and the answer says so ("on the parabola through its faces and its middle"). A result written before has no middles: its shear is read on the straight line as before, and the answer says that. Every other quantity is read as before.
+
+**Evidence.** `cd fea && uv run pytest -q tests/test_places.py tests/test_transverse_shear.py`. A made-up plate's mid-ply values sit on the parabola through its faces, and its midplane shear agrees with three-dimensional elasticity within 0.03 % (with ADR-0053 amendment 10).
+
+
+## Amendment 7, 2026-12-19 (a place measured from the plate's middle is written as the page measures it)
+
+**Context.** The page measures a plate's places from its corner, where Edge-Left meets Edge-Bottom. A sentence that measures its coordinates from the middle names a side as x = -a/2; read as written, that place lies off the plate.
+
+**Decision.** In a sentence that measures its coordinates from the middle (`CENTRE_ORIGIN`), an answer step's question has each coordinate written from the corner with the sentence's kept beside it, from the plate's width and length as the setup holds them, converted when the sentence writes another length unit: "the side x = -150 mm" on a 300 mm wide plate reads "the side x = 0 mm (x = -150 mm from the centre)" (`planner.from_corner`). A sentence measured from a corner keeps its question as written.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`: both, on made-up plates. What the place reader makes of the turned words on the hosted site: not yet seen.

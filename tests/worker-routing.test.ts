@@ -47,6 +47,13 @@ test("the orchestrator's switch and its cost cap reach the API's container and n
   assert.ok(!("ANISOTROPY_ORCHESTRATOR" in solver) && !("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD" in solver));
 });
 
+test("a solver's server shuts down within seconds of its host's stop and the API's never on that bound (ADR-0056 amendment 16)", () => {
+  const set = { DATABASE_URL: "postgresql://u:p@h/db" };
+  assert.equal(solverEnvironment(set).UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN, "10", "uvicorn reads --timeout-graceful-shutdown from it");
+  assert.ok(!("UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN" in containerEnvironment(set)), "the API's own requests finish as before");
+  assert.match(readFileSync("Dockerfile", "utf8"), /CMD \["\/app\/api\/\.venv\/bin\/uvicorn"/, "the server is started by uvicorn's own command, which reads the variable");
+});
+
 test("fast mode's switch reaches the API's container and never a solver's, and the site sets it with the higher cap (ADR-0225 amendment 1)", () => {
   const set = { ANISOTROPY_FAST_FEATURES: "plan_stages,plan_steps", DATABASE_URL: "postgresql://u:p@h/db" };
   assert.equal(containerEnvironment(set).ANISOTROPY_FAST_FEATURES, "plan_stages,plan_steps");
@@ -71,19 +78,20 @@ test("the model tree's switches reach the API's container and never a solver's; 
 test("the API's container is told to queue jobs only when the Worker has the queue", async () => {
   const { apiEnvironment, isSolverPath, solverEnvironment } = await import("../worker/routing");
   const env = { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_ACCESS_AUD: "aud", ANISOTROPY_JOBS_PER_USER_PER_DAY: "20" };
+  const shutdown = { UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN: "10" };  // a solver's bounded shutdown (ADR-0056 amendment 16)
   assert.deepEqual(apiEnvironment(env), { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_ACCESS_AUD: "aud", ANISOTROPY_JOBS_PER_USER_PER_DAY: "20" });
   assert.equal(apiEnvironment({ ...env, JOB_QUEUE: { kind: "a binding" } }).ANISOTROPY_JOB_ROLE, "queue");
   // a solver gets the database, the store and the role; no sign-in, origins, assistant or per-user cap
   assert.deepEqual(solverEnvironment({ ...env, ANISOTROPY_R2_BUCKET: "b", ANTHROPIC_API_KEY: "k", ANISOTROPY_ALLOWED_ORIGINS: "https://anisotropy.dev" }),
-                   { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_R2_BUCKET: "b", ANISOTROPY_JOB_ROLE: "solver" });
+                   { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_R2_BUCKET: "b", ANISOTROPY_JOB_ROLE: "solver", ...shutdown });
   // who sees an upload and the connector's route (ADR-0094 step 5) reach the API's container and never a solver, which has no sign-in
   const uploads = { ANISOTROPY_FOUNDER_EMAILS: "founder@example.com", ANISOTROPY_CONNECTOR_UPLOADS: "on" };
   assert.deepEqual(apiEnvironment({ ...env, ...uploads }), { ...env, ...uploads });
-  assert.deepEqual(solverEnvironment({ ...env, ...uploads }), { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_JOB_ROLE: "solver" });
+  assert.deepEqual(solverEnvironment({ ...env, ...uploads }), { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_JOB_ROLE: "solver", ...shutdown });
   // who closes a job as verified (ADR-0222) is the API's business too: a solver has no sign-in to hold the list against
   const reviewers = { ANISOTROPY_REVIEWER_EMAILS: "engineer@example.com" };
   assert.deepEqual(apiEnvironment({ ...env, ...reviewers }), { ...env, ...reviewers });
-  assert.deepEqual(solverEnvironment({ ...env, ...reviewers }), { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_JOB_ROLE: "solver" });
+  assert.deepEqual(solverEnvironment({ ...env, ...reviewers }), { DATABASE_URL: "postgresql://u:p@h/db", ANISOTROPY_JOB_ROLE: "solver", ...shutdown });
   for (const path of ["/v1/solver", "/v1/solver/jobs/x", "/v1/solver/jobs/x/stop"]) assert.ok(isSolverPath(path), path);
   for (const path of ["/v1/coupon-jobs", "/v1/solvers", "/v1/coupon-jobs/v1/solver/"]) assert.ok(!isSolverPath(path), path);
 });

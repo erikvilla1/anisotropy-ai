@@ -337,9 +337,22 @@ def store_job(store: ObjectStore, coupon: str, attempt: str, outputs: dict[str, 
 TRANSFERS = 8  # files sent or fetched at once: one at a time, a job's end waited on each round trip in turn (ADR-0056 amendment 9)
 
 
-def at_once(calls: list[Callable[[], None]]) -> None:
+class Stopped(Exception):
+    """A copy given up part way because the job it was for was stopped (`at_once`'s and `sync`'s `stop`)."""
+
+
+def at_once(calls: list[Callable[[], None]], stop: Callable[[], bool] | None = None) -> None:
     """Every call, up to TRANSFERS at a time; every one is waited for, and the first failure is raised after they have all ended, so
-    a failed upload still fails the job as one call at a time did."""
+    a failed upload still fails the job as one call at a time did. With `stop`, a call not yet begun once it says so is not made and
+    the copy ends with `Stopped`: a stopped job no longer waits for the rest of its files (ADR-0056 amendment 17)."""
+    if stop is not None:
+        def guarded(call: Callable[[], None]) -> Callable[[], None]:
+            def run() -> None:
+                if stop():
+                    raise Stopped("the job was stopped while its files were copied")
+                call()
+            return run
+        calls = [guarded(call) for call in calls]
     if len(calls) <= 1:
         for call in calls:
             call()
@@ -441,14 +454,15 @@ def _held_here(target: Path, key: str, tag: str, marks: dict[str, str]) -> bool:
     return marks.get(key) == tag
 
 
-def sync(store: ObjectStore, root: Path, prune: bool = False, owner: str | None = None) -> tuple[int, int]:
+def sync(store: ObjectStore, root: Path, prune: bool = False, owner: str | None = None, stop: Callable[[], bool] | None = None) -> tuple[int, int]:
     """Every coupon's folder under root/<coupon>/ brought level with the store (the job queue, ADR-0056 amendment 3): a file is fetched
     when the disk lacks it or holds other content than the store (`_held_here`), up to TRANSFERS at a time. With `prune`, every other
     file under root is deleted and every folder left empty, so the disk holds the store's coupons and nothing else, as a fresh restore
     would, having fetched only what changed (a warm solver's start, ADR-0056 amendment 9); without it, a file the store does not hold is
     left alone. Returns the number of files fetched and of coupons seen. Where `restore` fills a fresh disk once, this keeps a
     long-lived container's coupons current while other containers solve them. With `owner`, that person's coupons (ADR-0106), `root`
-    being their folder: nothing of anyone else's is listed, fetched or pruned."""
+    being their folder: nothing of anyone else's is listed, fetched or pruned. With `stop`, the fetches end with `Stopped` once it says
+    so (`at_once`); the files fetched until then are kept and marked, so the next sync fetches only the rest."""
     prefix = coupons_prefix(owner)
     marks_path = root / TAGS
     try:
@@ -471,7 +485,19 @@ def sync(store: ObjectStore, root: Path, prune: bool = False, owner: str | None 
         wanted.add(target)
         if not _held_here(target, key, tag, marks):
             fetches.append((key, tag, target))
-    at_once([lambda k=key, t=target: store.get(k, t) for key, _, target in fetches])
+    fetched: list[tuple[str, str]] = []
+
+    def fetch(key: str, tag: str, target: Path) -> None:
+        store.get(key, target)
+        fetched.append((key, tag))  # list.append holds under the threads of `at_once`
+
+    try:
+        at_once([lambda k=key, g=tag, t=target: fetch(k, g, t) for key, tag, target in fetches], stop)
+    except Stopped:
+        marks.update(dict(fetched))
+        root.mkdir(parents=True, exist_ok=True)
+        marks_path.write_text(json.dumps(marks, sort_keys=True), encoding="utf-8")
+        raise
     marks.update({key: tag for key, tag, _ in fetches})
     if prune and root.is_dir():
         for path in sorted(root.rglob("*"), reverse=True):  # a folder's files and folders come before it

@@ -111,3 +111,13 @@
 **Decision.** Option 3, in `draft.fea_message(spans, sentence)`. Without the sentence, or where a span is not found in it, the spans are joined as a list as before.
 
 **Evidence.** `api/tests/test_draft.py::test_feas_words_are_the_engineers_own_text_from_its_first_span_to_its_last`: a made-up lid in paragraphs with a list. FEA gets the text from its first span on, with the lead-in "For each of the two total thicknesses ..." and the numbered items, and not the size sentence before. A coupon's one-line sentence keeps its "and" ("pull it 1 mm and tell me if it holds"). Both fail without the change; 20 passed, 5 skipped (a database).
+
+## Amendment 5, 2026-12-19 (a size given along x is the width and along y the length)
+
+**Context.** A statement that gave a plate as so many millimetres in x by so many in y was drafted with the larger size as the length, which runs along the page's y: the plate was built turned, the sentence's x becoming the page's y, and every later reading of x and y (layup, places, stresses) was off by the turn.
+
+**Options.** (a) Leave it to the planner to turn everything after: every reader would need to know. (b) Draft the sizes along the axis the sentence names, and check it on the server.
+
+**Decision.** (b). The CAD agent's words for a first draft and for a part's start say that on a coupon or a plate x runs across the width and y along the length, so a size given in or along x is the width and one in or along y the length, unless the sentence says its x runs along the length. `draft.size_axis_reason` refuses a set step whose quote gives the size along the other axis, with the reason, so the model's one more try puts it right.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py tests/test_draft.py`: a made-up plate drafted with its sizes swapped is refused with the reason and drafted as written passes; a sentence whose x runs along the length is turned with it; a quote with no axis, or another template, is untouched. The draft bank holds the question (`tests/assistant-questions/draft.json`).

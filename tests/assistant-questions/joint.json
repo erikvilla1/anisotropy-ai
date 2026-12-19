@@ -920,7 +920,7 @@
   },
   {
    "ask": "add a paste adhesive, 500 MPa in shear, 0.3 mm thick and good for 20 MPa, and tell me which of the two you would keep at this load",
-   "kind": "which",
+   "kind": "change",
    "style": "plain",
    "page": "joint",
    "route": "joint-plan",

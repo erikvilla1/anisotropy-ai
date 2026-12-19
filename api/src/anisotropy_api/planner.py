@@ -39,7 +39,8 @@ from typing import Any
 from . import setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
 from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, UNREAD_REASONS, _angle_text, _layup_parts, _plain,
-                        _squash, _turn_layup, angle_reference, line_load_unit, numbers_written, turned_from_x, unit_named)
+                        X_ALONG_LENGTH, _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, line_load_unit, numbers_written, turned_from_x, unit_named)
+from .plate_proposals import CENTRE_ORIGIN, COSINE_WORDS
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 
 MAX_STEPS = 24  # a plan's steps, the server's check and qa among them: a whole problem stated in one message (ADR-0144 amendment 5)
@@ -133,6 +134,13 @@ PASSES = re.compile(r"\b(?:it|the\s+(?:laminate|coupon|plate|part|design|specime
 # A sentence that gives a pressure as a sine over its area ("p0 sin(pi x / a) sin(pi y / b)", "a sinusoidal pressure", "a double half-sine"):
 # a pressure is spread as a sine only when the sentence says so (ADR-0054 amendment 2), never because the model supposed it.
 SINE_WORDS = re.compile(r"\bsin(?:e|es|usoid|usoidal|usoidally)?\b", re.IGNORECASE)
+
+
+def half_sine_said(sentence: str) -> bool:
+    """Whether the sentence gives a pressure as a double half-sine: in sines, or in cosines of x and y measured from the middle."""
+    return bool(SINE_WORDS.search(sentence) or (COSINE_WORDS.search(_plain(sentence)) and CENTRE_ORIGIN.search(_plain(sentence))))
+
+
 # What a model may write into a refusal's reason, which the engineer reads on the card: a short name or a unit, else nothing of its own.
 _PLAIN_WORD = re.compile(r"^[\w ./%°µ+\-]{1,32}$")
 
@@ -455,9 +463,41 @@ def _unit_word(word: str, angle: bool) -> str | None:
     return named if named in COUPON_UNITS or named in ("bar", "mbar") else None  # a part's pressure may be in bar (`part_planner`)
 
 
+# A table's row and the unit its column's head names after a comma or in brackets ("Thickness, in", "t (mm)", "E [GPa]", "size in mm").
+_TABLE_LINE = re.compile(r"^\s*\|.*\|\s*$")
+_TABLE_CELL = re.compile(r"(?<=\|)([^|\n]*)(?=\|)")
+_HEAD_UNIT = re.compile(r"(?:,|\(|\[|\bin\b)\s*([a-zµμ°\"]+(?:\s*/\s*[a-z]+)?)\s*[)\]]?\s*$")
+
+
+def _table_units(sentence: str) -> dict[int, str]:
+    """Where a number stands alone in a table's cell, by its place in the sentence as `_plain` writes it, and the unit its column's head
+    names (ADR-0144 amendment 24): "| 0.3 |" under "| t, mm |" is 0.3 mm, as a number with its unit written after it would be."""
+    out: dict[int, str] = {}
+    head: list[str] | None = None
+    at = 0
+    for line in sentence.splitlines(keepends=True):
+        if not _TABLE_LINE.match(line):
+            head, at = None, at + len(line)
+            continue
+        cells = list(_TABLE_CELL.finditer(line))
+        if head is None:
+            head = [_plain(c.group(1)) for c in cells]
+        elif not all(re.fullmatch(r"\s*:?-{2,}:?\s*", c.group(1)) for c in cells):
+            for col, cell in enumerate(cells):
+                unit = _HEAD_UNIT.search(head[col]) if col < len(head) else None
+                number = _NUMBER.fullmatch(cell.group(1).strip())
+                if unit and number and unit_named(unit.group(1)):
+                    start = at + cell.start(1) + (len(cell.group(1)) - len(cell.group(1).lstrip()))
+                    out[len(_plain(sentence[:start] + "\x00")) - 1] = unit.group(1)
+        at += len(line)
+    return out
+
+
 def units_beside(sentence: str, number: Decimal, angle: bool = False) -> list[str | None]:
-    """The unit the sentence writes right after each place it writes the number (as `numbers_written` reads it), None where it writes none."""
+    """The unit the sentence writes right after each place it writes the number (as `numbers_written` reads it), or in the head of the
+    table column it stands alone in; None where it writes none."""
     text = _plain(sentence)
+    table = _table_units(sentence) if "|" in sentence else {}
     found: list[str | None] = []
     for match in _NUMBER.finditer(text):
         value = _decimal(match.group())
@@ -465,7 +505,9 @@ def units_beside(sentence: str, number: Decimal, angle: bool = False) -> list[st
             continue
         line = None if angle else line_load_unit(text[match.end():])  # "4 N per mm of width": a load per unit of width, not a force
         after = _UNIT_AFTER.match(text, match.end())
-        found.append(f"{line[0]}/{line[1]}" if line else _unit_word(after.group(1), angle) if after else None)
+        headed = table.get(match.start())
+        found.append(f"{line[0]}/{line[1]}" if line else _unit_word(after.group(1), angle) if after else
+                     _unit_word(headed, angle) if headed else None)
     return found
 
 
@@ -969,6 +1011,18 @@ PLY_ANGLE = re.compile(r"(?<![\w.+-])([+-]?\d+(?:\.\d+)?)(\s*(?:°|-?\s*deg(?:re
 LAYUP_WRITTEN = re.compile(r"\[[^\[\]]{1,200}\][a-z0-9]{0,4}", re.I)
 
 
+def _words_before(words: str, sentence: str, reach: int = 120) -> str:
+    """The sentence's words just before `words`, where a list often says which face it starts at ("counting from the underside up")."""
+    at = _plain(sentence).find(_plain(words)[:40])
+    return _plain(sentence)[max(0, at - reach):at] if at > 0 else ""
+
+
+def _brief(words: str) -> str:
+    """Words written into a step's working, a long span (a table) cut to its start."""
+    flat = " ".join(words.split())
+    return f"“{flat}”" if len(flat) <= 80 else f"“{flat[:77].rstrip()}...”"
+
+
 def layup_angles(sentence: str) -> set[Decimal]:
     """The ply angles of every layup the sentence writes in brackets ("[0/90/90/0]", "[0/45/-45/90]s")."""
     angles: set[Decimal] = set()
@@ -989,6 +1043,33 @@ def turned_ply_angles(question: str, angles: set[Decimal] | None = None) -> str:
         page = _angle_text(turned_from_x(Decimal(m.group(1))))
         return f"{page}{m.group(2)}{m.group(3)} ({m.group(1)} counted from x)"
     return PLY_ANGLE.sub(turn, question)
+
+
+# A place on the plate written as a coordinate ("x = -150 mm", "y = 0"): in a sentence that measures its coordinates from the plate's middle, the
+# page's coordinate from its corner is written first and the sentence's kept beside it (ADR-0181 amendment 7).
+PLACE_COORDINATE = re.compile(r"(?<![\w.])([xy])\s*=\s*([+\-−]?\d+(?:\.\d+)?)(?:\s*(mm|cm|m|in|inch|inches)(?![\w]))?")
+
+
+def from_corner(question: str, sentence: str, content: dict[str, Any]) -> str:
+    """An answer step's question with each coordinate the sentence measures from the plate's middle written as the page measures it, from
+    the corner where Edge-Left meets Edge-Bottom: "the edge at x = -150 mm" on a 300 mm wide plate -> "the edge at x = 0 mm (x = -150 mm from the
+    centre)". The sentence's x is the page's x, across the width, unless it says its x runs along the length. Unchanged when the
+    sentence does not measure from the middle, or a size or unit it needs is not known."""
+    if not CENTRE_ORIGIN.search(_plain(sentence)):
+        return question
+    form = setup_tools.form_of(content)
+    unit = setup_tools.unit_labels(form)["length"]
+    swap = bool(X_ALONG_LENGTH.search(_plain(sentence)))
+
+    def turn(m: re.Match[str]) -> str:
+        axis = {"x": "y", "y": "x"}[m.group(1)] if swap else m.group(1)
+        size = setup_tools._decimal(setup_tools._text(form.get("width" if axis == "x" else "length")))
+        written = {"inch": "in", "inches": "in"}.get(m.group(3) or "", m.group(3)) or unit
+        number = coupon_converted(Decimal(m.group(2).replace("−", "-")), written, unit) if written != unit else Decimal(m.group(2).replace("−", "-"))
+        if size is None or number is None:
+            return m.group(0)
+        return f"{axis} = {_written(number + size / 2)} {unit} ({m.group(0).strip()} from the centre)"
+    return PLACE_COORDINATE.sub(turn, question)
 
 
 def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
@@ -1070,7 +1151,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             else:
                 # a ply named by its angle in a sentence that counts angles from x is the page's ply turned by 90 degrees: the reader of
                 # the result counts from y, so the question names it so, with the sentence's angle beside it (ADR-0088 amendment 14)
-                asked = args["question"].strip()
+                asked = from_corner(args["question"].strip(), own, content)
                 planned.append((index, tool, None, quote, turned_ply_angles(asked, layup_angles(own)) if angle_reference(own) == "x" else asked))
             continue
         change = _change(tool, args)
@@ -1093,6 +1174,14 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                 refuse("a layup step gives the layup as the sentence writes it")
             elif _squash(value) not in _squash(own):
                 refuse("its layup is not written so in the sentence: copy it as written, brackets and all")
+            elif _layup_parts(value.strip()) is None and (fibres := fibre_layup(value, _words_before(value, own), own)) is not None:
+                # a layup given ply by ply as the axis each ply's fibres run along, read by the server, never the model (ADR-0088
+                # amendment 15): the sentence's x and y are the plate's, x across the width, y along the length
+                if isinstance(fibres, str):
+                    refuse(fibres)
+                else:
+                    working[index] = f"{_brief(value)} {fibres[1]}: {fibres[0]}"
+                    planned.append((index, tool, {"action": "layup", "value": fibres[0]}, quote, None))
             else:
                 # angles the sentence counts from x are turned into the page's count from y, the length, and the step says so, as the
                 # chat's rows are (ADR-0088 amendments 9 and 13); a sentence that counts them from both is asked, not guessed
@@ -1130,7 +1219,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             for reason in [*value_reasons, *([free] if free else [])]:
                 refuse(reason)
             continue
-        if change.get("distribution") not in (None, "uniform") and not SINE_WORDS.search(sentence):
+        if change.get("distribution") not in (None, "uniform") and not half_sine_said(sentence):
             refuse(f"the sentence does not give the pressure as a {shown(change['distribution'], 'distribution')}; a pressure is spread "
                    "that way only when the sentence says so")
             continue

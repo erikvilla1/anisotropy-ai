@@ -177,6 +177,44 @@ def test_many_files_go_at_once_and_a_failure_still_fails_the_upload(tmp_path):
         storage.store_folder(FailingStore(), folder, "A-1")
 
 
+
+def test_a_copy_told_to_stop_makes_no_call_it_has_not_begun_and_keeps_what_it_fetched(tmp_path):
+    """ADR-0056 amendment 17: `at_once` and `sync` with `stop` end with `Stopped` once it says so; a call under way ends as it would,
+    and `sync` marks the files fetched until then, so the next sync fetches only the rest."""
+    made, asked = [], {"stop": False}
+
+    def call(index):
+        def run():
+            made.append(index)
+            if index == 2:
+                asked["stop"] = True
+        return run
+
+    storage.TRANSFERS, transfers = 1, storage.TRANSFERS  # one at a time, so the order is known
+    try:
+        with pytest.raises(storage.Stopped):
+            storage.at_once([call(index) for index in range(6)], lambda: asked["stop"])
+        assert made == [0, 1, 2]
+        store, root = MemoryStore(), tmp_path / "coupons"
+        for index in range(4):
+            source = tmp_path / f"f{index}.toml"
+            source.write_text(f"file {index}", encoding="utf-8")
+            store.put(f"coupons/A-1/folder/ours/f{index}.toml", source, "text/plain")
+        fetched = []
+        real = store.get
+
+        def get(key, path):
+            fetched.append(key)
+            real(key, path)
+
+        store.get = get
+        with pytest.raises(storage.Stopped):
+            storage.sync(store, root, prune=True, stop=lambda: len(fetched) >= 2)
+        assert len(fetched) == 2 and all((root / "A-1" / "ours" / PurePosixPath(key).name).is_file() for key in fetched)
+        assert storage.sync(store, root, prune=True) == (2, 1)  # the two not fetched, and only they
+    finally:
+        storage.TRANSFERS = transfers
+
 def test_the_r2_client_is_built_from_the_settings_without_the_network():
     client = storage.R2Store(StorageSettings("coupons", "https://account.r2.cloudflarestorage.com", "id", "secret"))
     assert client.bucket == "coupons" and client.client.meta.endpoint_url == "https://account.r2.cloudflarestorage.com"

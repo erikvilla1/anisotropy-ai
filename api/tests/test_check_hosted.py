@@ -7,10 +7,13 @@ import importlib.util
 import json
 import sys
 import threading
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+
+from anisotropy_api.coupon_jobs import SHUT_DOWN
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("check_hosted", ROOT / "scripts" / "check-hosted.py")
@@ -30,8 +33,9 @@ FIELDS = json.dumps({"summary": {"reaction_N": 16210.0}, "elements": list(range(
 class Site:
     """What the stand-in does, and what it was asked."""
 
-    def __init__(self, rule=False, cookie=True, public=200, refusals=(), cold=0, other=None, exception=False, store="r2"):
+    def __init__(self, rule=False, cookie=True, public=200, refusals=(), cold=0, other=None, exception=False, store="r2", endings=()):
         self.rule, self.cookie, self.public, self.refusals = rule, cookie, public, list(refusals)
+        self.endings = list(endings)  # how the first jobs end, in order, as (state, message); each later job ends done
         # the rule's exception for the token's header, matched on the name as sent, in lower case, as Cloudflare does over HTTP/1.1
         self.exception = exception
         self.names: set[str] = set()  # every header name as it came, in its case
@@ -107,7 +111,11 @@ def _handler(site: Site):
                     return self._answer(200, FIELDS, "application/json", given)
                 return self._answer(307, extra=[*given, ("location", f"http://{self.headers['Host']}/store/fields.json?X-Amz-Signature=x")])
             if self.path == "/api/v1/coupon-jobs/j1":
-                return self._json(200, {"job_id": "j1", "state": "done", "stage": None, "result": {"fpf": 1.0}}, given)
+                filed = {"started_at": "2026-12-18T21:55:20+00:00", "claimed_at": "2026-12-18T21:55:31+00:00", "timings": {"restore_s": 12.0}}
+                if site.jobs <= len(site.endings):
+                    state, message = site.endings[site.jobs - 1]
+                    return self._json(200, {"job_id": "j1", "state": state, "stage": None, "result": None, "message": message, **filed}, given)
+                return self._json(200, {"job_id": "j1", "state": "done", "stage": None, "result": {"fpf": 1.0}, **filed}, given)
             return self._answer(404)
 
         def do_GET(self):
@@ -284,3 +292,65 @@ def test_the_cap_s_words_are_the_api_s_own():
     source = (ROOT / "api" / "src" / "anisotropy_api" / "coupon_jobs.py").read_text(encoding="utf-8")
     assert check.DAY_CAP_WORDS in source
     assert check.DAY_CAP_WORDS in DAY_CAP and check.DAY_CAP_WORDS not in RUNNING
+
+
+def test_a_job_s_status_that_does_not_answer_while_the_rollout_replaces_the_api_is_asked_again_not_a_traceback(run, monkeypatch):
+    # anisotropy.dev on 2026-12-18 (Deploy run 50370115460): the API's container was replaced 8 s after the job was filed, the read of
+    # the job's status timed out, and the check ended with a traceback (ADR-0056 amendment 16)
+    real, timed_out = check.call, []
+
+    def call(url, body=None, timeout=60.0):
+        if url.endswith("/api/v1/coupon-jobs/j1") and len(timed_out) < 2:
+            timed_out.append(url)
+            raise TimeoutError("The read operation timed out")
+        return real(url, body, timeout)
+
+    monkeypatch.setattr(check, "call", call)
+    code, out, site = run(Site())
+    assert code == 0, out
+    assert len(timed_out) == 2 and "the job's status did not answer (TimeoutError); asked again" in out
+    assert site.jobs == 1 and "One public coupon job ran through the queue" in out
+
+
+def test_a_job_s_start_that_does_not_answer_is_asked_again(run, monkeypatch):
+    real, dropped = check.call, []
+
+    def call(url, body=None, timeout=60.0):
+        if url.endswith("/api/v1/coupon-jobs") and body is not None and not dropped:
+            dropped.append(url)
+            raise urllib.error.URLError(ConnectionResetError("the connection was reset"))
+        return real(url, body, timeout)
+
+    monkeypatch.setattr(check, "call", call)
+    code, out, site = run(Site())
+    assert code == 0, out
+    assert dropped and "the job's start did not answer (URLError); asked again" in out and site.jobs == 1
+
+
+def test_a_job_whose_solver_the_rollout_shut_down_is_started_again(run):
+    """ADR-0056 amendment 16: a release replaces the solvers' containers while the check runs; a job its solver ended with the
+    shutdown's words is the rollout's doing, so it is started again, at most twice."""
+    code, out, site = run(Site(endings=[("stopped", SHUT_DOWN)]))
+    assert code == 0, out
+    assert site.jobs == 2 and "started again (1 of 2)" in out and "One public coupon job ran through the queue" in out
+
+
+def test_a_job_shut_down_every_time_or_stopped_for_another_reason_fails_the_check(run):
+    code, out, site = run(Site(endings=[("stopped", SHUT_DOWN)] * 3))
+    assert code == 1 and site.jobs == 3 and "started again (2 of 2)" in out and "ended stopped with no result" in out, out
+    code, out, site = run(Site(endings=[("stopped", "the job ran longer than 12 minutes, the per-job limit")]))
+    assert code == 1 and site.jobs == 1 and "started again" not in out, out
+
+
+def test_the_shutdown_s_words_are_the_api_s_own():
+    assert check.SHUT_DOWN_WORDS in SHUT_DOWN
+
+
+def test_the_check_says_where_its_job_got_to_whatever_its_end(run):
+    """ADR-0056 amendment 17: when the job was filed and taken up, its stage and the seconds of each phase so far, so a job that stalls
+    is placed by what is missing; for a job that ended well too."""
+    code, out, _ = run(Site(endings=[("stopped", "this job ran for more than 14 minutes")]))
+    assert code == 1 and "taken up by a solver at 2026-12-18T21:55:31+00:00, 11 s after it was filed" in out and "restore_s 12" in out, out
+    code, out, _ = run(Site())
+    assert code == 0 and "its seconds so far: restore_s 12" in out, out
+    assert check.where({"started_at": None, "claimed_at": None}).endswith("taken up by a solver at no time yet; stage None; its seconds so far: none yet")

@@ -1234,6 +1234,9 @@ def field_data(deck: Deck, solution: Solution, units: str, criteria: tuple[str, 
         element["ply"]["transverse_shear_12"] = rounded(shear_12)
         shear_xy = stress(_finite("transverse shear stress", np.stack(shear["xy"])))
         element["ply"]["transverse_shear_xy"] = rounded(shear_xy)
+        # and at each ply's mid-height, so a height inside a ply is read on the ply's own parabola (ADR-0181 amendment 6)
+        element["ply"]["transverse_shear_12_mid"] = rounded(stress(_finite("transverse shear stress", np.stack(shear["12_mid"]))))
+        element["ply"]["transverse_shear_xy_mid"] = rounded(stress(_finite("transverse shear stress", np.stack(shear["xy_mid"]))))
         averages["ply_transverse_shear_12"] = rounded(shear_12_average)
         for i, name in enumerate(TRANSVERSE_SHEAR):
             ranges[name] = {"element": per_ply_spans(shear_12[free][..., i]), "nodal": per_ply_spans(shear_12_average[..., i])}

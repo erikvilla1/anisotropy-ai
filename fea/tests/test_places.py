@@ -326,3 +326,36 @@ def test_the_open_hole_page_the_question_banks_ask_on_is_the_products_own_result
     assert "Hole" in pinned["mesh"]["node_sets"]
     today, then = (one(f, {"concentration": {}}, "tangential")["value"] for f in (fields, pinned))
     assert today == pytest.approx(then, rel=1e-6)
+
+
+def sheared(middles: bool = True) -> dict:
+    """`small` with a shear through the thickness made by hand: in every element ply k carries tau_xz = 10 k on its bottom face, 10 k + 20
+    on its top and, where the result keeps them, 10 k + 30 at its mid-height (a parabola, not the faces' straight line through 10 k + 10);
+    tau_yz is a tenth of it. A result written before the middles were kept has none."""
+    f = small()
+    faces = [[[[10.0 * k, 1.0 * k], [10.0 * k + 20.0, 1.0 * k + 2.0]] for k in (1, 2, 3, 4)] for _ in range(4)]
+    f["element"]["ply"]["transverse_shear_xy"] = faces
+    f["element"]["ply"]["transverse_shear_12"] = faces
+    if middles:
+        mid = [[[10.0 * k + 30.0, 1.0 * k + 3.0] for k in (1, 2, 3, 4)] for _ in range(4)]
+        f["element"]["ply"]["transverse_shear_xy_mid"] = mid
+        f["element"]["ply"]["transverse_shear_12_mid"] = mid
+    return f
+
+
+def test_a_shear_inside_a_ply_is_read_on_its_parabola_through_the_faces_and_the_middle():
+    """ADR-0181 amendment 6: the plies' equilibrium makes the shear through the thickness quadratic in each ply, so a height inside a ply
+    is read on the parabola through its faces and its middle. Ply 2 spans z = -0.25 to 0; its faces hold 20 and 40, its middle 50."""
+    f = sheared()
+    middle = one(f, {"point": [5.0, 5.0], "through": {"z": -0.125}}, "tau_xz")
+    assert middle["value"] == pytest.approx(50.0) and "parabola" in middle["method"] and "parabola" in middle["ply"]
+    quarter = one(f, {"point": [5.0, 5.0], "through": {"z": -0.1875}}, "tau_xz")  # a quarter of the way up ply 2: s = 1/4
+    assert quarter["value"] == pytest.approx(20.0 * 0.75 * 0.5 + 50.0 * 0.75 + 40.0 * 0.25 * -0.5)
+    assert one(f, {"point": [5.0, 5.0], "through": {"z": -0.125}}, "tau_yz")["value"] == pytest.approx(5.0)
+    assert one(f, {"point": [5.0, 5.0], "through": {"ply": 2, "face": "top"}}, "tau_xz")["value"] == pytest.approx(40.0)  # a face as before
+    assert "straight line" in one(f, {"point": [5.0, 5.0], "through": {"z": -0.125}}, "S11")["method"]  # an in-plane stress is linear
+
+
+def test_a_result_without_the_middles_reads_a_shear_inside_a_ply_on_the_straight_line_and_says_so():
+    within = one(sheared(middles=False), {"point": [5.0, 5.0], "through": {"z": -0.125}}, "tau_xz")
+    assert within["value"] == pytest.approx(30.0) and "straight line" in within["method"] and "parabola" not in within["method"]

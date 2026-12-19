@@ -28,6 +28,7 @@ what the site answered.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import gzip
 import http.client
 import http.cookiejar
@@ -96,6 +97,10 @@ NOT_ADMITTED = ("answered with Cloudflare Access's sign-in: CF_ACCESS_CLIENT_ID 
                 "service token the Access application does not admit (docs/walkthroughs/hosted-deploy.md)")
 # The API's words for the day's cap (coupon_jobs.py, ADR-0056): the one refusal of a job that is not a fault of the site.
 DAY_CAP_WORDS = "the most allowed per day"
+# The API's words for a job whose solver was shut down while it ran (coupon_jobs.SHUT_DOWN, ADR-0056 amendment 16): a rollout replaces
+# the solvers' containers while the check runs, so such a job is started again, at most this many times.
+SHUT_DOWN_WORDS = "was shut down before the job ended"
+SHUT_DOWN_RESTARTS = 2
 
 
 def headers() -> dict[str, str]:
@@ -147,6 +152,22 @@ def step(text: str) -> None:
     if SUMMARY:
         with open(SUMMARY, "a", encoding="utf-8") as out:
             out.write(f"- {text}\n")
+
+
+def where(job: dict) -> str:
+    """Where a coupon job got to, from its status: when it was filed and when a solver took it up, the stage the tool reached, and the
+    seconds of each phase so far (the solver's own: the input fetched, the coupons brought level with the store, the wait for the
+    naming lock, the gate; then the tool's stages). A job that stalls is placed by what is missing (ADR-0056 amendment 17)."""
+    filed, claimed = job.get("started_at"), job.get("claimed_at")
+    took = ""
+    if filed and claimed:
+        try:
+            took = f", {(dt.datetime.fromisoformat(claimed) - dt.datetime.fromisoformat(filed)).total_seconds():.0f} s after it was filed"
+        except ValueError:
+            took = ""
+    timings = ", ".join(f"{name} {seconds:g}" for name, seconds in (job.get("timings") or {}).items()) or "none yet"
+    return (f"  the job was filed at {filed}, taken up by a solver at {claimed or 'no time yet'}{took}; stage {job.get('stage')}; "
+            f"its seconds so far: {timings}")
 
 
 def fail(text: str) -> int:
@@ -301,41 +322,65 @@ def main() -> int:
     values = json.loads(args.values.read_text(encoding="utf-8"))
     values.pop("material_code", None)  # the machine names the material, so a new default dataset takes a code of its own (see above)
     deadline = time.monotonic() + args.timeout  # for the job from the first time it is asked for: a wait for an earlier job is part of it
+    restarts = 0
     while True:
-        t0 = time.monotonic()
-        status, body, _ = call(api + "/v1/coupon-jobs", {"values": values, "run_by": "deploy check", "pdf": False, "replace": True})
-        if status != 429:
-            break
-        refusal = body.decode("utf-8", "replace")
-        if DAY_CAP_WORDS in refusal:  # the per-person daily cap (ADR-0056): the API, its database and its limits answered; no job is proved today
-            print(f"::warning::the coupon job was refused by the daily cap, so no job ran: {refusal}", flush=True)
-            step("The coupon job was not run: the day's cap for the check's jobs is reached.")
-            return 0
-        # One job at a time per person (ADR-0056): an earlier job of the check has not ended. One that is running ends within minutes,
-        # so the check waits for it; one that never ends is a solver that holds it without finishing (2026-12-01: a job read
-        # "running" for over 15 minutes, and this refusal was passed as the day's cap).
-        if time.monotonic() > deadline:
-            return fail(f"POST /api/v1/coupon-jobs was still refused after {args.timeout:.0f} s, so no job ran: {refusal[:400]} An earlier "
-                        "job of the check has not ended; its solver may hold it without finishing")
-        print(f"  waiting for an earlier job to end: {refusal[:200]}", flush=True)
-        time.sleep(15.0)
-    if status != 202:
-        return fail(f"POST /api/v1/coupon-jobs answered {status}: {body[:400].decode('utf-8', 'replace')}")
-    job = json.loads(body)
-    print(f"job {job['job_id']} {job['state']}", flush=True)
-    result_at = None
-    while job["state"] in ("queued", "running"):
-        if time.monotonic() > deadline:
-            print("\n".join(job.get("log_tail") or []))
-            return fail(f"the coupon job is still {job['state']} after {args.timeout:.0f} s (stage {job.get('stage')})")
-        time.sleep(3.0)
-        status, body, _ = call(f"{api}/v1/coupon-jobs/{job['job_id']}", timeout=30.0)
-        if status != 200:
-            return fail(f"GET the job answered {status}: {body[:400].decode('utf-8', 'replace')}")
+        while True:
+            t0 = time.monotonic()
+            try:
+                status, body, _ = call(api + "/v1/coupon-jobs", {"values": values, "run_by": "deploy check", "pdf": False, "replace": True})
+            except (urllib.error.URLError, OSError) as exc:  # a container replaced by the rollout under the request: asked again, in time
+                if time.monotonic() > deadline:
+                    return fail(f"POST /api/v1/coupon-jobs did not answer within {args.timeout:.0f} s: {type(exc).__name__}: {exc}")
+                print(f"  the job's start did not answer ({type(exc).__name__}); asked again", flush=True)
+                time.sleep(15.0)
+                continue
+            if status != 429:
+                break
+            refusal = body.decode("utf-8", "replace")
+            if DAY_CAP_WORDS in refusal:  # the per-person daily cap (ADR-0056): the API, its database and its limits answered; no job is proved today
+                print(f"::warning::the coupon job was refused by the daily cap, so no job ran: {refusal}", flush=True)
+                step("The coupon job was not run: the day's cap for the check's jobs is reached.")
+                return 0
+            # One job at a time per person (ADR-0056): an earlier job of the check has not ended. One that is running ends within minutes,
+            # so the check waits for it; one that never ends is a solver that holds it without finishing (2026-12-01: a job read
+            # "running" for over 15 minutes, and this refusal was passed as the day's cap).
+            if time.monotonic() > deadline:
+                return fail(f"POST /api/v1/coupon-jobs was still refused after {args.timeout:.0f} s, so no job ran: {refusal[:400]} An earlier "
+                            "job of the check has not ended; its solver may hold it without finishing")
+            print(f"  waiting for an earlier job to end: {refusal[:200]}", flush=True)
+            time.sleep(15.0)
+        if status != 202:
+            return fail(f"POST /api/v1/coupon-jobs answered {status}: {body[:400].decode('utf-8', 'replace')}")
         job = json.loads(body)
-        if result_at is None and job.get("result"):
-            result_at = time.monotonic() - t0
-            print(f"  {result_at:6.1f} s  result: {job['result']}", flush=True)
+        print(f"job {job['job_id']} {job['state']}", flush=True)
+        result_at = None
+        while job["state"] in ("queued", "running"):
+            if time.monotonic() > deadline:
+                print("\n".join(job.get("log_tail") or []))
+                print(where(job), flush=True)
+                return fail(f"the coupon job is still {job['state']} after {args.timeout:.0f} s (stage {job.get('stage')})")
+            time.sleep(3.0)
+            try:
+                status, body, _ = call(f"{api}/v1/coupon-jobs/{job['job_id']}", timeout=30.0)
+            except (urllib.error.URLError, OSError) as exc:
+                # 2026-12-18 (Deploy run 50370115460): the API's container was replaced by the rollout 8 s after the job was filed, this
+                # read timed out, and the check ended with a traceback; the job is asked after again until the deadline
+                print(f"  the job's status did not answer ({type(exc).__name__}); asked again", flush=True)
+                continue
+            if status != 200:
+                return fail(f"GET the job answered {status}: {body[:400].decode('utf-8', 'replace')}")
+            job = json.loads(body)
+            if result_at is None and job.get("result"):
+                result_at = time.monotonic() - t0
+                print(f"  {result_at:6.1f} s  result: {job['result']}", flush=True)
+        # A release replaces the solvers' containers while the check runs: the solver that runs the job is stopped and ends it with
+        # these words (ADR-0056 amendment 16). That is the rollout, not a fault of the site, so the job is started again, a few times.
+        print(where(job), flush=True)
+        if job["state"] == "stopped" and SHUT_DOWN_WORDS in (job.get("message") or "") and restarts < SHUT_DOWN_RESTARTS:
+            restarts += 1
+            print(f"  the job's solver was shut down by the rollout before the job ended; started again ({restarts} of {SHUT_DOWN_RESTARTS})", flush=True)
+            continue
+        break
     if job["state"] != "done" or not job.get("result"):
         print("\n".join(job.get("log_tail") or []))
         return fail(f"the coupon job ended {job['state']} with no result: {job.get('message')}")

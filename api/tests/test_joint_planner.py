@@ -109,7 +109,7 @@ def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_th
     ask = "How hard is the film worked at the two ends of each land?"
     out = checked(plan(step("answer", ask, question=ask, asks="stations")), ask)
     assert out.ok and out.steps[0]["change"] == {"asks": "stations"} and out.steps[0]["question"] == ask
-    assert out.steps[0]["line"] == "Answer: how hard is the film worked at the two ends of each land? (read as: the shear stress at the steps' ends)"
+    assert out.steps[0]["line"] == "Answer: how hard is the film worked at the two ends of each land? (read as: the adhesive's shear stress at every station)"
     assert set(jp.ASKS_WORDS) == set(jp.JOINT_ASKS)
     for words in ("states nothing: it is an answer alone", "plan nothing, ask nothing"):
         assert words in jp.SPECIALIST.instructions

@@ -57,6 +57,12 @@ LENGTH_WORDS = {"mm": "mm", "millimetre": "mm", "millimetres": "mm", "millimeter
                 "inches": "in"}
 DISTRIBUTIONS = ("uniform", "sine")
 SINE_WORDS = re.compile(r"\bsin\b|\bsine\b|\bsinus|half-sine|\bsinusoid")
+# A pressure written with cosines over x and y measured from the area's middle ("p0 cos(pi x / a) cos(pi y / b)", x from the centre) is the
+# same double half-sine, its peak at the middle and nothing on the sides (ADR-0054 amendment 4); from a corner a cosine is not, so a
+# cosine stands for it only in a message that measures its coordinates from the middle (or sets its origin there).
+COSINE_WORDS = re.compile(r"\bcos(?:ine|ines)?\b")
+CENTRE_ORIGIN = re.compile(r"\b(?:measur\w*|count\w*|tak\w*)\b[^.;]{0,30}?\bfrom\s+(?:the\s+)?(?:\w+'s\s+)?(?:centre|center|middle|mid-?point)\b"
+                           r"|\borigin\b[^.;]{0,30}?\b(?:centre|center|middle|mid-?point)\b")
 EVEN_WORDS = re.compile(r"\buniform(?:ly)?\b|\bconstant\b|\beven(?:ly)?\b|\bthe same (?:everywhere|all over)\b")
 
 
@@ -77,10 +83,11 @@ def writes_sine(quote: str, message: str) -> bool:
     """Whether the words of a pressure spread as a sine write the sine: its quote does, or the sentence it stands in does and calls no
     pressure even ("Load it from above with a pressure shaped like p = q0 sin(...) sin(...), where q0 = 3 kPa"
     quoted "q0 = 3 kPa")."""
-    if SINE_WORDS.search(_plain(quote)):
+    if SINE_WORDS.search(_plain(quote)) or (COSINE_WORDS.search(_plain(quote)) and CENTRE_ORIGIN.search(_plain(message))):
         return True
     sentence = sentence_of(message, quote)
-    return sentence is not None and SINE_WORDS.search(sentence) is not None and EVEN_WORDS.search(sentence) is None
+    waves = SINE_WORDS if not CENTRE_ORIGIN.search(_plain(message)) else re.compile(f"{SINE_WORDS.pattern}|{COSINE_WORDS.pattern}")
+    return sentence is not None and waves.search(sentence) is not None and EVEN_WORDS.search(sentence) is None
 
 
 def _word(word: str, text: str) -> bool:

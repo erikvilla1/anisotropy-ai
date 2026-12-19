@@ -82,7 +82,7 @@ The Deploy workflow's `check` job runs after each production deploy (ADR-0114): 
 2. In the `anisotropy.dev` application, add a policy with the action **Service Auth** that includes that service token.
 3. In the repository, Settings → Secrets and variables → Actions → **New repository secret**: `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
 
-Without the two secrets the job warns that it did not run and passes. A run of the check counts against the daily cap of the jobs with no signed-in email; a refusal by the cap is a warning. A refusal because an earlier job of the check is still running is waited out for up to 15 minutes, and fails the check if that job never ends: a solver is then holding a job without finishing it. To check the site by hand: `CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... python3 scripts/check-hosted.py --site https://anisotropy.dev --values tests/fixtures/studio/values.json`.
+Without the two secrets the job warns that it did not run and passes. A run of the check counts against the daily cap of the jobs with no signed-in email; a refusal by the cap is a warning. A refusal because an earlier job of the check is still running is waited out for up to 15 minutes, and fails the check if that job never ends: a solver is then holding a job without finishing it. A job whose solver the rollout shut down ends with the words "was shut down before the job ended" and is started again, at most twice, and a read of the job's status that does not answer is asked again (ADR-0056 amendment 16). To check the site by hand: `CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... python3 scripts/check-hosted.py --site https://anisotropy.dev --values tests/fixtures/studio/values.json`.
 
 ## Limits per person
 
