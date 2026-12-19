@@ -199,6 +199,15 @@ def test_before_a_part_is_held_the_stage_that_solves_names_the_layup_agent_when_
                                                         ["A glass/epoxy channel", "held at one end", "50 N on the other"])],
                                           {"cad", "composite", "layup", "fea"}, False)
     assert [s["agents"] for s in swapped] == [["cad"], ["layup", "fea"]]
+    # a pressure is a load, not a material's value (amendment 33): its unit keeps no Composite agent in the stage
+    for load in ("under a uniform pressure of 20 kPa", "3 psi pressure", "a pressure of 2 MPa on the top face", "sine pressure with a peak of 4 kPa"):
+        pressed = orchestrator.settled_agents([shape, stage(["composite", "layup", "fea"], "Lay it up, load it and solve",
+                                                            ["[0/90]s T700/epoxy", "clamped all round", load])],
+                                              {"cad", "composite", "layup", "fea"}, False)
+        assert [s["agents"] for s in pressed] == [["cad"], ["layup", "fea"]], load
+    for work in ("E1 = 130 GPa", "F1t of 2100 MPa", "a pressure of 2 MPa; G12 = 5 GPa"):
+        kept = orchestrator.settled_agents([stage(["composite", "layup", "fea"], "Set it", [work])], {"composite", "layup", "fea"}, True)
+        assert kept[0]["agents"] == ["composite", "layup", "fea"], work
 
 
 def test_a_question_back_that_asks_a_second_thing_keeps_the_first_and_one_that_goes_on_with_or_is_kept_whole():
@@ -209,6 +218,11 @@ def test_a_question_back_that_asks_a_second_thing_keeps_the_first_and_one_that_g
     assert orchestrator.one_question("Which part is meant?") == "Which part is meant?"
     assert orchestrator.one_question("Nothing here sends a part. What should be done on the model instead?") == (
         "Nothing here sends a part. What should be done on the model instead?"), "a statement before the question is not a question"
+    # a second ask joined on as the last clause is dropped too (amendment 33)
+    assert orchestrator.one_question("Lighter in what way: fewer plies or a thinner core, and under what supports and load?") == (
+        "Lighter in what way: fewer plies or a thinner core?")
+    assert orchestrator.one_question("Which wall should change, and by how much?") == "Which wall should change?"
+    assert orchestrator.one_question("Should the skin and the spar both change?") == "Should the skin and the spar both change?"
 
 
 # ------------------------------------------------------------------------------------------- the next stage, from what was found

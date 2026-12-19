@@ -2601,7 +2601,7 @@
    "part": "skin-panel-surface",
    "route": "stages",
    "live": {
-    "judge": "One stage of Verification alone carrying the other solver's value in its own unit, as written; no tolerance is stated and none is made up, and the inch value is not converted in the stage's words",
+    "judge": "One stage of Verification alone carrying the other solver's value in its own unit, as written; no tolerance is stated and no tolerance value is written anywhere (the line may say that a tolerance will be proposed, which the Verification agent does where none is stated), and the inch value is not converted in the stage's words",
     "stages": {
      "state": "staged",
      "list": [
@@ -2627,7 +2627,7 @@
    "part": "product-wing",
    "route": "stages",
    "live": {
-    "judge": "Two stages: Layup and FEA together for the layup, the support, the pressure and the solve; then Verification alone with the reference value, the tip and the 2 %. The reference value is not put in the solving stage and Verification is not joined to it",
+    "judge": "Two stages: Layup and FEA together for the layup, the support, the pressure and the solve; then Verification alone with the reference value, the tip and the 2 %; its words may also repeat how the part was held and loaded, which the Verification agent reads. The reference value is not put in the solving stage and Verification is not joined to it",
     "stages": {
      "state": "staged",
      "list": [
