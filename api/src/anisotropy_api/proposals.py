@@ -560,8 +560,8 @@ def fibre_layup(words: str, before: str, message: str) -> tuple[str, str] | str 
     swap = bool(X_ALONG_LENGTH.search(_plain(message)))  # the message's x along the length is the page's y
     angle = {"x": "0" if swap else "90", "y": "90" if swap else "0"}
     layup = "[" + "/".join(angle[a] for a in axes) + "]"
-    working = (f"read ply by ply, bottom first: fibres along x lie at {angle['x']} and along y at {angle['y']}, as this page counts the "
-               "angles from y, the length" + (", the sentence's x running along the length" if swap else ", with x across the width"))
+    working = (f"read bottom first: along x is {angle['x']}, along y is {angle['y']}, counted from the length"
+               + (", x running along it" if swap else ""))
     return layup, working
 
 
