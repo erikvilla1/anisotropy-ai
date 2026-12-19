@@ -174,6 +174,39 @@ def _shear_in_axes_of(plies: list[Ply]) -> np.ndarray:
     return T
 
 
+def shear_at_ply_middles(plies: list[Ply], rotation_deg: float = 0.0) -> np.ndarray:
+    """M (plies, 2, 2): [tau_xz, tau_yz] per unit [Q_x, Q_y] at each ply's mid-height, in global axes, by the same equilibrium and the
+    same turn as `shear_through_thickness`. Inside a ply the shear is a parabola (the integrand is linear in z), so its two faces and its
+    middle give it exactly (ADR-0181 amendment 6)."""
+    if _quarter_turns(rotation_deg):
+        return np.stack([_shear_of(F(0.5)) for _, _, F in _shear_profile(plies)])
+    R = own_axes(rotation_deg)
+    own = np.stack([_shear_of(F(0.5)) for _, _, F in _shear_profile(_plies_in_own_axes(plies, rotation_deg))])
+    return np.einsum("ji,kjl,lm->kim", R, own, R)
+
+
+def shear_integrals(plies: list[Ply]) -> tuple[np.ndarray, np.ndarray]:
+    """F at each interface (plies + 1, 3, 3), bottom face first, and at each ply's mid-height (plies, 3, 3): the integral of
+    Qbar (b + z d) from the free bottom face up to that height, in the axes the plies' angles are counted from (`_shear_profile`). With
+    the moments' gradients the plies' equilibrium gives the shear at those heights (`shear_of_gradients`, ADR-0053 amendment 10). The
+    top face is exactly zero, A b + B d = 0."""
+    profile = _shear_profile(plies)
+    faces = np.stack([np.zeros((3, 3))] + [F(1.0) for _, _, F in profile])
+    faces[-1] = 0.0
+    return faces, np.stack([F(0.5) for _, _, F in profile])
+
+
+def shear_of_gradients(F: np.ndarray, G: np.ndarray) -> np.ndarray:
+    """[tau_xz, tau_yz] (m, heights, 2) from F (heights, 3, 3) (`shear_integrals`) and the moments' gradients G (m, 3, 2), whose columns
+    are d/dx and d/dy of [M_x, M_y, M_xy]: d tau_xz/dz = -(d sigma_x/dx + d tau_xy/dy) and d tau_yz/dz = -(d tau_xy/dx + d sigma_y/dy)
+    integrated up from the free bottom face, the in-plane forces taken constant (ADR-0053 amendment 10). Through the thickness it
+    integrates to [dM_x/dx + dM_xy/dy, dM_xy/dx + dM_y/dy]; with G = [[Q_x, 0], [0, Q_y], [0, 0]] it is the cylindrical bending of
+    `shear_through_thickness`."""
+    along_x = np.einsum("kab,mb->mka", F, G[:, :, 0])
+    along_y = np.einsum("kab,mb->mka", F, G[:, :, 1])
+    return -np.stack([along_x[..., 0] + along_y[..., 2], along_x[..., 2] + along_y[..., 1]], axis=-1)
+
+
 def _shear_of(F: np.ndarray) -> np.ndarray:
     """[tau_xz, tau_yz] per unit [Q_x, Q_y] from F, the integral of Qbar (b + z d) up to a height (`shear_through_thickness`)."""
     return -np.array([[F[0, 0], F[2, 1]], [F[2, 0], F[1, 1]]])

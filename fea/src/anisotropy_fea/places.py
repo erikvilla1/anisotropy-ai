@@ -360,11 +360,19 @@ def value_at_point(grid: Grid, quantity: Quantity, placed: Placed, place_words: 
         raise PlaceError(f"the {quantity.words} is the whole laminate's, one value through the thickness: it takes no ply or height")
     picks = height.picks if height else [(0, None, 1.0)]
     interpolating = height is not None and len(picks) == 2 and picks[0][0] == picks[1][0]
+    # the shear through the thickness is a parabola inside a ply: read on it, through the ply's faces and its middle, where the result
+    # holds the middle (ADR-0181 amendment 6); an older result's faces alone give only their straight line, and the answer says so
+    middles = _middles(fields, quantity) if interpolating else None
     per_element = []
     for e in placed.elements:
         if quantity.source == "ply":
             parts = [_ply_value(values, e, pick, quantity.component, grid.faces) for pick in picks]
-            if interpolating:
+            if interpolating and middles is not None:
+                s = picks[1][2]
+                mid = middles[e, picks[0][0] - 1]
+                mid = float(mid if quantity.component is None else mid[quantity.component])
+                per_element.append([parts[0] * (1 - s) * (1 - 2 * s) + mid * 4 * s * (1 - s) + parts[1] * s * (2 * s - 1)])
+            elif interpolating:
                 per_element.append([sum(pick[2] * v for pick, v in zip(picks, parts))])
             else:
                 per_element.append(parts)
@@ -373,7 +381,7 @@ def value_at_point(grid: Grid, quantity: Quantity, placed: Placed, place_words: 
             per_element.append([float(v if quantity.component is None else v[quantity.component])])
     answer.elements = [_element_info(grid, e, placed.point) for e in placed.elements]
     if height:
-        answer.ply = height.words
+        answer.ply = height.words if middles is None else height.words.replace(STRAIGHT, PARABOLA)
     columns = list(zip(*per_element))  # one column per face picked, one row per element
     means = [float(np.mean(col)) for col in columns]
     shared = len(placed.elements) > 1
@@ -390,8 +398,22 @@ def value_at_point(grid: Grid, quantity: Quantity, placed: Placed, place_words: 
                                        f"{grid.length_unit} from the point")
     answer.method = where + (" (an element value is its centroid's)" if not shared else "")
     if interpolating:
-        answer.method += "; inside the ply, between its faces' values by their straight line"
+        answer.method += ("; inside the ply, between its faces' values by their straight line" if middles is None else
+                          "; inside the ply, on the parabola through its faces' and its middle's values that the plies' equilibrium gives")
     return answer
+
+
+STRAIGHT = "between its faces by their straight line"
+PARABOLA = "on the parabola through its faces and its middle"
+
+
+def _middles(fields: dict[str, Any], quantity: Quantity) -> np.ndarray | None:
+    """Each ply's mid-height value of a shear through the thickness, element -> (plies, 2), where the result holds it; None for any
+    other quantity, whose ply values are straight between the faces, and for a result written before the middles were kept."""
+    if quantity.source != "ply" or len(quantity.path) != 2 or quantity.path[1] not in ("transverse_shear_xy", "transverse_shear_12"):
+        return None
+    held = (fields.get("element") or {}).get("ply", {}).get(quantity.path[1] + "_mid")
+    return None if held is None else np.asarray(held, dtype=float)
 
 
 # ------------------------------------------------------------------------------------------------ holes
