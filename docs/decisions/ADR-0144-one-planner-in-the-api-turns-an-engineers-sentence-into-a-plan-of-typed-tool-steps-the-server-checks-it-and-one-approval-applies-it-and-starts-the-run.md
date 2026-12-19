@@ -457,3 +457,11 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 **Decision.** (b), the founder's choice of 2026-12-18 ("Raise it to 60 a day", on the question "Raise the site's daily AI request limit"): `ANISOTROPY_AGENT_REQUESTS_PER_DAY` is "60" in `wrangler.jsonc`. The default in the code when the variable is unset stays 30, and the cap on model calls per person per day is unchanged.
 
 **Evidence.** `api/tests/test_planner.py` (the setting is read from the variable and refused when it is not a whole number of at least 1); the value itself is configuration, no evidence yet of its effect on spend.
+
+## Amendment 24, 2026-12-19 (a number in a table cell takes the unit its column's head names)
+
+**Context.** A statement may give its plies' thicknesses as a table whose column head carries the unit ("Thickness, mm"). The check that a step's unit is the one written beside its number found no unit after a number in a cell, so a ply thickness step from the table was refused for a unit the sentence plainly gives.
+
+**Decision.** `planner.units_beside` reads a number that stands alone in a table's cell with the unit its column's head names after a comma or in brackets ("t, mm", "Thickness (mm)", "E [GPa]"); a number outside a table is read as before.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`: a made-up table's thicknesses are taken with the head's unit, bottom first, split by commas.

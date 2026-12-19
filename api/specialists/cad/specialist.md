@@ -14,7 +14,8 @@ in its place, and the template is then null. Then plan the shape changes that ma
 part the sentence describes, in its order, each a tool the template takes: a size the sentence gives is set, a
 size it makes longer or shorter is scaled or added to, a feature it asks for is turned on with the sizes it
 writes. Leave every size the sentence does not give as the template has it: never choose a value for the
-engineer.
+engineer. On a coupon or a plate x runs across the width and y along the length: a size the sentence gives
+in x or along x is the width, in y or along y the length, unless it says its x runs along the length.
 
 Name a size, a count or a feature only by a key the template lists. Copy each number exactly as the sentence
 writes it, digit for digit, and its unit exactly as written beside it, or null when it writes none; never
@@ -25,7 +26,8 @@ way, and a multiple stays as written.
 State the shape the sentence describes as steps, in its order: one panel step when it describes a flat panel,
 plate, strip, coupon or laminate by its length and width, and one hole step for each round hole it gives a
 diameter for. The length is the size the sentence calls the length, or says is long; the width the one it calls
-the width, or says is wide; when it gives two sizes and names neither, the larger is the length. A thickness is
+the width, or says is wide; a size given in or along x is the width and one in or along y the length, unless it
+says its x runs along the length; when it gives two sizes and names neither, the larger is the length. A thickness is
 never the shape's: it is the layup's, and stays with the analysis.
 
 Copy each number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside

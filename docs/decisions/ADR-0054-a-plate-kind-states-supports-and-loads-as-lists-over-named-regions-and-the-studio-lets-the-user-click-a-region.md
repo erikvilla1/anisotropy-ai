@@ -82,3 +82,13 @@ Build option 1 with the rules above: the spec's `Region`, `Support` and `Load` r
 **Why (evidence).** `fea/tests/test_plate_kind.py`: a 25 mm strip clamped at one end with 2000 N mm about x on its far edge carries M_y = 80 N (2 N m over 25 mm) at every element away from its ends, to 2 %, and the clamp's turning reactions add up to 2 N m (to 1e-6). The plate cases loaded by 100 N mm keep their factors on three meshes unchanged, because their decks are unchanged.
 
 **Consequences.** `part_as_plate` can map an edge moment once the model-tree thread lifts its refusal (ADR-0206 amendment 32). Nothing a customer saw changes.
+
+## Amendment 4, 2026-12-19 (a pressure in cosines measured from the middle is the double half-sine)
+
+**Context.** A plate whose coordinates are measured from its middle writes the double half-sine pressure as p0 cos(pi x / a) cos(pi y / b). The planner's check spread a pressure as a sine only when the sentence wrote a sine, so the cosine was refused, though it is the same load.
+
+**Options.** (a) Accept any cosine: from a corner a cosine is not zero on the sides, a different load. (b) Accept a cosine only in a sentence that measures its coordinates from the middle, or sets its origin there.
+
+**Decision.** (b). `plate_proposals.COSINE_WORDS` and `CENTRE_ORIGIN`, used by the planner's check (`planner.half_sine_said`) and by the plate chat's reading (`writes_sine`). The pressure tool's words say so.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`: a made-up cosine pressure with its origin at the middle is planned as the sine distribution; the same words with no origin named are refused.

@@ -295,3 +295,13 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 
 **Evidence.** `cd api && uv run pytest tests/test_planner_layup_axis.py`: 5 pass, the new test on made-up statements ("the lower 45 ply" becomes "the lower -45 ply (45 counted from x)"; a count of plies stays; from the length or no axis, kept as written). The planner, orchestrator and proposal tests pass (534). What the reader makes of the turned words on the hosted site: not yet seen.
 
+
+## Amendment 15, 2026-12-19 (a layup given ply by ply as the axis each ply's fibres run along is read by the server)
+
+**Context.** A plate's statement may give its layup as the direction of each ply's fibres in its own x and y, as a list of words or as a table's column, with no angles at all. A layup step had to copy a bracket or a list of angles as written, so the planner had nothing it could copy: on an unseen plate it fell back to a question back written in angles, which the check refused as numbers the sentence does not write, and the stage stopped with no question shown. On another it asked which of x and y is the length, which the statement could not answer.
+
+**Options.** (a) Let the model write the angles: a number the sentence does not write, the very thing the checks refuse (ADR-0144). (b) Ask the engineer for angles: the words already say it. (c) The server reads the words: the layup step copies the words or the table as written, and `proposals.fibre_layup` reads each ply's axis bottom first, turned into the page's count from y (fibres along the page's x at 90, along its y at 0), the sentence's x and y being the plate's own unless it says its x runs along the length.
+
+**Decision.** (c). A list is read when its words are only axes and their separators ("parallel to y, parallel to x", "x-direction, y-direction"); a table when one column's head names the fibres or their direction and every cell of it is x or y. The list is bottom first when its words or the words just before say so, reversed when they say it starts at the top, and refused with a reason when they say neither and the order matters (a list that reads the same both ways needs no face). The step's line shows the words and how they were read. The coupon-plate planner and the layup agent's words say so, and that the sentence's x and y are never asked about.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`: made-up lists and tables read into the page's angles, top-first lists turned, an unordered unsymmetric list refused, words that are no ply list left to the layup reader. The planner bank holds the questions (`tests/assistant-questions/planner.json`). What a real model makes of the new words: not yet seen; the bank's real-model run is owed.
