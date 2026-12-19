@@ -499,6 +499,72 @@ def _turn_layup(layup: str) -> str | None:
     return "[" + "/".join(_angle_text(turned_from_x(Decimal(str(a)))) for a in angles) + "]" + ("s" if mirrored else "")
 
 
+# A ply's fibres given as the axis they run along (ADR-0088 amendment 15): "along x", "parallel to y", "in the x direction", "x-direction",
+# or a table's cell that is the axis alone. The message's x and y are the page's (x across the width, y along the length), turned where
+# the message says its x runs along the length.
+_FIBRE_AXIS = re.compile(r"(?:\b(?:along|parallel\s+to|in)\s+(?:the\s+)?([xy])(?:[\s-]*(?:axis|direction))?|(?<![a-z0-9=])([xy])[\s-]*(?:axis|direction))"
+                         r"(?![a-z0-9=])")
+_LIST_WORDS = (r"\b(?:and|then|fibres?|fibers?|run(?:s|ning)?|lie|lies|ply|plies|layers?|the|counting|counted|from|underside|bottom|"
+               r"top|upper|lower|face|up|upwards?|down|downwards?|first|last|to|each|is|are|in|order)\b")
+_TABLE_ROW = re.compile(r"^\s*\|(.+)\|\s*$")
+_FIBRE_HEAD = re.compile(r"\b(?:fib(?:re|er)s?|direction|orientation|runs?|along)\b")
+_BOTTOM_FIRST = re.compile(r"\b(?:bottom|underside|lower(?:most)?\s+face|lowest)\b[^.;:]{0,30}?\b(?:first|up(?:wards?)?)\b"
+                           r"|\bfrom\s+(?:the\s+)?(?:bottom|underside|lower\s+face)\b")
+_TOP_FIRST = re.compile(r"\b(?:top|upper(?:most)?\s+face|uppermost)\b[^.;:]{0,30}?\b(?:first|down(?:wards?)?)\b"
+                        r"|\bfrom\s+(?:the\s+)?(?:top|upper\s+face)\b")
+
+
+def _fibre_rows(words: str) -> list[str] | None:
+    """The axes a table's fibre column gives, row by row: the column whose head names the fibres or their direction and whose every
+    cell is x or y (or "along x"). None when the words hold no such table."""
+    rows = [[cell.strip() for cell in m.group(1).split("|")] for line in words.splitlines() if (m := _TABLE_ROW.match(line))]
+    rows = [r for r in rows if not all(re.fullmatch(r":?-{2,}:?", c) for c in r)]  # a markdown rule row
+    if len(rows) < 3:
+        return None
+    head, body = rows[0], rows[1:]
+    for col, title in enumerate(head):
+        if not _FIBRE_HEAD.search(_plain(title)):
+            continue
+        cells = [_plain(r[col]) if col < len(r) else "" for r in body]
+        axes = [m.group(1) or m.group(2) if (m := _FIBRE_AXIS.fullmatch(c)) else c if c in ("x", "y") else None for c in cells]
+        if all(axes):
+            return [str(a) for a in axes]
+    return None
+
+
+def fibre_layup(words: str, before: str, message: str) -> tuple[str, str] | str | None:
+    """A layup given ply by ply as the axis each ply's fibres run along, as a list of words ("parallel to y, parallel to x") or a table's
+    column, read into the page's angles counted from y, the length (ADR-0088 amendment 15): fibres along the page's x lie at 90, along
+    its y at 0. Returns the layup as the page writes it and the working shown to the engineer; the reason it cannot be read; or None
+    when the words give no such layup. `before` is the message's words just before them, where the order of the list is often said."""
+    axes = _fibre_rows(words)
+    plain = _plain(words)
+    if axes is None:
+        found = list(_FIBRE_AXIS.finditer(plain))
+        if len(found) < 2:
+            return None
+        rest = re.sub(r"\b(?:ply|layer)\s+\d+\b", " ", _FIBRE_AXIS.sub(" ", plain))
+        if re.search(r"[a-z0-9]", re.sub(_LIST_WORDS, " ", rest)):
+            return None  # words beyond the directions and their separators are not a ply-by-ply list
+        axes = [m.group(1) or m.group(2) for m in found]
+    if len(axes) > MAX_LISTED:
+        return None
+    said = _plain(before) + " " + plain
+    bottom, top = bool(_BOTTOM_FIRST.search(said)), bool(_TOP_FIRST.search(said))
+    if bottom and top:
+        return "the words say the plies are listed from the bottom and from the top: say which face the list starts at"
+    if not bottom and not top and axes != axes[::-1]:
+        return "the plies' fibre directions are given without the face the list starts at: say whether the first is the bottom or the top ply"
+    if top:
+        axes = axes[::-1]
+    swap = bool(X_ALONG_LENGTH.search(_plain(message)))  # the message's x along the length is the page's y
+    angle = {"x": "0" if swap else "90", "y": "90" if swap else "0"}
+    layup = "[" + "/".join(angle[a] for a in axes) + "]"
+    working = (f"read ply by ply, bottom first: fibres along x lie at {angle['x']} and along y at {angle['y']}, as this page counts the "
+               "angles from y, the length" + (", the sentence's x running along the length" if swap else ", with x across the width"))
+    return layup, working
+
+
 def _angles_and_thickness(kept: Kept, message: str, form: dict[str, str], asked: str | None) -> None:
     """Amendment 9: a total thickness split over the plies, and ply angles counted from another axis turned into the page's or asked about."""
     angle_rows = [p for p in kept.proposals if p["key"] == "layup" or re.fullmatch(r"ply_\d+", p["key"])]

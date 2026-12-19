@@ -38,7 +38,7 @@ from .planner import (Checked, Planned, _nullable, _quote_reason, _unread, _valu
                       shown_numbers)
 from .planner_kinds import _count, _first_error, _number, _step
 from .account import LENGTH_MM, list_markers
-from .proposals import COUPON_UNITS, UNREAD_REASONS, _plain, unit_named
+from .proposals import COUPON_UNITS, UNREAD_REASONS, X_ALONG_LENGTH, _plain, unit_named
 from .schemas import RepairShapeChange, ShapeChange
 
 WING_CHOICES = setup_tools.REPO / "lib" / "wing-choices.json"
@@ -581,6 +581,31 @@ def blank_share(template: str, changes: list[tuple[dict[str, Any], str]], shape:
     return None
 
 
+# A size given along an axis ("250 mm in x", "200 mm along y", "120 mm in the x direction", "an x-length of 90 mm"): on a coupon or a plate
+# the page's x runs across the width and its y along the length (ADR-0065), so the axis says which size it is (ADR-0163 amendment 5).
+SIZE_AXIS = re.compile(r"\b(?:in|along|parallel\s+to)\s+(?:the\s+)?([xy])(?:[\s-]*(?:axis|direction))?(?![a-z0-9=])"
+                       r"|(?<![a-z0-9=])([xy])[\s-]*(?:direction|dimension|extent|length|span)\b")
+AXIS_SIZE = {"x": "width", "y": "length"}
+
+
+def size_axis_reason(template: str, change: dict[str, Any], quote: str, sentence: str) -> str | None:
+    """Why a size set on a coupon or a plate is the other of its length and width: its quote gives it along x, which is the width, or
+    along y, the length (turned where the sentence says its x runs along the length). None when it names no axis or the right size."""
+    if PAGES.get(template) != "coupon" or change.get("action") != "set" or change.get("size") not in ("length", "width"):
+        return None
+    axes = {m.group(1) or m.group(2) for m in SIZE_AXIS.finditer(_plain(quote))}
+    if len(axes) != 1:
+        return None
+    axis = axes.pop()
+    if X_ALONG_LENGTH.search(_plain(sentence)):
+        axis = "y" if axis == "x" else "x"
+    size = AXIS_SIZE[axis]
+    if change["size"] == size:
+        return None
+    return (f"its quote gives the size along {axis}, which is this part's {size} (x runs across the width, y along the length), "
+            f"not its {change['size']}")
+
+
 def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str, Any]], every: bool) -> Checked:
     """The checks a draft passes before it is kept: a question asked back stands alone and decides nothing; the template is one on
     offer; each change is a tool it takes, with the sentence's own numbers and units and its own quote; the changes are made on a copy
@@ -620,6 +645,10 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
         change, reasons = change_of(template, tool, raw_step["args"], sentence)
         if reasons:
             out.reasons += [f"the {tool} step: {r}" for r in reasons]
+            continue
+        turned = size_axis_reason(template, change or {}, str(raw_step["quote"]), sentence)
+        if turned:
+            out.reasons.append(f"the {tool} step: {turned}")
             continue
         changes.append((change, str(raw_step["quote"]).strip()))
     if out.reasons:

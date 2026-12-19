@@ -25,6 +25,12 @@ setup's, by its name or by how it is held and loaded, set the test row first and
 
 {{layup}}
 
+On a plate the sentence's x and y are the plate's own: x runs across the width, from Edge-Left to Edge-Right,
+and y along the length, from Edge-Bottom to Edge-Top, unless the sentence says its x runs along the length.
+Never ask which of them is the length or the width. Write a place in an answer's question as the sentence
+writes it, from where it measures; the software turns a place measured from the plate's middle into the
+page's, measured from its corner.
+
 Decide the cases first. When the sentence asks the same of several cases (several layups, sizes, materials or
 loads, each stated apart, often with 'each', 'both', 'for every' or a list such as 'a. ... b. ...'), plan one
 case: list under cases the words that state each case, copied character for character, in the sentence's

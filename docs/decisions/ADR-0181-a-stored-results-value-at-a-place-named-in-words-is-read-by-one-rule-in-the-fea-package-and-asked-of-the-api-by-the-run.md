@@ -139,3 +139,11 @@
 
 **Evidence.** `cd fea && uv run pytest -q tests/test_places.py tests/test_transverse_shear.py`. A made-up plate's mid-ply values sit on the parabola through its faces, and its midplane shear agrees with three-dimensional elasticity within 0.03 % (with ADR-0053 amendment 10).
 
+
+## Amendment 7, 2026-12-19 (a place measured from the plate's middle is written as the page measures it)
+
+**Context.** The page measures a plate's places from its corner, where Edge-Left meets Edge-Bottom. A sentence that measures its coordinates from the middle names a side as x = -a/2; read as written, that place lies off the plate.
+
+**Decision.** In a sentence that measures its coordinates from the middle (`CENTRE_ORIGIN`), an answer step's question has each coordinate written from the corner with the sentence's kept beside it, from the plate's width and length as the setup holds them, converted when the sentence writes another length unit: "the side x = -150 mm" on a 300 mm wide plate reads "the side x = 0 mm (x = -150 mm from the centre)" (`planner.from_corner`). A sentence measured from a corner keeps its question as written.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`: both, on made-up plates. What the place reader makes of the turned words on the hosted site: not yet seen.

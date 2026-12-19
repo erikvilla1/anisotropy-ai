@@ -10,7 +10,11 @@ skills: [balance, symmetry, ten-percent, plies-in-a-row, ply-drops, thick-lamina
 
 ## coupon-plate
 A layup written whole, such as [45/0/-45/90]s, or as the list of its angles, such as 45, -45, 0, 90, is one
-layup step with the layup copied as written, never a row for each ply.
+layup step with the layup copied as written, never a row for each ply. A layup given ply by ply as the axis
+each ply's fibres run along, as a list of words or as a table's column, is one layup step too, its value the
+words or the table copied as written, from the first ply's to the last's: the software reads each ply's
+direction, with the sentence's x and y as the plate's own. Plies of different thicknesses set ply_thickness
+once, each ply's thickness bottom first, split by commas.
 
 ## wing
 A count is the plies of the whole laminate as written: two is one ply each side of its middle.

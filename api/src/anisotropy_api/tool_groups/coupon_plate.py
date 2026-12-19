@@ -148,8 +148,9 @@ STEPS: tuple[Tool, ...] = (
          takes={'region': 'the area, by name',
                 'value': 'the pressure as the sentence writes it, with a minus sign for suction',
                 'unit': 'the unit written beside it, or null',
-                'distribution': "sine when the sentence gives the pressure as a sine over the area, its value at the area's middle falling "
-                                'as a double half-sine to nothing on its sides; null for a uniform pressure'}),
+                'distribution': "sine when the sentence gives the pressure as a sine over the area, or as cosines of x and y measured from "
+                                "the area's middle, its value at the area's middle falling as a double half-sine to nothing on its sides; "
+                                'null for a uniform pressure'}),
     Tool(group=GROUP, name='free', kind='changes', fits=('plate',), doors=PLANNER, carries='free',
          words='Remove every hold and set move on a region.',
          takes={'region': 'the region, by name'}),
