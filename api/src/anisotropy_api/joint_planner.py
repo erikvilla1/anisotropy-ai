@@ -29,7 +29,14 @@ from . import specialists, tool_list
 # The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
 SPECIALIST = specialists.load("joint")
 JOINT_TOOLS = SPECIALIST.tools_offered("joint")
-JOINT_ARGS = ("stated", "whole", "question")
+JOINT_ARGS = ("stated", "whole", "question", "asks")
+# What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
+# so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
+JOINT_ASKS = ("limit", "peak", "stations", "forces", "steps", "place", "outside", "whole")
+# How the question was read, said after it in the answer step's line, so the engineer sees it before approving.
+ASKS_WORDS = {"limit": "the elastic limit load", "peak": "the largest shear stress", "stations": "the adhesive's shear stress at every station",
+              "forces": "each adherend's load at the steps' ends", "steps": "the load each step passes", "place": "at the place asked",
+              "outside": "what the calculation leaves out", "whole": "the result as a whole"}
 JOINT_REPORTED = ("answer", "check")  # the server makes the description at the approval; the page answers each question and runs the check
 
 # What each path is, in the model's words: `<n>` is a step or an adhesive by its number from 1, or `all` for every one.
@@ -137,7 +144,7 @@ def joint_schema() -> dict[str, Any]:
     entry = {"type": "object", "properties": {"path": text, "value": text, "unit": text}, "required": ["path", "value", "unit"],
              "additionalProperties": False}
     return _schema(list(JOINT_TOOLS), {"stated": {"type": "array", "items": entry}, "whole": _nullable({"type": "boolean"}),
-                                       "question": _nullable(text)})
+                                       "question": _nullable(text), "asks": _nullable({"type": "string", "enum": list(JOINT_ASKS)})})
 
 
 def _kind(found: tuple[str, Any, str]) -> str | None:
@@ -383,10 +390,12 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         if tool == "answer":
             reason = "only a description states values; an answer's are an empty list" if args.get("stated") else \
                 _question_reason(args.get("question"), sentence)
+            if not reason and args.get("asks") not in JOINT_ASKS:
+                reason = f"an answer says what its question asks for: asks is one of {', '.join(JOINT_ASKS)}"
             if reason:
                 refuse(reason)
             else:
-                planned.append((index, tool, args["question"].strip(), quote))
+                planned.append((index, tool, (args["question"].strip(), args["asks"]), quote))
             continue
         if tool == "check":
             if args.get("question"):
@@ -424,7 +433,8 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     stands = joint  # the joint a check is made of: the one the description leaves
     for index, tool, typed, quote in planned:
         if tool == "answer":
-            kept.append(_step(0, "Report", tool, answer_line(typed), quote=quote, question=typed))
+            kept.append(_step(0, "Report", tool, f"{answer_line(typed[0])} (read as: {ASKS_WORDS[typed[1]]})", quote=quote, question=typed[0],
+                              change={"asks": typed[1]}))
             continue
         if tool == "check":
             try:
