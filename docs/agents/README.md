@@ -51,7 +51,7 @@ Each role's frontmatter states the model and the reasoning effort the founder ch
 | Role | `model` | `effort` |
 | --- | --- | --- |
 | `benchmark-researcher` | `fable` | `medium` |
-| `benchmark-runner` | `opus` | `xhigh` |
+| `benchmark-runner` | `opus` | `medium` |
 | `report-writer` | `sonnet` | `medium` |
 | `fea-solver-developer` | `opus` | `high` |
 | `cad-developer` | `opus` | `high` |

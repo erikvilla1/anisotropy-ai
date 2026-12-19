@@ -2,7 +2,7 @@
 name: benchmark-runner
 description: Development role. Runs one benchmark from its frozen brief: proves an independent reference against the source, gives the problem to the product's own AI as a customer would and examines what it does, runs the hand-set controls, writes the run record and reports every gap as a general ability to build. Use it when the founder or a brief names this role and one benchmark. It is the examiner, never the solver, and it never writes the report.
 model: opus
-effort: xhigh
+effort: medium
 skills:
   - project-rules
   - chat-answer-quality
