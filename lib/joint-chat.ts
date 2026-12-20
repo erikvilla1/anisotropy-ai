@@ -42,9 +42,17 @@ const LOWER = /\b(?:low(?:er|est)|small(?:er|est)|less|least|worse|worst|weak(?:
 /** The answer at the elastic limit, not under the load stated: "at its elastic limit", "at each adhesive's elastic limit load". */
 const AT_LIMIT = /\b(?:at|on\s+reaching)\s+(?:its|the|their|each(?:\s+[\w-]+)?['’]s|[\w-]+['’]s)\s+(?:own\s+)?(?:elastic\s+)?limits?\b|\bat\s+(?:the\s+)?elastic\s+limits?\b/i;
 /** A step's named place: "the middle of step 2", "step 3's end", "halfway along step 1". */
-const STEP_PLACE = /\b(start|beginning|end|midd?le|centre|center|mid-?point|half-?way)\s+(?:of|along|through)\s+step\s+(\d+)\b|\bstep\s+(\d+)(?:'s)?\s+(start|beginning|end|midd?le|centre|center|mid-?point)\b/i;
+const STEP_N = "(?:step\\s+(\\d+)|(?:the\\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|\\d+(?:st|nd|rd|th))\\s+step)";
+const STEP_AT = "(start|beginning|end|midd?le|centre|center|mid-?point|mid-?way|half-?way)";
+const STEP_PLACE = new RegExp(`\\b${STEP_AT}\\s+(?:of|along|through|down)\\s+${STEP_N}\\b|\\b${STEP_N}(?:'s)?\\s+${STEP_AT}\\b`, "i");
+const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+/** The step a match of `STEP_PLACE` names, by its number or its ordinal ("the first step", "the last step", "the 3rd step"). */
+const stepNamed = (digits: string | undefined, ordinal: string | undefined, steps: number): number =>
+  digits !== undefined ? Number(digits) : /^(?:last|final)$/i.test(ordinal ?? "") ? Math.max(1, steps) : /^\d/.test(ordinal ?? "") ? parseInt(ordinal!, 10) : ORDINALS.indexOf((ordinal ?? "").toLowerCase()) + 1;
+const stepPlace = (named: RegExpExecArray | RegExpMatchArray, steps: number): JointPlace =>
+  ({ step: stepNamed(named[2] ?? named[4], named[3] ?? named[5], steps), fraction: FRACTIONS[(named[1] ?? named[6]).toLowerCase()] });
 const FRACTIONS: Record<string, number> = { start: 0, beginning: 0, end: 1, middle: 0.5, midle: 0.5, centre: 0.5, center: 0.5, midpoint: 0.5, "mid-point": 0.5,
-  halfway: 0.5, "half-way": 0.5 }; // "midle" too (criterion 10)
+  halfway: 0.5, "half-way": 0.5, midway: 0.5, "mid-way": 0.5 }; // "midle" too (criterion 10)
 /** The joint's own ends: its start, where the load-out adherend's tip is, and its far end. */
 const JOINT_END = /\b(?:the\s+)?joint'?s\s+(start|far\s+end|end)\b|\b(?:the\s+)?(start|far\s+end|end)\s+of\s+the\s+(?:joint|lap|bond(?:line)?|overlap)\b|\b(tip)\b/i;
 /** A distance from the joint's start: "x = 12", "at 12 mm", "0.3 in from the start". A number with no length unit is a place only after
@@ -83,7 +91,7 @@ const unitOf = (written: string | undefined): string | undefined => written === 
  * joint's start with the unit written beside it (none: the table's own). `steps` is the joint's number of steps, for its far end. */
 export function jointPlace(text: string, steps: number): JointPlace | undefined {
   const named = STEP_PLACE.exec(text);
-  if (named) return { step: Number(named[2] ?? named[3]), fraction: FRACTIONS[(named[1] ?? named[4]).toLowerCase()] };
+  if (named) return stepPlace(named, steps);
   const end = JOINT_END.exec(text);
   if (end) return /end/i.test(end[1] ?? end[2] ?? "") ? { step: Math.max(1, steps), fraction: 1 } : { step: 1, fraction: 0 };
   const distance = X_IS.exec(text) ?? AT_LENGTH.exec(text) ?? LENGTH_FROM.exec(text) ?? LETTER_IS.exec(text);
@@ -92,13 +100,47 @@ export function jointPlace(text: string, steps: number): JointPlace | undefined 
   return unit ? { x: Number(distance[1]), unit } : { x: Number(distance[1]) };
 }
 
+/** Distances written after "at": "at 3 mm and at 9 mm", "at 0, 7 and 15 from the root". */
+const AT_LIST = new RegExp(`\\bat\\s+(${NUM}(?:\\s*${LENGTHS}\\b)?(?:\\s*(?:,\\s*and|,|and|&)\\s*(?:at\\s+)?${NUM}(?:\\s*${LENGTHS}\\b)?)*)`, "gi");
+/** What makes a number after "at" something other than a distance: a unit of another kind, or the words of a size or a count. */
+const NOT_A_DISTANCE = /^(?:\s*(?:[a-z%]*\/|%|k?n\b|lbf?\b|kips?\b|[mgk]?pa\b|[mk]?si\b|psi\b|°|deg)|[\d.]|\s+(?:steps?|thick|long|wide|times|plies|ply|parts?|percent)\b)/i;
+const MEASURED = /^\s*(?:from|along|measured|in\s+from)\b/i;
+
+/** Every place a question names (amendment 16), in the order written: positions as a sketch's letter lists them, distances after "at"
+ * (each with its unit, or the unit one of them carries, or none when the list is measured "from" somewhere: the joint's own unit and
+ * axis), and steps' named places ("midway down the last step"). One place when it names one. `loose` takes bare numbers after "at" as
+ * distances too. */
+export function jointPlaces(text: string, steps: number, loose = false): JointPlace[] {
+  const found: { index: number; place: JointPlace }[] = [];
+  const listed = jointPositions(text);
+  if (listed.length) found.push(...listed.map((place, k) => ({ index: (text.search(POSITION_LIST_ONE) + 1 || 1) - 1 + k * 1e-3, place })));
+  else for (const match of text.matchAll(AT_LIST)) {
+    const after = text.slice(match.index! + match[0].length);
+    // the list's last number with another kind of unit behind it is the load it is asked at ("at 7 and at 15, at 90 N/mm"), not a distance
+    const other = NOT_A_DISTANCE.test(after);
+    const parts = [...match[1].matchAll(new RegExp(`(${NUM})(?:\\s*${LENGTHS}\\b)?`, "gi"))].map((part) => ({ x: Number(part[1]), unit: unitOf(part[2]) }));
+    if (other) parts.pop();
+    if (!parts.length) continue;
+    const unit = parts.find((part) => part.unit)?.unit;
+    // bare numbers are distances only as a list measured from somewhere, or (`loose`) when the plan's reader said the question asks at a place
+    if (!unit && !loose && !(parts.length >= 2 && !other && MEASURED.test(after))) continue;
+    found.push(...parts.map((part, k) => ({ index: match.index! + k * 1e-3, place: unit ? { x: part.x, unit } : { x: part.x } })));
+  }
+  for (const match of text.matchAll(new RegExp(STEP_PLACE.source, "gi"))) found.push({ index: match.index!, place: stepPlace(match, steps) });
+  if (!found.length) { const one = jointPlace(text, steps); return one ? [one] : []; }
+  const seen = new Set<string>();
+  return found.sort((a, b) => a.index - b.index).map((f) => f.place).filter((place) => { const key = JSON.stringify(place); return seen.has(key) ? false : (seen.add(key), true); }).slice(0, 20);
+}
+const POSITION_LIST_ONE = new RegExp(POSITION_LIST.source, "i");
+
 const words = (text: string): number => text.trim().split(/\s+/).filter(Boolean).length;
 /** A question at a place: short, no change asked for, a question's form or a quantity named, and no more numbers than a place takes; a
  * sentence that states a joint and asks at a place in its last words is the planner's. */
 function asksAtPlace(text: string): boolean {
   const numbers = (text.match(/\d+(?:\.\d+)?/g) ?? []).length;
   // a list of positions is a question of those places: its numbers are the positions, with the load it is asked at beside them
-  const listed = jointPositions(text).length;
+  const places = jointPlaces(text, 1);
+  const listed = places.length >= 2 ? places.length : 0;
   if (listed) return numbers <= listed + 2 && words(text) <= 40 && !CHANGES.test(text) && !EVERY_PLACE.test(text) && (QUESTION.test(text.trim()) || QUANTITY.test(text));
   return jointPlace(text, 1) !== undefined && numbers <= 2 && words(text) <= 20 && !CHANGES.test(text) && !EVERY_PLACE.test(text) &&
     (QUESTION.test(text.trim()) || QUANTITY.test(text));
@@ -146,7 +188,8 @@ export function askedOf(question: string, said: unknown): JointQuestion | undefi
   if (read === "place") return read;
   const asks = JOINT_QUESTIONS.find((kind) => kind === said);
   if (asks === undefined) return read;
-  if (asks === "place") return /\b(?:shear|stress|tau)\b/i.test(question) ? "stations" : "forces";
+  // the reader says it asks at a place: every place the question names is asked of the engine (amendment 16); none readable, the steps' ends
+  if (asks === "place") return jointPlaces(question, 1, true).length ? "place" : /\b(?:shear|stress|tau)\b/i.test(question) ? "stations" : "forces";
   return asks;
 }
 
@@ -281,9 +324,9 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 /** The table to ask the engine with for a question at a place: the joint the page holds with that one place asked for. Null when the
  * question names no place. */
 export function withPlaceAsked<T extends { stations?: { divisions?: number; at?: JointPlace[] }; steps: unknown[] }>(joint: T, question: string): T | null {
-  const listed = jointPositions(question);
-  const place = listed.length ? undefined : jointPlace(question, joint.steps.length);
-  return listed.length || place ? { ...joint, stations: { ...(joint.stations ?? {}), at: listed.length ? listed : [place!] } } : null;
+  const strict = jointPlaces(question, joint.steps.length);
+  const places = strict.length ? strict : jointPlaces(question, joint.steps.length, true);
+  return places.length ? { ...joint, stations: { ...(joint.stations ?? {}), at: places } } : null;
 }
 
 /** A question of the result answered from the engine's answer (`asks`), or the answer whole. */
