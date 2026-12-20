@@ -13,7 +13,7 @@ def layup_plan(sentence: str, layup: str, content=PLATE):
 
 
 def test_a_layup_with_zero_along_x_is_turned_and_says_so():
-    sentence = "Lay the panel up as [0/45/-45/90]s with 0 along x, clamp its edges and solve it."
+    sentence = "Lay the panel up as [0/45/-45/90]s with 0 along x and solve it."
     checked = layup_plan(sentence, "[0/45/-45/90]s")
     assert checked.ok, checked.reasons
     first = checked.steps[0]
@@ -44,7 +44,7 @@ def test_a_layup_counted_from_both_axes_is_refused():
 def test_a_ply_named_by_its_angle_in_an_answer_is_named_in_the_pages_count_when_the_sentence_counts_from_x():
     """ADR-0088 amendment 14: the reader of the result counts ply angles from y, so an answer step's ply named by an angle counted from x
     is turned, the angle as written kept beside it; a sentence counting from y, or naming no axis, keeps the question as written."""
-    sentence = ("Lay the panel up as [0/45/-45/90]s with 0 along x, clamp its edges and solve it; "
+    sentence = ("Lay the panel up as [0/45/-45/90]s with 0 along x and solve it; "
                 "report the shear in the lower 45 ply and the stress across the fibres in the 90° plies.")
     plan = {"steps": [step("layup", "[0/45/-45/90]s", value="[0/45/-45/90]s"), step("run", "solve it"),
                       step("answer", "report the shear in the lower 45 ply", question="What is the shear in the lower 45 ply?"),
@@ -56,8 +56,8 @@ def test_a_ply_named_by_its_angle_in_an_answer_is_named_in_the_pages_count_when_
     asked = [s["question"] for s in checked.steps if s["tool"] == "answer"]
     assert asked == ["What is the shear in the lower -45 ply (45 counted from x)?",
                      "What is the stress across the fibres in the 0° plies (90 counted from x) at the centre?"]
-    for kept in ("Lay the panel up as [0/45/-45/90]s with 0 along the length, clamp its edges and solve it; report the shear in the lower 45 ply.",
-                 "Lay the panel up as [0/45/-45/90]s, clamp its edges and solve it; report the shear in the lower 45 ply."):
+    for kept in ("Lay the panel up as [0/45/-45/90]s with 0 along the length and solve it; report the shear in the lower 45 ply.",
+                 "Lay the panel up as [0/45/-45/90]s and solve it; report the shear in the lower 45 ply."):
         plan_y = {**plan, "steps": plan["steps"][:3]}
         checked = planner.check_plan(plan_y, kept, PLATE)
         assert checked.ok, checked.reasons

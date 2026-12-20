@@ -36,7 +36,7 @@ def test_groups_that_cannot_be_read_say_why():
 
 def test_a_plate_plan_takes_the_groups_from_its_layup_step():
     sentence = ("A made-up 300 x 180 mm plate, six plies of 0.2 mm: the two outer plies run along the length and the four inner plies "
-                "along the width. Hold its edges and solve it.")
+                "along the width. Solve it.")
     checked = plan(sentence, step("layup", "the two outer plies run along the length and the four inner plies along the width",
                                   value="the two outer plies run along the length and the four inner plies along the width"),
                    step("run", "solve it"))

@@ -465,3 +465,11 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 **Decision.** `planner.units_beside` reads a number that stands alone in a table's cell with the unit its column's head names after a comma or in brackets ("t, mm", "Thickness (mm)", "E [GPa]"); a number outside a table is read as before.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`: a made-up table's thicknesses are taken with the head's unit, bottom first, split by commas.
+
+## Amendment 25, 2026-12-20 (words that ask for a step and that no step takes refuse the plan)
+
+**Context.** The real-model planner bank (question planner#2, run 50564741128, main e28039fc) asked a plate to be pressed in cosines from its middle, simply supported on every edge, run and asked for its deflection. The model planned the pressure alone and listed nothing as unread; the plan passed every check, since no check looked for words that ask for a step and that no step takes. The engineer would approve a pressure and get no supports, no run and no answer.
+
+**Decision.** `planner.asked_unplanned` reads the sentence (the case's own words, when it has several) for words that ask for a step: a run (run, solve, analyse), a support (support, hold, clamp, pin, fix, restrain), a pressure (press) or an answer (give, report, find, compute, calculate, plot, "what is", "how much/far/many"). Each such word's clause, up to the next comma, "and", "then" or full stop, must be taken in part by a step's quote or by the words the plan lists as not read. Otherwise `check_plan` refuses the plan, naming each clause once, and the model's one more try plans it or lists it with its reason. It is checked only when the plan has no other reason, as `run_leaves_out` is. The words name no benchmark and no bank question.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`: a made-up plate pressed in cosines, pinned, solved and asked how far its middle moves, planned as the pressure alone, is refused with the three clauses named; listed as not read, it is not. Four offline fixtures that quoted only part of their sentence were narrowed to the steps they test. Full api suite: only the four failures already on main.
