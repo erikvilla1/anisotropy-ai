@@ -62,7 +62,8 @@ def test_a_list_of_fibre_axes_is_read_ply_by_ply_bottom_first_in_the_pages_angle
     checked = plan(sentence, step("layup", words, value=words), step("run", "run it"))
     assert checked.ok, checked.reasons
     assert checked.steps[0]["change"] == {"action": "layup", "value": "[90/0/0]"}  # the top ply listed first, written bottom first
-    assert "fibres along x lie at 90 and along y at 0" in checked.steps[0]["derived"]
+    assert checked.steps[0]["derived"] == ("“parallel to y, parallel to y, parallel to x” read bottom first: along x is 90, along y is 0, "
+                                           "counted from the length")
 
 
 def test_a_table_of_fibre_axes_and_unequal_plies_is_read_and_the_thicknesses_go_bottom_first():
@@ -71,13 +72,14 @@ def test_a_table_of_fibre_axes_and_unequal_plies_is_read_and_the_thicknesses_go_
                    step("stack", TABLE, key="ply_thickness", value="0.3, 0.5, 0.3", unit="mm"), step("run", "run it"))
     assert checked.ok, checked.reasons
     assert checked.steps[0]["change"] == {"action": "layup", "value": "[0/90/0]"}
+    assert checked.steps[0]["derived"] == "the table's fibre column read bottom first: along x is 90, along y is 0, counted from the length"
+    assert "|" not in checked.steps[0]["line"]  # the table is named, never shown raw on the card
     assert checked.steps[1]["change"]["value"] == "0.3, 0.5, 0.3"
 
 
 def test_fibre_axes_with_no_face_named_are_read_only_when_the_order_does_not_matter():
     assert fibre_layup("y-direction, x-direction, y-direction", "", "") == (
-        "[0/90/0]", "read ply by ply, bottom first: fibres along x lie at 90 and along y at 0, as this page counts the angles from y, "
-        "the length, with x across the width")
+        "[0/90/0]", "read bottom first: along x is 90, along y is 0, counted from the length")
     refused = fibre_layup("y-direction, y-direction, x-direction", "", "")
     assert isinstance(refused, str) and "the first is the bottom or the top ply" in refused
     checked = plan("Fibres y-direction, y-direction, x-direction; run it.", step("layup", "y-direction, y-direction, x-direction",
