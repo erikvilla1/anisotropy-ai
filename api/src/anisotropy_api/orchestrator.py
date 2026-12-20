@@ -278,17 +278,32 @@ def one_question(question: str) -> str:
     thing and the stages are listed again on that answer. A second part that only goes on with the first's choice ("... the top
     skin? Or the bottom?") is the same question and is kept whole."""
     first, mark, rest = question.strip().partition("?")
-    if not mark or not rest.strip() or re.match(r"\s*(or|and\s+not)\b", rest, re.IGNORECASE):
+    if not mark:
         return question.strip()
-    return first.strip() + "?"
+    if rest.strip() and not re.match(r"\s*(or|and\s+not)\b", rest, re.IGNORECASE):
+        rest = ""
+    # a second ask joined on as the question's last clause (", and under what supports and load?") is dropped the same way (amendment 33)
+    return _SECOND_ASK.sub("", first).strip() + "?" + rest.rstrip()
+
+
+_SECOND_ASK = re.compile(r",?\s+and\s+(?:(?:under|with|at|by|on|in|for|to)\s+)?(?:what|which|how|where|when|who)\b[^?]*$", re.IGNORECASE)
 
 
 # what the Composite agent works with in a stage's words: a ply's constants or strengths, a stiffness or strength unit, a failure
-# criterion, or a question about a material (amendment 24)
+# criterion, or a question about a material (amendment 24). A pressure is a load, not a material's value (amendment 33): kPa, Pa and
+# psi are no such unit, and a value said to be a pressure is read as none (`material_work`)
 COMPOSITE_WORK = re.compile(r"\b(?:e[12]{1,2}|g(?:12|13|23)|nu\s*_?\s*12|v12|f(?:1t|1c|2t|2c|6|12)|[xy][tc]|s12)\b|ν|modul|stiffness|"
-                            r"strength|allowable|densit|\b(?:[kmg]?pa|[km]si|psi)\b|criteri|tsai|hashin|puck|"
+                            r"strength|allowable|densit|\b(?:[mg]pa|[km]si)\b|criteri|tsai|hashin|puck|"
                             r"\bmax(?:imum)?[\s_-]*st(?:ress|rain)\b|material|\bply\s+propert|\bconstants?\b", re.IGNORECASE)
 LAYUP_AGENT, COMPOSITE_AGENT, SOLVE_AGENT = "layup", "composite", "fea"
+_NUMBER_UNIT = r"\d+(?:[.,]\d+)?\s*(?:[kmg]?pa|[km]si|psi)\b"
+_A_PRESSURE = re.compile(rf"\bpressures?\b[^.;,]{{0,40}}?{_NUMBER_UNIT}|{_NUMBER_UNIT}(?:\s+(?:of|uniform|sine|internal|external))*\s+pressure\b", re.IGNORECASE)
+
+
+def material_work(words: str) -> bool:
+    """Whether a stage's words give the Composite agent something to work with (`COMPOSITE_WORK`), a value said to be a pressure set
+    aside first ("a pressure of 2 MPa", "2 MPa pressure")."""
+    return COMPOSITE_WORK.search(_A_PRESSURE.sub(" ", words)) is not None
 
 
 def settled_agents(listed: list[Any], offered: set[str], part_held: bool) -> list[Any]:
@@ -307,7 +322,7 @@ def settled_agents(listed: list[Any], offered: set[str], part_held: bool) -> lis
     # after the Layup agent is added, so a stage that named the Composite agent in its place is settled the same way (amendment 27)
     for entry in named:
         agents = entry["agents"]
-        if COMPOSITE_AGENT in agents and LAYUP_AGENT in agents and not any(COMPOSITE_WORK.search(q) for q in _words_of(entry)):
+        if COMPOSITE_AGENT in agents and LAYUP_AGENT in agents and not any(material_work(q) for q in _words_of(entry)):
             entry["agents"] = [a for a in agents if a != COMPOSITE_AGENT]
     return stages
 
