@@ -1180,7 +1180,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                 if isinstance(fibres, str):
                     refuse(fibres)
                 else:
-                    working[index] = f"{_brief(value)} {fibres[1]}: {fibres[0]}"
+                    said = "the table's fibre column" if "|" in value else _brief(value)
+                    working[index] = f"{said} {fibres[1]}"
                     planned.append((index, tool, {"action": "layup", "value": fibres[0]}, quote, None))
             else:
                 # angles the sentence counts from x are turned into the page's count from y, the length, and the step says so, as the
