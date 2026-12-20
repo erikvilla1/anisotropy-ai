@@ -57,7 +57,7 @@ TABLE = ("| Ply | Fibre direction | t, mm |\n"
 
 def test_a_list_of_fibre_axes_is_read_ply_by_ply_bottom_first_in_the_pages_angles():
     sentence = ("A 300 mm by 180 mm panel of three plies, listed from the top face down, fibres parallel to y, parallel to y, "
-                "parallel to x. Hold its edges and run it.")
+                "parallel to x. Run it.")
     words = "parallel to y, parallel to y, parallel to x"
     checked = plan(sentence, step("layup", words, value=words), step("run", "run it"))
     assert checked.ok, checked.reasons
@@ -67,7 +67,7 @@ def test_a_list_of_fibre_axes_is_read_ply_by_ply_bottom_first_in_the_pages_angle
 
 
 def test_a_table_of_fibre_axes_and_unequal_plies_is_read_and_the_thicknesses_go_bottom_first():
-    sentence = f"A panel, plies listed from the bottom:\n\n{TABLE}\n\nPress it with 1 kPa and run it."
+    sentence = f"A panel, plies listed from the bottom:\n\n{TABLE}\n\nRun it."
     checked = plan(sentence, step("layup", TABLE, value=TABLE),
                    step("stack", TABLE, key="ply_thickness", value="0.3, 0.5, 0.3", unit="mm"), step("run", "run it"))
     assert checked.ok, checked.reasons
@@ -128,3 +128,21 @@ def test_a_place_on_a_sentence_measured_from_the_corner_is_kept_as_written():
                    step("answer", "give the shear on the side at x = 0, y = 90 mm", question="What is the shear at x = 0, y = 90 mm?"))
     assert checked.ok, checked.reasons
     assert checked.steps[-1]["question"] == "What is the shear at x = 0, y = 90 mm?"
+
+
+# ------------------------------------------------------------------------------------------------- words that ask for a step, dropped
+
+def test_a_plan_that_drops_the_supports_the_run_and_the_answer_without_a_word_is_refused_and_names_them():
+    sentence = ("With x and y measured from the sheet's centre, push its face down with q0 cos(pi x / a) cos(pi y / b), q0 = 3 kPa, pin all four "
+                "sides, solve it and report how far the middle moves.")
+    pressure = step("pressure", "push its face down with q0 cos(pi x / a) cos(pi y / b), q0 = 3 kPa", region="Face", value="3",
+                    unit="kPa", distribution="sine")
+    checked = plan(sentence, pressure)
+    assert not checked.ok
+    assert checked.reasons == ["the plan leaves out words that ask for a step (“pin all four sides”, “solve it”, “report how far the "
+                               "middle moves”): plan each of them, or list it in the words not read with the reason"]
+    listed = planner.check_plan({"steps": [pressure], "question": None,
+                                 "unread": [{"quote": "pin all four sides", "reason": "not_offered"},
+                                            {"quote": "solve it and report how far the middle moves", "reason": "not_offered"}]},
+                                sentence, PANEL)
+    assert not any("leaves out words that ask" in r for r in listed.reasons)

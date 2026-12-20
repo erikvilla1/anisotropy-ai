@@ -1252,6 +1252,9 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         ran_at = None
         if not planned:
             out.reasons.append(no_step_reason(out.unread))
+    left = None if out.reasons else asked_unplanned(own, list(out.quotes.values()), out.unread)
+    if left:
+        out.reasons.append(left)
     total = len(planned) + (len(SERVER_TOOLS) if ran_at is not None else 0)
     if total > MAX_STEPS:
         out.reasons.append(f"the plan has {total} steps with the checks the software adds; a plan has at most {MAX_STEPS}")
@@ -1289,6 +1292,36 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         step["n"] = n
     out.steps = kept
     return out
+
+
+# The words that ask for a step of a plan: a run, an answer, a support or a load. Words that ask for one, quoted by no step and listed in
+# no unread words, were dropped by the model without a word: the plan is refused with them named, so the one more try plans them or says
+# why not (ADR-0144 amendment 25; a plate's pressure planned alone with its supports, its run and its answer left out, 2026-12-20)
+ASK_WORDS = re.compile(r"\b(?:run|re-run|rerun|solve|analy[sz]e|press|support|hold|clamp|pin|fix|restrain|give|report|find|compute|"
+                       r"calculate|plot|what\s+(?:is|are|will|would)|how\s+(?:much|far|many|large|big))\b", re.IGNORECASE)
+CLAUSE_END = re.compile(r"[,;:.?!]\s|[,;:?!]$|\.$|\s(?:and|then)\s", re.IGNORECASE)
+
+
+def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str]]) -> str | None:
+    """Why a plan leaves out words that ask for a step: each word asking for one (`ASK_WORDS`) has its clause, up to the next comma, "and" or
+    full stop, taken in part by a step's quote or the words the plan lists as not read; otherwise that clause is named, once each."""
+    spans = [span for words in [*quotes, *(u["quote"] for u in unread)] if (span := _span_of(words, sentence))]
+    left: list[str] = []
+    reached = 0  # where the last clause looked at ends: a second asking word inside it ("report how far") is the same clause
+    for found in ASK_WORDS.finditer(sentence):
+        if found.start() < reached:
+            continue
+        ended = CLAUSE_END.search(sentence, found.end())
+        stop = reached = ended.start() if ended else len(sentence)
+        if any(start < stop and found.start() < end for start, end in spans):  # a step or the words not read take some of the clause
+            continue
+        clause = sentence[found.start():stop].strip()
+        if clause and clause not in left:
+            left.append(clause)
+    if not left:
+        return None
+    return ("the plan leaves out words that ask for a step (" + ", ".join(f"“{c}”" for c in left[:MAX_UNREAD])
+            + "): plan each of them, or list it in the words not read with the reason")
 
 
 # A shell's edge held along x or y through its full thickness is held at every height, which a shell's node holds by also holding its
