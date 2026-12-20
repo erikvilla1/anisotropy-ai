@@ -818,6 +818,28 @@
    "source": "steps stated by positions, measured from either end, and several positions asked at once, ADR-0184 amendment 12, 2026-12-18"
   },
   {
+   "ask": "what is the shear stress at 4 mm and at 20 mm, and midway along the last step?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-place",
+   "answer": {
+    "kind": "place"
+   },
+   "source": "every place a question names is answered, ADR-0184 amendment 16, 2026-12-20"
+  },
+  {
+   "ask": "how much load is the right laminate carrying at 8 mm and at 16 mm?",
+   "kind": "value",
+   "style": "plain",
+   "page": "joint",
+   "route": "joint-place",
+   "answer": {
+    "kind": "place"
+   },
+   "source": "every place a question names is answered, ADR-0184 amendment 16, 2026-12-20"
+  },
+  {
    "ask": "which spot of the bondline works hardest?",
    "kind": "which",
    "style": "plain",

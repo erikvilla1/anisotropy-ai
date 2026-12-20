@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { askedOf, jointAnswer, jointPlace, jointPlaceAnswer, jointPositions, jointQuestion, routeJointAsk, withPlaceAsked } from "../lib/joint-chat";
+import { askedOf, jointAnswer, jointPlace, jointPlaceAnswer, jointPlaces, jointPositions, jointQuestion, routeJointAsk, withPlaceAsked } from "../lib/joint-chat";
 import { forcesTable, jointCheckSaid, jointHeadline, positionHead, type JointCheck } from "../lib/joint";
 import { shown } from "../lib/repair";
 import { JOINT_PAGE_RUNS, kindReports, kindViews, readyToAnswer, waitingWords } from "../lib/plan-kinds";
@@ -432,3 +432,25 @@ test("among several adhesives the ones within their elastic limit at the load st
   assert.equal(askedOf("which adhesive should stay for this load?", "limit"), "limit");
 });
 
+
+test("every place a question names is asked of the engine: distances after \"at\", a step named by its order, and both together (ADR-0184 amendment 16)", () => {
+  // Test values only, made up for this test.
+  assert.deepEqual(jointPlaces("what force is in the plate at 0.6 in and at 1.1 in?", 3), [{ x: 0.6, unit: "in" }, { x: 1.1, unit: "in" }]);
+  assert.deepEqual(jointPlaces("the bond's shear at 90 N/mm at 0, 7, 15 and 21 measured from the strap's root, and midway down the first step", 3),
+    [{ x: 0 }, { x: 7 }, { x: 15 }, { x: 21 }, { step: 1, fraction: 0.5 }]);
+  assert.deepEqual(jointPlaces("shear at 3 mm, 9 mm and the end of the last step?", 4), [{ x: 3, unit: "mm" }, { x: 9, unit: "mm" }, { step: 4, fraction: 1 }]);
+  assert.deepEqual(jointPlaces("shear at the start of the 2nd step and the middle of step 3", 4), [{ step: 2, fraction: 0 }, { step: 3, fraction: 0.5 }]);
+  assert.deepEqual(jointPlaces("what is the shear stress at the middle of step 2?", 3), [{ step: 2, fraction: 0.5 }]);
+  // a load, a count or a size after "at" is no distance; bare numbers are distances only as a list measured from somewhere
+  for (const not of ["is the bond fine at 200 and 300 N/mm?", "what is the largest shear stress at 250 N/mm?", "the force at 7 and at 15", "look at 3 steps", "at 2 mm thick"]) assert.deepEqual(jointPlaces(not, 3), [], not);
+  // ... unless the plan's reader said the question asks at a place
+  assert.deepEqual(jointPlaces("the force at 7 and at 15, at 90 N/mm", 3, true), [{ x: 7 }, { x: 15 }]);
+  assert.equal(askedOf("what force does the plate carry at 7 and at 15, at 90 N/mm?", "place"), "place");
+  assert.equal(askedOf("what force does the plate carry at 7 and at 15, at 90 N/mm?", "forces"), "forces");
+  assert.equal(askedOf("what shear stress does the film see there?", "place"), "stations"); // no place readable: the steps' ends, as before
+  assert.equal(jointQuestion("what force is in the plate at 0.6 in and at 1.1 in?"), "place");
+  const held = { steps: [{}, {}, {}], stations: { divisions: 1 } };
+  assert.deepEqual(withPlaceAsked(held as Parameters<typeof withPlaceAsked>[0], "the shear at 0, 7 and 15 from the root, and midway down the first step?")?.stations?.at,
+    [{ x: 0 }, { x: 7 }, { x: 15 }, { step: 1, fraction: 0.5 }]);
+  assert.deepEqual(withPlaceAsked(held as Parameters<typeof withPlaceAsked>[0], "the force at 7 and at 15, at 90 N/mm?")?.stations?.at, [{ x: 7 }, { x: 15 }]);
+});
