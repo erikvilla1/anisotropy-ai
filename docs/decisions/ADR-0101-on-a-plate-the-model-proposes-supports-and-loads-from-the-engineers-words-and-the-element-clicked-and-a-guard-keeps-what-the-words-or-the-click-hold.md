@@ -214,3 +214,13 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_proposals.py`: 79 pass; the new test (a made-up plate with tabs, a sine pressure on "the top surface") fails without the change. What a real model makes of the bank's question: UNVERIFIED until the Assistant check runs again.
 
+
+## Amendment 11, 2026-12-20 (a hold's height said after the words that name it, in the same sentence; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-20, by a square plate whose four edges were "simply supported" with the way each was held written after those words, in brackets in the same sentence, "through the full thickness" among them. The plan quoted the first words for each hold. Amendment 9 reads the height only in the quote or before it, so the holds took the slide at the mid-surface and left the tilt free. The edges were held more softly than stated: the deflection and the stresses at the middle stayed within 0.1 % of the exact 3D solution, but the shear through the thickness at the edges' middles was 3 % and 30 % off.
+
+**Options.** (a) Tell the model to quote the bracket too: rejected alone, a quote of the first words names the hold and is right. (b) Read the words after the quote too, to the end of its sentence, stopping where they turn to another edge ("..., and the bottom edge along x across its full thickness"): chosen. (c) Hold the tilt on every simply supported edge: rejected as in amendment 9.
+
+**Decision.** `planner.thickness_tilts` reads the quote, the words before it in its sentence (as before) and now the words after it in its sentence up to a word naming another edge (`OTHER_EDGE`: left, right, bottom, top, other, opposite and the like before edge or side, or an edge placed by "x =" or "y ="). A full stop ends it. "Across its full thickness" now reads as "across the full thickness".
+
+**Evidence.** `api/tests/test_planner_hold_thickness.py`, made-up statements: a height in brackets after the quote holds the tilt; the same after a full stop does not; words that turn to the bottom edge are not the left edge's. A hand-set run of the same plate with the tilts free gives the live run's two edge shears (`.local` control notes, not public).

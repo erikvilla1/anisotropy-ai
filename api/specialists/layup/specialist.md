@@ -13,7 +13,9 @@ A layup written whole, such as [45/0/-45/90]s, or as the list of its angles, suc
 layup step with the layup copied as written, never a row for each ply. A layup given ply by ply as the axis
 each ply's fibres run along, as a list of words or as a table's column, is one layup step too, its value the
 words or the table copied as written, from the first ply's to the last's: the software reads each ply's
-direction, with the sentence's x and y as the plate's own. Plies of different thicknesses set ply_thickness
+direction, with the sentence's x and y as the plate's own. A cross-ply layup said by its outer and inner plies
+and the way each group's fibres run (along x or y, or along the width or the length) is one layup step whose
+value is those words copied whole. Plies of different thicknesses set ply_thickness
 once, each ply's thickness bottom first, split by commas.
 
 ## wing

@@ -453,3 +453,13 @@ Two part bank questions (148).
 
 **Evidence.** `api/tests/test_part_planner.py::test_a_library_material_asked_on_a_strength_basis_takes_the_librarys_dataset_on_it_and_the_words_are_read`: the B-basis dataset on every ply and in the line, the words no longer unread, no dataset when no basis is asked, and a material without such a dataset saying whose values it takes. One question added to the part planner's bank. No evidence yet from a real model.
 
+
+## Amendment 26, 2026-12-20 (a constant written equal to another before its value; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-20: a panel's lamina data were written "E2 = E3 = ...", "G12 = G13 = ..." and "nu12 = nu13 = ...". The material reader took the value right after each label, found another label there, and the part stage asked for E2, G12 and nu12 though the sentence gave them; it asked again after the answer.
+
+**Options.** (a) Ask the model to copy "E2 = 1.4 Msi": rejected, a constant is copied as written. (b) Pass over "= label" links that another "=" follows to the value: chosen, the value is both labels'.
+
+**Decision.** `part_planner._past_chain`, used by `_labelled`, `_list_unit` and `material_question`.
+
+**Evidence.** `api/tests/test_plate_layer_groups.py`: made-up chained constants give their value and unit; a chain with no value gives none. The part planner tests pass.

@@ -103,6 +103,7 @@ TRUST_ASKED = re.compile("|".join((
     r"\b(?:can|could|should|do|may)\s+(?:i|we|you)\s+(?:trust|rely\s+on|believe)\b",
     r"\btrust(?:worthy|ed|ing)?\b",
     r"\bhow\s+(?:accurate|reliable|exact|precise|sure|certain|confident)\b",
+    r"\bconfidence\b",  # the confidence a value deserves, in any words (ADR-0099 amendment 8)
     r"\b(?:accuracy|uncertaint(?:y|ies)|error\s+(?:bars?|left|bounds?|estimates?|margin))\b",
     r"\b(?:has|have|is|are|did)\s+(?:it|they|the\s+(?:mesh|answers?|results?|values?|numbers?))\s+(?:settled|converged)\b",
 )), re.IGNORECASE)
@@ -2792,6 +2793,20 @@ MATERIAL_MODULI = ("E1", "E2", "G12", "G13", "G23")
 _LIST_GAP = re.compile(r"\s*(?:[,;]\s*(?:and\s+)?|and\s+)")  # between two values of a list: ", ", "; ", ", and ", " and "
 
 
+# a constant written equal to another before its value ("E2 = E3 = 9 GPa", "nu12 = nu13 = 0.3"): the value is both's (ADR-0171
+# amendment 26); the labels between are passed over to the value
+_CHAIN_EQUALS = re.compile(r"\s*=\s*")
+_CHAIN_LABEL = re.compile(r"(?:e|g|nu|ν)\s*_?\s*[{(]?\s*(?:\d{1,2}|lt|tt)\s*[})]?(?![a-z0-9])")
+
+
+def _past_chain(plain: str, end: int) -> int:
+    """Where the value of a label ending at `end` starts to be read: past every "= E3" that another "=" follows."""
+    while (eq := _CHAIN_EQUALS.match(plain, end)) and (other := _CHAIN_LABEL.match(plain, eq.end())) \
+            and _CHAIN_EQUALS.match(plain, other.end()) and "=" in plain[other.end():other.end() + 3]:
+        end = other.end()
+    return end
+
+
 def _run_unit(plain: str, end: int, kind: tuple[str, ...]) -> str:
     """The stress unit a value of a material, its number ending at `end`, is written in: the one right after it, else the one after the
     last value of the list it starts, each value of that list a label of the same kind (`kind`: the strengths, or the moduli) and a
@@ -2817,7 +2832,7 @@ def _list_unit(what: str, number: Decimal, sentence: str) -> str:
         return ""
     plain = _plain(sentence)
     units = {_run_unit(plain, value.end(), kind) for label in MATERIAL_LABELS[what].finditer(plain)
-             if (value := _VALUE.match(plain, label.end())) is not None and Decimal(value.group(1)) == number}
+             if (value := _VALUE.match(plain, _past_chain(plain, label.end()))) is not None and Decimal(value.group(1)) == number}
     return units.pop() if len(units) == 1 else ""
 
 
@@ -2830,7 +2845,7 @@ def _labelled(what: str, text: str, sentence: str = "") -> tuple[Decimal | None,
     if label is None:
         return None, "", (f"its copy of {MATERIAL_WORDS[what]} has no label that says it is {MATERIAL_WORDS[what]}: a constant is copied "
                           "with its label, as the sentence writes it")
-    value = _VALUE.match(plain, label.end())
+    value = _VALUE.match(plain, _past_chain(plain, label.end()))
     if value is None:
         return None, "", f"its copy of {MATERIAL_WORDS[what]} gives no number right after its label"
     number, end, unit = Decimal(value.group(1)), value.end(), ""
@@ -2923,7 +2938,7 @@ def material_question(sentence: str, offer: Offer) -> str | None:
     if NOT_A_PLY.search(plain) or any(isinstance(m, dict) for m in offer.setup.get("materials") or []):
         return None
     stated = [what for what in MATERIAL_NEEDS
-              if any(VALUE_AFTER.match(plain, found.end()) for found in MATERIAL_LABELS[what].finditer(plain))]
+              if any(VALUE_AFTER.match(plain, _past_chain(plain, found.end())) for found in MATERIAL_LABELS[what].finditer(plain))]
     if not stated or len(stated) == len(MATERIAL_NEEDS):
         return None
     asks = [f"its {_listed([MATERIAL_WORDS[what] for what in MATERIAL_NEEDS if what not in stated])}"]

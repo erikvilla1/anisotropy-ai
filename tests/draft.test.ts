@@ -33,6 +33,14 @@ test("a bending coupon stated whole opens the coupon, never a plate drafted from
   assert.equal(draftPart("a 200 mm flat plate with a 6 mm hole, pull it 10 kN", true), "coupon"); // a plate said as a plate is still drafted
 });
 
+test("a flat plate stated with its numbers is drafted though the statement ends by asking (ADR-0163 amendment 6)", () => {
+  const stated = "A glass/epoxy panel 240 mm by 480 mm, [0/90/0] of 0.3 mm plies, on simple supports all round under 3 kPa. Can I trust a shell model for it?";
+  assert.equal(draftPart(stated, true), "coupon");
+  assert.deepEqual(routeWorkspace(stated, MODEL), { route: "draft", page: "coupon" });
+  assert.equal(draftPart(stated, false), null, "no plate is drafted where plates are not offered");
+  assert.equal(draftPart("What is a 300 mm plate?", true), null, "one value is no problem stated");
+});
+
 test("the start box drafts only with a model reading; otherwise it opens the work as before", () => {
   const wing = "a 5 m wing, carbon skin, check it at 4 g";
   assert.deepEqual(routeWorkspace(wing, MODEL), { route: "draft", page: "wing" });

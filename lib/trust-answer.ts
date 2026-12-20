@@ -29,6 +29,9 @@ const TRUST = new RegExp([
   String.raw`\btrust(?:worthy|ed|ing)?\b`,
   String.raw`\b(?:be|is|are)\s+relied\s+(?:up)?on\b`,
   String.raw`\bhow\s+(?:accurate|reliable|exact|precise|sure|certain|confident)\b`,
+  // the confidence a value deserves, asked in any words ("how much confidence does each number deserve?", "a word on the confidence
+  // in each"): the same question (ADR-0099 amendment 8)
+  String.raw`\bconfidence\b`,
   String.raw`\b(?:accuracy|uncertaint(?:y|ies)|error\s+(?:bars?|left|bounds?|estimates?|margin))\b`,
   String.raw`\b(?:mesh[- ]?(?:independen\w*|converge\w*|convergence|study|sensitivit\w*))\b`,
   String.raw`\b(?:converged?|convergence)\b`,

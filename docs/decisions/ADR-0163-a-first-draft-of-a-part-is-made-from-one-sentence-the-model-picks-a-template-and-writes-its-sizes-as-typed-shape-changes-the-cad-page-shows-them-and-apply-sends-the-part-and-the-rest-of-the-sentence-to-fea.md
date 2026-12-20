@@ -121,3 +121,13 @@
 **Decision.** (b). The CAD agent's words for a first draft and for a part's start say that on a coupon or a plate x runs across the width and y along the length, so a size given in or along x is the width and one in or along y the length, unless the sentence says its x runs along the length. `draft.size_axis_reason` refuses a set step whose quote gives the size along the other axis, with the reason, so the model's one more try puts it right.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py tests/test_draft.py`: a made-up plate drafted with its sizes swapped is refused with the reason and drafted as written passes; a sentence whose x runs along the length is turned with it; a quote with no axis, or another template, is untouched. The draft bank holds the question (`tests/assistant-questions/draft.json`).
+
+## Amendment 6, 2026-12-20 (a flat plate stated with its numbers is drafted though the statement ends by asking; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-20: a rectangular panel stated whole, with its sizes, layup, supports and pressure, ended by asking whether a shell analysis could be trusted. The start box read the closing question mark as a question about the work, so no first draft was made; the statement went to the part page, whose stages asked for constants the sentence gave. The same panel with a full stop is drafted on the plate's page.
+
+**Options.** (a) Read every statement with numbers as a request: rejected, a bending or open-hole coupon asked about must keep its own page (`tests/rewordings.test.ts`). (b) Only a flat plate stated with two values or more with their units (ADR-0124 amendment 2's rule), where plates are offered and no repair, joint, coupon or wing is named, is drafted though it asks: chosen. (c) Send such plates to the part page and make it read them: rejected for now, the plate's page is the one that sets a plate up and reads its places.
+
+**Decision.** `lib/draft.ts` `draftPart`: a statement that `asksToStart` rejects is still drafted as a plate when `statesValues` holds, plates are offered, the plate's words are there and no other kind of work is read.
+
+**Evidence.** `tests/draft.test.ts` (made-up panel ending with a question is drafted; one value, or plates not offered, is not), `tests/rewordings.test.ts` (every coupon phrasing keeps its page), `tests/part-start.test.ts`; the draft bank's new question.
