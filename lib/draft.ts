@@ -66,7 +66,12 @@ const SAYS_MORE = /\d|\[|\b(check|analy[sz]e|analysis|run|solve|pull(ed)?|push(e
  * bonded joint is no template's: its panel is not a plate to draft. */
 export function draftPart(text: string, plates: boolean): DraftPage | null {
   const said = text.trim();
-  if (!said || !SAYS_MORE.test(said) || !asksToStart(said)) return null;
+  if (!said || !SAYS_MORE.test(said)) return null;
+  // a flat plate stated with its numbers is a plate to draft though the statement ends by asking what to expect or whether to trust the
+  // answer, as the start box reads a problem stated so (ADR-0124 amendment 2; ADR-0163 amendment 6): "a 250 x 500 mm panel, ..., what
+  // is its deflection?" is drafted, "what is a plate?" is not. A coupon, a wing or a repair asked about keeps the start box's own way.
+  if (!asksToStart(said)) return plates && PLATE.test(said) && statesValues(said) && !readRepair(said) && !REPAIR_WORDS.test(said)
+    && !readJoint(said) && (!readIntent(said) || readIntent(said)?.target === "fea") ? "coupon" : null;
   if (readRepair(said) === "start" || REPAIR_WORDS.test(said)) return "repair"; // "a patch bonded on top over a hole" too, which FEA does not read as a repair yet
   if (readJoint(said)) return null; // a bonded joint has no CAD template: its own page reads the sentence (ADR-0184 amendment 3)
   const intent = readIntent(said);

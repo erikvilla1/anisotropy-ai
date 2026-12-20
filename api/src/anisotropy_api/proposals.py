@@ -532,6 +532,74 @@ def _fibre_rows(words: str) -> list[str] | None:
     return None
 
 
+# A cross-ply layup said by its outer and inner plies (ADR-0088 amendment 16): "the two outer plies run along x, the two inner along y",
+# "both face layers lengthwise and the core ply across the width". A group is its count, where it lies and its plies; its fibres run
+# along an axis or along (or across, spanning) one of the plate's sizes: the width is the page's x, the length its y.
+_COUNT = r"\d+|" + "|".join(sorted(["one", *COUNT_WORDS], key=len, reverse=True))
+_GROUP = re.compile(rf"\b(?:(?P<n>{_COUNT}|both|the)\s+)?(?:(?P<k>{_COUNT})\s+)?(?P<where>outside|outer(?:most)?|surface|face|skin|"
+                    r"inside|inner(?:most)?|middle|central|centre|center|core)\s+(?:layers?|plies|ply|laminae|lamina|sheets?)\b")
+_INNER = ("inside", "inner", "innermost", "middle", "central", "centre", "center", "core")
+_SIZE_WAY = re.compile(r"\b(?:along|across|parallel\s+to|spanning)\s+(?:the\s+|its\s+)?(?:\d+(?:\.\d+)?\s*(?:mm|cm|m|in|inch(?:es)?|ft)\.?"
+                       r"\s+)?(width|length)\b|\b(width|length)wise\b")
+_EACH_FACE = re.compile(r"^\s*(?:\w+\s+){0,2}?(?:on|at)\s+(?:each|either|both)\s+(?:faces?|sides?|surfaces?)\b")
+_TOTAL = re.compile(rf"\b({_COUNT})[\s-](?:layers?|plies|ply)\b")
+
+
+def _count(word: str | None) -> int | None:
+    if word is None:
+        return None
+    return int(word) if word.isdigit() else {"one": 1, **COUNT_WORDS}.get(word)
+
+
+def _group_layup(plain: str, before: str, message: str, swap: bool) -> tuple[str, str] | str | None:
+    """A layup said by its outer and inner plies' fibre directions, read into the page's angles counted from y: None when the words
+    name no outer and inner plies, the reason when they do and it cannot be read."""
+    groups = list(_GROUP.finditer(plain))
+    if not groups:
+        return None
+    kinds = {"inner" if g.group("where") in _INNER else "outer" for g in groups}
+    if kinds != {"inner", "outer"} or len(groups) != 2:
+        return None if len(kinds) == 1 and len(groups) == 1 else (
+            "the plies are said as outer and inner groups that do not make one outer and one inner group: write the layup ply by ply")
+    page = {"x": "0" if swap else "90", "y": "90" if swap else "0"}
+    read: dict[str, tuple[int | None, str]] = {}
+    for i, g in enumerate(groups):
+        span = plain[g.end():groups[i + 1].start() if i + 1 < len(groups) else len(plain)]
+        ways = {("x" if (m.group(1) or m.group(2)) == "width" else "y", "size") for m in _SIZE_WAY.finditer(span)}
+        ways |= {(m.group(1) or m.group(2), "axis") for m in _FIBRE_AXIS.finditer(span)}
+        angles = {page[a] if how == "axis" else ("90" if a == "x" else "0") for a, how in ways}
+        kind = "inner" if g.group("where") in _INNER else "outer"
+        if len(angles) != 1:
+            return (f"the {kind} plies' fibres are not said along one axis or one of the plate's sizes: say which way they run (along x or "
+                    "y, or along the width or the length)")
+        n = _count(g.group("k")) or (_count(g.group("n")) if g.group("n") not in (None, "the") else None)
+        if g.group("n") == "both":
+            n = 2
+        if n is not None and kind == "outer" and _EACH_FACE.match(span):
+            n *= 2
+        read[kind] = (n, angles.pop())
+    totals = {c for m in _TOTAL.finditer(before + " " + plain) if (c := _count(m.group(1)))}
+    if len(totals) != 1:
+        totals = {c for m in _TOTAL.finditer(_plain(message)) if (c := _count(m.group(1)))}
+    total = next(iter(totals)) if len(totals) == 1 else None
+    (outer, outer_angle), (inner, inner_angle) = read["outer"], read["inner"]
+    if outer is None and inner is not None and total is not None:
+        outer = total - inner
+    if inner is None and outer is not None and total is not None:
+        inner = total - outer
+    if outer is None or inner is None:
+        return "the words do not say how many plies are outer and how many inner: give each group's count or the layup ply by ply"
+    if total is not None and outer + inner != total:
+        return f"the outer and inner plies make {outer + inner}, and the words give {total} plies: write the layup ply by ply"
+    if outer % 2 or inner < 1 or outer < 2 or outer + inner > MAX_LISTED:
+        return "the outer plies do not split evenly over the two faces: write the layup ply by ply"
+    angles = [outer_angle] * (outer // 2) + [inner_angle] * inner + [outer_angle] * (outer // 2)
+    layup = "[" + "/".join(angles) + "]"
+    working = (f"read as {outer // 2} outer on each face and {inner} inner: along the width is 90, along the length is 0, counted from the "
+               "length" + (", x running along it" if swap else ""))
+    return layup, working
+
+
 def fibre_layup(words: str, before: str, message: str) -> tuple[str, str] | str | None:
     """A layup given ply by ply as the axis each ply's fibres run along, as a list of words ("parallel to y, parallel to x") or a table's
     column, read into the page's angles counted from y, the length (ADR-0088 amendment 15): fibres along the page's x lie at 90, along
@@ -540,6 +608,9 @@ def fibre_layup(words: str, before: str, message: str) -> tuple[str, str] | str 
     axes = _fibre_rows(words)
     plain = _plain(words)
     if axes is None:
+        grouped = _group_layup(plain, _plain(before), message, bool(X_ALONG_LENGTH.search(_plain(message))))
+        if grouped is not None:
+            return grouped
         found = list(_FIBRE_AXIS.finditer(plain))
         if len(found) < 2:
             return None

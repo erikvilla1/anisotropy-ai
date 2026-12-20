@@ -151,3 +151,13 @@ No number is computed in the page, and no model reads or writes any of this.
 **Decision.** `components/studio/plan-card.tsx`: where the answer step's question `asksTrust`, the step's heading and lines are `trustAnswer(trustOf(...))` with the run's mesh line (`readQa`), the same words the chat gives; every other answer step is as before.
 
 **Evidence.** `npx tsx --test tests/trust-answer.test.ts` (a plan's words read, a thick laminate's limit said first) with the plan and chat tests: 67 pass; the bank `result-trust` gains the question in those words (15 questions, 59 pass with the trust tests), which fails without the new reading; `npx tsc --noEmit -p .` clean. Not yet seen on the hosted site.
+
+## Amendment 8, 2026-12-20 (a trust question asked in words of confidence; not yet confirmed by the founder)
+
+**Context.** Found on the live site, 2026-12-20: a plate statement asked how much confidence its numbers deserved. The plan's answer step asked it in those words, which the trust reader (`asksTrust`, the part planner's `TRUST_ASKED`) did not take, so the answer said only that the values had settled with the mesh, with no word on what the model leaves out.
+
+**Options.** (a) List more phrasings: rejected, any phrasing of confidence is this question. (b) Take the word "confidence" itself: chosen; a page of results has no other confidence to ask about.
+
+**Decision.** `lib/trust-answer.ts` TRUST and `part_planner.TRUST_ASKED` take `\bconfidence\b`.
+
+**Evidence.** `tests/trust-answer.test.ts`, `api/tests/test_plate_layer_groups.py` (made-up phrasings; a stress question is not taken).

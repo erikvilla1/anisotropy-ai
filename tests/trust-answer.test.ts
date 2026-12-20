@@ -58,7 +58,8 @@ test("a laminate thick for a shell is the model's own limit: said under the head
 });
 
 test("a plan's answer step asks in its own words, and the same answer is given: the model's limit first on a thick laminate", () => {
-  for (const ask of ["How far can each of these values be trusted at this thickness?", "How much can the answers be relied on for the deeper cases?"]) {
+  for (const ask of ["How far can each of these values be trusted at this thickness?", "How much can the answers be relied on for the deeper cases?",
+    "and say what confidence you would put in every figure", "How much confidence do the stresses merit?"]) {
     assert.ok(asksTrust(ask), ask);
   }
   const s = SETTLED.summary;
