@@ -80,3 +80,11 @@ Option 1. The workspace's steps over a model's setup are typed tools in the API,
 **Decision.** A force along a direction of a region takes the place of the region's set move along it, and a set move takes the place of its force along it; the line says what it replaced ("…, in place of its move of 1 mm along y"). A force along a direction the region is held in is refused by the tools and noted by the page, in the same words, since the support would carry it. Holds are unchanged. Drafted after the walk-through; not yet confirmed by the founder.
 
 **Evidence.** `tests/fixtures/setup-tools/plate-setup.json`: three cases now replace a move or a force; `api/tests/test_setup_tools.py` and `tests/setup-tools.test.ts` hold both sides to them and to the refusal.
+
+## Amendment 2, 2026-12-21 (a number written with thousands separators is one number; not yet confirmed by the founder)
+
+**Context.** PL7 (live 8bf43a5c) gave its moduli with a comma between thousands. The plan check read each as "not a number" and refused the whole stage, so nothing was set up.
+
+**Decision.** `setup_tools._decimal` reads a number whose digits are grouped in threes by commas, with an optional sign and decimals, as one number with the commas taken out. Anything else with a comma (a list of thicknesses, a group not of three) is still not one number.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_4.py`.

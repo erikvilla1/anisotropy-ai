@@ -323,3 +323,11 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 **Decision.** `proposals.angle_reference` also reads 0 degrees named by a side's or an edge's size ("0 is parallel to the 30 in side", "0 runs along the 400 mm edge") when the message gives that size an axis ("30 in along x", "x runs along its 600 mm edge"); a size no axis is given names none. `proposals.plies_by_line` reads a layup written one ply to a line (or between semicolons), each line its fibre axis and, on every line or on none, its own thickness in mm or in; `fibre_layup` takes its axes, so the plate page reads such a list as it reads a table.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words.py`: made-up statements, the layup counted from the 30 in side turned to the page's count; a list of three plies by line read bottom first.
+
+## Amendment 18, 2026-12-21 (an axis letter given first to a side's size; not yet confirmed by the founder)
+
+**Context.** PL7 named its axes letter first, each for a side's size, and named 0 degrees as a direction lying along one of those sides. Neither form was read by amendment 17, so the layup's reference axis was unknown.
+
+**Decision.** `proposals._SIZE_AXIS` also reads an axis letter followed by for, names, denotes, marks or is, then a size and direction, side, edge, span or dimension. `_SIDE_REFERENCE` also takes "direction", "axis" or "fibre direction" after 0 degrees and "lying" or "pointing" before along.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_4.py`.

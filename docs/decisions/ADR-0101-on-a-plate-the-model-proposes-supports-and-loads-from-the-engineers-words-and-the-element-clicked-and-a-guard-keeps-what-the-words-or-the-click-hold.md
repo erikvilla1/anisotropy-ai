@@ -232,3 +232,27 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 **Decision.** `planner.THROUGH_THICKNESS` also reads a hold said to run from the bottom (lower, under) face, side, surface or skin to the top (upper) one, either way round, and one said to hold at every (any, each, all) height through the laminate, thickness, plate or section and "through the laminate's thickness or depth". The tilt of each slide held is added as before.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words.py`.
+
+## Amendment 13, 2026-12-21 (a plate offer in in-ksi or m-Pa; not yet confirmed by the founder)
+
+**Context.** PL8 (live 8bf43a5c) was stated in inches and ksi. The form's units were set to in-ksi, and every later proposals request answered 422 because `PlateOffer.stress_unit` took only MPa or psi. The page reported it as free-text reading being unavailable.
+
+**Decision.** `PlateOffer.stress_unit` takes each model system's own stress unit (MPa, Pa, psi, ksi); the check that force and pressure share one system pairs N with MPa or Pa and lbf with psi or ksi.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_4.py tests/test_plate_proposals.py`.
+
+## Amendment 14, 2026-12-21 (a hold said to cover the span between the faces or every z; not yet confirmed by the founder)
+
+**Context.** PL7 held its boundary at every point between its two surfaces and PL8 at every z, in words that amendment 12 does not read, so each would have been held at its mid-surface only.
+
+**Decision.** `planner.THROUGH_THICKNESS` also reads "between" the bottom (lower, under) and top (upper) face, side, surface or skin, either first, and a hold at or for every (any, each, all) z or value of z, not followed by "=".
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_4.py`.
+
+## Amendment 15, 2026-12-21 (a support named, then spelled out for every edge in the next sentence; not yet confirmed by the founder)
+
+**Context.** PL8 named its supports in one short sentence and said in the next how every edge is held, through its thickness. Amendment 11 ends the reach of thickness words at a full stop, so a plan quoting the first sentence would hold the edges at the mid-surface only.
+
+**Decision.** Where the sentence after the quoted one opens on every edge (each, every, all, all four, both edges, sides or boundaries) and holds through the thickness before it turns to one other edge, the tilts are held too. A next sentence about one edge says nothing of the others.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_4.py`.

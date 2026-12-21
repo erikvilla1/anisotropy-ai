@@ -385,10 +385,15 @@ class Changed:
         return not self.refused
 
 
+THOUSANDS = re.compile(r"[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
+
+
 def _decimal(value: Any) -> Decimal | None:
     if isinstance(value, bool) or value is None:
         return None
     text = str(value).strip().replace("−", "-")
+    if THOUSANDS.fullmatch(text):  # "52,000", "1,250.5": one number written with thousands separators (ADR-0143 amendment 2)
+        text = text.replace(",", "")
     if not NUMBER.match(text):
         return None
     try:

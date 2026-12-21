@@ -102,6 +102,7 @@ TRUST_ASKED = re.compile("|".join((
     r"\bhow\s+(?:far|much|well)\s+(?:can|could|should|do|may|would)\s+(?:i|we|you|one)\s+(?:trust|rely\s+on|believe)",
     r"\b(?:can|could|should|do|may)\s+(?:i|we|you)\s+(?:trust|rely\s+on|believe)\b",
     r"\btrust(?:worthy|ed|ing)?\b",
+    r"\b(?:be|is|are)\s+relied\s+(?:up)?on\b",  # as the chat reads it (lib/trust-answer.ts; ADR-0099 amendment 10)
     r"\bhow\s+(?:accurate|reliable|exact|precise|sure|certain|confident)\b",
     r"\bconfidence\b",  # the confidence a value deserves, in any words (ADR-0099 amendment 8)
     # how close the answer sits to the true one, or whether results are good enough (ADR-0099 amendment 9)
