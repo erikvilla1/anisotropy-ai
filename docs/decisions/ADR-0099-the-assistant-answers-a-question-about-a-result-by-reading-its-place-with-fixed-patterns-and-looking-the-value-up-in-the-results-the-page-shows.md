@@ -161,3 +161,11 @@ No number is computed in the page, and no model reads or writes any of this.
 **Decision.** `lib/trust-answer.ts` TRUST and `part_planner.TRUST_ASKED` take `\bconfidence\b`.
 
 **Evidence.** `tests/trust-answer.test.ts`, `api/tests/test_plate_layer_groups.py` (made-up phrasings; a stress question is not taken).
+
+## Amendment 9, 2026-12-21 (a trust question asked as how close the answer comes to the true one, or whether results are good enough; not yet confirmed by the founder)
+
+**Context.** PL6 asked for an opinion on how near a shell's answer comes to the exact solid one; PL5 asked whether a shell's results suffice for its thin floor. The first was sent to the theory pages and not answered.
+
+**Decision.** The trust question's words (`lib/trust-answer.ts` TRUST, `part_planner.TRUST_ASKED`) also take "how close (near) ... true / exact / real / actual / three-dimensional / 3D" within one clause, and results, values, numbers, answers, solutions or a model "good / accurate / reliable / close enough". "Strong enough" and "how close is the load to the edge" are not the trust question.
+
+**Evidence.** `npx tsx --test tests/trust-answer.test.ts`; `cd api && uv run pytest tests/test_plate_unseen_words.py`.

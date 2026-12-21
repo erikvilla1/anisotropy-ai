@@ -147,3 +147,11 @@
 **Decision.** In a sentence that measures its coordinates from the middle (`CENTRE_ORIGIN`), an answer step's question has each coordinate written from the corner with the sentence's kept beside it, from the plate's width and length as the setup holds them, converted when the sentence writes another length unit: "the side x = -150 mm" on a 300 mm wide plate reads "the side x = 0 mm (x = -150 mm from the centre)" (`planner.from_corner`). A sentence measured from a corner keeps its question as written.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`: both, on made-up plates. What the place reader makes of the turned words on the hosted site: not yet seen.
+
+## Amendment 8, 2026-12-21 (a place and a height written with their length unit; not yet confirmed by the founder)
+
+**Context.** PL6 (live 5abf198c, a plate in inches) asked for values at heights and edges written in inches. The result question's guard took a height only in mm or with no unit and a coordinate only as a bare number, so three of five values were dropped as not a height or not a number.
+
+**Decision.** The guard (`result_questions.place_read`) reads a coordinate, a distance or a height with its length unit (mm, cm, m, in); the place carries that one unit (`"unit"`), a place in two units is refused. The fea package's reader (`places.in_model_units`) turns the place's coordinates, distances and height into the model's own length unit before reading; a place with no unit is in the model's unit, as before. The API's place takes the key `unit`.
+
+**Evidence.** `cd api && uv run pytest tests/test_result_questions.py`; `cd fea && uv run pytest tests/test_places.py`.

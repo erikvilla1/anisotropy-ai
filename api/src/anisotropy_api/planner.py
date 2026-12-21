@@ -1326,7 +1326,14 @@ def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str
 
 # A shell's edge held along x or y through its full thickness is held at every height, which a shell's node holds by also holding its
 # tilt: a slide along x varies through the thickness by the tilt about y, one along y by the tilt about x (ADR-0101 amendment 9)
-THROUGH_THICKNESS = re.compile(r"\b(?:through|across|over)\s+(?:the\s+|its\s+)?(?:whole\s+|full\s+|entire\s+)?(?:plate'?s?\s+)?thickness\b")
+THROUGH_THICKNESS = re.compile(r"\b(?:through|across|over)\s+(?:the\s+|its\s+)?(?:whole\s+|full\s+|entire\s+)?(?:plate'?s?\s+|laminate'?s?\s+)?"
+                               r"(?:thickness|depth)\b"
+                               # the same said by the faces it runs between or by every height (ADR-0101 amendment 12)
+                               r"|\bfrom\s+(?:the\s+|its\s+)?(?:lower|bottom|under)\s*(?:face|side|surface|skin)\s+to\s+(?:the\s+|its\s+)?"
+                               r"(?:upper|top)\s+(?:face|side|surface|skin)\b"
+                               r"|\bfrom\s+(?:the\s+|its\s+)?(?:upper|top)\s+(?:face|side|surface|skin)\s+to\s+(?:the\s+|its\s+)?"
+                               r"(?:lower|bottom|under)\s*(?:face|side|surface|skin)\b"
+                               r"|\bat\s+(?:any|every|each|all)\s+heights?\s+(?:through|across|in)\s+(?:the\s+|its\s+)?(?:laminate|thickness|plate|section)\b")
 HEIGHT_TILT = {1: 5, 2: 4}
 EDGES = ("Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top")
 

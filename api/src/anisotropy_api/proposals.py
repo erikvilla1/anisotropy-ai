@@ -465,11 +465,36 @@ OWN_AXES = re.compile(r"\b(?:take|let|choose|define|put|place)\s+(?:the\s+)?(?:a
                       r"(?:runs?\s+|lies?\s+|is\s+|are\s+|points?\s+)?(?:along|parallel\s+to)\b|\bx[\s-]*axis\b")
 
 
+# 0 degrees named by a side's size ("0 is parallel to the 30 in side", "0 deg along the 600 mm edge"), and the axis the message
+# gives that size ("30 in along x", "x runs along its 600 mm edge"): the reference is that axis (ADR-0088
+# amendment 17)
+_SIZE = r"(\d+(?:\.\d+)?)\s*(?:mm|cm|m|in|inch|inches|ft|\"|'')?"
+_SIDE_REFERENCE = re.compile(rf"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:means\s+|is\s+|runs\s+|lies\s+|points\s+)?(?:(?:the\s+)?fib(?:re|er)s?\s+)?"
+                             rf"(?:run(?:ning)?\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?{_SIZE}\s*(?:long\s+)?(?:side|edge)s?\b")
+_SIZE_AXIS = (re.compile(rf"(?<![a-z0-9.]){_SIZE}\s+(?:long\s+)?(?:in|along)\s+(?:the\s+)?([xy])(?:[\s-]*(?:axis|direction))?(?![a-z0-9])"),
+              re.compile(rf"(?<![a-z0-9])([xy])(?:[\s-]*axis)?\s+(?:runs\s+|is\s+|lies\s+)?(?:along|parallel\s+to)\s+(?:its\s+|the\s+)?{_SIZE}\s*"
+                         rf"(?:long\s+)?(?:side|edge)"))
+
+
+def _side_axes(plain: str) -> set[str]:
+    """The message's own axes named as 0 degrees by a side's size, found by the size the message gives along x or y."""
+    sizes: dict[Decimal, set[str]] = {}
+    for pattern in _SIZE_AXIS:
+        for m in pattern.finditer(plain):
+            size, axis = (m.group(1), m.group(2)) if pattern is _SIZE_AXIS[0] else (m.group(2), m.group(1))
+            sizes.setdefault(Decimal(size), set()).add(axis)
+    named: set[str] = set()
+    for m in _SIDE_REFERENCE.finditer(plain):
+        named |= sizes.get(Decimal(m.group(1)), set())
+    return named
+
+
 def angle_reference(message: str) -> str | None:
     """The page's axis the message counts its ply angles from, "x" or "y"; "both" where it names both; None where it names neither. A
-    message whose x runs along the length has its x and y read as the page's y and x."""
+    message whose x runs along the length has its x and y read as the page's y and x. 0 degrees may be named by a side's size whose
+    axis the message gives (`_side_axes`)."""
     plain = _plain(message)
-    named = {_AXIS_OF[m.group(1)] for pattern in _REFERENCE for m in pattern.finditer(plain)}
+    named = {_AXIS_OF[m.group(1)] for pattern in _REFERENCE for m in pattern.finditer(plain)} | _side_axes(plain)
     if X_ALONG_LENGTH.search(plain):
         named = {"y" if axis == "x" else "x" if axis == "y" else axis for axis in named}
     return "both" if len(named) > 1 else named.pop() if named else None
@@ -600,12 +625,41 @@ def _group_layup(plain: str, before: str, message: str, swap: bool) -> tuple[str
     return layup, working
 
 
+# A layup listed ply by ply, one ply to a line (or between semicolons), each line the ply's fibre axis and its own thickness:
+# "layer 1 - fibres along y - 0.4 mm", "layer 2: parallel to x, 0.25 mm" (ADR-0088 amendment 17). Read by the server, never the model.
+_PLY_LINE = re.compile(r"^\s*(?:(?:ply|layer|lamina)\s*)?(?:#?(?:\d+|[a-z])\b\s*)?[-–:.)]*\s*(?:(?:the\s+)?fib(?:re|er)s?\s+)?(?:run(?:s|ning)?\s+)?"
+                       r"(?:along|parallel\s+to|in)\s+(?:the\s+)?([xy])(?:[\s-]*(?:axis|direction))?\s*[-–,:;]*\s*"
+                       r"(?:(\d+(?:\.\d+)?|\.\d+)\s*(mm|in|inch|inches)\b(?:\s+thick)?)?\s*[.;,]?\s*$")
+LENGTH_IN_MM = {"mm": Decimal(1), "in": Decimal("25.4"), "inch": Decimal("25.4"), "inches": Decimal("25.4")}
+
+
+def plies_by_line(words: str) -> list[tuple[str, Decimal | None]] | None:
+    """A layup written one ply to a line, each line its fibre axis (x or y) and, on every line or on none, its own thickness: the plies
+    as listed, each (axis, thickness in mm or None). None when the words are not such a list (fewer than two plies, a line that is not
+    one ply, thicknesses on some lines only)."""
+    lines = [_plain(line) for line in re.split(r"\r?\n|\r|;", words) if line.strip()]
+    if len(lines) < 2 or len(lines) > MAX_LISTED:
+        return None
+    plies: list[tuple[str, Decimal | None]] = []
+    for line in lines:
+        m = _PLY_LINE.match(line)
+        if m is None:
+            return None
+        number = m.group(2)
+        plies.append((m.group(1), Decimal(number) * LENGTH_IN_MM[m.group(3)] if number and m.group(3) else None))
+    if len({t is None for _, t in plies}) > 1:
+        return None
+    return plies
+
+
 def fibre_layup(words: str, before: str, message: str) -> tuple[str, str] | str | None:
     """A layup given ply by ply as the axis each ply's fibres run along, as a list of words ("parallel to y, parallel to x") or a table's
     column, read into the page's angles counted from y, the length (ADR-0088 amendment 15): fibres along the page's x lie at 90, along
     its y at 0. Returns the layup as the page writes it and the working shown to the engineer; the reason it cannot be read; or None
     when the words give no such layup. `before` is the message's words just before them, where the order of the list is often said."""
     axes = _fibre_rows(words)
+    lined = plies_by_line(words) if axes is None else None  # one ply to a line, its thickness beside it (ADR-0088 amendment 17)
+    axes = [axis for axis, _ in lined] if lined else axes
     plain = _plain(words)
     if axes is None:
         grouped = _group_layup(plain, _plain(before), message, bool(X_ALONG_LENGTH.search(_plain(message))))
