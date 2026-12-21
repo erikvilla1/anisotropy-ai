@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from anisotropy_api import draft, part_planner, planner
 from anisotropy_api.proposals import angle_reference, fibre_layup
-from test_plate_axes_and_fibres import PANEL
 
 
 def test_a_verb_said_of_something_is_no_ask_and_one_that_opens_its_clause_is():
