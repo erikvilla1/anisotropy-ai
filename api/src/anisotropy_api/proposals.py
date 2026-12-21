@@ -456,6 +456,11 @@ _REFERENCE = (
                rf"\s+(?:the\s+)?{_AXIS}(?:[\s-]*axis)?(?![a-z0-9])"),
 )
 _AXIS_OF = {"x": "x", "width": "x", "y": "y", "length": "y", "load": "y", "loading direction": "y", "pull": "y", "span": "y"}
+# the 0 degree plies or fibres said to run lengthwise or widthwise, along the length or the width (ADR-0088 amendment 19): the page's
+# length is its y whatever the message calls its own axes
+_LENGTHWISE = re.compile(r"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:plies|ply|fib(?:re|er)s?|layers?|tapes?)\s+(?:are\s+|is\s+)?"
+                         r"(?:run(?:s|ning)?|l(?:ie|ies|ying)|laid|oriented|point(?:s|ing)?|going)\s+"
+                         r"(lengthwise|widthwise|longitudinally|along\s+(?:the\s+|its\s+)?(?:length|width))\b")
 # A message whose x runs along the length or the load: its axes are the page's turned, so x there is the page's y.
 X_ALONG_LENGTH = re.compile(r"(?<![a-z0-9])x(?:[\s-]*axis)?\s+(?:runs\s+|is\s+|lies\s+|points\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?"
                             r"(?:length|load|loading direction|pull|span)\b")
@@ -477,16 +482,24 @@ _SIZE_AXIS = (re.compile(rf"(?<![a-z0-9.]){_SIZE}\s+(?:long\s+)?(?:in|along)\s+(
                          rf"(?:long\s+)?(?:side|edge)"),
               # the axis letter first, then the side's size it is given to by a short verb (ADR-0088 amendment 18)
               re.compile(rf"(?<![a-z0-9])([xy])(?:[\s-]*axis)?\s+(?:for|names|denotes|marks|is)\s+(?:the\s+)?{_SIZE}\s*"
-                         rf"(?:long\s+)?(?:direction|side|edge|span|dimension)"))
+                         rf"(?:long\s+)?(?:direction|side|edge|span|dimension)"),
+              # a size with its axis in brackets after it (ADR-0088 amendment 19)
+              re.compile(rf"(?<![a-z0-9.]){_SIZE}\s*\(\s*(?:our\s+|the\s+|its\s+)?([xy])(?:[\s-]*(?:axis|direction))?\s*\)"))
+
+
+def _sizes(plain: str) -> dict[Decimal, set[str]]:
+    """The sizes the message gives along its own x or y, each with the axes it is given along."""
+    sizes: dict[Decimal, set[str]] = {}
+    for pattern in _SIZE_AXIS:
+        for m in pattern.finditer(plain):
+            size, axis = (m.group(1), m.group(2)) if m.group(1)[0].isdigit() else (m.group(2), m.group(1))
+            sizes.setdefault(Decimal(size), set()).add(axis)
+    return sizes
 
 
 def _side_axes(plain: str) -> set[str]:
     """The message's own axes named as 0 degrees by a side's size, found by the size the message gives along x or y."""
-    sizes: dict[Decimal, set[str]] = {}
-    for pattern in _SIZE_AXIS:
-        for m in pattern.finditer(plain):
-            size, axis = (m.group(1), m.group(2)) if pattern is _SIZE_AXIS[0] else (m.group(2), m.group(1))
-            sizes.setdefault(Decimal(size), set()).add(axis)
+    sizes = _sizes(plain)
     named: set[str] = set()
     for m in _SIDE_REFERENCE.finditer(plain):
         named |= sizes.get(Decimal(m.group(1)), set())
@@ -498,9 +511,13 @@ def angle_reference(message: str) -> str | None:
     message whose x runs along the length has its x and y read as the page's y and x. 0 degrees may be named by a side's size whose
     axis the message gives (`_side_axes`)."""
     plain = _plain(message)
-    named = {_AXIS_OF[m.group(1)] for pattern in _REFERENCE for m in pattern.finditer(plain)} | _side_axes(plain)
+    words = {m.group(1) for pattern in _REFERENCE for m in pattern.finditer(plain)}
+    own = {_AXIS_OF[w] for w in words if w in ("x", "y")} | _side_axes(plain)  # the message's own axes
+    page = {_AXIS_OF[w] for w in words if w not in ("x", "y")}  # the page's: its length and width, its load
+    page |= {"x" if "width" in m.group(1) else "y" for m in _LENGTHWISE.finditer(plain)}
     if X_ALONG_LENGTH.search(plain):
-        named = {"y" if axis == "x" else "x" if axis == "y" else axis for axis in named}
+        own = {"y" if axis == "x" else "x" for axis in own}
+    named = own | page
     return "both" if len(named) > 1 else named.pop() if named else None
 
 
@@ -656,6 +673,60 @@ def plies_by_line(words: str) -> list[tuple[str, Decimal | None]] | None:
     return plies
 
 
+# Plies named by their numbers in groups, each group's fibres along an axis or a side ("plies 1 and 4 run along y; plies 2 and 3 along the
+# long side"), the side named by its size or as the long or short one (ADR-0088 amendment 19)
+_NUMBERED = re.compile(r"\bplies\s+(\d+(?:\s*(?:,\s*and|,|and|&)\s*\d+)+)\s+(?:(?:have|has|with)\s+)?(?:(?:their|its|the)\s+)?"
+                       r"(?:fib(?:re|er)s?\s+)?(?:(?:are\s+|is\s+)?(?:run(?:s|ning)?|l(?:ie|ies|ying)|laid|oriented|point(?:s|ing)?)\s+)?"
+                       r"(?:along|parallel\s+to)\s+(?:the\s+|its\s+)?(x|y|long(?:er)?|short(?:er)?|\d+(?:\.\d+)?\s*(?:mm|cm|m|in|inch|inches|ft)?)"
+                       r"(?:[\s-]*(?:axis|direction|sides?|edges?))?(?![a-z0-9])"
+                       r"|\bply\s+(\d+)\s+(?:has\s+|with\s+)?(?:(?:its|the)\s+)?(?:fib(?:re|er)s?\s+)?(?:(?:is\s+)?(?:run(?:s|ning)?|l(?:ies|ying)|laid|"
+                       r"oriented|point(?:s|ing)?)\s+)?(?:along|parallel\s+to)\s+(?:the\s+|its\s+)?(x|y|long(?:er)?|short(?:er)?|"
+                       r"\d+(?:\.\d+)?\s*(?:mm|cm|m|in|inch|inches|ft)?)(?:[\s-]*(?:axis|direction|sides?|edges?))?(?![a-z0-9])")
+_LOWEST = re.compile(r"\bply\s+(\d+)\s+(?:is\s+)?(?:the\s+)?(?:lowest|bottom(?:most)?|lowermost|at\s+the\s+bottom|nearest\s+the\s+bottom)\b")
+_HIGHEST = re.compile(r"\bply\s+(\d+)\s+(?:is\s+)?(?:the\s+)?(?:highest|top(?:most)?|uppermost|at\s+the\s+top|nearest\s+the\s+top)\b")
+
+
+def _numbered_layup(plain: str, message: str) -> list[str] | str | None:
+    """The message's axis of each ply, in the plies' numbers' order, from groups of numbered plies (`_NUMBERED`); the reason they
+    cannot be read; None when the words name no such groups."""
+    found = list(_NUMBERED.finditer(plain))
+    if not found:
+        return None
+    text = _plain(message)
+    sizes = {size: axes for size, axes in _sizes(text).items() if len(axes) == 1}
+    by_axis = {next(iter(axes)): size for size, axes in sizes.items()}
+    axis_of: dict[int, str] = {}
+    for m in found:
+        numbers, side = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        side = side.strip()
+        if side in ("x", "y"):
+            axis = side
+        elif side.startswith(("long", "short")):
+            if set(by_axis) != {"x", "y"} or by_axis["x"] == by_axis["y"]:
+                return "the plies' fibres are named by the long or the short side, and the message does not give each side's axis"
+            longer = "x" if by_axis["x"] > by_axis["y"] else "y"
+            axis = longer if side.startswith("long") else ("y" if longer == "x" else "x")
+        else:
+            size = Decimal(re.match(r"\d+(?:\.\d+)?", side).group(0))
+            if size not in sizes:
+                return f"the plies' fibres are named by the {_written(size)} side, which the message gives no axis"
+            axis = next(iter(sizes[size]))
+        for n in (int(k) for k in re.findall(r"\d+", numbers)):
+            if n in axis_of:
+                return f"ply {n} is given two fibre directions"
+            axis_of[n] = axis
+    count = len(axis_of)
+    if sorted(axis_of) != list(range(1, count + 1)) or count < 2 or count > MAX_LISTED:
+        return None
+    axes = [axis_of[n] for n in range(1, count + 1)]
+    low = {int(m.group(1)) for m in _LOWEST.finditer(text)} | {count + 1 - int(m.group(1)) for m in _HIGHEST.finditer(text)}
+    if low == {count} or (not low and _TOP_FIRST.search(text) and not _BOTTOM_FIRST.search(text)):
+        return axes[::-1]
+    if low == {1} or (not low and _BOTTOM_FIRST.search(text) and not _TOP_FIRST.search(text)) or axes == axes[::-1]:
+        return axes
+    return "the plies are numbered without the face ply 1 lies at: say whether ply 1 is the bottom or the top ply"
+
+
 def fibre_layup(words: str, before: str, message: str) -> tuple[str, str] | str | None:
     """A layup given ply by ply as the axis each ply's fibres run along, as a list of words ("parallel to y, parallel to x") or a table's
     column, read into the page's angles counted from y, the length (ADR-0088 amendment 15): fibres along the page's x lie at 90, along
@@ -665,6 +736,15 @@ def fibre_layup(words: str, before: str, message: str) -> tuple[str, str] | str 
     lined = plies_by_line(words) if axes is None else None  # one ply to a line, its thickness beside it (ADR-0088 amendment 17)
     axes = [axis for axis, _ in lined] if lined else axes
     plain = _plain(words)
+    numbered = _numbered_layup(plain, message) if axes is None else None
+    if isinstance(numbered, str):
+        return numbered
+    if numbered is not None:  # already in order bottom first
+        swap = bool(X_ALONG_LENGTH.search(_plain(message)))
+        angle = {"x": "0" if swap else "90", "y": "90" if swap else "0"}
+        return ("[" + "/".join(angle[a] for a in numbered) + "]",
+                f"read by the plies' numbers, bottom ply first: along x is {angle['x']}, along y is {angle['y']}, counted from the length"
+                + (", x running along it" if swap else ""))
     if axes is None:
         grouped = _group_layup(plain, _plain(before), message, bool(X_ALONG_LENGTH.search(_plain(message))))
         if grouped is not None:

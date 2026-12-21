@@ -56,7 +56,8 @@ export const withAnswer = (sentence: string, answer: string): string => `${sente
 
 /** Another coupon test than the unnotched tension coupon the template makes: FEA sets those up (ADR-0118). */
 const OTHER_TEST = /\b(open[- ]hole|notch(ed)?|filled[- ]hole|compression|compressive|shear|bend(ing)?|flex(ure|ural)|(three|four|3|4)[- ]point|rollers?|loading[- ]nose|(two|2) supports|d5766|d6484|d6641|d3518|d7264|d7078|d638)\b/i;
-const PLATE = /\b(flat )?(plates?|panels?)\b/i;
+// a plate by its own name, or a skin, sheet or laminate said to be flat, rectangular or square (ADR-0163 amendment 7)
+const PLATE = /\b(flat )?(plates?|panels?)\b|\b(?:flat|rectangular|square)\s+(?:[a-z/-]+\s+){0,2}?(?:skins?|sheets?|laminates?)\b/i;
 const REPAIR_WORDS = /\b(patch(es)?|repairs?)\b/i;
 /** More than the part's name: a number, a layup, or words of what to analyse. "I want to test some coupons" opens the section as before. */
 const SAYS_MORE = /\d|\[|\b(check|analy[sz]e|analysis|run|solve|pull(ed)?|push(ed)?|load(ed|s)?|stress(es)?|strain|fail(s|ure)?|holds?|carbon|glass|im7|as4|t300|layup|plies|skin|bond(ed)?)\b/i;

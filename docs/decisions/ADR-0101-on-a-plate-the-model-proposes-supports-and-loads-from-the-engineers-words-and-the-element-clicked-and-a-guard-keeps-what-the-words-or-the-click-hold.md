@@ -256,3 +256,11 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 **Decision.** Where the sentence after the quoted one opens on every edge (each, every, all, all four, both edges, sides or boundaries) and holds through the thickness before it turns to one other edge, the tilts are held too. A next sentence about one edge says nothing of the others.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_4.py`.
+
+## Amendment 16, 2026-12-21 (a hold over a panel's depth; not yet confirmed by the founder)
+
+**Context.** PL9 held its sides through the depth of the part, called by its own name, which `THROUGH_THICKNESS` read only for a plate or a laminate.
+
+**Decision.** The thickness or depth may be a panel's, skin's, sheet's, section's or wall's as well.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.

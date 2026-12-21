@@ -131,3 +131,11 @@
 **Decision.** `lib/draft.ts` `draftPart`: a statement that `asksToStart` rejects is still drafted as a plate when `statesValues` holds, plates are offered, the plate's words are there and no other kind of work is read.
 
 **Evidence.** `tests/draft.test.ts` (made-up panel ending with a question is drafted; one value, or plates not offered, is not), `tests/rewordings.test.ts` (every coupon phrasing keeps its page), `tests/part-start.test.ts`; the draft bank's new question.
+
+## Amendment 7, 2026-12-21 (a flat skin or sheet is a plate; a size's axis in brackets; not yet confirmed by the founder)
+
+**Context.** PL10 (live 20133dd4) named its plate a flat, rectangular skin, never a plate or a panel, so the start box sent it to the part page. PL9 gave each side's size with its axis in brackets after it, which the draft did not read, so its x size was drafted as the length.
+
+**Decision.** `lib/draft.ts` PLATE also takes a skin, sheet or laminate said to be flat, rectangular or square. `draft.size_axis_reason` reads the axis named in brackets just after the size its quote gives, and `SIZE_AXIS` takes "x axis" as well as "x direction".
+
+**Evidence.** `npx tsx --test tests/draft.test.ts`; `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.

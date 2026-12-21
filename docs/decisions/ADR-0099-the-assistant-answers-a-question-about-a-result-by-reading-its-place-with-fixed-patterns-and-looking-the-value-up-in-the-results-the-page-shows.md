@@ -177,3 +177,11 @@ No number is computed in the page, and no model reads or writes any of this.
 **Decision.** `part_planner.TRUST_ASKED` also reads "be, is or are relied (up)on", as the chat does.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_4.py`.
+
+## Amendment 11, 2026-12-21 (whether the theory is good enough, or the values could be far off; not yet confirmed by the founder)
+
+**Context.** PL10 asked whether its kind of theory suffices, in "good enough" words, or whether its values could be far from the truth. Neither the chat nor the part planner read it as the trust question.
+
+**Decision.** The "good enough" pattern also takes theory, analysis, approach and method, and a new one reads values that could, might or may be badly, far or way off (or out, or wrong). `lib/trust-answer.ts` and `part_planner.TRUST_ASKED` alike.
+
+**Evidence.** `npx tsx --test tests/trust-answer.test.ts`; `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.

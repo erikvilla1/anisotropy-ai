@@ -584,7 +584,7 @@ def blank_share(template: str, changes: list[tuple[dict[str, Any], str]], shape:
 # A size given along an axis ("250 mm in x", "200 mm along y", "120 mm in the x direction", "an x-length of 90 mm"): on a coupon or a plate
 # the page's x runs across the width and its y along the length (ADR-0065), so the axis says which size it is (ADR-0163 amendment 5).
 SIZE_AXIS = re.compile(r"\b(?:in|along|parallel\s+to)\s+(?:the\s+)?([xy])(?:[\s-]*(?:axis|direction))?(?![a-z0-9=])"
-                       r"|(?<![a-z0-9=])([xy])[\s-]*(?:direction|dimension|extent|length|span)\b")
+                       r"|(?<![a-z0-9=])([xy])[\s-]*(?:direction|dimension|extent|length|span|axis)\b")  # "(our x axis)" too: ADR-0163 am. 7
 AXIS_SIZE = {"x": "width", "y": "length"}
 
 
@@ -594,6 +594,10 @@ def size_axis_reason(template: str, change: dict[str, Any], quote: str, sentence
     if PAGES.get(template) != "coupon" or change.get("action") != "set" or change.get("size") not in ("length", "width"):
         return None
     axes = {m.group(1) or m.group(2) for m in SIZE_AXIS.finditer(_plain(quote))}
+    if not axes:  # the axis said in brackets just after the size the quote gives ("... 250 mm (its y axis)"; ADR-0163 amendment 7)
+        at = _plain(sentence).find(_plain(quote))
+        after = re.match(r"\s*\(([^()]{1,40})\)", _plain(sentence)[at + len(_plain(quote)):]) if at >= 0 and quote.strip() else None
+        axes = {m.group(1) or m.group(2) for m in SIZE_AXIS.finditer(after.group(1))} if after else set()
     if len(axes) != 1:
         return None
     axis = axes.pop()

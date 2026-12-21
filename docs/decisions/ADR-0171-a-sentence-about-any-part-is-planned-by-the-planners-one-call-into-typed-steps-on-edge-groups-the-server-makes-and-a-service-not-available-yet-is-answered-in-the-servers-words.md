@@ -471,3 +471,11 @@ Two part bank questions (148).
 **Decision.** The layup step's `layup` may copy such a list whole; the server reads it (`proposals.plies_by_line`): fibres along x at 0 degrees and along y at 90, 0 degrees along the part's x; each ply's own thickness (`thicknesses_mm` on the change, each ply its own in the setup); a total given beside must be their sum. The part lists plies from side A: a list from the underside is turned over where the walls' side A faces up (+z) and kept where it faces down, from the top the other way; a list the same both ways needs no face, and one that is not, with no face named or on walls not lying flat in z, is asked, not guessed.
 
 **Evidence.** `cd api && uv run pytest tests/test_part_layup_by_line.py`: a made-up three-layer list from the underside, laid on a panel whose side A faces +z, from side A with each ply's own thickness; without the face named, asked.
+
+## Amendment 28, 2026-12-21 (displacements held at zero by their symbols; not yet confirmed by the founder)
+
+**Context.** PL10 reached the part page, where it held each pair of edges by naming the displacements held at zero by their symbols. `HELD_NAMED` did not read that as naming freedoms, so every hold step was refused.
+
+**Decision.** `HELD_NAMED` also reads displacement symbols (u, v, w) said to be held, set, kept, fixed or restrained at zero, and symbols set equal to 0.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.
