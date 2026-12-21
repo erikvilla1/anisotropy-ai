@@ -21,6 +21,10 @@ test("a sentence that names a part a template makes and says more is drafted; a 
   assert.equal(draftPart("an open-hole coupon 36 mm wide, IM7/8552", true), null, "the template makes the unnotched tension coupon only");
   assert.equal(draftPart("compression test of a 140 mm coupon", true), null);
   assert.equal(draftPart("ABD matrix of a [0/90]s laminate", true), null, "a laminate problem is no part");
+  // a skin, sheet or laminate said to be flat, rectangular or square is a plate too (ADR-0163 amendment 7)
+  assert.equal(draftPart("a square carbon sheet 400 mm by 400 mm, [0/90]s, pressed with 2 kPa: what is the sag?", true), "coupon");
+  assert.equal(draftPart("a flat glass laminate 300 by 200 mm, clamped all round, 1 kPa on it, find the deflection", true), "coupon");
+  assert.equal(draftPart("a 5 m wing, carbon skin, check it at 4 g", true), "wing", "a wing's skin stays the wing's");
 });
 
 test("a bending coupon stated whole opens the coupon, never a plate drafted from the panel it is cut from (ADR-0124 amendment 2)", () => {

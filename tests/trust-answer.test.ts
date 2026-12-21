@@ -61,14 +61,16 @@ test("a plan's answer step asks in its own words, and the same answer is given: 
   for (const ask of ["How far can each of these values be trusted at this thickness?", "How much can the answers be relied on for the deeper cases?",
     "and say what confidence you would put in every figure", "How much confidence do the stresses merit?",
     // ADR-0099 amendment 9: how close the answer sits to the true one, or whether results are good enough
-    "and say how close the numbers sit to the exact solid answer", "are the numbers this shell gives good enough to design with?"]) {
+    "and say how close the numbers sit to the exact solid answer", "are the numbers this shell gives good enough to design with?",
+    // ADR-0099 amendment 11: whether the theory is good enough, or the values could be far off
+    "is plate theory good enough here?", "say if the stresses might be way off"]) {
     assert.ok(asksTrust(ask), ask);
   }
   const s = SETTLED.summary;
   const thick: Fields = { ...SETTLED, summary: { ...s, deflection: null, shell_thickness: { shear_share: 1.5, limit: 0.05, thick: true } } as Fields["summary"] };
   const answer = trustAnswer(trustOf(thick, null, false, null, printed), printed, "How far can each of these values be trusted at this thickness?");
   assert.equal(answer.lines[0], "But the model itself limits it: the laminate is thick for a shell, so its ply stresses can be off by tens of percent.");
-  assert.ok(!asksTrust("the plate relies on the edge holds"));
+  assert.ok(!asksTrust("the plate relies on the edge holds") && !asksTrust("the clip may be well out of reach"));
   assert.ok(!asksTrust("is the panel strong enough for 5 kPa?") && !asksTrust("how close is the load to the edge?"));
 });
 

@@ -481,3 +481,11 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 **Decision.** The heading pattern in `lib/ask-words.ts` also takes a need word (required, wanted, requested, expected) before the noun, the nouns values, quantities and deliverables, and "requested" after the noun.
 
 **Evidence.** `npx tsx --test tests/plan-route.test.ts`.
+
+## Amendment 27, 2026-12-21 (a verb said of something is no ask for a step; not yet confirmed by the founder)
+
+**Context.** PL9 (live 20133dd4) said its supports go round the edge with the verb "run". Amendment 25's check took that verb as an ask for a run the plan left out and refused every plan, so the stage stopped.
+
+**Decision.** `planner.asked_unplanned` counts a verb of `ASK_WORDS` only where its clause opens with it, after a list's mark or the words a request opens with (please, then, to, I would like you to and the like, `LEAD_IN`). A verb with any other word before it in its clause ("the stiffeners run along", "a full report") is said of something. A question's words ("what is", "how far") always ask.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.

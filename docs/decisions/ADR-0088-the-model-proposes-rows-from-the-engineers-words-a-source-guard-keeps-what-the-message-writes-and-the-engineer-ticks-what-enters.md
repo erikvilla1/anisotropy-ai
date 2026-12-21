@@ -331,3 +331,11 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 **Decision.** `proposals._SIZE_AXIS` also reads an axis letter followed by for, names, denotes, marks or is, then a size and direction, side, edge, span or dimension. `_SIDE_REFERENCE` also takes "direction", "axis" or "fibre direction" after 0 degrees and "lying" or "pointing" before along.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_4.py`.
+
+## Amendment 19, 2026-12-21 (plies numbered in groups; 0 degree plies running lengthwise; not yet confirmed by the founder)
+
+**Context.** PL9 gave its layup as groups of numbered plies, each group's fibres named by one of the two side lengths, and said which ply is lowest. No reader took it, so a plan could not set the layup. PL10 named 0 degrees as the plies running lengthwise, which the angle reference did not read; and a reference named by the page's length was turned with the message's own axes where the message's x runs along the length.
+
+**Decision.** `proposals.fibre_layup` reads numbered groups (`_NUMBERED`): fibres along x, y, a side by its size, or the long or short side (by the sizes the message gives along x and y, now also as a size with its axis in brackets). The numbers must be 1 to n, each once; ply 1 is the bottom where the words say so (or the top, read reversed), and the face must be said unless the stack reads the same both ways. `angle_reference` reads 0 degree plies or fibres running lengthwise or widthwise (`_LENGTHWISE`), and turns only the message's own x and y where its x runs along the length, never the page's length or width.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.

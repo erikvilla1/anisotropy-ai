@@ -1302,6 +1302,25 @@ ASK_WORDS = re.compile(r"\b(?:run|re-run|rerun|solve|analy[sz]e|press|support|ho
 CLAUSE_END = re.compile(r"[,;:.?!]\s|[,;:?!]$|\.$|\s(?:and|then)\s", re.IGNORECASE)
 
 
+# The words a request may open with before its verb ("please run", "and then solve", "I would like you to report"): a verb with any other
+# word before it in its clause is said of something ("the supports run round the edge", "a full report"), not asked (ADR-0144
+# amendment 27)
+LEAD_IN = re.compile(r"(?:(?:please|kindly|also|just|then|now|to|simply|finally|first|next|i|we|you|u|can|could|would|will|should|must|"
+                     r"need|want|like|i'd|we'd|let's|let|us|me|and|so)\s+)*", re.IGNORECASE)
+
+
+def _asks_here(sentence: str, found: re.Match[str]) -> bool:
+    """Whether the asking word at `found` asks: a question's words always do; a verb does where its clause opens with it, or with only
+    the words a request opens with."""
+    if not re.match(r"run|re-run|rerun|solve|analy[sz]e|press|support|hold|clamp|pin|fix|restrain|give|report|find|compute|calculate|plot",
+                    found.group(0), re.IGNORECASE):
+        return True
+    starts = [m.end() for m in CLAUSE_END.finditer(sentence, 0, found.start())]
+    before = sentence[starts[-1] if starts else 0:found.start()].strip()
+    before = re.sub(r"^(?:[-•*–]|\(?(?:[a-z]|\d{1,2}|[ivx]{1,4})[).])\s*", "", before, flags=re.IGNORECASE).strip()  # a list's mark
+    return LEAD_IN.fullmatch(before + " " if before else "") is not None
+
+
 def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str]]) -> str | None:
     """Why a plan leaves out words that ask for a step: each word asking for one (`ASK_WORDS`) has its clause, up to the next comma, "and" or
     full stop, taken in part by a step's quote or the words the plan lists as not read; otherwise that clause is named, once each."""
@@ -1310,6 +1329,8 @@ def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str
     reached = 0  # where the last clause looked at ends: a second asking word inside it ("report how far") is the same clause
     for found in ASK_WORDS.finditer(sentence):
         if found.start() < reached:
+            continue
+        if not _asks_here(sentence, found):
             continue
         ended = CLAUSE_END.search(sentence, found.end())
         stop = reached = ended.start() if ended else len(sentence)
@@ -1326,7 +1347,7 @@ def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str
 
 # A shell's edge held along x or y through its full thickness is held at every height, which a shell's node holds by also holding its
 # tilt: a slide along x varies through the thickness by the tilt about y, one along y by the tilt about x (ADR-0101 amendment 9)
-THROUGH_THICKNESS = re.compile(r"\b(?:through|across|over)\s+(?:the\s+|its\s+)?(?:whole\s+|full\s+|entire\s+)?(?:plate'?s?\s+|laminate'?s?\s+)?"
+THROUGH_THICKNESS = re.compile(r"\b(?:through|across|over)\s+(?:the\s+|its\s+)?(?:whole\s+|full\s+|entire\s+)?(?:(?:plate|laminate|panel|skin|sheet|section|wall)'?s?\s+)?"
                                r"(?:thickness|depth)\b"
                                # the same said by the faces it runs between or by every height (ADR-0101 amendment 12)
                                r"|\bfrom\s+(?:the\s+|its\s+)?(?:lower|bottom|under)\s*(?:face|side|surface|skin)\s+to\s+(?:the\s+|its\s+)?"

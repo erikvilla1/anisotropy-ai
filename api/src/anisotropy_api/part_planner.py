@@ -107,7 +107,8 @@ TRUST_ASKED = re.compile("|".join((
     r"\bconfidence\b",  # the confidence a value deserves, in any words (ADR-0099 amendment 8)
     # how close the answer sits to the true one, or whether results are good enough (ADR-0099 amendment 9)
     r"\bhow\s+(?:close|near)\b[^.?;]{0,80}?\b(?:true|exact|real|actual|three[- ]dimensional|3-?d)\b",
-    r"\b(?:results?|values?|numbers?|answers?|solutions?|model)\b[^.?;]{0,60}?\b(?:good|accurate|reliable|close)\s+enough\b",
+    r"\b(?:results?|values?|numbers?|answers?|solutions?|model|theory|analysis|approach|method)\b[^.?;]{0,60}?\b(?:good|accurate|reliable|close)\s+enough\b",
+    r"\b(?:could|might|may|would|will)\s+(?:be|come\s+out)\s+(?:(?:badly|far|way)\s+(?:off|out|wrong)|very\s+wrong)\b",  # ADR-0099 amendment 11
     r"\b(?:accuracy|uncertaint(?:y|ies)|error\s+(?:bars?|left|bounds?|estimates?|margin))\b",
     r"\b(?:has|have|is|are|did)\s+(?:it|they|the\s+(?:mesh|answers?|results?|values?|numbers?))\s+(?:settled|converged)\b",
 )), re.IGNORECASE)
@@ -325,7 +326,11 @@ HOLD_NAMED = _hold_named()  # the words that name each support kind a hold step 
 # freedom, a pin every translation, and a simple support also holds an edge along its own line
 HELD_NAMED = re.compile(r"\bonly\b|\bfree\s+to\b|\bfree(?:ly)?\s+(?:in|along|across)\b|\brestrain\w*|\bprevent\w*|\bheld\s+(?:in|along|against)\b"
                         r"|\bagainst\s+(?:rotation|rotating|turning|twisting|moving|movement|sliding|slip\w*|translation)\b"
-                        r"|\bout[\s-]+of[\s-]+(?:its\s+|the\s+)?plane\b|\bin[\s-]+(?:its\s+|the\s+)?plane\b|\bnormal\s+to\b")
+                        r"|\bout[\s-]+of[\s-]+(?:its\s+|the\s+)?plane\b|\bin[\s-]+(?:its\s+|the\s+)?plane\b|\bnormal\s+to\b"
+                        # displacements named by their symbols and held at zero: two symbols with "held at zero", or symbols set equal to 0 (ADR-0171
+                        # amendment 28)
+                        r"|(?<![a-z0-9])[uvw](?:\s*(?:,\s*and|,|and|&)\s*[uvw])*\s+(?:are\s+|is\s+)?(?:held|set|kept|fixed|restrained|"
+                        r"zero)(?:\s+(?:at|to)\s+(?:zero|0))?\b|(?<![a-z0-9])[uvw](?:\s*=\s*[uvw])*\s*=\s*0(?![.\d])")
 OUT_OF_PLANE_ONLY = re.compile(r"\bout[\s-]+of[\s-]+(?:its\s+|the\s+|their\s+)?plane[\s-]+only\b|\bonly[\s-]+(?:held\s+|restrained\s+)?"
                                r"out[\s-]+of[\s-]+(?:its\s+|the\s+|their\s+)?plane\b|\b(?:normal|transverse|vertical)(?:\s+direction)?\s+only\b"
                                r"|\b(?:held|restrained|supported)\s+(?:only\s+)?(?:in\s+|along\s+)?[xyz](?:[\s-]+(?:direction|axis))?\s+only\b")
