@@ -32,6 +32,10 @@ const TRUST = new RegExp([
   // the confidence a value deserves, asked in any words ("how much confidence does each number deserve?", "a word on the confidence
   // in each"): the same question (ADR-0099 amendment 8)
   String.raw`\bconfidence\b`,
+  // how close the model's answer sits to the true one, or whether results are good enough: the same question (ADR-0099
+  // amendment 9)
+  String.raw`\bhow\s+(?:close|near)\b[^.?;]{0,80}?\b(?:true|exact|real|actual|three[- ]dimensional|3-?d)\b`,
+  String.raw`\b(?:results?|values?|numbers?|answers?|solutions?|model)\b[^.?;]{0,60}?\b(?:good|accurate|reliable|close)\s+enough\b`,
   String.raw`\b(?:accuracy|uncertaint(?:y|ies)|error\s+(?:bars?|left|bounds?|estimates?|margin))\b`,
   String.raw`\b(?:mesh[- ]?(?:independen\w*|converge\w*|convergence|study|sensitivit\w*))\b`,
   String.raw`\b(?:converged?|convergence)\b`,

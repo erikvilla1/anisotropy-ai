@@ -59,7 +59,9 @@ test("a laminate thick for a shell is the model's own limit: said under the head
 
 test("a plan's answer step asks in its own words, and the same answer is given: the model's limit first on a thick laminate", () => {
   for (const ask of ["How far can each of these values be trusted at this thickness?", "How much can the answers be relied on for the deeper cases?",
-    "and say what confidence you would put in every figure", "How much confidence do the stresses merit?"]) {
+    "and say what confidence you would put in every figure", "How much confidence do the stresses merit?",
+    // ADR-0099 amendment 9: how close the answer sits to the true one, or whether results are good enough
+    "and say how close the numbers sit to the exact solid answer", "are the numbers this shell gives good enough to design with?"]) {
     assert.ok(asksTrust(ask), ask);
   }
   const s = SETTLED.summary;
@@ -67,6 +69,7 @@ test("a plan's answer step asks in its own words, and the same answer is given: 
   const answer = trustAnswer(trustOf(thick, null, false, null, printed), printed, "How far can each of these values be trusted at this thickness?");
   assert.equal(answer.lines[0], "But the model itself limits it: the laminate is thick for a shell, so its ply stresses can be off by tens of percent.");
   assert.ok(!asksTrust("the plate relies on the edge holds"));
+  assert.ok(!asksTrust("is the panel strong enough for 5 kPa?") && !asksTrust("how close is the load to the edge?"));
 });
 
 test("a preview, a result with no study and no result at all each say so, never a verdict of the mesh", () => {

@@ -83,6 +83,17 @@ def test_the_middle_of_an_edge_named_by_its_coordinate_is_halfway_along_it():
             value_at(f, {"point": {"edge_middle": edge}}, "U1")
 
 
+def test_a_place_written_in_another_length_unit_is_read_in_the_models_own():
+    # ADR-0181 amendment 8: a question's "12.7 mm" on a model in inches, or "1 cm" on one in mm, is the same point
+    f = small()
+    assert one(f, {"point": [1.0, 0.5], "unit": "cm"}, "U1")["value"] == pytest.approx(1 + 0.01 * 10 + 0.02 * 5, abs=1e-12)
+    assert "(0, 10) mm" in one(f, {"point": {"edge_middle": {"x": 0.0}}, "unit": "in"}, "laminate_sigma_y")["place"]
+    inches = {**f, "labels": {**f["labels"], "length": "in"}}
+    assert one(inches, {"point": [127.0, 254.0], "unit": "mm"}, "U1")["value"] == pytest.approx(1 + 0.01 * 5 + 0.02 * 10, abs=1e-12)
+    with pytest.raises(PlaceError, match="the lengths are mm, cm, m or in"):
+        value_at(f, {"point": [1.0, 1.0], "unit": "furlong"}, "U1")
+
+
 def test_a_point_off_the_model_says_how_far_its_nearest_element_is():
     got = one(small(), {"point": [25.0, 5.0]}, "laminate_sigma_y")
     assert got["value"] == 20.0 and got["off"] == pytest.approx(10.0) and "no element holds the point" in got["method"]

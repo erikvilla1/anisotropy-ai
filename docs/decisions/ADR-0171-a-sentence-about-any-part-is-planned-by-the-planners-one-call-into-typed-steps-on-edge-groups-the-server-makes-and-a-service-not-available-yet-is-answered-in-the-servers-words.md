@@ -463,3 +463,11 @@ Two part bank questions (148).
 **Decision.** `part_planner._past_chain`, used by `_labelled`, `_list_unit` and `material_question`.
 
 **Evidence.** `api/tests/test_plate_layer_groups.py`: made-up chained constants give their value and unit; a chain with no value gives none. The part planner tests pass.
+
+## Amendment 27, 2026-12-21 (a part's layup listed one ply to a line by fibre axis, each ply its own thickness; not yet confirmed by the founder)
+
+**Context.** PL5 (live 5abf198c) stated a flat laminate without the word plate, so the start box set it up on the part page. Its plies were listed one to a line, each with its fibre axis and its own thickness, the thicknesses unequal. The part planner's layup step read brackets and a count at one angle with one ply thickness, so the plan had no layup and the setup check stopped ("W1 is in no region").
+
+**Decision.** The layup step's `layup` may copy such a list whole; the server reads it (`proposals.plies_by_line`): fibres along x at 0 degrees and along y at 90, 0 degrees along the part's x; each ply's own thickness (`thicknesses_mm` on the change, each ply its own in the setup); a total given beside must be their sum. The part lists plies from side A: a list from the underside is turned over where the walls' side A faces up (+z) and kept where it faces down, from the top the other way; a list the same both ways needs no face, and one that is not, with no face named or on walls not lying flat in z, is asked, not guessed.
+
+**Evidence.** `cd api && uv run pytest tests/test_part_layup_by_line.py`: a made-up three-layer list from the underside, laid on a panel whose side A faces +z, from side A with each ply's own thickness; without the face named, asked.

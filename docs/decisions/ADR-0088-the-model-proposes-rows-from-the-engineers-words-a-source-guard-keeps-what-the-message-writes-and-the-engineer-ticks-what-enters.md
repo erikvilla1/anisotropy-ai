@@ -315,3 +315,11 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 **Decision.** `proposals._group_layup`, tried first in `fibre_layup` when the words are no table. The width is the page's x (90), the length its y (0), whatever the sentence calls its axes; an axis word turns with the sentence's x as in amendment 15. It refuses, with the reason, groups with no count and no total, counts that disagree with the total, an odd number of outer plies, and a group whose fibres are not said along one axis or size. The coupon-plate layup specialist says such words are copied whole as the layup step's value.
 
 **Evidence.** `api/tests/test_plate_layer_groups.py`, made-up statements: groups by size and by axis, counts from a total, a sentence whose x runs along the length, every refusal, and a plate plan whose layup step copies the groups. What a real model makes of the bank's new question: UNVERIFIED until the Assistant check runs.
+
+## Amendment 17, 2026-12-21 (0 degrees named by a side's size, and a layup one ply to a line; not yet confirmed by the founder)
+
+**Context.** An unseen plate (PL6, live 5abf198c) named its 0 degrees by the length of one side, having given that length an axis. No reader took the side's size as an axis, so the layup was entered as counted from y, the page's own count, and the plate was built with its plies turned. A second plate (PL5) listed its plies one to a line, each with its fibre axis and its own thickness; the plate page's fibre reader took a word list or a table, not lines with thicknesses.
+
+**Decision.** `proposals.angle_reference` also reads 0 degrees named by a side's or an edge's size ("0 is parallel to the 30 in side", "0 runs along the 400 mm edge") when the message gives that size an axis ("30 in along x", "x runs along its 600 mm edge"); a size no axis is given names none. `proposals.plies_by_line` reads a layup written one ply to a line (or between semicolons), each line its fibre axis and, on every line or on none, its own thickness in mm or in; `fibre_layup` takes its axes, so the plate page reads such a list as it reads a table.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words.py`: made-up statements, the layup counted from the 30 in side turned to the page's count; a list of three plies by line read bottom first.

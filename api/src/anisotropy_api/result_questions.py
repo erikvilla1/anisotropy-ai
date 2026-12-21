@@ -66,7 +66,7 @@ SENSES = ("largest", "smallest", "magnitude")
 MAX_PLIES = 200
 # A place in words (ADR-0181 amendment 1), each kind as the model reads it; the hole's three only on a model with a hole.
 PLACES: dict[str, str] = {
-    "point": "one point, at the x and y the message writes, in the model's millimetres",
+    "point": "one point, at the x and y the message writes, each with its length unit when the message writes one (\"12 in\")",
     "centre": "the centre of the model, its middle in plan, when the message names the centre or middle with no coordinates",
     "edge_middle": "the middle of one straight edge of the model, the edge the message places by the one coordinate it lies at (halfway "
                    "along the edge at x = 0, or the midpoint of the edge at y = 120 mm): that number in x or in y, the other null",
@@ -105,8 +105,12 @@ HEIGHT_WORDS = ("top", "bottom", "mid")
 SIDES = ("below", "above")
 # A height written as a share of the thickness: "h/4", "-h/2", "3h/8", "0.25h", "+t/4" (h or t the whole thickness).
 SHARE = re.compile(r"^\s*([+-])?\s*(\d+(?:\.\d+)?)?\s*\*?\s*[hHtT]\s*(?:/\s*(\d+(?:\.\d+)?))?\s*$")
-# A height written in millimetres from the mid-plane: "0", "+2.5", "-1.25 mm".
-HEIGHT_MM = re.compile(r"^\s*([+-])?\s*(\d+(?:\.\d+)?)\s*(?:mm)?\s*$")
+# A height written as a length from the mid-plane: "0", "+2.5", "-1.25 mm", "-0.03 in" (ADR-0181 amendment 8).
+HEIGHT_MM = re.compile(r"^\s*([+-])?\s*(\d+(?:\.\d+)?)\s*(mm|cm|m|in|inch|inches|\")?\s*$")
+# A coordinate or distance written with its length unit ("12 in", "420 mm"): the unit goes with the place, and the reader takes it into
+# the model's own unit (ADR-0181 amendment 8); a bare number is in the model's unit.
+LENGTH = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*(mm|cm|m|in|inch|inches|\")?\s*$")
+UNIT_NAMES = {"mm": "mm", "cm": "cm", "m": "m", "in": "in", "inch": "in", "inches": "in", '"': "in"}
 MOVES = ("displacement", "deflection")  # a shell moves as one through its thickness: a height asked with it changes nothing
 DIRECTIONS = ("across_load", "along_load")
 FACES = ("top", "bottom")
@@ -261,8 +265,9 @@ def question_guard(raw: dict[str, Any], message: str, view: dict[str, Any]) -> K
     return kept
 
 
-def _numbers(raw: Any, written: list[Decimal], what: str, many: bool) -> tuple[list[float] | None, str | None]:
-    """The numbers the model copied for a place, each one the message writes, as floats; or why they do not stand."""
+def _numbers(raw: Any, written: list[Decimal], what: str, many: bool, units: set[str] | None = None) -> tuple[list[float] | None, str | None]:
+    """The numbers the model copied for a place, each one the message writes, as floats; or why they do not stand. A coordinate or
+    distance may carry its length unit as the message writes it ("12 in"): the unit is added to `units`."""
     values = raw if many else [raw]
     if many and not isinstance(raw, list):
         return None, f"the {what} are not a list"
@@ -271,6 +276,11 @@ def _numbers(raw: Any, written: list[Decimal], what: str, many: bool) -> tuple[l
     out = []
     for value in values:
         number = _decimal_of(value)
+        length = LENGTH.match(value) if number is None and units is not None and isinstance(value, str) else None
+        if length is not None:
+            number = _decimal(length.group(1))
+            if length.group(2):
+                units.add(UNIT_NAMES[length.group(2)])
         if number is None:
             return None, f"{value!r} is not a number for the {what}"
         if abs(number) not in written:
@@ -300,7 +310,8 @@ def place_read(raw: Any, written: list[Decimal], view: dict[str, Any]) -> tuple[
     ply = _whole(raw.get("ply")) if raw.get("ply") is not None else None
     if raw.get("ply") is not None and (ply is None or not 1 <= ply <= count):
         return None, f"a ply is named that the laminate's {count} plies do not hold"
-    height, why = _height(raw.get("height"), written)
+    units: set[str] = set()
+    height, why = _height(raw.get("height"), written, units)
     if why:
         return None, why
     if quantity in MOVES:  # the shell's mid-surface moves as the whole thickness does: a ply or height asked with it changes nothing
@@ -322,7 +333,7 @@ def place_read(raw: Any, written: list[Decimal], view: dict[str, Any]) -> tuple[
         through = {"ply": ply, **({"face": face} if face else {})}
 
     def numbers(key: str, what: str, many: bool = True) -> list[float]:
-        got, why = _numbers(raw.get(key), written, what, many)
+        got, why = _numbers(raw.get(key), written, what, many, units if what in ("coordinates", "distances") else None)
         if got is None:
             raise _Refused(why or what)
         return got
@@ -363,6 +374,10 @@ def place_read(raw: Any, written: list[Decimal], view: dict[str, Any]) -> tuple[
         return None, str(refused)
     if through is not None:
         place["through"] = through
+    if len(units) > 1:
+        return None, f"the place's lengths are written in {' and '.join(sorted(units))}: write them in one unit"
+    if units:
+        place["unit"] = units.pop()
     return {"kind": "place", "quantities": [], "plies": [ply] if ply is not None and at != "concentration" else [], "element": None,
             "here": False, "sense": None, "region": "default", "place": place, "quantity": name}, None
 
@@ -371,7 +386,7 @@ class _Refused(ValueError):
     pass
 
 
-def _height(raw: Any, written: list[Decimal]) -> tuple[dict[str, Any] | None, str | None]:
+def _height(raw: Any, written: list[Decimal], units: set[str] | None = None) -> tuple[dict[str, Any] | None, str | None]:
     """A height through the laminate as the model copied it from the message (ADR-0181 amendment 2), in the fea package's words: "top",
     "bottom" or "mid" for the surfaces and the mid-plane; a share of the whole thickness ("h/4", "-h/2", "3h/8", "0.25h"); or millimetres
     from the mid-plane ("0", "+2.5"). Every number in it is one the message writes. None when no height is named; else why it does not stand."""
@@ -394,8 +409,10 @@ def _height(raw: Any, written: list[Decimal]) -> tuple[dict[str, Any] | None, st
         return {"fraction": fraction}, None
     millimetres = HEIGHT_MM.match(text)
     if millimetres:
-        sign, number = millimetres.groups()
+        sign, number, unit = millimetres.groups()
         if abs(Decimal(number)) not in written:
             return None, f"the height holds {number}, which the message does not write"
+        if unit and units is not None:
+            units.add(UNIT_NAMES[unit])
         return {"z": float(Decimal(number)) * (-1.0 if sign == "-" else 1.0)}, None
-    return None, f"{text!r} is not a height through the laminate: write it as h/4, -h/2, a height in mm from the mid-plane, top, bottom or mid"
+    return None, f"{text!r} is not a height through the laminate: write it as h/4, -h/2, a height from the mid-plane with its unit (-0.03 in, 1.5 mm), top, bottom or mid"

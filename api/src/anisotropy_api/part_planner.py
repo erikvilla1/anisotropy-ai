@@ -75,7 +75,7 @@ from .theory import SUPPORTS_LOADS
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       decimal_points, plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
-from .proposals import _plain, _squash, _written, line_load_unit, numbers_written, unit_named
+from .proposals import _BOTTOM_FIRST, _TOP_FIRST, _plain, _squash, _written, line_load_unit, numbers_written, plies_by_line, unit_named
 from .setup_tools import LAYUP_WRITTEN, NUMBER_IN_TEXT, UNIT_AFTER, layup_parts, read_listed
 from .setup_tools import measures as _measures
 from .tool_groups import part as part_group
@@ -104,6 +104,9 @@ TRUST_ASKED = re.compile("|".join((
     r"\btrust(?:worthy|ed|ing)?\b",
     r"\bhow\s+(?:accurate|reliable|exact|precise|sure|certain|confident)\b",
     r"\bconfidence\b",  # the confidence a value deserves, in any words (ADR-0099 amendment 8)
+    # how close the answer sits to the true one, or whether results are good enough (ADR-0099 amendment 9)
+    r"\bhow\s+(?:close|near)\b[^.?;]{0,80}?\b(?:true|exact|real|actual|three[- ]dimensional|3-?d)\b",
+    r"\b(?:results?|values?|numbers?|answers?|solutions?|model)\b[^.?;]{0,60}?\b(?:good|accurate|reliable|close)\s+enough\b",
     r"\b(?:accuracy|uncertaint(?:y|ies)|error\s+(?:bars?|left|bounds?|estimates?|margin))\b",
     r"\b(?:has|have|is|are|did)\s+(?:it|they|the\s+(?:mesh|answers?|results?|values?|numbers?))\s+(?:settled|converged)\b",
 )), re.IGNORECASE)
@@ -2663,6 +2666,27 @@ def _basis_read(quote: str, typed: list["Typed | None"]) -> bool:
                                      for t in typed)
 
 
+def _lined_order(lined: list[tuple[str, Decimal | None]], written: str, walls: list[str], sentence: str,
+                 offer: Offer) -> tuple[bool, str | None]:
+    """Whether a layup listed one ply to a line is turned over to list it from side A, as the part does (ADR-0171 amendment 27), or why
+    it cannot be said: a list from the underside is turned over when the walls' side A faces up (+z) and kept when it faces
+    down, and from the top the other way. A list the same both ways needs no face; one that is not, on walls not lying flat in z or
+    with no face named, is asked, not guessed."""
+    if lined == lined[::-1]:
+        return False, None
+    at = _plain(sentence).find(_plain(written))
+    said = (_plain(sentence)[max(0, at - 160):at] if at >= 0 else "") + " " + _plain(written)
+    bottom, top = bool(_BOTTOM_FIRST.search(said)), bool(_TOP_FIRST.search(said))
+    if bottom == top:
+        return False, ("the plies are listed without the face the list starts at" if not bottom else
+                      "the words say the plies are listed from the bottom and from the top") + ": say which face the first ply is on"
+    ups = {(offer.walls[w].normal[2] > 0.9) if offer.walls[w].normal is not None and abs(offer.walls[w].normal[2]) > 0.9 else None
+           for w in walls}
+    if len(ups) != 1 or None in ups:
+        return False, "the walls do not all lie flat facing up or down, so a list from the bottom or the top has no one side A"
+    return bottom == ups.pop(), None
+
+
 def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, out: Typed, stated: dict[str, Any] | None = None) -> Typed:
     material = args.get("material")
     own_name = None
@@ -2683,7 +2707,7 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
     if reason:
         out.reasons.append(reason)
     written = args.get("layup")
-    angles, counted, woven = None, None, False
+    angles, counted, woven, lined = None, None, False, None
     if not isinstance(written, str) or not written.strip():
         out.reasons.append("a layup step copies the layup as the sentence writes it")
     elif _squash(written) not in _squash(sentence):
@@ -2692,14 +2716,31 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
         angles = read_layup(written)
         woven = isinstance(material, str) and woven_material(material)
         counted, why = (None, "") if angles is not None else counted_layup(written, woven)
+        lined = plies_by_line(written) if angles is None and counted is None else None
         if angles is None and counted is not None:
             angles = counted
+        elif lined is not None:  # one ply to a line by its fibre axis, its own thickness beside it (ADR-0171 amendment 27)
+            turned, why = _lined_order(lined, written, walls, sentence, offer)
+            if why:
+                out.reasons.append(why)
+            else:
+                lined = lined[::-1] if turned else lined
+                angles = [0.0 if axis == "x" else 90.0 for axis, _ in lined]
         elif angles is None:
             out.reasons.append(why or f"{shown(written, 'its layup')} is not a layup the reader reads: plies between brackets, such as "
                                f"[45/-45/0/90]s, or a count of plies at one angle, such as 10 plies at 0, at most {MOST_PLIES}")
     thickness, words = None, ""
     total = _total_thickness(args.get("quantities"), sentence, out)
-    if total is not None and args.get("value") is not None:
+    each = [t for _, t in lined] if lined is not None and lined[0][1] is not None else None
+    if each is not None and angles is not None:  # every ply's own thickness, as its line gives it; a total given beside must be theirs
+        if total is not None and abs(total[0] - sum(each)) > Decimal("1e-6") * max(total[0], Decimal(1)):
+            out.reasons.append(f"the plies' own thicknesses add up to {_number_words(sum(each))} mm, not the total given")
+        elif args.get("value") is not None:
+            out.reasons.append("each ply's thickness is on its own line: give no other ply thickness")
+        else:
+            thickness = each[0]
+            words = f"{' / '.join(_number_words(t) for t in each)} mm, ply by ply"
+    elif total is not None and args.get("value") is not None:
         out.reasons.append("a layup gives its ply thickness or its total thickness, not both")
     elif total is not None:
         if angles is not None:
@@ -2721,8 +2762,11 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
                                "it is set only as the sentence writes it, as 0.125 mm plies")
         else:
             thickness, words = Decimal(repr(ply)), f"{_written(Decimal(repr(ply)))} mm (the library's ply)"
-    regions, zero_words, reasons = _zero(args.get("zero_degrees"), walls, sentence, offer)
-    out.reasons += reasons
+    if lined is not None and angles is not None:  # fibres along x or y: 0 degrees along the part's x, whatever else is named
+        regions, zero_words = [{"walls": list(walls), "zero_degrees": offer.directions["x"]["vector"]}], "0 degrees along x, 90 along y"
+    else:
+        regions, zero_words, reasons = _zero(args.get("zero_degrees"), walls, sentence, offer)
+        out.reasons += reasons
     # a library material that gives some strengths and not all (ADR-0171 amendment 17): completed with the ones the sentence states,
     # asked for when the sentence asks what only strengths answer, else laid up with none and said so
     partly = library_partial(material) if isinstance(material, str) and material in offer.materials else None
@@ -2741,6 +2785,8 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
     if out.reasons:
         return out
     out.change = {"action": "layup", "material": material, "thickness_mm": float(thickness), "angles": angles, "regions": regions}
+    if each is not None:
+        out.change["thicknesses_mm"] = [float(t) for t in each]
     if completed is not None:
         out.change.update(material=STATED, completed=completed)
     name = f"the stated material, {own_name}," if material == STATED else offer.materials[material]["name"]
@@ -2760,6 +2806,10 @@ def _layup(args: dict[str, Any], walls: list[str], sentence: str, offer: Offer, 
         warp = f" (a woven ply, its warp at {angle} degrees)" if woven else ""
         out.line = (f"Lay up {_walls_words(walls, sentence, offer)} with {name}: {len(angles)} plies of {words}, each at {angle} "
                     f"degrees{warp}, from side A, {zero_words}" + (f"; {strength_words}" if strength_words else ""))
+    elif lined is not None:  # the list as the page lists a part's plies, from side A, each ply's fibres in words (ADR-0171 amendment 27)
+        stack = "/".join(_written(Decimal(repr(a))) for a in angles)
+        out.line = (f"Lay up {_walls_words(walls, sentence, offer)} with {name} [{stack}] from side A, read ply by ply from the list's fibre "
+                    f"axes: {len(angles)} plies of {words}, {zero_words}" + (f"; {strength_words}" if strength_words else ""))
     else:
         out.line = (f"Lay up {_walls_words(walls, sentence, offer)} with {name} {written.strip()}: {len(angles)} plies of {words} from "
                     f"side A, {zero_words}" + (f"; {strength_words}" if strength_words else ""))
@@ -4289,7 +4339,8 @@ def change_part_setup(setup: dict[str, Any], changes: list[dict[str, Any]]) -> t
                 material = stated_id or (owned[0] if len(owned) == 1 else None)
                 if material is None:
                     raise ChangeRefused(index, "a layup of the stated material comes after the material step that states it")
-            plies = [{"material": material, "angle_degrees": angle, "thickness_mm": change["thickness_mm"]} for angle in change["angles"]]
+            each = change.get("thicknesses_mm") or [change["thickness_mm"]] * len(change["angles"])  # a ply's own (ADR-0171 am. 27)
+            plies = [{"material": material, "angle_degrees": angle, "thickness_mm": t} for angle, t in zip(change["angles"], each)]
             if change.get("dataset") is not None:  # the library's dataset on the basis the sentence asks (ADR-0171 amendment 25)
                 plies = [{**ply, "dataset": change["dataset"]} for ply in plies]
             for group in change["regions"]:

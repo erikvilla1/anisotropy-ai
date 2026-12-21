@@ -757,7 +757,7 @@ class ExplainResponse(Contract):
 
 # The kinds of place a stored result is read at (ADR-0181), as `anisotropy_fea.places.value_at` takes them, and the keys beside them.
 PLACE_KINDS = ("point", "line", "from_hole", "hole_edge", "concentration")
-PLACE_KEYS = frozenset({*PLACE_KINDS, "through", "at", "radii", "angles_deg"})
+PLACE_KEYS = frozenset({*PLACE_KINDS, "through", "at", "radii", "angles_deg", "unit"})
 MAX_PLACE_CHARACTERS = 4000  # a place written out as JSON: a few points, a list of distances or angles
 MAX_PLACE_POINTS = 64  # distances along a line, radii out from a hole or angles on its edge, in one request
 

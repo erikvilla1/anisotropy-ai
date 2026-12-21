@@ -224,3 +224,11 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 **Decision.** `planner.thickness_tilts` reads the quote, the words before it in its sentence (as before) and now the words after it in its sentence up to a word naming another edge (`OTHER_EDGE`: left, right, bottom, top, other, opposite and the like before edge or side, or an edge placed by "x =" or "y ="). A full stop ends it. "Across its full thickness" now reads as "across the full thickness".
 
 **Evidence.** `api/tests/test_planner_hold_thickness.py`, made-up statements: a height in brackets after the quote holds the tilt; the same after a full stop does not; words that turn to the bottom edge are not the left edge's. A hand-set run of the same plate with the tilts free gives the live run's two edge shears (`.local` control notes, not public).
+
+## Amendment 12, 2026-12-21 (a hold through the thickness said by the faces it runs between or by every height; not yet confirmed by the founder)
+
+**Context.** PL6 (live 5abf198c) held its sides between its two faces in words, and PL5 at every height, also in words. Neither was read as through the thickness, so the edges were held at the mid-surface only (proved: control I hand-set so reproduces the live numbers to 0.03 %).
+
+**Decision.** `planner.THROUGH_THICKNESS` also reads a hold said to run from the bottom (lower, under) face, side, surface or skin to the top (upper) one, either way round, and one said to hold at every (any, each, all) height through the laminate, thickness, plate or section and "through the laminate's thickness or depth". The tilt of each slide held is added as before.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words.py`.

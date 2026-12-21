@@ -689,6 +689,39 @@ def value_at(fields: dict[str, Any], place: dict[str, Any], quantity: str) -> li
     return [{**a, "frame": words} for a in answers]
 
 
+LENGTH_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4}  # a place's length unit in millimetres (ADR-0181 amendment 8)
+
+
+def in_model_units(grid: Grid, place: dict[str, Any]) -> dict[str, Any]:
+    """A place whose lengths the question wrote in a unit (`"unit"`: mm, cm, m or in) with its coordinates, distances along a line and a
+    height through the laminate in the model's own length unit; a place with no unit is in the model's unit already. Radii (multiples of
+    a hole's radius) and angles have no length unit and are kept."""
+    unit = place.get("unit")
+    if unit is None:
+        return place
+    if unit not in LENGTH_MM or grid.length_unit not in LENGTH_MM:
+        raise PlaceError(f"a place in {unit!r} cannot be read on a model in {grid.length_unit!r}: the lengths are mm, cm, m or in")
+    k = LENGTH_MM[unit] / LENGTH_MM[grid.length_unit]
+
+    def point(p: Any) -> Any:
+        if isinstance(p, (list, tuple)) and len(p) == 2:
+            return [float(p[0]) * k, float(p[1]) * k]
+        if isinstance(p, dict) and isinstance(p.get("edge_middle"), dict):
+            return {"edge_middle": {axis: float(v) * k for axis, v in p["edge_middle"].items()}}
+        return p
+
+    out = {key: value for key, value in place.items() if key != "unit"}
+    if "point" in out:
+        out["point"] = point(out["point"])
+    if "line" in out:
+        out["line"] = {**out["line"], "from": point(out["line"].get("from")), "to": point(out["line"].get("to"))}
+        out["at"] = [float(d) * k for d in out.get("at") or []]
+    height = out.get("through")
+    if isinstance(height, dict) and isinstance(height.get("z"), (int, float)) and not isinstance(height.get("z"), bool):
+        out["through"] = {**height, "z": float(height["z"]) * k}
+    return out
+
+
 def _value_at(fields: dict[str, Any], place: dict[str, Any], quantity: str) -> list[dict[str, Any]]:
     """`quantity` at `place`, as answers a customer reads: each with its value, unit, place, elements, method (see the module's docstring).
 
@@ -697,6 +730,7 @@ def _value_at(fields: dict[str, Any], place: dict[str, Any], quantity: str) -> l
     {"hole_edge": {"hole": H, "zero": Z}, "angles_deg": [...], "through": T}; {"concentration": {"hole": H}}.
     P a point (see `_point`), T a height (see `through`), H a hole (see `find_hole`), Z "load", "x" or "y"."""
     grid = Grid(fields)
+    place = in_model_units(grid, place)
     height = through(grid, place.get("through"))
     quantity = by_load(fields, quantity)
     if "point" in place:

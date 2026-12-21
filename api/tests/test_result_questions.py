@@ -389,6 +389,18 @@ def test_the_middle_of_an_edge_named_by_its_coordinate_is_read_with_no_coordinat
         assert refused.request is None and any(reason in d for d in refused.dropped), refused.dropped
 
 
+def test_a_place_and_a_height_written_with_their_length_unit_go_with_that_unit_for_the_reader_to_take_into_the_models():
+    # ADR-0181 amendment 8: "-0.05 in", "16 in" are read with their unit; the fea package's reader turns them into the model's own
+    below = at_place("sigma_x at the middle at z = -0.05 in, the layer above that height",
+                     place("centre", quantity="sigma_x", height="-0.05 in"), hole=False)
+    assert below.request["place"] == {"point": "centre", "through": {"z": -0.05}, "unit": "in"} and below.dropped == []
+    side = at_place("tau_yz at mid-height halfway along the edge at y = 16 in", place("edge_middle", quantity="tau_yz", y="16 in", height="mid"),
+                    hole=False)
+    assert side.request["place"] == {"point": {"edge_middle": {"y": 16.0}}, "through": {"z": "mid"}, "unit": "in"}
+    mixed = at_place("S11 at x = 4 in, y = 30 mm", place("point", quantity="S11", x="4 in", y="30 mm", ply=1), hole=False)
+    assert mixed.request is None and "write them in one unit" in mixed.dropped[0]
+
+
 @pytest.mark.parametrize("message, where, reason", [
     ("sigma_x in the centre at z = h/4", place("centre", quantity="sigma_x", height="h/2"), "the height holds 2"),
     ("sigma_x in the centre at z = h", place("centre", quantity="sigma_x", height="h"), "outside the laminate"),
