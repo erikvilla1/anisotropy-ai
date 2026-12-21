@@ -122,7 +122,22 @@ _SPELLINGS: dict[str, str] = {
 }
 _CANONICAL = {name.lower(): name for name in [*UNITS, *COUPON_UNITS] if name not in ("K",) and "deg" not in name}
 _CANONICAL |= {"bar": "bar", "mbar": "mbar"}  # a pressure's units only (a part's pressure, `part_planner.PRESSURE_UNITS`): never a modulus
-_NUMBER = re.compile(r"(?<![A-WYZa-wyz_\d.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?")
+# a number, with an exponent written as e6 or as a power of ten ("18.2 x 10^6", "2.1×10^-3"; ADR-0139 amendment 8): one number, read by
+# `number_of`
+_TENS = r"\s*[x×*·]\s*10\s*(?:\^|\*\*)\s*\(?\s*[-+−]?\d{1,3}\s*\)?"
+_NUMBER = re.compile(rf"(?<![A-WYZa-wyz_\d.])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+|{_TENS}(?![\d.]))?")
+_POWER = re.compile(r"([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*[x×*·]\s*10\s*(?:\^|\*\*)\s*\(?\s*([-+−]?\d{1,3})\s*\)?")
+
+
+def number_of(token: str) -> Decimal | None:
+    """A number as written: plain digits, with an exponent (2e6), or times a power of ten ("18.2 x 10^6"); None when it is none."""
+    t = token.strip()
+    power = _POWER.fullmatch(t)
+    try:
+        value = Decimal(power.group(1)).scaleb(int(power.group(2).replace("−", "-"))) if power else Decimal(t)
+    except (InvalidOperation, ValueError):
+        return None
+    return value if value.is_finite() else None
 _MICRO = re.compile(r"^(?:[x×*]?\s*10\s*\^?\s*\(?\s*-\s*6\s*\)?|[x×*]?\s*10⁻⁶|1?e-6|µ|μ|micro(?:strain)?s?|ppm)$")
 
 
@@ -173,15 +188,16 @@ def numbers_written(text: str) -> list[Decimal]:
     """Every number the text writes, the digits of a name such as IM7 apart; a unit may follow a number ("10kN", "0.125mm")."""
     out = []
     for token in _NUMBER.findall(_plain(text)):
-        try:
-            out.append(Decimal(token))
-        except InvalidOperation:
-            continue
+        value = number_of(token)
+        if value is not None:
+            out.append(value)
     return out
 
 
 def _decimal(text: str) -> Decimal | None:
     t = _plain(text)
+    if _POWER.fullmatch(t):
+        return number_of(t)
     if not re.fullmatch(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?", t):
         return None
     try:
@@ -243,6 +259,8 @@ def _row_value(row: dict[str, Any], value: str, unit_text: str | None, quote: st
     if number is None:
         return f"{value!r} is not a number"
     written = numbers_written(quote)
+    if unit_text and re.match(r"\s*[x×*·]\s*10", unit_text):  # the power of ten given as the unit's ("27" with "x10^-6 per °F")
+        written += [Decimal(m.group(1)) for m in _POWER.finditer(_plain(quote))]
     if abs(number) not in [abs(n) for n in written] and not (number == 0 and re.search(r"\b(zero|nil|none|nothing)\b", _plain(quote))):
         return f"{value} is not a number the quoted words write"
     if row.get("positive") and number < 0:  # an amount whose direction the test sets (ADR-0088 amendment 5)
@@ -454,6 +472,10 @@ _REFERENCE = (
     re.compile(rf"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:is\s+|runs\s+|lies\s+|points\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?{_AXIS}(?![a-z0-9])"),
     re.compile(rf"\b(?:angles?|plies|orientations?|fibre\s+angles?|fiber\s+angles?)\b[^.;:]{{0,40}}?\b(?:from|relative\s+to|with\s+respect\s+to)"
                rf"\s+(?:the\s+)?{_AXIS}(?:[\s-]*axis)?(?![a-z0-9])"),
+    # the angle said to be the one between the fibres and an axis, either named first (ADR-0088 amendment 20)
+    re.compile(rf"\bangles?\b[^.;:]{{0,40}}?\bbetween\s+(?:the\s+|its\s+)?fib(?:re|er)s?(?:\s+direction)?\s+and\s+(?:the\s+)?{_AXIS}"
+               rf"(?:[\s-]*axis)?(?![a-z0-9])"),
+    re.compile(rf"\bangles?\b[^.;:]{{0,40}}?\bbetween\s+(?:the\s+)?{_AXIS}(?:[\s-]*axis)?\s+and\s+(?:the\s+|its\s+)?fib(?:re|er)s?\b"),
 )
 _AXIS_OF = {"x": "x", "width": "x", "y": "y", "length": "y", "load": "y", "loading direction": "y", "pull": "y", "span": "y"}
 # the 0 degree plies or fibres said to run lengthwise or widthwise, along the length or the width (ADR-0088 amendment 19): the page's

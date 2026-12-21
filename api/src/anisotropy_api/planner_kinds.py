@@ -37,7 +37,7 @@ from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, previe
 from . import setup_tools, specialists, tool_list
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason,
                       no_step_reason, own_words, read_cases, run_leaves_out, said_back, decimal_points, plan_with, shown_numbers, stray_numbers)
-from .proposals import _NUMBER, UNREAD_REASONS, _plain, _squash, numbers_written
+from .proposals import _NUMBER, UNREAD_REASONS, number_of, _plain, _squash, numbers_written
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
 REFUSALS = (ValueError, TypeError, KeyError, ArithmeticError)
@@ -557,11 +557,8 @@ def units_beside(sentence: str, number: Decimal) -> list[str | None]:
     text = _plain(sentence)
     found: list[str | None] = []
     for match in _NUMBER.finditer(text):
-        try:
-            value = Decimal(match.group())
-        except ArithmeticError:
-            continue
-        if abs(value) != abs(number):
+        value = number_of(match.group())
+        if value is None or abs(value) != abs(number):
             continue
         after = _UNIT_AFTER.match(text, match.end())
         found.append(after.group(1) if after else None)

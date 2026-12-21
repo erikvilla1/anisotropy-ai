@@ -75,7 +75,7 @@ from .theory import SUPPORTS_LOADS
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       decimal_points, plan_with, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
-from .proposals import _BOTTOM_FIRST, _TOP_FIRST, _plain, _squash, _written, line_load_unit, numbers_written, plies_by_line, unit_named
+from .proposals import _BOTTOM_FIRST, _TOP_FIRST, _plain, number_of, _squash, _written, line_load_unit, numbers_written, plies_by_line, unit_named
 from .setup_tools import LAYUP_WRITTEN, NUMBER_IN_TEXT, UNIT_AFTER, layup_parts, read_listed
 from .setup_tools import measures as _measures
 from .tool_groups import part as part_group
@@ -4044,7 +4044,7 @@ def _bond_value(what: str, given: dict[str, str], text: str, tied: dict[str, lis
                 values.append(Decimal(value.group(1)))
         copied = given.get(what)
         if copied is not None:
-            numbers = [Decimal(m.group()) for m in NUMBER_IN_TEXT.finditer(_plain(copied))]
+            numbers = [number_of(m.group()) or Decimal(0) for m in NUMBER_IN_TEXT.finditer(_plain(copied))]
             if len(numbers) != 1 or (values and numbers[0] not in values):
                 out.reasons.append(f"its copy of the adhesive's {label} is not the one number the sentence writes after its label")
                 return

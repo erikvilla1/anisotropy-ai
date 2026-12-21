@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from typing import Any
 
-from .proposals import _NUMBER, MAX_QUOTE, _plain, unit_named
+from .proposals import _NUMBER, MAX_QUOTE, _plain, number_of, unit_named
 
 # The relations and the inputs each takes, by the name the model gives each quote.
 INPUTS: dict[str, tuple[str, ...]] = {"ratio": ("ratio", "size"), "share": ("total", "count"), "whole": ("count", "each"),
@@ -122,10 +122,9 @@ def _written(text: str) -> str:
 def _numbers(text: str) -> list[_Number]:
     out = []
     for found in _NUMBER.finditer(text):
-        try:
-            out.append(_Number(found.group(0), Decimal(found.group(0)), found.start(), found.end()))
-        except InvalidOperation:
-            continue
+        value = number_of(found.group(0))
+        if value is not None:
+            out.append(_Number(found.group(0), value, found.start(), found.end()))
     return out
 
 

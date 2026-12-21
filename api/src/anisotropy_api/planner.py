@@ -38,7 +38,7 @@ from typing import Any
 
 from . import setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
-from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, UNREAD_REASONS, _angle_text, _layup_parts, _plain,
+from .proposals import (_NUMBER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, UNREAD_REASONS, _angle_text, _layup_parts, _plain,
                         X_ALONG_LENGTH, _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, line_load_unit, numbers_written, turned_from_x, unit_named)
 from .plate_proposals import CENTRE_ORIGIN, COSINE_WORDS
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
@@ -340,11 +340,7 @@ def shown_reasons(checked: Checked) -> list[str]:
 
 
 def _decimal(token: str) -> Decimal | None:
-    try:
-        value = Decimal(token)
-    except InvalidOperation:
-        return None
-    return value if value.is_finite() else None
+    return number_of(token)  # a power of ten too (ADR-0139 amendment 8)
 
 
 def _numbers(text: str) -> set[Decimal]:
