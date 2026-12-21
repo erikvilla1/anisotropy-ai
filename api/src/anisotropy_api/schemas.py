@@ -1020,7 +1020,7 @@ class PlateOffer(Contract):
     regions: Annotated[list[OfferedRegion], Field(min_length=1, max_length=8)]
     here: Annotated[list[PlateRegion], Field(max_length=8)] = []
     force_unit: Literal["N", "lbf"]
-    stress_unit: Literal["MPa", "psi"]
+    stress_unit: Literal["MPa", "Pa", "psi", "ksi"]  # each model system's own (fea units: mm-MPa, m-Pa, in-psi, in-ksi; ADR-0101 am. 13)
     held: Annotated[list[PlateRegion], Field(max_length=8)] = []
     loaded: Annotated[list[PlateRegion], Field(max_length=8)] = []
 
@@ -1035,8 +1035,8 @@ class PlateOffer(Contract):
         for name in self.here:
             if name not in names:
                 raise ValueError(f"{name} is clicked and not offered: a clicked region is one of those on offer")
-        if (self.force_unit == "N") != (self.stress_unit == "MPa"):
-            raise ValueError("a plate's force and pressure are stated in one system: N with MPa, or lbf with psi")
+        if (self.force_unit == "N") != (self.stress_unit in ("MPa", "Pa")):
+            raise ValueError("a plate's force and pressure are stated in one system: N with MPa or Pa, or lbf with psi or ksi")
         return self
 
 

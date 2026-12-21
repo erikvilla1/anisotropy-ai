@@ -469,11 +469,15 @@ OWN_AXES = re.compile(r"\b(?:take|let|choose|define|put|place)\s+(?:the\s+)?(?:a
 # gives that size ("30 in along x", "x runs along its 600 mm edge"): the reference is that axis (ADR-0088
 # amendment 17)
 _SIZE = r"(\d+(?:\.\d+)?)\s*(?:mm|cm|m|in|inch|inches|ft|\"|'')?"
-_SIDE_REFERENCE = re.compile(rf"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:means\s+|is\s+|runs\s+|lies\s+|points\s+)?(?:(?:the\s+)?fib(?:re|er)s?\s+)?"
+_SIDE_REFERENCE = re.compile(rf"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:(?:direction|axis|fib(?:re|er)\s+direction)\s+)?"
+                             rf"(?:means\s+|is\s+|runs\s+|lies\s+|points\s+|lying\s+|pointing\s+)?(?:(?:the\s+)?fib(?:re|er)s?\s+)?"
                              rf"(?:run(?:ning)?\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?{_SIZE}\s*(?:long\s+)?(?:side|edge)s?\b")
 _SIZE_AXIS = (re.compile(rf"(?<![a-z0-9.]){_SIZE}\s+(?:long\s+)?(?:in|along)\s+(?:the\s+)?([xy])(?:[\s-]*(?:axis|direction))?(?![a-z0-9])"),
               re.compile(rf"(?<![a-z0-9])([xy])(?:[\s-]*axis)?\s+(?:runs\s+|is\s+|lies\s+)?(?:along|parallel\s+to)\s+(?:its\s+|the\s+)?{_SIZE}\s*"
-                         rf"(?:long\s+)?(?:side|edge)"))
+                         rf"(?:long\s+)?(?:side|edge)"),
+              # the axis letter first, then the side's size it is given to by a short verb (ADR-0088 amendment 18)
+              re.compile(rf"(?<![a-z0-9])([xy])(?:[\s-]*axis)?\s+(?:for|names|denotes|marks|is)\s+(?:the\s+)?{_SIZE}\s*"
+                         rf"(?:long\s+)?(?:direction|side|edge|span|dimension)"))
 
 
 def _side_axes(plain: str) -> set[str]:

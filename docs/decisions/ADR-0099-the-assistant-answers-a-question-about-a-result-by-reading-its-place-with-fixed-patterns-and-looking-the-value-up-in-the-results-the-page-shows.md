@@ -169,3 +169,11 @@ No number is computed in the page, and no model reads or writes any of this.
 **Decision.** The trust question's words (`lib/trust-answer.ts` TRUST, `part_planner.TRUST_ASKED`) also take "how close (near) ... true / exact / real / actual / three-dimensional / 3D" within one clause, and results, values, numbers, answers, solutions or a model "good / accurate / reliable / close enough". "Strong enough" and "how close is the load to the edge" are not the trust question.
 
 **Evidence.** `npx tsx --test tests/trust-answer.test.ts`; `cd api && uv run pytest tests/test_plate_unseen_words.py`.
+
+## Amendment 10, 2026-12-21 (values to be relied on, on the part page too; not yet confirmed by the founder)
+
+**Context.** PL8 asked how far its results can be relied on. The chat reads that as the trust question (`lib/trust-answer.ts`); the part planner's copy of the pattern did not.
+
+**Decision.** `part_planner.TRUST_ASKED` also reads "be, is or are relied (up)on", as the chat does.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_4.py`.

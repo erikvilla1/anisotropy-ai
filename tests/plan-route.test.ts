@@ -81,6 +81,9 @@ test("on a blank coupon a problem stated whole is planned however it asks for it
     `${setup} What is the largest stress, and where?`,
     `${setup} I'd like the bending stress at the bottom face.`,
     `${setup} Please find the deflection.`,
+    // a heading named by what it holds (ADR-0144 amendment 26)
+    `${setup}\nExpected answers:\n- the deflection under the load`,
+    `${setup}\nValues requested:\n- the largest fibre-direction stress`,
   ];
   for (const text of asked) {
     assert.equal(asksOfStatement(text), true, text);

@@ -32,7 +32,9 @@ const ASKS_FOR = new RegExp([
   String.raw`^(?:please\s+)?(?:(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?)?(?:find|give|get|tell|show|work\s+out|check|report|`
     + String.raw`calculate|compute|determine|estimate|predict|evaluate|assess|verify|analy[sz]e|solve|run)\b`,
   /^(?:i|we)(?:'d|’d|\s+would)?\s+(?:need|want|like|require)\b|^(?:i|we)\s+(?:am|are)\s+(?:looking\s+for|after)\b/.source,
-  /^(?:required|wanted|to\s+find|find|asked|answers?|outputs?|results?)(?:\s+(?:needed|wanted|required))?\s*:/.source,
+  // a heading named by what it holds as well as by its need: "Expected answers:", "Results wanted:", "Values requested:" (ADR-0144
+  // amendment 26)
+  /^(?:(?:required|wanted|requested|expected)\s+)?(?:required|wanted|to\s+find|find|asked|answers?|outputs?|results?|values|quantities|deliverables?)(?:\s+(?:needed|wanted|required|requested))?\s*:/.source,
 ].join("|"), "i");
 
 /** Whether a problem stated whole asks anything of its result (ADR-0144 amendment 18): one of its sentences, or one line of a list, is a

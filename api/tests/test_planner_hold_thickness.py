@@ -53,9 +53,12 @@ def test_the_words_after_the_quote_in_the_same_sentence_hold_it_too():
                     ("Edge-Top", [1, 3], "every side is kept in z and from slipping along itself"))
     assert checked.ok, checked.reasons
     assert checked.steps[0]["change"]["dofs"] == [2, 3, 4] and checked.steps[1]["change"]["dofs"] == [1, 3, 5]
-    # a full stop ends the sentence the words belong to
+    # a full stop ends the sentence the words belong to, unless the next one opens on every edge (ADR-0101 amendment 15)
     split = AFTER.replace("simple supports (every", "simple supports. Every").replace("freely).", "freely.")
     checked = holds(split, ("Edge-Left", [2, 3], "All four sides rest on simple supports"))
+    assert checked.ok and checked.steps[0]["change"]["dofs"] == [2, 3, 4]
+    apart = AFTER.replace("simple supports (every", "simple supports. The panel's every").replace("freely).", "freely.")
+    checked = holds(apart, ("Edge-Left", [2, 3], "All four sides rest on simple supports"))
     assert checked.ok and checked.steps[0]["change"]["dofs"] == [2, 3]
 
 

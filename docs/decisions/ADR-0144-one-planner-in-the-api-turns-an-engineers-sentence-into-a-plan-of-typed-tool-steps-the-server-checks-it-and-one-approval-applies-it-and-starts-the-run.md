@@ -473,3 +473,11 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 **Decision.** `planner.asked_unplanned` reads the sentence (the case's own words, when it has several) for words that ask for a step: a run (run, solve, analyse), a support (support, hold, clamp, pin, fix, restrain), a pressure (press) or an answer (give, report, find, compute, calculate, plot, "what is", "how much/far/many"). Each such word's clause, up to the next comma, "and", "then" or full stop, must be taken in part by a step's quote or by the words the plan lists as not read. Otherwise `check_plan` refuses the plan, naming each clause once, and the model's one more try plans it or lists it with its reason. It is checked only when the plan has no other reason, as `run_leaves_out` is. The words name no benchmark and no bank question.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`: a made-up plate pressed in cosines, pinned, solved and asked how far its middle moves, planned as the pressure alone, is refused with the three clauses named; listed as not read, it is not. Four offline fixtures that quoted only part of their sentence were narrowed to the steps they test. Full api suite: only the four failures already on main.
+
+## Amendment 26, 2026-12-21 (a heading of asks named by what it holds; not yet confirmed by the founder)
+
+**Context.** PL8 (live 8bf43a5c) listed its asks under a heading made of a need word and a noun for what is listed. `asksOfStatement` read none of its lines as an ask, so the statement went to the form reader, which cannot set a plate's supports or a sine pressure, and no plan was made.
+
+**Decision.** The heading pattern in `lib/ask-words.ts` also takes a need word (required, wanted, requested, expected) before the noun, the nouns values, quantities and deliverables, and "requested" after the noun.
+
+**Evidence.** `npx tsx --test tests/plan-route.test.ts`.

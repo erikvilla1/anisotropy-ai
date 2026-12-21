@@ -1333,8 +1333,18 @@ THROUGH_THICKNESS = re.compile(r"\b(?:through|across|over)\s+(?:the\s+|its\s+)?(
                                r"(?:upper|top)\s+(?:face|side|surface|skin)\b"
                                r"|\bfrom\s+(?:the\s+|its\s+)?(?:upper|top)\s+(?:face|side|surface|skin)\s+to\s+(?:the\s+|its\s+)?"
                                r"(?:lower|bottom|under)\s*(?:face|side|surface|skin)\b"
-                               r"|\bat\s+(?:any|every|each|all)\s+heights?\s+(?:through|across|in)\s+(?:the\s+|its\s+)?(?:laminate|thickness|plate|section)\b")
+                               r"|\bat\s+(?:any|every|each|all)\s+heights?\s+(?:through|across|in)\s+(?:the\s+|its\s+)?(?:laminate|thickness|plate|section)\b"
+                               # the faces named as the span the hold covers, either face first, or every height named by z
+                               # (ADR-0101 amendment 14)
+                               r"|\bbetween\s+(?:the\s+|its\s+)?(?:lower|bottom|under)\s*(?:face|side|surface|skin)\s+and\s+(?:the\s+|its\s+)?"
+                               r"(?:upper|top)\s+(?:face|side|surface|skin)\b"
+                               r"|\bbetween\s+(?:the\s+|its\s+)?(?:upper|top)\s+(?:face|side|surface|skin)\s+and\s+(?:the\s+|its\s+)?"
+                               r"(?:lower|bottom|under)\s*(?:face|side|surface|skin)\b"
+                               r"|\b(?:at|for)\s+(?:any|every|each|all)\s+(?:values?\s+of\s+)?z\b(?!\s*=)")
 HEIGHT_TILT = {1: 5, 2: 4}
+# a sentence that opens on every edge of the plate (ADR-0101 amendment 15)
+EVERY_EDGE = re.compile(r"\s*(?:(?:along|on|at|for|over)\s+)?(?:each|every|all(?:\s+(?:four|the))?|both)\s+(?:of\s+the\s+)?(?:four\s+)?"
+                        r"(?:edges?|sides?|boundar(?:y|ies)(?:\s+lines?)?)\b")
 EDGES = ("Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top")
 
 
@@ -1367,6 +1377,17 @@ def thickness_tilts(change: dict[str, Any], sentence: str, quote: str) -> set[in
         after = after[:stop.start()] if stop else after
         other = OTHER_EDGE.search(after)
         said = THROUGH_THICKNESS.search(after[:other.start()] if other else after) is not None
+    if not said and at >= 0:
+        # the next sentence says how every edge is held, the quoted one among them, and holds it through the thickness: a support
+        # named, then spelled out for all edges (ADR-0101 amendment 15)
+        rest = m[at + len(q):]
+        stop = re.search(r"\.(?!\d)", rest)
+        following = rest[stop.end():] if stop else ""
+        end = re.search(r"\.(?!\d)", following)
+        following = following[:end.start()] if end else following
+        if EVERY_EDGE.match(following):
+            other = OTHER_EDGE.search(following)
+            said = THROUGH_THICKNESS.search(following[:other.start()] if other else following) is not None
     return {HEIGHT_TILT[d] for d in slides} if said else set()
 
 
