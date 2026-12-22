@@ -140,3 +140,11 @@ On 2026-11-24 the founder read IBM and Anthropic's guide "Architecting secure en
 **Decision.** (b), the founder's choice of 2026-12-18 ("Raise it to 250 a day", on the question "Raise the second daily limit (AI calls)"): `ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY` is "250" in `wrangler.jsonc`. Locally there is still no cap, and what happens past the cap is unchanged.
 
 **Evidence.** `api/tests/test_settings.py` (the setting is read from the variable and refused when it is not a whole number of at least 1); the value itself is configuration, no evidence yet of its effect on spend.
+
+## Amendment 8, 2026-12-21 (a number times a power of ten is one number; not yet confirmed by the founder)
+
+**Context.** PL12 (live 89d7b5f4) wrote its moduli as a number times ten to a power, with psi after the power. Every reader split that into three numbers, so the plan check found the exponent written with psi and refused each modulus.
+
+**Decision.** `proposals._NUMBER` takes a number times a power of ten (x, ×, * or · then 10^n or 10**n, the power optionally in brackets) as one token, and `proposals.number_of` reads it. `numbers_written`, the planners' unit-beside checks, `derived`, and `setup_tools._decimal` read it through `number_of`, so a step's value may be copied as written.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_6.py`.

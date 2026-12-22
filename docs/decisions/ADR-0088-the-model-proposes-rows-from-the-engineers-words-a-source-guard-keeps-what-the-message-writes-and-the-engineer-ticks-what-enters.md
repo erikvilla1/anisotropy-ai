@@ -339,3 +339,11 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 **Decision.** `proposals.fibre_layup` reads numbered groups (`_NUMBERED`): fibres along x, y, a side by its size, or the long or short side (by the sizes the message gives along x and y, now also as a size with its axis in brackets). The numbers must be 1 to n, each once; ply 1 is the bottom where the words say so (or the top, read reversed), and the face must be said unless the stack reads the same both ways. `angle_reference` reads 0 degree plies or fibres running lengthwise or widthwise (`_LENGTHWISE`), and turns only the message's own x and y where its x runs along the length, never the page's length or width.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.
+
+## Amendment 20, 2026-12-21 (the angle said as the one between the fibres and an axis; not yet confirmed by the founder)
+
+**Context.** PL11 said its ply angle is the one between the fibres and its x axis. `angle_reference` read only "from", "relative to" or "with respect to" an axis, so the form reader asked which axis the angles count from although the words said it.
+
+**Decision.** `_REFERENCE` also reads an angle said to be between the fibres (or fibre direction) and an axis, either named first.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_6.py`.
