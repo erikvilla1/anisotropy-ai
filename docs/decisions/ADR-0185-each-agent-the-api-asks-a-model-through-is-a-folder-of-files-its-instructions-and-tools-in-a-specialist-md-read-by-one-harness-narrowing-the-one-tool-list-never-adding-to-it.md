@@ -112,7 +112,7 @@
 - The wing's tools asked for a place along the span as a percentage, though the server now reads a share of the span and a length too (ADR-0128 amendment 4).
 
 **Decision.**
-- Both skills say the same: solid layers read what a shell leaves out, on a flat wall joined to no other. The part page's plans solve shells only, so solid layers are offered only where the agent can start them.
+- Both skills say the same: solid layers read what a shell leaves out, on a flat wall joined to no other. They name both cases: `solve_part` takes `"elements": "solid"`, and a plan on the part page cannot. (A first wording, "the part page's plans solve shells only: offer them where you can start them", was read by a client that has `solve_part` as its own limit, in the real-model check.)
 - The part planner asks a question only where its words tell it to, and in every other plan the question is null.
 - The wing's planner copies a place along the span as the sentence writes it, with its unit: a percentage, a share or a length.
 
