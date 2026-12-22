@@ -49,6 +49,9 @@ SHEARED = {"example-shear": {"applied": {"shear": 120}}, "example-both": {"appli
 # the example with its laminates' transverse shear moduli (ADR-0184 amendment 23), worked over a range of bondline thicknesses; and the
 # range alone, on the example as it is
 THROUGH, BONDLINES = {"load_in": 4000, "load_out": 3500}, {"from": 0.05, "to": 1}
+# the example with laminates that differ, cooled from its cure (ADR-0184 amendment 24): under its load; with none and its film's plastic
+# strain, so it is worked to the load it fails at each way; and cooled so far that the change alone takes the film past its elastic limit
+EXPANSION, COOLED = {"load_in": 2e-6, "load_out": 9e-6}, {"cure": 120, "service": -20}
 HELD_MODULI = {"load_in": 90000, "load_out": 45000}
 
 
@@ -56,7 +59,7 @@ def fixtures() -> dict[str, dict]:
     """Each fixture's name and its answer: the example under its load, the example with no load (each adhesive at its limit), the
     example with a place asked for (`PLACES`), the example with a second adhesive (`SECOND_ADHESIVE`), and the example measured from
     its other end with several positions asked (`OWN_AXIS`); and the example whose film yields, alone and beside a second (`YIELDING`); and the example sheared in
-    its plane (`SHEARED`), or through its adherends' thickness and over a range of bondlines (`THROUGH`, `BONDLINES`)."""
+    its plane (`SHEARED`), or through its adherends' thickness and over a range of bondlines (`THROUGH`, `BONDLINES`), or cooled from its cure (`COOLED`)."""
     joint = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     unloaded = {key: value for key, value in joint.items() if key != "applied"}
     asked = {name: answer({**joint, "stations": {**joint.get("stations", {}), "at": at}}) for name, at in PLACES.items()}
@@ -71,6 +74,10 @@ def fixtures() -> dict[str, dict]:
     sheared["example-held"] = answer({**unloaded, "adherends": other, **SHEARED["example-held"]})
     thick = {side: {**row, "transverse_shear_modulus": THROUGH[side]} for side, row in joint["adherends"].items()}
     sheared |= {"example-transverse": answer({**joint, "adherends": thick, "bondline": BONDLINES}), "example-bondlines": answer({**joint, "bondline": BONDLINES})}
+    laid = {**unloaded, "adherends": {side: {**row, "modulus": HELD_MODULI[side], "thermal_expansion": EXPANSION[side]} for side, row in joint["adherends"].items()}}
+    sheared |= {"example-cooled": answer({**laid, "applied": joint["applied"], "temperature": COOLED}),
+                "example-cooled-alone": answer({**laid, "adhesives": film["adhesives"], "temperature": COOLED}),
+                "example-cooled-past": answer({**laid, "applied": joint["applied"], "temperature": {"change": -600}})}
     return {"example-answer": answer(joint), "example-limit": answer(unloaded), **asked, "example-two-adhesives": two, "example-own-axis": own,
             "example-ductile": answer(film), **yields, "example-two-ductile": ductile, **sheared}
 

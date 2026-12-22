@@ -608,3 +608,37 @@ test("the answer against the bondline's thickness gives what is asked at both en
   assert.equal(jointAnswer("bondline", null).kind, "help");
   for (const text of ["what is the adhesive thickness?", "what is the transverse shear stress in the laminate?"]) assert.equal(["bondline", "transverse"].includes(jointQuestion(text) ?? ""), false, text);
 });
+
+/** A temperature change beside the load (amendment 24): under the load, with none and a plastic strain, and past the limit by itself. */
+const COOLED = yielding("example-cooled"), COOLED_ALONE = yielding("example-cooled-alone"), COOLED_PAST = yielding("example-cooled-past");
+
+test("what a temperature change does is answered apart from the load, and the largest stress says what each gives", () => {
+  for (const text of ["how much of the peak is from the cooldown?", "what does the temperature change do?", "what is the residual stress after cure?", "what's the stress with no load after cooling?", "how does the cure temperature affect it?"]) {
+    assert.equal(jointQuestion(text), "temperature", text);
+    assert.equal(say(text, COOLED).heading, "11.72 MPa from the temperature change alone", text);
+  }
+  assert.equal(say("what load can it take without the temperature change?", COOLED).heading, "258.5 N/mm without the temperature change");
+  assert.equal(say("what does the cooling do to the load it can take?", COOLED).heading, "345.1 N/mm in tension and 172 N/mm in compression");
+  assert.equal(say("what is the largest shear stress?", COOLED).lines[1], "9.587 MPa of it is from the temperature change and 13.74 MPa from the load.");
+  assert.match(say("what is the largest shear stress?", COOLED_ALONE).lines[0], /at no load, after the temperature change alone/);
+  const none = say("what does the temperature change do?", EXAMPLE.report);
+  assert.equal(none.heading, "No temperature change is stated for this joint");
+  // other questions of a cooled joint are still their own, and creep is still left out
+  for (const [text, kind] of [["what is the elastic limit after the cooldown?", "limit"], ["where does it yield first after cooling?", "limit"], ["what is the peak shear stress after cooling?", "peak"], ["does it include creep at the hot end?", "outside"]] as const) assert.equal(jointQuestion(text), kind, text);
+});
+
+test("after a temperature change each way has its own limit and its own load it fails at, and none past the limit by the change alone", () => {
+  assert.equal(say("what is the elastic limit?", COOLED).heading, "345.1 N/mm in tension and 172 N/mm in compression");
+  assert.equal(say("how much compression can it take?", COOLED).heading, "172 N/mm in compression, the elastic limit load");
+  assert.equal(say("is it still elastic?", COOLED).heading, "Yes, it stays elastic at 250 N/mm");
+  // the load a question names is judged against the limit of the way it acts: 200 N/mm is within the one in tension and past the other
+  assert.equal(jointAnswer("limit", COOLED, "Is it still elastic at 200 N/mm of compression?").heading, "No, it is not elastic at 200 N/mm");
+  assert.equal(jointAnswer("limit", COOLED, "Is it still elastic at 200 N/mm of tension?").heading, "Yes, it stays elastic at 200 N/mm");
+  assert.equal(say("which end yields first in compression?", COOLED).heading, "Step 4's end yields first");
+  assert.equal(say("what load does it fail at?", COOLED_ALONE).heading, "It fails at 693.8 N/mm in tension and 523.6 N/mm in compression");
+  assert.equal(say("what load does it fail at in compression?", COOLED_ALONE).heading, "523.6 N/mm in compression, the load the adhesive fails at");
+  assert.equal(jointAnswer("failure", COOLED_ALONE, "Will it hold 600 N/mm of compression?").heading, "No, the adhesive fails before 600 N/mm");
+  assert.equal(say("is it still elastic?", COOLED_PAST).heading, "No, the temperature change alone takes it past its elastic limit");
+  assert.equal(say("what load does it fail at?", COOLED_PAST).heading, "The load it fails at is not worked out");
+  assert.match(say("how much of it has yielded?", COOLED_PAST).lines[0], /^The temperature change alone takes the adhesive past/);
+});

@@ -115,7 +115,7 @@ def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_th
         assert words in jp.SPECIALIST.instructions
     for missing in (None, "", "shear", "Stations"):
         refused = checked(plan(step("answer", ask, question=ask, asks=missing)), ask)
-        assert not refused.ok and "asks is one of limit, failure, yielded, combined, transverse, bondline, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
+        assert not refused.ok and "asks is one of limit, failure, yielded, combined, transverse, bondline, temperature, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
     assert jp.joint_schema()["properties"]["steps"]["items"]["properties"]["args"]["properties"]["asks"]["anyOf"][0]["enum"] == list(jp.JOINT_ASKS)
     assert "chosen by what the question wants and not by its words" in jp.SPECIALIST.instructions
     assert all(kind in jp.JOINT_TOOL_WORDS["answer"][1]["asks"] for kind in jp.JOINT_ASKS)
@@ -352,6 +352,40 @@ def test_transverse_shear_moduli_their_share_and_a_range_of_bondlines_are_stated
     # one adherend's alone is asked for in the engine's words
     half = checked(plan(step("describe", ask, stated=[stated[0]], whole=False)), ask)
     assert not half.ok and "transverse_shear_modulus" in " ".join(half.reasons)
+
+
+def test_a_temperature_change_is_stated_as_written_and_never_worked_out():
+    """ADR-0184 amendment 24: both coefficients with their powers of ten, the two temperatures or the change, and the change's sign."""
+    ask = ("The skin's CTE is 23.4x10-6 mm/mm/°C and the doubler's is 1.3 x 10^-6 per °F. The film is cured at 250 °F and the joint is used at -67 °F. "
+           "What is the peak shear with no load applied, and what loads can it take in tension and in compression?")
+    stated = [said("adherends.load_in.thermal_expansion", "23.4x10^-6", "mm/mm/°C"), said("adherends.load_out.thermal_expansion", "1.3 x 10^-6", "per °F"),
+              said("temperature.cure", "250", "°F"), said("temperature.service", "-67", "°F"), said("applied.load", "0")]
+    out = checked(plan(step("describe", "The film is cured at 250 °F", stated=stated, whole=False), step("answer", "peak shear with no load applied", question="What is the peak shear with no load applied?", asks="temperature")), ask.replace("x10-6", "x10^-6"))
+    assert out.ok, out.reasons
+    line = out.steps[0]["line"]
+    assert "thermal expansion 23.4 x 10^-6 per °C" in line and "1.3 x 10^-6 per °F (2.34 x 10^-6 per °C)" in line
+    assert "free of stress at 250 °F (121.111 °C) and used at -67 °F (-55 °C), a change of -176.111 °C" in line
+    assert out.steps[1]["line"].endswith("(read as: the temperature change alone, and with the load in tension and in compression)")
+    table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
+    answer = joint_report(joint_from_dict(table))["adhesives"][0]
+    assert answer["at_load"]["load"] == 0 and answer["at_load"]["peak_shear"]["value"] == pytest.approx(answer["temperature"]["peak"]["value"])
+    assert jp._held(table)["temperature"] == {"cure": "121.111 °C", "service": "-55 °C"} and jp._held(table)["adherends"]["load_in"]["thermal_expansion"] == "2.34e-05 1/degC"
+
+
+@pytest.mark.parametrize(("ask", "path", "value", "unit", "reason"), [
+    ("Cool the joint by 180 °F.", "temperature.change", "-180", "°F", None), ("Cool the joint by 180 °F.", "temperature.change", "180", "°F", "its change is negative: -180"),
+    ("It is heated by 40 deg C in service.", "temperature.change", "-40", "deg C", "its change is positive: 40"), ("Take dT = -230 F.", "temperature.change", "-230", "F", None),
+    ("Take dT = -230 F.", "temperature.change", "230", "F", "-230"), ("Cool it by 180 °F, not 100 °C.", "temperature.change", "-180", "°C", "writes 180 °F"),
+    ("Cool the joint by 180 °F.", "temperature.change", "-180", "", "given with no unit"), ("Cool the joint by 180 °F.", "temperature.change", "-180", "K", "writes no K"),
+    ("The skin's alpha is 9 ppm/°C.", "adherends.load_in.thermal_expansion", "9", "ppm/°C", None), ("The skin's alpha is 5e-6/°F.", "adherends.load_in.thermal_expansion", "5e-6", "/°F", None),
+    ("The skin's alpha is 5 x 10^-6 per °F.", "adherends.load_in.thermal_expansion", "5 x 10^-6", "x 10^-6 per °F", None),
+    ("The skin's alpha is 5 x 10^-6 per °F.", "adherends.load_in.thermal_expansion", "5 x 10^-6", "°F", "is not a unit it takes"),
+    ("The skin's alpha is 5 x 10^-6 per °F.", "adherends.load_in.thermal_expansion", "5", "per °F", "5 is not a number")])
+def test_a_temperature_and_an_expansion_take_the_sentences_degrees_and_sign(ask, path, value, unit, reason):
+    entries, reasons = jp._stated([said(path, value, unit)], ask)
+    assert (not reasons and entries[0]["unit"].split("/")[-1] in ("degF", "degC")) if reason is None else reason in " ".join(reasons), reasons
+    if reason is None and "expansion" in path:  # the millionth is counted once
+        assert entries[0]["value"] * (1e-6 if entries[0]["unit"].startswith("1e-6") else 1) == pytest.approx({"9": 9e-6}.get(value, 5e-6))
 
 
 def test_a_shear_load_alone_needs_no_modulus_and_a_share_in_percent_keeps_its_sign():

@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
-import { JOINT_UNIT_LABELS, JOINT_UNIT_WORDS, JOINT_UNITS, MAX_ADHESIVES, MAX_DIVISIONS, MAX_STEPS, valueAt, type JointUnits, type JointValue } from "@/lib/joint";
+import { degreesOf, JOINT_UNIT_LABELS, JOINT_UNIT_WORDS, JOINT_UNITS, MAX_ADHESIVES, MAX_DIVISIONS, MAX_STEPS, valueAt, type JointUnits, type JointValue } from "@/lib/joint";
 import { readNumber } from "@/lib/wing";
 import { StepPanel } from "./panels/step-panel";
 import { useJoint } from "./joint-context";
 
-type Unit = "length" | "modulus" | "stress" | "load";
+type Unit = "length" | "modulus" | "stress" | "load" | "degrees" | "expansion";
 type Field = { path: string; label: string; unit?: Unit; optional?: boolean; whole?: boolean; hint?: string };
 
 function idOf(path: string): string { return `joint-${path.replace(/[._]/g, "-")}`; }
@@ -26,7 +26,8 @@ function JointNumber({ field }: { field: Field }) {
     setText(textOf(valueAt(joint, field.path))); setBad("");
   }, [revision, joint, field.path]);
   const id = idOf(field.path);
-  const unit = field.unit ? JOINT_UNIT_LABELS[joint.units][field.unit] : "";
+  const degrees = degreesOf(joint.units);
+  const unit = field.unit === "degrees" ? degrees : field.unit === "expansion" ? `per ${degrees}` : field.unit ? JOINT_UNIT_LABELS[joint.units][field.unit] : "";
   function typed(next: string) {
     setText(next);
     if (!next.trim()) {
@@ -70,6 +71,7 @@ const Grid = ({ fields }: { fields: readonly Field[] }) => <div className="wing-
 function Steps() {
   const { joint, addStep, removeStep } = useJoint();
   const thick = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.transverse_shear_modulus !== undefined);
+  const expands = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.thermal_expansion !== undefined);
   const sheared = joint.adherends.load_in.shear_modulus !== undefined && joint.adherends.load_out.shear_modulus !== undefined;
   return (
     <>
@@ -91,6 +93,8 @@ function Steps() {
                 { path: `steps.${k}.load_out_shear_modulus`, label: "Load-out adherend's in-plane shear modulus", unit: "modulus" as const, optional: true }] : []),
               ...(thick ? [{ path: `steps.${k}.load_in_transverse_shear_modulus`, label: "Load-in adherend's transverse shear modulus", unit: "modulus" as const, optional: true },
                 { path: `steps.${k}.load_out_transverse_shear_modulus`, label: "Load-out adherend's transverse shear modulus", unit: "modulus" as const, optional: true }] : []),
+              ...(expands ? [{ path: `steps.${k}.load_in_thermal_expansion`, label: "Load-in adherend's thermal expansion", unit: "expansion" as const, optional: true },
+                { path: `steps.${k}.load_out_thermal_expansion`, label: "Load-out adherend's thermal expansion", unit: "expansion" as const, optional: true }] : []),
             ]} />
           </details>
           {joint.steps.length > 1 ? (
@@ -142,8 +146,12 @@ export function JointRail() {
   const units = JOINT_UNIT_LABELS[joint.units];
   const load = valueAt(joint, "applied.load");
   const shear = valueAt(joint, "applied.shear");
-  const loads = [...(load !== undefined ? [textOf(load)] : []), ...(shear !== undefined ? [`${textOf(shear)} shear`] : [])];
+  const forces = [...(load !== undefined ? [textOf(load)] : []), ...(shear !== undefined ? [`${textOf(shear)} shear`] : [])];
+  const loads = forces.length ? [`${forces.join(" · ")} ${units.load}`] : [];
   const divisions = valueAt(joint, "stations.divisions");
+  const change = valueAt(joint, "temperature.change"), cured = valueAt(joint, "temperature.cure") !== undefined || valueAt(joint, "temperature.service") !== undefined;
+  if (change !== undefined) loads.push(`${textOf(change)} ${degreesOf(joint.units)}`);
+  else if (cured) loads.push(`${textOf(valueAt(joint, "temperature.cure"))} to ${textOf(valueAt(joint, "temperature.service"))} ${degreesOf(joint.units)}`);
   const thick = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.transverse_shear_modulus !== undefined);
   return (
     <div className="studio-form ws-rail-panels" data-testid="joint-rail">
@@ -158,18 +166,18 @@ export function JointRail() {
         <button type="button" className="studio-text-button" onClick={restart} data-testid="joint-restart">Start again from the example</button>
       </StepPanel>
       <StepPanel id="joint-adherends" step={2} title="Adherends" note={`${textOf(valueAt(joint, "adherends.load_in.modulus"))} · ${textOf(valueAt(joint, "adherends.load_out.modulus"))} ${units.modulus}`}>
-        <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the joint: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole. A shear load in the joint&apos;s plane needs both in-plane shear moduli. With both transverse shear moduli, the adherends shear through their thickness too.</p>
+        <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the joint: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole. A shear load in the joint&apos;s plane needs both in-plane shear moduli. With both transverse shear moduli, the adherends shear through their thickness too. A temperature change needs both thermal expansions, typed as 23e-6.</p>
         <fieldset className="ws-question">
           <legend>Load in</legend>
           <JointName path="adherends.load_in.name" label="Name" />
           <Grid fields={[{ path: "adherends.load_in.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_in.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true },
-            { path: "adherends.load_in.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }]} />
+            { path: "adherends.load_in.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }, { path: "adherends.load_in.thermal_expansion", label: "Thermal expansion along the joint", unit: "expansion", optional: true }]} />
         </fieldset>
         <fieldset className="ws-question">
           <legend>Load out</legend>
           <JointName path="adherends.load_out.name" label="Name" />
           <Grid fields={[{ path: "adherends.load_out.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_out.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true },
-            { path: "adherends.load_out.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }]} />
+            { path: "adherends.load_out.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }, { path: "adherends.load_out.thermal_expansion", label: "Thermal expansion along the joint", unit: "expansion", optional: true }]} />
         </fieldset>
         {thick ? <Grid fields={[{ path: "transverse.share", label: "Share of each thickness that shears with the bond", optional: true, hint: "Left empty: a third, for a stress even through the adherend. Some texts take 0.25." }]} /> : null}
       </StepPanel>
@@ -179,13 +187,16 @@ export function JointRail() {
       <StepPanel id="joint-adhesives" step={4} title="Adhesives" note={`${joint.adhesives.length}`}>
         <Adhesives />
       </StepPanel>
-      <StepPanel id="joint-load" step={5} title="Load" note={loads.length ? `${loads.join(" · ")} ${units.load}` : "Each adhesive's limit"}>
+      <StepPanel id="joint-load" step={5} title="Load" note={loads.length ? loads.join(" · ") : "Each adhesive's limit"}>
         <Grid fields={[{ path: "applied.load", label: "Load per unit width", unit: "load", optional: true,
           hint: "Tension positive. Left empty, each adhesive is answered at its own elastic limit load." },
           { path: "applied.shear", label: "In-plane shear load per unit width", unit: "load", optional: true,
             hint: "Along the bond's own length. It needs both adherends' in-plane shear moduli." },
           ...(load !== undefined ? [{ path: "applied.width", label: "Width the load acts on", unit: "length" as const, optional: true,
             hint: "Left empty, loads are per unit width only. With a width, each load is also given as a total on it." }] : [])]} />
+        <Grid fields={[...(change === undefined ? [{ path: "temperature.cure", label: "Cure temperature", unit: "degrees" as const, optional: true, hint: "Where the adhesive sets, with no stress in it." },
+          { path: "temperature.service", label: "Service temperature", unit: "degrees" as const, optional: true, hint: "The stress of the change between the two adds to the load's." }] : []),
+          ...(cured ? [] : [{ path: "temperature.change", label: "Or the temperature change itself", unit: "degrees" as const, optional: true, hint: "Service less cure: negative for cooling." }])]} />
       </StepPanel>
       <StepPanel id="joint-stations" step={6} title="Places reported" open={false} note={divisions !== undefined ? `${textOf(divisions)} a step` : "Steps' ends"}>
         <Grid fields={[{ path: "stations.divisions", label: "Equal parts of each step", whole: true, optional: true,
