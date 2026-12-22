@@ -57,7 +57,14 @@ export const withAnswer = (sentence: string, answer: string): string => `${sente
 /** Another coupon test than the unnotched tension coupon the template makes: FEA sets those up (ADR-0118). */
 const OTHER_TEST = /\b(open[- ]hole|notch(ed)?|filled[- ]hole|compression|compressive|shear|bend(ing)?|flex(ure|ural)|(three|four|3|4)[- ]point|rollers?|loading[- ]nose|(two|2) supports|d5766|d6484|d6641|d3518|d7264|d7078|d638)\b/i;
 // a plate by its own name, or a skin, sheet or laminate said to be flat, rectangular or square (ADR-0163 amendment 7)
-const PLATE = /\b(flat )?(plates?|panels?)\b|\b(?:flat|rectangular|square)\s+(?:[a-z/-]+\s+){0,2}?(?:skins?|sheets?|laminates?)\b/i;
+const NAMED_PLATE = /\b(flat )?(plates?|panels?)\b|\b(?:flat|rectangular|square)\s+(?:[a-z/-]+\s+){0,2}?(?:skins?|sheets?|laminates?)\b/i;
+// any other part said in one sentence to be two of flat, rectangular (or square) and so long by so wide, and made of plies: its shape is the plate
+// template's whatever its use calls it (ADR-0163 amendment 8), unless it names what the template does not draw or a test's specimen
+const TWO_SIZES = /\d(?:\.\d+)?\s*(?:mm|cm|m|in|inch(?:es)?|ft)?\s*(?:x|×|by)\s*\d/i;
+const OF_PLIES = /\b(?:layers?|pl(?:y|ies)|laminate[ds]?|lay-?up|laminae?)\b|\[[-+±\d/ ]+\]/i;
+const MORE_THAN_FLAT = /\b(?:ribs?|ribbed|stiffen\w*|stringers?|flanges?|webs?|spars?|bends?|bent|curv\w*|radius|radii|fillets?|cut-?outs?|holes|joggles?|taper\w*|sandwich|honeycomb|ducts?|tubes?|tubular|cylind\w*|box(?:es)?|channels?|brackets?|bosses|boss|beams?|strips?|coupons?|specimens?)\b/i;
+const isPlate = (said: string): boolean => NAMED_PLATE.test(said) || (OF_PLIES.test(said) && !MORE_THAN_FLAT.test(said)
+  && said.split(/(?<=[.!?;])\s+|\n/).some((piece) => [/\bflat\b/i, /\b(?:rectang(?:le|ular)|square)\b/i, TWO_SIZES].filter((sign) => sign.test(piece)).length >= 2));
 const REPAIR_WORDS = /\b(patch(es)?|repairs?)\b/i;
 /** More than the part's name: a number, a layup, or words of what to analyse. "I want to test some coupons" opens the section as before. */
 const SAYS_MORE = /\d|\[|\b(check|analy[sz]e|analysis|run|solve|pull(ed)?|push(ed)?|load(ed|s)?|stress(es)?|strain|fail(s|ure)?|holds?|carbon|glass|im7|as4|t300|layup|plies|skin|bond(ed)?)\b/i;
@@ -71,14 +78,14 @@ export function draftPart(text: string, plates: boolean): DraftPage | null {
   // a flat plate stated with its numbers is a plate to draft though the statement ends by asking what to expect or whether to trust the
   // answer, as the start box reads a problem stated so (ADR-0124 amendment 2; ADR-0163 amendment 6): "a 250 x 500 mm panel, ..., what
   // is its deflection?" is drafted, "what is a plate?" is not. A coupon, a wing or a repair asked about keeps the start box's own way.
-  if (!asksToStart(said)) return plates && PLATE.test(said) && statesValues(said) && !readRepair(said) && !REPAIR_WORDS.test(said)
+  if (!asksToStart(said)) return plates && isPlate(said) && statesValues(said) && !readRepair(said) && !REPAIR_WORDS.test(said)
     && !readJoint(said) && (!readIntent(said) || readIntent(said)?.target === "fea") ? "coupon" : null;
   if (readRepair(said) === "start" || REPAIR_WORDS.test(said)) return "repair"; // "a patch bonded on top over a hole" too, which FEA does not read as a repair yet
   if (readJoint(said)) return null; // a bonded joint has no CAD template: its own page reads the sentence (ADR-0184 amendment 3)
   const intent = readIntent(said);
   if (intent?.target === "wing") return "wing";
   if (intent?.target === "coupon") return OTHER_TEST.test(said) ? null : "coupon";
-  if (plates && PLATE.test(said) && (!intent || intent.target === "fea")) return "coupon";
+  if (plates && isPlate(said) && (!intent || intent.target === "fea")) return "coupon";
   return null;
 }
 

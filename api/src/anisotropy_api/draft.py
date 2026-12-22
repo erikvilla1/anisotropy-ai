@@ -51,7 +51,7 @@ TITLES = {"coupon": "Coupon", "plate": "Flat plate", "wing": "Wing", "repair": "
 ABOUT = {
     "coupon": "A straight test coupon for ASTM D3039 tension: its length, its width and the length each grip holds; tabs and a dog-bone "
               "outline as features. Another kind of coupon test (open-hole, compression, shear, bending) is not a template here.",
-    "plate": "A flat rectangular laminate plate, held and loaded on regions FEA names: its length and width, and one hole at its centre.",
+    "plate": "A flat rectangular laminate plate, by whatever name its use gives it, held and loaded on regions FEA names: its length and width, and one hole at its centre.",
     "wing": "A straight wing of constant chord with two spars from root to tip: its half span (or its span tip to tip), chord, airfoil, "
             "the spars' places, the ribs one by one and the spar caps' widths.",
     "repair": "A stepped patch repair, flush: a cut stepped down through the laminate around the damage and filled level with patch plies, "
@@ -99,6 +99,8 @@ def blank_content(test: str, units: str | None = None) -> dict[str, Any]:
         form[f["key"]] = "" if value is None else str(value)
     form["units"] = units
     form["test"] = test
+    if test == setup_tools.plate_test():
+        form["element_size"] = ""  # a plate's follows its own size: the software chooses it and settles it (ADR-0089 amendment 12)
     return {"form": form, "plate": {}}
 
 

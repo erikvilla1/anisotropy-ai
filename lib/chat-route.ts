@@ -139,10 +139,10 @@ export type ChatState = {
 
 /** A sentence that asks for a change to the setup and, in the same breath, for a run or an answer (ADR-0144): "clamp the bottom edge,
  * pull the top with 2 kN and tell me if it holds", "set the width to 30 mm and run it". The change is one the page reads (a row, a plate's
- * support or load) or a verb of changing that opens a clause; the run or the answer is asked in words. A single edit ("fix the left edge")
+ * support or load) or a verb of changing that opens a clause or a sentence (amendment 29); the run or the answer is asked in words. A single edit ("fix the left edge")
  * stays with the page's own readers, and a question is never a plan. */
-const CHANGES = /(?:^|[,;:]\s*|\b(?:and|then)\s+)(?:please\s+|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?|let'?s\s+)?(?:set|make|change|use|switch|increase|decrease|reduce|raise|lower|refine|add|remove|apply|put|clamp|fix|hold|pin|pull|push|load|press|move|rotate|turn)\b/i;
-const RUNS = /(?:^|[,;:]\s*|\b(?:and|then)\s+)(?:please\s+)?(?:re-?run|run|solve|analy[sz]e)\b/i;
+const CHANGES = /(?:^|[,;:]\s*|[.!?]\s+|\n\s*|\b(?:and|then)\s+)(?:please\s+|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?|let'?s\s+)?(?:set|make|change|use|switch|increase|decrease|reduce|raise|lower|refine|add|remove|apply|put|clamp|fix|hold|pin|pull|push|load|press|move|rotate|turn)\b/i;
+const RUNS = /(?:^|[,;:]\s*|[.!?]\s+|\n\s*|\b(?:and|then)\s+)(?:please\s+)?(?:re-?run|run|solve|analy[sz]e)\b/i;
 /** "never mind", "cancel": no answer to the plan's question, and no plan. */
 const DROPS = /^\s*(?:no\b|nope\b|cancel\b|never\s*mind\b|forget\s+(?:it|that)\b|stop\b)/i;
 /** "say the first ply failure load is 50000 N": words to be said, not a change and a run; never planned (ADR-0144, step 4). */
