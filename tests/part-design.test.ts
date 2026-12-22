@@ -5,7 +5,7 @@ import { readPartDesignJob, readPartRead, readPlanOutput, type PartDesign, type 
 import { kindReports, kindViews, readyToAnswer } from "../lib/plan-kinds";
 import { layupWords, partPlanAnswer, setupRows } from "../lib/part-page";
 import {
-  designAnswer, designedCheck, designedLine, designRefusedWords, designRows, designVerdict, designWords, massWords, ratioShown, regionWalls, roundRows,
+  designAnswer, designedCheck, designedLine, designPlanAnswer, designRefusedWords, designRows, designVerdict, designWords, massWords, ratioShown, regionWalls, roundRows,
   stoppedWords,
 } from "../lib/part-design";
 import { bannedIn } from "../lib/studio-copy";
@@ -197,4 +197,24 @@ test("a design step ticks with the design's stages, ends with its line, is repor
   const refused = at(null, {}, "The setup is not ready to design: it loads the part nowhere.");
   assert.deepEqual(refused.slice(4).map((v) => v.state), ["failed", "skipped"]);
   assert.deepEqual(at({ ...DONE, result: null })[4].state, "failed", "a design done whose answer cannot be read is not called designed");
+});
+
+test("a question about the design is answered from the design, any other from its verifying solve (ADR-0173 amendment 2)", () => {
+  const done = designOf(DONE), short = designOf(SHORT);
+  const one = designOf(readPartDesignJob(fixture("part-page/part-design-done")));
+  for (const q of ["Which layup did you choose?", "What stacking sequence did it end up with?", "How many plies does it take now?", "Tell me the new laminate"]) {
+    const said = designPlanAnswer(q, done, MAP);
+    assert.equal(said.state, "done", q);
+    assert.equal(said.heading, "The skins and spars (W1 to W4): [45/−45/0/90/0]s, 10 plies; The ribs (W5 to W9): [45/−45/0/90]s, 8 plies", q);
+    assert.deepEqual([said.more[0], said.more.at(-1)], ["Designed: every region reaches 1.5.", "The walls weigh 5,554 g, from 4,474 g."]);
+  }
+  assert.equal(designPlanAnswer("Which layup did you choose?", one, MAP).heading, "[45/−45/0/0/90/0]s, 12 plies", "one region needs no name");
+  const fell = designPlanAnswer("Which layup did you choose?", short, MAP);
+  assert.match(fell.more[0], /^Fell short: the skins and spars \(W1 to W4\) reach 2\.57, below 4\.$/, "a layup that falls short says so");
+  assert.equal(designPlanAnswer("What do the walls weigh now?", done, MAP).heading, "The walls weigh 5,554 g, from 4,474 g.");
+  assert.match(designPlanAnswer("Did it reach the target?", short, MAP).heading ?? "", /^Fell short/);
+  for (const q of ["Which wall has the lowest strength ratio?", "Which ply fails first?", "Where does the layup fail first?", "Does the layup hold?",
+    "At what load does the laminate fail?", "How far does the tip move?"]) {
+    assert.deepEqual(designPlanAnswer(q, done, MAP), partPlanAnswer(q, done.part_result, MAP), q);
+  }
 });
