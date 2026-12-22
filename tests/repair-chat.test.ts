@@ -91,6 +91,15 @@ test("a value is set by its quantity, with the unit as written or the repair's o
   assert.deepEqual(set("set the step length to 1 ft"), { action: "set", quantity: "step_length", value: 1, unit: "ft" });
 });
 
+test("a number is read whole and a force over an area is a pressure (ADR-0136 amendment 6)", () => {
+  for (const [message, quantity, value, unit] of [["set the load to 1,200 N/mm", "load", 1200, "N/mm"], ["set the load to 1 200 N/mm", "load", 1200, "N/mm"],
+    ["make the step length 1 1/2 in", "step_length", 1.5, "in"], ["make each step 1 1/2 in", "step_length", 1.5, "in"], ["make the step length 1½ in", "step_length", 1.5, "in"], ["set the step length to 12,5 mm", "step_length", 12.5, "mm"]] as const) {
+    assert.deepEqual(changeOf(message).change, { action: "set", quantity, value, unit }, message);
+  }
+  assert.equal(sweepOf("smallest repair that stays elastic at 1,200 N/mm").sweep?.load, 1200);
+  assert.notEqual((readRepairAsk("set the load to 300 N/mm²", "flush") as { change?: { unit?: string } }).change?.unit, "N/mm"); // a stress is never the running load
+});
+
 test("a change with no value is asked for one, and what the chat does not change is said", () => {
   // an amount to add is no value to set: "make the hole 5 mm bigger" set the diameter to 5 mm before (ADR-0136 amendment 1)
   for (const message of ["make the steps longer", "double the step length", "increase the bondline by 0.05 mm", "thicker bondline", "raise the load 10%",
@@ -591,4 +600,13 @@ test("grips, a gauge or a weave stated in a sentence go to the plan, and with no
   const woven = repairAnswer(readRepairAsk("the patch is a plain weave fabric"), {} as RepairHeld);
   assert.equal(woven.heading, "A ply's weave is set in the steps");
   assert.equal(woven.panel, "repair-laminate");
+});
+
+test("whether the adhesive stays elastic is judged at the load the question names, a multiple of the load stated too (ADR-0136 amendment 5)", () => {
+  // 100 N/mm stated, elastic to 237.1 N/mm
+  for (const [text, said] of [["is it still elastic?", "Yes, by hand: still elastic at 100 N/mm"], ["is the adhesive elastic at three times the load?", "No, by hand: past its elastic limit at 300 N/mm"],
+    ["is it still elastic at 1,200 N/mm?", "No, by hand: past its elastic limit at 1,200 N/mm"], ["is it still elastic at 200?", "Yes, by hand: still elastic at 200 N/mm"],
+    ["is it past its elastic limit at 200 N/mm?", "No, by hand: still elastic at 200 N/mm"], ["is it past its elastic limit at three times the load?", "Yes, by hand: past its elastic limit at 300 N/mm"],
+    ["is it still elastic at 2 kN?", "The adhesive reaches its elastic limit at 237.1 N/mm by hand"]] as const) assert.equal(say(text).heading, said, text);
+  assert.equal(say("does it hold at three times the load?").lines[0], "By hand, the adhesive is past its elastic limit at 300 N/mm: it reaches that limit at 237.1 N/mm.");
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { followedAsked } from "../lib/followed-ask";
 import { appliedLoading, asksFailure, confirmsFailure, failureAnswer, failureLines, failureLoading, failureVerdict, missingLine } from "../lib/result-failure";
 import { readResultQuestion, questionFrom } from "../lib/result-question";
 import { asksWhy } from "../lib/result-why";
@@ -173,4 +174,22 @@ test("past the peak beside a hole its mesh is measured for, a coupon that reads 
 test("a criterion named that the result does not hold is said so; Tsai-Wu says it needs f12* and where it is given (ADR-0099 amendment)", () => {
   assert.match(missingLine("Tsai-Wu"), /^Tsai-Wu is not in this result: it is worked when the interaction term f12\* is given under Layup and material/);
   assert.equal(missingLine("Maximum strain"), "Maximum strain is not in this result, so the governing criterion is shown.");
+});
+
+test("a verdict asked at a load, a multiple of it or a safety factor is that level's, and none where the two cannot be compared (ADR-0099 amendment 12)", () => {
+  const found = failureAnswer(fields, "does it fail?")!; // holds: 1.032 × the applied 1 mm, 16,220 N
+  for (const [text, said] of [["Will it hold at 50 kN?", "No, it fails at 50 kN"], ["Will it hold at 10 kN?", "Yes, the coupon holds at 10 kN"], ["will it break at 4,000 lbf?", "Yes, it fails at 4,000 lbf"],
+    ["does it hold at 2 mm?", "No, it fails at 2 mm"], ["Does it hold at twice the load?", "No, it fails at 2 × the load"], ["if I double the load, does it fail?", "Yes, it fails at 2 × the load"],
+    ["Does it hold with a safety factor of 1.5?", "No, it fails at a factor of safety of 1.5"], ["will it hold at 1 mm?", "Yes, the coupon holds"],
+    ["is it safe at 20 kN?", "It fails at 20 kN"], ["does it hold at 100 MPa?", "Not compared at 100 MPa"], ["does it fail?", "No, the coupon holds"], ["at what load does it fail?", null]] as const) {
+    assert.equal(failureVerdict(text, found), said, text);
+  }
+  // the line under it says that its own verdict is at the applied load, only where the heading's is not
+  assert.match(failureLines(found, print, "will it hold at 50 kN?").loading, /The coupon holds at the applied load\.$/);
+  assert.match(failureLines(found, print, "does it fail?").loading, /The coupon holds\.$/);
+});
+
+test("a hold asked at a multiple of the load is the verdict's question, never a question of scaling (ADR-0099 amendment 12)", () => {
+  assert.equal(followedAsked("does it hold at twice the load?", true), null);
+  assert.equal(followedAsked("if I double the pressure does the stress double?", true), "scales");
 });

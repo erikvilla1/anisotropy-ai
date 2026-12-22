@@ -116,12 +116,15 @@ _SPELLINGS: dict[str, str] = {
     "inch": "in", "inches": "in", '"': "in", "millimetre": "mm", "millimetres": "mm", "millimeter": "mm", "millimeters": "mm",
     "metre": "m", "metres": "m", "meter": "m", "meters": "m", "centimetre": "cm", "centimetres": "cm", "centimeter": "cm", "centimeters": "cm",
     "newton": "N", "newtons": "N", "kilonewton": "kN", "kilonewtons": "kN", "lb": "lbf", "lbs": "lbf", "pound": "lbf", "pounds": "lbf",
-    "pound-force": "lbf", "kips": "kip", "lbf/in": "lb/in", "lbs/in": "lb/in", "kips/in": "kip/in", "n*mm/mm": "N*mm/mm", "nmm/mm": "N*mm/mm",
+    "pound-force": "lbf", "kips": "kip", "kilogram-force": "kgf", "meganewton": "MN", "meganewtons": "MN", "atmosphere": "atm", "atmospheres": "atm", "bars": "bar", "lbf/in": "lb/in", "lbs/in": "lb/in", "kips/in": "kip/in", "n*mm/mm": "N*mm/mm", "nmm/mm": "N*mm/mm",
     "n*m/m": "N*m/m", "nm/m": "N*m/m", "kn*m/m": "kN*m/m", "knm/m": "kN*m/m", "lb*in/in": "lb*in/in", "lbf*in/in": "lb*in/in",
     "lbin/in": "lb*in/in", "kip*in/in": "kip*in/in", "kipin/in": "kip*in/in",
 }
 _CANONICAL = {name.lower(): name for name in [*UNITS, *COUPON_UNITS] if name not in ("K",) and "deg" not in name}
-_CANONICAL |= {"bar": "bar", "mbar": "mbar"}  # a pressure's units only (a part's pressure, `part_planner.PRESSURE_UNITS`): never a modulus
+# a pressure's units only (a part's pressure, `part_planner.PRESSURE_UNITS`), never a modulus, and forces only a part's load takes
+# (`part_planner.FORCE_UNITS`)
+PART_UNITS = ("bar", "mbar", "atm", "kgf", "MN")
+_CANONICAL |= {name.lower(): name for name in PART_UNITS}
 # a number, with an exponent written as e6 or as a power of ten ("18.2 x 10^6", "2.1×10^-3"; ADR-0139 amendment 8): one number, read by
 # `number_of`
 _TENS = r"\s*[x×*·]\s*10\s*(?:\^|\*\*)\s*\(?\s*[-+−]?\d{1,3}\s*\)?"
@@ -141,11 +144,24 @@ def number_of(token: str) -> Decimal | None:
 _MICRO = re.compile(r"^(?:[x×*]?\s*10\s*\^?\s*\(?\s*-\s*6\s*\)?|[x×*]?\s*10⁻⁶|1?e-6|µ|μ|micro(?:strain)?s?|ppm)$")
 
 
+# a pressure or a stress written as a force over an area, which is a unit the tables name by definition: 1 N/mm² is 1 MPa and 1 kN/m² is
+# 1 kPa, exactly (ADR-0061 amendment 4)
+_OVER_AREA = re.compile(r"(?<![a-z·*.])(k?n)\s*(?:/\s*(mm|m)(?:\s*\^\s*2|\s*²|2)(?!\d)|(?:/|per\s)\s*(?:sq(?:uare)?\.?\s*)(mm|m|millimet(?:re|er)|met(?:re|er))(?![a-z]))")
+_AREA_UNIT = {("n", "mm"): "mpa", ("kn", "mm"): "gpa", ("n", "m"): "pa", ("kn", "m"): "kpa"}
+
+
+def _over_area(found: re.Match[str]) -> str:
+    length = found.group(2) or found.group(3)
+    return _AREA_UNIT[(found.group(1), "mm" if length.startswith("mi") or length == "mm" else "m")]
+
+
 def _plain(text: str) -> str:
-    """Text as the guard compares it: one kind of minus and quote mark, thousands separators gone, spaces collapsed, lower case."""
+    """Text as the guard compares it: one kind of minus and quote mark, thousands separators gone, spaces collapsed, lower case, and a
+    force over an area by its unit's own name ("N/mm²" is MPa)."""
     t = text.replace("−", "-").replace("–", "-").replace("“", '"').replace("”", '"').replace("’", "'").replace(" ", " ")
     t = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", t)
-    return re.sub(r"\s+", " ", t).strip().lower()
+    t = re.sub(r"\s+", " ", t).strip().lower()
+    return _OVER_AREA.sub(_over_area, t) if "/" in t or " per " in t else t
 
 
 def _squash(text: str) -> str:
@@ -161,7 +177,7 @@ def temperature_unit(text: str) -> str | None:
 def unit_named(text: str) -> str | None:
     """The canonical name of a unit as typed, from the engine's table and the coupon's forces; None when the text names no unit."""
     t = _plain(text)
-    if not t:
+    if not t or text.strip() in ("mN", "mPa"):  # a thousandth, never the million the lower case would read
         return None
     temperature = temperature_unit(t)
     if temperature:
@@ -468,8 +484,15 @@ def _plies_built(layup: str) -> int | None:
 
 # The axis a message counts its ply angles from (amendment 9), as the page's axes name it: x across the width, y along the length (ADR-0065).
 _AXIS = r"(x|y|length|width|load|loading direction|pull|span)"
+_THE = r"(?:the\s+)?(?:direction\s+of\s+(?:the\s+)?)?(?:(?:applied|tensile|compressive|axial|in-plane)\s+)?"
 _REFERENCE = (
-    re.compile(rf"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:is\s+|runs\s+|lies\s+|points\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?{_AXIS}(?![a-z0-9])"),
+    re.compile(rf"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:is\s+|runs\s+|lies\s+|points\s+)?(?:along|parallel\s+to)\s+{_THE}{_AXIS}(?![a-z0-9])"),
+    # the 0 degree plies or fibres said to run along an axis or the load, and 0 degrees "in the" load's or an axis's direction (ADR-0088
+    # amendment 22); the degrees must be written there, as "0 in" is also a length
+    re.compile(rf"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:plies|ply|fib(?:re|er)s?|layers?|tapes?)\s+(?:are\s+|is\s+)?"
+               rf"(?:run(?:s|ning)?\s+|l(?:ie|ies|ying)\s+|laid\s+|oriented\s+|point(?:s|ing)?\s+)?(?:along|parallel\s+to)\s+{_THE}{_AXIS}(?![a-z0-9])"),
+    re.compile(r"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)\s+(?:is\s+|runs\s+|lies\s+|points\s+)?in\s+the\s+(?:direction\s+of\s+the\s+)?"
+               r"(loading direction|load|pull|x|y)(?:[\s-]*(?:axis|direction))?(?![a-z0-9])"),
     re.compile(rf"\b(?:angles?|plies|orientations?|fibre\s+angles?|fiber\s+angles?)\b[^.;:]{{0,40}}?\b(?:from|relative\s+to|with\s+respect\s+to)"
                rf"\s+(?:the\s+)?{_AXIS}(?:[\s-]*axis)?(?![a-z0-9])"),
     # the angle said to be the one between the fibres and an axis, either named first (ADR-0088 amendment 20)
@@ -477,7 +500,8 @@ _REFERENCE = (
                rf"(?:[\s-]*axis)?(?![a-z0-9])"),
     re.compile(rf"\bangles?\b[^.;:]{{0,40}}?\bbetween\s+(?:the\s+)?{_AXIS}(?:[\s-]*axis)?\s+and\s+(?:the\s+|its\s+)?fib(?:re|er)s?\b"),
 )
-_AXIS_OF = {"x": "x", "width": "x", "y": "y", "length": "y", "load": "y", "loading direction": "y", "pull": "y", "span": "y"}
+_AXIS_OF = {"x": "x", "width": "x", "y": "y", "length": "y", "span": "y"}
+_LOAD_NAMES = ("load", "loading direction", "pull")
 # the 0 degree plies or fibres said to run lengthwise or widthwise, along the length or the width (ADR-0088 amendment 19): the page's
 # length is its y whatever the message calls its own axes
 _LENGTHWISE = re.compile(r"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:plies|ply|fib(?:re|er)s?|layers?|tapes?)\s+(?:are\s+|is\s+)?"
@@ -485,7 +509,58 @@ _LENGTHWISE = re.compile(r"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s+(?:plies
                          r"(lengthwise|widthwise|longitudinally|along\s+(?:the\s+|its\s+)?(?:length|width))\b")
 # A message whose x runs along the length or the load: its axes are the page's turned, so x there is the page's y.
 X_ALONG_LENGTH = re.compile(r"(?<![a-z0-9])x(?:[\s-]*axis)?\s+(?:runs\s+|is\s+|lies\s+|points\s+)?(?:along|parallel\s+to)\s+(?:the\s+)?"
-                            r"(?:length|load|loading direction|pull|span)\b")
+                            r"(length|load|loading direction|pull|span)\b")
+# The way an in-plane load runs (ADR-0088 amendment 22), said with the words that load: along an axis or a side ("pull ... with 2 kN along
+# x"), or by the straight edge it acts on ("the right edge is pulled"), an edge's load being across the plate from it.
+_LOADS = r"\b(?:pull(?:s|ed|ing)?|stretch(?:es|ed|ing)?|compress(?:es|ed|ing|ion)?|squeez(?:e|es|ed|ing)|push(?:es|ed|ing)?|tension|load(?:s|ed|ing)?|force)\b"
+_BETWEEN = r"((?:[^.,;:]|[.,](?=\d)){0,60}?)"
+_EDGE = r"(?:edge-(left|right|bottom|top)|(left|right|bottom|top|lower|upper)(?:[\s-]*hand)?\s+(?:edge|side|end)|edges?\s+(?:at\s+|where\s+)?([xy])\s*=)"
+_LOAD_WAY = re.compile(rf"{_LOADS}{_BETWEEN}\b(?:(?:along|in|parallel\s+to)\s+(?:the\s+|its\s+)?[+-]?(x|y|width|length)(?![a-z0-9])(?!\s*=)|(width|length)wise\b)")
+_LOAD_EDGE = (re.compile(rf"{_LOADS}{_BETWEEN}{_EDGE}(?!\s+(?:is\s+|are\s+)?(?:held|clamped|fixed|free|supported|restrained|pinned|gripped)\b)"),
+              re.compile(rf"()\b{_EDGE}[^.,;:]{{0,12}}?\s+(?:is|are|gets|carries|takes)\s+(?:then\s+|being\s+|a\s+)?{_LOADS}"),
+              re.compile(rf"()\band\s+(?:the\s+)?{_EDGE}\s+(?:with|by)\s+(?=\d)"))  # "... and the top edge with 1 kN"
+_ZERO_BEFORE = re.compile(r"(?:(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?|\bfib(?:re|er)s?|\bpl(?:y|ies)|\bangles?)\s*(?:is|are|run(?:s|ning)?|lie(?:s)?|laid|counted)?\s*$")
+_HOLDS = re.compile(r"\b(?:hold|held|holding|clamp|fix|support|restrain|pin|grip)")
+
+
+def _load_ways(plain: str) -> set[str]:
+    """The axes or sides the message says a load runs along, in its own words: "x", "y", "width", "length"."""
+    return {m.group(2) or m.group(3) for m in _LOAD_WAY.finditer(plain) if not _ZERO_BEFORE.search(m.group(1)) and not _HOLDS.search(m.group(1))}
+
+
+def _load_axes(plain: str, turned: bool | None) -> set[str]:
+    """The page's axes a plate's in-plane load is said to run along; `turned` whether the message's x is the page's y, None when its
+    letters are themselves named by the load, so only an edge or a side says which way it runs."""
+    letters = {"x": "y", "y": "x"} if turned else {"x": "x", "y": "y"}
+    ways = _load_ways(plain)
+    axes = {_AXIS_OF[w] for w in ways if w not in letters} | ({letters[w] for w in ways if w in letters} if turned is not None else set())
+    if axes:
+        return axes
+    for pattern in _LOAD_EDGE:
+        for m in pattern.finditer(plain):
+            if _HOLDS.search(m.group(1)):
+                continue
+            side, letter = m.group(2) or m.group(3), m.group(4)
+            if side:
+                axes.add("x" if side in ("left", "right") else "y")
+            elif turned is not None:
+                axes.add(letters[letter])
+    return axes
+
+
+def x_along_length(plain: str, plate: bool = True) -> bool:
+    """Whether the message's x is the page's y, the length: it says so, or its x runs along the load and the load runs along the length.
+    A coupon's load always does, so a coupon pulled along x has its x along the length; a plate's runs as the message says it does, and
+    along the length where it does not say (ADR-0088 amendment 22)."""
+    named = [m.group(1) for m in X_ALONG_LENGTH.finditer(plain)]
+    if any(w in ("length", "span") for w in named):
+        return True
+    if not plate:
+        ways = _load_ways(plain)
+        return bool(named) or "x" in ways and "y" not in ways
+    return bool(named) and _load_axes(plain, None) != {"x"}
+
+
 # A message that sets its own x and y ("let x and y follow the sides", "the x axis along ...", "x runs along"): its angles may count
 # from its x, so a layup with no axis named is asked about, not copied.
 OWN_AXES = re.compile(r"\b(?:take|let|choose|define|put|place)\s+(?:the\s+)?(?:axes\s+)?x\b|(?<![a-z0-9])x(?:\s+and\s+y)?(?:[\s-]*ax[ie]s)?\s+"
@@ -528,16 +603,20 @@ def _side_axes(plain: str) -> set[str]:
     return named
 
 
-def angle_reference(message: str) -> str | None:
+def angle_reference(message: str, plate: bool = True) -> str | None:
     """The page's axis the message counts its ply angles from, "x" or "y"; "both" where it names both; None where it names neither. A
     message whose x runs along the length has its x and y read as the page's y and x. 0 degrees may be named by a side's size whose
-    axis the message gives (`_side_axes`)."""
+    axis the message gives (`_side_axes`), or by the load, which runs along a coupon's length and, on a plate, the way the message says
+    it does (ADR-0088 amendment 22)."""
     plain = _plain(message)
+    turned = x_along_length(plain, plate)
     words = {m.group(1) for pattern in _REFERENCE for m in pattern.finditer(plain)}
     own = {_AXIS_OF[w] for w in words if w in ("x", "y")} | _side_axes(plain)  # the message's own axes
-    page = {_AXIS_OF[w] for w in words if w not in ("x", "y")}  # the page's: its length and width, its load
+    page = {_AXIS_OF[w] for w in words if w in ("width", "length", "span")}  # the page's: its length and width
     page |= {"x" if "width" in m.group(1) else "y" for m in _LENGTHWISE.finditer(plain)}
-    if X_ALONG_LENGTH.search(plain):
+    if words & set(_LOAD_NAMES):
+        page |= (_load_axes(plain, None if any(m.group(1) in _LOAD_NAMES for m in X_ALONG_LENGTH.finditer(plain)) else turned) if plate else set()) or {"y"}
+    if turned:
         own = {"y" if axis == "x" else "x" for axis in own}
     named = own | page
     return "both" if len(named) > 1 else named.pop() if named else None
@@ -749,7 +828,7 @@ def _numbered_layup(plain: str, message: str) -> list[str] | str | None:
     return "the plies are numbered without the face ply 1 lies at: say whether ply 1 is the bottom or the top ply"
 
 
-def fibre_layup(words: str, before: str, message: str) -> tuple[str, str] | str | None:
+def fibre_layup(words: str, before: str, message: str, plate: bool = True) -> tuple[str, str] | str | None:
     """A layup given ply by ply as the axis each ply's fibres run along, as a list of words ("parallel to y, parallel to x") or a table's
     column, read into the page's angles counted from y, the length (ADR-0088 amendment 15): fibres along the page's x lie at 90, along
     its y at 0. Returns the layup as the page writes it and the working shown to the engineer; the reason it cannot be read; or None
@@ -762,13 +841,13 @@ def fibre_layup(words: str, before: str, message: str) -> tuple[str, str] | str 
     if isinstance(numbered, str):
         return numbered
     if numbered is not None:  # already in order bottom first
-        swap = bool(X_ALONG_LENGTH.search(_plain(message)))
+        swap = x_along_length(_plain(message), plate)
         angle = {"x": "0" if swap else "90", "y": "90" if swap else "0"}
         return ("[" + "/".join(angle[a] for a in numbered) + "]",
                 f"read by the plies' numbers, bottom ply first: along x is {angle['x']}, along y is {angle['y']}, counted from the length"
                 + (", x running along it" if swap else ""))
     if axes is None:
-        grouped = _group_layup(plain, _plain(before), message, bool(X_ALONG_LENGTH.search(_plain(message))))
+        grouped = _group_layup(plain, _plain(before), message, x_along_length(_plain(message), plate))
         if grouped is not None:
             return grouped
         found = list(_FIBRE_AXIS.finditer(plain))
@@ -788,7 +867,7 @@ def fibre_layup(words: str, before: str, message: str) -> tuple[str, str] | str 
         return "the plies' fibre directions are given without the face the list starts at: say whether the first is the bottom or the top ply"
     if top:
         axes = axes[::-1]
-    swap = bool(X_ALONG_LENGTH.search(_plain(message)))  # the message's x along the length is the page's y
+    swap = x_along_length(_plain(message), plate)  # the message's x along the length is the page's y
     angle = {"x": "0" if swap else "90", "y": "90" if swap else "0"}
     layup = "[" + "/".join(angle[a] for a in axes) + "]"
     working = (f"read bottom first: along x is {angle['x']}, along y is {angle['y']}, counted from the length"
@@ -796,10 +875,10 @@ def fibre_layup(words: str, before: str, message: str) -> tuple[str, str] | str 
     return layup, working
 
 
-def _angles_and_thickness(kept: Kept, message: str, form: dict[str, str], asked: str | None) -> None:
+def _angles_and_thickness(kept: Kept, message: str, form: dict[str, str], asked: str | None, plate: bool) -> None:
     """Amendment 9: a total thickness split over the plies, and ply angles counted from another axis turned into the page's or asked about."""
     angle_rows = [p for p in kept.proposals if p["key"] == "layup" or re.fullmatch(r"ply_\d+", p["key"])]
-    reference = angle_reference(message)
+    reference = angle_reference(message, plate)
     if angle_rows and reference == "both":
         for p in angle_rows:
             kept.proposals.remove(p)
@@ -838,11 +917,11 @@ def _angles_and_thickness(kept: Kept, message: str, form: dict[str, str], asked:
 
 
 def source_guard(raw: dict[str, Any], message: str, rows: list[dict[str, Any]], conditions: list[dict[str, Any]],
-                 form: dict[str, str] | None = None, asked: str | None = None) -> Kept:
+                 form: dict[str, str] | None = None, asked: str | None = None, *, plate: bool = True) -> Kept:
     """What of the model's reading the engineer's words hold: the proposals kept, each with the value and unit the row takes, and those
     dropped with the reason. `raw` is the model's answer as parsed; `rows` and `conditions` are what the page offered; `form` is the
     page's setup as it stands (a line load is made a total with its width); `asked` is the chat's own question the message answers, which
-    says what a bare value is for (amendment 9)."""
+    says what a bare value is for (amendment 9); `plate` whether the setup is a plate, whose load may run either way (amendment 22)."""
     kept = Kept()
     plain_message = _plain(message)
     offered = {row["key"]: row for row in rows}
@@ -874,7 +953,7 @@ def source_guard(raw: dict[str, Any], message: str, rows: list[dict[str, Any]], 
         kept.proposals.append({"key": key, "label": offered[key]["label"], "value": row_value, "unit": unit,
                                "written_value": value, "written_unit": unit_text, "quote": quote.strip()})
     _across_rows(kept, message, offered, form or {})
-    _angles_and_thickness(kept, message, form or {}, asked)
+    _angles_and_thickness(kept, message, form or {}, asked, plate)
     on_offer = {c["id"]: c for c in conditions}
     for item in list(raw.get("conditions") or [])[:len(on_offer) + 5]:
         if not isinstance(item, dict):

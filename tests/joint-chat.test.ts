@@ -454,3 +454,14 @@ test("every place a question names is asked of the engine: distances after \"at\
     [{ x: 0 }, { x: 7 }, { x: 15 }, { step: 1, fraction: 0.5 }]);
   assert.deepEqual(withPlaceAsked(held as Parameters<typeof withPlaceAsked>[0], "the force at 7 and at 15, at 90 N/mm?")?.stations?.at, [{ x: 7 }, { x: 15 }]);
 });
+
+test("whether the joint stays elastic is judged at the load the question names (ADR-0184 amendment 17)", () => {
+  // 250 N/mm stated, elastic to 386.1 N/mm
+  const say = (question: string) => jointAnswer("limit", EXAMPLE.report, question);
+  for (const [text, said] of [["is it still elastic?", "Yes, it stays elastic at 250 N/mm"], ["Is it still elastic at twice the load?", "No, it is not elastic at 500 N/mm, 2 × the load"],
+    ["is it still elastic at 1.5 times the load?", "Yes, it stays elastic at 375 N/mm, 1.5 × the load"], ["can it take 1,000 N/mm?", "No, it is not elastic at 1,000 N/mm"], ["can it carry 300 kN/m?", "Yes, it stays elastic at 300 N/mm"],
+    ["is 400 N/mm more than it can take?", "Yes, 400 N/mm is past the elastic limit"], ["is 300 N/mm more than it can take?", "No, 300 N/mm is within the elastic limit"],
+    ["is the elastic limit more than the load?", "Yes, it stays elastic at 250 N/mm"], ["is the elastic limit more than twice the load?", "No, it is not elastic at 500 N/mm, 2 × the load"],
+    ["is it still elastic at 2 kN?", "386.1 N/mm, the elastic limit load"]] as const) assert.equal(say(text).heading, said, text);
+  assert.equal(say("is it still elastic at 2 kN?").lines[0], "Not compared at 2 kN: give the load in N/mm to compare it with the limit.");
+});

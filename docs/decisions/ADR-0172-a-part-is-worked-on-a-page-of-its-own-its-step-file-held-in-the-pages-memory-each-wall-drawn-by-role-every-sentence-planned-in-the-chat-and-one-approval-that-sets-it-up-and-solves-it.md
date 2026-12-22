@@ -337,3 +337,13 @@ mode set to interactive.
 - The judge also faulted the tie strip's answers as "dense with model labels and symbols" that "do not state the basis ... in one plain line". So: the load-at-failure answer says its basis in one line ("From the whole part solved, static and linear: the first ply to fail is ply 8 (90°) of W1 (the part's one wall), by Tsai-Wu."); a load along one axis is said as "71,770 N along −y on L1", not "(0, −71,770, 0) N on L1, along x, y and z" (`failingLoad`, `oneAxis`); and a face's stress that is the solver's residue beside the others (below `RESIDUE`, 5 × 10⁻⁵ of the largest) reads 0, with a small stress written as a decimal ("0.0007922 MPa"), not with a power of ten.
 
 **Evidence.** `tests/part-page.test.ts` (45 pass): the droop and sink questions answered with the displacement; a one-wall result beside a point force leads with not known and says "Away from it the lowest is 19.5, on W1 (the part's one wall), ply 4 (0°), at a held edge."; the summary says the same; the ply answer on a 1 N reference says "Strength ratio 6.071", and three figures with no reference. The load answer's basis line, "12,140 N along +x on L1" in place of the vector, and a 7.5 × 10⁻¹⁵ MPa shear beside −0.00358 MPa read as 0. `tests/assistant-questions/core-questions.json`'s load heading follows. Not yet seen on a real model's run.
+
+## Amendment 18, 2026-12-21 (whether a part holds, at the load the question names; not yet confirmed by the founder)
+
+**Context.** "Does it hold at 20 kN?" of a part solved at 2 kN, whose first ply fails at 12.1 kN, was answered "Yes". Only a factor of safety was read.
+
+**Options.** (1) Send every question that holds a number to a model. Rejected: the page already holds the answer, and a model may not write a number (ADR-0051). (2) Give the answer at the load solved and say so. Rejected: the question named another load, so its Yes or No is not that answer (criterion 1). (3) Compare the load named with the load solved, and give no Yes or No where the two are not alike (chosen).
+
+**Decision.** `verdictLevel` in `lib/part-page.ts` compares the level named (ADR-0099 amendment 12) with each load of the solve (its size at first ply failure over the ratio) or as the plan's steps quote it. One load named at another size among several is no multiple of them all, so it is not compared; the loads at first ply failure are given instead. The checks that stand against an answer still come first where no ply fails.
+
+**Evidence.** `npx tsx --test tests/part-page.test.ts`: all pass.

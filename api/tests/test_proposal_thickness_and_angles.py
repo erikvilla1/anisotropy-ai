@@ -113,6 +113,28 @@ def test_the_axis_a_message_counts_its_angles_from(message, axis):
     assert angle_reference(message) == axis
 
 
+# the way a plate's load runs, and a coupon's, which is always its length (ADR-0088 amendment 22); the page's table is the same
+# (tests/angle-axis.test.ts)
+@pytest.mark.parametrize("message, plate, axis", [
+    ("[0/90]s, 0 along the load; pull the right edge with 2 kN", True, "x"),
+    ("[0/90]s, 0 along the load; pull the top edge with 2.5 kN and clamp the left edge", True, "y"),
+    ("[0/90]s, 0° along the load; the right edge is held and the top edge is pulled", True, "y"),
+    ("[0/90]s, 0° in the loading direction, stretched widthwise", True, "x"),
+    ("[0/90]s with the 0° plies along the pull; a load of 3 kN acts on the edge x = 300 mm", True, "x"),
+    ("[0/90]s, 0 along the load, pressed with 2 kPa", True, "y"),
+    ("0 along the load; pull the right edge with 2 kN and the top edge with 1 kN", True, "both"),
+    ("x runs along the load, 0 along x; pull the right edge with 2 kN", True, "x"),
+    ("x runs along the load, 0 along x; pull the top edge with 2 kN", True, "y"),
+    ("x runs along the length, 0 along the load, pulled along y", True, "x"),
+    ("pull the top edge with 2 kN with 0 degrees along x", True, "x"),
+    ("[0/90]s, 0 along the load, pull the right end with 2 kN", False, "y"),
+    ("[0/90]s, 0 along x, pulled along x with 2 kN", False, "y"),
+    ("[0/90]s, 0 along x, pulled with 2 kN", False, "x"),
+])
+def test_zero_along_the_load_is_the_way_the_load_runs(message, plate, axis):
+    assert angle_reference(message, plate) == axis
+
+
 @pytest.mark.parametrize("stated, page", [(0, 90), (90, 0), (45, -45), (-45, 45), (30, -60), (-30, 60), (60, -30), (15, -75)])
 def test_an_angle_from_x_is_the_page_angle_whose_fibre_lies_there(stated, page):
     from decimal import Decimal

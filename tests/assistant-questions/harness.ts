@@ -603,7 +603,7 @@ export function pageAnswer(text: string, s: Scene, routed: ChatRoute): Said {
     case "failure": {
       const found = s.fields ? failureAnswer(s.fields, text) : null;
       if (!found) return said("none", "No answer to read yet");
-      const lines = failureLines(found, printed);
+      const lines = failureLines(found, printed, text);
       const confirmed = confirmsFailure(text, found, printed) && lines.confirmed !== null;
       const data = { criterion: found.row.criterion, confirmed, element: found.row.label.split(".").pop(), plies: [found.row.ply], marked: true };
       const margin = marginNote(text, found, printed);

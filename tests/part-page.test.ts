@@ -913,3 +913,23 @@ test("a droop or a sink is a displacement asked; a lowest ratio beside a point f
   const residue = { ...result, walls: result.walls.map((w) => ({ ...w, lowest_face: w.lowest_face && { ...w.lowest_face, stress_MPa: [-0.00358, 7.922e-4, 7.5e-15] } })) } as PartResult;
   assert.ok(partPlanAnswer("Which ply fails first?", residue, named).more.some((l) => /: −0\.00358 MPa along the fibres, 0\.0007922 MPa across them and 0 MPa in-plane shear\.$/.test(l)));
 });
+
+test("whether a part holds is judged at the load, the multiple or the factor of safety the question names, and not at a load it cannot be compared with (ADR-0172 amendment 18)", () => {
+  const result = resultOf(PANEL_STRESSES)!, skin = mapOf(PANEL_STRESSES);
+  const say = (question: string, steps?: Parameters<typeof partPlanAnswer>[3], of = result) => partPlanAnswer(question, of, skin, steps)!;
+  // 2 kN stated, the first ply fails at 6.07 × it
+  for (const [text, opens] of [["Does it hold?", "Yes: the lowest strength ratio is 6.07"], ["Does it hold at 2 kN?", "Yes: the lowest strength ratio is 6.07"], ["Does it hold at 20 kN?", "No: a ply fails at 20 kN;"], ["does it fail at 20 kN?", "Yes: a ply fails at 20 kN;"],
+    ["Does it hold at 10,000 N?", "Yes: no ply fails at 10,000 N;"], ["Does it fail at ten times the load?", "Yes: a ply fails at 10 × the load;"], ["does it hold at a factor of safety of 1.5?", "Yes: it holds at a factor of safety of 1.5"],
+    ["Does it hold at 5 kPa?", "Not compared at 5 kPa: "], ["does it hold 50 mm from the root?", "Yes: the lowest"]] as const) {
+    assert.ok(say(text).heading!.startsWith(opens), `${text}: ${say(text).heading}`);
+  }
+  assert.equal(say("Does it hold at 20 kN?").more[0], "20 kN is 10 × the load stated.");
+  // a running load is compared with the one the plan's step quotes
+  const pulled = [{ change: { load: {} }, quote: "pull the end with 40 N/mm" }];
+  assert.ok(say("Does it hold at 40 N/mm?", pulled).heading!.startsWith("Yes: the lowest"));
+  assert.ok(say("Does it hold at 400 N/mm?", pulled).heading!.startsWith("No: a ply fails at 400 N/mm;"));
+  // one of two loads at another size is no multiple of both; both together at twice their size are
+  const two = { ...result, first_ply_failure: { ...result.first_ply_failure!, loads: [...result.first_ply_failure!.loads, { id: "L2", is: "pressure", pressure_kPa: 6.07124 }] } } as PartResult;
+  assert.ok(say("Does it hold at 20 kN?", undefined, two).heading!.startsWith("Not compared at 20 kN: "));
+  assert.ok(say("Does it hold at ten times the loads?", undefined, two).heading!.startsWith("No: a ply fails at 10 × the load;"));
+});

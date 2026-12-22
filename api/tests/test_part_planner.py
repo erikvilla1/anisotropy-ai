@@ -1442,7 +1442,7 @@ REFUSALS = [
     ("a force in a unit of pressure", with_args(plan(step("force", "pull the end at x = 200 with 2 kPa")), 1, edges=["end-x-high"], value="2",
                                                 unit="kPa", direction="+x"),
      "pull the end at x = 200 with 2 kPa", "skin-panel-surface",
-     ["step 1: kPa is not a unit of a force; a force is taken in N, kN, lbf"]),
+     ["step 1: kPa is not a unit of a force; a force is taken in N, kN, lbf, kip, kgf, MN"]),
     ("a force number the sentence does not write", with_args(plan(PANEL_PLAN["steps"][2]), 1, value="2000", unit="N"),
      "pull the end at x = 200 with 2 kN", "skin-panel-surface", None),
     ("a force with no direction", with_args(plan(PANEL_PLAN["steps"][2]), 1, direction=None), "pull the end at x = 200 with 2 kN",

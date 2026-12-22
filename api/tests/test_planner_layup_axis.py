@@ -66,3 +66,26 @@ def test_a_ply_named_by_its_angle_in_an_answer_is_named_in_the_pages_count_when_
     # a number that is no angle of the sentence's layup counts plies and stays
     assert planner.turned_ply_angles("the outer 2 plies and the 90 plies", planner.layup_angles("[0/90]2s with 0 along x")) == \
         "the outer 2 plies and the 0 plies (90 counted from x)"
+
+
+def pulled(sentence: str, edge: str, value: str = "[0/90/90/0]", content=PLATE) -> str:
+    """The layup a plan enters for a plate pulled on one edge."""
+    where = sentence[sentence.lower().index("pull the"):].rstrip(".")
+    plan = {"steps": [step("layup", value, value=value), step("force", where, region=edge, sense="tension", value="2", unit="kN")],
+            "question": None, "unread": []}
+    checked = planner.check_plan(plan, sentence, content)
+    assert checked.ok, checked.reasons
+    return checked.steps[0]["change"]["value"]
+
+
+def test_a_layup_counted_from_the_load_follows_the_edge_the_load_pulls():
+    """ADR-0088 amendment 22: a plate's load runs across it as well as along it, so 0 degrees along the load is x where x is pulled."""
+    for said in ("0° along the load", "0 degrees along the applied load", "the 0° plies along the pull", "0° in the loading direction"):
+        assert pulled(f"Use the layup [0/90/90/0] with {said}. Pull the right edge with 2 kN along x.", "Edge-Right") == "[90/0/0/90]", said
+        assert pulled(f"Use the layup [0/90/90/0] with {said}. Pull the top edge with 2 kN along y.", "Edge-Top") == "[0/90/90/0]", said
+
+
+def test_a_layup_written_in_two_ways_is_planned_as_one_case():
+    checked = layup_plan("Lay it up as [0/90]s, that is [0/90/90/0], and solve it.", "[0/90]s")
+    assert checked.ok, checked.reasons
+    assert checked.cases == []

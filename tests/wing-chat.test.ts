@@ -38,6 +38,29 @@ test("a change reads its part, its angle, its stretch and where the plies go, an
   assert.equal(changeOf("add 2 −45° plies to the spar web").change?.angle, -45);
 });
 
+test("the verb of the plies says which way they go, whatever is said of the result (ADR-0128 amendment 4)", () => {
+  const ways: [string, PlyChange["action"]][] = [
+    ["Reduce the skin stress by adding 2 0 plies to the skin", "add_plies"], ["to cut the deflection, 2 0 plies should be added to the skin", "add_plies"],
+    ["thicken the skin by 2 0 plies to reduce its stress", "add_plies"], ["2 more 0 plies on the skin for less stress", "add_plies"],
+    ["increase the web margin by removing 2 45 plies from the web", "remove_plies"], ["don't add, remove 2 45 plies from the skin", "remove_plies"],
+    ["put 2 fewer 0 plies in the skin", "remove_plies"], ["cut 2 0 plies from the skin", "remove_plies"], ["make the skin 2 0 plies thinner", "remove_plies"],
+  ];
+  for (const [message, action] of ways) assert.equal(changeOf(message).change?.action, action, message);
+  assert.match(changeOf("add 2 0 plies to the skin, remove 2 45 plies from the skin").problem ?? "", /^One change at a time: “2 0 plies” first/);
+});
+
+test("a stretch is read by both its ends and by how it is written; a length or a place it cannot put a number on is asked (amendment 4)", () => {
+  const stretch = (words: string) => { const c = changeOf(`add 2 0 plies to the skin ${words}`).change; return c && [c.start, c.end]; };
+  for (const [words, ends] of [
+    ["between 20 and 60%", [0.2, 0.6]], ["from 20-60%", [0.2, 0.6]], ["from 0.2 to 0.6 of the half span", [0.2, 0.6]], ["from 0.2 to 0.6", [0.2, 0.6]],
+    ["from 0.5 to 1", [0.5, 1]], ["from the root to 0.4 of the span", [0, 0.4]], ["over the last 30%", [0.7, 1]], ["over the first 30%", [0, 0.3]],
+    ["from 2 to 40%", [0.02, 0.4]],
+  ] as [string, number[]][]) assert.deepEqual(stretch(words), ends, words);
+  for (const words of ["from 1 m to 3 m", "from 20 in to the tip", "at 40%", "30% from the tip", "from the root to 150%"]) {
+    assert.match(changeOf(`add 2 0 plies to the skin ${words}`).problem ?? "", /as a percentage/, words);
+  }
+});
+
 test("a change it cannot read whole asks once, with an example; one it does not make says where it is made", () => {
   const asks = (message: string, words: string) => {
     const ask = changeOf(message);
@@ -163,4 +186,21 @@ test("the preview's table and warnings are the engine's numbers, which way each 
   previewWarnings(PREVIEW).forEach((w, i) => assert.ok(w.startsWith("Spar caps") && w.endsWith(unmet[i].words), w));
   assert.equal(previewBasis(PREVIEW), "Margins at ultimate load, on B-basis strengths.", "the basis the verdict names, under the sentence");
   assert.equal(PREVIEW.words, "Two 0° plies added to the spar caps from the root to 40 % of the half span, beside the 0° plies: [0/0/0/45/-45/0]s there.");
+});
+
+test("a yes-or-no question of the wing is answered as it is asked, and at the load it names (ADR-0128 amendment 2)", () => {
+  const wing = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
+  const say = (message: string) => wingAnswer(readWingAsk(message), EXAMPLE, wing).heading;
+  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.366"], ["Will the spar break?", "No: spar web strength +0.238"], ["Does the wing fail?", "No: passes the 34 cases run"],
+    ["does it pass?", "Yes: passes the 34 cases run"], ["is the web ok?", "Yes: web margin +0.238"], ["does the skin hold without buckling?", "Yes: skin buckling +0.366"], ["is the skin margin negative?", "No: skin margin +0.061"],
+    ["does it pass or fail?", "Passes the 34 cases run"], ["does the web fail first?", "No: skin strength first, +0.061"],
+    // first ply failure is at 1.592 × limit load, and ultimate is 1.5 × it
+    ["Does it hold at limit load?", "Yes: it holds at the limit load"], ["Does it hold at twice the limit load?", "No: it fails at 2 × the limit load"], ["does it fail at twice the limit load?", "Yes: it fails at 2 × the limit load"],
+    ["does it hold at 1.2 times the ultimate load?", "No: it fails at 1.2 × the ultimate load"], ["does it hold with a safety factor of 1.5?", "Yes: it holds at a factor of safety of 1.5"],
+    ["does it hold at three times the load?", "No: it fails at 3 × the load"], ["is it safe at twice the limit load?", "It fails at 2 × the limit load"],
+    // 1.2 × holds of the limit load and fails of the ultimate, and a load of its own is no multiple of either
+    ["does it hold at 1.2 times the load?", "Not compared at 1.2 × the load"], ["does it hold at 5 kN?", "Not compared at 5 kN"]] as const) {
+    assert.equal(say(text), said, text);
+  }
+  assert.ok(wingAnswer(readWingAsk("does it hold at 5 kN?"), EXAMPLE, wing).lines.includes("Skin strength reaches the ply's strength at 1.592 × limit load."));
 });

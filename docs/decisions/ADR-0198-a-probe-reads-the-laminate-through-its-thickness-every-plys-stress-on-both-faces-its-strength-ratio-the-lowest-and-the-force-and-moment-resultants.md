@@ -105,3 +105,14 @@
   - A [0/90/0/90]s cantilever strip with a tip force, probed half way at 17 heights two to a ply: the transverse shear integrates through the thickness to the tip force over the width within 2 %, its value at the middle is the integral of Qbar times z over the lower half worked by hand within 2 %, both free faces read zero, a quarter up reads plies 2 and 3 on their interface, and the top face reads ply 1's face.
 - Consequences: "the normal stress at the centre on the top surface", "sigma_y at z = +h/4" and "tau_xz at the middle of an edge on the mid-plane" are planned as one probe and answered after the solve. The transverse shear is an estimate from the element's shear forces, constant over the element; near a support or a free edge it is the mesh's, and the plies' own stresses between them come from solid layers. How far each value can be trusted is a separate reading (the mesh study following the values read).
 
+## Amendment 5, 2026-12-22 (the largest stress a question names; not yet confirmed by the founder)
+
+**Context.** The result keeps each wall's largest of five stresses (amendment 3), and the page gave the fibre stress first whatever was asked: a shear, a compression or the 90 degree plies.
+
+**Options.**
+1. Keep the largest of each stress in each ply. Rejected for now: it changes the solver's result; the plies' stresses can be read at a point.
+2. Answer from the five kept, and say when the one asked is not among them (chosen).
+
+**Decision.** A question of the largest stress that names a direction, a sign, a wall or plies leads with that one, marked on the part. Asked of a ply, it is answered where that ply holds the largest, since it is then the ply's largest too. Where another ply holds it, the page says the ply's own is not kept and offers a point read.
+
+**Evidence.** `npx tsx --test tests/asked-stress.test.ts tests/part-page.test.ts`.

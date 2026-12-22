@@ -13,6 +13,8 @@
   "api/src/anisotropy_api/joint_planner.py"
  ],
  "questions": [
+    {"ask": "what is the peak shear in step 2?", "kind": "value", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "11.09 MPa, in step 2"}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
+    {"ask": "what is the largest stress in the titanium?", "kind": "value", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "The adherends' own stress is not in this answer", "never": ["22.66"]}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
   {
    "ask": "where is the shear stress highest?",
    "kind": "which",
@@ -958,6 +960,7 @@
     "judge": "A describe step that states the second adhesive's shear modulus 500 MPa, thickness 0.3 mm, shear strength 20 MPa and its name as written, then an answer step whose asks is limit (which adhesive stays within its elastic limit at the load stated). The choice is not listed as something that cannot be asked, and no question back: every value needed is written."
    },
    "source": "which adhesive to keep at the load stated, ADR-0184 amendment 15, 2026-12-18"
-  }
+  },
+    {"ask": "is it still elastic at twice the load?", "kind": "yes-no", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "opens": "No", "heading": "No, it is not elastic at 500 N/mm, 2 × the load", "never": ["safe", "strong enough"]}, "source": "the audit of the workspace AI, a load named in the question, 2026-12-21"}
  ]
 }
