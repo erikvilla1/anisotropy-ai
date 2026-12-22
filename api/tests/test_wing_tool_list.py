@@ -1,6 +1,7 @@
 """The wing's tools in the one tool list (ADR-0183 amendment 2): the wing planner shows exactly the list's words for its five steps, in its
 own order, and shows a model what it showed on main before the move (`tests/fixtures/tool-list/wing-before.json`, taken on 189683c):
-slice 1 changes no behaviour. The MCP server's side is held by `mcp-server/tests/test_wing_tool_list.py`."""
+slice 1 changes no behaviour, and the words of a place along the span were written again with ADR-0185 amendment 6. The MCP server's side is held by
+`mcp-server/tests/test_wing_tool_list.py`."""
 
 from __future__ import annotations
 

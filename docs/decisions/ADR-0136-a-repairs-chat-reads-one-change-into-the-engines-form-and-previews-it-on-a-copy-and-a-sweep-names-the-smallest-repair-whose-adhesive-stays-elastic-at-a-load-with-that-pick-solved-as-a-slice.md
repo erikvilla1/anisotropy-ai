@@ -183,3 +183,13 @@ Built as decided, with these additions and differences.
 **Decision.** The stress asked is read from the plies the solved slice keeps, in the patch, the cover or the laminate where one is named. The answer says the slice keeps each ply's stresses where it is nearest its strength, so a ply may hold a larger one elsewhere. A step's largest shear is the larger of the hand calculation's two ends of that step.
 
 **Evidence.** `npx tsx --test tests/asked-stress.test.ts tests/repair-chat.test.ts`.
+
+## Amendment 8, 2026-12-22 (one step's own length is not every step's; not yet confirmed by the founder)
+
+**Context.** "Set step 2 to 15 mm" was read as the step length, so every step became 15 mm long, and the preview said only "The step length set to 15 mm". A repair holds each ledge's own length only as a list with all of them (ADR-0131 amendment 3).
+
+**Options.** (1) Write the list from the one length named and the length the others have. Rejected for now: a change of the chat holds one value, and the deepest step of a flush repair holds no ledge of its own, so some lengths named would still have to be asked about. (2) Say that the chat sets one length for all, change nothing, and say where each ledge's own length is typed (chosen).
+
+**Decision.** `namesOneStep` in `lib/repair-chat.ts` reads a step or ledge named by its number or its place ("step 2", "the deepest ledge", "each step except the first"). "Step 2 mm" is a length, and a step's plies or angles are not its length. In a plan, `planner_kinds._one_steps_length` refuses a `set` or a description of one length whose words name one step; a description that lists every ledge's length stands.
+
+**Evidence.** `npx tsx --test tests/repair-chat.test.ts tests/assistant-questions.test.ts`; `cd api && uv run pytest tests/test_planner_kinds.py`. One question more in the `repair` bank.
