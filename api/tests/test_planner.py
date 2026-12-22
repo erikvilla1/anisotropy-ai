@@ -314,7 +314,7 @@ def test_a_pressure_is_spread_as_a_sine_only_when_the_sentence_says_so():
     assert checked.ok, checked.reasons
     assert checked.steps[0]["change"] == {"action": "pressure", "region": "Face", "value": "1", "unit": "kPa", "distribution": "sine"}
     assert checked.steps[0]["line"] == ("Face: pressure of 0.001 MPa at its middle, falling as a double half-sine to nothing on its sides, "
-                                        "pressing down on the plate")
+                                        "pressing down on the plate (1 kPa as given)")
     plain = "press the face with 1 kPa and run it"
     assert planner.check_plan(raw, plain, PLATE).reasons == [
         "step 1: the sentence does not give the pressure as a sine; a pressure is spread that way only when the sentence says so"]
