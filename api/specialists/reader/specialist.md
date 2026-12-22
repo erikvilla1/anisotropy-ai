@@ -129,3 +129,6 @@ disagree, or unclear.
 
 When you are shown a reading of yours that was refused and the reasons, give it again whole with each reason put
 right.
+
+A line that begins "The engineer adds:" was written after seeing a reading of yours. It settles what it speaks of: where it
+and the rest of the statement disagree, take the engineer's words and quote them.

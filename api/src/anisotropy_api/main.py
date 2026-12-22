@@ -106,6 +106,9 @@ from .records import delete_project, fetch_projectless_request, stage_question
 from . import planner, planner_kinds, setup_search, setup_tools, shape_tools, suggestions, wing_shape_tools
 from .schemas import LibraryChoice, ModelFileInput, PartRequestIn, ModelFileOutput, JointAdvanceIn, JointStageChangeIn, PartAdvanceIn, PartStageChangeIn, PartStageDrawIn, PartStageRoundIn, RepairAdvanceIn, RepairStageChangeIn
 from . import account, draft, joint_planner, orchestrator, part_planner, part_start, part_tools, repair_shape_tools, size_study, specialists, tool_list
+from . import reading_setup, statement_reader
+from .records import fetch_reading
+from .schemas import ReadingChoices, ReadingConfirmed, ReadingOutput, ReadingRequest
 from . import report as report_agent
 from . import verification as verification_agent
 from .schemas import PartVerificationOutput, PartVerificationReceipt, PartVerificationRequest, PartVerificationRoundOutput, PartVerificationRoundRequest
@@ -2939,9 +2942,15 @@ def _settle_run(request: Request, engine, plan):
         raise _database_error(exc) from exc
 
 
-def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str, project_id: uuid.UUID | None, base: str,
-                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist,
-                   past_jobs: list[dict[str, Any]] | None = None) -> PlanOutput:
+def _plan_and_keep(request: Request, actor: str, engine, ask: str, **made: Any) -> PlanOutput:
+    """One planned request kept as a row (`_make_and_keep`), as the page reads it."""
+    kept, left = _make_and_keep(request, actor, engine, ask, **made)
+    return PlanOutput.of(kept, requests_left=left)
+
+
+def _make_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str, project_id: uuid.UUID | None, base: str,
+                   make: Callable[[Any], planner.Planned], calls: list[ModelCall], specialist: specialists.Specialist | statement_reader.ReaderWords,
+                   past_jobs: list[dict[str, Any]] | None = None):
     """One planned request of any kind, kept as a row: `capped` with no call past the day's planned requests (every kind counted together),
     else the plan `make` makes with the request's writer. When a model was asked (a call is in `calls`), the row names the planner
     `specialist` whose words it was given, its version and its agents' (ADR-0185 amendment 4), and the asker's closed jobs `make` showed
@@ -2967,7 +2976,7 @@ def _plan_and_keep(request: Request, actor: str, engine, ask: str, *, kind: str,
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     counted = planner.counted(made.state, made.writer)
-    return PlanOutput.of(kept, requests_left=None if left is None else max(left - counted, 0))
+    return kept, None if left is None else max(left - counted, 0)
 
 
 def _plan_llm(body: PlanOutput) -> tuple[str | None, str | None]:
@@ -6286,6 +6295,97 @@ def draft_a_part(problem: PlanRequest, actor: Actor, request: Request, response:
     return _deliver(request, response, actor, problem, compute, llm_of=_plan_llm, calls=calls, endpoint=DRAFTS)
 
 
+# ----------------------------------------------------------------------------- a stated problem read, confirmed and set up (ADR-0233)
+
+READINGS = "/v1/workspace/readings"
+
+
+def _reading_output(row, requests_left: int | None = None) -> ReadingOutput:
+    change = row.steps[0]["change"] if row.steps else None
+    return ReadingOutput(id=str(row.id), state=row.state, statement=row.ask, reason=row.reason, writer=row.writer, model=row.model,
+                         card=None if change is None else reading_setup.card(change["reading"], change.get("choices")), requests_left=requests_left)
+
+
+def _own_reading(request: Request, actor: str, reading_id: uuid.UUID):
+    engine = _records_engine(request)
+    try:
+        row = fetch_reading(engine, reading_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if row is None or not owns_plan(row, actor, _email(request)):
+        raise HTTPException(status_code=404, detail=f"No reading {reading_id} of yours")
+    return engine, row
+
+
+@app.post(READINGS, response_model=ReadingOutput)
+def read_a_statement(problem: ReadingRequest, actor: Actor, request: Request, response: Response) -> ReadingOutput:
+    """A stated plate problem read into fields (ADR-0232), each with the words it was read from, for the engineer to confirm before
+    anything is set up: one call to the model, one more when code refuses what it gave. `refused` when it is about no plate or laminate;
+    `unavailable` with no model; `capped` past the day's planned requests, every kind counted together. Kept as a draft of one step."""
+    engine = _records_engine(request)
+    calls: list[ModelCall] = []
+    words = statement_reader.with_added(problem.statement, problem.added)
+
+    def compute() -> ReadingOutput:
+        row, left = _make_and_keep(request, actor, engine, words, kind="draft", project_id=None, base=statement_reader.digest(),
+                                   make=lambda assistant: statement_reader.make_reading(assistant, words, calls), calls=calls,
+                                   specialist=statement_reader.WORDS)
+        return _reading_output(row, left)
+
+    return _deliver(request, response, actor, problem, compute, llm_of=lambda body: (body.writer, body.model) if body.model else (None, None),
+                    calls=calls, endpoint=READINGS)
+
+
+@app.post(READINGS + "/{reading_id}/choices", response_model=ReadingOutput)
+def choose_in_a_reading(reading_id: uuid.UUID, picked: ReadingChoices, actor: Actor, request: Request) -> ReadingOutput:
+    """The engineer's picks among a reading's own choices, taken by code: no model is asked. 409 once it is confirmed."""
+    engine, row = _own_reading(request, actor, reading_id)
+    if row.state != "proposed":
+        raise HTTPException(status_code=409, detail="This reading was confirmed already.")
+    change = dict(row.steps[0]["change"])
+    choices = {**change.get("choices", {}), **picked.choices}
+    reading, _ = statement_reader.judge(change["raw"], row.ask, choices, last=True)
+    try:
+        kept = update_plan(engine, row.id, steps=[{**row.steps[0], "change": {**change, "reading": reading, "choices": choices}}],
+                           updated_at=dt.datetime.now(dt.timezone.utc))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return _reading_output(kept)
+
+
+@app.post(READINGS + "/{reading_id}/confirm", response_model=ReadingConfirmed)
+def confirm_a_reading(reading_id: uuid.UUID, picked: ReadingChoices, actor: Actor, request: Request, response: Response) -> ReadingConfirmed:
+    """A reading the engineer confirms: its setup is made by code, kept as a project of its own, and a plan that checks it, runs it and
+    answers is kept on it for the page to approve. 422 with the reasons while something is open or cannot be set up. Confirmed twice, it
+    answers with the same project and plan. No model is asked."""
+    engine, row = _own_reading(request, actor, reading_id)
+    change = row.steps[0]["change"]
+
+    def compute() -> ReadingConfirmed:
+        if change.get("confirmed"):
+            return ReadingConfirmed(**change["confirmed"])
+        made = reading_setup.built(change["reading"], change.get("choices"))
+        if made.content is None:
+            raise HTTPException(status_code=422, detail=" ".join([need["words"] for need in made.needs] + made.cannot) or "This reading cannot be set up.")
+        now = dt.datetime.now(dt.timezone.utc)
+        form = setup_tools.form_of(made.content)
+        try:
+            project, _ = upsert_project(engine, project_id=uuid.uuid4(), kind="fea", name=reading_setup.name_of(made.content), actor=actor,
+                                        user_email=_email(request), content=made.content, form_version=setup_tools.form_definition()["form_version"],
+                                        units=form["units"], now=now)
+            plan = add_plan(engine, kind="plate", project_id=project.id, user_email=_email(request), actor=actor, ask=row.ask, state="proposed",
+                            steps=reading_setup.steps_of(made), base=setup_tools.content_digest(made.content), question=None, unread=[], reason=None,
+                            writer="template", model=None, created_at=now, updated_at=now)
+            confirmed = {"project": str(project.id), "plan": str(plan.id)}
+            update_plan(engine, row.id, state="approved", approved_at=now, updated_at=now,
+                        steps=[{**row.steps[0], "state": "done", "change": {**change, "confirmed": confirmed}}])
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        return ReadingConfirmed(**confirmed)
+
+    return _deliver(request, response, actor, picked, compute, endpoint=READINGS + "/{reading_id}/confirm")
+
+
 # ----------------------------------------------------------------------------- a part's result held against a target (ADR-0221)
 
 PART_VERIFICATIONS = "/v1/part-verifications"
@@ -7055,7 +7155,8 @@ def workspace_assistant(request: Request) -> AssistantInfo:
     return AssistantInfo(proposes=proposes, provider=assistant.name if proposes else None, model=model,
                          checked=None if model is None else model in CHECKED_MODELS, stages=stages,
                          plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)),
-                         start_on_model=stages and bool(getattr(settings, "start_on_model", False)))
+                         start_on_model=stages and bool(getattr(settings, "start_on_model", False)),
+                         readings=proposes and getattr(request.app.state, "records", None) is not None)
 
 
 @app.get("/v1/coupon-tests", response_model=CouponTests)

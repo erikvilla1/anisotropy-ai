@@ -1330,7 +1330,8 @@ class AssistantInfo(Contract):
     sentence is worked as stages of agents here (ADR-0191 amendment 2): a model reads and the orchestrator's switch is on.
     `plates_on_model`: whether a plate stated with its sizes in the start box starts as a part on the one model (ADR-0206 amendment 16):
     stages are worked and the deployment's switch is on. `start_on_model`: whether a statement that names no section starts on the one
-    model with no pick of a section (ADR-0206 amendment 33), on the same two conditions."""
+    model with no pick of a section (ADR-0206 amendment 33), on the same two conditions. `readings`: whether a stated plate problem is
+    read into fields the engineer confirms before it is set up (ADR-0233): a model reads and readings are kept."""
 
     proposes: bool
     provider: str | None
@@ -1339,6 +1340,7 @@ class AssistantInfo(Contract):
     stages: bool = False
     plates_on_model: bool = False
     start_on_model: bool = False
+    readings: bool = False
 
 
 class CouponSummary(Contract):
@@ -2330,7 +2332,8 @@ class PlanStep(Contract):
                   "template", "scale", "add", "feature", "add_rib", "remove_rib", "move_rib", "fea", "design", "repair", "coupon", "panel", "hole", "use_design", "change_size", "carry",
                   # every other step a planner may keep (`tests/test_tool_list.py` holds the list to the planners' tools): a part's
                   # stated material, point force, moment, acceleration, point read and bond of two walls, and its runs; a repair's gauge and weave
-                  "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave"]
+                  "material", "point_force", "moment", "acceleration", "probe", "bond_walls", "study", "cases", "buckling", "gauge", "weave",
+                  "read_statement"]  # a stated problem as read, which the engineer confirms (ADR-0233)
     line: str
     quote: str | None
     regions: list[str]
@@ -2346,14 +2349,16 @@ class PlanStep(Contract):
     # a coupon's or a plate's change whose value the server worked out from values the sentence writes (ADR-0207 amendment 2): the
     # working, also said in the step's line; on that step alone
     derived: str | None = None
+    # the place and the quantity an answer of a confirmed reading reads, so the page reads it with no model (ADR-0233): on that step alone
+    read: dict[str, Any] | None = None
 
     @model_serializer(mode="wrap")
     def _design_only_where_it_is(self, handler: SerializerFunctionWrapHandler):
         """Every step but a part's design or repair, or its solve as a mesh study, is written as before, with no `design`, `repair` or
-        `mesh_study` key (or `sweep`, ADR-0171 amendment 7, or a worked-out value's `derived`, ADR-0207 amendment 2), so no other kind's
+        `mesh_study` key (or `sweep`, ADR-0171 amendment 7, a worked-out value's `derived`, ADR-0207 amendment 2, or `read`, ADR-0233), so no other kind's
         contract changes."""
         out = handler(self)
-        for key in ("design", "repair", "mesh_study", "sweep", "analysis", "derived"):
+        for key in ("design", "repair", "mesh_study", "sweep", "analysis", "derived", "read"):
             if out.get(key) is None:
                 out.pop(key, None)
         return out
@@ -2380,6 +2385,50 @@ class PlanPastJob(Contract):
         text = lambda value: value if isinstance(value, str) and value.strip() else None  # noqa: E731
         return [cls(job=entry["job"], name=text(entry.get("name")), closed=text(entry.get("closed")))
                 for entry in kept or [] if isinstance(entry, dict) and text(entry.get("job"))]
+
+
+class ReadingRequest(Contract):
+    """A stated problem to read into fields before anything is set up (ADR-0233), with the words the engineer added after seeing a
+    reading of it, oldest first."""
+
+    statement: Annotated[str, Field(min_length=1, max_length=MAX_MESSAGE)]
+    added: Annotated[list[Annotated[str, Field(min_length=1, max_length=600)]], Field(max_length=8)] = []
+
+    @model_validator(mode="after")
+    def words(self) -> Self:
+        if not self.statement.strip():
+            raise ValueError("statement holds no words")
+        return self
+
+
+class ReadingChoices(Contract):
+    """What the engineer picked among a reading's own choices, by the choice's key: "zero": "x"."""
+
+    choices: Annotated[dict[Annotated[str, Field(max_length=20)], Annotated[str, Field(max_length=120)]], Field(max_length=20)] = {}
+
+
+class ReadingOutput(Contract):
+    """A stated problem as read (ADR-0233). `proposed` holds the `card`: each field's lines, state and flags, and whether it can be
+    confirmed (`ready`), what must be answered first (`needs`), what the page cannot take (`cannot`), what is asked and not answered
+    there (`left`) and the questions it answers. `refused`, `unavailable` and `capped` hold none, and the statement goes on as before."""
+
+    id: str
+    state: Literal["proposed", "refused", "unavailable", "capped", "approved"]
+    statement: str
+    card: dict[str, Any] | None
+    reason: str | None
+    writer: str
+    model: str | None
+    requests_left: int | None = None
+    run_id: str | None = None
+
+
+class ReadingConfirmed(Contract):
+    """A confirmed reading: the project its setup was kept as, and the plan on it that checks, runs and answers."""
+
+    project: str
+    plan: str
+    run_id: str | None = None
 
 
 class PlanOutput(Contract):

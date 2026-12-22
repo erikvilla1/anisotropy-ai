@@ -550,7 +550,10 @@ class _Judge:
                 silent.append(where)
             held.append({k: entry[k] for k in ("where", "deflection", "rotation", "normal", "along", "through")})
         self.setup["supports"] = held
-        if not held:
+        if not held and self._in_plane_only():
+            shown.flag("edges_free", "The statement holds no edge, and every load acts in the plane. I leave the edges free and only stop the plate "
+                       "from drifting, which puts no force in it.", "assumed")
+        elif not held:
             shown.flag("supports_missing", "The words do not say how the edges are held. How are they?", "missing")
         elif silent:
             words = f"The statement does not say whether {' and '.join(dict.fromkeys(silent))} can move in the plane."
@@ -577,6 +580,12 @@ class _Judge:
         loads = [e for e in self.raw["loads"] if e["value"].strip() or e["relation"].strip() or e["varies"]]
         return (bool(made) and all(m["symmetric"] for m in made) and each == each[::-1] and bool(loads)
                 and all(e["quantity"] == "pressure" or (e["quantity"] in ("force", "displacement") and e["component"] == "z") for e in loads))
+
+    def _in_plane_only(self) -> bool:
+        """Whether every load pulls or shears the plate in its own plane and no question needs to know how its edges are held."""
+        loads = [e for e in self.raw["loads"] if e["value"].strip() or e["relation"].strip() or e["varies"]]
+        return (bool(loads) and not {e["quantity"] for e in self.raw["asks"]} & {"buckling_load", "mode_shape", "frequency"}
+                and all(e["quantity"] in ("force_per_length", "stress", "force", "displacement") and e["component"] in ("x", "y", "xy") for e in loads))
 
     def loads(self) -> None:
         shown = self.shown["loads"]
@@ -888,6 +897,14 @@ def check(raw: dict[str, Any], statement: str, last: bool = False) -> Checked:
     unsure = len(shown["open"])
     line = "The statement read, field by field" + (f"; {unsure} to look at" if unsure else "")
     return Checked(steps=[_step(1, AGENT, "read_statement", line, quote=raw["part"], change={"raw": raw, "reading": shown})])
+
+
+ADDED = "The engineer adds:"
+
+
+def with_added(statement: str, added: list[str]) -> str:
+    """A statement with what the engineer said after seeing a reading of it, each on a line of its own, so it is quoted like the rest."""
+    return "\n\n".join([statement.strip(), *(f"{ADDED} {words.strip()}" for words in added if words.strip())])
 
 
 def make_reading(assistant: Any, statement: str, calls: list) -> Planned:
