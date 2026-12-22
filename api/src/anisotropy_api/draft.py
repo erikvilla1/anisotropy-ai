@@ -606,9 +606,9 @@ def _axis_beside(quote: str, value: Any) -> set[str]:
     return found
 
 
-def size_axis_reason(template: str, change: dict[str, Any], quote: str, sentence: str) -> str | None:
-    """Why a size set on a coupon or a plate is the other of its length and width: its quote gives it along x, which is the width, or
-    along y, the length (turned where the sentence says its x runs along the length). None when it names no axis or the right size."""
+def size_by_axis(template: str, change: dict[str, Any], quote: str, sentence: str) -> tuple[str, str] | None:
+    """The axis letter the words give a size set on a coupon or a plate, and which of its length and width that is: along x the width,
+    along y the length (turned where the sentence says its x runs along the length). None when they name no axis, or two."""
     if PAGES.get(template) != "coupon" or change.get("action") != "set" or change.get("size") not in ("length", "width"):
         return None
     axes = _axes_of(_plain(quote))
@@ -621,13 +621,35 @@ def size_axis_reason(template: str, change: dict[str, Any], quote: str, sentence
     if len(axes) != 1:
         return None
     axis = axes.pop()
-    if x_along_length(_plain(sentence), template == "plate"):
-        axis = "y" if axis == "x" else "x"
-    size = AXIS_SIZE[axis]
-    if change["size"] == size:
+    turned = x_along_length(_plain(sentence), template == "plate")
+    return axis, AXIS_SIZE[("y" if axis == "x" else "x") if turned else axis]
+
+
+def size_axis_reason(template: str, change: dict[str, Any], quote: str, sentence: str) -> str | None:
+    """Why a size set on a coupon or a plate is the other of its length and width, by the axis its words give (`size_by_axis`). None
+    when they name no axis or the right size."""
+    given = size_by_axis(template, change, quote, sentence)
+    if given is None or change["size"] == given[1]:
         return None
+    size = given[1]
+    axis = next(a for a, named in AXIS_SIZE.items() if named == size)
     return (f"its quote gives the size along {axis}, which is this part's {size} (x runs across the width, y along the length), "
             f"not its {change['size']}")
+
+
+def put_on_axis(template: str, changes: list[tuple[dict[str, Any], str]], sentence: str) -> tuple[list[tuple[dict[str, Any], str]], dict[int, str], list[str]]:
+    """The changes with each size on the side its axis names (ADR-0163 amendment 10): "long" and "wide" are the engineer's words for a
+    side, the letter beside the number says which side of this page it is. With them, by place in the list, the axis of each size moved,
+    and the reasons kept for a move that would change one side twice, which code does not settle."""
+    given = [size_by_axis(template, change, quote, sentence) for change, quote in changes]
+    moved = {i: g[0] for i, ((change, _), g) in enumerate(zip(changes, given)) if g is not None and g[1] != change["size"]}
+    placed = [({**change, "size": given[i][1]}, quote) if i in moved else (change, quote) for i, (change, quote) in enumerate(changes)]
+    reasons = []
+    for i in moved:
+        if sum(change.get("size") == placed[i][0]["size"] for change, _ in placed) > 1:
+            change, quote = changes[i]
+            reasons.append(f"the {change['action']} step: {size_axis_reason(template, change, quote, sentence)}")
+    return placed, moved, reasons
 
 
 def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str, Any]], every: bool) -> Checked:
@@ -670,11 +692,9 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
         if reasons:
             out.reasons += [f"the {tool} step: {r}" for r in reasons]
             continue
-        turned = size_axis_reason(template, change or {}, str(raw_step["quote"]), sentence)
-        if turned:
-            out.reasons.append(f"the {tool} step: {turned}")
-            continue
         changes.append((change, str(raw_step["quote"]).strip()))
+    changes, moved, turned = put_on_axis(template, changes, sentence)
+    out.reasons += turned
     if out.reasons:
         return out
     missing, carried = carried_to_fea(sentence, spans, [quote for _, quote in changes])
@@ -704,11 +724,12 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
     stated = f", stated in {setup_tools.form_definition()['unit_systems'][units]['words']}" if units else ""
     out.steps = [_step(1, "Geometry", "template", f"Start from the {TITLES[template].lower()} template{stated}",
                        change={"template": template, "page": PAGES[template], **({"units": units} if units else {})})]
-    for change, quote in changes:
+    for i, (change, quote) in enumerate(changes):
         kept = as_it_is(change, shape)
+        why = f", because the words give it along {moved[i]}" if i in moved else ""
         n = len(out.steps) + 1
-        out.steps.append(_step(n, "Geometry", change["action"], kept, quote=quote) if kept is not None
-                         else _step(n, "Geometry", change["action"], next(lines), quote=quote, change=change))
+        out.steps.append(_step(n, "Geometry", change["action"], kept + why, quote=quote) if kept is not None
+                         else _step(n, "Geometry", change["action"], next(lines) + why, quote=quote, change=change))
     if spans:
         words = fea_message(spans, sentence)
         out.steps.append(_step(len(out.steps) + 1, "Setup", "fea", f"In FEA: “{words}”", change={"words": words}))
