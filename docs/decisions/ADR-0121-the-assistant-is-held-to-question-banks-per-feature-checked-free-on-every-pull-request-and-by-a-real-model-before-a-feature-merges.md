@@ -342,4 +342,15 @@ Where that loader lives:
 
 **Decision.** `ANISOTROPY_SITE_MODEL` in `wrangler.jsonc` names the site's model, `claude-opus-5-6`. `worker/routing.ts` hands it to the API's container as `ANISOTROPY_ASSISTANT_MODEL`, over a secret of that name, and never to a solver's. The Assistant check, the practice run and the benchmark run read the same line. A test fails while the model named there is not in `CHECKED_MODELS`, so the change cannot merge before the sample has run. It joins `CHECKED_MODELS`, with its run named, only if it fails no more of the sample than Claude Opus 5.5 did. An answer the provider stops with `schema_enforcement_failed`, new with Claude Opus 5.6, is set aside like one cut short. The judge, the MCP client and the recorded answers of earlier models stay as they were.
 
-**Evidence.** Claude Opus 5.6 costs what Claude Opus 5.5 does: $4 in, $20 out, $0.20 a cached read per million tokens (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22). Every keyword in the schemas of the banks' 768 first requests is standard JSON Schema, which Claude Opus 5.6 requires (a dry run, nothing sent). Whether its answers hold as well: no evidence yet; the sample has not run. Claude Opus 5.6 needs the provider to keep requests for 30 days; an account set to keep none is refused. Which our account is: UNVERIFIED.
+**Evidence.** Claude Opus 5.6 costs what Claude Opus 5.5 does: $4 in, $20 out, $0.20 a cached read per million tokens (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-22). Every keyword in the schemas of the banks' 768 first requests is standard JSON Schema, which Claude Opus 5.6 requires (a dry run, nothing sent). Claude Opus 5.6 needs the provider to keep requests for 30 days; an account set to keep none is refused, and no request of the sample was.
+
+The sample was 44 questions, 21 of the planner's bank and 23 of the orchestrator's, chosen before any answer of Claude Opus 5.6 was seen (runs 50945971527 and 50948720204 for Claude Opus 5.6, 50948685473 for Claude Opus 5.5, 0.81 USD in all):
+
+| Bank | Claude Opus 5.6: holds, weak, fails | Claude Opus 5.5: holds, weak, fails |
+| --- | --- | --- |
+| Planner | 14, 7, 0 | 13, 6, 2 |
+| Orchestrator | 20, 3, 0 | 19, 4, 0 |
+
+Each question was asked once of each model, so a small difference says little. The part's planners, the first drafts, the Verification and Report agents and the other banks were not asked.
+
+**What the grades missed.** Reading the two models' plans side by side showed one change for the worse. "Simply support all four edges" of a plate is z alone on the page (`lib/plate-edits.ts`), and Claude Opus 5.5 planned it so on all three questions that say it. Claude Opus 5.6 also held the edges in the plane, along themselves on two questions and as pinned on the third. The `hold` tool said what clamped and pinned hold and never what simply supported does. It now says z alone, unless the sentence itself holds the edge along x or y, and the three questions hold the plan's lines to it, so the check fails on it from now on. Claude Opus 5.6's answers with those words: no evidence yet; they are to be asked before it joins `CHECKED_MODELS`.
