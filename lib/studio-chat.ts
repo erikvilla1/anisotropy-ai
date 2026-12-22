@@ -286,7 +286,7 @@ const THOUSANDS = /^(kn|kilonewtons?|kips?)$/;
  * x 1 in", "a 10 x 1 in strip", "a 0.04 in pull"), since "in" is too common a word ("4 in the middle", "45 in ply 3"). */
 const SI_UNIT = String.raw`mm|millimet(?:re|er)s?|cm|centimet(?:re|er)s?|met(?:re|er)s?|m|kn|kilonewtons?|newtons?|n`;
 const US_UNIT = String.raw`inch(?:es)?|"|in(?=\s*(?:[.,;:)]|$|x\b|×|by\b|thick|wide|long|deep|diameter|dia\b|holes?|tabs?|span|per\s+ply|strips?|coupons?|specimens?|panels?|plates?|apart|radius|fillets?|elements?|mesh|of\s+(?:travel|stroke|displacement|extension|deflection|tab)|(?:pull|push|travel|stroke|displacement|extension|deflection)\b))|ft|feet|foot|kips?|lbf|lbs?`;
-const isUsUnits = (units: string): boolean => units.startsWith("in-");
+export const isUsUnits = (units: string): boolean => units.startsWith("in-");
 const isSiUnit = (unit: string): boolean => new RegExp(`^(?:${SI_UNIT})$`, "i").test(unit.trim());
 /** Whether a unit as typed is one the coupon's numbers are read in: its own length or force, never another of the same quantity. */
 const isOwnUnit = (unit: string, units: string): boolean =>

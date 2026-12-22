@@ -375,3 +375,11 @@ def test_a_pressure_whose_sentence_names_the_face_stands_though_its_quote_is_the
     # a force is not taken from its sentence: an edge's force names its edge in its own words
     force = {"supports": [], "loads": [load("Face", "force", "6", "N", "6 N", direction="z")]}
     assert plate_guard(force, "Push the top surface down with 6 N.", offer(regions=TABBED)).loads == []
+
+
+def test_a_sine_pressure_in_psi_on_a_plate_kept_in_ksi_is_converted_once():
+    """A plate kept in inches and ksi (ADR-0101 amendment 13) whose pressure is stated in psi (ADR-0061 amendment 3)."""
+    message = "Loading: a sine pressure p0 sin(pi x / 14 in) on the face, with its peak p0 = 0.04 psi in the middle."
+    raw = {**load("Face", "pressure", "0.04", "psi", message), "distribution": "sine"}
+    kept = plate_guard({"loads": [raw]}, message, {**offer(), "force_unit": "lbf", "stress_unit": "ksi"})
+    assert not kept.dropped and [(l["region"], abs(float(l["value"])), l["unit"]) for l in kept.loads] == [("Face", 0.00004, "ksi")]
