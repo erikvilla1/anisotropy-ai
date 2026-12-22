@@ -206,9 +206,14 @@ test("the opening goes as the reference's does, on the stress ground: a count of
   assert.match(/\.an-loader-mark \{[^}]*\}/.exec(opening)?.[0] ?? "", place);
   assert.match(/\n\.an-hero-mark \{[^}]*\}/.exec(sheet)?.[0] ?? "", place);
   assert.match(sheet, /--an-mark-w: clamp\(58px, 7vw, 112px\);/);
-  // it comes in spinning about its upright and slows to a stop facing the window: whole turns, eased out. The first
-  // window's mark under it spins with the same clock, so the two are one mark while the ground opens
-  assert.match(opening, /@keyframes an-mark-spin \{\s+from \{ transform: perspective\(600px\) rotateY\(-1080deg\); \}\s+to \{ transform: perspective\(600px\) rotateY\(0deg\); \}/);
+  // it comes in spinning and slows to a stop upright: whole turns, eased out, flat on the window and about the triangle's
+  // own middle, not a turn about its upright (the lead, 2026-12-22: "not a rotate like ironsite but an actual spin"). The
+  // first window's mark under it spins with the same clock, so the two are one mark while the ground opens
+  assert.match(opening, /@keyframes an-mark-spin \{\s+from \{ transform: rotate\(-1080deg\); \}\s+to \{ transform: rotate\(0deg\); \}/);
+  assert.doesNotMatch(opening, /rotateY|rotateX|rotate3d|perspective/);
+  assert.match(sheet, /--an-mark-mid: 50% 60\.8%;/);
+  assert.ok((/\.an-loader-mark \{[^}]*\}/.exec(opening)?.[0] ?? "").includes("transform-origin: var(--an-mark-mid);"));
+  assert.ok((/\n\.an-hero-mark i \{[^}]*\}/.exec(sheet)?.[0] ?? "").includes("transform-origin: var(--an-mark-mid);"));
   const spin = "an-mark-spin var(--an-spin) var(--an-spin-ease) var(--an-spin-wait) both";
   assert.ok((/\.an-loader-mark \{[^}]*\}/.exec(opening)?.[0] ?? "").includes(spin));
   assert.ok((/\n  \.an-hero-mark i \{[^}]*\}/.exec(sheet)?.[0] ?? "").includes(spin));

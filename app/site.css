@@ -57,6 +57,9 @@
   --an-mark: url("/assets/brand/anisotropy-triangle.svg");
   /* How wide the logo's mark stands in the opening, in the first window and, in carbon, on the screen under it. */
   --an-mark-w: clamp(58px, 7vw, 112px);
+  /* The middle the mark spins about: the triangle's own, which is lower than its box's (the middle of its outline, worked
+   * out from the drawing). */
+  --an-mark-mid: 50% 60.8%;
   /* The mark's spin as the page opens: how long it takes to stop, how it slows, and when it starts. */
   --an-spin: 2.8s;
   --an-spin-ease: cubic-bezier(0.12, 0.55, 0.2, 1);
@@ -770,9 +773,11 @@ body:has(> .an-header.is-plain) {
  * animation."), on this page's stress ground (the same day: not black, "the stress gradient blue colored", and then that
  * no gradient showed on it). The window is the ground, and a band of the scale crosses it from the top left corner to
  * the bottom right. A count of three figures runs to a hundred at the middle of its foot. Two hairlines grow out to the
- * left and the right from beside the window's middle, and between them the logo's mark grows in spinning about its
- * upright and slows to a stop (the lead, the same day: the logo should "start by decelerating from a spin", as the
- * reference's does), exactly where the first window's mark stands. Then the ground opens from the middle, its left half
+ * left and the right from beside the window's middle, and between them the logo's mark grows in spinning and slows to
+ * a stop (the lead, the same day: the logo should "start by decelerating from a spin"), exactly where the first window's
+ * mark stands. It spins flat on the window, as a wheel does, about the triangle's own middle; a first build turned it
+ * about its upright, as the reference's mark turns (the lead: "not a rotate like ironsite but an actual spin"). Then the
+ * ground opens from the middle, its left half
  * going left and its right half right, each with its line, so the first window is seen through an upright opening that
  * widens to the whole window, with the mark where it was, still slowing.
  *
@@ -864,6 +869,7 @@ body:has(> .an-header.is-plain) {
   width: var(--an-mark-w);
   aspect-ratio: 246.24 / 201.022;
   translate: -50% -50%;
+  transform-origin: var(--an-mark-mid);
   background: #ffffff;
   -webkit-mask: var(--an-mark) center / contain no-repeat;
   mask: var(--an-mark) center / contain no-repeat;
@@ -909,10 +915,11 @@ body:has(> .an-header.is-plain) {
   from { opacity: 0; scale: 0.08; }
   to { opacity: 1; scale: 1; }
 }
-/* Three turns about the mark's upright, fast at first and ever slower, to rest facing the window. */
+/* Three turns flat on the window, the way a clock's hand goes, fast at first and ever slower, to rest upright. The mark
+ * turns about the triangle's own middle (`--an-mark-mid`), so it spins in place. */
 @keyframes an-mark-spin {
-  from { transform: perspective(600px) rotateY(-1080deg); }
-  to { transform: perspective(600px) rotateY(0deg); }
+  from { transform: rotate(-1080deg); }
+  to { transform: rotate(0deg); }
 }
 @keyframes an-fade-in {
   from { opacity: 0; }
@@ -1018,6 +1025,7 @@ html[data-an-seen] .an-stage {
   display: block;
   width: 100%;
   height: 100%;
+  transform-origin: var(--an-mark-mid);
   background: #ffffff;
   -webkit-mask: var(--an-mark) center / contain no-repeat;
   mask: var(--an-mark) center / contain no-repeat;

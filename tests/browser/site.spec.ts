@@ -1401,7 +1401,7 @@ test.describe("the address the closed site sent visitors to", () => {
   });
 });
 
-test("the page opens each time it is loaded: the stress ground with a band of the scale going from its top left corner to its bottom right, a count at its foot, two lines growing out from the middle, the mark between them spinning and slowing to a stop, and then the ground opens sideways onto the first window; a refresh plays it again", async ({ page }) => {
+test("the page opens each time it is loaded: the stress ground with a band of the scale going from its top left corner to its bottom right, a count at its foot, two lines growing out from the middle, the mark between them spinning flat on the window and slowing to a stop, and then the ground opens sideways onto the first window; a refresh plays it again", async ({ page }) => {
   // The lead, 2026-12-22, of the opening as first built: it "doesnt appear for localhost:3000 upon CMD+R - refresh", and
   // "shouldnt be black background there, but the stress gradient blue colored". Then, with a recording of the reference's
   // opening: "just make it just like this. the load in animation." And of that build, the same day (ADR-0228 amendment
@@ -1480,9 +1480,12 @@ test("the page opens each time it is loaded: the stress ground with a band of th
         gone: [left, right].map(along),
         bands: [...left.querySelectorAll(".an-ground > i")].map(along),
         slope: Number.parseFloat(getComputedStyle(left.querySelector(".an-ground > i")!).rotate),
-        // a mark's box, and how far round its upright it stands, in degrees (its turn is `perspective() rotateY()`)
+        // a mark's box, how far round it stands, in degrees, whether its turn is flat on the window (no depth in it),
+        // and the middle it turns about, as shares of its own width and height
         marks: marks.map((mark) => { const box = mark.getBoundingClientRect(); return [box.x, box.y, box.width, box.height]; }),
-        turned: marks.map((mark) => { const matrix = new DOMMatrix(getComputedStyle(mark).transform); return (Math.atan2(-matrix.m13, matrix.m11) * 180) / Math.PI; }),
+        turned: marks.map((mark) => { const matrix = new DOMMatrix(getComputedStyle(mark).transform); return (Math.atan2(matrix.m12, matrix.m11) * 180) / Math.PI; }),
+        flat: marks.map((mark) => new DOMMatrix(getComputedStyle(mark).transform).is2D),
+        about: marks.map((mark) => { const [x, y] = getComputedStyle(mark).transformOrigin.split(" ").map(Number.parseFloat); return [x! / (mark as HTMLElement).offsetWidth, y! / (mark as HTMLElement).offsetHeight]; }),
       };
     });
   }, times);
@@ -1506,21 +1509,30 @@ test("the page opens each time it is loaded: the stress ground with a band of th
   // The count runs to a hundred, fast and then slower: half its time has taken it most of the way.
   expect(at(1175).count).toBeGreaterThan(70);
   expect(at(1175).count).toBeLessThan(100);
-  // The mark comes in spinning about its upright, fast, and the first window's own mark under the ground spins with it.
+  // The mark comes in spinning, fast, and the first window's own mark under the ground spins with it. It is an actual
+  // spin (the lead, 2026-12-22, of a first build that turned the mark about its upright: "not a rotate like ironsite but
+  // an actual spin"): flat on the window, the way a clock's hand goes, about the triangle's own middle, which is lower
+  // than its box's.
   const early = turn(at(800).turned[0]!, at(850).turned[0]!);
-  expect(Math.abs(early)).toBeGreaterThan(40);
+  expect(early).toBeGreaterThan(40);
   expect(Math.abs(turn(at(800).turned[0]!, at(800).turned[1]!))).toBeLessThan(0.1);
+  expect(read.flatMap((moment) => moment.flat)).toEqual(times.flatMap(() => [true, true]));
+  for (const [across, down] of at(800).about) {
+    expect(across).toBeCloseTo(0.5, 2);
+    expect(down).toBeCloseTo(0.608, 2);
+  }
   // Then the count is done and each line has grown out to about a fifth of the window, from clear of the mark. The mark
   // between them is the first window's own mark, in size, in place and in its turn, still spinning.
   const full = at(1950);
   expect(full.count).toBe(100);
   for (const line of full.lines) expect(Math.abs(line - 1440 * 0.215)).toBeLessThan(1);
   expect(Math.abs(full.gap[0]! - full.gap[1]!)).toBeLessThan(0.1);
-  expect(full.gap[0]).toBeGreaterThan(1440 * 0.07 * 0.5);
+  // (as it spins the mark's corners reach 0.54 of its width from its middle)
+  expect(full.gap[0]).toBeGreaterThan(1440 * 0.07 * 0.54);
   expect(full.gone).toEqual([0, 0]);
   expect(same(full.marks[0]!, full.marks[1]!)).toBeLessThan(0.75);
   expect(Math.abs(turn(full.turned[0]!, full.turned[1]!))).toBeLessThan(0.1);
-  expect(full.marks[0]![2]).toBeLessThan(1440 * 0.07 - 2);
+  expect(Math.abs(turn(0, full.turned[0]!))).toBeGreaterThan(5);
   // The ground opens from the middle: its left half goes left and its right half right, by the same amount, and the
   // two marks are still one.
   const open = at(2400);
