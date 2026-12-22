@@ -10,7 +10,7 @@
   "api/src/anisotropy_api/statement_words.py",
   "api/specialists/reader/specialist.md"
  ],
- "waiting": "No page sends a statement to the reader yet (the confirm card does in the next piece), so the page's check has nothing to play. Until then the questions are held to the grader by api/tests/test_plate_reading_bank.py and asked of the real model by scripts/assistant-live.py --features plate-reading.",
+ "waiting": "The start box shows a reading on the confirm card (ADR-0233), which tests/browser/reading.spec.ts plays; the reading itself is graded field by field, not by the page's check. The questions are held to the grader by api/tests/test_plate_reading_bank.py and asked of the real model by scripts/assistant-live.py --features plate-reading.",
  "questions": [
   {
    "ask": "Flat unstiffened rectangular plates were loaded to failure in compression to study their postbuckling behavior (ref. 1). Unidirectional tapes of Thornel 300 graphite fibers preimpregnated with Narmco 5208 epoxy resin (T300/5208) were used to make 16- and 24-ply quasi-isotropic and 24-ply [±45/02/±45/02/±45/0/90]s orthotropic plates. The plates were 20 inches long and from 3.5 to 9.0 inches wide. The loaded ends of the plates were clamped and the sides were simply supported.",
