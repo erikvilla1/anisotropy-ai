@@ -155,3 +155,11 @@
 **Decision.** The guard (`result_questions.place_read`) reads a coordinate, a distance or a height with its length unit (mm, cm, m, in); the place carries that one unit (`"unit"`), a place in two units is refused. The fea package's reader (`places.in_model_units`) turns the place's coordinates, distances and height into the model's own length unit before reading; a place with no unit is in the model's unit, as before. The API's place takes the key `unit`.
 
 **Evidence.** `cd api && uv run pytest tests/test_result_questions.py`; `cd fea && uv run pytest tests/test_places.py`.
+
+## Amendment 9, 2026-12-22 (a place measured from the middle uses the size the plan sets; not yet confirmed by the founder)
+
+**Context.** Amendment 7 took the plate's size from the setup before the plan. A message that sets a new width and length and asks for a place measured from the centre was given a place measured on the old plate.
+
+**Decision.** `planner.from_corner` is given the setup the plan's changes leave, so the size and the units are the ones the run will have.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`.

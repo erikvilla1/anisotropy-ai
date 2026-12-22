@@ -40,7 +40,8 @@ from . import setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
 from .numbers_read import whole_numbers
 from .proposals import (_NUMBER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, PART_UNITS, UNREAD_REASONS, _angle_text, _layup_parts, _plain,
-                        X_ALONG_LENGTH, _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, line_load_unit, numbers_written, turned_from_x, unit_named)
+                        _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, line_load_unit, numbers_written, turned_from_x, unit_named,
+                        x_along_length)
 from .plate_proposals import CENTRE_ORIGIN, COSINE_WORDS
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 
@@ -909,7 +910,8 @@ LAYUP_INSTEAD = re.compile(r"\b(?:instead\s+of|rather\s+than|in\s+place\s+of)\s*
 def case_layups(sentence: str) -> list[str]:
     """The layups of a sentence that states several cases: two or more written whole, none changed into another, however they are listed
     ("for each layup", "for all three", "layups a to d", a table). Empty for one layup, or one changed into another (ADR-0144
-    amendment 13; amendment 5 asked for an "each")."""
+    amendment 13; amendment 5 asked for an "each"). A layup written again in another way ("[0/90]s, that is [0/90/90/0]") builds the same
+    plies and is one layup (amendment 30)."""
     found = [m for m in setup_tools.LAYUP_WRITTEN.finditer(sentence) if setup_tools.layup_parts(m.group(0))]
     for i, match in enumerate(found):
         if i and LAYUP_CHANGED.fullmatch(sentence[found[i - 1].end():match.start()]):
@@ -917,10 +919,10 @@ def case_layups(sentence: str) -> list[str]:
         if LAYUP_INSTEAD.search(sentence[max(0, match.start() - 24):match.start()]):
             return []
     written: list[str] = []
-    seen: set[tuple] = set()
+    seen: set[tuple[Any, ...]] = set()
     for match in found:
         parts = setup_tools.layup_parts(match.group(0))
-        key = (tuple(parts[0]), parts[1]) if parts else None
+        key = tuple(parts[0] + parts[0][::-1] if parts[1] else parts[0]) if parts else None
         if key is not None and key not in seen:
             seen.add(key)
             written.append(match.group(0).strip())
@@ -1053,12 +1055,13 @@ def from_corner(question: str, sentence: str, content: dict[str, Any]) -> str:
     """An answer step's question with each coordinate the sentence measures from the plate's middle written as the page measures it, from
     the corner where Edge-Left meets Edge-Bottom: "the edge at x = -150 mm" on a 300 mm wide plate -> "the edge at x = 0 mm (x = -150 mm from the
     centre)". The sentence's x is the page's x, across the width, unless it says its x runs along the length. Unchanged when the
-    sentence does not measure from the middle, or a size or unit it needs is not known."""
+    sentence does not measure from the middle, or a size or unit it needs is not known. `content` is the setup the plan leaves, so a size
+    the same plan sets is the size measured from (ADR-0181 amendment 9)."""
     if not CENTRE_ORIGIN.search(_plain(sentence)):
         return question
     form = setup_tools.form_of(content)
     unit = setup_tools.unit_labels(form)["length"]
-    swap = bool(X_ALONG_LENGTH.search(_plain(sentence)))
+    swap = x_along_length(_plain(sentence), is_plate(content))
 
     def turn(m: re.Match[str]) -> str:
         axis = {"x": "y", "y": "x"}[m.group(1)] if swap else m.group(1)
@@ -1148,10 +1151,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             elif ran_at is None:
                 refuse("an answer reads the result of the plan's run, so it comes after a run")
             else:
-                # a ply named by its angle in a sentence that counts angles from x is the page's ply turned by 90 degrees: the reader of
-                # the result counts from y, so the question names it so, with the sentence's angle beside it (ADR-0088 amendment 14)
-                asked = from_corner(args["question"].strip(), own, content)
-                planned.append((index, tool, None, quote, turned_ply_angles(asked, layup_angles(own)) if angle_reference(own) == "x" else asked))
+                planned.append((index, tool, None, quote, args["question"].strip()))
             continue
         change = _change(tool, args)
         if ran_at is not None:
@@ -1173,7 +1173,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                 refuse("a layup step gives the layup as the sentence writes it")
             elif _squash(value) not in _squash(own):
                 refuse("its layup is not written so in the sentence: copy it as written, brackets and all")
-            elif _layup_parts(value.strip()) is None and (fibres := fibre_layup(value, _words_before(value, own), own)) is not None:
+            elif _layup_parts(value.strip()) is None and (fibres := fibre_layup(value, _words_before(value, own), own, plate)) is not None:
                 # a layup given ply by ply as the axis each ply's fibres run along, read by the server, never the model (ADR-0088
                 # amendment 15): the sentence's x and y are the plate's, x across the width, y along the length
                 if isinstance(fibres, str):
@@ -1185,7 +1185,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             else:
                 # angles the sentence counts from x are turned into the page's count from y, the length, and the step says so, as the
                 # chat's rows are (ADR-0088 amendments 9 and 13); a sentence that counts them from both is asked, not guessed
-                reference = angle_reference(own)
+                reference = angle_reference(own, plate)
                 turned = _turn_layup(value.strip()) if reference == "x" else value.strip()
                 if reference == "both":
                     refuse("the sentence counts the ply angles from x and from y: the layup cannot be read until it says which")
@@ -1264,6 +1264,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
 
     changes = [(index, change) for index, tool, change, _, _ in planned if change is not None]
     done: list[str] = []
+    after = content
     if changes:
         previewed = setup_tools.change_setup(content, [change for _, change in changes])
         if not previewed.ok:
@@ -1271,7 +1272,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                 where = changes[refused["change"] - 1][0] if refused["change"] >= 1 else None
                 out.reasons.append(f"step {where}: {refused['reason']}" if where else refused["reason"])
             return out
-        done = previewed.done
+        done, after = previewed.done, previewed.content
 
     kept: list[dict[str, Any]] = []
     lines = iter(done)
@@ -1281,6 +1282,11 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             kept.append(_step(0, "run", LINES["run"], quote=quote))
             kept.append(_step(0, "qa", QA_LINES[plate]))
         elif tool == "answer":
+            # a ply named by its angle in a sentence that counts angles from x is the page's ply turned by 90 degrees: the reader of the
+            # result counts from y, so the question names it so, with the sentence's angle beside it (ADR-0088 amendment 14)
+            asked = from_corner(asked, own, after)
+            if angle_reference(own, plate) == "x":
+                asked = turned_ply_angles(asked, layup_angles(own))
             kept.append(_step(0, "answer", answer_line(asked), quote=quote, question=asked))
         else:
             line = next(lines)
