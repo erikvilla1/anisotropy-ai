@@ -167,11 +167,11 @@ export const isSwitchRequest = (text: string): boolean =>
   unitsNamed(text) !== null && SWITCHES.test(text) && (text.match(/\d+(?:\.\d+)?/g) ?? []).length <= 1;
 
 /** The form restated in another system: the Units row set, every filled dimensioned row cleared (a number typed in mm is not a number in
- * inches, and the page converts nothing), the element size back to the system's default. Returns the rows cleared, by key. */
+ * inches, and the page converts nothing), the element size back to the system's default (a plate's back to the software's choice, ADR-0089 amendment 12). Returns the rows cleared, by key. */
 export function switchUnits(form: StudioForm, units: string): { form: StudioForm; cleared: string[] } {
   if (!UNIT_SYSTEMS.includes(units)) return { form, cleared: [] };
   const cleared = statedDimensioned(form);
-  const next: StudioForm = { ...form, units, element_size: blankForm(units).element_size };
+  const next: StudioForm = { ...form, units, element_size: form.test === PLATE_TEST ? "" : blankForm(units).element_size };
   for (const key of cleared) next[key] = "";
   return { form: next, cleared };
 }

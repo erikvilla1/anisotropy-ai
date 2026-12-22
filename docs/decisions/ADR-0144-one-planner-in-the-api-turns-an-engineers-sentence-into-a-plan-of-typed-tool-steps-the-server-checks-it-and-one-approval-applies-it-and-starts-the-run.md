@@ -497,3 +497,11 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 **Decision.** A message that states a setup and asks of its result (`statesSetup` and `asksStatement`) skips the fixed-answer topics and goes on to the planner's routes. A short question about a layup is answered as before.
 
 **Evidence.** `npx tsx --test tests/plan-route.test.ts`.
+
+## Amendment 29, 2026-12-22 (a label is planned by the words under it; not yet confirmed by the founder)
+
+**Context.** A problem written under labels had its second plan, made after its mesh check failed, refused: amendment 25's check took the label over the supports as a request of its own, though every support was planned from the words after it.
+
+**Decision.** In `asked_unplanned` an asking word that is a label (a colon after it) covers the words under it, up to the next blank line. A step or an unread entry that takes any of them has planned it; with none, the label and its words are named as before. On the page, `asksPlan` also takes a change or a run whose verb opens a new sentence ("... on the face. Solve it"), where it took only one that opened the message or a clause.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_7.py`. The real-model check of the planner and draft banks: no evidence yet.

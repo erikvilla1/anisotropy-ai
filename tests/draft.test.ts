@@ -119,3 +119,13 @@ test("a draft waits in this tab for the page it was made for, once, for ten minu
   assert.equal(takeDraft(storage, "wing"), null);
   assert.equal(takeDraft(null, "wing"), null);
 });
+
+test("a flat rectangular part of plies is a plate to draft whatever its use calls it, and a part with more to its shape is not (ADR-0163 amendment 8)", () => {
+  const goes = (text: string) => routeWorkspace(text, { modelReads: true, plates: true }).route;
+  for (const text of ["An access door, flat and rectangular, 310 mm by 190 mm, four carbon plies, held simply all round under 2 kPa. Find its deflection.",
+    "Analyse a square floor tile, 420 x 420 mm, of three glass layers, clamped all round, 1 kPa. What is its deflection?",
+    "The cover is a rectangle 14 x 9 in, laid up [0/90]s, clamped all round, 0.3 psi. How far does its middle move?"]) assert.equal(goes(text), "draft", text);
+  for (const text of ["A flat rectangular door with two stiffeners, 310 x 190 mm, four plies, 2 kPa. Find the stress.",
+    "A rectangular duct 310 x 190 mm of four plies under 2 kPa. Find the stress.", "a flat cover, 310 x 190 mm, of steel, under 2 kPa: find the stress",
+    "A cover of four plies with 2 kPa on it, 3 mm thick. Find the stress."]) assert.notEqual(goes(text), "draft", text);
+});

@@ -185,3 +185,11 @@ No number is computed in the page, and no model reads or writes any of this.
 **Decision.** The "good enough" pattern also takes theory, analysis, approach and method, and a new one reads values that could, might or may be badly, far or way off (or out, or wrong). `lib/trust-answer.ts` and `part_planner.TRUST_ASKED` alike.
 
 **Evidence.** `npx tsx --test tests/trust-answer.test.ts`; `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.
+
+## Amendment 12, 2026-12-22 (whether the elements or the theory suit the part is the trust question; not yet confirmed by the founder)
+
+**Context.** A problem ended by asking whether its elements suit so thin a part, and an earlier one whether to believe the model and what error to expect. Neither was read as the trust question.
+
+**Decision.** `TRUST` in `lib/trust-answer.ts` and `TRUST_ASKED` in the part planner also read whether shell, plate, solid or finite elements, their theory or model are adequate, suitable, valid and the like, whether something can be believed, and how large an error is.
+
+**Evidence.** `npx tsx --test tests/trust-answer.test.ts`, `cd api && uv run pytest tests/test_plate_unseen_words_7.py`. The real-model check of the planner and draft banks: no evidence yet.

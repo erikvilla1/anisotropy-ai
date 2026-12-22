@@ -605,12 +605,17 @@ def _fibre_rows(words: str) -> list[str] | None:
 # along an axis or along (or across, spanning) one of the plate's sizes: the width is the page's x, the length its y.
 _COUNT = r"\d+|" + "|".join(sorted(["one", *COUNT_WORDS], key=len, reverse=True))
 _GROUP = re.compile(rf"\b(?:(?P<n>{_COUNT}|both|the)\s+)?(?:(?P<k>{_COUNT})\s+)?(?P<where>outside|outer(?:most)?|surface|face|skin|"
-                    r"inside|inner(?:most)?|middle|central|centre|center|core)\s+(?:layers?|plies|ply|laminae|lamina|sheets?)\b")
+                    r"inside|inner(?:most)?|middle|central|centre|center|core)\s+(?P<noun>layers?|plies|ply|laminae|lamina|sheets?)\b"
+                    # the plies first, then where they lie: "the ply between", "two layers on the outside" (ADR-0088 amendment 21)
+                    rf"|\b(?:(?P<n2>{_COUNT}|both|the)\s+)?(?:(?P<k2>{_COUNT})\s+)?(?P<noun2>layers?|plies|ply|laminae|lamina|sheets?)\s+"
+                    r"(?:(?P<between>(?:in[\s-]*)?between|(?:in|at)\s+the\s+(?:middle|centre|center|core)|inside)|"
+                    r"(?P<faces>(?:on|at)\s+the\s+(?:outside|faces|surfaces)))\b(?!\s+(?:the\s+)?(?:grips?|tabs?|supports?|rollers?))")
+_ONE_PLY = ("layer", "ply", "lamina", "sheet")  # one ply, where no count is given: "the middle ply"
 _INNER = ("inside", "inner", "innermost", "middle", "central", "centre", "center", "core")
 _SIZE_WAY = re.compile(r"\b(?:along|across|parallel\s+to|spanning)\s+(?:the\s+|its\s+)?(?:\d+(?:\.\d+)?\s*(?:mm|cm|m|in|inch(?:es)?|ft)\.?"
                        r"\s+)?(width|length)\b|\b(width|length)wise\b")
 _EACH_FACE = re.compile(r"^\s*(?:\w+\s+){0,2}?(?:on|at)\s+(?:each|either|both)\s+(?:faces?|sides?|surfaces?)\b")
-_TOTAL = re.compile(rf"\b({_COUNT})[\s-](?:layers?|plies|ply)\b")
+_TOTAL = re.compile(rf"\b({_COUNT})[\s-](?:(?:unidirectional|ud|equal|identical|bonded|separate)\s+)?(?:layers?|plies|ply)\b")
 
 
 def _count(word: str | None) -> int | None:
@@ -625,7 +630,11 @@ def _group_layup(plain: str, before: str, message: str, swap: bool) -> tuple[str
     groups = list(_GROUP.finditer(plain))
     if not groups:
         return None
-    kinds = {"inner" if g.group("where") in _INNER else "outer" for g in groups}
+
+    def kind_of(g: re.Match[str]) -> str:
+        return "inner" if g.group("where") in _INNER or g.group("between") else "outer"
+
+    kinds = {kind_of(g) for g in groups}
     if kinds != {"inner", "outer"} or len(groups) != 2:
         return None if len(kinds) == 1 and len(groups) == 1 else (
             "the plies are said as outer and inner groups that do not make one outer and one inner group: write the layup ply by ply")
@@ -636,19 +645,23 @@ def _group_layup(plain: str, before: str, message: str, swap: bool) -> tuple[str
         ways = {("x" if (m.group(1) or m.group(2)) == "width" else "y", "size") for m in _SIZE_WAY.finditer(span)}
         ways |= {(m.group(1) or m.group(2), "axis") for m in _FIBRE_AXIS.finditer(span)}
         angles = {page[a] if how == "axis" else ("90" if a == "x" else "0") for a, how in ways}
-        kind = "inner" if g.group("where") in _INNER else "outer"
+        kind = kind_of(g)
         if len(angles) != 1:
             return (f"the {kind} plies' fibres are not said along one axis or one of the plate's sizes: say which way they run (along x or "
                     "y, or along the width or the length)")
-        n = _count(g.group("k")) or (_count(g.group("n")) if g.group("n") not in (None, "the") else None)
-        if g.group("n") == "both":
+        first, second = g.group("n") or g.group("n2"), g.group("k") or g.group("k2")
+        n = _count(second) or (_count(first) if first not in (None, "the") else None)
+        if first == "both":
             n = 2
+        if n is None and (g.group("noun") or g.group("noun2")) in _ONE_PLY:
+            n = 1
         if n is not None and kind == "outer" and _EACH_FACE.match(span):
             n *= 2
         read[kind] = (n, angles.pop())
     totals = {c for m in _TOTAL.finditer(before + " " + plain) if (c := _count(m.group(1)))}
     if len(totals) != 1:
         totals = {c for m in _TOTAL.finditer(_plain(message)) if (c := _count(m.group(1)))}
+    totals.discard(1)  # "for one ply: E1 = ..." counts no laminate
     total = next(iter(totals)) if len(totals) == 1 else None
     (outer, outer_angle), (inner, inner_angle) = read["outer"], read["inner"]
     if outer is None and inner is not None and total is not None:
