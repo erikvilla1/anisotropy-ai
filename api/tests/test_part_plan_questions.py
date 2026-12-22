@@ -460,6 +460,17 @@ ANSWERS: dict[str, dict | None] = {
              step("force", "Compress the panel along x on both ends", edges=["end-x-low"], value=None, unit="N/mm", direction="+x"),
              step("buckling", "what running load in N/mm buckles it?"),
              step("answer", "what running load in N/mm buckles it?", question="What running load in N/mm buckles it?")),
+    # a mixed fraction is one number, and N/mm² a pressure (ADR-0139 amendment 9)
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 1 1/2 kip and run the static check":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("force", "pull the end at x = 200 with 1.5 kip", edges=["end-x-high"], value="1.5", unit="kip", direction="+x"),
+             step("solve", "run the static check")),
+    "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, put 0.02 N/mm² on W1 pushing on side A and solve":
+        plan(step("layup", "Lay up IM7/8552 [0/90]2s on all walls", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("pressure", "put 0.02 N/mm² on W1 pushing on side A", walls=["W1"], value="0.02", unit="N/mm²", side="side_a"),
+             step("solve", "solve")),
 }
 
 
