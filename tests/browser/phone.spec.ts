@@ -10,14 +10,17 @@ import { pageErrors } from "./page-errors";
 
 const APP = join(process.cwd(), "app");
 
-/** Every page of the site, from the app's page files: the pages that only send the visitor on (RedirectTo) are left out. */
+/** What makes a page only send the visitor on: it is gone while it is measured, so it is left out, and the page it opens is measured. */
+const SENDS_ON = /\b(?:RedirectTo|LoginPass)\b/;
+
+/** Every page of the site, from the app's page files, less the pages that only send the visitor on. */
 function pages(): string[] {
   const found: string[] = [];
   const walk = (folder: string) => {
     for (const entry of readdirSync(folder, { withFileTypes: true })) {
       const path = join(folder, entry.name);
       if (entry.isDirectory() && !entry.name.startsWith("[") && !entry.name.startsWith("(") && !entry.name.startsWith("_")) walk(path);
-      else if (entry.name === "page.tsx" && !readFileSync(path, "utf-8").includes("RedirectTo")) {
+      else if (entry.name === "page.tsx" && !SENDS_ON.test(readFileSync(path, "utf-8"))) {
         found.push("/" + relative(APP, folder).split(sep).join("/"));
       }
     }
