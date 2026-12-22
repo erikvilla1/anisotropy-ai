@@ -212,8 +212,7 @@ test("the studio checks a setup, solves it, shows the fields as soon as our engi
   page.on("console", (message) => { if (message.type() === "error" && /THREE|WebGL|shader/i.test(message.text())) browserErrors.push(message.text()); }); // a shader that fails to compile is logged, not thrown
   const calls = { checks: [] as unknown[], solves: [] as unknown[] };
   await mockApi(page, calls, { missFirstFieldsRead: true }); // the hosted Worker missed one read live on 2026-11-07
-  await page.goto("/services/finite-element-modeling");
-  await page.getByRole("link", { name: "Open the workspace", exact: true }).click();
+  await page.goto("/workspace/fea"); // the service page that led here is gone (ADR-0228): the team opens the section itself
   await expect(page).toHaveURL(/\/workspace\/fea\/?$/);
   await expect(page.getByTestId("workspace-shell")).toHaveAttribute("data-assistant", "open"); // three columns, the assistant beside the model (ADR-0062)
   await page.getByTestId("fea-start-kinds").locator("[data-kind=coupon]").click(); // FEA opens blank; a coupon is picked (ADR-0124)

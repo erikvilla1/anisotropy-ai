@@ -77,3 +77,12 @@ export function headerAfterFocus(memory: HeaderMemory, page: Pick<HeaderPage, "y
   if (memory.state === "top" && y < page.height) return memory;
   return { state: "shown", mark: y };
 }
+
+/** One of the page's grounds, by where its top and its foot are in the window, in pixels. */
+export type Ground = { top: number; bottom: number };
+
+/** Whether the bar lies over one of the page's dark grounds (ADR-0228 amendment 4): the line across its middle, in pixels
+ * from the window's top, is inside one. The bar is then drawn black (app/site.css, `data-ground`). */
+export function overDarkGround(line: number, grounds: readonly Ground[]): boolean {
+  return grounds.some((ground) => ground.top <= line && ground.bottom > line);
+}

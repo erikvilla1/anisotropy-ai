@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { isAppPath, isBarePath } from "@/lib/site-nav";
+import { isAppPath, isBarePath, isPublicPath } from "@/lib/site-nav";
 
 /** What the work-in-progress site says of itself on every page but the home page, the workspace and the pages that stand
  * alone (ADR-0077 amendment 81): "All content and values displayed to be changed", the home hero's second line
@@ -10,6 +10,6 @@ import { isAppPath, isBarePath } from "@/lib/site-nav";
  * press. The home page says it under its hero's placeholder line instead (app/page.tsx). */
 export function SiteNote() {
   const pathname = usePathname();
-  if (pathname === "/" || isAppPath(pathname) || isBarePath(pathname) || pathname.startsWith("/workspace")) return null;
+  if (isPublicPath(pathname) || pathname.startsWith("/contact") || isAppPath(pathname) || isBarePath(pathname) || pathname.startsWith("/workspace")) return null;
   return <p className="site-note">All content and values displayed to be changed</p>;
 }
