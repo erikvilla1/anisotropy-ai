@@ -186,7 +186,40 @@ No number is computed in the page, and no model reads or writes any of this.
 
 **Evidence.** `npx tsx --test tests/trust-answer.test.ts`; `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.
 
-## Amendment 14, 2026-12-22 (whether the elements or the theory suit the part is the trust question; not yet confirmed by the founder)
+## Amendment 12, 2026-12-21 (a verdict asked at a load, a multiple of it or a safety factor; not yet confirmed by the founder)
+
+**Context.** "Will it hold at 50 kN?" of a coupon whose first ply fails at 16.7 kN was answered "Yes, the coupon holds", the verdict at the applied load. So was "with a safety factor of 1.5", and "does it hold at twice the load?" was read as a question of scaling and answered "Yes".
+
+**Options.** (1) Send every question that holds a number to a model. Rejected: the page already holds the answer, and a model may not write a number (ADR-0051). (2) Give the answer at the load solved and say so. Rejected: the question named another load, so its Yes or No is not that answer (criterion 1). (3) Compare the load named with the load solved, and give no Yes or No where the two are not alike (chosen).
+
+**Decision.** `lib/asked-level.ts` reads the level a question names: a multiple of the load, a factor of safety, or a load with its unit; `lib/numbers.ts` reads the number whole ("1,200", "1 1/2"). `failureLevel` compares it with the applied value or its reaction, of the same kind of unit, and `failureVerdict` judges the load factor against it: "No, it fails at 50 kN". The line below then says its verdict is at the applied load. Where the two cannot be compared (a pressure beside a pull, nonlinear geometry, several loads) the heading is "Not compared at ...", with the load at first ply failure below. `followedAsked` leaves a question of holding or failing to this answer.
+
+**Evidence.** `npx tsx --test tests/asked-level.test.ts tests/result-failure.test.ts`: all pass; two questions more in the `which-ply-fails` bank.
+
+## Amendment 13, 2026-12-22 (a limit is read whole and in its own unit; not yet confirmed by the founder)
+
+**Context.** "Is it above 2,000 MPa?" was answered against 2 MPa, and "is the strain above 0.5%?" against 0.5, so the Yes or No was wrong.
+
+**Options.**
+1. Answer nothing where the limit is not a plain number in the value's unit. Rejected: the engineer's question is plain and the conversion is exact.
+2. Read the number whole and take it in the value's unit (chosen; amendment 4 converted nothing).
+
+**Decision.** `thresholdVerdict` reads the limit with `lib/numbers.ts`. A stress may be set against another unit of stress, and a strain against percent, microstrain or millistrain; the line keeps the limit as the engineer wrote it. A limit of another quantity, or a share of another value ("half of the strength"), gets no Yes or No.
+
+**Evidence.** `npx tsx --test tests/result-question.test.ts`.
+
+## Amendment 14, 2026-12-22 (the stress asked is the one answered; not yet confirmed by the founder)
+
+**Context.** "The largest compressive stress" was answered with the largest tension, and "the largest stress in the 90 degree plies" with a 0 degree ply's. The part, the wing, the repair and the joint did the same: each gave its one leading stress whatever stress, ply or step was named.
+
+**Options.**
+1. Send every such question to the model. Rejected: the values are in the result the page shows, and a page with no model would still be wrong.
+2. Read what the question names with one reader, and answer with it or say it is not kept (chosen).
+
+**Decision.** `lib/asked-stress.ts` reads the direction, the sign, the plies by number or by angle, and the step. A compression asked for is the most negative value, and is said to be none where no value is negative. An unsigned 45 is both +45 and -45; a bare number is an angle only where it is 0, 30, 45, 60 or 90. An angle the laminate does not have is refused with those it has.
+
+**Evidence.** `npx tsx --test tests/asked-stress.test.ts tests/result-question.test.ts`.
+## Amendment 15, 2026-12-22 (whether the elements or the theory suit the part is the trust question; not yet confirmed by the founder)
 
 **Context.** A problem ended by asking whether its elements suit so thin a part, and an earlier one whether to believe the model and what error to expect. Neither was read as the trust question.
 

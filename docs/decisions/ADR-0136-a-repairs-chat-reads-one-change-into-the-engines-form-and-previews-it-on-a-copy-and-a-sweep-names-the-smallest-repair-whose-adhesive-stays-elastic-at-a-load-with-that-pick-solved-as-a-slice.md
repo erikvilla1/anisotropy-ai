@@ -157,3 +157,29 @@ Built as decided, with these additions and differences.
 **Decision.** In `lib/repair-chat.ts`: a question of the first ply, where the repair is carried and the run is the repair's as it stands, is answered from that run: what softens or cracks first and at what load, the two loads the plies first crack between (its levels), the worst of each kind of ply damage at the largest load held, and the elastic slice's first ply beside it, which follows no damage. A question of the plies' stress (`plystress`: the largest, highest or peak stress in the plies, a stress in a ply or the laminate) is the solved slice's ply nearest its strength, with the stress its mode reads, its three stresses, its strength ratio and the load it reaches its strength at. A mark may now be a ply at a distance from the middle (`RepairMark`); `plySpot` in `lib/repair-model.ts` finds that ply's rectangle and the 3D repair picks it, the patch shown when the ply is the patch's. The largest shear, the peel, what comes first in the slice and the first ply each mark their place.
 
 **Evidence.** `npx tsx --test tests/repair-chat.test.ts tests/repair-model.test.ts`: 23 and 10 pass. The `core-questions` bank's three repair gaps closed and "which ply cracks first?" added as a gap; `tests/browser/repair.spec.ts`: 23 pass, with the plies' stress marked on laminate ply 6.
+
+## Amendment 5, 2026-12-21 (whether the adhesive stays elastic is judged at the load named; not yet confirmed by the founder)
+
+**Context.** "Is the adhesive elastic at three times the load?" was answered at the load stated, "at 1,200 N/mm" was read as 1 N/mm, and "at 2 kN" lost its unit.
+
+**Options.** (1) Send every question that holds a number to a model. Rejected: the page already holds the answer, and a model may not write a number (ADR-0051). (2) Give the answer at the load solved and say so. Rejected: the question named another load, so its Yes or No is not that answer (criterion 1). (3) Compare the load named with the load solved, and give no Yes or No where the two are not alike (chosen).
+
+**Decision.** The question's load is read by `lib/asked-level.ts` (ADR-0099 amendment 12), as `load` with its unit or as `times` the load stated. "Is it past its elastic limit?" is Yes when it is past it. The page still converts no number: a load in another unit gets the limit and is asked for in the repair's unit.
+
+**Evidence.** `npx tsx --test tests/repair-chat.test.ts`: all pass; one question more in the `repair` bank.
+
+## Amendment 6, 2026-12-22 (a change's number is read whole; not yet confirmed by the founder)
+
+**Context.** The repair's chat read "1,200 N/mm" as 200 N/mm, "1 1/2 in" as 0.5 in and "12,5 mm" as 5 mm: its own pattern took the last piece of the number.
+
+**Decision.** `lib/repair-chat.ts` reads numbers with the one reader the other pages use (`lib/numbers.ts`, ADR-0099 amendment 12), in changes, sweeps and ranges. "Step 2 1/2 in" is step 2 at half an inch; "each step 1 1/2 in" is one length. A stress in N/mm² is a MPa and never the running load.
+
+**Evidence.** `npx tsx --test tests/repair-chat.test.ts`.
+
+## Amendment 7, 2026-12-22 (the plies' stress and the step's shear that were asked; not yet confirmed by the founder)
+
+**Context.** Whatever ply, direction or sign was named, the chat gave the ply nearest its strength; whatever step was named, the shear of the whole bond.
+
+**Decision.** The stress asked is read from the plies the solved slice keeps, in the patch, the cover or the laminate where one is named. The answer says the slice keeps each ply's stresses where it is nearest its strength, so a ply may hold a larger one elsewhere. A step's largest shear is the larger of the hand calculation's two ends of that step.
+
+**Evidence.** `npx tsx --test tests/asked-stress.test.ts tests/repair-chat.test.ts`.

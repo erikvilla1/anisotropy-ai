@@ -10,6 +10,8 @@ import {
   type WingCase, type WingCheck, type WingCheckName, type WingDescription, type WingMemberName, type WingPart, type WingReport, type WingRule,
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
+import { askedLevel, levelWords, namesLevel, type AskedLevel } from "./asked-level";
+import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
 import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
@@ -32,13 +34,18 @@ export type PlyChange = {
 export type ResultTopic = "verdict" | "which" | WingCheckName | "skin" | "web" | "mass" | "tip_deflection" | "tip_twist" | "frequency"
   | "divergence" | "reversal" | "layup" | "stress" | "working" | "criterion" | "failure_load";
 
+/** What a yes-or-no question asks to be so (that it holds, that it fails, that the part named goes first), null where its words say
+ * neither, and the load it names. "Does the skin buckle?" of a skin that does not is answered No. */
+export type AskedVerdict = { so: "holds" | "fails" | "first" | null; level: AskedLevel };
+
 export type WingAsk =
   /** A change: read whole (`change`), or not (`problem`, in the page's words, and whether it asks back rather than declines). */
   | { route: "wing-change"; change: PlyChange | null; whole: boolean; problem: string | null; asks: boolean }
   // `decides`: the message asks whether the wing is safe, airworthy or may be signed off, which the engineer decides (ADR-0139)
   // `check`: for the working (ADR-0160), the one check a message names ("the formula for the web buckling margin")
+  // `verdict`: what a yes-or-no question is Yes to, and the load it names (ADR-0128 amendment 2)
   // `named`: for a question of the criterion, the one the message names ("what is the tsai-wu there?"), when it names one
-  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; check?: WingCheckName; named?: string | null }
+  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; check?: WingCheckName; named?: string | null; verdict?: AskedVerdict; stress?: AskedStress }
   | { route: "wing-rules"; rules: WingRuleName[]; part: WingPart | null; limit: boolean }
   | { route: "wing-strengths"; part: WingPart | null }
   /** A question of why, how or which test: the reference pages answer it, beside the wing's own facts on what it names. */
@@ -69,13 +76,30 @@ const ANGLE = String.raw`([+-]?\d+(?:\.\d+)?|zero|plus \d+|minus \d+)`;
 const DEGREES = String.raw`(?:\s*(?:°|deg(?:ree)?s?\b|-degree\b))?`;
 const PLIES = String.raw`(?:plies|ply|layers?)\b`;
 // "2 0 plies", "two 0° plies", "2 x 0 deg plies", "2 more 0-degree plies"
-const COUNT_ANGLE = new RegExp(String.raw`\b${COUNT}\s*(?:x|×)?\s*(?:more\s+|extra\s+|additional\s+)?${ANGLE}${DEGREES}\s*-?\s*${PLIES}`);
+const COUNT_ANGLE = new RegExp(String.raw`\b${COUNT}\s*(?:x|×)?\s*(?:more\s+|extra\s+|additional\s+|fewer\s+|less\s+)?${ANGLE}${DEGREES}\s*-?\s*${PLIES}`);
 // "2 plies at 0°", "2 plies of 45", "two more plies at -45 degrees"
-const COUNT_PLIES_AT = new RegExp(String.raw`\b${COUNT}\s*(?:more\s+|extra\s+|additional\s+)?${PLIES}\s*(?:at|of|@|oriented at)\s*${ANGLE}${DEGREES}`);
+const COUNT_PLIES_AT = new RegExp(String.raw`\b${COUNT}\s*(?:more\s+|extra\s+|additional\s+|fewer\s+|less\s+)?${PLIES}\s*(?:at|of|@|oriented at)\s*${ANGLE}${DEGREES}`);
 const PERCENT = String.raw`(\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)`;
 
-const ADD = /\b(?:add|adding|put|place|insert|lay up|layup|more|extra|increase|reinforce|thicken|thicker|beef up|stiffen)\b/;
-const REMOVE = /\b(?:remove|removing|take (?:out|off|away)|delete|cut|fewer|less|reduce|thin(?:ner)?|drop (?:\d|a |an |one|two|four|the))\b/;
+const ADD = /\b(?:add(?:ed|ing)?|put(?:ting)?|place|insert(?:ed|ing)?|lay up|layup|more|extra|increase|reinforce|thicken(?:ing)?|thicker|beef up|stiffen)\b/;
+const REMOVE = /\b(?:remov(?:e|ed|ing)|tak(?:e|en|ing) (?:out|off|away)|delet(?:e|ed|ing)|cut(?:ting)?|fewer|less|reduce|thin(?:ner)?|drop (?:\d|a |an |one|two|four|the))\b/;
+// the verbs whose object is the plies; the others above may be said of a result ("reduce the stress by adding 2 plies", "increase the
+// margin by removing 2")
+const PUTS = /\b(?:add(?:ed|ing)?|put(?:ting)?|place|insert(?:ed|ing)?|lay up)\b/g;
+const TAKES = /\b(?:remov(?:e|ed|ing)|tak(?:e|en|ing) (?:out|off|away)|delet(?:e|ed|ing))\b/g;
+
+/** Whether the count of plies found is put in or taken out: "2 fewer 0 plies" says so itself; else the verb of plies nearest before it, or
+ * the first after it; else, with no such verb, the nearest of the looser words ("thicken the skin by 2 0 plies"). */
+function takesOut(text: string, found: RegExpMatchArray): boolean {
+  if (/\b(?:fewer|less)\b/.test(found[0])) return true;
+  const at = found.index ?? 0;
+  const nearest = (puts: RegExp, takes: RegExp): boolean | null => {
+    const verbs = [...[...text.matchAll(puts)].map((m) => ({ at: m.index ?? 0, out: false })), ...[...text.matchAll(takes)].map((m) => ({ at: m.index ?? 0, out: true }))]
+      .sort((a, b) => a.at - b.at);
+    return (verbs.filter((v) => v.at < at).pop() ?? verbs[0])?.out ?? null;
+  };
+  return nearest(PUTS, TAKES) ?? nearest(new RegExp(ADD, "g"), new RegExp(REMOVE, "g")) ?? false;
+}
 
 function countOf(word: string): number {
   return COUNT_WORDS[word] ?? Number(word);
@@ -99,29 +123,57 @@ function partOf(text: string): PlyPart | "rib" | "both" | null {
   return found.size ? [...found][0] : null;
 }
 
+const SAY_WHERE = "Say where along the half span, as a percentage: for example “from the root to 40% span”.";
+const PLACE = String.raw`(?<![\w.])(\d+(?:\.\d+)?|\.\d+)`;
+/** A place along the span as a length ("1 m", "20 in"), which the chat does not work out: the wing's own half span is not in the words. */
+const SPAN_LENGTH = new RegExp(String.raw`\b(?:from|to|between|and|at|beyond|past|outboard of|inboard of|first|last|up to)\s+(?:the\s+)?${PLACE}\s*(?:mm|cm|m|met(?:re|er)s?|ft|feet|foot|inch(?:es)?|in(?!\s+(?:the|a|an|each|both)\b))(?![a-z0-9])`);
+
+/** A stretch's places written as shares of the span or as a range with one per cent sign, each written as a percentage: "from 0.2 to 0.6 of
+ * the half span" and "between 20 and 60%" as "from 20% to 60%" (ADR-0128 amendment 4). */
+function spanPercents(text: string): string {
+  const share = (n: string) => `${Number((Number(n) * 100).toPrecision(12))}%`;
+  const inShare = (n: string) => Number(n) <= 1;
+  return text
+    .replace(new RegExp(String.raw`${PLACE}(\s*(?:to|and|-)\s*)(?=${PERCENT})`, "g"), "$1%$2")
+    .replace(new RegExp(String.raw`${PLACE}(\s*(?:to|and|-)\s*)${PLACE}(?=\s*(?:of|times|x)\s+(?:the\s+)?(?:(?:wing|half|semi|full)(?:'s)?[\s-]*)*span\b)`, "g"),
+      (whole, a: string, between: string, b: string) => (inShare(a) && inShare(b) ? `${share(a)}${between}${share(b)}` : whole))
+    .replace(new RegExp(String.raw`${PLACE}(?=\s*(?:of|times|x)\s+(?:the\s+)?(?:(?:wing|half|semi|full)(?:'s)?[\s-]*)*span\b)`, "g"), (whole, a: string) => (inShare(a) ? share(a) : whole))
+    .replace(/\b(from|between|to|and|beyond|past|outboard of|inboard of)\s+(0?\.\d+)(?![\d.%]|\s*(?:%|percent|per cent|mm|cm|m|met|in|ft|feet|deg|°|pl))/g, (_, word: string, a: string) => `${word} ${share(a)}`)
+    .replace(/(\d%\s+to\s+)1(?![\d.%]|\s*(?:%|per|mm|cm|m|met|in|ft|feet|deg|°|pl))/g, "$1100%");
+}
+
 /** Where along the half span a message puts its change: from and to as fractions, the whole span when it names none, or a problem when it
- * names a place the patterns cannot put a number on ("near the root"). Every number is one the message writes. */
-function spanOf(text: string): { start: number; end: number; whole: boolean } | { problem: string } {
-  if (/\b(?:whole|full|entire|all along the|along the whole|everywhere|root to tip|from root to tip|all the way)\b/.test(text)) return { start: 0, end: 1, whole: false };
+ * names a place the patterns cannot put a number on ("near the root", "from 1 m"). Every number is one the message writes. */
+function spanOf(message: string): { start: number; end: number; whole: boolean } | { problem: string } {
+  if (/\b(?:whole|full|entire|all along the|along the whole|everywhere|root to tip|from root to tip|all the way)\b(?! span\b.*%)/.test(message)) return { start: 0, end: 1, whole: false };
+  if (SPAN_LENGTH.test(message)) return { problem: `${SAY_WHERE} A length along the span is not read here.` };
+  const text = spanPercents(message);
+  const percents = [...text.matchAll(new RegExp(PERCENT, "g"))];
+  const share = (m: RegExpMatchArray) => Number(m[1]) / 100;
+  if (percents.some((m) => share(m) > 1)) return { problem: SAY_WHERE };
+  // "the last 30%", "the outer 30%", "30% from the tip": counted from the tip
+  if (percents.length === 1) {
+    const at = percents[0].index ?? 0, before = text.slice(0, at), after = text.slice(at + percents[0][0].length), p = share(percents[0]);
+    if (/\b(?:last|outer(?:most)?|outboard|final)\s+$/.test(before)) return { start: 1 - p, end: 1, whole: false };
+    if (/^[^.,;\d]{0,24}?\b(?:from|of|before) the tip\b/.test(after)) return { problem: SAY_WHERE };
+  }
   const places: { at: number; value: number }[] = [];
-  for (const m of text.matchAll(new RegExp(PERCENT, "g"))) places.push({ at: m.index ?? 0, value: Number(m[1]) / 100 });
+  for (const m of percents) places.push({ at: m.index ?? 0, value: share(m) });
   for (const m of text.matchAll(/\broot\b/g)) places.push({ at: m.index ?? 0, value: 0 });
   for (const m of text.matchAll(/\btip\b/g)) places.push({ at: m.index ?? 0, value: 1 });
   places.sort((a, b) => a.at - b.at);
-  const percents = [...text.matchAll(new RegExp(PERCENT, "g"))];
   if (places.length >= 2) {
     const [a, b] = [places[0].value, places[places.length - 1].value];
     return { start: Math.min(a, b), end: Math.max(a, b), whole: false };
   }
   if (percents.length === 1) {
     const before = text.slice(0, percents[0].index ?? 0);
-    const p = Number(percents[0][1]) / 100;
+    const p = share(percents[0]);
     if (/\b(?:outboard of|outboard from|beyond|past|after|from|starting at)\s*(?:the\s+)?$/.test(before)) return { start: p, end: 1, whole: false };
+    if (/\b(?:at|near|around|close to|about)\s*(?:the\s+)?$/.test(before)) return { problem: SAY_WHERE };
     return { start: 0, end: p, whole: false }; // "to 40 %", "the first 40 %", "inboard of 40 %"
   }
-  if (places.length === 1 || /\b(?:near|close to|around|by|at|toward|towards)\s+the\s+(?:root|tip)\b|\binboard\b|\boutboard\b/.test(text)) {
-    return { problem: "Say where along the half span, as a percentage: for example “from the root to 40% span”." };
-  }
+  if (places.length === 1 || /\b(?:near|close to|around|by|at|toward|towards)\s+the\s+(?:root|tip)\b|\binboard\b|\boutboard\b/.test(text)) return { problem: SAY_WHERE };
   return { start: 0, end: 1, whole: true };
 }
 
@@ -141,6 +193,8 @@ function changeOf(text: string): WingAsk | null {
   }
   const found = text.match(COUNT_ANGLE) ?? text.match(COUNT_PLIES_AT);
   if (!found) return change(`How many plies, and at what angle? For example “${adds || !removes ? "add" : "remove"} 2 0° plies to ${PART_WORDS[part]} from the root to 40% span”.`);
+  const each = [COUNT_ANGLE, COUNT_PLIES_AT].map((pattern) => [...text.matchAll(new RegExp(pattern, "g"))]).find((all) => all.length > 1);
+  if (each) return change(`One change at a time: “${each[0][0]}” first, then “${each[1][0]}”, so each can be checked before the next.`);
   const count = countOf(found[1]), angle = angleOf(found[2]);
   if (!Number.isFinite(angle) || angle < -90 || angle > 180) return change(`${found[2]}° is not a ply angle: give one from −90° to 180°.`);
   if (count % 2) {
@@ -152,7 +206,7 @@ function changeOf(text: string): WingAsk | null {
   if (span.end - span.start < 1e-9) return change("The stretch is empty: say where it starts and where it ends, for example “from the root to 40% span”.");
   const placement = /\b(?:in|at|to) the (?:middle|centre|center|mid-?plane)\b|\bnext to the core\b|\bon the inside\b/.test(text) ? "middle" : "beside";
   return { route: "wing-change", whole: span.whole, problem: null, asks: false,
-    change: { action: removes && !/\badd\b/.test(text) ? "remove_plies" : "add_plies", part, angle, count, start: span.start, end: span.end, placement } };
+    change: { action: takesOut(text, found) ? "remove_plies" : "add_plies", part, angle, count, start: span.start, end: span.end, placement } };
 }
 
 const RULE_WORDS: [WingRuleName, RegExp][] = [
@@ -209,9 +263,15 @@ export function readWingAsk(message: string): WingAsk {
   const topic = topicOf(text);
   if (topic === "layup" && !/\bwhy\b/.test(text)) return { route: "wing-result", topic, yesNo, part: rulePart(text) };
   if (/\bwhy\b|\bhow (?:does|do|is|are|can|should)\b|\bexplain\b/.test(text)) return { route: "wing-reference", topic };
-  if (topic === "stress") return { route: "wing-result", topic, yesNo, part: rulePart(text) };
+  if (topic === "stress") {
+    const asked = askedStress(text);
+    return { route: "wing-result", topic, yesNo, part: rulePart(text), ...(asked ? { stress: asked } : {}) };
+  }
   if (topic === "criterion") return { route: "wing-result", topic, yesNo, named: criterionNamed(text) };
-  if (topic) return { route: "wing-result", topic, yesNo, ...(topic === "verdict" && DECIDES.test(text) ? { decides: true } : {}) };
+  if (topic) {
+    const decides = topic === "verdict" && DECIDES.test(text), judged = topic === "verdict" || topic === "skin" || topic === "web" || (CHECK_NAMES as readonly string[]).includes(topic);
+    return { route: "wing-result", topic, yesNo, ...(decides ? { decides: true } : {}), ...(judged && (yesNo || decides) ? { verdict: { so: soAsked(text), level: askedLevel(text) } } : {}) };
+  }
   if (/\?$/.test(text) || /^(?:what|how|when|where|which|should)\b/.test(text)) return { route: "wing-reference", topic: null };
   return { route: "wing-unread" };
 }
@@ -258,6 +318,21 @@ export function routeWingAsk(message: string, planner: boolean, stages = false):
 
 /** Whether the wing is safe, airworthy, certified or may be signed off: answered with the margins, never with a Yes (ADR-0139). */
 const DECIDES = /\b(?:un)?safe(?:ly)?\b|\bairworth|\bcertif|\bstrong enough\b|\bgood to go\b|\bsign(?:ed|s)?[\s-]+(?:it\s+|this\s+)?off\b|\bfly\b/;
+const FAILING = String.raw`(?:fail|buckl|break|broke|crack|crush|collaps|snap|ruptur|cripp?l|wrinkl)\w*`;
+const SO_FIRST = /\bfirst\b|\bgovern|\bcritical\b|\bweakest\b|\bworst\b|\blowest\b/;
+const SO_FAILS = new RegExp(String.raw`\b${FAILING}|\bnegative\b|\bbelow (?:zero|0)\b|\bunsafe\b|\boverload|\btoo (?:thin|weak)\b`);
+const NOT_FAILS = new RegExp(String.raw`(?:\b(?:not|never|without|no|against|before|resists?)|n't)\s+(?:\w+\s+)?${FAILING}`, "g");
+const SO_HOLDS = /\b(?:hold|pass|surviv|withst|resist|stay|meet)\w*|\b(?:ok|okay|fine|safe|safely|strong|enough|positive|adequate|sufficient|good|carry|take|bear)\b/;
+
+/** What a yes-or-no question asks to be so: "will the spar break?" that it fails, "does the skin hold without buckling?" that it holds,
+ * "does it pass or fail?" neither. */
+function soAsked(text: string): AskedVerdict["so"] {
+  if (SO_FIRST.test(text)) return "first";
+  const plainly = text.replace(NOT_FAILS, " hold ");
+  const holds = SO_HOLDS.test(plainly), fails = SO_FAILS.test(plainly);
+  return holds === fails ? null : holds ? "holds" : "fails";
+}
+
 const DEFINING = /^(?:what's|whats|what is|what are)\s+(?:a |an )?(?:b-basis|a-basis|b-estimates?|allowables?|basis values?|design values?|ply drops?|run-?outs?|margins? of safety|buckling|shear flow|spar caps?|10 ?% rule|balance|symmetry)\b/;
 const RULE_NAMES_CHECKED: WingRuleName[] = ["ten_percent", "in_a_row", "balance", "symmetry", "drop_count", "drop_ratio", "drop_cover"];
 
@@ -417,6 +492,50 @@ export function workingAgain(ask: WingAsk, last: WingSaid | null): WingSaid | nu
   return workingSaid(last.working, last);
 }
 
+/** The Yes or No of a question about one margin, the lowest of the checks it is of (ADR-0128 amendment 2), and what is so there. The
+ * margin is at ultimate load; a load the question names is judged by the check's strength ratio, which is on the limit load. "Twice the
+ * load" names neither limit nor ultimate, so it is answered only where both give one answer. `yes` null: the words ask neither, or the
+ * load named cannot be compared (`unlike`). */
+function wingVerdict(asked: AskedVerdict | undefined, check: WingCheck, wing: WingDescription | null): { yes: boolean | null; fails: boolean; at: string | null; unlike: boolean } {
+  const level = asked?.level, at = level && namesLevel(level) ? levelWords(level) : null;
+  let fails = (check.margin_ultimate ?? 0) < 0, unlike = false;
+  if (level && at) {
+    const factors = factorsOf(wing), ratio = check.strength_ratio, ultimate = factors?.ultimate ?? null, proof = factors?.proof ?? null;
+    const multiple = level.of === "limit" || (level.of === null && level.safety !== null && level.times === level.safety) ? [level.times]
+      : level.of === "proof" ? [proof === null ? null : level.times * proof] : level.of === "ultimate" ? [ultimate === null ? null : level.times * ultimate]
+      : [level.times, ultimate === null ? null : level.times * ultimate];
+    const failing = multiple.map((m) => (m === null || ratio === null ? null : ratio < m));
+    if (level.quantities.length || failing.some((f) => f === null || f !== failing[0])) unlike = true;
+    else fails = failing[0]!;
+  }
+  const so = asked?.so ?? null;
+  return { yes: unlike || so === null || so === "first" ? null : so === "fails" ? fails : !fails, fails, at, unlike };
+}
+
+/** The heading of a verdict at a load the question names, and the line beside it: at what multiple of limit load the check goes. */
+function atLevel(v: ReturnType<typeof wingVerdict>, check: WingCheck, name: WingCheckName): { heading: string; line: string } {
+  const lead = v.yes === null ? "" : v.yes ? "Yes: " : "No: ";
+  const words = `it ${v.fails ? "fails" : "holds"} at ${v.at}`;
+  return { heading: v.unlike ? `Not compared at ${v.at}` : lead ? lead + words : capital(words),
+    line: check.strength_ratio === null ? "Nothing loads it in the cases run."
+      : `${CHECK_WORDS[name]} ${name.endsWith("buckling") ? "buckles the panel" : "reaches the ply's strength"} at ${shown(check.strength_ratio)} × limit load.` };
+}
+
+/** The heading of an answer about one part's checks: Yes or No to what the question asks to be so, at ultimate load or the load it
+ * names, whether the part goes first, or the margin alone where it asks no yes or no; `line` is what stands beside a load named. */
+function partHeading(ask: Extract<WingAsk, { route: "wing-result" }>, report: WingReport, check: WingCheckName, low: { margin: number; case: WingCase },
+  checks: readonly WingCheckName[], wing: WingDescription | null, words: string, alone: string): { heading: string; line: string[] } {
+  if (!ask.verdict) return { heading: alone, line: [] };
+  const g = report.governing;
+  if (ask.verdict.so === "first" && g) {
+    const first = checks.includes(g.check);
+    return { heading: first ? `Yes: ${words}, the lowest of all` : `No: ${CHECK_WORDS[g.check].toLowerCase()} first, ${marginText(g.margin_ultimate)}`, line: [] };
+  }
+  const worked = low.case.checks[check], v = wingVerdict(ask.verdict, worked, wing);
+  if (v.at) { const at = atLevel(v, worked, check); return { heading: at.heading, line: [at.line] }; }
+  return { heading: v.yes === null ? alone : `${v.yes ? "Yes" : "No"}: ${words}`, line: [] };
+}
+
 function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: WingReport, wing: WingDescription | null): WingSaid {
   const u = report.units, d = report.design;
   if (!report.cases.length && ["verdict", "which", ...CHECK_NAMES, "skin", "web", "tip_deflection", "tip_twist", "stress", "working", "criterion", "failure_load"].includes(ask.topic)) {
@@ -430,9 +549,11 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
       const governing = report.cases.find((c) => c.number === g.case && c.altitude === g.altitude);
       const check = governing?.checks[g.check];
       const member = check?.member ? capital(check.member) : CHECK_WORDS[g.check];
+      const v = ask.topic === "verdict" && check ? wingVerdict(ask.decides && ask.verdict ? { ...ask.verdict, so: null } : ask.verdict ?? { so: "holds", level: askedLevel("") }, check, wing) : null;
+      const named = v?.at && check ? atLevel(v, check, g.check) : null;
       const heading = ask.topic === "which" ? `${member} first: ${marginText(g.margin_ultimate)}`
-        : ask.decides ? words.verdict : `${report.passes ? "Yes" : "No"}: ${words.verdict.charAt(0).toLowerCase()}${words.verdict.slice(1)}`;
-      const answer = said("result", heading, [words.detail, basisLine(report), ...(ask.decides ? [DECIDED_BY_ENGINEER] : [])],
+        : named ? named.heading : ask.decides || v!.yes === null ? words.verdict : `${v!.yes ? "Yes" : "No"}: ${words.verdict.charAt(0).toLowerCase()}${words.verdict.slice(1)}`;
+      const answer = said("result", heading, [...(named ? [named.line] : []), words.detail, basisLine(report), ...(ask.decides ? [DECIDED_BY_ENGINEER] : [])],
         { topic: ask.topic, check: g.check, margin: g.margin_ultimate });
       return governing ? pointed(answer, report, g.check, { case: governing }, "Found the part with the lowest margin", wing) : answer;
     }
@@ -442,18 +563,18 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
       if (!found.length) return said("none", `Nothing loads the ${ask.topic === "skin" ? "skins" : "webs"} yet`);
       const low = found.reduce((a, b) => (b.low!.margin < a.low!.margin ? b : a));
       const name = ask.topic === "skin" ? "Skin" : "Web";
-      const heading = ask.yesNo ? `${low.low!.margin >= 0 ? "Yes" : "No"}: ${name.toLowerCase()} margin ${marginText(low.low!.margin)}` : `${name}: lowest margin ${marginText(low.low!.margin)}`;
-      return pointed(said("result", heading, [...checks.map((c) => checkLine(report, c)), basisLine(report)], { topic: ask.topic, check: low.check, margin: low.low!.margin }),
+      const { heading, line } = partHeading(ask, report, low.check, low.low!, checks, wing, `${name.toLowerCase()} margin ${marginText(low.low!.margin)}`, `${name}: lowest margin ${marginText(low.low!.margin)}`);
+      return pointed(said("result", heading, [...line, ...checks.map((c) => checkLine(report, c)), basisLine(report)], { topic: ask.topic, check: low.check, margin: low.low!.margin }),
         report, low.check, low.low!, `Found the ${ask.topic === "skin" ? "skins'" : "spar webs'"} lowest margin`, wing);
     }
     case "skin plies": case "spar plies": case "skin buckling": case "web buckling": {
       const low = lowestOf(report, ask.topic);
       if (!low) return said("none", `${CHECK_WORDS[ask.topic]}: nothing loads it yet`);
-      const heading = ask.yesNo ? `${low.margin >= 0 ? "Yes" : "No"}: ${CHECK_WORDS[ask.topic].toLowerCase()} ${marginText(low.margin)}` : `${CHECK_WORDS[ask.topic]}: ${marginText(low.margin)}`;
-      return pointed(said("result", heading, [checkLine(report, ask.topic), basisLine(report)], { topic: ask.topic, check: ask.topic, margin: low.margin }),
+      const { heading, line } = partHeading(ask, report, ask.topic, low, [ask.topic], wing, `${CHECK_WORDS[ask.topic].toLowerCase()} ${marginText(low.margin)}`, `${CHECK_WORDS[ask.topic]}: ${marginText(low.margin)}`);
+      return pointed(said("result", heading, [...line, checkLine(report, ask.topic), basisLine(report)], { topic: ask.topic, check: ask.topic, margin: low.margin }),
         report, ask.topic, low, `Found the lowest ${CHECK_WORDS[ask.topic].toLowerCase()} margin`, wing);
     }
-    case "stress": return stressAnswer(ask.part ?? null, report, wing);
+    case "stress": return stressAnswer(ask.part ?? null, report, wing, ask.stress);
     case "criterion": return criterionAnswer(ask.named ?? null, report, wing);
     case "failure_load": return failureLoadAnswer(report, wing);
     case "working": return workingAnswer(ask.part ?? null, ask.check ?? null, report, wing);
@@ -496,11 +617,18 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
   }
 }
 
+/** Whether a failure mode's stress is the one asked for, by its direction and its sign. */
+function isMode(asked: AskedStress, mode: string): boolean {
+  const index = MODE_STRESS[mode]?.index;
+  return (!asked.component || index === { fibre: 0, transverse: 1, shear: 2, through: 3 }[asked.component])
+    && (!asked.sense || (index !== 2 && MODE_STRESS[mode].words.startsWith(asked.sense)));
+}
+
 /** The stress of the ply nearest its strength (results plan, slice 5; ADR-0159): the lowest margin of the ply checks of the part named
  * (the skin with its spar caps, or the spar webs; both when none is named) over every case, and that ply's stresses at limit load as the
  * engine keeps them where the check governs (ADR-0153). The heading is the stress its failure mode reads, by size, in the mode's words:
  * the stress nearest its strength, which need not be the largest of the three. Every number is the report's. */
-function stressAnswer(part: WingPart | null, report: WingReport, wing: WingDescription | null): WingSaid {
+function stressAnswer(part: WingPart | null, report: WingReport, wing: WingDescription | null, asked?: AskedStress): WingSaid {
   if (part === "rib") {
     return said("none", "A rib's own stresses are not worked", ["The hand calculation takes the ribs as the ends of the bays the skins and webs buckle in; it does not work a rib's own load. The finite element check models them."]);
   }
@@ -529,6 +657,14 @@ function stressAnswer(part: WingPart | null, report: WingReport, wing: WingDescr
     ...(part === "cap" && !/\bcap\b/.test(c.member ?? "") ? [`The spar caps are checked with the skins: this ply is in the ${c.member}.`] : []),
     `By the hand calculation of the ${report.cases.length} case${report.cases.length === 1 ? "" : "s"} run${basis ? `, on ${basis}` : ""}.`,
   ];
+  // a stress of another direction, sign or ply is not kept apart: it is said so, with that ply's own, and never answered with this one
+  // (ADR-0128 amendment 3)
+  if (asked && !(inPlies(asked, null, c.ply_angle) && isMode(asked, c.mode!))) {
+    const index = asked.component === "fibre" ? 0 : asked.component === "transverse" ? 1 : asked.component === "shear" ? 2 : null, plies = pliesWords(asked);
+    const own = index !== null && !plies ? [`In the ply nearest its strength it is ${shown(stress[index])} ${unit}${index === 2 ? "" : "; negative is compression"}.`] : [];
+    return said("none", `The largest ${stressWords(asked)}${plies ? ` in ${plies}` : ""} is not kept`, [
+      "The hand calculation keeps the stresses of the ply nearest its strength, not the largest of each stress in each ply.", ...own, `That ply: ${heading}.`, ...lines], { topic: "stress" });
+  }
   const whose = part === "spar" ? "the spar webs' ply" : part === "skin" || part === "cap" ? "the skin's ply" : "the ply";
   return pointed(said("result", heading, lines,
     { topic: "stress", check, mode: c.mode, value: Math.abs(stress[mode.index]), margin: c.margin_ultimate }), report, check, low!, `Found ${whose} nearest its strength`, wing);

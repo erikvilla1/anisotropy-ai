@@ -187,6 +187,10 @@ def test_several_layups_are_cases_however_they_are_listed_and_one_changed_into_a
                    "replace [0/90]2s with [45/-45]2s and run it", "make it [0/90]2s, that is [0/90/0/90]s, and run it"):
         assert planner.case_layups(change) == [], change
         assert planner.unlisted_cases_reason(change, []) is None, change
+    # one layup written in two ways builds the same plies: one case (amendment 30); the same angles unmirrored are another layup
+    for one in ("[0/90]s, that is [0/90/90/0], pulled with 5 kN", "[0/90]2s ([0/90/0/90]s) pulled with 5 kN"):
+        assert planner.case_layups(one) == [], one
+    assert planner.case_layups("[0/90]s and [0/90], both pulled with 5 kN") == ["[0/90]s", "[0/90]"]
 
 
 def test_the_real_model_check_reads_the_cases_as_the_route_answers_them(monkeypatch):

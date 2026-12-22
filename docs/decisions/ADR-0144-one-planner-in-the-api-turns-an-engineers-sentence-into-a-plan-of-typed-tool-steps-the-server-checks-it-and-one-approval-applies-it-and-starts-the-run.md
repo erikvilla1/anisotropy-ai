@@ -505,3 +505,10 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 **Decision.** In `asked_unplanned` an asking word that is a label (a colon after it) covers the words under it, up to the next blank line. A step or an unread entry that takes any of them has planned it; with none, the label and its words are named as before. On the page, `asksPlan` also takes a change or a run whose verb opens a new sentence ("... on the face. Solve it"), where it took only one that opened the message or a clause.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_7.py`. The real-model check of the planner and draft banks: no evidence yet.
+## Amendment 30, 2026-12-22 (a layup written in two ways is one case; not yet confirmed by the founder)
+
+**Context.** "[0/90]s, that is [0/90/90/0]" was refused as two layups, each its own case. (Amendment 29 is on a branch not merged when this was written.)
+
+**Decision.** `planner.case_layups` and the page's `caseLayups` compare layups by the plies they build, the mirror written out. Two that build the same plies are one layup.
+
+**Evidence.** `cd api && uv run pytest tests/test_planner_cases.py`; `npx tsx --test tests/angle-axis.test.ts`.

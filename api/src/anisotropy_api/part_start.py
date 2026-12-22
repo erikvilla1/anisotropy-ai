@@ -621,7 +621,7 @@ def make_start(assistant: Any, statement: str, calls: list, draw: Drawer | None 
     library's find answered for the statement and `recipes` each found design's description by its id: with them the model is shown
     the designs and may state the part as one (ADR-0215); with none, exactly what it was shown before."""
     designs = [d for d in shown_designs(found) if d["design"] in (recipes or {})]
-    statement = decimal_points(statement)
+    statement = decimal_points(statement, fractions=False)  # a length's fraction is read exactly, by `_fraction`
     return plan_with(assistant, calls, view=lambda refused: start_view(statement, refused, designs), schema=start_schema(bool(designs)),
                      check=lambda raw: check_start(raw, statement, draw, designs, recipes), system=SPECIALIST.instructions)
 
@@ -831,7 +831,7 @@ def make_resize(assistant: Any, sentence: str, calls: list, part: dict[str, Any]
     """The size changes a sentence asks of a part that has named sizes (a library design, or rebuilt from its own file): one call to
     the model and one more try with the reasons. `may_change`, what the engineer lets change (ADR-0224 amendment 1), is held by code
     alone: the model is shown the part as before."""
-    sentence = decimal_points(sentence)
+    sentence = decimal_points(sentence, fractions=False)
     return plan_with(assistant, calls, view=lambda refused: resize_view(sentence, part, refused), schema=resize_schema(),
                      check=lambda raw: check_resize(raw, sentence, part, description, draw, may_change), system=SPECIALIST.instructions)
 

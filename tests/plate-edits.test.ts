@@ -36,6 +36,10 @@ test("a hold is read by the words an engineer uses, and means what it means ever
 
 test("a load is read with its unit, its direction and its sense", () => {
   const cases: [string, unknown[]][] = [
+    ["pull the right edge with 1,200 N", [{ region: "Edge-Right", dof: 1, total: 1200 }]], // read whole (ADR-0101 amendment 18)
+    ["pull the right edge with 1 200 N", [{ region: "Edge-Right", dof: 1, total: 1200 }]],
+    ["pull the right edge with 1 1/2 kN", [{ region: "Edge-Right", dof: 1, total: 1500 }]],
+    ["pull the right edge with 1,5 kN", [{ region: "Edge-Right", dof: 1, total: 1500 }]],
     ["pull the right edge with 2 kN", [{ region: "Edge-Right", dof: 1, total: 2000 }]], // tension: along the outward normal
     ["10 kN tension on the top edge", [{ region: "Edge-Top", dof: 2, total: 10000 }]],
     ["pull the left edge with 500 N", [{ region: "Edge-Left", dof: 1, total: -500 }]],

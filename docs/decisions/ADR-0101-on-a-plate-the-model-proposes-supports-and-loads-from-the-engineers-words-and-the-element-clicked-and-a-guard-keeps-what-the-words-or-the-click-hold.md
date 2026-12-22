@@ -272,3 +272,10 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 **Decision.** `THROUGH_THICKNESS` also reads for, along, in or throughout the whole, full, entire or complete thickness, and `EVERY_EDGE` a sentence that opens with a, an or any edge or side.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_7.py`. The real-model check of the planner and draft banks: no evidence yet.
+## Amendment 18, 2026-12-22 (a load's number is read whole; not yet confirmed by the founder)
+
+**Context.** "Pull the right edge with 1,200 N" was read by the page's own patterns as 1.2 N, or split at the comma.
+
+**Decision.** `lib/plate-edits.ts` reads numbers with the one reader the other pages use (`lib/numbers.ts`), and never splits a message inside a number. Three figures after a comma are thousands; one or two are a decimal.
+
+**Evidence.** `npx tsx --test tests/plate-edits.test.ts`.

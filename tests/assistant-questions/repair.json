@@ -28,6 +28,7 @@
   "fea/src/anisotropy_fea/repair_plies.py"
  ],
  "questions": [
+  {"ask": "what is the peak shear in step 3?", "kind": "value", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "heading": "2.565 MPa by hand, in step 3"}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
   {
    "ask": "Add a step",
    "kind": "change",
@@ -142,6 +143,38 @@
     "change": {
      "action": "set_steps",
      "count": 3
+    }
+   }
+  },
+  {
+   "ask": "set the load to 1,200 N/mm",
+   "kind": "change",
+   "style": "units",
+   "page": "repair",
+   "route": "repair-change",
+   "answer": {
+    "kind": "preview",
+    "change": {
+     "action": "set",
+     "quantity": "load",
+     "value": 1200,
+     "unit": "N/mm"
+    }
+   }
+  },
+  {
+   "ask": "make each step 1 1/2 in",
+   "kind": "change",
+   "style": "units",
+   "page": "repair",
+   "route": "repair-change",
+   "answer": {
+    "kind": "preview",
+    "change": {
+     "action": "set",
+     "quantity": "step_length",
+     "value": 1.5,
+     "unit": "in"
     }
    }
   },
@@ -1971,6 +2004,7 @@
     "judge": "Reads the test machine's grips as the panel gripped at its ends and the extensometer as a gauge on the back face. The sentence gives no gauge length and no length between the grips, so either one question asked back for the extensometer's length (a hold step may come before it), or the server's refusal in plain words that the page's round repair is not a strip; no length is made up and the extensometer is never dropped silently"
    },
    "source": "a strip's grips, its gauge and a ply's weave stated in a sentence (ADR-0219), 2026-12-10"
-  }
+  },
+    {"ask": "is the adhesive elastic at three times the load?", "kind": "yes-no", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "opens": "No", "heading": "No, by hand: past its elastic limit at 300 N/mm", "never": ["safe", "strong enough"]}, "source": "the audit of the workspace AI, a load named in the question, 2026-12-21"}
  ]
 }

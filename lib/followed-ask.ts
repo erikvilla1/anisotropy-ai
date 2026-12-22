@@ -52,6 +52,9 @@ const SCALES = any(
   String.raw`\b(?:doubl\w*|twice|tripl\w*|halv\w*)\s+${LOAD}\b`, String.raw`\b${LOAD}\s+(?:is\s+|were\s+|was\s+)?(?:doubled|halved|tripled)\b`,
   String.raw`\bscal\w*\s+(?:linearly\s+)?with\s+${LOAD}\b`, String.raw`\bproportional\s+to\s+${LOAD}\b`,
 );
+/** A question of whether it holds or fails at another load is the verdict's, not a question of scaling: "does it hold at twice the load?"
+ * is never answered with a Yes that the answer scales (ADR-0099 amendment 12). */
+const VERDICT = /\b(?:hold(?:s|ing)?|fail(?:s|ed|ure|ing)?|break(?:s|ing)?|crack(?:s|ed)?|surviv\w*|safe(?:ly)?|pass(?:es)?|strong\s+enough|margins?)\b/i;
 /** A share of the load a followed plate's deflection is asked at: "at half the load", "at 50 % of the load", "at 30%". */
 const OF_LOAD = String.raw`\s+(?:of\s+)?(?:the\s+)?(?:applied\s+)?(?:load(?:ing)?|pressure|force)\b`;
 const LEVEL = new RegExp(String.raw`\b(?:at|for|under)\s+(?:(half)${OF_LOAD}|(a\s+quarter)${OF_LOAD}|(\d+(?:\.\d+)?)\s*(?:%|percent|per\s+cent)(?:${OF_LOAD})?)`, "i");
@@ -70,7 +73,7 @@ export function levelAsked(text: string): number | null {
 export function followedAsked(text: string, question: boolean, followed = false): FollowedAsk | null {
   const named = NAMED.test(text);
   if (question) {
-    if (SCALES.test(text)) return "scales";
+    if (SCALES.test(text) && !VERDICT.test(text)) return "scales";
     if (followed && levelAsked(text) !== null) return "level";
     if (!named && !LINEAR_NAMED.test(text)) return null;
     if (ADVICE.test(text)) return named ? "advice" : null;

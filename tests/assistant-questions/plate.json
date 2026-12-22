@@ -4,6 +4,7 @@
   "records": ["ADR-0101", "ADR-0101 amendment 2", "ADR-0101 amendment 4", "ADR-0101 amendment 6", "ADR-0089 amendment 8", "ADR-0110", "ADR-0088 amendment 9"],
   "watches": ["lib/plate-edits.ts", "lib/studio-plate.ts", "api/src/anisotropy_api/plate_proposals.py", "api/src/anisotropy_api/setup_tools.py", "lib/proposals.ts", "lib/angle-axis.ts"],
   "questions": [
+    {"ask": "pull the right edge with 1,200 N", "kind": "change", "style": "units", "page": "plate", "route": "plate-edit", "answer": {"kind": "rows", "heading": "Got it", "plate": {"supports": [], "loads": [{"region": "Edge-Right", "dof": 1, "total": 1200}]}}},
     {"ask": "fix the left edge", "kind": "change", "style": "plain", "page": "plate", "route": "plate-edit", "answer": {"kind": "rows", "heading": "Got it", "plate": {"supports": [{"region": "Edge-Left", "dofs": [1, 2, 3]}], "loads": []}, "says": ["Edge-Left: held along x, y, z"], "never": ["test:"]}},
     {"ask": "XSYMM on the left edge", "kind": "change", "style": "jargon", "page": "plate", "route": "plate-edit", "answer": {"kind": "rows", "heading": "Got it", "plate": {"supports": [{"region": "Edge-Left", "dofs": [1, 5, 6]}], "loads": []}, "says": ["XSYMM"]}},
     {"ask": "clamp the bottom edge", "kind": "change", "style": "plain", "page": "plate", "route": "plate-edit", "answer": {"kind": "rows", "heading": "Got it", "plate": {"supports": [{"region": "Edge-Bottom", "dofs": [1, 2, 3, 4, 5, 6]}], "loads": []}, "says": ["Edge-Bottom: fixed (encastre)"]}},

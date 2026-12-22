@@ -71,3 +71,35 @@
 **Decision.** `topicOf` in `lib/wing-chat.ts` reads two more topics before the stress and the verdict. `criterion` (a criterion, criteria, a failure index, Tsai-Wu, Tsai-Hill or maximum strain named): the wing's criterion from its description and its strength ratio where the plies come nearest their strength, the lower of the skin's and the spar webs' ply checks, with the place, the case and the margin at ultimate load ("Maximum stress: strength ratio 1.592, upper skin"); a buckling check that governs the wing is said beside it as not a ply criterion; a criterion named that is not the wing's is said so first, with where it is chosen ("Not by Tsai-Wu: this wing is checked by maximum stress", the Loads step). `failure_load` ("what load does it fail at", "at what load", "failure load"): the governing check's strength ratio as the factor on that case's limit load ("First ply failure at 1.592 × limit load", or "Buckles at ..." for a buckling check), against the ultimate factor, with the margin; never a Yes or No. Both mark the place on the 3D wing as the other answers about a check do (ADR-0159).
 
 **Evidence.** `npx tsx --test tests/wing-chat.test.ts`: 11 pass, with the criterion, Tsai-Wu named and the failing load on the example wing. The `core-questions` bank's two wing gaps closed and a Tsai-Wu question added; `tests/browser/wing.spec.ts` asks both on the page.
+
+## Amendment 2, 2026-12-21 (a yes or no is of what is asked, and at the load named; not yet confirmed by the founder)
+
+**Context.** Asked "does the skin buckle?" of a wing whose skin does not, the page answered "Yes: skin buckling +0.366", since Yes meant a positive margin whatever was asked. Asked "does it hold at twice the limit load?" of a wing that fails at 1.592 times it, it answered "Yes: passes the 34 cases run".
+
+**Options.** (1) Drop the Yes and No and give the margin alone. Rejected: a yes-or-no question opens with Yes or No (ADR-0121, criterion 1). (2) Read what the question asks to be so, and the load it names (chosen).
+
+**Decision.** `readWingAsk` gives a question of a verdict or a margin `verdict`: whether it asks that the part holds, fails or goes first (neither, where the words say neither), and the level it names (ADR-0099 amendment 12). The level is judged by the strength ratio of the lowest check, which is on the limit load: limit, proof and ultimate load by the wing's own factors, a factor of safety on the limit load. "The load" alone could be limit or ultimate, so it is answered only where both give one answer. A load of its own ("5 kN", "3 g") is not compared, and the check's ratio on the limit load is given.
+
+**Evidence.** `npx tsx --test tests/wing-chat.test.ts`: all pass; two questions more in the `wing` bank.
+
+## Amendment 3, 2026-12-22 (a stress the wing does not keep is said not to be kept; not yet confirmed by the founder)
+
+**Context.** The hand calculation keeps the three stresses of the ply nearest its strength. Asked for the largest shear in the skin, the chat gave that ply's compression.
+
+**Decision.** The stress is given where it is the one asked: its direction, its sign and its ply's angle. Otherwise the heading says it is not kept, and the lines give that ply's own value of it (ADR-0099 amendment 14).
+
+**Evidence.** `npx tsx --test tests/asked-stress.test.ts`.
+
+## Amendment 4, 2026-12-22 (plies go the way their verb says, on the stretch as written; not yet confirmed by the founder)
+
+**Context.** "Reduce the skin stress by adding 2 0 plies" was read as taking plies out, because one word of taking out decided it. "Between 20 and 60%" was read as the root to 60 %, "from 0.2 to 0.6 of the half span" as the whole span on the page and as 0.2 % to 0.6 % in a plan, and "from 1 m to 3 m" as 1 % to 3 %.
+
+**Options.** (1) Send every change of plies to the model. Rejected: a plain change needs none, and the plan had the same faults. (2) Read the verb of the plies and how each place is written, on the page and in the plan's checks (chosen).
+
+**Decision.**
+- The way is the verb whose object is the plies (add, put, remove, take out), nearest before their count. The looser words (reduce, cut, thicken) decide only where there is no such verb. Two changes in one message are asked for one at a time on the page.
+- A place along the span is a percentage, a share of the span or a length. The two ends of a range share a sign written once. "The outer 30%" counts from the tip.
+- In a plan a length is worked out on the wing's own half span by the server, and one past the tip is refused. The page's patterns do not hold the half span, so they ask for a percentage.
+- A planned step whose words put plies in and whose tool takes them out, or the other way, is refused, and so is one sign alone of an angle written with both.
+
+**Evidence.** `npx tsx --test tests/wing-chat.test.ts`; `cd api && uv run pytest tests/test_planner_kinds.py`; four questions more in the `wing` bank.

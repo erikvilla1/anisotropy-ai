@@ -211,12 +211,13 @@ function layupsAt(text: string): { written: string; key: string; start: number; 
     const layup = layupOf(found, MOST_LAYUP_PLIES);
     if (!layup) continue;
     const start = found.index ?? 0;
-    out.push({ written: found[0].replace(/\s+/g, ""), key: `${layup.plies.join("/")}${layup.symmetric ? "s" : ""}`, start, end: start + found[0].length });
+    out.push({ written: found[0].replace(/\s+/g, ""), key: (layup.symmetric ? [...layup.plies, ...[...layup.plies].reverse()] : layup.plies).join("/"), start, end: start + found[0].length });
   }
   return out;
 }
 
-/** Each layup a message writes whole, once each and in the message's order, as written ("[0/90]2s"). */
+/** Each layup a message writes whole, once each and in the message's order, as written ("[0/90]2s"). One written again in another way
+ * ("[0/90]s, that is [0/90/90/0]") builds the same plies and is the same layup (ADR-0144 amendment 30). */
 export function writtenLayups(text: string): string[] {
   const seen = new Set<string>();
   return layupsAt(text).filter((l) => !seen.has(l.key) && seen.add(l.key)).map((l) => l.written);
@@ -377,8 +378,9 @@ export function impliedTest(text: string): string | null {
 }
 
 /** What a typed message states, as form rows, with a few words for each thing understood; the numbers are read in the coupon's units
- * (mm-MPa unless another is given). Unknown words are left alone. */
-export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows: StudioForm; understood: string[] } {
+ * (mm-MPa unless another is given); `onPlate` is whether the setup it is said to is a plate, unless it names a test. Unknown words are left
+ * alone. */
+export function readMessage(text: string, units: string = DEFAULT_UNITS, onPlate = false): { rows: StudioForm; understood: string[] } {
   const rows: StudioForm = {};
   const understood: string[] = [];
   const t = ` ${otherSystemValues(text.toLowerCase(), units).text} `; // a number in the other system's units is not read (ADR-0061 amendment 1)
@@ -415,7 +417,7 @@ export function readMessage(text: string, units: string = DEFAULT_UNITS): { rows
     // is not set and the message is asked (ADR-0088 amendment 9)
     const written = text.match(/\[[^\]]+\]\s*\d*\s*s?/i)?.[0].replace(/\s+/g, "");
     const count = `${layup.plies.length * (layup.symmetric ? 2 : 1)} plies`;
-    const reference = angleReference(text);
+    const reference = angleReference(text, test ? test === PLATE_TEST : onPlate);
     if (reference === "both" || (reference === null && setsOwnAxes(text)))
       understood.push(`layup: ${written} not set: say whether its angles count from x or from y (this page counts them from y, along the length)`);
     else if (reference === "x") {
@@ -592,7 +594,7 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
   const current = unitsOf(form);
   const named = isSwitchRequest(text) ? unitsNamed(text) : statedSystem(text, current);
   if (named === null || named === current) {
-    const read = readMessage(text, current);
+    const read = readMessage(text, current, form.test === PLATE_TEST);
     // a coupon with no test yet takes the test its statement makes without naming it (the rewording bank, ADR-0121 amendment 18)
     const implied = read.rows.test || (form.test ?? "").trim() ? null : impliedTest(text);
     if (implied) { read.rows.test = implied; read.understood.unshift(`test: ${implied}`); }
@@ -607,7 +609,7 @@ export function applyMessage(form: StudioForm, text: string): { rows: StudioForm
       + `to restate it (its ${stated.length} dimensioned row${stated.length === 1 ? "" : "s"} would be cleared), or type the values in ${unitWords(current)}.` };
   }
   const switched = switchUnits(form, named);
-  const read = readMessage(text, named);
+  const read = readMessage(text, named, form.test === PLATE_TEST);
   const rows: StudioForm = { units: named, element_size: switched.form.element_size, ...Object.fromEntries(switched.cleared.map((key) => [key, ""])), ...read.rows };
   const labels = switched.cleared.map((key) => labelOf(key, current).replace(/ \(.*\)$/, ""));
   const cleared = switched.cleared.length ? `Now stated in ${unitWords(named)}; cleared ${labels.join(", ")}: give them again in ${unitWords(named)}.` : null;

@@ -355,3 +355,14 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 **Decision.** `_GROUP` reads a ply's place after its noun as well (between, in the middle, on the outside), a single ply named with no count is one, and a count of one is never the laminate's total.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_7.py`. The real-model check of the planner and draft banks: no evidence yet.
+## Amendment 22, 2026-12-22 (0 degrees along the load is the way the load runs; not yet confirmed by the founder)
+
+**Context.** A plate's layup said "with 0° along the load" was always counted from y, the length. A plate may be pulled across its width: with the right edge pulled along x, [0/90/90/0] was entered as written and its plies lay a quarter turn off. (Amendment 21 is on a branch not merged when this was written.)
+
+**Options.**
+1. Ask which axis the load runs along. Rejected: the message says it, by an axis or by the edge pulled.
+2. Read the load's direction from the message, and keep y where it says none (chosen).
+
+**Decision.** `proposals.angle_reference` takes whether the setup is a plate. On a plate, 0 degrees along the load, the pull or the loading direction is the axis the message's in-plane load runs along: the one it names with the load, or the one across the straight edge it acts on. Loads along both axes make the reference "both", which is refused as before. On a coupon the load is the length whatever the message calls it, so a coupon pulled along x has its x along the length. `x_along_length` holds the same rule for a message whose x runs along the load. 0 degree plies along the load or an axis, and "0° in the loading direction", are read too. The page's patterns read the same table (`lib/angle-axis.ts`).
+
+**Evidence.** `cd api && uv run pytest tests/test_proposal_thickness_and_angles.py tests/test_planner_layup_axis.py`; `npx tsx --test tests/angle-axis.test.ts`.

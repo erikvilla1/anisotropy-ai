@@ -2,6 +2,8 @@
  * the API with the joint the page holds (`POST /v1/workspace/joint-plans`) and shown on a plan's card; a question of the result the page
  * holds is answered from the engine's answer by the page's own patterns, model or not. With no model, a sentence the patterns do not read
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
+import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
+import { askedStep, askedStress } from "./asked-stress";
 import { shown, unitText } from "./repair";
 import { aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, positionSaid, type JointPlace,
   type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
@@ -229,6 +231,23 @@ const force = (report: JointReport) => unitText(report.units.force);
 const onWidth = (report: JointReport): string[] => { const totals = jointTotals(report); return totals ? [`${totals}.`] : []; };
 const stress = (report: JointReport) => unitText(report.units.stress);
 
+/** "Is the elastic limit more than twice the load?": the limit is what is asked to be over, so Yes means within it. */
+const LIMIT_OVER = /\blimit\b(?:\s+load)?\s+(?:still\s+)?(?:be\s+)?(?:more\s+than|exceed\w*|past|beyond|above|over|higher\s+than|greater\s+than)\b/i;
+
+/** The load a question of the limit is judged at (amendment 17): the one stated on the joint, or the one the question names, a load per
+ * width or a multiple of the load stated. `words` says the multiple; `unlike` a load of another kind, which is not compared. */
+function loadAsked(question: string, report: JointReport): { load: number | undefined; words: string | null; unlike: string | null } {
+  const stated = report.adhesives[0].at_load?.load, unit = unitOfLoad(force(report));
+  const level = askedLevel(question), quantities = level.quantities.filter((q) => q.dimension !== "length");
+  if (!quantities.length && level.words === null) return { load: stated, words: null, unlike: null };
+  const asked = { ...level, quantities }, size = unit ? unit[2] : NaN;
+  if (level.of !== null && level.times !== 1) return { load: undefined, words: null, unlike: levelWords(asked) };
+  const [one] = quantities;
+  if (quantities.length === 1 && one.dimension === unit?.[1]) return { load: (one.base / size) * level.times, words: level.safety ? `with ${level.words}` : null, unlike: null };
+  if (quantities.length) return { load: undefined, words: null, unlike: levelWords(asked) };
+  return level.times === 1 ? { load: stated, words: null, unlike: null } : { load: stated === undefined ? undefined : Math.abs(stated) * level.times, words: level.words, unlike: null };
+}
+
 /** The state an adhesive is answered in: under the load stated, else at its elastic limit load; at its elastic limit first when the
  * question asks there (`limit`). */
 function stateOf(report: JointReport, index: number, limit = false): { state: JointState; at: string } | null {
@@ -329,11 +348,48 @@ export function withPlaceAsked<T extends { stations?: { divisions?: number; at?:
   return places.length ? { ...joint, stations: { ...(joint.stations ?? {}), at: places } } : null;
 }
 
+/** Whether a question of the largest stress is of an adherend's own, which the shear-lag answer does not give: a stress along it or in
+ * its plies, or one "in" an adherend by its name (amendment 18). */
+function asksAdherendStress(question: string, report: JointReport): boolean {
+  const text = question.toLowerCase();
+  if (!/\bstress(?:es)?\b/.test(text) || /\b(?:shear|tau|adhesive|bond\w*|glue)\b/.test(text)) return false;
+  const words = [report.adherends.load_in, report.adherends.load_out].flatMap((name) => (name ?? "").toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((w) => !["load", "left", "right", "with", "part"].includes(w));
+  const asked = askedStress(text);
+  return /\b(?:normal|axial|membrane|direct|tensile|compressive|bending)\s+stress/.test(text) || (!!asked && !!(asked.component || asked.plies || asked.angles))
+    || new RegExp(`\\b(?:in|of|on|within|through)\\s+(?:the\\s+|each\\s+|either\\s+|both\\s+)?(?:[\\w-]+\\s+)?(?:${["adherends?", "laminates?", "pl(?:y|ies)", "skins?", "straps?", "doublers?", "titanium", "steel", "alumini?um", "metal", "composite", ...words].join("|")})\\b`).test(text);
+}
+
+/** The largest shear stress of one step, from the engine's values along it (amendment 18). */
+function stepPeak(state: JointState, step: number): { x: number; shear: number; at?: number } | null {
+  const from = state.boundaries[step - 1], to = state.boundaries[step];
+  if (!from || !to) return null;
+  const inside = state.curve.filter((p) => p.x >= from.x - 1e-9 && p.x <= to.x + 1e-9);
+  if (!inside.length) return null;
+  const top = inside.reduce((a, b) => (Math.abs(b.shear) > Math.abs(a.shear) ? b : a));
+  // its position on the engineer's own axis, between the step's two ends
+  return { ...top, ...(from.at !== undefined && to.at !== undefined ? { at: from.at + ((to.at - from.at) * (top.x - from.x)) / (to.x - from.x) } : {}) };
+}
+
 /** A question of the result answered from the engine's answer (`asks`), or the answer whole. */
 export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
   if (asks === "outside") return { kind: "answer", heading: "Not in this calculation", asks, lines: [JOINT_IS, "It leaves out:", ...JOINT_LEAVES_OUT] };
   if (!report) return { kind: "help", heading: "No answer yet", lines: ["The joint is answered once every value it needs is in the model tree."] };
   const several = report.adhesives.length > 1;
+  if (asks === "peak" && asksAdherendStress(question, report)) {
+    return { kind: "answer", heading: "The adherends' own stress is not in this answer", asks,
+      lines: ["This calculation gives the adhesive's shear stress and each adherend's load per unit width.", "Ask “what force does each adherend carry?” and divide by its thickness there for its average stress."] };
+  }
+  const steps = stateOf(report, 0)?.state.boundaries.length ?? 0;
+  const inStep = asks === "peak" && steps > 1 ? askedStep(question, steps - 1) : null;
+  if (inStep !== null) {
+    if (inStep < 1 || inStep >= steps) return { kind: "answer", heading: `There is no step ${inStep}`, asks, lines: [`The joint has ${steps - 1} step${steps === 2 ? "" : "s"}.`] };
+    const each = report.adhesives.map((a, i) => ({ name: adhesiveName(a, i), found: stateOf(report, i) }))
+      .flatMap(({ name, found }) => { const top = found && stepPeak(found.state, inStep); return top ? [{ name, top, at: found.at }] : []; });
+    const said = (e: (typeof each)[number]) => `${shown(Math.abs(e.top.shear))} ${stress(report)}`;
+    if (each.length) return { kind: "answer", heading: several ? `The largest shear stress in step ${inStep}` : `${said(each[0])}, in step ${inStep}`, asks,
+      lines: several ? each.map((e) => `${e.name}: ${said(e)} at ${positionSaid(e.top, report)}, ${e.at}`)
+        : [`The largest shear stress in that step's adhesive, at ${positionSaid(each[0].top, report)}, ${each[0].at}, by hand.`] };
+  }
   if (asks === "peak") {
     if (!several) {
       const found = stateOf(report, 0);
@@ -360,11 +416,14 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
         + `${report.adhesives.length > 2 && aboveLowestLine(a, report) ? `; ${aboveLowestLine(a, report)}` : ""}`}`)
       : report.adhesives.flatMap((a) => (beside(a) ? [`The elastic limit is ${beside(a)}.`] : []));
     if (!limits.length) return { kind: "answer", heading: "No elastic limit: no shear strength is stated", asks, lines: [`${jointHeadline(report)}.`] };
-    const load = report.adhesives[0].at_load?.load;
+    // the load the question names is the one judged ("at twice the load", "is 400 N/mm more than it can take?", amendment 17); one
+    // that cannot be compared gets the limit and neither Yes nor No
+    const judged = loadAsked(question, report), load = judged.load;
     const elastic = limits.every((a) => load === undefined || Math.abs(load) <= Math.abs(a.elastic_limit_load!));
-    const at = load === undefined ? "" : `${shown(Math.abs(load))} ${force(report)}`;
+    const at = load === undefined ? "" : `${shown(Math.abs(load))} ${force(report)}${judged.words ? `, ${judged.words}` : ""}`;
+    const past = OVER.test(question) && !LIMIT_OVER.test(question);
     const heading = YES_NO.test(question.trim()) && load !== undefined && limits.length === report.adhesives.length
-      ? (OVER.test(question) ? (elastic ? `No, ${at} is within the elastic limit` : `Yes, ${at} is past the elastic limit`)
+      ? (past ? (elastic ? `No, ${at} is within the elastic limit` : `Yes, ${at} is past the elastic limit`)
         : elastic ? `Yes, ${several ? "every adhesive stays" : "it stays"} elastic at ${at}` : `No, ${several ? "not every adhesive is" : "it is not"} elastic at ${at}`)
       : several ? "Each adhesive's elastic limit load" : `${shown(Math.abs(limits[0].elastic_limit_load!))} ${force(report)}, the elastic limit load`;
     // "which gives the higher load?" is answered by naming that adhesive first (criterion 1), and with several the highest is always
@@ -392,7 +451,7 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
     const keptSaid = kept ? kept[0].toUpperCase() + kept.slice(1) : null;
     const chosen = keptSaid && CHOOSE.test(question) && !named ? keptSaid : null;
     return { kind: "answer", heading: named ? named[0].toUpperCase() + named.slice(1) : chosen ?? heading, asks,
-      lines: [`${jointHeadline(report)}.`, ...onWidth(report), ...(keptSaid && !chosen ? [`${keptSaid}.`] : []), ...highest, ...each, NOT_A_STRENGTH] };
+      lines: [...(judged.unlike ? [`Not compared at ${judged.unlike}: give the load in ${force(report)} to compare it with the limit.`] : []), `${jointHeadline(report)}.`, ...onWidth(report), ...(keptSaid && !chosen ? [`${keptSaid}.`] : []), ...highest, ...each, NOT_A_STRENGTH] };
   }
   if (asks === "place") return jointPlaceAnswer(report, question); // the engine's answer with the place asked for (`withPlaceAsked`)
   if (asks === "steps") {

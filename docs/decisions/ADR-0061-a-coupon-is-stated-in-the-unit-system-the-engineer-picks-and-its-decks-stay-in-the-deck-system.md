@@ -104,3 +104,16 @@ The founder chose it on 2026-12-09 (decision card, option "Convert it and show b
 **Decision.** Where a model reads, a message with a value whose units are of the coupon's own family (US or SI) goes to it (`readsIntoRows` in `lib/chat-route.ts`). A switch asked for in words, and a message whose sizes and loads are all in the other family, are handled as before. With no model nothing changes.
 
 **Evidence.** `npx tsx --test tests/plan-route.test.ts`: psi on in-ksi and ksi on in-psi go to the model; "use psi" and a size in mm do not. `api/tests/test_plate_proposals.py`: a sine pressure in psi is kept in ksi. The real-model check of the plate bank: no evidence yet.
+
+## Amendment 4, 2026-12-22 (a unit is read by its own name; not yet confirmed by the founder)
+
+**Context.** A pressure in N/mm² or kN/m² was refused, though it is a MPa or a kPa by definition. A part's force in kip, kgf or MN was refused too, and a pressure in atm. "mN" and "mPa" were compared in lower case and so could be read as MN and MPa, a billion times larger.
+
+**Options.**
+1. Refuse and ask the engineer to convert. Rejected: the hand conversion this record removes.
+2. Add each spelling to every planner's table. Rejected: the same unit would be listed in several places.
+3. Read a force over an area by its own unit's name in the one place text is compared (chosen).
+
+**Decision.** `proposals._plain` reads N/mm² as MPa, kN/mm² as GPa, N/m² as Pa and kN/m² as kPa, however the square is written. A part's force may be in N, kN, MN, lbf, kip or kgf, and its pressure also in ksi and atm, by exact factors (`part_planner.FORCE_UNITS`, `PRESSURE_UNITS`). "mN" and "mPa" name no unit, so a value in one is refused, never read as a million.
+
+**Evidence.** `cd api && uv run pytest tests/test_numbers_read.py`.

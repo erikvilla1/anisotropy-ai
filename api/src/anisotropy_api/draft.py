@@ -38,7 +38,7 @@ from .planner import (Checked, Planned, _nullable, _quote_reason, _unread, _valu
                       shown_numbers)
 from .planner_kinds import _count, _first_error, _number, _step
 from .account import LENGTH_MM, list_markers
-from .proposals import COUPON_UNITS, UNREAD_REASONS, X_ALONG_LENGTH, _plain, unit_named
+from .proposals import COUPON_UNITS, UNREAD_REASONS, _plain, unit_named, x_along_length
 from .schemas import RepairShapeChange, ShapeChange
 
 WING_CHOICES = setup_tools.REPO / "lib" / "wing-choices.json"
@@ -603,7 +603,7 @@ def size_axis_reason(template: str, change: dict[str, Any], quote: str, sentence
     if len(axes) != 1:
         return None
     axis = axes.pop()
-    if X_ALONG_LENGTH.search(_plain(sentence)):
+    if x_along_length(_plain(sentence), template == "plate"):
         axis = "y" if axis == "x" else "x"
     size = AXIS_SIZE[axis]
     if change["size"] == size:
