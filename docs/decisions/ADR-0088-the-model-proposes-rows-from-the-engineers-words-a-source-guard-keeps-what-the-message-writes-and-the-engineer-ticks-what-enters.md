@@ -348,6 +348,13 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_6.py`.
 
+## Amendment 21, 2026-12-22 (the outside plies and the one between; not yet confirmed by the founder)
+
+**Context.** A layup told as a pair of outside layers with one more between was no layup to `_group_layup`: the place of the inner ply stood after its noun, and its count was only the singular. A line of one ply's constants was also read as the laminate's total.
+
+**Decision.** `_GROUP` reads a ply's place after its noun as well (between, in the middle, on the outside), a single ply named with no count is one, and a count of one is never the laminate's total.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_7.py`. The real-model check of the planner and draft banks: no evidence yet.
 ## Amendment 22, 2026-12-22 (0 degrees along the load is the way the load runs; not yet confirmed by the founder)
 
 **Context.** A plate's layup said "with 0° along the load" was always counted from y, the length. A plate may be pulled across its width: with the right edge pulled along x, [0/90/90/0] was entered as written and its plies lay a quarter turn off. (Amendment 21 is on a branch not merged when this was written.)

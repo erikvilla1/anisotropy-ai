@@ -219,3 +219,10 @@ No number is computed in the page, and no model reads or writes any of this.
 **Decision.** `lib/asked-stress.ts` reads the direction, the sign, the plies by number or by angle, and the step. A compression asked for is the most negative value, and is said to be none where no value is negative. An unsigned 45 is both +45 and -45; a bare number is an angle only where it is 0, 30, 45, 60 or 90. An angle the laminate does not have is refused with those it has.
 
 **Evidence.** `npx tsx --test tests/asked-stress.test.ts tests/result-question.test.ts`.
+## Amendment 15, 2026-12-22 (whether the elements or the theory suit the part is the trust question; not yet confirmed by the founder)
+
+**Context.** A problem ended by asking whether its elements suit so thin a part, and an earlier one whether to believe the model and what error to expect. Neither was read as the trust question.
+
+**Decision.** `TRUST` in `lib/trust-answer.ts` and `TRUST_ASKED` in the part planner also read whether shell, plate, solid or finite elements, their theory or model are adequate, suitable, valid and the like, whether something can be believed, and how large an error is.
+
+**Evidence.** `npx tsx --test tests/trust-answer.test.ts`, `cd api && uv run pytest tests/test_plate_unseen_words_7.py`. The real-model check of the planner and draft banks: no evidence yet.

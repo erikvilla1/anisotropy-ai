@@ -1426,7 +1426,13 @@ def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str
         if not _asks_here(sentence, found):
             continue
         ended = CLAUSE_END.search(sentence, found.end())
-        stop = reached = ended.start() if ended else len(sentence)
+        if ended and sentence[found.end():ended.start()].strip() == "" and sentence[ended.start()] == ":":
+            # a label ("Support: ...", "Find: ..."): what is asked, or only told, is the words under it, up to the next blank line, so a
+            # step taking any of them has planned it (ADR-0144 amendment 29)
+            blank = re.search(r"\S[^\S\n]*\n[^\S\n]*\n", sentence[ended.end():])
+            stop = reached = ended.end() + blank.start() + 1 if blank else len(sentence)
+        else:
+            stop = reached = ended.start() if ended else len(sentence)
         if any(start < stop and found.start() < end for start, end in spans):  # a step or the words not read take some of the clause
             continue
         clause = sentence[found.start():stop].strip()
@@ -1458,10 +1464,13 @@ THROUGH_THICKNESS = re.compile(r"\b(?:through|across|over)\s+(?:the\s+|its\s+)?(
                                r"(?:upper|top)\s+(?:face|side|surface|skin)\b"
                                r"|\bbetween\s+(?:the\s+|its\s+)?(?:upper|top)\s+(?:face|side|surface|skin)\s+and\s+(?:the\s+|its\s+)?"
                                r"(?:lower|bottom|under)\s*(?:face|side|surface|skin)\b"
-                               r"|\b(?:at|for)\s+(?:any|every|each|all)\s+(?:values?\s+of\s+)?z\b(?!\s*=)")
+                               r"|\b(?:at|for)\s+(?:any|every|each|all)\s+(?:values?\s+of\s+)?z\b(?!\s*=)"
+                               # the whole of it said with another word before it (ADR-0101 amendment 17)
+                               r"|\b(?:for|throughout|along|in)\s+(?:the\s+|its\s+)?(?:whole|full|entire|complete)\s+(?:\w+'?s?\s+)?(?:thickness|depth)\b"
+                               r"|\bthroughout\s+(?:the\s+|its\s+)?(?:thickness|depth)\b")
 HEIGHT_TILT = {1: 5, 2: 4}
 # a sentence that opens on every edge of the plate (ADR-0101 amendment 15)
-EVERY_EDGE = re.compile(r"\s*(?:(?:along|on|at|for|over)\s+)?(?:each|every|all(?:\s+(?:four|the))?|both)\s+(?:of\s+the\s+)?(?:four\s+)?"
+EVERY_EDGE = re.compile(r"\s*(?:(?:along|on|at|for|over)\s+)?(?:each|every|any|an?|all(?:\s+(?:four|the))?|both)\s+(?:of\s+the\s+)?(?:four\s+)?"
                         r"(?:edges?|sides?|boundar(?:y|ies)(?:\s+lines?)?)\b")
 EDGES = ("Edge-Left", "Edge-Right", "Edge-Bottom", "Edge-Top")
 

@@ -139,3 +139,11 @@
 **Decision.** `lib/draft.ts` PLATE also takes a skin, sheet or laminate said to be flat, rectangular or square. `draft.size_axis_reason` reads the axis named in brackets just after the size its quote gives, and `SIZE_AXIS` takes "x axis" as well as "x direction".
 
 **Evidence.** `npx tsx --test tests/draft.test.ts`; `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.
+
+## Amendment 8, 2026-12-22 (a flat rectangular part of plies is a plate whatever its use calls it; not yet confirmed by the founder)
+
+**Context.** A statement of a flat rectangular laminate named only by its use went to the part page, as two before it had. There the request spent its cost limit before the layup was planned. Amendment 7 added names one at a time, and a use can have any name.
+
+**Decision.** `isPlate` in `lib/draft.ts` drafts a plate from its shape: one sentence says two of flat, rectangular or square, and a size by a size; the statement names plies; and it names nothing the template does not draw (a stiffener, a bend, a duct, several holes) nor a specimen. The first draft's template says a plate may go by any name. `statesValues` counts a pressure in Pa or kPa as a value.
+
+**Evidence.** `npx tsx --test tests/draft.test.ts`. Asked offline of the plate statements of the earlier checks with their nouns taken out, about half are now drafted; the rest give their size and shape in separate sentences and are offered the sections as before. The real-model check of the planner and draft banks: no evidence yet.

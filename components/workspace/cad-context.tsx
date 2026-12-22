@@ -6,7 +6,7 @@ import { setupKey } from "@/lib/model-versions";
 import { followInBrowser, rowsAfterApply, shownNow, switchedSince } from "@/lib/step-apply";
 import { stepKeptWords } from "@/lib/step-file";
 import { StudioError } from "@/lib/studio-api";
-import { blankForm, DOGBONE_TEST, PLATE_TEST, UNIT_SYSTEMS, withTest } from "@/lib/studio-form";
+import { asPlate, blankForm, DOGBONE_TEST, UNIT_SYSTEMS, withTest } from "@/lib/studio-form";
 import { browserStorage, useProject } from "@/components/studio/project-context";
 
 /** A change waiting to be applied: what it is, who asked for it (the engineer on the page, or the assistant from a sentence) and the sentence. */
@@ -169,7 +169,7 @@ export function CadProvider({ children }: { children: ReactNode }) {
     // the coupon is the D3039 tension coupon the template names, on a page that offers every test as on one that offers it alone
     setForm((was) => {
       const f = units && UNIT_SYSTEMS.includes(units) && units !== was.units ? blankForm(units) : was;
-      return template === "plate" ? withTest(f, PLATE_TEST).form : f.test.trim() ? f : withTest(f, DOGBONE_TEST).form;
+      return template === "plate" ? asPlate(f) : f.test.trim() ? f : withTest(f, DOGBONE_TEST).form;
     });
   }, [project.analysis, versions, setAnalysis, setForm]);
 
