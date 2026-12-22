@@ -266,3 +266,11 @@ The step's line says how the question was read, after it ("(read as: the elastic
 **Decision.** A step named is answered with the largest of the engine's values along that step. A stress in an adherend, along it or in its plies, is said not to be in this answer, with the force per unit width it does give.
 
 **Evidence.** `npx tsx --test tests/asked-stress.test.ts tests/joint-chat.test.ts`.
+
+## Amendment 19, 2026-12-22 (the answer says what of it is still the example's, and when the last message changed nothing; not yet confirmed by the founder)
+
+**Context.** As on the repair's page ([ADR-0135](ADR-0135-a-stepped-patch-repair-is-worked-on-a-page-of-its-own-under-fea-by-hand-on-every-change-and-as-a-solved-slice-on-request-and-its-report-is-a-page-laid-out-for-paper.md) amendment 2): a joint stated in words whose plan was refused left the example joint's elastic limit on the page, unlabelled.
+
+**Decision.** The same two lines above the joint's headline, on the card and in the right column. The parts named are the adherends' moduli, the steps, the adhesive and the load.
+
+**Evidence.** `npx tsx --test tests/worked-with.test.ts`; `tests/browser/joint.spec.ts` plays a refused plan, then an approved one, and reads the lines come and go.

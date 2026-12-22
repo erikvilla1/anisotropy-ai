@@ -13,6 +13,7 @@ import { DetailsToggle, Slot, useCanvasSlots, ViewMenu } from "./canvas-slots";
 import { RepairModel3D, type RepairColour, type RepairLook } from "./repair-model-3d";
 import { showPanel } from "./panels/step-panel";
 import { pliesUnderWay, useRepair } from "./repair-context";
+import { AnswerBasis } from "./answer-basis";
 import { BondResults, Limits, LapTable, PliesResults, SizesTable, SliceResults } from "./repair-details";
 import { BondChart, ForceChart, HeldCurve, LetGoChart, LoadCurve, sliceCaption, SliceDrawing, SliceLegend } from "./repair-drawings";
 
@@ -41,7 +42,7 @@ export function RepairStage() {
 function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boolean; problem: string }) {
   const { report, views, needs } = answer;
   const { solve, solveStale, solving, solveSlice, solveProblem, bond, bondStale, following, followBond, bondProblem, bondNeeds,
-    plies, pliesFiner, pliesSettle, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies } = useRepair();
+    plies, pliesFiner, pliesSettle, pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, basis } = useRepair();
   const slots = useCanvasSlots();
   const words = answerWords(report);
   const slice = solve?.report ?? null;
@@ -207,6 +208,7 @@ function Answer({ answer, stale, problem }: { answer: RepairAnswer; stale: boole
       {/* the verdict under the project's stages (results plan, slice 2), from the most complete run made for the repair as it is; the
           hand calculation's answer in full opens the details */}
       <Slot name="project">
+        <AnswerBasis lines={basis} />
         <CardVerdictLine stale={stale} verdict={repairVerdict(report, { slice: solveStale ? null : slice, bond: bondStale ? null : run, plies: pliesStale ? null : carried })} />
       </Slot>
       <Slot name="answer">

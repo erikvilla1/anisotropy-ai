@@ -6,6 +6,7 @@ import {
   EXAMPLE_JOINT, JOINT_STORAGE_KEY, readKeptJoint, withAdhesiveAdded, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue,
   type JointAnswer, type JointCheck, type JointTable, type JointValue,
 } from "@/lib/joint";
+import { exampleJointSaid, unchangedSaid } from "@/lib/worked-with";
 import { browserStorage } from "@/components/studio/project-context";
 
 /** How long the page waits after the last change before it asks the engine, as the repair's page does (ADR-0135). */
@@ -40,6 +41,10 @@ export type JointContextValue = {
   checked: { check: JointCheck; current: boolean } | null;
   /** A check as it ends, with the joint it was run on. */
   setChecked(check: JointCheck, joint: JointTable): void;
+  /** What the answer is worked with where that is not all the engineer's, in words (`AnswerBasis`, ADR-0184 amendment 19): the chat's
+   * last request ended with nothing applied and the joint is still the one it was asked on, and what is still the example's. */
+  basis: (string | null)[];
+  setUnchanged(on: JointTable | null): void;
 };
 
 const JointContext = createContext<JointContextValue | null>(null);
@@ -59,6 +64,8 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
   const loaded = useRef(false);
   const [checked, setCheckedState] = useState<{ check: JointCheck; on: string } | null>(null);
   const setChecked = useCallback((check: JointCheck, on: JointTable) => setCheckedState({ check, on: JSON.stringify(on) }), []);
+
+  const [unchangedOn, setUnchanged] = useState<JointTable | null>(null);
 
   useEffect(() => { // after the first paint, so the server's page and the browser's first one agree
     let kept = null;
@@ -97,6 +104,7 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
     apiBaseUrl, joint, title, revision, answer, working, problem, setChecked,
     checked: checked ? { check: checked.check, current: checked.on === JSON.stringify(joint) } : null,
     stale: answer !== null && answered !== joint,
+    basis: [unchangedOn === joint ? unchangedSaid("joint") : null, exampleJointSaid(joint)], setUnchanged,
     setTitle: (next) => { setTitleState(next); setKeep(true); },
     setValue: (path, v) => change((j) => withValue(j, path, v)),
     addStep: () => change(withStepAdded, true),
