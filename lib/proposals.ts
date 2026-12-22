@@ -28,14 +28,21 @@ const UNREAD_WORDS: Record<UnreadPart["reason"], string> = {
   refers_back: "each message is read on its own, so say the whole change",
   not_read: "a step could not read it as written: set it on the page or say it again, and nothing runs without it",
   past_job: "nothing is copied from a past job, so write out what you want here",
+  not_planned: "this plan does not answer it; ask it on its own once this is worked",
 };
 export type UnreadLine = { quote: string; words: string };
+/** The most of an unread quote a card shows: a whole paragraph is known by its opening (ADR-0144 amendment 33). */
+const QUOTE_SHOWN = 160;
+const shortened = (quote: string) => quote.length <= QUOTE_SHOWN ? quote : `${quote.slice(0, QUOTE_SHOWN).replace(/\s+\S*$/, "")} …`;
+/** What was asked and a plan does not answer, which its card keeps saying once it is approved and done: the answer beside it is not all
+ * that was asked (ADR-0144 amendment 33). The other lines are choices to make before the approval. */
+export const leftUnanswered = (parts: UnreadPart[]): UnreadPart[] => parts.filter((p) => p.reason === "not_planned");
 /** A ply's properties through the thickness, which no page uses: each ply is taken in plane stress (ADR-0088 amendment 9). The transverse
  * shear moduli G13 and G23 are not among them: a shell takes them. */
 const THROUGH_THICKNESS = /(?<![a-z0-9])(?:e3|e33|nu13|nu23|ν13|ν23|v13|v23)(?![a-z0-9])/i;
 const IN_PLANE = /(?<![a-z0-9])(?:e1|e2|e11|e22|g12|g13|g23|nu12|ν12|v12)(?![a-z0-9])/i;
 export const NOT_USED_THROUGH = "not used: each ply is taken in plane stress, which needs no modulus or Poisson's ratio through the thickness";
-export const unreadLines = (parts: UnreadPart[]): UnreadLine[] => parts.map((p) => ({ quote: p.quote,
+export const unreadLines = (parts: UnreadPart[]): UnreadLine[] => parts.map((p) => ({ quote: shortened(p.quote),
   words: p.reason === "not_offered" && THROUGH_THICKNESS.test(p.quote) && !IN_PLANE.test(p.quote) ? NOT_USED_THROUGH : UNREAD_WORDS[p.reason] }));
 /** What a card that makes the coupon a plate says of the words it could not set yet (ADR-0088 amendment 9): once the plate is applied the
  * message is read again, and the plate's edges and face take the supports and loads a coupon has no place for. */

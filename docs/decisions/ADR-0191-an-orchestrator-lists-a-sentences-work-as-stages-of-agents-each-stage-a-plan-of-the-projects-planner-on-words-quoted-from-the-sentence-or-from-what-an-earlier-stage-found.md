@@ -445,3 +445,12 @@ Known limit: the rule reads quantities as amendment 16's check does. A statement
 
 **Evidence.** `api/tests/test_orchestrator.py`: made-up stages with a pressure in four wordings lose the Composite agent, ones with a ply's constant keep it; made-up questions keep their first ask. No evidence yet from a real model: the answer checker asks the seven questions again once this is on main.
 
+## Amendment 34, 2026-12-22 (a lone working stage is not refused for how many quotes it has; not yet confirmed by the founder)
+
+**Context.** A long problem was listed as one stage with 37 quotes, and the list was refused because a stage carries 8 at most. Amendment 28 gives a lone working stage the whole sentence, but only after the list has passed, so a request was stopped over words that were about to be replaced.
+
+**Options.** (a) Raise the cap. Rejected: a list of two or more stages still needs it. (b) Skip the count where the whole sentence replaces the quotes (chosen).
+
+**Decision.** `check_stages(..., whole=True)`, as `make_stages` calls it, does not count the quotes of a lone stage that works; a quote that is not the sentence's words still refuses the list, so the lister reads it again. A stage that only reads, and every list of two stages or more, is held to them as before.
+
+**Evidence.** `api/tests/test_plans_stand.py`, `api/tests/test_orchestrator.py`.
