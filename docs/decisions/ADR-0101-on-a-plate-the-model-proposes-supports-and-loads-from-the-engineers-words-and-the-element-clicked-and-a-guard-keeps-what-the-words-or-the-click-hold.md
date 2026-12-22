@@ -265,6 +265,13 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.
 
+## Amendment 17, 2026-12-22 (a hold for the whole thickness, said of any side; not yet confirmed by the founder)
+
+**Context.** A support told as what a side may not do, for the full thickness, was held at the mid-surface only: the words before the thickness were read as through, across or over, and the next sentence only when it opened with each, every or all edges.
+
+**Decision.** `THROUGH_THICKNESS` also reads for, along, in or throughout the whole, full, entire or complete thickness, and `EVERY_EDGE` a sentence that opens with a, an or any edge or side.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_7.py`. The real-model check of the planner and draft banks: no evidence yet.
 ## Amendment 18, 2026-12-22 (a load's number is read whole; not yet confirmed by the founder)
 
 **Context.** "Pull the right edge with 1,200 N" was read by the page's own patterns as 1.2 N, or split at the comma.

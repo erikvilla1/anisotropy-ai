@@ -194,3 +194,8 @@ test("a value in another unit of the coupon's own family goes to the model with 
   assert.equal(routeMessage("use psi", state({ form: inches })).route === "model", false); // a switch asked for is still the chat's own
   assert.equal(routeMessage("the plate is 200 mm by 300 mm", state({ form: inches })).route === "model", false); // the other system is not
 });
+
+test("a run asked in a sentence of its own after the setup is a plan (ADR-0144 amendment 29)", () => {
+  for (const text of ["Support: every side is clamped. Load: 2 kPa on the face. Solve it.", "clamp the bottom edge\nrun the analysis"]) assert.equal(asksPlan(text, plate), true, text);
+  assert.equal(asksPlan("Support: every side is clamped. Load: 2 kPa on the face.", plate), false);
+});
