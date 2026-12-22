@@ -34,9 +34,9 @@ import part_start_bank  # noqa: E402
 import report_bank  # noqa: E402
 import size_study_bank  # noqa: E402
 import verification_bank  # noqa: E402
-from assistant_live_common import JUDGE_MODEL, VERDICTS, OverBudget, Spend, Store, judge_request, key_of, reply, resolve  # noqa: E402
+from assistant_live_common import JUDGE_MODEL, VERDICTS, OverBudget, Spend, Store, judge_request, key_of, reply, resolve, site_model  # noqa: E402
 
-READERS_MODEL = "claude-opus-5-5"  # the hosted site's (ANISOTROPY_ASSISTANT_MODEL there)
+READERS_MODEL = site_model()  # the hosted site's (wrangler.jsonc)
 CLIENT_MODEL = "claude-sonnet-5-5"  # stands in for an engineer's own assistant on the MCP server
 
 

@@ -128,7 +128,8 @@ STEPS: tuple[Tool, ...] = (
          words='Hold a region of the plate in the directions given; it takes the place of the hold the region had.',
          takes={'region': 'the region, by name',
                 'dofs': 'the directions held, each once: 1, 2, 3 along x, y, z and 4, 5, 6 about them; clamped, fixed or built-in is all '
-                        'six; pinned is 1, 2 and 3'}),
+                        'six; pinned is 1, 2 and 3; simply supported is 3 alone, and never pinned, with 1 or 2 only where the sentence '
+                        'itself also holds the edge along x or y'}),
     Tool(group=GROUP, name='move', kind='changes', fits=('plate',), doors=PLANNER, carries='move',
          words='Move a region by a set amount along one direction, or turn it about one.',
          takes={'region': 'the region, by name',

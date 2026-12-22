@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT / "api" / "src"))
 
 from assistant_live_common import Spend  # noqa: E402
 
-MODEL = "claude-opus-5-5"  # the hosted site's
+MODEL = "claude-opus-5-5"  # the Opus the Claude API offers fast mode on; the site's, Claude Opus 5.6, has none there (ADR-0225 amendment 2)
 # A made-up statement of the shape engineers write: a flat panel, its ply data, a support, a load and the values asked.
 SENTENCE = ("A flat panel 200 mm by 80 mm, [0/45/-45/90]s of a tape 0.125 mm per ply, E1 140 GPa, E2 10 GPa, G12 5 GPa, v12 0.3, "
             "Xt 1900, Xc 1200, Yt 50, Yc 200, S 80 MPa. Clamp the short edge at x = 0 and push the other short edge up with 20 N spread "

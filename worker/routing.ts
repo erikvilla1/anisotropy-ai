@@ -56,12 +56,18 @@ export const CONTAINER_VARIABLES = [
 
 export type ContainerVariable = (typeof CONTAINER_VARIABLES)[number];
 
+/** The site's language model (`wrangler.jsonc` "vars", ADR-0121 amendment 19). A name of its own, because a variable may not share a
+ * secret's name: the model was the secret `ANISOTROPY_ASSISTANT_MODEL` before, and may still be set. The variable wins. */
+export const SITE_MODEL_VARIABLE = "ANISOTROPY_SITE_MODEL";
+
 export function containerEnvironment(env: object): Record<string, string> {
   const out: Record<string, string> = {};
   for (const name of CONTAINER_VARIABLES) {
     const value: unknown = Reflect.get(env, name);
     if (typeof value === "string" && value.trim() !== "") out[name] = value;
   }
+  const model: unknown = Reflect.get(env, SITE_MODEL_VARIABLE);
+  if (typeof model === "string" && model.trim() !== "") out.ANISOTROPY_ASSISTANT_MODEL = model.trim();
   return out;
 }
 
