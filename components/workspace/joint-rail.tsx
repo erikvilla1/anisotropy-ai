@@ -103,7 +103,7 @@ function Adhesives() {
   const { joint, addAdhesive, removeAdhesive } = useJoint();
   return (
     <>
-      <p className="studio-hint">Each adhesive is worked on its own, on the same joint. With its shear strength, its elastic limit load is worked out.</p>
+      <p className="studio-hint">Each adhesive is worked on its own, on the same joint. With its shear strength, its elastic limit load is worked out; with its plastic strain too, the load it fails at.</p>
       {joint.adhesives.map((_, k) => (
         <fieldset key={k} className="ws-question joint-adhesive" data-testid="joint-adhesive">
           <legend>Adhesive {k + 1}</legend>
@@ -112,6 +112,8 @@ function Adhesives() {
             { path: `adhesives.${k}.shear_modulus`, label: "Shear modulus", unit: "stress" },
             { path: `adhesives.${k}.thickness`, label: "Bondline thickness", unit: "length" },
             { path: `adhesives.${k}.shear_strength`, label: "Shear strength", unit: "stress", optional: true },
+            { path: `adhesives.${k}.plastic_strain`, label: "Plastic shear strain", optional: true,
+              hint: "What it takes past its elastic limit before it fails, as a ratio: 0.5 is 50 %." },
           ]} />
           {joint.adhesives.length > 1 ? (
             <button type="button" className="studio-text-button" onClick={() => removeAdhesive(k)} data-testid="joint-adhesive-remove"><Minus size={14} aria-hidden="true" /> Remove adhesive {k + 1}</button>

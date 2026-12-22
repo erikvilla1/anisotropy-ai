@@ -441,3 +441,37 @@ test("a check of the hand answer by the solid model is planned with what the sen
   expect(bannedIn(await chat.innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("an adhesive with a plastic strain is worked to the load it fails at: the headline, its yielded lengths, its strain and the three states", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const YIELDS = read("example-yields"), PAST = read("example-past-failure");
+  const sent = await playJoints(page, () => null, (body) => {
+    if (!body.joint?.adhesives?.[0]?.plastic_strain) return LOADED;
+    return (body.joint.applied as { load: number }).load > 1000 ? PAST : YIELDS;
+  });
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await expect(page.getByTestId("joint-basis-failure")).toHaveCount(0);
+  await expect(page.getByTestId("joint-strain-chart")).toHaveCount(0);
+  await page.getByTestId("joint-applied-load").fill("700");
+  await page.getByTestId("joint-adhesives-0-plastic-strain").fill("0.12");
+  await expect.poll(() => sent.at(-1)?.joint?.adhesives?.[0]?.plastic_strain).toBe(0.12);
+  await expect(page.getByTestId("joint-headline")).toHaveText("The adhesive has yielded at 700 N/mm but does not fail: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
+  await expect(page.getByTestId("joint-not-strength")).toContainText("Neither load is the joint's strength");
+  await expect(page.getByTestId("joint-chart").locator("[data-yielded]")).toHaveCount(2);
+  await expect(page.getByTestId("joint-strain-chart").locator("polyline")).toHaveCount(1);
+  await expect(page.getByTestId("joint-yielded")).toContainText("28 of the 32 mm is still elastic");
+  await page.getByTestId("joint-basis-failure").click();
+  await expect(page.getByTestId("joint-chart").locator("[data-yielded]")).toHaveCount(5);
+  await expect(page.getByTestId("joint-yielded")).toContainText("The largest shear strain is 0.17; the adhesive yields at 0.05 and fails at 0.17");
+  await page.getByTestId("joint-basis-limit").click();
+  await expect(page.getByTestId("joint-strain-chart")).toHaveCount(0);
+  // past the load it fails at there is no state under the load: the joint is shown where it fails, and said so
+  await page.getByTestId("joint-basis-load").click();
+  await page.getByTestId("joint-applied-load").fill("5000");
+  await expect(page.getByTestId("joint-headline")).toHaveText("The adhesive fails before 5,000 N/mm: it fails at 909.3 N/mm, and its elastic limit is 386.1 N/mm");
+  await expect(page.getByTestId("joint-basis-load")).toHaveCount(0);
+  await expect(page.getByTestId("joint-basis-failure")).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});

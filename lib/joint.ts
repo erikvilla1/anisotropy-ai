@@ -14,7 +14,9 @@ export const JOINT_UNIT_WORDS = REPAIR_UNIT_WORDS;
  * says what is missing. */
 export type JointAdherend = { modulus?: number; name?: string };
 export type JointStep = { length?: number; load_in_thickness?: number; load_out_thickness?: number; load_in_modulus?: number; load_out_modulus?: number };
-export type JointAdhesive = { shear_modulus?: number; thickness?: number; shear_strength?: number; name?: string };
+export type JointAdhesive = { shear_modulus?: number; thickness?: number; shear_strength?: number;
+  /** The shear strain it takes past its elastic limit before it fails, a ratio (amendment 21); left out, it is answered up to its elastic limit. */
+  plastic_strain?: number; name?: string };
 export type JointTable = {
   units: JointUnits;
   adherends: { load_in: JointAdherend; load_out: JointAdherend };
@@ -139,7 +141,13 @@ export type JointPlaceAnswer = { x: number; at?: number; step: number; fraction:
 /** The load a step's adhesive passes from the load-in adherend to the load-out one (amendment 4). */
 export type JointStepLoad = { step: number; load: number };
 export type JointState = { load: number; peak_shear: JointPeak; stations: JointStation[]; boundaries: JointBoundary[]; curve: { x: number; shear: number }[];
-  step_loads?: JointStepLoad[]; places?: JointPlaceAnswer[] };
+  step_loads?: JointStepLoad[]; places?: JointPlaceAnswer[];
+  /** Of an adhesive with its plastic strain stated (amendment 21): its largest shear strain and where, the lengths that have yielded, the
+   * length still elastic, and the shear strain at the curve's points. */
+  peak_strain?: JointPeak; yielded?: JointYielded[]; elastic_length?: number; strain_curve?: number[] };
+/** A length of the bond that has yielded: from and to, from the joint's start and as the engineer measures it, and how long it is. */
+export type JointYielded = { from: number; to: number; from_at: number; to_at: number; length: number };
+type Beside = { factor: number; percent: number; above: number };
 export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | null; elastic_limit_load: number | null; at_limit: JointState | null;
   /** The elastic limit load as a total on the width stated (amendment 9); absent or null with no width or no shear strength. */
   elastic_limit_total?: number | null;
@@ -148,7 +156,13 @@ export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | n
   reserve?: { factor: number; percent: number; above: number } | null;
   /** The elastic limit beside the lowest of the joint's limits (amendment 11): how many times it, what it is above it as a percentage
    * of it, and by how much; absent or null with fewer than two limits. */
-  above_lowest?: { factor: number; percent: number; above: number } | null };
+  above_lowest?: { factor: number; percent: number; above: number } | null;
+  /** With its plastic strain stated (amendment 21): the strains it takes, the load it fails at, that load as a total on the width stated,
+   * beside its elastic limit, beside the load stated and beside the lowest such load of the joint, the joint at it, and the load stated
+   * where it is past it, which has no state of its own (`at_load` is then null). */
+  strains?: { elastic: number; plastic: number; failure: number };
+  failure_load?: number; failure_total?: number | null; failure_over_limit?: Beside; failure_reserve?: Beside | null; failure_above_lowest?: Beside;
+  at_failure?: JointState; past_failure?: number | null };
 export type JointReport = {
   units: { force: string; stress: string; length: string; modulus: string };
   adherends: { load_in: string | null; load_out: string | null };
@@ -236,11 +250,22 @@ export const JOINT_IS = "Worked by hand on the stepped lap's shear-lag model: th
 /** What it leaves out, said from the start, because an elastic limit load is easily read as a strength. */
 export const JOINT_LEAVES_OUT: readonly string[] = [
   "Peel, and the bending from the offset between the two adherends' load paths",
-  "An adhesive that yields: past its elastic limit the answer no longer holds",
+  "An adhesive that yields, where its plastic strain is not stated: past its elastic limit that answer no longer holds",
+  "An adherend that yields or breaks before the adhesive does",
   "The stress peaks through the bondline's thickness at its ends",
   "Anything that changes across the width",
 ];
 export const NOT_A_STRENGTH = "The elastic limit load is where the adhesive's shear stress first reaches its strength, in this model. It is not the joint's strength: peel and yielding are not in it.";
+export const FAILURE_NOT_A_STRENGTH = "The adhesive first yields at its elastic limit, and fails where its shear strain reaches the most it takes. Neither load is the joint's strength: peel, and an adherend that breaks first, are not in them.";
+/** What the loads of an answer are not, said under them: of the elastic limit alone, or with the load the adhesive fails at beside it. */
+export const notAStrength = (report: JointReport): string => (report.adhesives.some((a) => typeof a.failure_load === "number") ? FAILURE_NOT_A_STRENGTH : NOT_A_STRENGTH);
+/** The load stated on the joint, whether or not each adhesive carries it. */
+export function loadStated(report: JointReport): number | undefined {
+  for (const a of report.adhesives) { if (a.at_load) return a.at_load.load; if (typeof a.past_failure === "number") return a.past_failure; }
+  return undefined;
+}
+/** A shear strain as it is said: the ratio, to three figures. */
+export const strainSaid = (value: number): string => shown(Math.abs(value), 3);
 
 /** An adhesive as the page names it: its own name, or its place in the list. */
 export function adhesiveName(answer: { name: string | null }, index: number): string {
@@ -277,11 +302,18 @@ export function peakPlace(peak: JointPeak, report: JointReport): string {
 export function adhesiveLine(answer: JointAdhesiveAnswer, report: JointReport): string {
   const stress = unitText(report.units.stress), force = unitText(report.units.force);
   const parts: string[] = [];
+  if (typeof answer.past_failure === "number") parts.push(`fails below the ${shown(Math.abs(answer.past_failure))} ${force} stated`);
   if (answer.at_load) parts.push(`largest shear stress ${shown(Math.abs(answer.at_load.peak_shear.value))} ${stress} ${peakPlace(answer.at_load.peak_shear, report)}`);
   if (answer.elastic_limit_load !== null) parts.push(`elastic limit ${shown(Math.abs(answer.elastic_limit_load))} ${force}`);
   else parts.push("no elastic limit: its shear strength is not stated");
+  if (typeof answer.failure_load === "number") parts.push(`fails at ${shown(answer.failure_load)} ${force}`);
+  const yielded = answer.at_load && yieldedLength(answer.at_load);
+  if (yielded) parts.push(`yielded over ${shown(yielded)} of its ${shown(report.length)} ${unitText(report.units.length)} at the load stated`);
   return parts.join("; ");
 }
+
+/** How much of the bond has yielded in a state, in the joint's unit of length; 0 where none has or the state does not say. */
+export const yieldedLength = (state: JointState): number => (state.yielded ?? []).reduce((sum, zone) => sum + zone.length, 0);
 
 /** The headline: whether the adhesives stay elastic under the load stated, and the lowest elastic limit load, naming its adhesive when
  * there are several; with no load, the lowest elastic limit load alone. */
@@ -293,11 +325,19 @@ export function jointHeadline(report: JointReport): string {
   const limit = `${shown(Math.abs(lowest.a.elastic_limit_load as number))} ${force}`;
   const several = report.adhesives.length > 1;
   const name = adhesiveName(lowest.a, lowest.i);
-  const applied = report.adhesives[0].at_load?.load;
-  if (applied === undefined) return several ? `The lowest elastic limit is ${name}'s, ${limit}` : `The adhesive's elastic limit is ${limit}`;
+  const applied = loadStated(report);
+  const worked = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => typeof a.failure_load === "number"); // to the load they fail at (amendment 21)
+  const fails = !several && worked.length ? `${shown(worked[0].a.failure_load as number)} ${force}` : null;
+  if (applied === undefined) return several ? `The lowest elastic limit is ${name}'s, ${limit}` : `The adhesive's elastic limit is ${limit}${fails ? `, and it fails at ${fails}` : ""}`;
   const load = `${shown(Math.abs(applied))} ${force}`;
+  const failed = worked.filter(({ a }) => typeof a.past_failure === "number");
+  if (failed.length) {
+    if (!several) return `The adhesive fails before ${load}: it fails at ${fails}, and its elastic limit is ${limit}`;
+    const first = failed.reduce((best, next) => ((next.a.failure_load as number) < (best.a.failure_load as number) ? next : best));
+    return `${failed.map(({ a, i }) => adhesiveName(a, i)).join(" and ")} ${failed.length === 1 ? "fails" : "fail"} before ${load}: ${failed.length === 1 ? "it" : adhesiveName(first.a, first.i)} fails at ${shown(first.a.failure_load as number)} ${force}`;
+  }
   if (Math.abs(applied) <= Math.abs(lowest.a.elastic_limit_load as number)) {
-    return several ? `Every adhesive stays elastic at ${load}: the lowest elastic limit is ${name}'s, ${limit}` : `The adhesive stays elastic at ${load}: its elastic limit is ${limit}`;
+    return several ? `Every adhesive stays elastic at ${load}: the lowest elastic limit is ${name}'s, ${limit}` : `The adhesive stays elastic at ${load}: its elastic limit is ${limit}${fails ? `, and it fails at ${fails}` : ""}`;
   }
   // with several past it, the headline says so: naming only the lowest read as if the others still held (amendment 11)
   const past = limited.filter(({ a }) => Math.abs(applied) > Math.abs(a.elastic_limit_load as number)).length;
@@ -306,6 +346,7 @@ export function jointHeadline(report: JointReport): string {
     const who = all ? (past === 2 ? "Both adhesives are" : "Every adhesive is") : `${past} of the ${report.adhesives.length} adhesives are`;
     return `${who} past ${all && past > 2 ? "its" : "their"} elastic limit at ${load}: the lowest limit is ${name}'s, ${limit}`;
   }
+  if (fails) return `The adhesive has yielded at ${load} but does not fail: its elastic limit is ${limit}, and it fails at ${fails}`;
   return `${several ? name : "The adhesive"} is past its elastic limit at ${load}: the limit is ${limit}`;
 }
 
@@ -330,6 +371,28 @@ export function reserveLine(answer: JointAdhesiveAnswer, report: JointReport): s
   return r.factor >= 1 ? `${times}: a reserve of ${shown(r.percent)} %, ${by} above it` : `${times}: the load is ${by} over it, and would come down by ${shown(Math.abs(r.percent))} % to sit at it`;
 }
 
+/** The load the adhesive fails at beside its elastic limit and beside the load stated, one sentence each (amendment 21); none where it is
+ * not worked to it. */
+export function failureLines(answer: JointAdhesiveAnswer, report: JointReport): string[] {
+  if (typeof answer.failure_load !== "number") return [];
+  const force = unitText(report.units.force), over = answer.failure_over_limit, reserve = answer.failure_reserve;
+  const out = over && answer.elastic_limit_load !== null ? [`That is ${shown(over.factor)} times its elastic limit, ${shown(Math.abs(answer.elastic_limit_load))} ${force}.`] : [];
+  if (reserve) out.push(reserve.factor >= 1 ? `It is ${shown(reserve.factor)} times the load stated, ${shown(reserve.above)} ${force} above it.`
+    : `The load stated is past it: ${shown(Math.abs(reserve.above))} ${force} over.`);
+  return out;
+}
+
+/** The lengths of a state's bond that have yielded and what is still elastic, one sentence, or null where none has (amendment 21). */
+export function yieldedSaid(state: JointState, report: JointReport): string | null {
+  const length = unitText(report.units.length), zones = state.yielded ?? [];
+  if (!zones.length) return null;
+  const SHOWN = 6; // a joint of many steps yields at many of them: the chart shades every one
+  const each = zones.slice(0, SHOWN).map((z) => `from ${shown(z.from_at)} to ${shown(z.to_at)} ${length}${zones.length > 1 ? ` (${shown(z.length)} ${length})` : ""}`);
+  const listed = zones.length > SHOWN ? `${each.join(", ")} and at ${zones.length - SHOWN} more places` : each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each[each.length - 1]}` : each[0];
+  const elastic = state.elastic_length ?? 0;
+  return `yielded ${listed}; ${elastic > 1e-9 * report.length ? `${shown(elastic)} of the ${shown(report.length)} ${length} is still elastic` : "none of it is still elastic"}`;
+}
+
 /** The loads as totals on the width stated, one line, or null with no width (ADR-0184 amendment 9): an engineer who gave the pull as a
  * force on a width reads the answer the same way, "On the 30 mm width: 4,500 N applied; the elastic limit is 9,120 N". */
 export function jointTotals(report: JointReport): string | null {
@@ -339,14 +402,18 @@ export function jointTotals(report: JointReport): string | null {
   const limited = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => typeof a.elastic_limit_total === "number");
   const limits = !limited.length ? "" : report.adhesives.length === 1 ? `; the elastic limit is ${said(limited[0].a.elastic_limit_total as number)}`
     : `; elastic limits: ${limited.map(({ a, i }) => `${adhesiveName(a, i)} ${said(a.elastic_limit_total as number)}`).join(", ")}`;
-  return `On the ${shown(report.width)} ${unitText(report.units.length)} width: ${said(report.total.load)} applied${limits}`;
+  const failing = report.adhesives.map((a, i) => ({ a, i })).filter(({ a }) => typeof a.failure_total === "number");
+  const failures = !failing.length ? "" : report.adhesives.length === 1 ? `, and it fails at ${said(failing[0].a.failure_total as number)}`
+    : `; fails at: ${failing.map(({ a, i }) => `${adhesiveName(a, i)} ${said(a.failure_total as number)}`).join(", ")}`;
+  return `On the ${shown(report.width)} ${unitText(report.units.length)} width: ${said(report.total.load)} applied${limits}${failures}`;
 }
 
-/** Which load the result is shown at: the load stated, or each adhesive's own elastic limit load. */
-export type JointBasis = "load" | "limit";
+/** Which load the result is shown at: the load stated, each adhesive's own elastic limit load, or the load each fails at (amendment 21). */
+export type JointBasis = "load" | "limit" | "failure";
 
-/** The state an adhesive is shown in: under the load stated, or at its own elastic limit load. */
-export const stateOf = (answer: JointAdhesiveAnswer, basis: JointBasis): JointState | null => (basis === "load" ? answer.at_load : answer.at_limit);
+/** The state an adhesive is shown in: under the load stated, at its own elastic limit load, or at the load it fails at. */
+export const stateOf = (answer: JointAdhesiveAnswer, basis: JointBasis): JointState | null =>
+  (basis === "load" ? answer.at_load : basis === "limit" ? answer.at_limit : answer.at_failure ?? null);
 
 /** A table of the answer as the page shows it under Details: its caption, its column heads and its rows, every cell in words. With
  * `groups`, the heads after the leading ones sit under a row of group heads, each over `span` columns, so a wide table stays narrow. */
@@ -358,8 +425,9 @@ function shownStates(report: JointReport, basis: JointBasis): { a: JointAdhesive
 }
 
 /** Which load a table is at, in words. */
-function basisWords(basis: JointBasis, several: boolean, first: string): string {
+export function basisWords(basis: JointBasis, several: boolean, first: string): string {
   if (basis === "load") return several ? "under the load stated, with each adhesive" : "under the load stated";
+  if (basis === "failure") return several ? "each adhesive at the load it fails at" : `at the load ${first} fails at`;
   return several ? "each adhesive at its own elastic limit load" : `at ${first}'s elastic limit load`;
 }
 

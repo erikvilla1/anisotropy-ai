@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  adhesiveLine, boundaryName, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, jointTotals, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
+  adhesiveLine, boundaryName, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, jointTotals, notAStrength, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
   withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
 } from "../lib/joint";
 import { shown } from "../lib/repair";
@@ -128,4 +128,19 @@ test("every adhesive's forces at the steps' boundaries and each step's load are 
   // an adherend with no name is named by its role
   const unnamed = { ...one, adherends: { load_in: null, load_out: null } };
   assert.match(stepLoadsTable(unnamed, "load")!.caption, /^The load each step passes from the load-in adherend to the load-out adherend,/);
+});
+
+test("the headline and the adhesive's line say the elastic limit and the load it fails at apart, under, between and past the two", () => {
+  const ductile = answered("example-ductile"), yields = answered("example-yields"), past = answered("example-past-failure"), two = answered("example-two-ductile");
+  assert.equal(jointHeadline(ductile), "The adhesive stays elastic at 250 N/mm: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
+  assert.equal(jointHeadline(yields), "The adhesive has yielded at 700 N/mm but does not fail: its elastic limit is 386.1 N/mm, and it fails at 909.3 N/mm");
+  assert.equal(jointHeadline(past), "The adhesive fails before 5,000 N/mm: it fails at 909.3 N/mm, and its elastic limit is 386.1 N/mm");
+  assert.match(adhesiveLine(yields.adhesives[0], yields), /fails at 909\.3 N\/mm; yielded over 4\.001 of its 32 mm at the load stated$/);
+  assert.match(adhesiveLine(past.adhesives[0], past), /^fails below the 5,000 N\/mm stated/);
+  const film = { ...two.adhesives[0], at_load: null, past_failure: 950 }, paste = two.adhesives[1];
+  assert.equal(jointHeadline({ ...two, adhesives: [film, { ...paste, at_load: { ...paste.at_load!, load: 950 } }] }), "film adhesive fails before 950 N/mm: it fails at 909.3 N/mm");
+  const wide: JointReport = { ...ductile, width: 20, total: { unit: "N", load: 5000 }, adhesives: [{ ...ductile.adhesives[0], elastic_limit_total: 7722, failure_total: 18187 }] };
+  assert.equal(jointTotals(wide), "On the 20 mm width: 5,000 N applied; the elastic limit is 7,722 N, and it fails at 18,187 N".replace("18,187", shown(18187)));
+  assert.equal(notAStrength(ductile) === notAStrength(answered("example-answer")), false);
+  assert.equal(forcesTable(ductile, "failure")!.caption.includes("at the load film adhesive fails at"), true);
 });

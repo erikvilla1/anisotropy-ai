@@ -164,6 +164,9 @@ def test_the_pages_fixtures_are_what_the_api_answers_today():
              # a second adhesive, so the page shows every adhesive's forces and steps' loads (amendment 5)
              ("example-two-adhesives", {**example, "adhesives": [*example["adhesives"],
                                                                  {"name": "paste adhesive", "shear_modulus": 1100, "thickness": 0.25, "shear_strength": 30}]})]
+    # the example's film with the shear strain it takes past its yield, under its load, past the elastic limit and past its failure (amendment 21)
+    film = {**example, "adhesives": [{**example["adhesives"][0], "plastic_strain": 0.12}]}
+    cases += [("example-ductile", film), *((name, {**film, "applied": {**example["applied"], "load": load}}) for name, load in (("example-yields", 700), ("example-past-failure", 5000)))]
     for name, joint in cases:
         stored = json.loads((root / "tests" / "fixtures" / "joint" / f"{name}.json").read_text(encoding="utf-8"))
         body = client.post(ENDPOINT, json={"joint": joint}).json()

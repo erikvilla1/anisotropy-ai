@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
   adherendName, adhesiveLine, adhesiveName, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline, jointTotals, meshesTable,
-  NOT_A_STRENGTH, stateOf, stepLoadsTable,
+  basisWords, notAStrength, stateOf, stepLoadsTable, strainSaid, yieldedSaid,
   type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointState, type JointTable, type JointTableShown,
   ownAxis, positionHead, positionOf,
 } from "@/lib/joint";
@@ -66,14 +66,17 @@ function JointDrawing({ joint, report }: { joint: JointTable; report: JointRepor
 }
 
 /** Each adhesive's shear stress along the joint, from its start, with the steps' boundaries as upright lines; the engine's points,
- * joined. Under it, the values at the place the pointer is over. */
-function ShearChart({ report, basis }: { report: JointReport; basis: Basis }) {
-  const series = report.adhesives.map((a, i) => ({ a, i, state: stateOf(a, basis) })).filter((s): s is typeof s & { state: JointState } => s.state !== null);
+ * joined, and the lengths that have yielded shaded. Under it, the values at the place the pointer is over. With `strain`, the shear
+ * strain of each adhesive worked past its yield in place of its stress (amendment 21): where the stress is level the strain is not. */
+function ShearChart({ report, basis, strain = false }: { report: JointReport; basis: Basis; strain?: boolean }) {
+  const series = report.adhesives.map((a, i) => ({ a, i, state: stateOf(a, basis) })).filter((s): s is typeof s & { state: JointState } => s.state !== null && (!strain || !!s.state.strain_curve))
+    .map((s) => ({ ...s, points: s.state.curve.map((c, k) => ({ x: c.x, value: strain ? s.state.strain_curve![k] : c.shear })) }));
   const [at, setAt] = useState<number | null>(null);
   if (!series.length) return <p className="studio-muted" data-testid="joint-chart-empty">{basis === "load" ? "No load is stated: each adhesive is shown at its elastic limit." : "No adhesive has a shear strength, so none has an elastic limit."}</p>;
   const height = 230, top = 14, bottom = 30;
-  const stress = unitText(report.units.stress), length = unitText(report.units.length);
-  const all = series.flatMap((s) => s.state.curve.map((c) => c.shear));
+  const stress = strain ? "" : unitText(report.units.stress), length = unitText(report.units.length);
+  const what = strain ? "shear strain" : "shear stress", testId = strain ? "joint-strain-chart" : "joint-chart";
+  const all = series.flatMap((s) => s.points.map((c) => c.value));
   const low = Math.min(0, ...all), high = Math.max(0, ...all);
   const pad = (high - low || 1) * 0.06;
   const lowest = low < 0 ? low - pad : 0, highest = high + pad;
@@ -81,7 +84,7 @@ function ShearChart({ report, basis }: { report: JointReport; basis: Basis }) {
   const Y = (v: number) => top + (1 - (v - lowest) / (highest - lowest)) * (height - top - bottom);
   const boundaries = series[0].state.boundaries;
   const readout = at === null ? null : series.map((s) => {
-    const near = s.state.curve.reduce((best, c) => (Math.abs(c.x - at) < Math.abs(best.x - at) ? c : best));
+    const near = s.points.reduce((best, c) => (Math.abs(c.x - at) < Math.abs(best.x - at) ? c : best));
     return { ...s, near };
   });
   const move = (event: React.MouseEvent<SVGSVGElement>) => {
@@ -91,15 +94,19 @@ function ShearChart({ report, basis }: { report: JointReport; basis: Basis }) {
   };
   return (
     <>
-      <svg viewBox={`0 0 ${WIDTH} ${height}`} className="wing-svg repair-svg" role="img" data-testid="joint-chart" onMouseMove={move} onMouseLeave={() => setAt(null)}
-        aria-label={`Each adhesive's shear stress along the joint, in ${stress}, against the distance from its start, ${basis === "load" ? "under the load stated" : "at its own elastic limit load"}`}>
+      <svg viewBox={`0 0 ${WIDTH} ${height}`} className="wing-svg repair-svg" role="img" data-testid={testId} onMouseMove={move} onMouseLeave={() => setAt(null)}
+        aria-label={`Each adhesive's ${what} along the joint${strain ? "" : `, in ${stress}`}, against the distance from its start, ${basisWords(basis, series.length > 1, adhesiveName(series[0].a, series[0].i))}`}>
+        {series.flatMap((s) => (s.state.yielded ?? []).map((zone, k) => (
+          <rect key={`${s.i}-${k}`} x={X(zone.from)} y={top} width={X(zone.to) - X(zone.from)} height={height - top - bottom}
+            fill={CATEGORICAL[s.i % CATEGORICAL.length]} opacity={0.12} data-yielded={s.i} />
+        )))}
         {axisTicks(lowest, highest).map((t) => (
           <g key={t}>
             <line x1={LEFT} x2={WIDTH - RIGHT} y1={Y(t)} y2={Y(t)} className={t === 0 ? "repair-zero" : "wing-grid"} />
             <text x={LEFT - 6} y={Y(t) + 4} textAnchor="end" className="wing-label wing-label-small">{shown(t, 3)}</text>
           </g>
         ))}
-        <text x={12} y={top + (height - top - bottom) / 2} className="wing-label wing-label-small" textAnchor="middle" transform={`rotate(-90 12 ${top + (height - top - bottom) / 2})`}>{stress}</text>
+        <text x={12} y={top + (height - top - bottom) / 2} className="wing-label wing-label-small" textAnchor="middle" transform={`rotate(-90 12 ${top + (height - top - bottom) / 2})`}>{strain ? "strain" : stress}</text>
         {boundaries.map((b, k) => (
           <g key={k}>
             <line x1={X(b.x)} x2={X(b.x)} y1={top} y2={height - bottom} className="repair-boundary" />
@@ -108,19 +115,20 @@ function ShearChart({ report, basis }: { report: JointReport; basis: Basis }) {
         ))}
         <text x={WIDTH - RIGHT} y={height - 2} textAnchor="end" className="wing-label wing-label-small">{length} from the joint&apos;s start</text>
         {series.map((s) => (
-          <polyline key={s.i} points={s.state.curve.map((c) => `${X(c.x).toFixed(1)},${Y(c.shear).toFixed(1)}`).join(" ")} fill="none"
+          <polyline key={s.i} points={s.points.map((c) => `${X(c.x).toFixed(1)},${Y(c.value).toFixed(1)}`).join(" ")} fill="none"
             stroke={CATEGORICAL[s.i % CATEGORICAL.length]} strokeWidth={2} strokeLinejoin="round" data-series={s.i} />
         ))}
         {at !== null ? <line x1={X(at)} x2={X(at)} y1={top} y2={height - bottom} className="repair-cursor" /> : null}
-        {(readout ?? []).map((s) => <circle key={s.i} cx={X(s.near.x)} cy={Y(s.near.shear)} r={4} fill={CATEGORICAL[s.i % CATEGORICAL.length]} className="repair-dot" />)}
+        {(readout ?? []).map((s) => <circle key={s.i} cx={X(s.near.x)} cy={Y(s.near.value)} r={4} fill={CATEGORICAL[s.i % CATEGORICAL.length]} className="repair-dot" />)}
       </svg>
-      <p className="wing-legend repair-chart-key" data-testid="joint-chart-key">
+      <p className="wing-legend repair-chart-key" data-testid={`${testId}-key`}>
         {series.map((s) => (
           <span key={s.i}><span className="wing-swatch repair-swatch-line" style={{ borderTopColor: CATEGORICAL[s.i % CATEGORICAL.length] }} />
-            {adhesiveName(s.a, s.i)}{basis === "limit" ? ` at ${shown(Math.abs(s.state.load))} ${unitText(report.units.force)}` : ""}</span>
+            {adhesiveName(s.a, s.i)}{basis !== "load" ? ` at ${shown(Math.abs(s.state.load))} ${unitText(report.units.force)}` : ""}</span>
         ))}
+        {series.some((s) => s.state.yielded?.length) ? <span>Shaded where the adhesive has yielded.</span> : null}
         <span className="repair-readout" aria-live="off">{readout
-          ? readout.map((s) => `${adhesiveName(s.a, s.i)} ${shown(s.near.shear)} ${stress} at ${shown(s.near.x)} ${length}${ownAxis(report) ? " from the start" : ""}`).join(" · ") : "Point at the chart to read a value."}</span>
+          ? readout.map((s) => `${adhesiveName(s.a, s.i)} ${strain ? strainSaid(s.near.value) : `${shown(s.near.value)} ${stress}`} at ${shown(s.near.x)} ${length}${ownAxis(report) ? " from the start" : ""}`).join(" · ") : "Point at the chart to read a value."}</span>
       </p>
     </>
   );
@@ -135,7 +143,7 @@ function StationsTable({ report, basis }: { report: JointReport; basis: Basis })
   return (
     <div className="repair-scroll">
       <table className="studio-table" data-testid="joint-stations">
-        <caption>The adhesive&apos;s shear stress at {report.divisions === 1 ? "both ends of every step" : `both ends of every step and where its ${report.divisions} equal parts meet`}, {basis === "load" ? "under the load stated" : "each at its own elastic limit load"}.</caption>
+        <caption>The adhesive&apos;s shear stress at {report.divisions === 1 ? "both ends of every step" : `both ends of every step and where its ${report.divisions} equal parts meet`}, {basis === "load" ? "under the load stated" : basis === "limit" ? "each at its own elastic limit load" : "each at the load it fails at"}.</caption>
         <thead><tr><th scope="col">{positionHead(report)}</th><th scope="col">Step</th>{shownAdhesives.map((s) => <th key={s.i} scope="col">{adhesiveName(s.a, s.i)} ({stress})</th>)}</tr></thead>
         <tbody>
           {rows.map((row, r) => (
@@ -284,8 +292,14 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
   const slots = useCanvasSlots();
   const hasLoad = report.adhesives.some((a) => a.at_load !== null);
   const [asked, setBasis] = useState<Basis>("load");
-  const basis: Basis = hasLoad ? asked : "limit";
   const limits = report.adhesives.some((a) => a.at_limit !== null);
+  const failures = report.adhesives.some((a) => a.at_failure);
+  // a load past the one every adhesive fails at has no state: the joint is shown where it fails
+  const past = report.adhesives.some((a) => typeof a.past_failure === "number");
+  const bases: { key: Basis; label: string }[] = [...(hasLoad ? [{ key: "load" as const, label: "Under the load" }] : []), ...(limits ? [{ key: "limit" as const, label: "At each elastic limit" }] : []),
+    ...(failures ? [{ key: "failure" as const, label: "At failure" }] : [])];
+  const basis: Basis = bases.some((b) => b.key === asked) ? asked : past ? "failure" : "limit";
+  const yielding = report.adhesives.map((a, i) => ({ a, i, state: stateOf(a, basis) })).filter((s) => s.state?.yielded?.length);
   const check = checked?.current && !stale ? checked.check : null;
   const said = check ? jointCheckSaid(check) : null;
   return (
@@ -299,14 +313,23 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
         </figure>
         <figure className="wing-figure">
           <h3>The adhesive&apos;s shear stress along the joint</h3>
-          {hasLoad && limits ? (
+          {bases.length > 1 ? (
             <div className="cv-seg wing-stage-switch" role="group" aria-label="Which load the stresses are shown at">
-              <button type="button" aria-pressed={basis === "load"} onClick={() => setBasis("load")} data-testid="joint-basis-load">Under the load</button>
-              <button type="button" aria-pressed={basis === "limit"} onClick={() => setBasis("limit")} data-testid="joint-basis-limit">At each elastic limit</button>
+              {bases.map((b) => <button key={b.key} type="button" aria-pressed={basis === b.key} onClick={() => setBasis(b.key)} data-testid={`joint-basis-${b.key}`}>{b.label}</button>)}
             </div>
           ) : null}
           <ShearChart report={report} basis={basis} />
         </figure>
+        {yielding.length ? (
+          <figure className="wing-figure">
+            <h3>The adhesive&apos;s shear strain along the joint</h3>
+            <ShearChart report={report} basis={basis} strain />
+            {yielding.map(({ a, i, state }) => (
+              <p key={i} className="studio-hint" data-testid="joint-yielded">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}It has {yieldedSaid(state!, report)}.
+                {" "}The largest shear strain is {strainSaid(state!.peak_strain!.value)}; the adhesive yields at {strainSaid(a.strains!.elastic)} and fails at {strainSaid(a.strains!.failure)}.</p>
+            ))}
+          </figure>
+        ) : null}
       </div>
       <Slot name="answer">
         <section className="wing-answer cv-answer-short" data-testid="joint-answer">
@@ -317,7 +340,7 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
             <p key={i} className="cv-answer-note" data-testid="joint-adhesive-line">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}{adhesiveLine(a, report)}.</p>
           ))}
           {jointTotals(report) ? <p className="cv-answer-note" data-testid="joint-totals">{jointTotals(report)}.</p> : null}
-          {limits ? <p className="cv-answer-note" data-testid="joint-not-strength">{NOT_A_STRENGTH}</p> : null}
+          {limits ? <p className="cv-answer-note" data-testid="joint-not-strength">{notAStrength(report)}</p> : null}
           {said ? <p className="cv-answer-note" data-testid="joint-check-line">{said.heading}.</p> : null}
           <div className="cv-answer-actions">
             {slots ? <DetailsToggle open={slots.details} onToggle={slots.setDetails} /> : null}

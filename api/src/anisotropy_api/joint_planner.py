@@ -32,9 +32,10 @@ JOINT_TOOLS = SPECIALIST.tools_offered("joint")
 JOINT_ARGS = ("stated", "whole", "question", "asks")
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
-JOINT_ASKS = ("limit", "peak", "stations", "forces", "steps", "place", "outside", "whole")
+JOINT_ASKS = ("limit", "failure", "yielded", "peak", "stations", "forces", "steps", "place", "outside", "whole")
 # How the question was read, said after it in the answer step's line, so the engineer sees it before approving.
-ASKS_WORDS = {"limit": "the elastic limit load", "peak": "the largest shear stress", "stations": "the adhesive's shear stress at every station",
+ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesive fails at", "yielded": "how much of the adhesive has yielded, and its shear strain",
+              "peak": "the largest shear stress", "stations": "the adhesive's shear stress at every station",
               "forces": "each adherend's load at the steps' ends", "steps": "the load each step passes", "place": "at the place asked",
               "outside": "what the calculation leaves out", "whole": "the result as a whole"}
 JOINT_REPORTED = ("answer", "check")  # the server makes the description at the approval; the page answers each question and runs the check
@@ -71,6 +72,13 @@ PATH_WORDS = {
     "adhesives.count": f"the number of adhesives the joint is worked for, one at a time, at most {MAX_ADHESIVES}",
     "adhesives.<n>.shear_modulus": "an adhesive's shear modulus", "adhesives.<n>.thickness": "the bondline's thickness",
     "adhesives.<n>.shear_strength": "the adhesive's shear strength or allowable shear stress, where its elastic limit is reached",
+    "adhesives.<n>.plastic_strain": "the shear strain the adhesive takes past its elastic limit before it fails (its plastic shear strain, "
+                                    "gamma_p), where the sentence gives one: a ratio as written, or with % where it writes a percentage",
+    "adhesives.<n>.plastic_ratio": "the plastic shear strain where the sentence gives it as so many times the elastic one (gamma_p / gamma_e "
+                                   "= 20, a ductility ratio): that number, in place of plastic_strain, which is worked out from it, never by you",
+    "adhesives.<n>.failure_strain": "the whole shear strain the adhesive fails at, elastic and plastic together (gamma_e + gamma_p, a shear "
+                                    "strain at failure or at break, an ultimate or largest shear strain), in place of plastic_strain, which is "
+                                    "worked out from it, never by you",
     "adhesives.<n>.name": "the adhesive's name, words of the sentence",
     "applied.load": "the load per unit width, tension positive, where the sentence writes it per unit width",
     "applied.force": "the load as a total force, tension positive, where the sentence writes a force and not a load per unit width; "
@@ -113,7 +121,7 @@ def _held(joint: dict[str, Any]) -> dict[str, Any]:
             if key == "name":
                 continue
             kind = kinds.get(key)
-            out[key] = f"{value:g} {system[kind][1]}" if kind and isinstance(value, (int, float)) and not isinstance(value, bool) else value
+            out[key] = f"{value:g} {system[kind][1]}" if kind and kind != "strain" and isinstance(value, (int, float)) and not isinstance(value, bool) else value
         return out | ({"named": "name" in row} if "name" in kinds else {})
 
     adherends = joint.get("adherends") if isinstance(joint.get("adherends"), dict) else {}
@@ -164,6 +172,8 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
         return {"load": "N", "force": "force", "width": "length"}[key]
     if key == "ply_thickness":
         return "length"
+    if key in ("plastic_ratio", "failure_strain"):
+        return "ratio" if key == "plastic_ratio" else "strain"
     return {"adherends": ADHEREND_KEYS, "steps": STEP_KEYS, "adhesives": ADHESIVE_KEYS}[table][key]
 
 
@@ -231,12 +241,21 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             continue
         converted, unit_reason = _unit(unit, sentence)
         converted = converted if unit_reason else _spelled(converted, kind)
-        missing = None if unit_reason else _no_unit(value, converted, sentence)
+        missing = None if unit_reason else _percent_left(value, converted, sentence) if kind in ("strain", "ratio") else _no_unit(value, converted, sentence)
         if unit_reason or missing:
             reasons.append(unit_reason or missing)
             continue
         out.append({"path": path, "value": float(value), "unit": converted})
     return out, reasons
+
+
+def _percent_left(value: Any, unit: str | None, sentence: str) -> str | None:
+    """Why a strain given with no unit is not the sentence's: it writes the number as a percentage everywhere it writes it ("40 %"),
+    which read as a ratio is a hundred times too much."""
+    beside = [bool(match.group(2)) for match in re.finditer(r"(?<![\d.])(\d+(?:\.\d+)?|\.\d+)\s*(%|per\s?cent\b)?", sentence, re.I) if float(match.group(1)) == float(value)]
+    if unit is None and beside and all(beside):
+        return f"the sentence writes {value} as a percentage, and the step gives it with no unit: its unit is %"
+    return None
 
 
 # A total force's unit as the engine spells it (its `FORCE_UNITS`), from the ways it is written.
@@ -250,6 +269,9 @@ def _spelled(unit: str | None, kind: str | None) -> str | None:
     force as "lbf" or "pounds". Any other unit goes on as it is, and the engine refuses one it has no name for in its words."""
     if unit is None:
         return None
+    if kind == "strain":
+        plain = re.sub(r"[\s.]", "", unit).lower()
+        return "%" if plain in ("%", "percent") else None if plain in ("in/in", "inch/inch", "mm/mm", "m/m", "strain") else unit
     if kind == "force":
         return FORCE_SPELLED.get(unit.lower(), unit)
     if kind == "N" and unit not in units_of("N") and (line := line_load_unit(unit)):

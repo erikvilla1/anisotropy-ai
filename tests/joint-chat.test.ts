@@ -465,3 +465,65 @@ test("whether the joint stays elastic is judged at the load the question names (
     ["is it still elastic at 2 kN?", "386.1 N/mm, the elastic limit load"]] as const) assert.equal(say(text).heading, said, text);
   assert.equal(say("is it still elastic at 2 kN?").lines[0], "Not compared at 2 kN: give the load in N/mm to compare it with the limit.");
 });
+
+// an adhesive worked past its elastic limit to the load it fails at (ADR-0184 amendment 21): the example's film with a plastic strain
+const yielding = (name: string): JointReport => (JSON.parse(readFileSync(`tests/fixtures/joint/${name}.json`, "utf8")) as { report: JointReport }).report;
+const DUCTILE = yielding("example-ductile"), YIELDS = yielding("example-yields"), PAST = yielding("example-past-failure"), TWO_DUCTILE = yielding("example-two-ductile");
+const say = (question: string, report: JointReport) => jointAnswer(jointQuestion(question), report, question);
+
+test("the load the adhesive fails at, how much has yielded and its elastic limit are three questions, whatever state they are asked in", () => {
+  for (const [text, asks] of [["At what load does the adhesive fail?", "failure"], ["what is the failure load?", "failure"], ["what's the ultimate load of the bond?", "failure"],
+    ["how strong is the joint, what load breaks it?", "failure"], ["will it break at this load?", "failure"], ["how long is the plastic zone?", "yielded"], ["how much of the glue has yielded?", "yielded"],
+    ["what is the largest shear strain?", "yielded"], ["how big is the elastic trough at failure?", "yielded"], ["what load does the adhesive start to yield at?", "limit"],
+    ["what is the elastic limit?", "limit"], ["what is the largest shear stress at failure?", "peak"], ["what force does each adherend carry at failure?", "forces"],
+    ["what is the shear stress along the joint when it fails?", "stations"], ["does it account for plasticity?", "outside"], ["what about peel?", "outside"], ["fatigue life?", "outside"]] as const) {
+    assert.equal(jointQuestion(text), asks, text);
+  }
+  assert.equal(routeJointAsk("what is the margin and what load fails it?", true).route, "joint-answer", "one answer gives both");
+});
+
+test("the load it fails at is answered first, beside the elastic limit and the load stated, and never as the joint's strength", () => {
+  const fails = say("At what load does the adhesive fail?", DUCTILE);
+  assert.equal(fails.heading, "909.3 N/mm, the load the adhesive fails at");
+  assert.match(fails.lines.join(" "), /That is 2\.355 times its elastic limit, 386\.1 N\/mm\. It is 3\.637 times the load stated, 659\.3 N\/mm above it\./);
+  assert.match(fails.lines.join(" "), /yielded from 0 to 3\.675 mm .*21\.63 of the 32 mm is still elastic\./);
+  assert.match(fails.lines.at(-1)!, /Neither load is the joint's strength: peel, and an adherend that breaks first/);
+  for (const [text, report, heading] of [["will it fail at this load?", DUCTILE, "No, the adhesive does not fail at 250 N/mm"], ["will it fail at this load?", YIELDS, "No, the adhesive yields but does not fail at 700 N/mm"],
+    ["can it carry this load without failing?", YIELDS, "Yes, the adhesive yields but holds at 700 N/mm"],
+    ["does it fail at this load?", PAST, "Yes, the adhesive fails before 5,000 N/mm"], ["will it fail at 4 times the load?", DUCTILE, "Yes, the adhesive fails before 1,000 N/mm, 4 × the load"],
+    ["is it still elastic?", YIELDS, "No, it is not elastic at 700 N/mm"]] as const) assert.equal(say(text, report).heading, heading, text);
+  // the planner reads "can it take it?" as the limit's question: the load it fails at judges it where that is worked out
+  assert.equal(jointAnswer("limit", YIELDS, "can it take 1,000 N/mm?").heading, "No, the adhesive fails before 1,000 N/mm");
+  assert.equal(askedOf("can the glue stand it?", "failure"), "failure");
+  // an adhesive with no plastic strain: within its elastic limit it does not fail, and past that nothing is guessed
+  assert.equal(say("will it fail at this load?", EXAMPLE.report).heading, "No, the adhesive stays elastic at 250 N/mm");
+  const unknown = say("at what load does the adhesive fail?", EXAMPLE.report);
+  assert.equal(unknown.heading, "The load it fails at is not worked out");
+  assert.match(unknown.lines[0], /^State the adhesive's plastic shear strain/);
+  assert.match(unknown.lines.join(" "), /386\.1 N\/mm/);
+});
+
+test("how much has yielded is answered under the load stated, at the failure when asked there or when the load is past it", () => {
+  const now = say("how long is the plastic zone?", YIELDS);
+  assert.equal(now.heading, "2.001 mm at each end has yielded");
+  assert.match(now.lines[0], /^At 700 N\/mm it has yielded from 0 to 2\.001 mm .* 28 of the 32 mm is still elastic\.$/);
+  assert.match(now.lines[1], /largest shear strain is 0\.108, at the start of step 1 \(0 mm\): it yields at 0\.05 and fails at 0\.17/);
+  assert.equal(say("how long is the plastic zone at failure?", YIELDS).heading, "10.37 of the 32 mm has yielded");
+  assert.match(say("how much has yielded?", PAST).lines[0], /^At the load it fails at, 909\.3 N\/mm, before the 5,000 N\/mm stated, it has yielded/);
+  const none = say("how long is the plastic zone?", DUCTILE);
+  assert.equal(none.heading, "Nothing has yielded at 250 N/mm");
+  assert.match(none.lines[0], /^At the load it fails at, 909\.3 N\/mm, it has yielded/);
+  assert.equal(say("what is the largest shear strain?", YIELDS).heading, "0.108, the largest shear strain");
+  assert.equal(say("how long is the plastic zone?", EXAMPLE.report).heading, "Yielding is not worked out for this joint");
+  assert.equal(say("what is the largest shear stress at failure?", DUCTILE).heading, "35 MPa, at the start of step 1 (0 mm)");
+  assert.match(say("what force does each adherend carry at failure?", DUCTILE).heading, /at the load it fails at, 909\.3 N\/mm$/);
+});
+
+test("several adhesives worked to their failure are named and compared", () => {
+  assert.equal(say("which adhesive fails at the higher load?", TWO_DUCTILE).heading, "Paste adhesive fails at the highest load, 960 N/mm");
+  assert.equal(say("which one fails first?", TWO_DUCTILE).heading, "Film adhesive fails at the lowest load, 909.3 N/mm");
+  assert.match(say("what load does each adhesive fail at?", TWO_DUCTILE).lines.join(" "), /paste adhesive's is 5\.57 % above film adhesive's \(50\.65 N\/mm more\)/);
+  assert.equal(say("how much has yielded at failure?", TWO_DUCTILE).lines.length, 2);
+  const one: JointReport = { ...TWO_DUCTILE, adhesives: [TWO_DUCTILE.adhesives[0], { ...EXAMPLE.report.adhesives[0], name: "brittle paste" }] };
+  assert.match(say("what load does each adhesive fail at?", one).lines.join(" "), /brittle paste: no plastic strain stated, so the load it fails at is not worked out/);
+});

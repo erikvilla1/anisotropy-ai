@@ -23,13 +23,15 @@ and only the values the sentence writes; whole is true when the sentence states 
 joint as it stands, and then nothing of the joint as it stands is kept. Then one answer for each question it asks about the
 result, each with what it asks for (asks), chosen by what the question wants and not by its words: the sentence may call a step a
 land or a tread, an adherend by its part's name, the adhesive glue or a film, and the elastic limit load the load the bond can
-take. A question that asks two of them (the limit and the largest stress) is two answers. When the sentence asks for the hand answer to be checked by a finite element or 3D model of the joint, plan one check
+take. The elastic limit, where the adhesive first yields, and the load the adhesive fails at are two different loads: a question of
+failure, of the ultimate load or of the strength of a bond whose adhesive yields asks failure, and one that asks both loads is two answers. A question that asks two of them (the limit and the largest stress) is two answers. When the sentence asks for the hand answer to be checked by a finite element or 3D model of the joint, plan one check
 step, with the width and the three Poisson's ratios it writes; a sentence that does not ask for such a check gets none. A thickness the sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. A load
 the sentence gives as a total force on a stated width is stated as that force and that width, each as written, and never
 divided out by you; a load it gives per unit width is stated as that load, and the width too where the sentence writes one. A step the sentence gives by positions along the joint (where it starts and ends, or where it finishes) is stated by those
 positions, each as written, with the end they are measured from; never subtract one position from another, and never ask for a
 length the positions already give. A step or an overlap the sentence gives by half its length ("half length c = 9 mm", an overlap 2c with c
-written) is stated by that half as written, never doubled by you and never asked for. Give a
+written) is stated by that half as written, never doubled by you and never asked for. An adhesive's strain past its elastic limit is stated as the sentence gives it, as the plastic strain, as so many
+times the elastic strain, or as the whole strain it fails at, each under its own path; a sentence that gives none is not asked for it. Give a
 step's own modulus only where the sentence gives one for that step. Name an adherend or an adhesive only in words the sentence
 writes, and with what it is made of. State the units when the sentence works in another unit system than the joint's. Copy each
 number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it

@@ -115,7 +115,7 @@ def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_th
         assert words in jp.SPECIALIST.instructions
     for missing in (None, "", "shear", "Stations"):
         refused = checked(plan(step("answer", ask, question=ask, asks=missing)), ask)
-        assert not refused.ok and "asks is one of limit, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
+        assert not refused.ok and "asks is one of limit, failure, yielded, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
     assert jp.joint_schema()["properties"]["steps"]["items"]["properties"]["args"]["properties"]["asks"]["anyOf"][0]["enum"] == list(jp.JOINT_ASKS)
     assert "chosen by what the question wants and not by its words" in jp.SPECIALIST.instructions
     assert all(kind in jp.JOINT_TOOL_WORDS["answer"][1]["asks"] for kind in jp.JOINT_ASKS)
@@ -266,6 +266,44 @@ def test_a_change_that_names_an_adherend_without_what_it_is_made_of_is_refused()
     out = checked(plan(step("describe", ask, stated=[said("adherends.load_out.name", "titanium doubler")], whole=False)), ask)
     assert out.reasons == ["step 1: the load-out adherend is named, and its modulus is not stated: a new one states what it is made of, or "
                            "the plan asks for it"]
+
+
+YIELD_ASK = ("The paste holds 30 MPa until a plastic shear strain of 40 %. What is the elastic limit load, at what load does it fail, "
+             "and how much of it has yielded then?")
+
+
+def test_a_plastic_strain_is_stated_as_written_and_the_three_questions_of_it_are_three_answers():
+    """ADR-0184 amendment 21: a strain is a ratio or a percentage as the sentence writes it, and the elastic limit, the load the adhesive
+    fails at and the yielded length are asked for apart."""
+    stated = [said("adhesives.1.shear_strength", "30", "MPa"), said("adhesives.1.plastic_strain", "40", "%")]
+    answers = [step("answer", "What is the elastic limit load", question="What is the elastic limit load?", asks="limit"),
+               step("answer", "at what load does it fail", question="At what load does it fail?", asks="failure"),
+               step("answer", "how much of it has yielded then", question="How much of it has yielded at failure?", asks="yielded")]
+    out = checked(plan(step("describe", "The paste holds 30 MPa until a plastic shear strain of 40 %", stated=stated, whole=False), *answers), YIELD_ASK)
+    assert out.ok, out.reasons
+    assert out.steps[0]["line"] == "Describe the joint: adhesive 1: shear strength 30 MPa, plastic strain 40 % (0.4)"
+    assert [s["change"] for s in out.steps[1:]] == [{"asks": "limit"}, {"asks": "failure"}, {"asks": "yielded"}]
+    assert out.steps[2]["line"].endswith("(read as: the load the adhesive fails at)")
+    table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
+    assert table["adhesives"][0]["plastic_strain"] == 0.4
+    assert joint_report(joint_from_dict(table))["adhesives"][0]["failure_load"] > 0
+    assert jp._held(table)["adhesives"][0]["plastic_strain"] == 0.4  # shown to the model as the ratio it is
+    # the percentage left off reads a hundred times too much: refused with its reason, for the second try
+    bare = [stated[0], said("adhesives.1.plastic_strain", "40")]
+    refused = checked(plan(step("describe", "The paste holds 30 MPa until a plastic shear strain of 40 %", stated=bare, whole=False), *answers), YIELD_ASK)
+    assert not refused.ok and "its unit is %" in " ".join(refused.reasons)
+
+
+@pytest.mark.parametrize(("ask", "path", "value", "unit", "held_as"), [
+    ("the adhesive has gamma_p/gamma_e = 14", "plastic_ratio", "14", "", 14 * 30 / 600),
+    ("the adhesive breaks at a shear strain of 0.65", "failure_strain", "0.65", "", 0.65 - 30 / 600),
+    ("the adhesive breaks at a shear strain of 65 percent", "failure_strain", "65", "percent", 0.65 - 30 / 600),
+    ("plastic strain 0.3 in/in for the paste", "plastic_strain", "0.3", "in/in", 0.3)])
+def test_a_plastic_strain_given_another_way_is_worked_out_by_the_engine(ask, path, value, unit, held_as):
+    out = checked(plan(step("describe", ask, stated=[said(f"adhesives.1.{path}", value, unit)], whole=False)), ask)
+    assert out.ok, out.reasons
+    table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
+    assert table["adhesives"][0]["plastic_strain"] == pytest.approx(held_as)
 
 
 def test_a_joint_stated_whole_with_a_value_missing_is_refused_in_the_engines_words():

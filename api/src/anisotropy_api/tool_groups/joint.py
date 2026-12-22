@@ -21,7 +21,8 @@ TOOLS: tuple[Tool, ...] = (
     Tool(group="joint", name="describe", kind="changes", fits=FITS, doors=PLANNER, carries="describe",
          words=("State the joint, or any part of it, in values as the sentence writes them: its units, each adherend's modulus and name, "
                 "the steps (how many, each one's length or the positions where it starts and ends, and each adherend's thickness there, as a thickness or as a number of plies with "
-                "the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength and name), the load (per "
+                "the adherend's ply thickness), the adhesives (each one's shear modulus, thickness, shear strength, the shear strain it takes past its elastic "
+                "limit, and name), the load (per "
                 "unit width, or as a total force with the width it acts on) and the stations. A value the sentence leaves out is kept as the joint holds it, unless the sentence states a "
                 "joint of its own."),
          takes={"stated": "one entry for each value: its path on offer, with the step's or the adhesive's number from 1 or all in place "
@@ -33,13 +34,16 @@ TOOLS: tuple[Tool, ...] = (
          words=("Answer a question about the joint's result, after the description: the adhesive's shear stress along the joint and its "
                 "largest, the shear stress and each adherend's force at one place (a step's start, middle or end, or a position along the "
                 "joint as the sentence measures it), or at each of several positions it lists, each adherend's force at every step's end, the load each step passes, each adhesive's "
-                "elastic limit load, and what the calculation leaves out."),
+                "elastic limit load, the load an adhesive that yields fails at, how much of it has yielded, and what the calculation leaves out."),
          takes={"question": "the engineer's question about the result, in one short sentence; a question at a place names that place, or "
                             "the positions it lists, each as the sentence writes it",
                 "asks": "what the question asks for, whatever words it uses for a step, an adherend or the adhesive: limit (the load "
                         "at which an adhesive reaches its shear strength, whether the load stated is within it, the factor, "
                         "margin or percentage between the two, and, among several adhesives, which stay within it at the load "
-                        "stated: which one to keep or choose for that load); peak (the largest shear stress and where it is); stations (the "
+                        "stated: which one to keep or choose for that load); failure (the load at which the adhesive or the bond fails, "
+                        "breaks or parts, its largest or ultimate load, and that load beside the elastic limit or the load stated); "
+                        "yielded (how much of the adhesive has yielded: the plastic zone's length or size, the length still "
+                        "elastic, where it yields, and its shear strain, under the load stated or at failure); peak (the largest shear stress and where it is); stations (the "
                         "adhesive's shear stress at the steps' starts and ends, or at every station); forces (the "
                         "load each adherend carries at the steps' ends); steps (the load each step passes from one adherend to the "
                         "other); place (the shear stress or an adherend's load at a step's middle or at positions that are not the "
