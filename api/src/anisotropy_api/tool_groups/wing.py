@@ -43,8 +43,8 @@ QUESTION: dict[str, Any] = {"description": "The engineer's question, in their wo
 _PART = "the part, by name"
 _ANGLE = "the ply angle in degrees, as the sentence writes it"
 _COUNT = "the plies of the whole laminate as the sentence writes them, in digits or a word"
-_FROM = "where along the half span it starts: root, or a percentage of the half span as written; null for the root"
-_TO = "where it ends: tip, or a percentage of the half span as written; null for the tip"
+_FROM = "where along the half span it starts: root, or the place copied with its unit as the sentence writes it, a percentage of the half span (20%), a share of it (0.2) or a length (1 m), never converted; null for the root"
+_TO = "where it ends: tip, or the place copied as from is; null for the tip"
 
 
 def _wing_only(**properties: dict[str, Any]) -> dict[str, Any]:
