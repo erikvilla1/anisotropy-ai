@@ -140,17 +140,13 @@ function useHeaderScroll(header: RefObject<HTMLElement | null>, active: boolean)
 /** The public page's dark grounds (app/site.css): each section that is a picture or stands on the pictures' black says so
  * itself, and the page's foot is one. */
 const DARK_GROUNDS = '[data-an-ground="dark"], .an-footer';
-/** The event the page's stage sends when the first window stops or starts being a dark ground (components/site/stage.tsx
- * has the same word). */
-const GROUND_EVENT = "an:ground";
 
 /** The header's ink on the public page (ADR-0228 amendments 4 and 9; the lead's review of 2026-12-14): the header has no
  * ground there and stays at the window's top while the page moves under it, so over a dark ground its logo and controls
  * take the light ink. This reads, at every scroll, whether the line across the header's middle is inside one of the dark
  * grounds, and writes `data-ground="dark"` on the header when it is; app/site.css draws it. One ground is not black all
- * the way: the industries go back to paper over the ramp at their foot. And on the held stage the first window stays in
- * place while its picture draws in from under the header: the stage says when (it takes the mark off the section, and
- * sends the event). */
+ * the way: the industries go back to paper over the ramp at their foot. The stage is dark all through: the first window's
+ * picture, and the blue of the screen it opens into. */
 function useHeaderGround(header: RefObject<HTMLElement | null>, active: boolean) {
   useEffect(() => {
     const element = header.current;
@@ -172,12 +168,10 @@ function useHeaderGround(header: RefObject<HTMLElement | null>, active: boolean)
     read();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
-    window.addEventListener(GROUND_EVENT, onScroll);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
-      window.removeEventListener(GROUND_EVENT, onScroll);
       delete element.dataset.ground;
     };
   }, [header, active]);
@@ -276,7 +270,9 @@ export function SiteHeader() {
   const elsewhere = shownSocialLinks();
   return (
     <>
-      <header ref={header} className={onHome ? "an-header" : "an-header is-plain"} data-menu={open ? "open" : undefined}>
+      {/* the public page begins on its first window's dark picture, so its header is sent with the light ink and is
+          readable there before the script reads the ground, and without it */}
+      <header ref={header} className={onHome ? "an-header" : "an-header is-plain"} data-menu={open ? "open" : undefined} data-ground={onHome ? "dark" : undefined}>
         <Wordmark onClick={close} />
         <button ref={toggle} type="button" className="an-menu-toggle" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls={MENU_ID} onClick={() => setOpen(!open)}>
           <span>{open ? menuWords.close : menuWords.open}</span>

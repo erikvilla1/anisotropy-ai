@@ -110,33 +110,38 @@ export function SiteHome() {
       <div className="an-stage">
         <div className="an-stage-pin">
           <section className="an-hero" id="top" aria-labelledby="an-hero-title" data-an-ground="dark">
+            {/* what the scroll takes away, as one card: the picture */}
             <div className="an-hero-card">
               <div className="an-hero-film">
                 <LoopVideo render={carbonTows} />
               </div>
-              {/* the statement, split across the window: its first words high at the left, the logo's triangle in the
-                  middle, its last words low at the right */}
-              <h1 className="an-hero-title" id="an-hero-title" aria-label={hero.title.join(" ")}>
-                <span className="an-hero-part an-hero-a" aria-hidden="true">
-                  <span className="an-hero-line" style={css({ "--i": 0 })}>
-                    <span>{first}</span>
-                  </span>
+            </div>
+            {/* the statement, split across the window: its first words high at the left, the logo's triangle in the
+                middle, its last words low at the right. On the held stage the triangle stays where it is while the
+                picture goes, and becomes the one in carbon under it. */}
+            <h1 className="an-hero-title" id="an-hero-title" aria-label={hero.title.join(" ")}>
+              <span className="an-hero-part an-hero-a" aria-hidden="true">
+                <span className="an-hero-line" style={css({ "--i": 0 })}>
+                  <span>{first}</span>
                 </span>
-                <span className="an-hero-mark" aria-hidden="true" />{" "}
-                <span className="an-hero-part an-hero-b" aria-hidden="true">
-                  {/* a space between the lines, so the statement is one sentence to whatever reads the page's text */}
-                  {rest.map((line, index) => (
-                    <Fragment key={line}>
-                      {index > 0 ? " " : null}
-                      <span className="an-hero-line" style={css({ "--i": index + 1 })}>
-                        <span>{line}</span>
-                      </span>
-                    </Fragment>
-                  ))}
-                </span>
-              </h1>
-              <p className="an-hero-lede">{hero.lede}</p>
-              {/* in the first window's bottom right corner: a sign that the page goes on, and nothing to press */}
+              </span>
+              <span className="an-hero-mark" aria-hidden="true">
+                <i />
+              </span>{" "}
+              <span className="an-hero-part an-hero-b" aria-hidden="true">
+                {/* a space between the lines, so the statement is one sentence to whatever reads the page's text */}
+                {rest.map((line, index) => (
+                  <Fragment key={line}>
+                    {index > 0 ? " " : null}
+                    <span className="an-hero-line" style={css({ "--i": index + 1 })}>
+                      <span>{line}</span>
+                    </span>
+                  </Fragment>
+                ))}
+              </span>
+            </h1>
+            {/* in the window's bottom right corner: a sign that the page goes on, with nothing to press */}
+            <div className="an-hero-foot">
               <p className="an-scroll" aria-hidden="true">
                 <span>{hero.scroll}</span>
                 <i />
@@ -144,9 +149,9 @@ export function SiteHome() {
             </div>
           </section>
 
-          {/* the screen the first window opens into: the company's name, explained by the material itself */}
-          <section className="an-name" id="name" aria-label={`${material.word.replaceAll("·", "")}: ${material.meaning}`}>
-            <span className="an-name-field" aria-hidden="true" style={css({ "--field": `url(${fieldLines.src})` })} />
+          {/* the screen the first window opens into: the company's name, explained by the material itself, on the blue
+              of a stress plot with the stress round the triangle in the scale's colours */}
+          <section className="an-name" id="name" aria-label={`${material.word.replaceAll("·", "")}: ${material.meaning}`} data-an-ground="dark">
             <StageObject />
             <div className="an-name-words">
               <p className="an-name-word" style={css({ "--i": 0 })}>

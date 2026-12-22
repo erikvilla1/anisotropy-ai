@@ -2,17 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { hero } from "@/lib/site-content";
-import { HELD, LIGHT, lightAt, STAGE, stageAt } from "@/lib/site-graphics";
-import { tribarLights, tribarPhoto } from "@/lib/site-media";
+import { HELD, LIGHT, lightAt, OBJECT, STAGE, stageAt } from "@/lib/site-graphics";
+import { fieldGround, tribarLights, tribarPhoto } from "@/lib/site-media";
 
 const SIDES = ["left", "right", "up", "down"] as const;
-/** Where in its frame the triangle's own middle is, down from the frame's top (scripts/site-tribar-render.py). */
-const OBJECT_MID = 0.41;
-/** The event that says one of the page's grounds has changed under the header (components/site-shell.tsx listens). */
-export const GROUND_EVENT = "an:ground";
+/** What the script says to the stylesheet about the stage (app/site.css, the held stage). */
+const SAID = ["--shut", "--lift", "--turn", "--dusk"] as const;
 
 /** The object of the page's stage (ADR-0228 amendments 6, 8 and 9): the logo's triangle in carbon fiber, on the screen
- * the first window opens into, over the word the company is named for.
+ * the first window opens into, over the word the company is named for. Round it lies the stress round a hole of its own
+ * shape, in the scale's colours (lib/site-media.ts, `fieldGround`): the screen's ground.
  *
  * It is a picture: a studio render of the logo's triangle (lib/site-media.ts, `tribarPhoto`), there from the server's own
  * page, before any script. The lead chose it on 2026-12-14 over a scene drawn live. It answers the pointer in two ways,
@@ -27,11 +26,15 @@ export const GROUND_EVENT = "an:ground";
  *     picture.
  *
  * This is also the stage's own clock. On a window wide and tall enough the first window is held while the stage is
- * scrolled through, and the scroll turns it into the name's screen (app/site.css, the held stage). This reads how far the
- * page is through the stage and says so to the stylesheet: how far the first window's picture has drawn in (`--shut`),
- * how far the triangle has come (`--turn`), whether the name's words are due (`data-frame`), and where the triangle
- * stands, which is where the picture draws in to (`--object-y`). What it says follows the scroll a moment behind, eased,
- * so a wheel's steps are not seen. It also says when the first window stops being the dark ground under the header. */
+ * scrolled through, and the scroll turns it into the name's screen (app/site.css, the held stage): the first window's
+ * picture draws in to a card and goes up out of the window, and the logo's mark, which stays where it was in the middle
+ * of the window, becomes this triangle and grows (the lead, 2026-12-22: the logo does what the reference's does on the
+ * scroll, without turning, and becomes "the 3d carbon fiber version of itself"). This reads how far the page is through
+ * the stage and says so to the stylesheet: how far the picture has drawn in (`--shut`) and gone up (`--lift`), how far
+ * the mark has become the triangle (`--turn`), how far the screen has gone to the next section's black (`--dusk`), and
+ * whether the name's words are due (`data-frame`). It also says where the triangle's middle stands (`--object-y`), which
+ * is where the mark stands, and how small the triangle is when it is the mark's size (`--mark-s`). What it says follows
+ * the scroll a moment behind, eased, so a wheel's steps are not seen. */
 export function StageObject() {
   const box = useRef<HTMLDivElement>(null);
   const lights = useRef<Partial<Record<(typeof SIDES)[number], HTMLImageElement | null>>>({});
@@ -54,28 +57,20 @@ export function StageObject() {
     /** How far the page is through the stage, and how far what is drawn has followed it. */
     let target = 0, shown = -1;
 
-    const ground = (dark: boolean) => {
-      const was = first.dataset.anGround === "dark";
-      if (was === dark) return;
-      if (dark) first.dataset.anGround = "dark";
-      else delete first.dataset.anGround;
-      window.dispatchEvent(new Event(GROUND_EVENT));
-    };
-    /** Where the triangle stands: the middle of it, down from the top of the name's screen. */
+    /** Where the triangle's middle stands, down from the top of the name's screen, and how small the triangle is when it
+     * is as wide as the first window's mark. */
     const place = () => {
       const [around, at] = [name.getBoundingClientRect(), element.getBoundingClientRect()];
-      // measured at rest: the stylesheet scales the object while it comes in
-      const scale = at.height / element.offsetHeight || 1;
-      const middle = at.top + at.height / 2 - around.top + (OBJECT_MID - 0.5) * (at.height / scale);
-      stage.style.setProperty("--object-y", `${middle.toFixed(1)}px`);
-      name.style.setProperty("--field-y", `${middle.toFixed(1)}px`);
+      stage.style.setProperty("--object-y", `${(at.top - around.top + OBJECT.down * at.height).toFixed(1)}px`);
+      // the mark's own width, whatever the stage has scaled it to
+      const mark = first.querySelector<HTMLElement>(".an-hero-mark")?.offsetWidth ?? 0;
+      if (mark > 0 && at.width > 0) stage.style.setProperty("--mark-s", (mark / (OBJECT.wide * at.width)).toFixed(4));
     };
     const draw = () => {
       frame = 0;
       if (!held.matches) {
         delete stage.dataset.frame;
-        for (const value of ["--shut", "--turn", "--drift"]) stage.style.removeProperty(value);
-        ground(true);
+        for (const value of SAID) stage.style.removeProperty(value);
         shown = -1;
         return;
       }
@@ -84,13 +79,12 @@ export function StageObject() {
       if (Math.abs(target - shown) < 0.0004) shown = target;
       const at = stageAt(shown);
       stage.style.setProperty("--shut", at.shut.toFixed(4));
+      stage.style.setProperty("--lift", at.lift.toFixed(4));
       stage.style.setProperty("--turn", at.turn.toFixed(4));
-      stage.style.setProperty("--drift", at.drift.toFixed(4));
-      const before = stage.dataset.frame;
+      stage.style.setProperty("--dusk", at.dusk.toFixed(4));
       stage.dataset.frame = String(at.frame);
-      ground(at.dark);
-      // back on the name's screen, the object is seen again: its light goes on
-      if (before !== stage.dataset.frame) wake();
+      // once the triangle is seen its light goes on (it stops by itself while the first window covers the triangle)
+      wake();
       if (shown !== target) frame = requestAnimationFrame(draw);
     };
     const measure = () => {
@@ -172,13 +166,14 @@ export function StageObject() {
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onPointer);
       delete stage.dataset.frame;
-      for (const value of ["--shut", "--turn", "--drift"]) stage.style.removeProperty(value);
-      first.dataset.anGround = "dark";
+      for (const value of SAID) stage.style.removeProperty(value);
     };
   }, []);
 
   return (
     <div ref={box} className="an-object" role="img" aria-label={hero.object}>
+      {/* the screen's ground: the stress round a hole of the triangle's shape, laid with that hole under the triangle */}
+      <img className="an-object-field" src={fieldGround.src} width={fieldGround.width} height={fieldGround.height} alt="" decoding="async" fetchPriority="low" />
       <div className="an-object-frame">
         <span className="an-object-shadow" aria-hidden="true" />
         {/* what leans to the pointer: the picture, and over it the same picture with its light moved each way */}

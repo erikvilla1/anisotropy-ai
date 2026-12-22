@@ -20,26 +20,29 @@ export function lightAt(x: number, y: number): { left: number; right: number; up
   return { left: across < 0 ? under : 0, right: across > 0 ? under : 0, up: along < 0 ? over : 0, down: along > 0 ? over : 0 };
 }
 /** The page's stage on a wide window, where the first window is held while the stage is scrolled through and the scroll
- * turns it into the name's screen (ADR-0228 amendment 9; app/site.css, the held stage). Each pair is the stretch of the
- * stage, from 0 to 1 through it, over which a thing happens: `shut`, the first window's picture draws in to a small card
- * where the triangle is; `turn`, the triangle comes in where the card went. `words` is where the name's words are due,
- * and `light` how far the picture has drawn in when the header over it stops standing on the dark picture. `follow` is
- * the share of the way to the scroll's place that what is drawn goes in each frame, so a wheel's steps are not seen. */
-export const STAGE = { shut: [0.03, 0.5], turn: [0.3, 0.6], words: 0.56, light: 0.1, follow: 0.16 } as const;
+ * turns it into the name's screen (ADR-0228 amendments 9 and 10; app/site.css, the held stage). Each pair is the stretch of the
+ * stage, from 0 to 1 through it, over which a thing happens: `shut`, the first window's picture draws in to a card;
+ * `lift`, the card goes up and out of the window's top; `turn`, the logo's mark, which has stayed where it was, becomes
+ * the triangle in carbon and grows to its size; `dusk`, the screen's colour goes to the black of the section after it.
+ * `words` is where the name's words are due. `follow` is the share of the way to the scroll's place that what is drawn
+ * goes in each frame, so a wheel's steps are not seen. */
+export const STAGE = { shut: [0.02, 0.32], lift: [0.1, 0.44], turn: [0.14, 0.54], words: 0.52, dusk: [0.86, 1], follow: 0.16 } as const;
 /** Smooth from 0 to 1 over a stretch: 0 before it, 1 after it, and no sudden start or stop. */
 const over = ([from, to]: readonly [number, number], at: number) => {
   const t = Math.min(1, Math.max(0, (at - from) / (to - from)));
   return t * t * (3 - 2 * t);
 };
 /** What the stage shows when the page is that far through it, from 0 to 1: how far the first window's picture has drawn
- * in (`shut`) and the triangle has come (`turn`), each from 0 to 1; how far the lines behind it have spread (`drift`);
- * the frame, 0 the first window and 1 the name's screen with its words; and whether the header still stands on the dark
- * picture. */
-export function stageAt(progress: number): { shut: number; turn: number; drift: number; frame: 0 | 1; dark: boolean } {
+ * in (`shut`) and gone up (`lift`), how far the mark has become the triangle (`turn`) and the screen has gone to black
+ * (`dusk`), each from 0 to 1; and the frame, 0 the first window and 1 the name's screen with its words. */
+export function stageAt(progress: number): { shut: number; lift: number; turn: number; dusk: number; frame: 0 | 1 } {
   const at = Math.min(1, Math.max(0, progress));
-  const shut = over(STAGE.shut, at);
-  return { shut, turn: over(STAGE.turn, at), drift: at, frame: at >= STAGE.words ? 1 : 0, dark: shut < STAGE.light };
+  return { shut: over(STAGE.shut, at), lift: over(STAGE.lift, at), turn: over(STAGE.turn, at), dusk: over(STAGE.dusk, at), frame: at >= STAGE.words ? 1 : 0 };
 }
+/** Where the triangle's own middle is in its render (public/assets/site/tribar-photo.webp), across and down, and how wide
+ * the triangle is, each as a share of the render (measured on its outline; scripts/site-fields.py has the same middle).
+ * The logo's mark in the first window stands on that middle and is that wide when the two change places. */
+export const OBJECT = { across: 0.4997, down: 0.417, wide: 0.8388 } as const;
 /** The window in which the stage is held (app/site.css has the same words): wide and tall enough for a frame's words to
  * stand whole beside the object. Elsewhere, and for a visitor who asks for reduced motion, the stage is a plain run of
  * words. */

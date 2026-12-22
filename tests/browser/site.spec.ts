@@ -1,6 +1,6 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { contact, hero, industries, material, menu, problem, repair, sections, services, servicesIntro } from "../../lib/site-content";
-import { STAGE } from "../../lib/site-graphics";
+import { OBJECT, STAGE, stageAt } from "../../lib/site-graphics";
 import { primaryNav } from "../../lib/site-nav";
 import { team } from "../../lib/team";
 import { pageErrors } from "./page-errors";
@@ -16,6 +16,10 @@ const SNOW = "rgb(238, 240, 242)";
 const INK = "rgb(15, 17, 21)";
 const PAPER = "rgb(246, 247, 248)";
 const BLACK = "rgb(0, 0, 0)";
+const WHITE = "rgb(255, 255, 255)";
+/** A stress plot's blue, far from anything that raises the stress: the ground of the opening and of the name's screen. */
+const PLOT = "rgb(20, 24, 240)";
+const PLOT_GROUND = /^linear-gradient\(118deg, rgb\(10, 16, 184\) 0%, rgb\(20, 24, 240\) 46%, rgb\(13, 44, 255\) 100%\)$/;
 /** Where a section's top is in the window. */
 const topOf = (page: Page, id: string) => page.locator(`#${id}`).evaluate((section) => Math.round(section.getBoundingClientRect().top));
 /** The page has come to rest with the section's top at the window's top, under the header at the most; the page's last
@@ -74,7 +78,14 @@ const shown = (page: Page, part: string) =>
     }
     return seen;
   });
-/** One of the stage's own numbers (`--shut`, `--turn`), as its script last wrote it. */
+/** A box's middle in the window. */
+const middleOf = async (part: Locator) => { const box = (await part.boundingBox())!; return [box.x + box.width / 2, box.y + box.height / 2]; };
+/** Where the middle of the triangle is in the window: a point of its render's frame (`OBJECT`), wherever the frame is and
+ * whatever its size. */
+const triangleAt = async (page: Page) => { const box = (await page.locator(".an-stage .an-object-frame").boundingBox())!; return [box.x + OBJECT.across * box.width, box.y + OBJECT.down * box.height]; };
+/** How far two places in the window are apart, in the direction they differ most. */
+const apart = (one: number[], other: number[]) => Math.max(Math.abs(one[0] - other[0]), Math.abs(one[1] - other[1]));
+/** One of the stage's own numbers (`--shut`, `--lift`, `--turn`, `--dusk`), as its script last wrote it. */
 const stageSays = (page: Page, name: string) => page.locator(".an-stage").evaluate((stage, name) => Number((stage as HTMLElement).style.getPropertyValue(name) || 0), name);
 /** The menu's button and its sheet. */
 const menuButton = (page: Page) => page.locator(".an-header .an-menu-toggle");
@@ -100,7 +111,8 @@ test("the home page is the company's sections in order, under one statement, wit
   await expect(page.locator("h1")).toHaveCount(1);
   await expect(page.locator("#top h1")).toHaveAccessibleName(hero.title.join(" "));
   for (const line of hero.title) await expect(page.locator("#top h1")).toContainText(line);
-  await expect(page.locator("#top")).toContainText(hero.lede);
+  // the statement stands alone: no paragraph under it (the lead, 2026-12-22: "we also dont need this")
+  await expect(page.locator("#top p:not([aria-hidden])")).toHaveCount(0);
   // the sections, in the page's order, each named by its own heading; after the first window, the screen it opens into
   expect(await page.locator("main#main section[id]").evaluateAll((all) => all.map((section) => section.id))).toEqual([IDS[0], "name", ...IDS.slice(1)]);
   for (const id of IDS) {
@@ -219,7 +231,7 @@ test("the first window is all picture, with the statement split across it and no
   expect(await film.evaluate((picture) => { const box = picture.getBoundingClientRect(); return [Math.round(box.width) >= window.innerWidth, Math.round(box.height) >= window.innerHeight, getComputedStyle(picture).objectFit]; })).toEqual([true, true, "cover"]);
   // The statement is split across it: its first words high at the left, the logo's mark between, its last low at the right.
   await expect.poll(() => page.locator("#top .an-hero-line > span").evaluateAll((all) => all.every((line) => new DOMMatrix(getComputedStyle(line).transform).m42 === 0))).toBe(true);
-  const [first, mark, last, lede] = await Promise.all([".an-hero-a", ".an-hero-mark", ".an-hero-b", ".an-hero-lede"].map(async (part) => (await page.locator(`#top ${part}`).boundingBox())!));
+  const [first, mark, last] = await Promise.all([".an-hero-a", ".an-hero-mark", ".an-hero-b"].map(async (part) => (await page.locator(`#top ${part}`).boundingBox())!));
   expect(first.y).toBeGreaterThanOrEqual(76);
   expect(first.x).toBeLessThan(1440 * 0.1);
   expect(first.y + first.height).toBeLessThanOrEqual(mark.y + mark.height / 2);
@@ -227,8 +239,7 @@ test("the first window is all picture, with the statement split across it and no
   expect(last.y).toBeGreaterThanOrEqual(mark.y + mark.height / 2);
   expect(last.x + last.width).toBeGreaterThan(1440 * 0.9);
   expect(last.x + last.width).toBeLessThanOrEqual(1440);
-  expect(last.y + last.height).toBeLessThanOrEqual(lede.y);
-  expect(lede.y + lede.height).toBeLessThanOrEqual(900);
+  expect(last.y + last.height).toBeLessThanOrEqual(900);
   await expect(page.locator("#top h1")).toHaveCSS("color", "rgb(255, 255, 255)");
   // Nothing in it is pressed: the page's one button is the header's (the reference of 2026-12-22).
   await expect(page.locator("#top").locator("a, button")).toHaveCount(0);
@@ -260,7 +271,8 @@ test("the menu lists the page's sections on a sheet at the right, and each takes
   expect(await sheet.locator(".an-menu-places a").evaluateAll((links) => links.map((link) => link.getAttribute("href")))).toEqual(places.map((item) => item.href.slice(1)));
   // the sheet stands at the window's right, from its top to its foot, and the page behind it is dimmed
   await expect.poll(async () => { const box = (await sheet.boundingBox())!; return [Math.round(box.x + box.width), Math.round(box.y), Math.round(box.height)]; }).toEqual([1440, 0, 900]);
-  expect((await sheet.boundingBox())!.width).toBeLessThanOrEqual(580);
+  // (to the pixel: a box read through the last of the sheet's slide comes in single precision, 580.00006 for 580)
+  expect(Math.round((await sheet.boundingBox())!.width)).toBeLessThanOrEqual(580);
   await expect(page.locator(".an-menu-shade")).toHaveCSS("opacity", "1");
   // while it is open the page behind does not scroll: not under the dimmed page, not under the sheet
   for (const x of [300, 1200]) {
@@ -433,12 +445,13 @@ test("the logo takes the home page to its top, and the address gives up the plac
   expect(new URL(page.url()).pathname).toBe("/");
 });
 
-test("the stage's object is the logo's triangle as a studio render: in the page from the first paint, and in the middle of the screen the first window opens into", async ({ page }) => {
+test("the stage's object is the logo's triangle as a studio render, in the middle of a stress plot: in the page from the first paint, and in the middle of the screen the first window opens into", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const stage = page.locator(".an-stage");
   const object = stage.locator(".an-object");
+  const frame = object.locator(".an-object-frame");
   // The render is one of the build's own pictures, in the page as the server sends it (ADR-0228 amendment 6: the lead
   // chose it over the scene drawn live, which is gone). It fills its frame, whose shape is the picture's own.
   const photo = object.locator("img.an-object-photo").first();
@@ -446,29 +459,42 @@ test("the stage's object is the logo's triangle as a studio render: in the page 
   await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
   await expect(object.locator("canvas, video")).toHaveCount(0);
   expect(await photo.evaluate((image: HTMLImageElement) => image.naturalWidth / image.naturalHeight)).toBeCloseTo(6.1 / 5.7, 2);
-  // Under the first window it is not seen; the stage's scroll brings it in.
+  // Under the first window it is not drawn: the logo's white mark stands in its place there. The stage's scroll brings it in.
   await expect(stage).toHaveAttribute("data-frame", "0");
-  await expect.poll(() => shown(page, ".an-stage .an-object")).toBe(0);
+  await expect.poll(() => shown(page, ".an-stage .an-object-frame")).toBe(0);
   await toStage(page, 0.8);
   await expect(stage).toHaveAttribute("data-frame", "1");
-  await expect.poll(() => shown(page, ".an-stage .an-object")).toBe(1);
-  await expect.poll(() => object.evaluate((element) => getComputedStyle(element).scale)).toMatch(/^(1|none)$/);
-  const [around, held] = [(await object.locator(".an-object-frame").boundingBox())!, (await photo.boundingBox())!];
+  await expect.poll(() => shown(page, ".an-stage .an-object-frame")).toBe(1);
+  await expect.poll(() => frame.evaluate((element) => getComputedStyle(element).scale)).toMatch(/^(1|none)$/);
+  const [around, held] = [(await frame.boundingBox())!, (await photo.boundingBox())!];
   expect(Math.abs(held.width - around.width)).toBeLessThan(1.5);
   expect(Math.abs(held.height - around.height)).toBeLessThan(1.5);
-  // In the window's middle, clear of the header, large, and over the word: it is the screen's picture.
+  // The triangle's own middle is the window's, at the height the first window's mark stood; it is clear of the header and
+  // over the word. Its width is the least of 70vw, 40svh and 440px, which leaves the plot's hot places room beside it.
   const box = (await object.boundingBox())!;
-  expect(Math.abs(box.x + box.width / 2 - 720)).toBeLessThanOrEqual(2);
+  expect(Math.round(box.width)).toBe(360);
+  const middle = await triangleAt(page);
+  expect(apart(middle, [720, 900 * 0.46])).toBeLessThanOrEqual(1);
   expect(box.y).toBeGreaterThanOrEqual(76);
-  expect(box.width).toBeGreaterThan(1440 * 0.3);
-  expect(box.height).toBeGreaterThan(900 * 0.4);
   const word = (await page.locator("#name .an-name-word").boundingBox())!;
   expect(word.y + word.height).toBeLessThanOrEqual(900);
-  expect(word.y).toBeGreaterThan(box.y + box.height * 0.6);
-  // Back at the first window it is covered again.
+  expect(word.y).toBeGreaterThanOrEqual(box.y + box.height);
+  // Around it, the stress an analysis would plot there (the lead, 2026-12-22: "and this background can be the stress
+  // gradient we been using"): one picture of the build's, a decoration, seven times the triangle's width and laid with
+  // the triangle's middle on its own.
+  const field = object.locator("img.an-object-field");
+  await expect(field).toHaveCount(1);
+  await expect(field).toHaveAttribute("src", /^\/_next\/static\/media\/field-ground\.[\w-]+\.webp$/);
+  await expect(field).toHaveAttribute("alt", "");
+  await expect.poll(() => field.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+  const plot = (await field.boundingBox())!;
+  expect(Math.abs(plot.width - box.width * 7)).toBeLessThan(2);
+  expect(apart([plot.x + plot.width / 2, plot.y + plot.height / 2], middle)).toBeLessThanOrEqual(1);
+  expect(await page.locator("#name").evaluate((element) => getComputedStyle(element).backgroundImage)).toMatch(PLOT_GROUND);
+  // Back at the first window it is not drawn again.
   await toStage(page, 0);
   await expect(stage).toHaveAttribute("data-frame", "0");
-  await expect.poll(() => shown(page, ".an-stage .an-object")).toBe(0);
+  await expect.poll(() => shown(page, ".an-stage .an-object-frame")).toBe(0);
 });
 
 test("the triangle leans to the pointer as one picture, the light goes over it with the pointer, and it never turns", async ({ page }) => {
@@ -536,70 +562,111 @@ test("the triangle leans to the pointer as one picture, the light goes over it w
   await expect.poll(async () => (await lit()).right).toBeGreaterThan(0.25);
 });
 
-test("the first stage is held, not scrolled like an article: the first window's picture draws in to where the triangle stands, the triangle is there in its place, and the name's words come in under it", async ({ page }) => {
-  // The lead's review of 2026-12-14 (ADR-0228 amendment 4): a transition between the first two, not one long page. And the
-  // reference he gave on 2026-12-22, where the first picture shrinks away and the mark stands where it went (amendment 9).
+test("the first stage is held, not scrolled like an article: the first window's picture shrinks and leaves through the window's top, the logo's mark stays where it stood and becomes the carbon triangle without turning, and the name's words come in under it", async ({ page }) => {
+  // The lead's review of 2026-12-14 (ADR-0228 amendment 4): a transition between the first two, not one long page. The
+  // reference he gave on 2026-12-22, where the first picture shrinks away and the mark stands where it went (amendment
+  // 9). And of that reference's mark, the same day: "lets make the anisotropy logo follow what this one does when scroll,
+  // except doesnt rotate along y axis. and then it can be the 3d carbon fiber version of itself."
   await seenOpening(page);
   const errors = problems(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const stage = page.locator(".an-stage");
   const card = page.locator("#top .an-hero-card");
+  const mark = page.locator("#top .an-hero-mark");
+  const frame = page.locator(".an-stage .an-object-frame");
   const tops = () => Promise.all(["#top", "#name", ".an-stage-pin"].map((part) => page.locator(part).evaluate((element) => Math.round(element.getBoundingClientRect().top))));
   const words = () => page.locator("#name .an-name-words > *").evaluateAll((all) => all.map((word) => Number(getComputedStyle(word).opacity)));
+  /** How much of the white mark and of the carbon triangle is drawn, read in one look. */
+  const pair = () => page.evaluate(() => [".an-hero-mark", ".an-object-frame"].map((part) => Number(getComputedStyle(document.querySelector(`.an-stage ${part}`)!).opacity)));
+  /** Whether either of them is turned at all. */
+  const turned = () => page.evaluate(() => [".an-hero-mark", ".an-object-frame"].map((part) => { const style = getComputedStyle(document.querySelector(`.an-stage ${part}`)!); const drawn = new DOMMatrix(style.transform); return style.rotate !== "none" || !drawn.is2D || drawn.b !== 0 || drawn.c !== 0; }));
+  const said = async (name: string, value: number) => expect.poll(async () => Math.abs((await stageSays(page, name)) - value)).toBeLessThan(0.02);
+  const dusk = () => page.locator("#name").evaluate((element) => { const style = getComputedStyle(element, "::after"); return [Number(style.opacity), style.backgroundColor] as const; });
+
   // The first window stands: its picture fills the window, the statement is read, and nothing of the name's screen is seen.
   await expect(stage).toHaveAttribute("data-frame", "0");
   await expect.poll(() => stageSays(page, "--shut")).toBe(0);
   await expect.poll(() => shown(page, "#top .an-hero-a")).toBe(1);
   expect(await words()).toEqual([0, 0, 0]);
-  expect(await shown(page, ".an-stage .an-object")).toBe(0);
+  expect(await pair()).toEqual([1, 0]);
   expect(await tops()).toEqual([0, 0, 0]);
   expect((await card.boundingBox())!.width).toBe(1440);
+  // The mark is in the window's middle. The triangle waits under the picture at the very same place, at the mark's size.
+  const stood = await middleOf(mark);
+  expect(apart(stood, [720, 900 * 0.46])).toBeLessThanOrEqual(1);
+  expect(apart(await triangleAt(page), stood)).toBeLessThanOrEqual(1.5);
+  expect(Math.abs((await mark.boundingBox())!.width - OBJECT.wide * (await frame.boundingBox())!.width)).toBeLessThan(1.5);
 
-  // A third of the way: the window has not moved off the stage, the picture has drawn in toward where the triangle
-  // stands, and the statement has gone from it.
-  await toStage(page, 0.3);
-  await expect.poll(async () => Math.abs((await stageSays(page, "--shut")) - 0.61)).toBeLessThan(0.02);
+  // A fifth of the way: the window has not moved off the stage. The picture has shrunk toward its middle and begun to
+  // leave through the window's top, the statement has gone, and the mark, which has not moved, is giving way to the triangle.
+  await toStage(page, 0.2);
+  const fifth = stageAt(0.2);
+  await said("--shut", fifth.shut);
+  await said("--lift", fifth.lift);
+  await said("--turn", fifth.turn);
   expect(await tops()).toEqual([0, 0, 0]);
   await expect(stage).toHaveAttribute("data-frame", "0");
   await expect.poll(() => shown(page, "#top .an-hero-a")).toBe(0);
   await expect.poll(() => shown(page, ".an-stage .an-scroll")).toBe(0);
   const drawn = (await card.boundingBox())!;
-  expect(Math.abs(drawn.width - 1440 * (1 - 0.61 * 0.86))).toBeLessThan(40);
+  expect(Math.abs(drawn.width - 1440 * (1 - fifth.shut * 0.4))).toBeLessThan(30);
   expect(Math.abs(drawn.x + drawn.width / 2 - 720)).toBeLessThanOrEqual(2);
-  const middle = await stage.evaluate((element) => Number.parseFloat((element as HTMLElement).style.getPropertyValue("--object-y")));
-  expect(middle).toBeGreaterThan(150);
-  expect(middle).toBeLessThan(500);
-  expect(drawn.y).toBeLessThanOrEqual(middle);
-  expect(drawn.y + drawn.height).toBeGreaterThanOrEqual(middle);
+  expect(drawn.y).toBeLessThan(0);
   expect(Number.parseFloat(await card.evaluate((element) => getComputedStyle(element).borderTopLeftRadius))).toBeGreaterThan(0);
+  expect(apart(await middleOf(mark), stood)).toBeLessThanOrEqual(1.5);
+  expect(apart(await triangleAt(page), stood)).toBeLessThanOrEqual(1.5);
+  const [going, coming] = await pair();
+  expect(going).toBeGreaterThan(0.3);
+  expect(going).toBeLessThan(1);
+  expect(going + coming).toBeCloseTo(1, 2);
+  expect(await turned()).toEqual([false, false]);
 
-  // Half way: the picture is a small card inside the triangle's own place, and going; the triangle is coming.
-  await toStage(page, 0.5);
-  await expect.poll(() => stageSays(page, "--shut")).toBe(1);
-  const small = (await card.boundingBox())!;
-  const object = (await page.locator(".an-stage .an-object").boundingBox())!;
-  expect(Math.abs(small.width - 1440 * 0.14)).toBeLessThan(3);
-  expect(small.x).toBeGreaterThanOrEqual(object.x);
-  expect(small.x + small.width).toBeLessThanOrEqual(object.x + object.width);
-  expect(small.y).toBeGreaterThanOrEqual(object.y);
-  expect(small.y + small.height).toBeLessThanOrEqual(object.y + object.height);
-  await expect.poll(() => shown(page, ".an-stage .an-object")).toBeGreaterThan(0.6);
-  expect(await shown(page, "#top .an-hero-card")).toBeLessThan(0.05);
+  // A third of the way: the mark has gone into the triangle, which stands in its place and has begun to grow; the picture
+  // is most of the way out through the top.
+  await toStage(page, 0.3);
+  const third = stageAt(0.3);
+  await said("--turn", third.turn);
+  expect(await pair()).toEqual([0, 1]);
+  const least = await stageSays(page, "--mark-s");
+  expect(least).toBeGreaterThan(0.2);
+  expect(least).toBeLessThan(0.5);
+  const full = (await page.locator(".an-stage .an-object").boundingBox())!;
+  await expect.poll(async () => Math.abs((await frame.boundingBox())!.width - full.width * (least + (1 - least) * third.turn))).toBeLessThan(6);
+  expect(apart(await triangleAt(page), stood)).toBeLessThanOrEqual(1.5);
+  expect(await turned()).toEqual([false, false]);
+  const leaving = (await card.boundingBox())!;
+  expect(leaving.y + leaving.height).toBeLessThan(900 * 0.3);
   expect(await words()).toEqual([0, 0, 0]);
 
-  // Further: the name's screen, on the page's own grey, with the word and what it means risen in under the triangle.
+  // Half way: the picture has left the window, and the triangle is alone on the plot's blue.
+  await toStage(page, 0.5);
+  await expect.poll(() => stageSays(page, "--lift")).toBe(1);
+  const left = (await card.boundingBox())!;
+  expect(left.y + left.height).toBeLessThanOrEqual(0);
+  expect(await page.locator("#name").evaluate((element) => getComputedStyle(element).backgroundImage)).toMatch(PLOT_GROUND);
+  expect(await words()).toEqual([0, 0, 0]);
+
+  // Further: the name's screen. The triangle is at its size, where the mark stood, and the word and what it means have
+  // risen in under it, in white on the blue.
   await toStage(page, (STAGE.words + 1) / 2);
   await expect(stage).toHaveAttribute("data-frame", "1");
   await expect.poll(words).toEqual([1, 1, 1]);
-  await expect.poll(() => shown(page, ".an-stage .an-object")).toBe(1);
+  await expect.poll(() => shown(page, ".an-stage .an-object-frame")).toBe(1);
+  await expect.poll(async () => Math.abs((await frame.boundingBox())!.width - full.width)).toBeLessThan(1);
   await expect(card).toBeHidden();
   expect(await tops()).toEqual([0, 0, 0]);
-  await expect(page.locator("#name .an-name-word")).toHaveCSS("color", INK);
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(209, 213, 219)");
-  // behind the triangle, the lines of a stress field in the scale's colours: a decoration, hidden from a reader
-  await expect(page.locator("#name .an-name-field")).toHaveAttribute("aria-hidden", "true");
-  expect(await page.locator("#name .an-name-field").evaluate((element) => getComputedStyle(element).backgroundImage)).toMatch(/radial-gradient/);
+  expect(apart(await triangleAt(page), stood)).toBeLessThanOrEqual(1.5);
+  expect(await turned()).toEqual([false, false]);
+  await expect(page.locator("#name .an-name-word")).toHaveCSS("color", WHITE);
+  expect(await dusk()).toEqual([0, BLACK]);
+
+  // The stage's end: the blue goes down to the black the next section stands on.
+  await toStage(page, 0.93);
+  await expect.poll(async () => Math.abs((await dusk())[0] - stageAt(0.93).dusk)).toBeLessThan(0.03);
+  await toStage(page, 1);
+  await expect.poll(dusk).toEqual([1, BLACK]);
+  expect(await tops()).toEqual([0, 0, 0]);
 
   // Back up, and the frames come back the way they went.
   await toStage(page, 0.3);
@@ -609,6 +676,7 @@ test("the first stage is held, not scrolled like an article: the first window's 
   await expect.poll(() => stageSays(page, "--shut")).toBe(0);
   await expect.poll(() => shown(page, "#top .an-hero-a")).toBe(1);
   await expect.poll(async () => (await card.boundingBox())!.width).toBe(1440);
+  await expect.poll(pair).toEqual([1, 0]);
   expect(errors).toEqual([]);
 });
 
@@ -637,12 +705,13 @@ test("the header has no bar on the public page: its logo and controls take the l
     await expect(button, where).toHaveCSS("background-color", INK);
     await expect(button, where).toHaveCSS("color", PAPER);
   };
-  // Over the first window's picture it is the light ink; once the picture has drawn in from under it, the dark.
+  // Over the first window's picture it is the light ink, and it stays the light ink over the plot's blue the picture
+  // leaves behind it.
   await light("the first window");
   await toStage(page, 0.3);
-  await dark("the stage, once the picture has drawn in");
+  await light("the stage, as the picture leaves");
   await toStage(page, 0.8);
-  await dark("the name's screen");
+  await light("the name's screen");
   await toStage(page, 0);
   await light("the first window again");
   /** The page is put a little under a section's top. */
@@ -660,9 +729,10 @@ test("the header has no bar on the public page: its logo and controls take the l
   expect(await header.evaluate((element) => [getComputedStyle(element).position, Math.round(element.getBoundingClientRect().top)])).toEqual(["fixed", 0]);
 });
 
-test("the page's one colour is an analysis's scale, and it is only ever a line: under a title's last words, along the button's foot", async ({ page }) => {
+test("the page's colour is an analysis's scale: a line under a title's last words and along the button's foot, and a stress plot's blue under the triangle", async ({ page }) => {
   // The lead, 2026-12-22: "for our color, instead of blue, lets use the spectrum as seen in stress analysis", and of how
-  // loud: "I dont want it to be too strong and bold".
+  // loud: "I dont want it to be too strong and bold". Later the same day, of the screen the first window opens into:
+  // "and this background can be the stress gradient we been using".
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -687,7 +757,9 @@ test("the page's one colour is an analysis's scale, and it is only ever a line: 
   const foot = await page.locator(".an-header > .an-cta").evaluate((button) => { const style = getComputedStyle(button, "::after"); return { image: style.backgroundImage, tall: style.height }; });
   expect(foot.image).toMatch(/linear-gradient\(90deg, rgb\(142, 77, 242\)/);
   expect(foot.tall).toBe("2px");
-  // and nothing on the page is the blue it had
+  // the plot's blue is a ground, the name's screen's (and the opening's): no word, no rule and no control on the page is
+  // that blue, as the links and the buttons once were
+  expect(await page.locator("#name").evaluate((element) => getComputedStyle(element).backgroundImage)).toMatch(PLOT_GROUND);
   expect(await page.evaluate(() => [...document.querySelectorAll("body *")].filter((element) => { const style = getComputedStyle(element); return [style.color, style.backgroundColor, style.borderTopColor].includes("rgb(20, 24, 240)"); }).length)).toBe(0);
 });
 
@@ -733,14 +805,14 @@ test("a refresh draws no word before its turn: the words wait from the first pai
   await expect.poll(() => shown(page, "#top .an-hero-a")).toBe(1);
   const name = () => page.locator("#name .an-name-words > *").evaluateAll((all) => all.map((word) => Number(getComputedStyle(word).opacity)));
   expect(await name()).toEqual([0, 0, 0]);
-  expect(await shown(page, ".an-stage .an-object")).toBe(0);
+  expect(await shown(page, ".an-stage .an-object-frame")).toBe(0);
   expect(await page.locator(".an-stage-pin").evaluate((pin) => getComputedStyle(pin).position)).toBe("sticky");
   expect(await page.locator("#an-services-title .an-word > span").first().evaluate((word) => new DOMMatrix(getComputedStyle(word).transform).m42)).toBeGreaterThan(10);
   // If the script never comes, nothing stays hidden: after a wait the page is the plain one, every word in a plain run.
   await expect(root).not.toHaveClass(/an-js/, { timeout: 12_000 });
   expect(await page.locator(".an-stage-pin").evaluate((pin) => getComputedStyle(pin).position)).not.toBe("sticky");
   await expect.poll(name).toEqual([1, 1, 1]);
-  await expect.poll(() => shown(page, ".an-stage .an-object")).toBe(1);
+  await expect.poll(() => shown(page, ".an-stage .an-object-frame")).toBe(1);
   expect(await page.locator("#an-services-title .an-word > span").first().evaluate((word) => getComputedStyle(word).transform)).toBe("none");
 });
 
@@ -936,6 +1008,9 @@ test("the name across the page's foot is lit where the pointer is, and only whil
   await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
   const name = page.locator(".an-footer .an-footer-name");
   await expect(name).not.toHaveAttribute("data-lit", "");
+  // The light is the page's script's: a pointer that moves before the script has taken the page over lights nothing, and
+  // nothing moves it again (this test failed that way once, 2026-12-22, and did again with the script held back 1.5 s).
+  await expect(page.locator("html")).toHaveAttribute("data-an-live", "");
   const box = (await name.boundingBox())!;
   for (let move = 0; move < 4; move++) await page.mouse.move(box.x + box.width * 0.4 + move, box.y + box.height * 0.5);
   await expect(name).toHaveAttribute("data-lit", "");
@@ -1036,13 +1111,13 @@ test.describe("on a phone", () => {
     await page.getByRole("button", { name: "Close menu" }).click();
     await expect(sheet).toBeHidden();
     await expect(page.getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
-    for (const part of ["#top .an-hero-a", "#top .an-hero-b", "#top .an-hero-lede"]) {
+    for (const part of ["#top .an-hero-a", "#top .an-hero-b"]) {
       const box = (await page.locator(part).boundingBox())!;
       expect(box.x, part).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width, part).toBeLessThanOrEqual(390);
     }
-    // nothing is held on a phone: the name's screen stands under the first window, the object as wide as the screen
-    // allows and inside it, over the word
+    // nothing is held on a phone: the name's screen stands under the first window, on the plot's blue, the object seven
+    // tenths of the screen's width and inside it, over the word
     await expect(page.locator(".an-stage")).not.toHaveAttribute("data-frame", /./);
     const [first, name] = [(await page.locator("#top").boundingBox())!, (await page.locator("#name").boundingBox())!];
     expect(name.y).toBeGreaterThanOrEqual(first.y + first.height - 1);
@@ -1051,7 +1126,9 @@ test.describe("on a phone", () => {
     const word = (await page.locator("#name .an-name-word").boundingBox())!;
     expect(object.x).toBeGreaterThanOrEqual(0);
     expect(object.x + object.width).toBeLessThanOrEqual(390);
-    expect(object.width).toBeGreaterThan(390 * 0.8);
+    expect(Math.round(object.width)).toBe(273);
+    expect(await page.locator("#name").evaluate((element) => getComputedStyle(element).backgroundImage)).toMatch(PLOT_GROUND);
+    await expect(page.locator("#name .an-name-word")).toHaveCSS("color", WHITE);
     expect(word.x).toBeGreaterThanOrEqual(0);
     expect(word.x + word.width).toBeLessThanOrEqual(390);
     expect(word.y).toBeGreaterThan(object.y + object.height * 0.6);
@@ -1241,7 +1318,10 @@ test.describe("the address the closed site sent visitors to", () => {
   });
 });
 
-test("the page opens once in a tab: black, a line in the scale's colours, a count and the mark, and then it parts onto the first window; a second visit is there at once", async ({ page }) => {
+test("the page opens each time it is loaded: the plot's blue, a count at its foot, two lines growing out from the middle with the mark between them, and then the blue opens sideways onto the first window; a refresh plays it again", async ({ page }) => {
+  // The lead, 2026-12-22, of the opening as first built: it "doesnt appear for localhost:3000 upon CMD+R - refresh", and
+  // "shouldnt be black background there, but the stress gradient blue colored". Then, with a recording of the reference's
+  // opening: "just make it just like this. the load in animation."
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/", { waitUntil: "commit" });
   const opening = page.locator(".an-loader");
@@ -1249,12 +1329,13 @@ test("the page opens once in a tab: black, a line in the scale's colours, a coun
   // a picture only: it takes no press and is hidden from assistive technology
   await expect(opening).toHaveAttribute("aria-hidden", "true");
   await expect(opening).toHaveCSS("pointer-events", "none");
-  // two black halves that cover the window between them, each with the scale's line on the edge where they meet
-  const halves = await opening.evaluate((element) => ["::before", "::after"].map((half) => { const style = getComputedStyle(element, half); return { ground: style.backgroundColor, line: style.backgroundImage, tall: Number.parseFloat(style.height) / window.innerHeight }; }));
+  // two halves, the window's left and its right, that cover it between them in the plot's blue, each with a white hairline
+  const halves = await opening.evaluate((element) => ["::before", "::after"].map((half) => { const style = getComputedStyle(element, half); return { ground: style.backgroundColor, sheets: style.backgroundImage, wide: Number.parseFloat(style.width) / window.innerWidth, tall: Number.parseFloat(style.height) / window.innerHeight }; }));
   for (const half of halves) {
-    expect(half.ground).toBe(BLACK);
-    expect(half.line).toMatch(/linear-gradient\(90deg, rgb\(142, 77, 242\)/);
-    expect(half.tall).toBeGreaterThanOrEqual(0.5);
+    expect(half.ground).toBe(PLOT);
+    expect(half.sheets).toMatch(/^linear-gradient\(rgba\(255, 255, 255, 0\.74\), rgba\(255, 255, 255, 0\.74\)\), linear-gradient\(118deg, rgb\(10, 16, 184\) 0%, rgb\(20, 24, 240\) 46%/);
+    expect(half.wide).toBeGreaterThanOrEqual(0.5);
+    expect(half.tall).toBe(1);
   }
   await expect(opening.locator(".an-loader-mark")).toHaveCount(1);
   await expect(opening.locator(".an-loader-count")).toHaveCount(1);
@@ -1262,10 +1343,51 @@ test("the page opens once in a tab: black, a line in the scale's colours, a coun
   await expect(opening).toBeHidden({ timeout: 8_000 });
   await expect(page.locator("#top h1")).toBeVisible();
   await expect.poll(() => page.locator("#top .an-hero-line > span").evaluateAll((all) => all.every((line) => new DOMMatrix(getComputedStyle(line).transform).m42 === 0)), { timeout: 8_000 }).toBe(true);
-  // the same tab, again: no opening
+
+  // A refresh plays it again.
   await page.reload({ waitUntil: "commit" });
-  await expect(page.locator("html")).toHaveAttribute("data-an-seen", "");
-  await expect(page.locator(".an-loader")).toBeHidden({ timeout: 500 });
+  await expect(opening).toHaveCSS("pointer-events", "none");
+  expect(await page.locator("html").getAttribute("data-an-seen")).toBeNull();
+  await expect(opening).toBeVisible();
+
+  // From here the opening's clock is stepped by hand, so each moment of it can be read.
+  const at = (ms: number) => page.evaluate((ms) => { for (const animation of document.getAnimations()) { animation.pause(); animation.currentTime = ms; } }, ms);
+  const read = () =>
+    opening.evaluate((element) => {
+      const [left, right] = ["::before", "::after"].map((half) => getComputedStyle(element, half));
+      return {
+        count: Number(getComputedStyle(element.querySelector(".an-loader-count")!).getPropertyValue("--an-count")),
+        lines: [left, right].map((half) => Number.parseFloat(half.backgroundSize)),
+        gone: [left, right].map((half) => Math.round(new DOMMatrix(half.transform).m41)),
+      };
+    });
+  // At its start the window is only blue: no line yet, and the count at nothing.
+  await at(0);
+  expect(await read()).toMatchObject({ count: 0, lines: [0, 0], gone: [0, 0] });
+  // The count runs to a hundred, fast and then slower: half its time has taken it most of the way.
+  await at(400 + 1550 / 2);
+  const half = (await read()).count;
+  expect(half).toBeGreaterThan(70);
+  expect(half).toBeLessThan(100);
+  // Then the count is done, each line has grown out from beside the mark to about a fifth of the window, and the mark
+  // between them is the first window's own mark, in size and in place.
+  await at(1950);
+  const full = await read();
+  expect(full.count).toBe(100);
+  for (const line of full.lines) expect(Math.abs(line - 1440 * 0.215)).toBeLessThan(1);
+  expect(full.gone).toEqual([0, 0]);
+  const marks = await page.evaluate(() => [".an-loader-mark", "#top .an-hero-mark i"].map((part) => { const box = document.querySelector(part)!.getBoundingClientRect(); return [box.x, box.y, box.width, box.height].map((side) => Math.round(side * 2) / 2); }));
+  expect(marks[0]).toEqual(marks[1]);
+  expect(Math.abs(marks[0][0] + marks[0][2] / 2 - 720)).toBeLessThanOrEqual(1);
+  // The blue opens from the middle: its left half goes left and its right half right, by the same amount.
+  await at(2400);
+  const open = (await read()).gone;
+  expect(open[0]).toBeLessThan(-100);
+  expect(open[1]).toBeGreaterThan(100);
+  expect(Math.abs(open[0] + open[1])).toBeLessThanOrEqual(2);
+  // And it is gone.
+  await at(2800);
+  await expect(opening).toBeHidden();
   await expect(page.locator("#top h1")).toBeVisible();
 });
 
@@ -1319,6 +1441,10 @@ test.describe("in a browser with scripting off", () => {
     await page.goto("/");
     await expect(page.locator(".an-loader")).toBeHidden({ timeout: 8_000 });
     await expect(page.locator("#top h1")).toBeVisible();
+    // the header is sent with the light ink, so the logo is read over the first window's dark picture with no script to
+    // read the ground under it
+    await expect(page.locator(".an-header")).toHaveAttribute("data-ground", "dark");
+    await expect(page.locator(".an-header .wordmark")).toHaveCSS("color", SNOW);
     for (const id of IDS.slice(1)) {
       const title = page.locator(`#${id} h2`).first();
       await title.scrollIntoViewIfNeeded();

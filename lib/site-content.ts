@@ -28,7 +28,6 @@ export const sections: readonly Section[] = [
 
 export const hero = {
   title: ["Hand us the", "composites", "problem."],
-  lede: "Anisotropy is an engineering team that works only on composite structures. We find the damage, size it, design the repair and show the analysis behind it, for aerospace and defense.",
   primary: { label: "Let's work", href: "#contact" },
   /** The word of the sign in the first window's corner that the page goes on. It is not a link. */
   scroll: "Scroll",

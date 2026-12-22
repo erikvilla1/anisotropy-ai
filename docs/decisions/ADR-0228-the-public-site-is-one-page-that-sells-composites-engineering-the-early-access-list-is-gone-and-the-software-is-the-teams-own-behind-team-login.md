@@ -366,3 +366,36 @@ The recordings were read as stills taken from them (one or two a second), not wa
 - Run in this session's container on the change as committed: `npm test` 1198 tests, 1197 pass, 0 fail, 1 skipped. `npx tsc --noEmit` exit 0. `uvx ruff@0.17.5 check .` passed. `NEXT_PUBLIC_ANISOTROPY_API_URL=http://127.0.0.1:8000 npm run build` exit 0. The eight site browser specs in Chromium on that build: 81 tests, 81 passed. After this text was written, `tests/agent-files.test.ts` and `tests/changelog.test.ts` were run again: 8 of 8 pass.
 - Looked at by screenshot at 1440 by 900 and 390 by 844: every section, the opening, the stage through its scroll, the menu, the sheet, the footer.
 - UNVERIFIED: the page on Kai's machine, and in WebKit and Firefox (WebKit is the checks' to give). The hero's loop playing: the container's Chromium does not play it, and only its still was seen. Whether this is what Kai meant by blending the two: his verdict was not in. How loud the spectrum may be, and each amount, time and size on the page, are mine.
+
+## Amendment 10, 2026-12-22 (the lead's notes on amendment 9's draft: the mark stays and becomes the carbon triangle, a stress plot's blue under it and under the opening, the opening after the reference's and on every load, no paragraph in the first window)
+
+**Context.** Kai Saucedo ran amendment 9's draft at localhost on 2026-12-22 and wrote, each time with a recording or a screenshot of the reference:
+- of the reference's mark as its first screen scrolls: "lets make the anisotropy logo follow what this one does when scroll, except doesnt rotate along y axis. and then it can be the 3d carbon fiber version of itself."
+- of the reference's plain blue screen: "and this background can be the stress gradient we been using'"
+- of the opening: "the loading screen like this doesnt appear for localhost:3000 upon CMD+R - refresh. also shouldnt be black background there, but the stress gradient blue colored"
+- with a recording of the reference's opening: "just make it just like this. the load in animation."
+- of the line under the first window's statement: "we also dont need this"
+
+The recordings were read as stills taken from them (up to twelve a second), not watched.
+
+**Options considered.**
+- "the stress gradient we been using" drawn as the blue card the contact section had before amendment 9: blue, with the spectrum as soft corners that stand for nothing. Not chosen.
+- Chosen for it: that card's blue, with the stress an analysis would plot round a hole of the triangle's own outline, so the colour lies where the stress is. That this is what he meant is my reading. He was sent a still of it and went on to the opening without a word on it.
+- The opening kept once in a tab (amendment 9). Not kept: his third note.
+- A small dot that stands below the middle of the reference's opening in his recording. Not drawn: I read it as his pointer. UNVERIFIED.
+
+**Decision.** Drafted; not yet confirmed by the founder.
+- **Held stage.** The first window's picture shrinks to six tenths and leaves through the window's top. The white mark stays where it stood, at the window's middle, and gives way in place to the carbon triangle, which begins at the mark's size and grows to its own; neither turns. The name's words rise in under it, and at the stage's end the screen goes to black (`STAGE`, `stageAt` and `OBJECT` in `lib/site-graphics.ts`; `components/site/stage.tsx`). This replaces amendment 9's picture that "shrinks toward the place of the carbon triangle and gives way to it on mist".
+- **The name's screen** is a stress plot's blue (`--an-plot`, `#1418f0`) with white words, and one picture under the triangle: the stress round a hole of the triangle's outline under a far shear (antiplane shear, a Laplace solve on a grid), in the page's scale, clear where the stress is the far stress (`python3 scripts/site-fields.py ground` writes `public/assets/site/field-ground.webp`). It is a decoration, not an analysis of a part. Amendment 9 said no ground is filled with colour; two now are, this screen and the opening.
+- **Opening.** On every load, a refresh too. Only a return to the page with no load skips it: the document is marked `data-an-seen` 4.8 s after the page is there, and nothing is stored. It goes as the reference's does: the window in the plot's blue, a count from 000 to 100 at the middle of its foot, two white hairlines growing out from beside the middle, the white mark growing in between them where the first window's mark stands, then the blue's two halves leaving to the left and the right, so the first window is seen through an upright opening that widens (`app/site.css`, CSS alone; `components/site/loader.tsx`). None where less motion is asked for.
+- **First window.** The line under the statement is removed, and `hero.lede` with it.
+- **Header.** The light ink over the whole stage. The public page's header is sent with the light ink (`data-ground="dark"` in the page as served), so the logo is read over the first window before the script reads the ground, and with scripting off.
+
+**As built.** `app/site.css`, `components/site/home.tsx`, `stage.tsx`, `loader.tsx`, `components/site-shell.tsx`, `app/layout.tsx`, `lib/site-content.ts`, `lib/site-graphics.ts`, `lib/site-media.ts`, `lib/site-opening.ts`, `scripts/site-fields.py`, `public/assets/site/field-ground.webp`; `tests/site-graphics.test.ts`, `tests/site-content.test.ts`, `tests/browser/site.spec.ts`, `tests/browser/site.ts`.
+
+**Evidence.**
+- The asks: Kai Saucedo's words, quoted under Context.
+- Run in this session's container on the change as committed: `npm test` 1200 tests, 1199 pass, 0 fail, 1 skipped. `npx tsc --noEmit` exit 0. `uvx ruff@0.17.5 check .` passed. `NEXT_PUBLIC_ANISOTROPY_API_URL=http://127.0.0.1:8000 npm run build` exit 0. The eight site browser specs in Chromium on that build: 81 tests, 81 passed. After this text was written, `tests/agent-files.test.ts` and `tests/changelog.test.ts` were run again.
+- Two browser tests were changed for a fault of their own, not the page's. The footer's light test failed once in a run of the 81: it moved the pointer before the page's script had taken the page over. It failed the same way with the script held back 1.5 s, and now waits for the script. The menu test read the sheet's width through the last of its slide as 580.00006 for 580, and now reads it to the pixel.
+- Looked at by screenshot: the stage through its scroll at 1440 by 900, 1280 by 720 and 900 by 620; the opening at fourteen moments at 1440 by 900 and seven at 390 by 844, with its clock stepped by hand, beside the stills of his recording. The opening's mark and the first window's were measured at six window sizes and are the same box at each.
+- UNVERIFIED: the page on Kai's machine, and in WebKit and Firefox (WebKit is the checks' to give). Whether the plot is the "stress gradient" he meant, and how loud it may be. Whether the opening's times are the reference's: they were read from stills. The plot's levels and colours, the triangle's size on the name's screen and every time in the opening are mine.

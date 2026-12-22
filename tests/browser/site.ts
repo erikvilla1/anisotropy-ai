@@ -1,18 +1,24 @@
 import { createServer, request as ask, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
-import { SEEN_KEY } from "../../lib/site-opening";
+import { SEEN_MARK } from "../../lib/site-opening";
 
-/** Makes every page this tab opens a page of a tab that has seen the home page's opening, so the page is there at once: for
- * a case that is not about the opening. */
+/** Makes every page this tab opens a page whose opening has played already, so the page is there at once: for a case that
+ * is not about the opening. The mark is the one the page sets itself once its opening has played (lib/site-opening.ts);
+ * here it is set as soon as the document has its root, before anything is drawn. */
 export async function seenOpening(page: Page): Promise<void> {
-  await page.addInitScript((key) => {
-    try {
-      window.sessionStorage.setItem(key, "1");
-    } catch {
-      // a browser that keeps nothing plays the opening
-    }
-  }, SEEN_KEY);
+  await page.addInitScript((mark) => {
+    const set = () => {
+      if (!document.documentElement) return false;
+      document.documentElement.setAttribute(mark, "");
+      return true;
+    };
+    if (set()) return;
+    const watch = new MutationObserver(() => {
+      if (set()) watch.disconnect();
+    });
+    watch.observe(document, { childList: true });
+  }, SEEN_MARK);
 }
 
 /** The paths the hosted site's redirect rule leaves alone for a visitor without a session (docs/walkthroughs/early-access.md,

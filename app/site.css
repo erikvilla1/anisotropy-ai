@@ -3,7 +3,8 @@
  * the reference the lead gave on 2026-12-22: a first window that is all picture with the statement split across it, a
  * screen it opens into, a walk held in the window, cards, large rounded panels, a dark grid, and the name across the foot.
  * The one colour is the scale an analysis is coloured with, low stress to high. It is an accent: a line, a title's last
- * words, a ring that fills. No ground is ever all colour.
+ * words, a ring that fills. Two grounds are a stress plot's blue (amendment 10): the opening, and the screen the first
+ * window opens into, where the scale's colours lie round the triangle as the stress would.
  *
  * Everything here is under the `an-` prefix and touches no rule of the workspace or of the pages kept from before;
  * app/globals.css still draws those. The parts, in the page's order: the tokens; type; the header, its menu and its
@@ -43,6 +44,10 @@
   --an-s6: #e07a2c;
   --an-s7: #cf3d2c;
   --an-scale: linear-gradient(90deg, var(--an-s1) 0%, var(--an-s2) 15%, var(--an-s3) 33%, var(--an-s4) 50%, var(--an-s5) 67%, var(--an-s6) 84%, var(--an-s7) 100%);
+  /* The blue of a stress plot where nothing is loaded: the ground of the two screens that are a plot, the opening and the
+   * one the first window opens into (the lead, 2026-12-22: "the stress gradient blue colored"). */
+  --an-plot: #1418f0;
+  --an-plot-deep: #0a10b8;
   --an-gutter: clamp(20px, 4vw, 64px);
   --an-max: 1640px;
   --an-ease: cubic-bezier(0.19, 1, 0.22, 1);
@@ -647,15 +652,26 @@ body:has(> .an-header.is-plain) {
   object-fit: cover;
 }
 
-/* ---------- the opening: a line in the scale's colours, the mark, and the page opening behind them ---------- */
-/* Two black halves meet across the window's middle. Along the seam a line grows out from the centre in the colours of the
- * scale while the count runs to a hundred and the mark stands over it; then the halves part, each keeping its half of
- * the line on its edge, and the first window is there. Drawn by the stylesheet alone, so a page without its script opens
- * the same way; seen once in a tab (components/site/loader.tsx). */
+/* ---------- the opening: the plot's blue, a count, two lines, the mark, and the blue opening sideways onto the page ---------- */
+/* As the reference's opening goes (the lead, 2026-12-22, with a recording of it: "just make it just like this. the load in
+ * animation."), in this page's blue (the same day: not black, "the stress gradient blue colored"). The window is blue. A
+ * count of three figures runs to a hundred at the middle of its foot. Two hairlines grow out to the left and the right
+ * from beside the window's middle, and between them the logo's mark grows in, exactly where the first window's mark
+ * stands. Then the blue opens from the middle, its left half going left and its right half right, each with its line, so
+ * the first window is seen through an upright opening that widens to the whole window, with the mark where it was.
+ *
+ * Drawn by the stylesheet alone, so a page without its script opens the same way. It plays each time the page is loaded, a
+ * refresh too (the lead, the same day); only a visitor who comes back to the page from another of the site's pages
+ * without loading it again gets the page at once (components/site/loader.tsx). */
 @property --an-count {
   syntax: "<integer>";
   inherits: false;
   initial-value: 0;
+}
+/* The count in three figures, as the reference's is: 000 to 100. */
+@counter-style an-three {
+  system: extends decimal;
+  pad: 3 "0";
 }
 .an-loader {
   position: fixed;
@@ -663,70 +679,73 @@ body:has(> .an-header.is-plain) {
   z-index: 80;
   color: #ffffff;
   pointer-events: none;
-  animation: an-loader-gone 0s linear 2.55s both;
+  /* where the lines begin, out from the window's middle, and how long each grows */
+  --an-gap: clamp(46px, 5.5vw, 100px);
+  --an-reach: 21.5vw;
+  animation: an-loader-gone 0s linear 2.8s both;
 }
 .an-loader::before,
 .an-loader::after {
   content: "";
   position: absolute;
-  left: 0;
-  width: 100%;
-  height: 50.2%;
-  background-color: #000000;
-  background-image: var(--an-scale);
+  top: 0;
+  width: 50.1%;
+  height: 100%;
+  /* the half's line, at the mark's height, and the blue, laid as one sheet across both halves */
+  background-color: var(--an-plot);
+  background-image: linear-gradient(rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.74)), linear-gradient(118deg, var(--an-plot-deep) 0%, var(--an-plot) 46%, #0d2cff 100%);
   background-repeat: no-repeat;
-  background-size: 0% 1.5px;
-  animation: an-loader-line 1.15s var(--an-ease) 0.2s both, an-loader-part 0.85s cubic-bezier(0.7, 0, 0.2, 1) 1.65s both;
+  background-size: 0 1px, 199.6% 100%;
+  animation: an-loader-line 1.35s var(--an-ease) 0.55s both, an-loader-part 0.75s cubic-bezier(0.7, 0, 0.2, 1) 2s both;
 }
 .an-loader::before {
-  top: 0;
-  background-position: 50% 100%;
+  left: 0;
+  background-position: right var(--an-gap) top 46%, 0 0;
   --an-away: -101%;
 }
 .an-loader::after {
-  bottom: 0;
-  background-position: 50% 0;
+  right: 0;
+  background-position: left var(--an-gap) top 46%, 100% 0;
   --an-away: 101%;
 }
+/* The mark: the first window's own, in size and in place (`.an-hero-mark`), so nothing moves when the blue has gone. */
 .an-loader-mark {
   position: absolute;
   left: 50%;
-  top: 50%;
+  top: 46%;
   z-index: 1;
-  height: clamp(44px, 6vw, 84px);
+  width: clamp(58px, 7vw, 112px);
   aspect-ratio: 246.24 / 201.022;
-  margin-top: calc(-1 * clamp(44px, 6vw, 84px) - clamp(18px, 3vh, 30px));
-  transform: translateX(-50%);
+  translate: -50% -50%;
   background: #ffffff;
   -webkit-mask: var(--an-mark) center / contain no-repeat;
   mask: var(--an-mark) center / contain no-repeat;
-  animation: an-mark-in 1s var(--an-ease) 0.1s both, an-loader-out 0.3s ease-in 1.5s forwards;
+  animation: an-mark-in 0.8s var(--an-ease) 0.75s both, an-loader-out 0.25s ease-in 2.5s forwards;
 }
 .an-loader-count {
   position: absolute;
   left: 50%;
-  top: 50%;
+  bottom: clamp(10px, 1.6vh, 18px);
   z-index: 1;
-  margin-top: clamp(16px, 2.6vh, 26px);
-  transform: translateX(-50%);
-  font-size: 12.5px;
-  font-weight: 700;
+  translate: -50% 0;
+  font-size: 11.5px;
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   font-variant-numeric: tabular-nums;
   counter-reset: an-count var(--an-count);
-  animation: an-loader-count 1.25s cubic-bezier(0.3, 0, 0.2, 1) 0.15s both, an-loader-out 0.3s ease-in 1.5s forwards;
+  animation: an-loader-count 1.55s cubic-bezier(0.25, 0.6, 0.2, 1) 0.4s both, an-loader-out 0.2s ease-in 1.95s forwards;
 }
 .an-loader-count::after {
-  content: counter(an-count, decimal-leading-zero);
+  content: counter(an-count, an-three);
 }
 @keyframes an-loader-line {
-  from { background-size: 0% 1.5px; }
-  to { background-size: 100% 1.5px; }
+  from { background-size: 0 1px, 199.6% 100%; }
+  to { background-size: var(--an-reach) 1px, 199.6% 100%; }
 }
 @keyframes an-loader-part {
   from { transform: none; }
-  to { transform: translateY(var(--an-away)); }
+  to { transform: translateX(var(--an-away)); }
 }
 @keyframes an-loader-count {
   from { --an-count: 0; }
@@ -740,14 +759,14 @@ body:has(> .an-header.is-plain) {
   to { visibility: hidden; }
 }
 @keyframes an-mark-in {
-  from { opacity: 0; transform: translateX(-50%) translateY(14px) scale(0.86); }
-  to { opacity: 1; transform: translateX(-50%); }
+  from { opacity: 0; scale: 0.08; }
+  to { opacity: 1; scale: 1; }
 }
 @keyframes an-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-/* Seen once in this tab, or motion not wanted: no opening. */
+/* Played already since the page was loaded, or motion not wanted: no opening. */
 html[data-an-seen] .an-loader {
   display: none;
 }
@@ -765,8 +784,8 @@ html[data-an-seen] .an-loader {
  * other (the held stage, below); elsewhere the second follows the first down the page. */
 .an-stage {
   position: relative;
-  /* How long the opening holds the hero's own entrance back. */
-  --an-open: 2s;
+  /* How long the opening holds the hero's own entrance back: the statement rises as the blue opens. */
+  --an-open: 2.1s;
 }
 html[data-an-seen] .an-stage {
   --an-open: 0.1s;
@@ -777,7 +796,7 @@ html[data-an-seen] .an-stage {
   min-height: 540px;
   color: #ffffff;
 }
-/* What the scroll takes away: the picture and everything on it, as one card. */
+/* What the scroll takes away, as one card: the picture. */
 .an-hero-card {
   position: absolute;
   inset: 0;
@@ -826,28 +845,31 @@ html[data-an-seen] .an-stage {
   right: var(--an-gutter);
   bottom: clamp(150px, 25svh, 250px);
 }
+/* The logo's triangle between the statement's two parts. What holds its place is one element and the mark another, so the
+ * held stage can move and fade the first while the second comes in by itself when the page opens. */
 .an-hero-mark {
   position: absolute;
   left: 50%;
   top: 46%;
   width: clamp(58px, 7vw, 112px);
   aspect-ratio: 246.24 / 201.022;
-  transform: translate(-50%, -50%);
+  translate: -50% -50%;
+}
+.an-hero-mark i {
+  display: block;
+  width: 100%;
+  height: 100%;
   background: #ffffff;
   -webkit-mask: var(--an-mark) center / contain no-repeat;
   mask: var(--an-mark) center / contain no-repeat;
 }
-.an-hero-lede {
+/* What stands along the window's foot, as one layer, so the held stage takes it away whole whatever its own entrance is
+ * doing: the sign that the page goes on. The line of who we are that stood at its left is gone (the lead, 2026-12-22:
+ * "we also dont need this"). */
+.an-hero-foot {
   position: absolute;
-  left: var(--an-gutter);
-  right: var(--an-gutter);
-  bottom: clamp(20px, 3.4vh, 34px);
-  max-width: 31em;
-  font-size: 0.94rem;
-  line-height: 1.45;
-  letter-spacing: -0.01em;
-  color: rgba(255, 255, 255, 0.84);
-  text-wrap: pretty;
+  inset: 0;
+  pointer-events: none;
 }
 /* The sign that the page goes on: a word and a hairline a light runs down, in the first window's bottom right corner. It
  * is not a link and takes no press. */
@@ -890,14 +912,14 @@ html[data-an-seen] .an-stage {
   .an-hero-b {
     bottom: 17svh;
   }
-  .an-hero-lede {
-    right: auto;
-  }
   .an-scroll {
     display: flex;
   }
 }
-/* The name's screen. */
+/* The name's screen: a stress plot's blue, and on it the logo's triangle in carbon with the stress round a hole of its
+ * shape in the scale's colours (the lead, 2026-12-22: where the reference has its blue, "the stress gradient we been
+ * using"). Under the triangle, the word the company is named for. Where the screen follows the first window down the
+ * page it comes out of black at its top and goes back to black at its foot, the grounds of what is above and below it. */
 .an-name {
   position: relative;
   display: grid;
@@ -907,33 +929,54 @@ html[data-an-seen] .an-stage {
   min-height: 100svh;
   padding: calc(var(--an-header-h) + 8px) var(--an-gutter) clamp(28px, 5svh, 56px);
   text-align: center;
+  color: #ffffff;
+  --object-w: min(70vw, 40svh, 440px);
+  background: linear-gradient(118deg, var(--an-plot-deep) 0%, var(--an-plot) 46%, #0d2cff 100%);
   overflow: hidden;
 }
-/* Behind the triangle: the lines of a stress field (scripts/site-fields.py drew them for a plate with a round hole), in
- * the scale's colours, hot at the middle and fading out before the window's edges. A decoration, not a result. */
-.an-name-field {
+.an-name::before,
+.an-name::after {
+  content: "";
   position: absolute;
-  left: 50%;
-  top: var(--field-y, 34%);
-  width: max(150vw, 190svh);
-  aspect-ratio: 1400 / 1100;
-  /* the hole's middle is 66% across the picture and 33% down it */
-  transform: translate(-66%, -33%) scale(var(--field-s, 1));
-  transform-origin: 66% 33%;
-  background: radial-gradient(circle at 66% 33%, var(--an-s7) 0%, var(--an-s6) 9%, var(--an-s5) 14%, var(--an-s4) 20%, var(--an-s3) 27%, var(--an-s2) 36%, var(--an-s1) 46%, rgba(142, 77, 242, 0) 60%);
-  -webkit-mask: var(--field) center / 100% 100% no-repeat;
-  mask: var(--field) center / 100% 100% no-repeat;
-  opacity: 0.62;
+  left: 0;
+  right: 0;
+  z-index: 0;
+  height: 24svh;
   pointer-events: none;
+}
+.an-name::before {
+  top: 0;
+  background: linear-gradient(180deg, #000000 0%, rgba(0, 0, 0, 0.74) 22%, rgba(0, 0, 0, 0.4) 48%, rgba(0, 0, 0, 0.12) 76%, rgba(0, 0, 0, 0) 100%);
+}
+.an-name::after {
+  bottom: 0;
+  background: linear-gradient(0deg, #000000 0%, rgba(0, 0, 0, 0.74) 22%, rgba(0, 0, 0, 0.4) 48%, rgba(0, 0, 0, 0.12) 76%, rgba(0, 0, 0, 0) 100%);
 }
 .an-object {
   position: relative;
-  width: min(86vw, 62svh, 640px);
+  width: var(--object-w);
   aspect-ratio: 6.1 / 5.7;
+}
+/* The plot round the triangle (scripts/site-fields.py worked it out for a hole of the triangle's own outline): seven
+ * renders wide, its hole under the triangle, clear where the stress is the far stress, so the screen's blue is the rest
+ * of it. It is laid by the triangle's middle in its render, 49.97% across and 41.7% down (lib/site-graphics.ts,
+ * `OBJECT`), and is part of the object, so it is the triangle's size whatever that is. A decoration, not a result. */
+.an-object-field {
+  position: absolute;
+  left: 49.97%;
+  top: 41.7%;
+  z-index: 0;
+  width: 700%;
+  max-width: none;
+  height: auto;
+  translate: -50% -50%;
+  pointer-events: none;
+  user-select: none;
 }
 .an-object-frame {
   position: absolute;
   inset: 0;
+  z-index: 2;
 }
 /* The object is a picture (ADR-0228 amendment 6): a studio render of the logo's triangle, cut out, whole in its frame.
  * It leans to the pointer as a picture does: what holds it tilts a few degrees, the pointer's side toward the eye
@@ -955,21 +998,23 @@ html[data-an-seen] .an-stage {
 .an-object-light {
   opacity: 0;
 }
-/* The ground under it (amendment 8: the object has to read as a solid). The render's light comes from the upper left, so
- * the shadow lies a little to the right of the object's middle. It is not part of what leans: as the picture leans to the
- * pointer the shadow slides a few pixels the other way, so the two are seen to be apart. */
+/* What the object throws on the plot under it (amendment 8: the object has to read as a solid): a soft dark under the
+ * triangle, a little lower and to the right of it, as the render's light comes from the upper left. It is not part of what
+ * leans: as the picture leans to the pointer the shadow slides a few pixels the other way, so the two are seen to be
+ * apart. */
 .an-object-shadow {
   position: absolute;
-  left: 52%;
-  bottom: 10.5%;
-  width: 74%;
-  height: 8.5%;
-  transform: translateX(calc(-50% + var(--lean-x, 0) * -12px)) translateY(calc(var(--lean-y, 0) * -4px));
-  background: radial-gradient(closest-side, rgba(15, 17, 21, 0.46), rgba(15, 17, 21, 0.2) 48%, rgba(15, 17, 21, 0));
-  filter: blur(11px);
+  left: 51.5%;
+  top: 47%;
+  width: 78%;
+  height: 70%;
+  transform: translate(calc(-50% + var(--lean-x, 0) * -12px), calc(-50% + var(--lean-y, 0) * -6px));
+  background: radial-gradient(closest-side, rgba(2, 4, 46, 0.5), rgba(2, 4, 46, 0.3) 52%, rgba(2, 4, 46, 0));
+  filter: blur(14px);
 }
 .an-name-words {
   position: relative;
+  z-index: 2;
   display: grid;
   justify-items: center;
   gap: clamp(8px, 1.6svh, 16px);
@@ -999,13 +1044,13 @@ html[data-an-seen] .an-stage {
   font-size: 0.62em;
   font-weight: 500;
   letter-spacing: -0.01em;
-  color: var(--an-ink-faint);
+  color: rgba(255, 255, 255, 0.72);
 }
 .an-name-text {
   max-width: 34em;
   font-size: clamp(0.98rem, min(1.2vw, 2.2svh), 1.12rem);
   line-height: 1.5;
-  color: var(--an-ink-soft);
+  color: rgba(255, 255, 255, 0.86);
   text-wrap: pretty;
 }
 /* The hero's parts come in after the opening. */
@@ -1019,13 +1064,10 @@ html[data-an-seen] .an-stage {
     animation: an-line-rise 1.25s var(--an-ease) both;
     animation-delay: calc(var(--an-open) + var(--i, 0) * 130ms);
   }
-  .an-hero-mark {
-    animation: an-hero-mark-in 1.3s var(--an-ease) both;
-    animation-delay: calc(var(--an-open) + 0.12s);
-  }
-  .an-hero-lede {
-    animation: an-rise 1.2s var(--an-ease) both;
-    animation-delay: calc(var(--an-open) + 0.55s);
+  /* the mark does not wait for the opening: the opening's own mark stands exactly over it, and when the blue opens the
+   * mark is where it was */
+  .an-hero-mark i {
+    animation: an-hero-mark-in 1.3s var(--an-ease) 0.22s both;
   }
   .an-scroll {
     animation: an-fade-in 1.2s ease both;
@@ -1049,8 +1091,8 @@ html[data-an-seen] .an-stage {
   to { transform: none; }
 }
 @keyframes an-hero-mark-in {
-  from { opacity: 0; transform: translate(-50%, -50%) scale(0.7) rotate(-50deg); }
-  to { opacity: 1; transform: translate(-50%, -50%); }
+  from { opacity: 0; transform: scale(0.7) rotate(-50deg); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes an-line-rise {
   from { transform: translateY(118%); }
@@ -1063,21 +1105,36 @@ html[data-an-seen] .an-stage {
 
 /* ---------- the held stage ---------- */
 /* On a window wide and tall enough, and where motion is wanted, the first window is held while the stage is scrolled
- * through, and the scroll turns it into the name's screen: the picture, with everything on it, draws in to a small card
- * where the triangle is and is gone, the page's grey is there in its place, and the triangle stands where the card went,
- * in carbon. Then the word comes in under it. components/site/stage.tsx reads how far the page is through the stage and
- * says so here: `--shut` is how far the picture has drawn in, `--turn` how far the triangle has come, and `data-frame`
- * is 1 once the name's words are due. Without the script (`an-js` is not set) none of this applies, and the name's screen
- * follows the first window down the page. */
+ * through, and the scroll turns it into the name's screen, as the reference's first window turns into its blue one (the
+ * lead, 2026-12-22): the picture draws in to a card with round corners and goes up out of the window's top, and the plot's
+ * blue is there in its place. The logo's mark stays where it was, in the middle of the window, all the while, and becomes
+ * the triangle in carbon: the white mark goes as the render comes, each the other's size and in the other's place, and
+ * the render then grows to its own size with the plot round it. It does not turn. Then the word comes in under it, and
+ * at the stage's end the blue goes to the black of the section after it.
+ *
+ * components/site/stage.tsx reads how far the page is through the stage and says so here: `--shut` is how far the picture
+ * has drawn in, `--lift` how far it has gone up, `--turn` how far the mark has become the triangle, `--dusk` how far the
+ * blue has gone to black, and `data-frame` is 1 once the name's words are due; `--object-y` is where the triangle's middle
+ * stands and `--mark-s` the triangle's scale when it is the mark's size. Without the script (`an-js` is not set) none of
+ * this applies, and the name's screen follows the first window down the page.
+ *
+ * The parts are laid in one order of depth inside the pinned window: the plot (0), the first window's picture (1), the
+ * triangle and the name's words (2), the statement and its mark (3). Neither screen is a layer of its own, so the picture
+ * can lie over the plot and under the triangle. */
 @media (min-width: 900px) and (min-height: 620px) and (prefers-reduced-motion: no-preference) {
   .an-js .an-stage {
-    height: 290svh;
+    height: 340svh;
     --shut: 0;
+    --lift: 0;
     --turn: 0;
+    --dusk: 0;
+    /* the triangle's scale: the mark's size at first, its own at the end */
+    --grown: calc(var(--mark-s, 0.26) + (1 - var(--mark-s, 0.26)) * var(--turn));
   }
   .an-js .an-stage-pin {
     position: sticky;
     top: 0;
+    z-index: 0;
     display: grid;
     height: 100svh;
     overflow: clip;
@@ -1089,24 +1146,24 @@ html[data-an-seen] .an-stage {
     min-height: 0;
   }
   .an-js .an-stage .an-hero {
-    z-index: 2;
     pointer-events: none;
   }
   .an-js .an-stage .an-hero-card {
-    /* toward where the triangle stands on the name's screen */
-    transform-origin: 50% var(--object-y, 36%);
-    transform: scale(calc(1 - var(--shut) * 0.86));
-    border-radius: calc(var(--shut) * 16px / (1 - var(--shut) * 0.86));
-    opacity: clamp(0, calc(1 - var(--turn) * 1.7), 1);
+    z-index: 1;
+    transform: translateY(calc(var(--lift) * -100svh)) scale(calc(1 - var(--shut) * 0.4));
+    border-radius: calc(var(--shut) * 26px / (1 - var(--shut) * 0.4));
     will-change: transform;
   }
   .an-js .an-stage[data-frame="1"] .an-hero-card {
     visibility: hidden;
   }
+  .an-js .an-stage .an-hero-title,
+  .an-js .an-stage .an-hero-foot {
+    z-index: 3;
+  }
   /* the statement, the lede and the sign leave before the picture has drawn in far */
   .an-js .an-stage .an-hero-part,
-  .an-js .an-stage .an-hero-lede,
-  .an-js .an-stage .an-scroll {
+  .an-js .an-stage .an-hero-foot {
     opacity: calc(1 - var(--shut) * 5);
   }
   .an-js .an-stage .an-hero-a {
@@ -1115,16 +1172,47 @@ html[data-an-seen] .an-stage {
   .an-js .an-stage .an-hero-b {
     translate: calc(var(--shut) * 9vw) 0;
   }
+  /* The triangle's middle is where the first window's mark is, 46% down the window, and the name's words stand along
+   * the window's foot. The object is placed by its sides and not moved there, so it is no layer of its own. */
   .an-js .an-stage .an-name {
-    z-index: 1;
+    align-content: end;
+    padding-bottom: clamp(22px, 5.4svh, 58px);
   }
   .an-js .an-stage .an-object {
-    opacity: var(--turn);
-    scale: calc(0.82 + 0.18 * var(--turn));
+    position: absolute;
+    left: calc(50% - 0.4997 * var(--object-w));
+    top: calc(46svh - 0.417 * var(--object-w) * 5.7 / 6.1);
   }
-  .an-js .an-stage .an-name-field {
-    --field-s: calc(0.72 + 0.28 * var(--turn) + 0.1 * var(--drift, 0));
-    opacity: calc(0.62 * var(--turn));
+  .an-js .an-stage .an-name-words {
+    margin-top: 0;
+  }
+  /* the word is a little smaller here than where the screen runs down the page, so it stands clear under the plot */
+  .an-js .an-stage .an-name-word {
+    font-size: clamp(2.7rem, min(10.4vw, 14.5svh), 9.4rem);
+  }
+  /* the mark stands on the triangle's middle, and is the triangle's size while the two change places */
+  .an-js .an-stage .an-hero-mark {
+    top: var(--object-y, 46%);
+    scale: calc(var(--grown) / var(--mark-s, 0.26));
+    opacity: clamp(0, calc(1 - var(--turn) * 5), 1);
+  }
+  .an-js .an-stage .an-object-frame {
+    transform-origin: 49.97% 41.7%;
+    scale: var(--grown);
+    opacity: clamp(0, calc(var(--turn) * 5), 1);
+  }
+  .an-js .an-stage .an-object-field {
+    scale: var(--grown);
+  }
+  /* the screen is one held window here: it has no black to come out of, and goes to black as a whole at the stage's end */
+  .an-js .an-stage .an-name::before {
+    content: none;
+  }
+  .an-js .an-stage .an-name::after {
+    top: 0;
+    height: auto;
+    background: #000000;
+    opacity: var(--dusk);
   }
   /* the name's words: out of sight below until their frame, risen in while it stands */
   .an-js .an-stage .an-name-words > * {

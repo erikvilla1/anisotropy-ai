@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as content from "../lib/site-content";
 import { approach, company, footer, hero, industries, repair, sections, services, servicesIntro, teamIntro } from "../lib/site-content";
-import { SEEN_KEY } from "../lib/site-opening";
+import { PLAYED_AFTER, SEEN_MARK } from "../lib/site-opening";
 import { team } from "../lib/team";
 
 // The public site's words (ADR-0228): lib/site-content.ts holds every one, so a change of wording, a new service or a new
@@ -165,17 +165,61 @@ test("the company is named once, and every portrait on the team has its picture 
   for (const person of team) if (person.photo) assert.ok(media.includes(`"${person.photo}":`), `${person.name}: ${person.photo} is not in lib/site-media.ts`);
 });
 
-test("the layout's script, written on the server, gets the opening's key as a string: from a module that is not a client one", () => {
-  // A value a server file imports from a "use client" file arrives as a reference, and the script written from it asked
-  // the browser for a key named "undefined": the opening then played on every load instead of once in a tab.
+test("the first window is the statement alone: no paragraph stands under it", () => {
+  // The lead, 2026-12-22, of the line of who we are that stood along the first window's foot: "we also dont need this".
+  assert.deepEqual(Object.keys(hero).sort(), ["object", "primary", "scroll", "title"]);
+  assert.doesNotMatch(readFileSync("components/site/home.tsx", "utf8"), /hero\.lede|an-hero-lede/);
+  assert.doesNotMatch(readFileSync("app/site.css", "utf8"), /an-hero-lede/);
+});
+
+test("the opening goes as the reference's does: one blue, a count of three figures at its foot, two hairlines out from beside the middle, the mark where the first window's stands, and the blue opening sideways", () => {
+  // The lead, 2026-12-22, with a recording of the reference's opening: "just make it just like this. the load in
+  // animation." And of its ground, the same day: not black, "the stress gradient blue colored".
+  const sheet = readFileSync("app/site.css", "utf8");
+  const opening = sheet.slice(sheet.indexOf("/* ---------- the opening"), sheet.indexOf("/* ---------- the stage"));
+  assert.ok(opening.length > 1000);
+  // the halves are the window's left and its right, in the plot's blue, and they leave sideways
+  assert.match(opening, /\.an-loader::before,\n\.an-loader::after \{[^}]*top: 0;\s+width: 50\.1%;\s+height: 100%;[^}]*background-color: var\(--an-plot\);/);
+  assert.match(opening, /\.an-loader::before \{[^}]*left: 0;[^}]*--an-away: -101%;/);
+  assert.match(opening, /\.an-loader::after \{[^}]*right: 0;[^}]*--an-away: 101%;/);
+  assert.match(opening, /@keyframes an-loader-part \{\s+from \{ transform: none; \}\s+to \{ transform: translateX\(var\(--an-away\)\); \}/);
+  // each half's hairline starts beside the mark and grows away from it
+  assert.match(opening, /\.an-loader::before \{[^}]*background-position: right var\(--an-gap\) top 46%, 0 0;/);
+  assert.match(opening, /\.an-loader::after \{[^}]*background-position: left var\(--an-gap\) top 46%, 100% 0;/);
+  assert.match(opening, /@keyframes an-loader-line \{\s+from \{ background-size: 0 1px,[^}]+\}\s+to \{ background-size: var\(--an-reach\) 1px,/);
+  // the mark is the first window's own, in place and in size, so nothing moves when the blue has gone
+  const place = /top: 46%;[^}]*width: clamp\(58px, 7vw, 112px\);/;
+  assert.match(/\.an-loader-mark \{[^}]*\}/.exec(opening)?.[0] ?? "", place);
+  assert.match(/\n\.an-hero-mark \{[^}]*\}/.exec(sheet)?.[0] ?? "", place);
+  // the count: three figures, at the middle of the window's foot, run by the stylesheet
+  assert.match(opening, /@counter-style an-three \{\s+system: extends decimal;\s+pad: 3 "0";/);
+  assert.match(opening, /\.an-loader-count::after \{\s+content: counter\(an-count, an-three\);/);
+  assert.match(opening, /\.an-loader-count \{[^}]*left: 50%;\s+bottom: clamp\(/);
+  assert.match(opening, /@keyframes an-loader-count \{\s+from \{ --an-count: 0; \}\s+to \{ --an-count: 100; \}/);
+  // nothing of the opening before it is left: no halves parting up and down, no colour at the corners
+  assert.doesNotMatch(sheet, /an-bloom|an-corner|an-loader-bloom|scaleY/);
+  // and the page's script draws none of it
+  assert.doesNotMatch(readFileSync("components/site/loader.tsx", "utf8"), /requestAnimationFrame|setInterval|useState/);
+});
+
+test("the opening plays each time the page is loaded: nothing remembers it past the document", () => {
+  // The lead, 2026-12-22: "the loading screen like this doesnt appear for localhost:3000 upon CMD+R - refresh." It was
+  // remembered for the life of a tab; now only the document itself is marked, once the opening has played.
   const layout = readFileSync("app/layout.tsx", "utf8");
-  const from = /import \{[^}]*\bSEEN_KEY\b[^}]*\} from "@\/([^"]+)"/.exec(layout)?.[1];
-  assert.ok(from, "app/layout.tsx imports SEEN_KEY");
-  const source = readFileSync(`${from}.ts`, "utf8");
-  assert.doesNotMatch(source, /^\s*["']use client["']/, `${from} is a client module`);
-  assert.equal(SEEN_KEY, "an-opening-seen");
-  // the opening remembers the tab under the same key: its own copy of the string, or this module's
   const opening = readFileSync("components/site/loader.tsx", "utf8");
-  const own = /SEEN_KEY = "([^"]+)"/.exec(opening)?.[1];
-  assert.ok(own === SEEN_KEY || (own === undefined && /import \{[^}]*\bSEEN_KEY\b[^}]*\} from "@\/lib\/site-opening"/.test(opening)), `the opening's key is ${own}`);
+  for (const [name, source] of [["app/layout.tsx", layout], ["components/site/loader.tsx", opening]] as const) {
+    assert.doesNotMatch(source, /sessionStorage|localStorage|document\.cookie/, name);
+  }
+  assert.equal(SEEN_MARK, "data-an-seen");
+  assert.match(opening, /document\.documentElement\.setAttribute\(SEEN_MARK, ""\)/);
+  assert.match(readFileSync("app/site.css", "utf8"), /html\[data-an-seen\] \.an-loader \{\s+display: none;/);
+  // not before the opening and the first window's entrance behind it are done: under the mark the entrance does not wait
+  // for the opening, and words on their way in would jump. The entrance waits `--an-open` for the opening, and its last
+  // part, the scroll sign, starts 0.9 s after that and takes 1.2 s.
+  const sheet = readFileSync("app/site.css", "utf8");
+  const waits = Number(/\.an-stage \{[^}]*--an-open: ([\d.]+)s;/.exec(sheet)?.[1]);
+  assert.ok(waits >= 2 && waits <= 2.8, `--an-open: ${waits}s`);
+  assert.match(sheet, /\.an-loader \{[^}]*animation: an-loader-gone 0s linear 2\.8s both;/);
+  assert.ok(PLAYED_AFTER >= (waits + 0.9 + 1.2) * 1000 + 300 && PLAYED_AFTER <= 8000, `${PLAYED_AFTER} ms`);
+  assert.match(opening, /window\.setTimeout\(\(\) => document\.documentElement\.setAttribute\(SEEN_MARK, ""\), PLAYED_AFTER\)/);
 });

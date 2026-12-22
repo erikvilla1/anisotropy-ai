@@ -10,7 +10,6 @@ import "./brand.css";
 import { SiteHeader, SiteFooter } from "@/components/site-shell";
 import { PageTransition } from "@/components/page-transition";
 import { SiteNote } from "@/components/site-note";
-import { SEEN_KEY } from "@/lib/site-opening";
 
 /* Every page's title is its bare name, which the template follows with the site's (ADR-0058 amendment 2); a page without one
  * takes the default, which says what the company is (ADR-0228). The shared image is app/opengraph-image.jpg, the approved
@@ -28,10 +27,7 @@ export const metadata: Metadata = {
     apple: "/assets/brand/anisotropy-touch-icon.png",
   },
 };
-/* Run before the page is drawn: a tab that has played the home page's opening once (components/site/loader.tsx) is marked,
- * and app/site.css then shows the page at once. The attribute is the script's, so React is told not to mind it. */
-const seenScript = `try{if(sessionStorage.getItem(${JSON.stringify(SEEN_KEY)}))document.documentElement.setAttribute("data-an-seen","")}catch(e){}`;
-/* Also run before the page is drawn: the public page's entrances are armed (`an-js`, components/site/motion.tsx; app/site.css
+/* Run before the page is drawn: the public page's entrances are armed (`an-js`, components/site/motion.tsx; app/site.css
  * hides what waits to come in only under that mark). Armed after the first paint, as it was, the page drew every word,
  * took the waiting ones away again and brought them back, and on a wide window drew the problem's words over the hero's
  * for a moment (the lead's recording of 2026-12-14). If the page's own script has not taken the mark over in ARM_WAIT ms,
@@ -46,7 +42,6 @@ export default function RootLayout({
   return (
     <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: seenScript }} />
         <script dangerouslySetInnerHTML={{ __html: armScript }} />
       </head>
       <body>
