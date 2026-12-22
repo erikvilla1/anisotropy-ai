@@ -184,3 +184,13 @@ test("a problem stated whole that names a layup and ends asking whether somethin
   assert.equal(routeMessage(text, blank).route, "plan");
   assert.equal(routeMessage("which layup should I use?", blank).route, "about"); // a question alone is still answered
 });
+
+test("a value in another unit of the coupon's own family goes to the model with its unit, and another system's still goes to the switch (ADR-0061 amendment 3)", () => {
+  const press = "Loading: the upper face is pressed down by p = p0 sin(pi x / 14 in) sin(pi y / 9 in), with its peak in the middle p0 = ";
+  const inches = { ...plate, units: "in-ksi", length: "9", width: "14" };
+  assert.equal(routeMessage(`${press}0.04 psi`, state({ form: inches })).route, "model"); // psi on a plate kept in ksi
+  assert.equal(routeMessage(`${press}0.04 ksi`, state({ form: { ...inches, units: "in-psi" } })).route, "model");
+  assert.equal(routeMessage(`${press}0.04 psi`, state({ form: inches, modelReads: false, onPlate: false })).route === "model", false); // no model reads
+  assert.equal(routeMessage("use psi", state({ form: inches })).route === "model", false); // a switch asked for is still the chat's own
+  assert.equal(routeMessage("the plate is 200 mm by 300 mm", state({ form: inches })).route === "model", false); // the other system is not
+});

@@ -9,7 +9,7 @@ export type Entry = { at: string; mode: string; site: number; judge: number; mod
 export const RUN_CAP = 0.5;
 export const MONTH_CAP = 5;
 /** What one question the site reads with a model is reckoned to cost before any has been measured, on the high side: the site's model
- * (`claude-opus-5-5`) reads a question in about 3,000 tokens and writes a few hundred, near $0.02, and a question of the setup that
+ * (`claude-opus-5-6`) reads a question in about 3,000 tokens and writes a few hundred, near $0.02, and a question of the setup that
  * reads nothing is sent twice. */
 export const FIRST_GUESS = 0.04;
 /** What the judge is reckoned to cost for each answer it has not graded before (`claude-haiku-5-5`, about 4,000 tokens in). */

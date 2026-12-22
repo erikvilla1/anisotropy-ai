@@ -23,7 +23,7 @@ The questions are the banks in `tests/assistant-questions/` (ADR-0121): checked 
 
 ## Limits on every call
 
-- **One model for the site**, named by `ANISOTROPY_ASSISTANT_MODEL` (today `claude-opus-5-5`), at low effort, with a cap on the tokens of each answer (`assistant.py`).
+- **One model for the site**, named by `ANISOTROPY_SITE_MODEL` in `wrangler.jsonc` (`claude-opus-5-6`), which the Worker hands to the API as `ANISOTROPY_ASSISTANT_MODEL` (ADR-0121 amendment 19), at low effort, with a cap on the tokens of each answer (`assistant.py`).
 - **A cap per person per day**: `ANISOTROPY_MODEL_CALLS_PER_USER_PER_DAY` in `wrangler.jsonc` (250 since ADR-0139 amendment 7; it was 100). Past it the chat reads with its own patterns until midnight UTC and says so ("Reading simple phrases until tomorrow"). Counted from `model_calls` by the sign-in's email. A service token of ours (the deploy check, the site check) has no email and is not counted: the site check keeps a budget of its own (ADR-0138). Locally there is no cap.
 - **A cap on planned requests**: `ANISOTROPY_AGENT_REQUESTS_PER_DAY` in `wrangler.jsonc` (60 per signed-in person per day since ADR-0144 amendment 23, counted from `agent_plans`; 30 when the line is left out). Past it the sentence is read as before, without a plan, until midnight UTC.
 - **Every call is a row** of `model_calls` with who asked, for what, the tokens and the cost (ADR-0120), and every request is a run record that says what became of the model's answer (ADR-0026).
@@ -45,10 +45,10 @@ To switch it back on, put the secret back (`npx wrangler versions secret put ANI
 
 ## Change the model
 
-1. Run the "Assistant check" workflow with `model` set to the new id and `features` empty (every bank). It reports how many answers hold, are weak or fail.
+1. Run the "Assistant check" workflow with `model` set to the new id and `features` empty (every bank). It reports how many answers hold, are weak or fail. The founder may accept a sample of the banks in its place, compared with the current model's answers to the same questions, as for Claude Opus 5.6 (ADR-0121 amendment 19).
 2. The new model may go on the site only when it fails no more answers than the run listed for the current one in `CHECKED_MODELS` (`api/src/anisotropy_api/assistant.py`), and a person has read the report (ADR-0121 amendment 8).
-3. By pull request: add the model and its run to `CHECKED_MODELS`, and its prices to `PRICES` in `model_costs.py` if they are not there.
-4. Set it: `npx wrangler versions secret put ANISOTROPY_ASSISTANT_MODEL`, then deploy.
+3. By pull request: add the model and its run to `CHECKED_MODELS`, its prices to `PRICES` in `model_costs.py` and in `scripts/assistant_live_common.py` if they are not there, and set `ANISOTROPY_SITE_MODEL` in `wrangler.jsonc`. A test fails while the model named there is not in `CHECKED_MODELS`. The change takes effect when the merge deploys, and setting the line back undoes it.
+4. Fast mode: `ANISOTROPY_FAST_FEATURES` may stand in `wrangler.jsonc` only with a model in `FAST_PRICES` (`model_costs.py`); the API refuses to start otherwise. Claude Opus 5.6 is not one (ADR-0225 amendment 2).
 
 The check after each deploy reads `/v1/workspace/assistant` and fails when the site's model is not in `CHECKED_MODELS`.
 

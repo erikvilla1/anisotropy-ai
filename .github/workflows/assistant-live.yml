@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       model:
-        description: "The model the API's readers use (empty: the site's, claude-opus-5-5). A new model is run over every bank before it is set on the site (ADR-0121 amendment 8)"
+        description: "The model the API's readers use (empty: the site's, in wrangler.jsonc). A new model is run over every bank before it is set on the site (ADR-0121 amendment 8)"
         default: ""
         required: false
 

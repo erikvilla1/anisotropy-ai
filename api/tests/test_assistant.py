@@ -213,6 +213,9 @@ def test_the_claude_writer_falls_back_when_the_model_does_not_answer():
 
     refused = ClaudeAssistant("m", client=StubClient("", stop_reason="refusal")).explain_result(FACTS, TEMPLATE)
     assert refused.writer == "template" and not refused.withheld and "declined" in refused.reason
+    # Claude Opus 5.6 answers 200 with this stop reason when its text does not match the schema: whole JSON or not, it is not read
+    unmatched = ClaudeAssistant("m", client=StubClient('{"steps": []}', stop_reason="schema_enforcement_failed")).read_question({"message": "?"}, {})
+    assert unmatched.raw is None and "did not match the schema" in unmatched.reason
     unreachable = ClaudeAssistant("m", client=StubClient(error=anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))))
     draft = unreachable.explain_result(FACTS, TEMPLATE)
     assert draft.writer == "template" and "could not be reached" in draft.reason

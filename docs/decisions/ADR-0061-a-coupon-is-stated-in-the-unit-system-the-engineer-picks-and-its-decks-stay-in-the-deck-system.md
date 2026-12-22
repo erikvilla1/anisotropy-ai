@@ -91,3 +91,16 @@ The founder chose it on 2026-12-09 (decision card, option "Convert it and show b
 - `npm test`: 997 tests, 996 passed, 0 failed. `npm run typecheck`: clean. `tests/assistant-questions.test.ts`: 40 passed, with four made-up questions in the coupon-setup and planner banks.
 - A coupon set through the setup tools with "1 in" wide, "1.5 in" tabs, "0.0055 in" plies and "2 kip": the setup check reads "250 by 25.4 mm, 38.1 mm tabs", and the Abaqus and Ansys files from `fea/tools/studio_tool.py model` are written in mm-MPa ("units of this deck: mm-MPa", `/UNITS,MPA`), with a ply thickness of 0.1397 and a force of 8896.44323 N.
 - The real-model check of the two touched banks: no evidence yet.
+
+## Amendment 3, 2026-12-22 (a value in another unit of the coupon's own family is read by the model, not taken for another system; not yet confirmed by the founder)
+
+**Context.** Bank questions for a plate kept in inches and ksi showed that a load stated in psi there never reached the model: `statedSystem` names in-psi, which is not the coupon's in-ksi, so the page kept the message to its own patterns, as if it were in millimetres. A load in psi beside moduli in ksi is how a problem in US units is usually stated.
+
+**Options.**
+1. Leave it, and have the engineer write 0.00004 ksi. Rejected: the hand conversion this record removes.
+2. Restate the coupon in in-psi. Rejected: the engineer picked ksi, and one load's unit does not change that.
+3. Let the message go to the model as amendment 2 lets a mixed one, each number with its unit, converted by the API (chosen).
+
+**Decision.** Where a model reads, a message with a value whose units are of the coupon's own family (US or SI) goes to it (`readsIntoRows` in `lib/chat-route.ts`). A switch asked for in words, and a message whose sizes and loads are all in the other family, are handled as before. With no model nothing changes.
+
+**Evidence.** `npx tsx --test tests/plan-route.test.ts`: psi on in-ksi and ksi on in-psi go to the model; "use psi" and a size in mm do not. `api/tests/test_plate_proposals.py`: a sine pressure in psi is kept in ksi. The real-model check of the plate bank: no evidence yet.

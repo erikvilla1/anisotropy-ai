@@ -33,7 +33,6 @@ import copy
 import hashlib
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -49,10 +48,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import practice_bank as bank  # noqa: E402
-from assistant_live_common import JUDGE_MODEL, Capture, OverBudget, Spend, Store, StoredModel, judge_request, key_of, resolve  # noqa: E402
+from assistant_live_common import (JUDGE_MODEL, Capture, OverBudget, Spend, Store, StoredModel, judge_request, key_of,  # noqa: E402
+                                   resolve, site_model, site_setting)
 
-SITE_MODEL = "claude-opus-5-5"  # the hosted site's (ANISOTROPY_ASSISTANT_MODEL there)
-WRANGLER = ROOT / "wrangler.jsonc"  # the live site's settings: the runner takes the ones that change what a request does or costs
+SITE_MODEL = site_model()  # the hosted site's; `site_setting` reads the others that change what a request does or costs
 FAST_TO_STANDARD = {"claude-opus-5-5": 0.5, "claude-fable-5-2": 0.5}  # a call's standard price over its fast price (`model_costs`)
 EMPTY_SETUP = {"schema": "anisotropy.part-setup.v1", "regions": [], "supports": [], "loads": []}  # lib/studio-api.ts `EMPTY_PART_SETUP`
 SOLVE_TIMEOUT_S = 1800.0
@@ -101,14 +100,6 @@ def as_the_site(args: argparse.Namespace) -> argparse.Namespace:
         cap = float(site_setting("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD") or 0.30)
         args.cost_cap = round(cap * FAST_TO_STANDARD.get(args.model, 1.0), 4) if slowed else cap
     return args
-
-
-def site_setting(name: str, text: str | None = None) -> str | None:
-    """A setting the live site's containers are given (`wrangler.jsonc` "vars", a string), or None where it sets none: the runner
-    works a request as the site does, so it asks for fast mode on the calls the site does and stops a request at the site's cap."""
-    text = WRANGLER.read_text(encoding="utf-8") if text is None else text
-    found = re.findall(rf'^\s*"{re.escape(name)}"\s*:\s*"([^"]*)"', text, flags=re.MULTILINE)
-    return found[-1] if found else None
 
 
 # ----------------------------------------------------------------------------------------------------------------- the tools

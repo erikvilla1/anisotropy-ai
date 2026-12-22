@@ -425,6 +425,8 @@ class TemplateAssistant:
 # is unchecked (/v1/workspace/assistant) and the check after a deploy fails until it is listed or set back.
 CHECKED_MODELS: dict[str, str] = {
     "claude-opus-5-5": "run 44671161192, 2026-11-20: 95 answers graded, 64 hold, 26 weak, 5 fail (ADR-0121 amendment 7)",
+    "claude-opus-5-6": "runs 50945971527 and 50953513598, 2026-12-22, a sample the founder accepted: 44 answers of the planner's and the "
+                       "orchestrator's banks, 34 hold, 10 weak, 0 fail, where claude-opus-5-5 failed 2 (ADR-0121 amendment 19)",
 }
 
 # Why the model was not asked (ADR-0139): the person's calls today reached the day's cap. The page shows its own fixed words for it, by
@@ -556,6 +558,8 @@ class ClaudeAssistant:
             return None, "the model declined the request; the template's prose stands", call
         if response.stop_reason == "max_tokens":
             return None, "the model's answer was cut short; the template's prose stands", call
+        if response.stop_reason == "schema_enforcement_failed":  # Claude Opus 5.6: a 200 whose text does not match the schema asked for
+            return None, "the model's answer did not match the schema asked for; the template's prose stands", call
         text = answer.strip()
         if not text:
             return None, "the model answered with no text; the template's prose stands", call

@@ -6,6 +6,7 @@
   "pages": [
    "blank",
    "plate",
+   "plate-ksi",
    "ready",
    "results",
    "setup"
@@ -16,5 +17,5 @@
   "coupon-setup.json",
   "planner.json"
  ],
- "count": 63
+ "count": 68
 }

@@ -24,7 +24,7 @@ on:
         type: boolean
         default: false
       model:
-        description: "The model the agents are given (empty: the site's, claude-opus-5-5)"
+        description: "The model the agents are given (empty: the site's, in wrangler.jsonc)"
         default: ""
         required: false
       agents_plan:

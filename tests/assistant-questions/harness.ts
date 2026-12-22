@@ -61,7 +61,7 @@ export const KINDS = ["value", "which", "yes-no", "what-is", "why", "change", "c
  * program's words, units, or a bare word or two. */
 export const STYLES = ["plain", "typo", "fragment", "loose", "jargon", "units", "terse"] as const;
 /** What is on the page when it is asked. */
-export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "past", "plate", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
+export const PAGES = ["blank", "setup", "ready", "results", "hole-settled", "hole-unsettled", "bend-settled", "bend-unsettled", "bend-unsymmetric", "imported", "past", "plate", "plate-ksi", "plate-results", "plate-linear", "plate-followed", "plate-shear", "plate-settled", "plate-corner", "start", "wing", "wing-caps",
   "repair", "repair-solved", "repair-external", "repair-bond", "repair-plies", "repair-settled", "cad-new", "cad", "cad-sized", "cad-plate", "cad-tabs", "cad-open-hole", "cad-wing",
   "cad-repair", "cad-repair-external", "workspace", "part", "hole-results", "joint"] as const;
 /** Every way a message is answered: the coupon chat's routes (`lib/chat-route.ts`), then those of the FEA assistant of a blank project
@@ -438,6 +438,9 @@ const PLATE_RESULTS = { fields: clamped("fields.json") as Fields, facts: !!clamp
 const followed = (name: string) => JSON.parse(readFileSync(`tests/fixtures/studio-followed/${name}`, "utf8"));
 const PLATE_LINEAR = { fields: followed("linear-fields.json") as Fields, facts: !!followed("linear-explanation.json").facts, explanation: followed("linear-explanation.json") };
 const PLATE_FOLLOWED = { fields: followed("fields.json") as Fields, facts: !!followed("explanation.json").facts, explanation: followed("explanation.json") };
+/** The plate's page in inches and ksi (page "plate-ksi", ADR-0101 amendment 13): the example's plies on a plate 14 by 9 in. */
+const PLATE_KSI = { units: "in-ksi", test: PLATE_TEST, length: "9", width: "14", tab_length: "", overhang: "", G13: "", G23: "", element_size: "0.25" };
+const plateToSetUp = (page: string) => page === "plate" || page === "plate-ksi";
 /** A plate whose run refined its mesh (ADR-0030 amendment 17), as a run writes it (`tests/fixtures/studio-plate-settle/<page>.json.gz`, written
  * by fea/tests/test_plate_study.py, the fields' nodal and element arrays left out): "plate-settled", a made-up [0]8 plate simply supported
  * under 0.03 MPa, settled on 1,600 elements; "plate-corner", the same plate of [45/0/-45/90]s with its element limit at 3,000, its answer
@@ -477,6 +480,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
     : question.page === "plate-corner" ? PLATE_CORNER : null;
   const solved = question.page === "plate-linear" || question.page === "plate-followed" || question.page === "plate-shear"; // the clamped plate, as its run's values reopen it
   const form = question.page === "blank" ? blankForm() : question.page === "plate" ? { ...example, test: PLATE_TEST, hole_diameter: "6" } // a plate with a hole, so the hole can be held
+    : question.page === "plate-ksi" ? { ...example, ...PLATE_KSI }
     : question.page === "plate-results" ? { ...example, test: PLATE_TEST }
     : question.page === "plate-settled" || question.page === "plate-corner" ? { ...example, test: PLATE_TEST, length: "200", width: "200" } : question.page === "hole-settled" || question.page === "hole-unsettled" ? { ...example, ...HOLE_FORM }
     : question.page === "bend-settled" || question.page === "bend-unsettled" ? { ...example, ...BEND_FORM }
@@ -490,7 +494,7 @@ export function scene(question: Question, modelReads: boolean): Scene {
     ansys: question.ansys === true, suggestion: fields ? SUGGESTED[question.page] ?? null : null,
     state: {
       form, readOnly: question.page === "imported" || question.page === "past", results: !!fields, facts: !!results?.facts, api: true, modelReads,
-      onPlate: (question.page === "plate" || solved) && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: question.asking === "plan" ? null : (question.asking as ChatState["step"]) ?? null,
+      onPlate: (plateToSetUp(question.page) || solved) && modelReads, ready: question.page !== "blank" && question.page !== "setup", step: question.asking === "plan" ? null : (question.asking as ChatState["step"]) ?? null,
       about: null, thread: null, sections: true, plates: true, plate: emptyPlate(), here: [],
       // the project is kept on the server, as on the hosted site, so a sentence of a change and a run is planned there once it holds a
       // setup (ADR-0144); a blank coupon is filled by the setup's readers first
@@ -892,10 +896,10 @@ export function modelRequests(question: Question): ModelRequest[] {
   if (route !== "model") return [];
   const out: ModelRequest[] = [];
   if (s.fields && modelAsksResults(question.ask, s.form, true)) out.push({ reader: "result-questions", body: resultOffer(s.fields, question.ask, s.picked) });
-  const plate = question.page === "plate" ? { plate: plateOffer(s.form, emptyPlate(), []) } : {};
+  const plate = plateToSetUp(question.page) ? { plate: plateOffer(s.form, emptyPlate(), []) } : {};
   // a plate is offered wherever plates are, as on the hosted site (couponOffer's third argument, ADR-0088 amendment 9); a card's own
   // question the message answers goes with it (`answers`)
-  out.push({ reader: "proposals", body: { product: "coupon", message: question.ask, conditions: [], ...couponOffer(s.form, question.page === "plate", true), ...plate,
+  out.push({ reader: "proposals", body: { product: "coupon", message: question.ask, conditions: [], ...couponOffer(s.form, plateToSetUp(question.page), true), ...plate,
     ...(question.answers ? { asked: question.answers } : {}) } });
   return out;
 }

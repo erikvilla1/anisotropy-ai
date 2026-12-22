@@ -1,5 +1,8 @@
 """Startup configuration: records on by default, refusal without a database, explicit off switch (ADR-0026)."""
 
+import sys
+from pathlib import Path
+
 import pytest
 from sqlalchemy.engine import make_url
 
@@ -7,6 +10,9 @@ from anisotropy_api.settings import (ASSISTANT_MODEL_VARIABLE, ASSISTANT_PROVIDE
                                      UNPOOLED_DATABASE_VARIABLE, database_url_for_migrations, load_settings, sqlalchemy_url,
                                      ACCESS_AUDIENCE_VARIABLE, ACCESS_TEAM_DOMAIN_VARIABLE, ALLOWED_ORIGINS_VARIABLE, LOCAL_ORIGINS,
                                      AccessSettings, allowed_origins)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from assistant_live_common import site_model, site_setting  # noqa: E402
 
 
 def test_records_on_by_default_with_database():
@@ -115,6 +121,25 @@ def test_fast_mode_is_asked_only_for_the_features_a_deployment_names_and_a_wrong
         load_settings({**on, FAST_FEATURES_VARIABLE: "planning"})
     with pytest.raises(RuntimeError, match="asks claude-sonnet-5-5 for fast mode, which has no fast price"):
         load_settings({**on, ASSISTANT_MODEL_VARIABLE: "claude-sonnet-5-5", FAST_FEATURES_VARIABLE: "plan_steps"})
+    with pytest.raises(RuntimeError, match="asks claude-opus-5-6 for fast mode, which has no fast price"):  # not on the Claude API (amendment 2)
+        load_settings({**on, ASSISTANT_MODEL_VARIABLE: "claude-opus-5-6", FAST_FEATURES_VARIABLE: "plan_steps"})
+
+
+def test_the_api_starts_on_the_settings_the_site_gives_it():
+    """ADR-0121 amendment 19: `wrangler.jsonc` names the site's model and what it asks of it; the API must start on them together."""
+    from anisotropy_api.model_costs import PRICES
+    from anisotropy_api.settings import FAST_FEATURES_VARIABLE
+
+    given = {**OFF, ASSISTANT_PROVIDER_VARIABLE: "anthropic", "ANTHROPIC_API_KEY": "k", ASSISTANT_MODEL_VARIABLE: site_model(),
+             FAST_FEATURES_VARIABLE: site_setting(FAST_FEATURES_VARIABLE) or ""}
+    assert load_settings(given).assistant.model == site_model() and site_model() in PRICES
+
+
+def test_the_site_model_is_one_the_assistant_check_has_been_run_with():
+    """Red from the pull request that names a new model until its run is listed, so that no unchecked model goes live (ADR-0121)."""
+    from anisotropy_api.assistant import CHECKED_MODELS
+
+    assert site_model() in CHECKED_MODELS, "run the Assistant check with the site's model and list the run (docs/ai-catalog.md)"
 
 
 # ------------------------------------------------------------------------------------- Cloudflare Access and the origins (ADR-0056)
