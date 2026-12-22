@@ -42,7 +42,9 @@ def test_a_typed_change_does_what_the_pages_sentence_does(case):
     changed = tools.change_setup(start, case["changes"])
     assert changed.ok, changed.refused
     assert changed.content["plate"] == case["after"]
-    assert changed.done == case["done"]
+    # the server's line of a pressure also says it as given, which the page's own reading does not (ADR-0061 amendment 5)
+    given = {f" ({c['value']} {c.get('unit')} as given)" for c in case["changes"] if c["action"] == "pressure"}
+    assert [next((line.removesuffix(g) for g in given if line.endswith(g)), line) for line in changed.done] == case["done"]
     assert start["plate"] == FIXTURE["edits"]["start"]  # the setup given is never changed in place
 
 
@@ -226,7 +228,7 @@ def test_units_of_the_models_own_system_are_converted_exactly():
                                          {"action": "row", "key": "width", "value": "0.036", "unit": "m"},
                                          {"action": "move", "region": "Edge-Bottom", "dof": 6, "value": 2, "unit": "degrees"}])
     assert changed.ok, changed.refused
-    assert changed.done == ["Face: pressure of 0.02 MPa, pressing down on the plate", "Edge-Top: moved 1 mm along y", "Width (mm): 25 → 36",
+    assert changed.done == ["Face: pressure of 0.02 MPa, pressing down on the plate (20 kPa as given)", "Edge-Top: moved 1 mm along y", "Width (mm): 25 → 36",
                             "Edge-Bottom: turned 0.0349065850399 rad about z"]
     in_psi = tools.change_setup(with_form(PLATE, units="in-psi", length="10", width="1"),
                                 [{"action": "force", "region": "Edge-Top", "sense": "compression", "value": "2", "unit": "kip"}])
@@ -240,7 +242,7 @@ def test_a_sine_pressure_is_kept_read_and_sent_with_its_distribution_and_a_unifo
     assert sine.ok, sine.refused
     assert sine.content["plate"]["loads"] == [{"region": "Face", "kind": "pressure", "pressure": "0.001", "distribution": "sine"}]
     line = "Face: pressure of 0.001 MPa at its middle, falling as a double half-sine to nothing on its sides, pressing down on the plate"
-    assert sine.done == [line] and tools.read_setup(sine.content)["loaded"] == [line]
+    assert sine.done == [f"{line} (1 kPa as given)"] and tools.read_setup(sine.content)["loaded"] == [line]
     assert tools.plate_lists_values(tools.lists_of(sine.content))["loads"] == [{"region": "Face", "pressure": 0.001, "distribution": "sine"}]
     uniform = tools.change_setup(sine.content, [{"action": "pressure", "region": "Face", "value": "2", "distribution": "uniform"}])
     assert uniform.content["plate"]["loads"] == [{"region": "Face", "kind": "pressure", "pressure": "2"}]  # in the place of the sine
@@ -491,7 +493,8 @@ def test_a_grip_travel_or_force_in_any_unit_is_converted_and_a_plates_loads_too(
             entry = (changed.content["plate"]["supports"] if action == "move" else changed.content["plate"]["loads"])[-1]
             held = entry["value"] if action == "move" else entry["total"] if action == "force" else entry["pressure"]
             assert float(held) == pytest.approx(3 * IN_SI[unit] / IN_SI[labels[quantity]], rel=1e-11)
-            assert ("(3 " + unit + " as given)" in changed.done[0]) is ((unit in US) != (labels[quantity] in US))
+            shown = unit != labels[quantity] if action == "pressure" else (unit in US) != (labels[quantity] in US)  # ADR-0061 amendment 5
+            assert ("(3 " + unit + " as given)" in changed.done[0]) is shown
 
 
 def test_a_statement_in_mixed_units_sets_the_coupon_in_one_system_and_restating_it_changes_nothing():
