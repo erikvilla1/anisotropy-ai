@@ -172,6 +172,9 @@ def test_the_pages_fixtures_are_what_the_api_answers_today():
     unloaded["adherends"] = {side: {**row, "shear_modulus": {"load_in": 12000, "load_out": 24000}[side]} for side, row in example["adherends"].items()}
     cases += [("example-shear", {**unloaded, "applied": {"shear": 120}}), ("example-both", {**unloaded, "applied": {"load": 250, "shear": 120}, "stations": {"at": [{"step": 2, "fraction": 0.5}]}}),
               ("example-held", {**unloaded, "adherends": {side: {**row, "modulus": {"load_in": 90000, "load_out": 45000}[side]} for side, row in unloaded["adherends"].items()}, "applied": {"load": 250}, "held": [{"load_share": 0.25}, {"load_share": 0.85}]})]
+    # and with its laminates' transverse shear moduli, over a range of bondline thicknesses, and that range alone (amendment 23)
+    thick = {side: {**row, "transverse_shear_modulus": {"load_in": 4000, "load_out": 3500}[side]} for side, row in example["adherends"].items()}
+    cases += [("example-transverse", {**example, "adherends": thick, "bondline": {"from": 0.05, "to": 1}}), ("example-bondlines", {**example, "bondline": {"from": 0.05, "to": 1}})]
     for name, joint in cases:
         stored = json.loads((root / "tests" / "fixtures" / "joint" / f"{name}.json").read_text(encoding="utf-8"))
         body = client.post(ENDPOINT, json={"joint": joint}).json()

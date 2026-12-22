@@ -508,3 +508,32 @@ test("a shear load beside the load along the joint: the two parts of the stress,
   expect(bannedIn(await page.getByTestId("joint-two-loads").innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("the adherends' shear through their thickness and a range of bondlines: both answers side by side, and each adhesive against the thickness", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const THICK = read("example-transverse"), BONDLINES = read("example-bondlines");
+  const sent = await playJoints(page, () => null, (body) => {
+    if (!(body.joint?.bondline as { to?: number } | undefined)?.to) return LOADED;
+    return (body.joint?.adherends as { load_out: { transverse_shear_modulus?: number } }).load_out.transverse_shear_modulus ? THICK : BONDLINES;
+  });
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await page.getByTestId("joint-bondline-from").fill("0.05");
+  await page.getByTestId("joint-bondline-to").fill("1");
+  await expect(page.getByTestId("joint-bondline-chart").locator("polyline")).toHaveCount(1);
+  await expect(page.getByTestId("joint-bondline-ratio")).toHaveCount(0);
+  await expect(page.getByTestId("joint-transverse")).toHaveCount(0);
+  await expect(page.getByTestId("joint-transverse-share")).toHaveCount(0);
+  await page.getByTestId("joint-adherends-load-in-transverse-shear-modulus").fill("4000");
+  await page.getByTestId("joint-adherends-load-out-transverse-shear-modulus").fill("3500");
+  await expect.poll(() => sent.at(-1)?.joint?.bondline).toEqual({ from: 0.05, to: 1 });
+  await expect(page.getByTestId("joint-transverse")).toContainText("The largest stress with it is 0.7457 times the one without");
+  await expect(page.getByTestId("joint-transverse")).toContainText("The one without is the safer limit");
+  await expect(page.getByTestId("joint-transverse-share")).toBeVisible();
+  await expect(page.getByTestId("joint-bondline-chart").locator("polyline")).toHaveCount(2);
+  await expect(page.getByTestId("joint-bondline-ratio").locator("polyline")).toHaveCount(1);
+  await expect(page.getByTestId("joint-not-strength")).toContainText("without it the elastic limit is 386.1 N/mm");
+  expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});

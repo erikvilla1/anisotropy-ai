@@ -573,3 +573,38 @@ test("the end that yields first moves with the load held, and a joint with no in
   // the word "shear" beside a pull still asks for the stress
   for (const [text, kind] of [["what is the largest shear stress with this load?", "peak"], ["what does each step pass?", "steps"], ["what is the peel under combined loading?", "outside"]] as const) assert.equal(jointQuestion(text), kind, text);
 });
+
+/** The adherends' shear through their thickness, and a range of bondline thicknesses (amendment 23). */
+const THICK = yielding("example-transverse"), BONDLINES = yielding("example-bondlines");
+
+test("what the adherends' shear through their thickness changes is said with it and without it, and that the two bound the answer", () => {
+  const change = say("what does the transverse shear change?", THICK);
+  assert.equal(change.heading, "The largest stress falls to 0.7457 of what it was");
+  assert.match(change.lines[0], /^With it, a third of each thickness shearing with the bond: largest shear stress 16\.9 MPa, 2\.163 times the average, elastic limit 517\.8 N\/mm\.$/);
+  assert.match(change.lines[1], /^Without it: largest shear stress 22\.66 MPa/);
+  assert.match(change.lines[3], /^With a quarter of each thickness instead/);
+  assert.match(change.lines.at(-1)!, /the largest stress and each limit lie between the two\. The one without is the safer limit\.$/);
+  assert.equal(jointAnswer("transverse", THICK, "what load does it carry with it and without it?").heading, "517.8 N/mm with it, 386.1 N/mm without");
+  // wherever a limit or the largest stress is worked with that shear, the other is said beside it
+  assert.match(say("what is the elastic limit?", THICK).lines.at(-1)!, /without it the elastic limit is 386\.1 N\/mm, and the limit lies between the two\.$/);
+  assert.match(say("what is the largest shear stress?", THICK).lines[1], /it is 22\.66 MPa: at the bond's end the stress lies between the two\.$/);
+  assert.doesNotMatch(say("what is the elastic limit?", EXAMPLE.report).lines.join(" "), /adherends' shear/);
+  const none = say("what does transverse shear do?", EXAMPLE.report);
+  assert.equal(none.heading, "The adherends do not shear through their thickness here");
+  assert.match(none.lines[0], /^State both adherends' transverse shear moduli/);
+});
+
+test("the answer against the bondline's thickness gives what is asked at both ends of the range and five thicknesses worked", () => {
+  const peak = say("How does the peak stress change with the bondline thickness?", THICK);
+  assert.equal(peak.heading, "19.96 MPa at 0.05 mm, 11 MPa at 1 mm");
+  assert.match(peak.lines[0], /^At 0\.05 mm: largest shear stress 19\.96 MPa, elastic limit 438\.3 N\/mm, stress 0\.5217 times that without the adherends' shear\.$/);
+  assert.equal(peak.lines.filter((line) => line.startsWith("At ")).length, 5);
+  assert.equal(say("how does the ratio to the Volkersen answer vary with bond thickness?", THICK).heading, "0.5217 at 0.05 mm, 0.9655 at 1 mm");
+  assert.equal(say("how does the elastic limit depend on the adhesive thickness?", THICK).heading, "438.3 N/mm at 0.05 mm, 795.8 N/mm at 1 mm");
+  assert.equal(say("would a thicker bondline help?", BONDLINES).heading, "38.26 MPa at 0.05 mm, 11.39 MPa at 1 mm");
+  const one = say("would a thicker bondline help?", EXAMPLE.report);
+  assert.equal(one.heading, "One bondline thickness is worked for this joint");
+  assert.match(one.lines[0], /^State the thinnest and the thickest bondline/);
+  assert.equal(jointAnswer("bondline", null).kind, "help");
+  for (const text of ["what is the adhesive thickness?", "what is the transverse shear stress in the laminate?"]) assert.equal(["bondline", "transverse"].includes(jointQuestion(text) ?? ""), false, text);
+});

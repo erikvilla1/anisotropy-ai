@@ -53,30 +53,37 @@ def test_past_its_yield_the_adherends_part_of_the_slip_holds_and_the_adhesives_s
     assert [zone for pair in lap.yielded for zone in pair] == pytest.approx([zone for pair in alike.yielded for zone in pair], rel=1e-9)
 
 
+def adhesives_strain(slip: float, step: Step) -> float:
+    """The adhesive's strain in a slip between the adherends: its strain times its thickness and its stress times the adherends' part."""
+    eta, layer = FILM.thickness_m, step.adherend_m_per_pa
+    elastic = slip / (eta + FILM.shear_modulus_pa * layer)
+    return elastic if abs(elastic) <= FILM.elastic_strain else (slip - math.copysign(FILM.strength * layer, slip)) / eta
+
+
+def held_stress(strain: float) -> float:
+    return max(-FILM.strength, min(FILM.strength, FILM.shear_modulus_pa * strain))
+
+
+def slopes(slip: float, force: float, step: Step, load: float) -> tuple[float, float]:
+    return force / step.outer_stiffness - (load - force) / step.inner_stiffness, held_stress(adhesives_strain(slip, step))
+
+
 @pytest.mark.parametrize("sign", [1.0, -1.0])
 def test_a_stepped_lap_past_its_yield_satisfies_its_equations_marched(sign):
     steps = [Step(10e-3, 0.5e-3, 70e9, 3e-3, 55e9), Step(15e-3, 1.5e-3, 70e9, 2e-3, 55e9), Step(20e-3, 2.5e-3, 70e9, 1e-3, 55e9)]
     soft = with_adherend_shear(steps, [4e9, 4e9, 5e9], [3e9, 3e9, 3e9])
     for lap in (failure_lap(soft, FILM, sign), yielding_lap(soft, FILM, 0.8 * failure_lap(soft, FILM, sign).load_n_per_m)):
-        load, eta, stiff, yields = lap.load_n_per_m, FILM.thickness_m, FILM.shear_modulus_pa, FILM.elastic_strain
+        load = lap.load_n_per_m
         strain, force, points = lap.strain(0, -steps[0].length_m / 2), 0.0, 4000
-        for step in soft:
-            layer = step.adherend_m_per_pa
-            stress = lambda g: max(-35e6, min(35e6, stiff * g))  # noqa: E731
-            held = stiff * layer / (eta + stiff * layer)
-
-            def slopes(slip, n, step=step, layer=layer, held=held):  # the slip is the adhesive's strain times eta and its stress times the layer
-                g = slip * (1 - held) / eta if abs(slip) * (1 - held) / eta <= yields else (slip - math.copysign(35e6 * layer, slip)) / eta
-                return n / step.outer_stiffness - (load - n) / step.inner_stiffness, max(-35e6, min(35e6, stiff * g))
-
-            slip, h = strain * eta + stress(strain) * layer, step.length_m / points
+        for step in soft:  # the adhesive's strain runs on from one step to the next
+            slip, h = strain * FILM.thickness_m + held_stress(strain) * step.adherend_m_per_pa, step.length_m / points
             for _ in range(points):
-                a1, b1 = slopes(slip, force)
-                a2, b2 = slopes(slip + h / 2 * a1, force + h / 2 * b1)
-                a3, b3 = slopes(slip + h / 2 * a2, force + h / 2 * b2)
-                a4, b4 = slopes(slip + h * a3, force + h * b3)
+                a1, b1 = slopes(slip, force, step, load)
+                a2, b2 = slopes(slip + h / 2 * a1, force + h / 2 * b1, step, load)
+                a3, b3 = slopes(slip + h / 2 * a2, force + h / 2 * b2, step, load)
+                a4, b4 = slopes(slip + h * a3, force + h * b3, step, load)
                 slip, force = slip + h / 6 * (a1 + 2 * a2 + 2 * a3 + a4), force + h / 6 * (b1 + 2 * b2 + 2 * b3 + b4)
-            strain = slip * (1 - held) / eta if abs(slip) * (1 - held) / eta <= yields else (slip - math.copysign(35e6 * layer, slip)) / eta
+            strain = adhesives_strain(slip, step)
         assert force == pytest.approx(load, rel=2e-5)
         assert strain == pytest.approx(lap.strain(2, steps[2].length_m / 2), rel=2e-4)
 

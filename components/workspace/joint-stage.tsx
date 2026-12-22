@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
   adherendName, adhesiveLine, adhesiveName, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline, jointTotals, meshesTable,
-  basisWords, COMBINED_IS, combinedLines, stateLoadSaid, type JointAdhesiveAnswer, notAStrength, stateOf, stepLoadsTable, strainSaid, yieldedSaid,
+  basisWords, COMBINED_IS, combinedLines, THROUGH_BOUNDS, transverseLines, thicknessesSaid, thicknessLine, type JointThickness, stateLoadSaid, type JointAdhesiveAnswer, notAStrength, stateOf, stepLoadsTable, strainSaid, yieldedSaid,
   type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointState, type JointTable, type JointTableShown,
   ownAxis, positionHead, positionOf,
 } from "@/lib/joint";
@@ -140,6 +140,41 @@ function ShearChart({ report, basis, strain = false }: { report: JointReport; ba
         <span className="repair-readout" aria-live="off">{readout
           ? readout.map((s) => `${adhesiveName(s.a, s.i)} ${strain ? strainSaid(s.near.value) : `${shown(s.near.value)} ${stress}`} at ${shown(s.near.x)} ${length}${ownAxis(report) ? " from the start" : ""}`).join(" · ") : "Point at the chart to read a value."}</span>
       </p>
+    </>
+  );
+}
+
+/** Each adhesive over the range of bondline thicknesses asked for (amendment 23), the thickness on a ratio scale since a thin bond changes
+ * fastest: its elastic limit load, or its largest stress where it states no strength, dashed without the adherends' shear; or, with
+ * `ratio`, the largest stress with that shear over the one without. */
+function ThicknessChart({ report, ratio = false }: { report: JointReport; ratio?: boolean }) {
+  const limits = report.adhesives.every((a) => a.bondline?.every((r) => r.limit !== null));
+  const value = (row: { peak: number | null; limit: number | null }) => (limits ? row.limit : row.peak);
+  const series = report.adhesives.flatMap((a, i) => {
+    const rows = a.bondline ?? [], points = (of: (r: JointThickness) => number | null | undefined) => rows.map((r) => ({ x: r.thickness, y: of(r) })).filter((p): p is { x: number; y: number } => typeof p.y === "number");
+    return ratio ? [{ i, name: adhesiveName(a, i), dashed: false, points: points((r) => r.ratio) }]
+      : [{ i, name: adhesiveName(a, i), dashed: false, points: points(value) }, { i, name: `${adhesiveName(a, i)}, without the adherends' shear`, dashed: true, points: points((r) => (r.without ? value(r.without) : null)) }];
+  }).filter((s) => s.points.length > 1);
+  if (!series.length) return null;
+  const width = 420, height = 230, left = 58, bottom = 40, top = 12, right = 14, length = unitText(report.units.length);
+  const xs = series[0].points.map((p) => p.x), low = xs[0], high = xs[xs.length - 1], most = ratio ? 1 : 1.06 * Math.max(...series.flatMap((s) => s.points.map((p) => p.y)));
+  const X = (x: number) => left + (Math.log(x / low) / Math.log(high / low)) * (width - left - right), Y = (y: number) => height - bottom - (y / most) * (height - top - bottom);
+  const powers = Array.from({ length: 14 }, (_, k) => 10 ** (Math.floor(Math.log10(low)) + k)).flatMap((p) => [p, 2 * p, 5 * p]).filter((t) => t >= low * 0.999 && t <= high * 1.001);
+  const what = ratio ? "largest stress over that without it" : limits ? `elastic limit load, ${unitText(report.units.force)}` : `largest shear stress, ${unitText(report.units.stress)}`;
+  return (
+    <>
+      <svg viewBox={`0 0 ${width} ${height}`} className="wing-svg repair-svg joint-envelope" role="img" data-testid={ratio ? "joint-bondline-ratio" : "joint-bondline-chart"} aria-label={`The ${what}, against the bondline's thickness in ${length}`}>
+        {axisTicks(0, most).map((t) => <g key={`y${t}`}><line x1={left} x2={width - right} y1={Y(t)} y2={Y(t)} className={t === 0 ? "repair-zero" : "wing-grid"} />
+          <text x={left - 6} y={Y(t) + 4} textAnchor="end" className="wing-label wing-label-small">{shown(t, 3)}</text></g>)}
+        {powers.map((t) => <g key={`x${t}`}><line x1={X(t)} x2={X(t)} y1={top} y2={height - bottom} className="wing-grid" />
+          <text x={X(t)} y={height - bottom + 15} textAnchor="middle" className="wing-label wing-label-small">{shown(t, 3)}</text></g>)}
+        <text x={width - right} y={height - 6} textAnchor="end" className="wing-label wing-label-small">bondline thickness, {length}</text>
+        <text x={13} y={top + (height - top - bottom) / 2} textAnchor="middle" className="wing-label wing-label-small" transform={`rotate(-90 13 ${top + (height - top - bottom) / 2})`}>{what}</text>
+        {series.map((s, k) => <polyline key={k} points={s.points.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(" ")} fill="none" stroke={CATEGORICAL[s.i % CATEGORICAL.length]} strokeWidth={1.8} strokeDasharray={s.dashed ? "6 4" : undefined} />)}
+      </svg>
+      {series.length > 1 ? (
+        <p className="wing-legend repair-chart-key">{series.map((s, k) => <span key={k}><span className="wing-swatch repair-swatch-line" style={{ borderTopColor: CATEGORICAL[s.i % CATEGORICAL.length], borderTopStyle: s.dashed ? "dashed" : "solid" }} />{s.name}</span>)}</p>
+      ) : null}
     </>
   );
 }
@@ -382,6 +417,26 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
             <h3>The load along the joint and the shear load together</h3>
             {report.adhesives.map((a, i) => <EnvelopeChart key={i} answer={a} index={i} report={report} />)}
             <p className="studio-hint">{COMBINED_IS}</p>
+          </figure>
+        ) : null}
+        {report.adhesives.some((a) => a.transverse) ? (
+          <figure className="wing-figure" data-testid="joint-transverse">
+            <h3>The adherends&apos; shear through their thickness</h3>
+            {report.adhesives.map((a, i) => (
+              <div key={i}>{report.adhesives.length > 1 ? <p className="studio-hint">{adhesiveName(a, i)}</p> : null}
+                <ul className="joint-check-words">{transverseLines(a, report).map((line) => <li key={line}>{line}</li>)}</ul></div>
+            ))}
+            <p className="studio-hint">{THROUGH_BOUNDS}</p>
+          </figure>
+        ) : null}
+        {report.adhesives.some((a) => a.bondline) ? (
+          <figure className="wing-figure" data-testid="joint-bondline">
+            <h3>Against the bondline&apos;s thickness</h3>
+            <ThicknessChart report={report} />
+            {report.adhesives.some((a) => typeof a.bondline?.[0]?.ratio === "number") ? <ThicknessChart report={report} ratio /> : null}
+            {report.adhesives.map((a, i) => (
+              <ul key={i} className="joint-check-words">{thicknessesSaid(a.bondline ?? []).map((row) => <li key={row.thickness}>{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}{thicknessLine(row, report)}.</li>)}</ul>
+            ))}
           </figure>
         ) : null}
         {yielding.length ? (

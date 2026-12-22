@@ -159,3 +159,16 @@ test("a joint under a shear load, or two loads at once, names each load it is un
   assert.deepEqual(alone.applied, { shear: 120 });
   assert.equal("applied" in withValue(alone, "applied.shear", undefined), false);
 });
+
+test("a share of the adherends' thickness goes with their transverse shear moduli, and an emptied range leaves the table", () => {
+  const thick = ["load_in", "load_out"].reduce((joint, side) => withValue(joint, `adherends.${side}.transverse_shear_modulus`, 4000), EXAMPLE_JOINT);
+  const shared = withValue(thick, "transverse.share", 0.25);
+  assert.deepEqual(shared.transverse, { share: 0.25 });
+  assert.equal("transverse" in withValue(shared, "transverse.share", undefined), false);
+  const bare = ["load_in", "load_out"].reduce((joint, side) => withValue(joint, `adherends.${side}.transverse_shear_modulus`, undefined), shared);
+  assert.equal("transverse" in bare, false, "a share of no shear is nothing to work");
+  assert.equal("bondline" in withValue(withValue(EXAMPLE_JOINT, "bondline.from", 0.1), "bondline.from", undefined), false);
+  const report = answered("example-transverse");
+  assert.match(jointHeadline(report), /its elastic limit is 517\.8 N\/mm$/);
+  assert.match(notAStrength(report), /without it the elastic limit is 386\.1 N\/mm/);
+});

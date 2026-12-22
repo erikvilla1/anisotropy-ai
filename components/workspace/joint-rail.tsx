@@ -69,6 +69,7 @@ const Grid = ({ fields }: { fields: readonly Field[] }) => <div className="wing-
 
 function Steps() {
   const { joint, addStep, removeStep } = useJoint();
+  const thick = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.transverse_shear_modulus !== undefined);
   const sheared = joint.adherends.load_in.shear_modulus !== undefined && joint.adherends.load_out.shear_modulus !== undefined;
   return (
     <>
@@ -88,6 +89,8 @@ function Steps() {
               { path: `steps.${k}.load_out_modulus`, label: "Load-out adherend's modulus", unit: "modulus", optional: true },
               ...(sheared ? [{ path: `steps.${k}.load_in_shear_modulus`, label: "Load-in adherend's in-plane shear modulus", unit: "modulus" as const, optional: true },
                 { path: `steps.${k}.load_out_shear_modulus`, label: "Load-out adherend's in-plane shear modulus", unit: "modulus" as const, optional: true }] : []),
+              ...(thick ? [{ path: `steps.${k}.load_in_transverse_shear_modulus`, label: "Load-in adherend's transverse shear modulus", unit: "modulus" as const, optional: true },
+                { path: `steps.${k}.load_out_transverse_shear_modulus`, label: "Load-out adherend's transverse shear modulus", unit: "modulus" as const, optional: true }] : []),
             ]} />
           </details>
           {joint.steps.length > 1 ? (
@@ -123,6 +126,8 @@ function Adhesives() {
           ) : null}
         </fieldset>
       ))}
+      <Grid fields={[{ path: "bondline.from", label: "Thinnest bondline to work", unit: "length", optional: true },
+        { path: "bondline.to", label: "Thickest bondline to work", unit: "length", optional: true, hint: "With both, each adhesive is also worked over that range." }]} />
       {joint.adhesives.length < MAX_ADHESIVES ? (
         <button type="button" className="studio-text-button" onClick={addAdhesive} data-testid="joint-adhesive-add"><Plus size={14} aria-hidden="true" /> Add an adhesive</button>
       ) : null}
@@ -139,6 +144,7 @@ export function JointRail() {
   const shear = valueAt(joint, "applied.shear");
   const loads = [...(load !== undefined ? [textOf(load)] : []), ...(shear !== undefined ? [`${textOf(shear)} shear`] : [])];
   const divisions = valueAt(joint, "stations.divisions");
+  const thick = [joint.adherends.load_in, joint.adherends.load_out].every((a) => a.transverse_shear_modulus !== undefined);
   return (
     <div className="studio-form ws-rail-panels" data-testid="joint-rail">
       <StepPanel id="joint-units" step={1} title="Units" note={JOINT_UNIT_WORDS[joint.units]}>
@@ -152,17 +158,20 @@ export function JointRail() {
         <button type="button" className="studio-text-button" onClick={restart} data-testid="joint-restart">Start again from the example</button>
       </StepPanel>
       <StepPanel id="joint-adherends" step={2} title="Adherends" note={`${textOf(valueAt(joint, "adherends.load_in.modulus"))} · ${textOf(valueAt(joint, "adherends.load_out.modulus"))} ${units.modulus}`}>
-        <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the joint: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole. A shear load in the joint&apos;s plane needs both in-plane shear moduli.</p>
+        <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the joint: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole. A shear load in the joint&apos;s plane needs both in-plane shear moduli. With both transverse shear moduli, the adherends shear through their thickness too.</p>
         <fieldset className="ws-question">
           <legend>Load in</legend>
           <JointName path="adherends.load_in.name" label="Name" />
-          <Grid fields={[{ path: "adherends.load_in.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_in.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true }]} />
+          <Grid fields={[{ path: "adherends.load_in.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_in.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true },
+            { path: "adherends.load_in.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }]} />
         </fieldset>
         <fieldset className="ws-question">
           <legend>Load out</legend>
           <JointName path="adherends.load_out.name" label="Name" />
-          <Grid fields={[{ path: "adherends.load_out.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_out.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true }]} />
+          <Grid fields={[{ path: "adherends.load_out.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_out.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true },
+            { path: "adherends.load_out.transverse_shear_modulus", label: "Transverse shear modulus", unit: "modulus", optional: true }]} />
         </fieldset>
+        {thick ? <Grid fields={[{ path: "transverse.share", label: "Share of each thickness that shears with the bond", optional: true, hint: "Left empty: a third, for a stress even through the adherend. Some texts take 0.25." }]} /> : null}
       </StepPanel>
       <StepPanel id="joint-steps" step={3} title="Steps" note={`${joint.steps.length} step${joint.steps.length === 1 ? "" : "s"}`}>
         <Steps />

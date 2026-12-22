@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, HELD_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
+from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, HELD_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
 from anisotropy_engine.units import UNIT_SYSTEMS, to_si, units_of
 
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, decimal_points, plan_with, quotes_of, settling, shown_numbers
@@ -32,10 +32,11 @@ JOINT_TOOLS = SPECIALIST.tools_offered("joint")
 JOINT_ARGS = ("stated", "whole", "question", "asks")
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
-JOINT_ASKS = ("limit", "failure", "yielded", "combined", "peak", "stations", "forces", "steps", "place", "outside", "whole")
+JOINT_ASKS = ("limit", "failure", "yielded", "combined", "transverse", "bondline", "peak", "stations", "forces", "steps", "place", "outside", "whole")
 # How the question was read, said after it in the answer step's line, so the engineer sees it before approving.
 ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesive fails at", "yielded": "how much of the adhesive has yielded, and its shear strain",
               "combined": "the load along the joint and the shear load in its plane together",
+              "transverse": "the adherends' shear through their thickness, with it and without it", "bondline": "against the bondline's thickness",
               "peak": "the largest shear stress", "stations": "the adhesive's shear stress at every station",
               "forces": "each adherend's load at the steps' ends", "steps": "the load each step passes", "place": "at the place asked",
               "outside": "what the calculation leaves out", "whole": "the result as a whole"}
@@ -52,6 +53,9 @@ PATH_WORDS = {
     "adherends.load_in.shear_modulus": "the load-in adherend's in-plane shear modulus (Gxy), where the sentence gives one: a shear load in the "
                                        "joint's plane is worked with it. A sentence with a shear load alone states these and no modulus",
     "adherends.load_out.shear_modulus": "the load-out adherend's in-plane shear modulus (Gxy)",
+    "adherends.load_in.transverse_shear_modulus": "the load-in adherend's transverse shear modulus, through its thickness (Gxz, G13, an interlaminar "
+                                                  "shear modulus), where the sentence has the adherends shear through their thickness; both adherends state one",
+    "adherends.load_out.transverse_shear_modulus": "the load-out adherend's transverse shear modulus, through its thickness",
     "adherends.load_in.name": "the load-in adherend's name, words of the sentence", "adherends.load_out.name": "the load-out adherend's name",
     "adherends.load_in.ply_thickness": "one ply's thickness of the load-in adherend, for its thicknesses counted in plies",
     "adherends.load_out.ply_thickness": "one ply's thickness of the load-out adherend, for its thicknesses counted in plies",
@@ -75,6 +79,12 @@ PATH_WORDS = {
     "steps.<n>.load_out_modulus": "the load-out adherend's own modulus in that step, only where the sentence gives one for it",
     "steps.<n>.load_in_shear_modulus": "the load-in adherend's own in-plane shear modulus in that step, only where the sentence gives one for it",
     "steps.<n>.load_out_shear_modulus": "the load-out adherend's own in-plane shear modulus in that step, only where the sentence gives one for it",
+    "steps.<n>.load_in_transverse_shear_modulus": "the load-in adherend's own transverse shear modulus in that step, only where the sentence gives one for it",
+    "steps.<n>.load_out_transverse_shear_modulus": "the load-out adherend's own transverse shear modulus in that step, only where the sentence gives one for it",
+    "transverse.share": "the share of each adherend's thickness taken to shear with the bond, only where the sentence writes one; a third when it does not",
+    "transverse.divisor": "the same share where the sentence writes it as a divisor, the 3 or the 4 its formula divides each thickness by, in place of transverse.share",
+    "bondline.from": "the thinnest bondline of a range the sentence asks the answer over", "bondline.to": "the thickest bondline of that range",
+    "bondline.count": "how many thicknesses between the two, only where the sentence writes how many",
     "adhesives.count": f"the number of adhesives the joint is worked for, one at a time, at most {MAX_ADHESIVES}",
     "adhesives.<n>.shear_modulus": "an adhesive's shear modulus", "adhesives.<n>.thickness": "the bondline's thickness",
     "adhesives.<n>.shear_strength": "the adhesive's shear strength or allowable shear stress, where its elastic limit is reached",
@@ -135,7 +145,7 @@ def _held(joint: dict[str, Any]) -> dict[str, Any]:
             if key == "name":
                 continue
             kind = kinds.get(key)
-            out[key] = f"{value:g} {system[kind][1]}" if kind and kind not in ("strain", "share") and isinstance(value, (int, float)) and not isinstance(value, bool) else value
+            out[key] = f"{value:g} {system[kind][1]}" if kind and kind not in ("strain", "share", "count") and isinstance(value, (int, float)) and not isinstance(value, bool) else value
         return out | ({"named": "name" in row} if "name" in kinds else {})
 
     adherends = joint.get("adherends") if isinstance(joint.get("adherends"), dict) else {}
@@ -146,6 +156,8 @@ def _held(joint: dict[str, Any]) -> dict[str, Any]:
             "steps": [written(row, STEP_KEYS) for row in rows("steps")], "adhesives": [written(row, ADHESIVE_KEYS) for row in rows("adhesives")],
             "load": None if not isinstance(load, (int, float)) else f"{load:g} {system['N'][1]}",
             **({"shear_load": f"{shear:g} {system['N'][1]}"} if isinstance(shear := (joint.get("applied") or {}).get("shear"), (int, float)) else {}),
+            **({"transverse_share": share} if isinstance(share := (joint.get("transverse") or {}).get("share"), (int, float)) else {}),
+            **({"bondline_thicknesses": written(joint["bondline"], BONDLINE_KEYS)} if isinstance(joint.get("bondline"), dict) else {}),
             **({"held": [written(row, HELD_KEYS) for row in rows("held")]} if joint.get("held") else {}),
             **({"load_width": f"{width:g} {system['length'][1]}"} if isinstance(width := (joint.get("applied") or {}).get("width"), (int, float)) else {}),
             # the end the engineer's positions are measured from, where it is not the joint's start at 0 (amendment 12)
@@ -188,6 +200,10 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
         return {"load": "N", "shear": "N", "force": "force", "width": "length"}[key]
     if table == "held":
         return HELD_KEYS[key]
+    if table == "bondline":
+        return BONDLINE_KEYS[key]
+    if table == "transverse":
+        return "share" if key == "share" else "ratio"
     if key == "ply_thickness":
         return "length"
     if key in ("plastic_ratio", "failure_strain"):

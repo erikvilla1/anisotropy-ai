@@ -115,7 +115,7 @@ def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_th
         assert words in jp.SPECIALIST.instructions
     for missing in (None, "", "shear", "Stations"):
         refused = checked(plan(step("answer", ask, question=ask, asks=missing)), ask)
-        assert not refused.ok and "asks is one of limit, failure, yielded, combined, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
+        assert not refused.ok and "asks is one of limit, failure, yielded, combined, transverse, bondline, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
     assert jp.joint_schema()["properties"]["steps"]["items"]["properties"]["args"]["properties"]["asks"]["anyOf"][0]["enum"] == list(jp.JOINT_ASKS)
     assert "chosen by what the question wants and not by its words" in jp.SPECIALIST.instructions
     assert all(kind in jp.JOINT_TOOL_WORDS["answer"][1]["asks"] for kind in jp.JOINT_ASKS)
@@ -329,6 +329,29 @@ def test_a_shear_load_and_a_load_held_are_stated_as_written_and_asked_together()
     assert [row["from"] for row in both["held"]] == ["held", "held"] and both["held"][0]["value"] == pytest.approx(0.3 * both["alone"]["load"]["limit"])
     shown = jp._held(table)  # the model sees them with their units
     assert shown["held"] == [{"load_share": 0.3}, {"load": "90 N/mm"}] and shown["adherends"]["load_in"]["shear_modulus"] == "5000 MPa"
+
+
+def test_transverse_shear_moduli_their_share_and_a_range_of_bondlines_are_stated_as_written():
+    """ADR-0184 amendment 23: the moduli through the thickness go under their own paths, and a range is its two ends."""
+    ask = ("The laminates shear through their thickness: G13 is 3.5 GPa for the skin and 0.6 Msi for the doubler. Use alpha^2 = 1 + G/(4 eta) (t/G13 summed). "
+           "How much does the peak shear drop because of it, and how does the ratio change for bondlines from 0.05 mm to 1 mm?")
+    stated = [said("adherends.load_in.transverse_shear_modulus", "3.5", "GPa"), said("adherends.load_out.transverse_shear_modulus", "0.6", "Msi"), said("transverse.divisor", "4"),
+              said("bondline.from", "0.05", "mm"), said("bondline.to", "1", "mm")]
+    out = checked(plan(step("describe", ask, stated=stated, whole=False), step("answer", ask, question="How much does the peak shear drop because of the transverse shear?", asks="transverse"),
+                       step("answer", ask, question="How does the ratio change with the bondline thickness?", asks="bondline")), ask)
+    assert out.ok, out.reasons
+    line = out.steps[0]["line"]
+    assert "transverse shear modulus 3.5 GPa (3500 MPa)" in line and "1/4 of each adherend's thickness shears with the bond" in line
+    assert "worked at 25 bondline thicknesses from 0.05 mm to 1 mm" in line
+    table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
+    assert table["transverse"] == {"share": 0.25} and table["bondline"] == {"from": 0.05, "to": 1}
+    answer = joint_report(joint_from_dict(table))["adhesives"][0]
+    assert len(answer["bondline"]) == 25 and answer["transverse"]["with"]["ratio"] < 1
+    shown = jp._held(table)
+    assert shown["transverse_share"] == 0.25 and shown["bondline_thicknesses"] == {"from": "0.05 mm", "to": "1 mm"}
+    # one adherend's alone is asked for in the engine's words
+    half = checked(plan(step("describe", ask, stated=[stated[0]], whole=False)), ask)
+    assert not half.ok and "transverse_shear_modulus" in " ".join(half.reasons)
 
 
 def test_a_shear_load_alone_needs_no_modulus_and_a_share_in_percent_keeps_its_sign():

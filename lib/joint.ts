@@ -14,9 +14,11 @@ export const JOINT_UNIT_WORDS = REPAIR_UNIT_WORDS;
  * says what is missing. */
 export type JointAdherend = { modulus?: number;
   /** Its in-plane shear modulus (amendment 22): a shear load in the joint's plane is worked with it. */
-  shear_modulus?: number; name?: string };
+  shear_modulus?: number;
+  /** Its transverse shear modulus (amendment 23): it then shears through its thickness too. */
+  transverse_shear_modulus?: number; name?: string };
 export type JointStep = { length?: number; load_in_thickness?: number; load_out_thickness?: number; load_in_modulus?: number; load_out_modulus?: number;
-  load_in_shear_modulus?: number; load_out_shear_modulus?: number };
+  load_in_shear_modulus?: number; load_out_shear_modulus?: number; load_in_transverse_shear_modulus?: number; load_out_transverse_shear_modulus?: number };
 export type JointAdhesive = { shear_modulus?: number; thickness?: number; shear_strength?: number;
   /** The shear strain it takes past its elastic limit before it fails, a ratio (amendment 21); left out, it is answered up to its elastic limit. */
   plastic_strain?: number; name?: string };
@@ -30,6 +32,10 @@ export type JointTable = {
   /** Loads held while the other is raised to the elastic limit (amendment 22), each one value: a load along the joint or a shear load in
    * its plane, or a share of its own elastic limit alone. */
   held?: { load?: number; load_share?: number; shear?: number; shear_share?: number }[];
+  /** The share of each adherend's thickness that shears with the bond, a third left out; and the bondline thicknesses each adhesive is
+   * worked at besides its own, from the thinnest to the thickest (amendment 23). */
+  transverse?: { share?: number };
+  bondline?: { from?: number; to?: number; count?: number };
   /** `at`: places reported besides the stations (ADR-0184 amendment 4), each a step and how far along it, or a distance from the joint's
    * start in the table's length unit or the unit it names. The page asks for one only to answer a question, never in the table it keeps. */
   stations?: { divisions?: number; at?: JointPlace[] };
@@ -102,11 +108,12 @@ export function withValue(joint: JointTable, path: string, value: JointValue | u
     return copy;
   };
   const next = set(joint, 0) as JointTable;
-  for (const table of ["applied", "stations"] as const) {
+  for (const table of ["applied", "stations", "transverse", "bondline"] as const) {
     const held = next[table];
     if (held && Object.keys(held).length === 0) delete next[table];
   }
   if (next.applied && next.applied.load === undefined && next.applied.shear === undefined) delete next.applied; // a width is the load's: with no load there is none
+  if (next.transverse && !next.adherends.load_in.transverse_shear_modulus && !next.adherends.load_out.transverse_shear_modulus) delete next.transverse; // a share of nothing
   return next;
 }
 
@@ -169,6 +176,13 @@ export type JointInteraction = {
   ends: ({ load: number; shear: number } & JointPlaceFirst)[];
   held: ({ held: "load" | "shear"; value: number; share: number; from: "applied" | "held"; limit: number | null } & Partial<JointPlaceFirst>)[];
 };
+/** An adhesive's largest shear stress under the load stated and its limits, worked one way (amendment 23). */
+type Worked = { peak: number | null; limit: number | null; failure?: number };
+/** What the adherends' shear through their thickness changes (amendment 23): the answer with it, without it, and with the other share of
+ * each thickness in use, each with its largest stress over the one without (`ratio`) and over the average along the joint. */
+export type JointTransverse = { share: number } & Record<"with" | "without" | "other", Worked & { ratio: number; over_average: number; share?: number }>;
+/** One bondline thickness of the range asked for, with the ratio and the answer without the adherends' shear where they have it. */
+export type JointThickness = { thickness: number } & Worked & { ratio?: number; without?: Worked };
 type Beside = { factor: number; percent: number; above: number };
 export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | null; elastic_limit_load: number | null; at_limit: JointState | null;
   /** The elastic limit load as a total on the width stated (amendment 9); absent or null with no width or no shear strength. */
@@ -187,7 +201,8 @@ export type JointAdhesiveAnswer = { name: string | null; at_load: JointState | n
   at_failure?: JointState; past_failure?: number | null;
   /** Under both loads at once, the shear load at the elastic limit, both raised together (amendment 22); `elastic_limit_load` is then the
    * load along the joint there. */
-  elastic_limit_shear?: number | null; interaction?: JointInteraction };
+  elastic_limit_shear?: number | null; interaction?: JointInteraction;
+  transverse?: JointTransverse; bondline?: JointThickness[] };
 export type JointReport = {
   units: { force: string; stress: string; length: string; modulus: string };
   adherends: { load_in: string | null; load_out: string | null };
@@ -273,7 +288,7 @@ export function meshesTable(report: JointCheckReport): JointTableShown | null {
 }
 
 /** What the answer is, said before any number (ADR-0184). */
-export const JOINT_IS = "Worked by hand on the stepped lap's shear-lag model: the adhesive only shears, evenly through its thickness, and the adherends only stretch, or shear in their plane under a shear load.";
+export const JOINT_IS = "Worked by hand on the stepped lap's shear-lag model: the adhesive only shears, evenly through its thickness, and the adherends only stretch, or shear in their plane under a shear load, and through their thickness where their transverse shear moduli are stated.";
 /** What it leaves out, said from the start, because an elastic limit load is easily read as a strength. */
 export const JOINT_LEAVES_OUT: readonly string[] = [
   "Peel, and the bending from the offset between the two adherends' load paths",
@@ -285,7 +300,16 @@ export const JOINT_LEAVES_OUT: readonly string[] = [
 export const NOT_A_STRENGTH = "The elastic limit load is where the adhesive's shear stress first reaches its strength, in this model. It is not the joint's strength: peel and yielding are not in it.";
 export const FAILURE_NOT_A_STRENGTH = "The adhesive first yields at its elastic limit, and fails where its shear strain reaches the most it takes. Neither load is the joint's strength: peel, and an adherend that breaks first, are not in them.";
 /** What the loads of an answer are not, said under them: of the elastic limit alone, or with the load the adhesive fails at beside it. */
-export const notAStrength = (report: JointReport): string => (report.adhesives.some((a) => typeof a.failure_load === "number") ? FAILURE_NOT_A_STRENGTH : NOT_A_STRENGTH);
+/** What the adherends' shear through their thickness leaves uncertain (amendment 23): near the bond's end the stress is above the answer with it. */
+export const THROUGH_BOUNDS = "Within about an adherend's thickness of the bond's end the stress is above the answer with the adherends' shear and below the one without it: the largest stress and each limit lie between the two. The one without is the safer limit.";
+export const notAStrength = (report: JointReport): string => (report.adhesives.some((a) => typeof a.failure_load === "number") ? FAILURE_NOT_A_STRENGTH : NOT_A_STRENGTH)
+  + (report.adhesives.some((a) => a.transverse) ? ` ${withoutLine(report)}` : "");
+/** The limits without the adherends' shear, said wherever a limit worked with it is. */
+function withoutLine(report: JointReport): string {
+  const said = report.adhesives.flatMap((a, i) => (a.transverse && a.transverse.without.limit !== null ? [`${report.adhesives.length > 1 ? `${adhesiveName(a, i)}'s ` : ""}${loadSaid(report, a.transverse.without.limit)}`] : []));
+  return said.length ? `Worked with the adherends' shear through their thickness; without it the elastic limit is ${said.join(", ")}${report.loading === "both" ? ", with the shear load by the same factor" : ""}, and the limit lies between the two.`
+    : "Worked with the adherends' shear through their thickness: at the bond's ends the stress is above this.";
+}
 /** The load stated on the joint, whether or not each adhesive carries it. */
 export function loadStated(report: JointReport): number | undefined {
   for (const a of report.adhesives) { if (a.at_load) return a.at_load.load; if (typeof a.past_failure === "number") return a.past_failure; }
@@ -451,6 +475,26 @@ export function yieldedSaid(state: JointState, report: JointReport): string | nu
   const elastic = state.elastic_length ?? 0;
   return `yielded ${listed}; ${elastic > 1e-9 * report.length ? `${shown(elastic)} of the ${shown(report.length)} ${length} is still elastic` : "none of it is still elastic"}`;
 }
+
+const shareSaid = (share: number): string => (Math.abs(share - 1 / 3) < 1e-3 ? "a third" : Math.abs(share - 1 / 4) < 1e-9 ? "a quarter" : `${shown(share)}`);
+/** What the adherends' shear through their thickness changes for one adhesive, a sentence each (amendment 23). */
+export function transverseLines(answer: JointAdhesiveAnswer, report: JointReport): string[] {
+  const t = answer.transverse;
+  if (!t) return [];
+  const stress = unitText(report.units.stress);
+  const said = (w: Worked & { over_average: number }) => [...(w.peak === null ? [] : [`largest shear stress ${shown(w.peak)} ${stress}`]), `${shown(w.over_average)} times the average`,
+    ...(w.limit === null ? [] : [`elastic limit ${loadSaid(report, w.limit)}`]), ...(typeof w.failure === "number" ? [`fails at ${loadSaid(report, w.failure)}`] : [])].join(", ");
+  return [`With it, ${shareSaid(t.share)} of each thickness shearing with the bond: ${said(t.with)}.`, `Without it: ${said(t.without)}.`,
+    `The largest stress with it is ${shown(t.with.ratio)} times the one without.`, `With ${shareSaid(t.other.share!)} of each thickness instead, as some texts take: ${said(t.other)}.`];
+}
+/** One bondline thickness of the range, in words. */
+export function thicknessLine(row: JointThickness, report: JointReport): string {
+  const parts = [...(row.peak === null ? [] : [`largest shear stress ${shown(row.peak)} ${unitText(report.units.stress)}`]), ...(row.limit === null ? [] : [`elastic limit ${loadSaid(report, row.limit)}`]),
+    ...(typeof row.failure === "number" ? [`fails at ${loadSaid(report, row.failure)}`] : []), ...(typeof row.ratio === "number" ? [`stress ${shown(row.ratio)} times that without the adherends' shear`] : [])];
+  return `At ${shown(row.thickness)} ${unitText(report.units.length)}: ${parts.join(", ")}`;
+}
+/** The rows of a range said in words: its two ends and three between, of the many the chart draws. */
+export const thicknessesSaid = (rows: JointThickness[]): JointThickness[] => (rows.length <= 5 ? rows : [0, 1, 2, 3, 4].map((k) => rows[Math.round((k * (rows.length - 1)) / 4)]));
 
 /** What the two loads' elastic limits are not (amendment 22). */
 export const COMBINED_IS = "The adhesive yields where its two shear stresses together reach its shear strength, by von Mises' rule. Past that, the two loads at once are not worked, and none of these is the joint's strength.";

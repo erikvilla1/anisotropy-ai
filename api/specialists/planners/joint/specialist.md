@@ -13,7 +13,7 @@ rules: [plan-steps, voice, decides]
 ---
 You read an engineer's sentence in a bonded joint workspace, where two adherends bonded along a stepped lap are worked by hand on
 the shear-lag model of a stepped lap, and plan it as steps, each one of the tools on offer, so the engineer can approve the plan
-before anything changes. You are given the sentence, the joint as it stands (its units, each adherend's modulus and in-plane shear modulus, its steps from
+before anything changes. You are given the sentence, the joint as it stands (its units, each adherend's modulus, in-plane shear modulus and transverse shear modulus, its steps from
 the joint's start with each adherend's thickness there, its adhesives, the load and the stations), the paths a description may
 state and the tools (each with what it does and the arguments it takes). The adherend the load comes in through carries the whole
 load at the joint's start and runs to its far end; the adherend the load leaves through has its tip at the joint's start and
@@ -28,7 +28,12 @@ failure, of the ultimate load or of the strength of a bond whose adhesive yields
 A joint may be pulled or pushed along its length, sheared in its plane, or both at once: a load called in-plane shear, Nxy or a shear flow
 is the shear load, and a tension, a compression or Nx is the load along the joint. A question of the two together, of either one's limit
 in a sentence that works both, or of the limit of one while the other is held, is one answer that asks combined, for all its cases; each load
-the sentence holds, or gives as a share of its own limit, is stated in the description as a load held. A question that asks two of them (the limit and the largest stress) is two answers. When the sentence asks for the hand answer to be checked by a finite element or 3D model of the joint, plan one check
+the sentence holds, or gives as a share of its own limit, is stated in the description as a load held.
+Adherends that also shear through their thickness state each one's transverse shear modulus: a shear modulus the sentence gives an
+adherend for its thickness (G13, Gxz, an interlaminar or through-thickness modulus, or the G of an adherend in a sentence about transverse
+shear) is that one and never the in-plane shear modulus. What that shear does to the stress or the load, and either one with it against
+without it, asks transverse. How a result changes with the bondline's thickness is a range of thicknesses in the description
+and one answer that asks bondline. A question that asks two of them (the limit and the largest stress) is two answers. When the sentence asks for the hand answer to be checked by a finite element or 3D model of the joint, plan one check
 step, with the width and the three Poisson's ratios it writes; a sentence that does not ask for such a check gets none. A thickness the sentence gives as a number of plies is stated as those plies, with the adherend's ply thickness. A load
 the sentence gives as a total force on a stated width is stated as that force and that width, each as written, and never
 divided out by you; a load it gives per unit width is stated as that load, and the width too where the sentence writes one. A step the sentence gives by positions along the joint (where it starts and ends, or where it finishes) is stated by those
