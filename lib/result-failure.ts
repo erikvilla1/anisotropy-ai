@@ -2,6 +2,7 @@
  * fail?", "at what load does it fail?". The page reads the question by fixed patterns, or a model reads a loose one into the kind
  * `failure` (ADR-0100 amendment 1); either way the answer is the package's own first-ply failure (ADR-0085), picked and put in words. No
  * model writes a word of it and the page computes nothing (ADR-0051). */
+import { askedLevel, levelWords, multipleOf, namesLevel, unitOf, type AskedLevel, type Dimension } from "./asked-level";
 import { criterionNamed } from "./result-working";
 import { answerOf, bendStudyWords, CRITERION_NAMES, holePeakWords, holeStudyWords, modeWords, percentOf, plateStudyWords, type Answer, type AnswerRow } from "./studio-answer";
 import type { Fields } from "./studio-api";
@@ -66,17 +67,47 @@ export const namesCriterion = (text: string): boolean => criterionNamed(text) !=
 const ASKS_FAILS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this|that|the\s+(?:coupon|laminate|specimen|part|model|plate|panel|sample)|any\s+ply|anything)\s+(?:going\s+to\s+)?(?:fail|break|crack|give\s+way)\b/i;
 const ASKS_HOLDS = /^\s*(?:does|do|did|will|would|is|are|can|could)\s+(?:it|this|that|the\s+(?:coupon|laminate|specimen|part|model|plate|panel|sample))\s+(?:going\s+to\s+)?(?:be\s+)?(?:hold|survive|pass|safe|strong\s+enough|ok|okay|fine)\b/i;
 
+/** What a question puts first, before what it asks: "if I double the load, does it fail?", "at 50 kN will it hold?". */
+const CONDITION = /^\s*(?:(?:and|so|but|then)\s+)?(?:(?:if|with|under)\b|at\s+(?!what\b|which\b)|when\s+(?:i|we|you|it|the)\b).*?[\s,]+(?=(?:does|do|will|would|is|can|could)\s+(?:it|this|that|the|any)\b)/i;
+
+/** The level a question of failure names (ADR-0099 amendment 12), against the load the result is solved at: `times` is null where the two
+ * cannot be compared, and `other` says it is not the applied load. */
+export type FailureLevel = { asked: AskedLevel; times: number | null; other: boolean };
+
+/** The level a message names beside a result: "at 50 kN" on a coupon pulled to 1 mm is that force over the reaction. With nonlinear
+ * geometry no multiple of the load is worked out, so another level cannot be compared (ADR-0142). */
+export function failureLevel(text: string, answer: Answer): FailureLevel {
+  const asked = askedLevel(text);
+  const now = answer.appliedNow;
+  const applied: { dimension: Dimension; base: number }[] = [];
+  const add = (value: number, unit: string) => { const read = unitOf(unit); if (read) applied.push({ dimension: read[1], base: Math.abs(value) * read[2] }); };
+  if (now) {
+    add(now.applied, answer.appliedUnit);
+    if (answer.control !== "force") add(now.reaction, answer.forceUnit);
+  }
+  const times = asked.of && !asked.quantities.length ? null : multipleOf(asked, applied);
+  const other = namesLevel(asked) && (times === null || Math.abs(times - 1) > 0.005);
+  return { asked, times: other && answer.followed ? null : times, other };
+}
+
 /** A yes-or-no question of failure answered Yes or No (ADR-0099 amendment 4): "does it fail?" is "No, the coupon holds" when the first
  * ply fails above the applied load, "will the coupon hold?" is "Yes, the coupon holds", and of a plate's result "the plate holds".
- * "Is it safe?" is answered with the verdict and no Yes (ADR-0139). Null for any other question. */
-export function failureVerdict(text: string, found: FailureAnswer): string | null {
-  const fails = found.row.fails, noun = found.answer.noun;
+ * "Is it safe?" is answered with the verdict and no Yes (ADR-0139). A question that names another level ("at 50 kN", "at twice the load",
+ * "with a safety factor of 1.5") is answered at that level, or with neither Yes nor No where the two cannot be compared (amendment 12).
+ * Null for any other question. */
+export function failureVerdict(message: string, found: FailureAnswer): string | null {
+  const text = message.replace(CONDITION, "");
+  const level = failureLevel(message, found.answer), noun = found.answer.noun;
+  const fails = level.other && level.times !== null ? found.row.factor < level.times : found.row.fails;
+  const at = level.other ? ` at ${levelWords(level.asked)}` : "";
   // the answer beside a hole not known from its mesh (ADR-0030 amendments 12 and 13): neither Yes nor No; at a plate's corner of the supports,
   // not known from the model itself (amendment 17)
   const unknown = found.answer.notKnown, from = found.answer.plateStudy?.corner ? "model" : "mesh";
-  if (DECIDES.test(text)) return unknown ? `Whether it holds is not known from this ${from}` : fails ? "It fails at the applied load" : `The ${noun} holds at the applied load`; // no Yes: see decidesNote
-  if (ASKS_FAILS.test(text)) return unknown ? `Not known from this ${from}` : fails ? "Yes, it fails" : `No, the ${noun} holds`;
-  if (ASKS_HOLDS.test(text)) return unknown ? `Not known from this ${from}` : fails ? "No, it fails" : `Yes, the ${noun} holds`;
+  const asks = DECIDES.test(text) || ASKS_FAILS.test(text) || ASKS_HOLDS.test(text);
+  if (asks && level.other && level.times === null && !unknown) return `Not compared${at}`;
+  if (DECIDES.test(text)) return unknown ? `Whether it holds is not known from this ${from}` : fails ? `It fails${at || " at the applied load"}` : `The ${noun} holds${at || " at the applied load"}`; // no Yes: see decidesNote
+  if (ASKS_FAILS.test(text)) return unknown ? `Not known from this ${from}` : fails ? `Yes, it fails${at}` : `No, the ${noun} holds${at}`;
+  if (ASKS_HOLDS.test(text)) return unknown ? `Not known from this ${from}` : fails ? `No, it fails${at}` : `Yes, the ${noun} holds${at}`;
   return null;
 }
 
@@ -167,9 +198,11 @@ export type FailureLines = {
   notKnown: string | null;
 };
 
-/** The answer in three short lines. Every number is the package's, printed by `print`; nothing is computed here. */
-export function failureLines(found: FailureAnswer, print: (value: number) => string): FailureLines {
+/** The answer in three short lines. Every number is the package's, printed by `print`; nothing is computed here. Beside a verdict at
+ * another level (`text`, `failureLevel`) the lines say theirs is at the applied load. */
+export function failureLines(found: FailureAnswer, print: (value: number) => string, text = ""): FailureLines {
   const { answer, row } = found;
+  const here = text && failureLevel(text, answer).other ? " at the applied load" : "";
   const times = answer.everyLoad ? "every applied load" : "the applied load";
   const at = failureLoading(answer, row, print);
   const facts = [row.name, modeWords(row.mode).replace(/^the /, ""), `element ${row.label.split(".").pop()}`, answer.basisWords.replace(/^the /, "")];
@@ -187,7 +220,7 @@ export function failureLines(found: FailureAnswer, print: (value: number) => str
   }
   return {
     headline: `${plyWords(row).replace(/^p/, "P")} fails first`,
-    loading: `At ${print(row.factor)} × ${times}${at ? ` (${at})` : ""}. The ${answer.noun} ${unknown ? `reads as ${row.fails ? "failing" : "holding"}, but whether it holds is not known from this ${answer.plateStudy?.corner ? "model" : "mesh"}` : row.fails ? "fails" : "holds"}.`,
+    loading: `At ${print(row.factor)} × ${times}${at ? ` (${at})` : ""}. The ${answer.noun} ${unknown ? `reads as ${row.fails ? "failing" : "holding"}, but whether it holds is not known from this ${answer.plateStudy?.corner ? "model" : "mesh"}` : `${row.fails ? "fails" : "holds"}${here}`}.`,
     applied: now ? `Applied: ${now}.` : null,
     confirmed: now && at ? `At the applied ${now} ${state} at ${print(row.factor)} × that: ${at}.` : null,
     facts, notKnown: !unknown ? null : answer.holeStudy ? holeStudyWords(answer.holeStudy, true, print)

@@ -185,3 +185,13 @@ No number is computed in the page, and no model reads or writes any of this.
 **Decision.** The "good enough" pattern also takes theory, analysis, approach and method, and a new one reads values that could, might or may be badly, far or way off (or out, or wrong). `lib/trust-answer.ts` and `part_planner.TRUST_ASKED` alike.
 
 **Evidence.** `npx tsx --test tests/trust-answer.test.ts`; `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.
+
+## Amendment 12, 2026-12-21 (a verdict asked at a load, a multiple of it or a safety factor; not yet confirmed by the founder)
+
+**Context.** "Will it hold at 50 kN?" of a coupon whose first ply fails at 16.7 kN was answered "Yes, the coupon holds", the verdict at the applied load. So was "with a safety factor of 1.5", and "does it hold at twice the load?" was read as a question of scaling and answered "Yes".
+
+**Options.** (1) Send every question that holds a number to a model. Rejected: the page already holds the answer, and a model may not write a number (ADR-0051). (2) Give the answer at the load solved and say so. Rejected: the question named another load, so its Yes or No is not that answer (criterion 1). (3) Compare the load named with the load solved, and give no Yes or No where the two are not alike (chosen).
+
+**Decision.** `lib/asked-level.ts` reads the level a question names: a multiple of the load, a factor of safety, or a load with its unit; `lib/numbers.ts` reads the number whole ("1,200", "1 1/2"). `failureLevel` compares it with the applied value or its reaction, of the same kind of unit, and `failureVerdict` judges the load factor against it: "No, it fails at 50 kN". The line below then says its verdict is at the applied load. Where the two cannot be compared (a pressure beside a pull, nonlinear geometry, several loads) the heading is "Not compared at ...", with the load at first ply failure below. `followedAsked` leaves a question of holding or failing to this answer.
+
+**Evidence.** `npx tsx --test tests/asked-level.test.ts tests/result-failure.test.ts`: all pass; two questions more in the `which-ply-fails` bank.

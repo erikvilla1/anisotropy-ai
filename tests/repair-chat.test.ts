@@ -592,3 +592,12 @@ test("grips, a gauge or a weave stated in a sentence go to the plan, and with no
   assert.equal(woven.heading, "A ply's weave is set in the steps");
   assert.equal(woven.panel, "repair-laminate");
 });
+
+test("whether the adhesive stays elastic is judged at the load the question names, a multiple of the load stated too (ADR-0136 amendment 5)", () => {
+  // 100 N/mm stated, elastic to 237.1 N/mm
+  for (const [text, said] of [["is it still elastic?", "Yes, by hand: still elastic at 100 N/mm"], ["is the adhesive elastic at three times the load?", "No, by hand: past its elastic limit at 300 N/mm"],
+    ["is it still elastic at 1,200 N/mm?", "No, by hand: past its elastic limit at 1,200 N/mm"], ["is it still elastic at 200?", "Yes, by hand: still elastic at 200 N/mm"],
+    ["is it past its elastic limit at 200 N/mm?", "No, by hand: still elastic at 200 N/mm"], ["is it past its elastic limit at three times the load?", "Yes, by hand: past its elastic limit at 300 N/mm"],
+    ["is it still elastic at 2 kN?", "The adhesive reaches its elastic limit at 237.1 N/mm by hand"]] as const) assert.equal(say(text).heading, said, text);
+  assert.equal(say("does it hold at three times the load?").lines[0], "By hand, the adhesive is past its elastic limit at 300 N/mm: it reaches that limit at 237.1 N/mm.");
+});

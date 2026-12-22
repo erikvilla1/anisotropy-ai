@@ -1798,9 +1798,9 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const { answer, row } = found;
     const current = sameResults(shown.fields, from);
     const L = from.labels.length ?? "";
-    const lines = failureLines(found, printed);
-    // "does it fail?" opens with Yes or No; a loading stated back wrongly is answered No; a margin asked for is said not to be worked out
     const asked = entry.asked ?? "";
+    const lines = failureLines(found, printed, asked);
+    // "does it fail?" opens with Yes or No; a loading stated back wrongly is answered No; a margin asked for is said not to be worked out
     const verdict = entry.confirmed ? null : failureVerdict(asked, found);
     const denied = !entry.confirmed && lines.confirmed !== null && contradictsFailure(asked, found, printed);
     const margin = marginNote(asked, found, printed);

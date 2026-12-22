@@ -10,6 +10,7 @@ import {
   type WingCase, type WingCheck, type WingCheckName, type WingDescription, type WingMemberName, type WingPart, type WingReport, type WingRule,
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
+import { askedLevel, levelWords, namesLevel, type AskedLevel } from "./asked-level";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
 import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
@@ -32,13 +33,18 @@ export type PlyChange = {
 export type ResultTopic = "verdict" | "which" | WingCheckName | "skin" | "web" | "mass" | "tip_deflection" | "tip_twist" | "frequency"
   | "divergence" | "reversal" | "layup" | "stress" | "working" | "criterion" | "failure_load";
 
+/** What a yes-or-no question asks to be so (that it holds, that it fails, that the part named goes first), null where its words say
+ * neither, and the load it names. "Does the skin buckle?" of a skin that does not is answered No. */
+export type AskedVerdict = { so: "holds" | "fails" | "first" | null; level: AskedLevel };
+
 export type WingAsk =
   /** A change: read whole (`change`), or not (`problem`, in the page's words, and whether it asks back rather than declines). */
   | { route: "wing-change"; change: PlyChange | null; whole: boolean; problem: string | null; asks: boolean }
   // `decides`: the message asks whether the wing is safe, airworthy or may be signed off, which the engineer decides (ADR-0139)
   // `check`: for the working (ADR-0160), the one check a message names ("the formula for the web buckling margin")
+  // `verdict`: what a yes-or-no question is Yes to, and the load it names (ADR-0128 amendment 2)
   // `named`: for a question of the criterion, the one the message names ("what is the tsai-wu there?"), when it names one
-  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; check?: WingCheckName; named?: string | null }
+  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; check?: WingCheckName; named?: string | null; verdict?: AskedVerdict }
   | { route: "wing-rules"; rules: WingRuleName[]; part: WingPart | null; limit: boolean }
   | { route: "wing-strengths"; part: WingPart | null }
   /** A question of why, how or which test: the reference pages answer it, beside the wing's own facts on what it names. */
@@ -211,7 +217,10 @@ export function readWingAsk(message: string): WingAsk {
   if (/\bwhy\b|\bhow (?:does|do|is|are|can|should)\b|\bexplain\b/.test(text)) return { route: "wing-reference", topic };
   if (topic === "stress") return { route: "wing-result", topic, yesNo, part: rulePart(text) };
   if (topic === "criterion") return { route: "wing-result", topic, yesNo, named: criterionNamed(text) };
-  if (topic) return { route: "wing-result", topic, yesNo, ...(topic === "verdict" && DECIDES.test(text) ? { decides: true } : {}) };
+  if (topic) {
+    const decides = topic === "verdict" && DECIDES.test(text), judged = topic === "verdict" || topic === "skin" || topic === "web" || (CHECK_NAMES as readonly string[]).includes(topic);
+    return { route: "wing-result", topic, yesNo, ...(decides ? { decides: true } : {}), ...(judged && (yesNo || decides) ? { verdict: { so: soAsked(text), level: askedLevel(text) } } : {}) };
+  }
   if (/\?$/.test(text) || /^(?:what|how|when|where|which|should)\b/.test(text)) return { route: "wing-reference", topic: null };
   return { route: "wing-unread" };
 }
@@ -258,6 +267,21 @@ export function routeWingAsk(message: string, planner: boolean, stages = false):
 
 /** Whether the wing is safe, airworthy, certified or may be signed off: answered with the margins, never with a Yes (ADR-0139). */
 const DECIDES = /\b(?:un)?safe(?:ly)?\b|\bairworth|\bcertif|\bstrong enough\b|\bgood to go\b|\bsign(?:ed|s)?[\s-]+(?:it\s+|this\s+)?off\b|\bfly\b/;
+const FAILING = String.raw`(?:fail|buckl|break|broke|crack|crush|collaps|snap|ruptur|cripp?l|wrinkl)\w*`;
+const SO_FIRST = /\bfirst\b|\bgovern|\bcritical\b|\bweakest\b|\bworst\b|\blowest\b/;
+const SO_FAILS = new RegExp(String.raw`\b${FAILING}|\bnegative\b|\bbelow (?:zero|0)\b|\bunsafe\b|\boverload|\btoo (?:thin|weak)\b`);
+const NOT_FAILS = new RegExp(String.raw`(?:\b(?:not|never|without|no|against|before|resists?)|n't)\s+(?:\w+\s+)?${FAILING}`, "g");
+const SO_HOLDS = /\b(?:hold|pass|surviv|withst|resist|stay|meet)\w*|\b(?:ok|okay|fine|safe|safely|strong|enough|positive|adequate|sufficient|good|carry|take|bear)\b/;
+
+/** What a yes-or-no question asks to be so: "will the spar break?" that it fails, "does the skin hold without buckling?" that it holds,
+ * "does it pass or fail?" neither. */
+function soAsked(text: string): AskedVerdict["so"] {
+  if (SO_FIRST.test(text)) return "first";
+  const plainly = text.replace(NOT_FAILS, " hold ");
+  const holds = SO_HOLDS.test(plainly), fails = SO_FAILS.test(plainly);
+  return holds === fails ? null : holds ? "holds" : "fails";
+}
+
 const DEFINING = /^(?:what's|whats|what is|what are)\s+(?:a |an )?(?:b-basis|a-basis|b-estimates?|allowables?|basis values?|design values?|ply drops?|run-?outs?|margins? of safety|buckling|shear flow|spar caps?|10 ?% rule|balance|symmetry)\b/;
 const RULE_NAMES_CHECKED: WingRuleName[] = ["ten_percent", "in_a_row", "balance", "symmetry", "drop_count", "drop_ratio", "drop_cover"];
 
@@ -417,6 +441,50 @@ export function workingAgain(ask: WingAsk, last: WingSaid | null): WingSaid | nu
   return workingSaid(last.working, last);
 }
 
+/** The Yes or No of a question about one margin, the lowest of the checks it is of (ADR-0128 amendment 2), and what is so there. The
+ * margin is at ultimate load; a load the question names is judged by the check's strength ratio, which is on the limit load. "Twice the
+ * load" names neither limit nor ultimate, so it is answered only where both give one answer. `yes` null: the words ask neither, or the
+ * load named cannot be compared (`unlike`). */
+function wingVerdict(asked: AskedVerdict | undefined, check: WingCheck, wing: WingDescription | null): { yes: boolean | null; fails: boolean; at: string | null; unlike: boolean } {
+  const level = asked?.level, at = level && namesLevel(level) ? levelWords(level) : null;
+  let fails = (check.margin_ultimate ?? 0) < 0, unlike = false;
+  if (level && at) {
+    const factors = factorsOf(wing), ratio = check.strength_ratio, ultimate = factors?.ultimate ?? null, proof = factors?.proof ?? null;
+    const multiple = level.of === "limit" || (level.of === null && level.safety !== null && level.times === level.safety) ? [level.times]
+      : level.of === "proof" ? [proof === null ? null : level.times * proof] : level.of === "ultimate" ? [ultimate === null ? null : level.times * ultimate]
+      : [level.times, ultimate === null ? null : level.times * ultimate];
+    const failing = multiple.map((m) => (m === null || ratio === null ? null : ratio < m));
+    if (level.quantities.length || failing.some((f) => f === null || f !== failing[0])) unlike = true;
+    else fails = failing[0]!;
+  }
+  const so = asked?.so ?? null;
+  return { yes: unlike || so === null || so === "first" ? null : so === "fails" ? fails : !fails, fails, at, unlike };
+}
+
+/** The heading of a verdict at a load the question names, and the line beside it: at what multiple of limit load the check goes. */
+function atLevel(v: ReturnType<typeof wingVerdict>, check: WingCheck, name: WingCheckName): { heading: string; line: string } {
+  const lead = v.yes === null ? "" : v.yes ? "Yes: " : "No: ";
+  const words = `it ${v.fails ? "fails" : "holds"} at ${v.at}`;
+  return { heading: v.unlike ? `Not compared at ${v.at}` : lead ? lead + words : capital(words),
+    line: check.strength_ratio === null ? "Nothing loads it in the cases run."
+      : `${CHECK_WORDS[name]} ${name.endsWith("buckling") ? "buckles the panel" : "reaches the ply's strength"} at ${shown(check.strength_ratio)} × limit load.` };
+}
+
+/** The heading of an answer about one part's checks: Yes or No to what the question asks to be so, at ultimate load or the load it
+ * names, whether the part goes first, or the margin alone where it asks no yes or no; `line` is what stands beside a load named. */
+function partHeading(ask: Extract<WingAsk, { route: "wing-result" }>, report: WingReport, check: WingCheckName, low: { margin: number; case: WingCase },
+  checks: readonly WingCheckName[], wing: WingDescription | null, words: string, alone: string): { heading: string; line: string[] } {
+  if (!ask.verdict) return { heading: alone, line: [] };
+  const g = report.governing;
+  if (ask.verdict.so === "first" && g) {
+    const first = checks.includes(g.check);
+    return { heading: first ? `Yes: ${words}, the lowest of all` : `No: ${CHECK_WORDS[g.check].toLowerCase()} first, ${marginText(g.margin_ultimate)}`, line: [] };
+  }
+  const worked = low.case.checks[check], v = wingVerdict(ask.verdict, worked, wing);
+  if (v.at) { const at = atLevel(v, worked, check); return { heading: at.heading, line: [at.line] }; }
+  return { heading: v.yes === null ? alone : `${v.yes ? "Yes" : "No"}: ${words}`, line: [] };
+}
+
 function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: WingReport, wing: WingDescription | null): WingSaid {
   const u = report.units, d = report.design;
   if (!report.cases.length && ["verdict", "which", ...CHECK_NAMES, "skin", "web", "tip_deflection", "tip_twist", "stress", "working", "criterion", "failure_load"].includes(ask.topic)) {
@@ -430,9 +498,11 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
       const governing = report.cases.find((c) => c.number === g.case && c.altitude === g.altitude);
       const check = governing?.checks[g.check];
       const member = check?.member ? capital(check.member) : CHECK_WORDS[g.check];
+      const v = ask.topic === "verdict" && check ? wingVerdict(ask.decides && ask.verdict ? { ...ask.verdict, so: null } : ask.verdict ?? { so: "holds", level: askedLevel("") }, check, wing) : null;
+      const named = v?.at && check ? atLevel(v, check, g.check) : null;
       const heading = ask.topic === "which" ? `${member} first: ${marginText(g.margin_ultimate)}`
-        : ask.decides ? words.verdict : `${report.passes ? "Yes" : "No"}: ${words.verdict.charAt(0).toLowerCase()}${words.verdict.slice(1)}`;
-      const answer = said("result", heading, [words.detail, basisLine(report), ...(ask.decides ? [DECIDED_BY_ENGINEER] : [])],
+        : named ? named.heading : ask.decides || v!.yes === null ? words.verdict : `${v!.yes ? "Yes" : "No"}: ${words.verdict.charAt(0).toLowerCase()}${words.verdict.slice(1)}`;
+      const answer = said("result", heading, [...(named ? [named.line] : []), words.detail, basisLine(report), ...(ask.decides ? [DECIDED_BY_ENGINEER] : [])],
         { topic: ask.topic, check: g.check, margin: g.margin_ultimate });
       return governing ? pointed(answer, report, g.check, { case: governing }, "Found the part with the lowest margin", wing) : answer;
     }
@@ -442,15 +512,15 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
       if (!found.length) return said("none", `Nothing loads the ${ask.topic === "skin" ? "skins" : "webs"} yet`);
       const low = found.reduce((a, b) => (b.low!.margin < a.low!.margin ? b : a));
       const name = ask.topic === "skin" ? "Skin" : "Web";
-      const heading = ask.yesNo ? `${low.low!.margin >= 0 ? "Yes" : "No"}: ${name.toLowerCase()} margin ${marginText(low.low!.margin)}` : `${name}: lowest margin ${marginText(low.low!.margin)}`;
-      return pointed(said("result", heading, [...checks.map((c) => checkLine(report, c)), basisLine(report)], { topic: ask.topic, check: low.check, margin: low.low!.margin }),
+      const { heading, line } = partHeading(ask, report, low.check, low.low!, checks, wing, `${name.toLowerCase()} margin ${marginText(low.low!.margin)}`, `${name}: lowest margin ${marginText(low.low!.margin)}`);
+      return pointed(said("result", heading, [...line, ...checks.map((c) => checkLine(report, c)), basisLine(report)], { topic: ask.topic, check: low.check, margin: low.low!.margin }),
         report, low.check, low.low!, `Found the ${ask.topic === "skin" ? "skins'" : "spar webs'"} lowest margin`, wing);
     }
     case "skin plies": case "spar plies": case "skin buckling": case "web buckling": {
       const low = lowestOf(report, ask.topic);
       if (!low) return said("none", `${CHECK_WORDS[ask.topic]}: nothing loads it yet`);
-      const heading = ask.yesNo ? `${low.margin >= 0 ? "Yes" : "No"}: ${CHECK_WORDS[ask.topic].toLowerCase()} ${marginText(low.margin)}` : `${CHECK_WORDS[ask.topic]}: ${marginText(low.margin)}`;
-      return pointed(said("result", heading, [checkLine(report, ask.topic), basisLine(report)], { topic: ask.topic, check: ask.topic, margin: low.margin }),
+      const { heading, line } = partHeading(ask, report, ask.topic, low, [ask.topic], wing, `${CHECK_WORDS[ask.topic].toLowerCase()} ${marginText(low.margin)}`, `${CHECK_WORDS[ask.topic]}: ${marginText(low.margin)}`);
+      return pointed(said("result", heading, [...line, checkLine(report, ask.topic), basisLine(report)], { topic: ask.topic, check: ask.topic, margin: low.margin }),
         report, ask.topic, low, `Found the lowest ${CHECK_WORDS[ask.topic].toLowerCase()} margin`, wing);
     }
     case "stress": return stressAnswer(ask.part ?? null, report, wing);

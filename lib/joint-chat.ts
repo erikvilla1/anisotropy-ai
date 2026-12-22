@@ -2,6 +2,7 @@
  * the API with the joint the page holds (`POST /v1/workspace/joint-plans`) and shown on a plan's card; a question of the result the page
  * holds is answered from the engine's answer by the page's own patterns, model or not. With no model, a sentence the patterns do not read
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
+import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
 import { shown, unitText } from "./repair";
 import { aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, positionSaid, type JointPlace,
   type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
@@ -229,6 +230,23 @@ const force = (report: JointReport) => unitText(report.units.force);
 const onWidth = (report: JointReport): string[] => { const totals = jointTotals(report); return totals ? [`${totals}.`] : []; };
 const stress = (report: JointReport) => unitText(report.units.stress);
 
+/** "Is the elastic limit more than twice the load?": the limit is what is asked to be over, so Yes means within it. */
+const LIMIT_OVER = /\blimit\b(?:\s+load)?\s+(?:still\s+)?(?:be\s+)?(?:more\s+than|exceed\w*|past|beyond|above|over|higher\s+than|greater\s+than)\b/i;
+
+/** The load a question of the limit is judged at (amendment 17): the one stated on the joint, or the one the question names, a load per
+ * width or a multiple of the load stated. `words` says the multiple; `unlike` a load of another kind, which is not compared. */
+function loadAsked(question: string, report: JointReport): { load: number | undefined; words: string | null; unlike: string | null } {
+  const stated = report.adhesives[0].at_load?.load, unit = unitOfLoad(force(report));
+  const level = askedLevel(question), quantities = level.quantities.filter((q) => q.dimension !== "length");
+  if (!quantities.length && level.words === null) return { load: stated, words: null, unlike: null };
+  const asked = { ...level, quantities }, size = unit ? unit[2] : NaN;
+  if (level.of !== null && level.times !== 1) return { load: undefined, words: null, unlike: levelWords(asked) };
+  const [one] = quantities;
+  if (quantities.length === 1 && one.dimension === unit?.[1]) return { load: (one.base / size) * level.times, words: level.safety ? `with ${level.words}` : null, unlike: null };
+  if (quantities.length) return { load: undefined, words: null, unlike: levelWords(asked) };
+  return level.times === 1 ? { load: stated, words: null, unlike: null } : { load: stated === undefined ? undefined : Math.abs(stated) * level.times, words: level.words, unlike: null };
+}
+
 /** The state an adhesive is answered in: under the load stated, else at its elastic limit load; at its elastic limit first when the
  * question asks there (`limit`). */
 function stateOf(report: JointReport, index: number, limit = false): { state: JointState; at: string } | null {
@@ -360,11 +378,14 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
         + `${report.adhesives.length > 2 && aboveLowestLine(a, report) ? `; ${aboveLowestLine(a, report)}` : ""}`}`)
       : report.adhesives.flatMap((a) => (beside(a) ? [`The elastic limit is ${beside(a)}.`] : []));
     if (!limits.length) return { kind: "answer", heading: "No elastic limit: no shear strength is stated", asks, lines: [`${jointHeadline(report)}.`] };
-    const load = report.adhesives[0].at_load?.load;
+    // the load the question names is the one judged ("at twice the load", "is 400 N/mm more than it can take?", amendment 17); one
+    // that cannot be compared gets the limit and neither Yes nor No
+    const judged = loadAsked(question, report), load = judged.load;
     const elastic = limits.every((a) => load === undefined || Math.abs(load) <= Math.abs(a.elastic_limit_load!));
-    const at = load === undefined ? "" : `${shown(Math.abs(load))} ${force(report)}`;
+    const at = load === undefined ? "" : `${shown(Math.abs(load))} ${force(report)}${judged.words ? `, ${judged.words}` : ""}`;
+    const past = OVER.test(question) && !LIMIT_OVER.test(question);
     const heading = YES_NO.test(question.trim()) && load !== undefined && limits.length === report.adhesives.length
-      ? (OVER.test(question) ? (elastic ? `No, ${at} is within the elastic limit` : `Yes, ${at} is past the elastic limit`)
+      ? (past ? (elastic ? `No, ${at} is within the elastic limit` : `Yes, ${at} is past the elastic limit`)
         : elastic ? `Yes, ${several ? "every adhesive stays" : "it stays"} elastic at ${at}` : `No, ${several ? "not every adhesive is" : "it is not"} elastic at ${at}`)
       : several ? "Each adhesive's elastic limit load" : `${shown(Math.abs(limits[0].elastic_limit_load!))} ${force(report)}, the elastic limit load`;
     // "which gives the higher load?" is answered by naming that adhesive first (criterion 1), and with several the highest is always
@@ -392,7 +413,7 @@ export function jointAnswer(asks: JointQuestion | undefined, report: JointReport
     const keptSaid = kept ? kept[0].toUpperCase() + kept.slice(1) : null;
     const chosen = keptSaid && CHOOSE.test(question) && !named ? keptSaid : null;
     return { kind: "answer", heading: named ? named[0].toUpperCase() + named.slice(1) : chosen ?? heading, asks,
-      lines: [`${jointHeadline(report)}.`, ...onWidth(report), ...(keptSaid && !chosen ? [`${keptSaid}.`] : []), ...highest, ...each, NOT_A_STRENGTH] };
+      lines: [...(judged.unlike ? [`Not compared at ${judged.unlike}: give the load in ${force(report)} to compare it with the limit.`] : []), `${jointHeadline(report)}.`, ...onWidth(report), ...(keptSaid && !chosen ? [`${keptSaid}.`] : []), ...highest, ...each, NOT_A_STRENGTH] };
   }
   if (asks === "place") return jointPlaceAnswer(report, question); // the engine's answer with the place asked for (`withPlaceAsked`)
   if (asks === "steps") {

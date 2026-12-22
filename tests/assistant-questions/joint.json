@@ -958,6 +958,7 @@
     "judge": "A describe step that states the second adhesive's shear modulus 500 MPa, thickness 0.3 mm, shear strength 20 MPa and its name as written, then an answer step whose asks is limit (which adhesive stays within its elastic limit at the load stated). The choice is not listed as something that cannot be asked, and no question back: every value needed is written."
    },
    "source": "which adhesive to keep at the load stated, ADR-0184 amendment 15, 2026-12-18"
-  }
+  },
+    {"ask": "is it still elastic at twice the load?", "kind": "yes-no", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "opens": "No", "heading": "No, it is not elastic at 500 N/mm, 2 × the load", "never": ["safe", "strong enough"]}, "source": "the audit of the workspace AI, a load named in the question, 2026-12-21"}
  ]
 }

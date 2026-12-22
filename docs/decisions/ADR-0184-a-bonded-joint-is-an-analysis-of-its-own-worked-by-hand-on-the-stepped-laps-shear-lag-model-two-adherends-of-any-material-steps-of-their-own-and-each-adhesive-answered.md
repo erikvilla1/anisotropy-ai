@@ -249,3 +249,12 @@ The step's line says how the question was read, after it ("(read as: the elastic
 
 **Evidence.** `tests/joint-chat.test.ts` (distances after "at", a step by its order, both together, what is not a distance, the reader's place read loosely, the engine asked for every place), two questions in `tests/assistant-questions/joint.json`. No model's words change, so no real-model run is owed.
 
+## Amendment 17, 2026-12-21 (whether the joint stays elastic, at the load the question names; not yet confirmed by the founder)
+
+**Context.** "Is it still elastic at twice the load?" of a joint at 250 N/mm with a limit of 386.1 N/mm was answered "Yes, it stays elastic at 250 N/mm".
+
+**Options.** (1) Send every question that names a load to a model. Rejected: the page already holds the answer. (2) Give the answer at the load stated and say so. Rejected: its Yes or No is not that of the load named (criterion 1). (3) Compare the load named with the limit, and give no Yes or No where the two are not alike (chosen).
+
+**Decision.** `loadAsked` in `lib/joint-chat.ts` judges the limit at the load named, a load per width in any unit or a multiple of the load stated (ADR-0099 amendment 12); a load of another kind gets the limit and no Yes or No. "Is the elastic limit more than twice the load?" asks it from the limit's side, so Yes means within it.
+
+**Evidence.** `npx tsx --test tests/joint-chat.test.ts`: all pass; one question more in the `joint` bank.

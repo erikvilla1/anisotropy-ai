@@ -71,3 +71,13 @@
 **Decision.** `topicOf` in `lib/wing-chat.ts` reads two more topics before the stress and the verdict. `criterion` (a criterion, criteria, a failure index, Tsai-Wu, Tsai-Hill or maximum strain named): the wing's criterion from its description and its strength ratio where the plies come nearest their strength, the lower of the skin's and the spar webs' ply checks, with the place, the case and the margin at ultimate load ("Maximum stress: strength ratio 1.592, upper skin"); a buckling check that governs the wing is said beside it as not a ply criterion; a criterion named that is not the wing's is said so first, with where it is chosen ("Not by Tsai-Wu: this wing is checked by maximum stress", the Loads step). `failure_load` ("what load does it fail at", "at what load", "failure load"): the governing check's strength ratio as the factor on that case's limit load ("First ply failure at 1.592 × limit load", or "Buckles at ..." for a buckling check), against the ultimate factor, with the margin; never a Yes or No. Both mark the place on the 3D wing as the other answers about a check do (ADR-0159).
 
 **Evidence.** `npx tsx --test tests/wing-chat.test.ts`: 11 pass, with the criterion, Tsai-Wu named and the failing load on the example wing. The `core-questions` bank's two wing gaps closed and a Tsai-Wu question added; `tests/browser/wing.spec.ts` asks both on the page.
+
+## Amendment 2, 2026-12-21 (a yes or no is of what is asked, and at the load named; not yet confirmed by the founder)
+
+**Context.** Asked "does the skin buckle?" of a wing whose skin does not, the page answered "Yes: skin buckling +0.366", since Yes meant a positive margin whatever was asked. Asked "does it hold at twice the limit load?" of a wing that fails at 1.592 times it, it answered "Yes: passes the 34 cases run".
+
+**Options.** (1) Drop the Yes and No and give the margin alone. Rejected: a yes-or-no question opens with Yes or No (ADR-0121, criterion 1). (2) Read what the question asks to be so, and the load it names (chosen).
+
+**Decision.** `readWingAsk` gives a question of a verdict or a margin `verdict`: whether it asks that the part holds, fails or goes first (neither, where the words say neither), and the level it names (ADR-0099 amendment 12). The level is judged by the strength ratio of the lowest check, which is on the limit load: limit, proof and ultimate load by the wing's own factors, a factor of safety on the limit load. "The load" alone could be limit or ultimate, so it is answered only where both give one answer. A load of its own ("5 kN", "3 g") is not compared, and the check's ratio on the limit load is given.
+
+**Evidence.** `npx tsx --test tests/wing-chat.test.ts`: all pass; two questions more in the `wing` bank.

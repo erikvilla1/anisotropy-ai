@@ -12,6 +12,7 @@ import {
   NOT_THE_STRENGTH, PANEL_FIELDS, PANEL_HOLDS, peakPlace, pliesNeedsWords, pliesWords, plyBefore, plyName, REPAIR_UNIT_LABELS, repairVerdict, shown, sliceWords, unitsOf, unitText, valueAt,
   type BondReport, type PliesPlace, type PliesReport, type RepairDescription, type RepairField, type RepairKind, type RepairReport, type SliceReport, type SolveNeed,
 } from "./repair";
+import { askedLevel } from "./asked-level";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
 import { asksChangeToTry } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
@@ -67,9 +68,9 @@ export type RepairAsk =
   | { route: "repair-sweep"; sweep: RepairSweep | null; problem: string | null; asks: boolean; assumed?: boolean }
   /** `onset` says a question of the bond's failure asks where or when it starts, not when the bond lets go; `failed` that a question of
    * the load the repair carries asks what had failed by then, and `crack` that it asks, yes or no, whether fibres break or the matrix
-   * cracks. */
+   * cracks. `times` is the multiple of the load a question names, `past` a question whether the adhesive is past its limit. */
   | { route: "repair-result"; topic: RepairTopic; field?: RepairField; panel?: string; load?: { value: number; unit?: string }; onset?: boolean; plies?: "yes-no" | "which";
-      failed?: boolean; crack?: "fibre" | "matrix" }
+      failed?: boolean; crack?: "fibre" | "matrix"; times?: number; past?: true }
   /** A question of why, how or what a thing is: the reference pages answer it, beside the repair's own number on what it names. */
   | { route: "repair-reference"; topic: RepairTopic | null }
   | { route: "repair-command"; command: "solve" | "bond" | "plies" | "report" | "shape" | "undo" }
@@ -345,6 +346,9 @@ const CARRIES = new RegExp(`${LARGEST_LOAD.source}|${PLIES_FAIL.source}|\\b(?:ho
 /** A part of the repair named as what carries: the force in the patch or the laminate under the stated load, not the largest load. */
 const PART_CARRIES = /\b(?:patch|laminate|cover)\b.*\b(?:carr(?:y|ies)|takes?|picks? up|share)\b/;
 
+/** Asked from the other side: "is it past its elastic limit at 200 N/mm?" is Yes when it is past it, not when it is elastic. */
+const PAST = /\b(?:past|not (?:still )?elastic|no longer elastic)\b/;
+
 function topicOf(text: string): RepairTopic | null {
   // a strength or a fracture energy the adhesive states is a value of the file, not the bond's failure
   if (BOND_FAILS.test(text) && !/\b(?:peel|shear) (?:stress|strength)\b/.test(text) && !ENERGY.test(text)) return "bond";
@@ -444,9 +448,14 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
   if (stated && /\b(?:shear|peel) strength\b/.test(text) && !/\b(?:reach|reaches|reached|exceed|exceeds|pass|passes|above|below|over|under|when|where|at what|enough|safe|ok|okay|adequate|restor\w*)\b/.test(text)) {
     return { route: "repair-result", topic: "stated", ...stated };
   }
-  const named = written(text).find((v) => v.kind === "load" || (v.kind === null && /\b(?:at|carry|take|hold|under|for)\s*$/.test(text.slice(0, v.at))));
+  // the load a question names, or the multiple of the load stated ("at three times the load"), is the one it is judged at (ADR-0136
+  // amendment 5); a load of another kind ("at 2 kN") keeps its unit, so it is never compared as a load per width
+  const level = askedLevel(text), loadNamed = level.quantities.find((q) => q.dimension !== "length");
+  const named = loadNamed ? { value: loadNamed.value, unit: loadNamed.unit.replace("lbf/in", "lb/in") }
+    : level.words !== null ? undefined : written(text).find((v) => v.kind === "load" || (v.kind === null && /\b(?:at|carry|take|hold|under|for)\s*$/.test(text.slice(0, v.at))));
   const load = named ? { load: { value: named.value, ...(named.unit ? { unit: named.unit } : {}) } } : {};
-  if (topic === "elastic") return { route: "repair-result", topic, ...load };
+  const times = level.times !== 1 ? { times: level.times } : {};
+  if (topic === "elastic") return { route: "repair-result", topic, ...load, ...times, ...(PAST.test(text) ? { past: true } : {}) };
   if (topic === "bond") {
     if (BOND_OR_PLIES.test(text)) return { route: "repair-result", topic, plies: /^(?:does|do|is|are|will|would|can)\b/.test(text) ? "yes-no" : "which" };
     return { route: "repair-result", topic, ...(BOND_STARTS.test(text) ? { onset: true } : {}) };
@@ -457,7 +466,7 @@ export function readRepairAsk(message: string, kind: RepairKind = "flush", befor
     const crack = /\bfib(?:er|re)s?\b/.test(text) ? "fibre" : /\bmatrix\b|\bcrack(?:s|ed|ing)?\b/.test(text) ? "matrix" : null;
     return { route: "repair-result", topic, failed: true, ...(crack && /^(?:does|do|did|is|are|will|would|has|have|can)\b/.test(text) ? { crack } : {}) };
   }
-  if (VERDICT.test(text) && !(stated && /\b(?:shear|peel) strength\b/.test(text))) return { route: "repair-result", topic: "verdict", ...load };
+  if (VERDICT.test(text) && !(stated && /\b(?:shear|peel) strength\b/.test(text))) return { route: "repair-result", topic: "verdict", ...load, ...times };
   // "the peak shear stress in the bondline" asks for the bondline's stress, not for the thickness the word "bondline" also names: a
   // stress is a result, and the bondline's thickness is asked for by a word of thickness
   const stressAsked = topic === "shear" && (/\bstress(?:es)?\b/.test(text) || (stated?.field.path === "adhesive.thickness" && !/\bthick\w*|\bthin\w*/.test(text)));
@@ -778,8 +787,8 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       if (ask.load?.unit && ask.load.unit !== u.force) {
         return said("result", `The adhesive reaches its elastic limit at ${shown(limit)} ${force} by hand`, [`Give the load in ${force} to compare it: the page converts no number.`, NOT_THE_STRENGTH], { elastic_limit_load: limit }, "repair-solve");
       }
-      const at = ask.load?.value ?? lap.load, elastic = at <= limit;
-      return said("result", `${elastic ? "Yes" : "No"}, by hand: ${elastic ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}`, [
+      const at = (ask.load?.value ?? lap.load) * (ask.times ?? 1), elastic = at <= limit;
+      return said("result", `${elastic === !ask.past ? "Yes" : "No"}, by hand: ${elastic ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}`, [
         reaches,
         ...(slice?.first ? [`In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.`] : []),
         NOT_THE_STRENGTH,
@@ -836,9 +845,10 @@ function resultAnswer(ask: Extract<RepairAsk, { route: "repair-result" }>, held:
       const lines: string[] = [];
       if (limit === undefined) lines.push(`By hand, the largest bondline shear is ${shown(Math.abs(answer.peak_shear.value))} ${stress} under ${shown(lap.load)} ${force}. The adhesive states no shear strength, so no elastic limit load is given.`);
       else {
-        const sameUnit = ask.load && (!ask.load.unit || ask.load.unit === u.force);
+        const sameUnit = (ask.load || ask.times) && (!ask.load?.unit || ask.load.unit === u.force);
+        const at = (ask.load?.value ?? lap.load) * (ask.times ?? 1);
         lines.push(sameUnit
-          ? `By hand, the adhesive is ${ask.load!.value <= limit ? "still elastic" : "past its elastic limit"} at ${shown(ask.load!.value)} ${force}: it reaches that limit at ${shown(limit)} ${force}.`
+          ? `By hand, the adhesive is ${at <= limit ? "still elastic" : "past its elastic limit"} at ${shown(at)} ${force}: it reaches that limit at ${shown(limit)} ${force}.`
           : `By hand, the adhesive reaches its elastic limit in shear at ${shown(limit)} ${force}; the load stated is ${shown(lap.load)} ${force}.`);
       }
       lines.push(slice?.first ? `In the solved slice, ${FIRST_WORDS[slice.first.what]} first, at ${shown(slice.first.load)} ${force}.` : "The solved slice adds the peel stress and each ply, and says which comes first.");

@@ -164,3 +164,20 @@ test("the preview's table and warnings are the engine's numbers, which way each 
   assert.equal(previewBasis(PREVIEW), "Margins at ultimate load, on B-basis strengths.", "the basis the verdict names, under the sentence");
   assert.equal(PREVIEW.words, "Two 0° plies added to the spar caps from the root to 40 % of the half span, beside the 0° plies: [0/0/0/45/-45/0]s there.");
 });
+
+test("a yes-or-no question of the wing is answered as it is asked, and at the load it names (ADR-0128 amendment 2)", () => {
+  const wing = JSON.parse(readFileSync("tests/fixtures/wing/example-answer.json", "utf8")).wing;
+  const say = (message: string) => wingAnswer(readWingAsk(message), EXAMPLE, wing).heading;
+  for (const [text, said] of [["Does the skin buckle?", "No: skin buckling +0.366"], ["Will the spar break?", "No: spar web strength +0.238"], ["Does the wing fail?", "No: passes the 34 cases run"],
+    ["does it pass?", "Yes: passes the 34 cases run"], ["is the web ok?", "Yes: web margin +0.238"], ["does the skin hold without buckling?", "Yes: skin buckling +0.366"], ["is the skin margin negative?", "No: skin margin +0.061"],
+    ["does it pass or fail?", "Passes the 34 cases run"], ["does the web fail first?", "No: skin strength first, +0.061"],
+    // first ply failure is at 1.592 × limit load, and ultimate is 1.5 × it
+    ["Does it hold at limit load?", "Yes: it holds at the limit load"], ["Does it hold at twice the limit load?", "No: it fails at 2 × the limit load"], ["does it fail at twice the limit load?", "Yes: it fails at 2 × the limit load"],
+    ["does it hold at 1.2 times the ultimate load?", "No: it fails at 1.2 × the ultimate load"], ["does it hold with a safety factor of 1.5?", "Yes: it holds at a factor of safety of 1.5"],
+    ["does it hold at three times the load?", "No: it fails at 3 × the load"], ["is it safe at twice the limit load?", "It fails at 2 × the limit load"],
+    // 1.2 × holds of the limit load and fails of the ultimate, and a load of its own is no multiple of either
+    ["does it hold at 1.2 times the load?", "Not compared at 1.2 × the load"], ["does it hold at 5 kN?", "Not compared at 5 kN"]] as const) {
+    assert.equal(say(text), said, text);
+  }
+  assert.ok(wingAnswer(readWingAsk("does it hold at 5 kN?"), EXAMPLE, wing).lines.includes("Skin strength reaches the ply's strength at 1.592 × limit load."));
+});
