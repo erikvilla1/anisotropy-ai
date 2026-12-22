@@ -40,7 +40,7 @@ from . import setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
 from .numbers_read import whole_numbers
 from .proposals import (_NUMBER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, PART_UNITS, UNREAD_REASONS, _angle_text, _layup_parts, _plain,
-                        _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, line_load_unit, lost_sign, numbers_written, turned_from_x, unit_named,
+                        _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, LENGTH_IN_MM, line_load_unit, listed_angles, listed_thicknesses, lost_sign, numbers_written, turned_from_x, unit_named,
                         x_along_length)
 from .plate_proposals import CENTRE_ORIGIN, COSINE_WORDS
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
@@ -116,7 +116,7 @@ def row_tool(key: str) -> str:
         return "stack"
     return "setting"
 ROLES = {"check": "Solver", "run": "Solver", "qa": "QA", "answer": "Report"}
-ZERO_ASSUMED = "0° is taken along y, the length: the sentence does not say where it points"  # said on a plate only (ADR-0088 amendment 23)
+ZERO_ASSUMED = "0° is taken along y, the length: the sentence does not say where it points"  # said on a plate only (ADR-0088 amendment 24)
 LINES = {"check": "Check the setup before the run", "run": "Run the analysis"}
 QA_LINES = {True: "Check the result: reference solver, mesh study, equilibrium, held corners",
             False: "Check the result: reference solver, mesh study, equilibrium"}
@@ -494,9 +494,33 @@ def _table_units(sentence: str) -> dict[int, str]:
     return out
 
 
+# A material's constants listed as bare numbers under one unit, said before them ("Constants in GPa: E1 = 140, E2 = 9") or after ("E1 = 140,
+# E2 = 9, all in GPa"), in one sentence (ADR-0144 amendment 32). Only a modulus or a strength takes it: a Poisson's ratio beside them has none.
+_UNIT_SAID = r"([a-zµμ]+(?:\s*/\s*[a-z]+)?)"
+_LIST_UNIT = re.compile(rf"\b(?:propert(?:y|ies)|constants?|modul(?:us|i)|stiffness(?:es)?|strengths?|values?|elastic|material)\b[^.;:=\d]{{0,60}}?"
+                        rf"(?:\bin\s+(?:units\s+of\s+)?{_UNIT_SAID}\b|[(\[]\s*(?:in\s+|all\s+in\s+)?{_UNIT_SAID}\s*[)\]])")
+_ALL_IN = re.compile(rf"\b(?:all|both|each|moduli|strengths|stresses)\s+(?:(?:of\s+)?(?:the\s+)?(?:them|values|moduli|constants|strengths)\s+)?(?:are\s+|is\s+)?"
+                     rf"(?:given\s+|stated\s+)?in\s+{_UNIT_SAID}\b")
+_CONSTANT = re.compile(r"(?<![a-z0-9])(?:[egfs]_?\d{0,2}[tc]?|[xy][tc])\s*(?:=|:|is|of)?\s*$")
+_SENTENCE_END = re.compile(r"\.(?!\d)|[?!]")
+
+
+def _list_unit(text: str, at: int) -> str | None:
+    """The stress unit a modulus or a strength written at `at` with none of its own takes from its list; None when its sentence names none,
+    or more than one."""
+    if not _CONSTANT.search(text, max(0, at - 24), at):
+        return None
+    start = max((m.end() for m in _SENTENCE_END.finditer(text, 0, at)), default=0)
+    ended = _SENTENCE_END.search(text, at)
+    stop = ended.start() if ended else len(text)
+    said = [m.group(1) or m.group(2) for m in _LIST_UNIT.finditer(text, start, at)] + [m.group(1) for m in _ALL_IN.finditer(text, start, stop)]
+    named = {u for word in said if (u := _unit_word(word, False)) and COUPON_UNITS.get(u, ("",))[0] == "stress"}
+    return named.pop() if len(named) == 1 else None
+
+
 def units_beside(sentence: str, number: Decimal, angle: bool = False) -> list[str | None]:
     """The unit the sentence writes right after each place it writes the number (as `numbers_written` reads it), or in the head of the
-    table column it stands alone in; None where it writes none."""
+    table column it stands alone in, or over the list of constants it stands in; None where it writes none."""
     text = _plain(sentence)
     table = _table_units(sentence) if "|" in sentence else {}
     found: list[str | None] = []
@@ -507,8 +531,8 @@ def units_beside(sentence: str, number: Decimal, angle: bool = False) -> list[st
         line = None if angle else line_load_unit(text[match.end():])  # "4 N per mm of width": a load per unit of width, not a force
         after = _UNIT_AFTER.match(text, match.end())
         headed = table.get(match.start())
-        found.append(f"{line[0]}/{line[1]}" if line else _unit_word(after.group(1), angle) if after else
-                     _unit_word(headed, angle) if headed else None)
+        unit = f"{line[0]}/{line[1]}" if line else _unit_word(after.group(1), angle) if after else _unit_word(headed, angle) if headed else None
+        found.append(unit or (None if angle else _list_unit(text, match.start())))
     return found
 
 
@@ -1151,6 +1175,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
     known: dict[str, Derived] = {}  # the plan's derived values so far, by name: a later one may take one of them by "@name"
     working: dict[int, str] = {}  # each derived value's line, by its step
     assumed: dict[int, str] = {}  # where 0 degrees points, said at a plate's first angles when the sentence does not say it
+    listed: list[Decimal] | None = None  # each ply's thickness in mm, bottom first, where the layup is a list of plies that gives them
     counted = False  # whether a step has counted its ply angles from the axis the sentence names
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
@@ -1207,22 +1232,34 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             value = change.get("value")
             if not isinstance(value, str) or not value.strip() or len(value) > MAX_QUOTE:
                 refuse("a layup step gives the layup as the sentence writes it")
-            elif _squash(value) not in _squash(own):
-                refuse("its layup is not written so in the sentence: copy it as written, brackets and all")
-            elif _layup_parts(value.strip()) is None and (fibres := fibre_layup(value, _words_before(value, own), own, plate)) is not None:
-                # a layup given ply by ply as the axis each ply's fibres run along, read by the server, never the model (ADR-0088
-                # amendment 15): the sentence's x and y are the plate's, x across the width, y along the length
-                if isinstance(fibres, str):
-                    refuse(fibres)
-                else:
-                    said = "the table's fibre column" if "|" in value else _brief(value)
+            else:
+                # the layup as the sentence writes it; where the model wrote angles of its own beside a quote that lists the plies, the
+                # server reads the quote, never the model's angles (ADR-0144 amendment 32)
+                written = _squash(value) in _squash(own)
+                source = value.strip() if written else quote
+                before = _words_before(source, own)
+                bracketed = written and _layup_parts(source) is not None
+                fibres = None if bracketed else fibre_layup(source, before, own, plate)
+                angles = listed_angles(source, before, own) if not bracketed and fibres is None else None
+                if isinstance(fibres, str) or angles and angles[1]:
+                    # a layup given ply by ply as the axis each ply's fibres run along, read by the server, never the model (ADR-0088
+                    # amendment 15): the sentence's x and y are the plate's, x across the width, y along the length
+                    refuse(fibres if isinstance(fibres, str) else str(angles and angles[1]))
+                    continue
+                if fibres is not None:
+                    said = "the table's fibre column" if "|" in source else _brief(source)
                     working[index] = f"{said} {fibres[1]}"
                     planned.append((index, tool, {"action": "layup", "value": fibres[0]}, quote, None))
-            else:
+                    listed = listed_thicknesses(source, before)
+                    continue
+                if not written and angles is None:
+                    refuse("its layup is not written so in the sentence: copy it as written, brackets and all")
+                    continue
+                layup = str(angles[0]) if angles else value.strip()
                 # angles the sentence counts from x are turned into the page's count from y, the length, and the step says so, as the
                 # chat's rows are (ADR-0088 amendments 9 and 13); a sentence that counts them from both is asked, not guessed
                 reference = angle_reference(own, plate)
-                turned = _turn_layup(value.strip()) if reference == "x" else value.strip()
+                turned = _turn_layup(layup) if reference == "x" else layup
                 if reference == "both":
                     refuse("the sentence counts the ply angles from x and from y: the layup cannot be read until it says which")
                 elif turned is None:
@@ -1232,7 +1269,9 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                         assumed[index] = ZERO_ASSUMED
                     counted = counted or reference is not None
                     if reference == "x":
-                        working[index] = f"{value.strip()} counted from x is {turned} counted from y, as this page counts"
+                        working[index] = f"{layup} counted from x is {turned} counted from y, as this page counts"
+                    elif angles:
+                        working[index] = f"{_brief(source)} read bottom ply first"
                     planned.append((index, tool, {"action": "layup", "value": turned}, quote, None))
             continue
         if tool in ROW_TOOLS:
@@ -1284,6 +1323,12 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                                                  if HEIGHT_TILT[slide] in tilts))
         planned.append((index, tool, change, quote, None))
 
+    for index, _, change, _, _ in planned if listed else []:  # the plies' thicknesses go with the layup's order, bottom ply first
+        given = numbers_written(str(change.get("value"))) if change and change.get("key") == "ply_thickness" else []
+        scale = LENGTH_IN_MM.get(str(change.get("unit") or "").strip().lower()) if change else None
+        if scale and listed and [n * scale for n in given] not in (listed, listed[:1] if len(set(listed)) == 1 else listed):
+            out.reasons.append(f"step {index}: the list of plies gives, bottom ply first, "
+                               + ", ".join(_written(t / scale) for t in listed) + f" {change['unit']}: give the ply thicknesses in that order")
     if counted:  # the words that only name the axis were read, by the steps they turned: never listed beside them as not read
         out.unread = [u for u in out.unread if not _names_the_axis_only(u["quote"], plate)]
 
@@ -1348,7 +1393,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             kept.append(_step(0, "answer", answer_line(asked), quote=quote, question=asked))
         else:
             line = next(lines)
-            said = working.get(index) or assumed.get(index)
+            said = "; ".join(words for words in (working.get(index), assumed.get(index)) if words)
             kept.append(_step(0, tool, f"{line} ({said})" if said else line, quote=quote, change=change))
             if index in working:
                 kept[-1]["derived"] = working[index]
@@ -1467,7 +1512,11 @@ THROUGH_THICKNESS = re.compile(r"\b(?:through|across|over)\s+(?:the\s+|its\s+)?(
                                r"|\b(?:at|for)\s+(?:any|every|each|all)\s+(?:values?\s+of\s+)?z\b(?!\s*=)"
                                # the whole of it said with another word before it (ADR-0101 amendment 17)
                                r"|\b(?:for|throughout|along|in)\s+(?:the\s+|its\s+)?(?:whole|full|entire|complete)\s+(?:\w+'?s?\s+)?(?:thickness|depth)\b"
-                               r"|\bthroughout\s+(?:the\s+|its\s+)?(?:thickness|depth)\b")
+                               r"|\bthroughout\s+(?:the\s+|its\s+)?(?:thickness|depth)\b"
+                               # every level of it, or its height said not to matter (ADR-0101 amendment 19)
+                               r"|\b(?:at|for|on)\s+(?:any|every|each|all)\s+(?:heights?|levels?|depths?|points?)\s+(?:through|across|in|of|within|over)\s+"
+                               r"(?:the\s+|its\s+)?(?:\w+'?s?\s+)?(?:laminate|thickness|depth|plate|panel|stack|section)\b"
+                               r"|\b(?:whatever|regardless\s+of|irrespective\s+of|no\s+matter)\s+(?:the\s+|its\s+|what\s+)?(?:height|level|depth|z)\b")
 HEIGHT_TILT = {1: 5, 2: 4}
 # a sentence that opens on every edge of the plate (ADR-0101 amendment 15)
 EVERY_EDGE = re.compile(r"\s*(?:(?:along|on|at|for|over)\s+)?(?:each|every|any|an?|all(?:\s+(?:four|the))?|both)\s+(?:of\s+the\s+)?(?:four\s+)?"

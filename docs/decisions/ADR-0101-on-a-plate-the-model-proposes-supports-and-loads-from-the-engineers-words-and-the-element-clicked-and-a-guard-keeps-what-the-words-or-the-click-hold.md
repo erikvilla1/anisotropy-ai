@@ -279,3 +279,11 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 **Decision.** `lib/plate-edits.ts` reads numbers with the one reader the other pages use (`lib/numbers.ts`), and never splits a message inside a number. Three figures after a comma are thousands; one or two are a decimal.
 
 **Evidence.** `npx tsx --test tests/plate-edits.test.ts`.
+
+## Amendment 19, 2026-12-22 (a hold at every level, or whatever the height; not yet confirmed by the founder)
+
+**Context.** Two statements held their edges at each level of the laminate, and at any height said not to matter. Neither was read as a hold through the thickness, so the edges' tilt would have been left free and the plate solved softer than stated.
+
+**Decision.** `planner.THROUGH_THICKNESS` also takes a level, depth or point of the laminate after at, for or on every, and a height said not to matter ("regardless of height").
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_8.py`.

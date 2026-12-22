@@ -367,7 +367,19 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 
 **Evidence.** `cd api && uv run pytest tests/test_proposal_thickness_and_angles.py tests/test_planner_layup_axis.py`; `npx tsx --test tests/angle-axis.test.ts`.
 
-## Amendment 23, 2026-12-22 (a plate's plan says where it takes 0 degrees when the sentence does not; not yet confirmed by the founder)
+## Amendment 23, 2026-12-22 (plies listed with a thickness each, a bare list of angles, and what 0 degrees means; not yet confirmed by the founder)
+
+**Context.** A check on the live site gave a plate's plies as a list, each item a thickness and then the fibres' way. Amendment 17 reads the way first and the thickness after it, so no layup value passed for that statement. A second gave the angles as a bare list with commas, and said what 0 degrees means of the fibres. Read offline, the list was refused, and with brackets round it the plate would have been set a quarter turn off, since the axis was not read. On the laminate's page, "0.2 mm apiece" beside a total was divided by the count of plies.
+
+**Decision.** In `proposals.py`:
+- `_ply_items` reads a list of plies, one to a line or between semicolons, each with its thickness before or after its fibres' way. The way is an axis, or the plate's width or length; an axis written beside a size wins, and one list giving a size two axes is refused.
+- `listed_angles` reads three or more angles with commas where the words speak of plies or angles. The list must say which face it starts at unless it reads the same both ways, and must have as many plies as the words state.
+- `angle_reference` reads what 0 degrees means, said of the fibres.
+- `ONE_PLY` takes "apiece" and "each" after a size.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_8.py`. The real-model check of the planner bank: no evidence yet.
+
+## Amendment 24, 2026-12-22 (a plate's plan says where it takes 0 degrees when the sentence does not; not yet confirmed by the founder)
 
 **Context.** A plate has no one load direction, and a sentence that gives a layup may not say where 0 degrees points. The plan counted the angles from y, the length, and did not say so.
 
