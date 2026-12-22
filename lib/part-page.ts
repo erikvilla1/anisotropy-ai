@@ -8,6 +8,7 @@ import type { CardVerdict } from "./wing";
 import { shown, WING_MATERIALS } from "./wing";
 import { marginRgb } from "./wing-model";
 import { customerText } from "./studio-copy";
+import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from "./asked-stress";
 import { PART_STRESS_KEYS } from "./studio-api";
 import type { PartCheck, PartFirstPlyFailure, PartLoad, PartMap, PartNotKnown, PartRegion, PartProbeHeight, PartResult, PartResultProbe, PartResultWall, PartSetup, PartSolve, PartStanding, PartStressAt, PartStressKey, PartWall, Plan } from "./studio-api";
 import type { PlanAnswer } from "./plan-kinds";
@@ -773,6 +774,54 @@ function stressPlace(found: { wall: PartResultWall; at: PartStressAt }, map: Par
 /** A stress's value as the page shows it: its size in MPa, its sign said by the words beside it, and shear with its sign. */
 const stressValue = (key: PartStressKey, MPa: number): string => `${key === "tau12" ? shown(MPa, 4).replace("-", "−") : shown(Math.abs(MPa), 4)} MPa`;
 
+/** Which of the stresses the result keeps a question asks for: those of the direction and the sign it names. */
+function stressKeys(asked: AskedStress): PartStressKey[] {
+  const of = asked.component === "shear" ? /^tau12/ : asked.component === "fibre" ? /^sigma1/ : asked.component === "transverse" ? /^sigma2/ : asked.sense ? /^sigma/ : /./;
+  return PART_STRESS_KEYS.filter((key) => of.test(key) && (!asked.sense || key === "tau12" || key.endsWith(asked.sense)));
+}
+
+/** The largest of the stress a question names, on the walls and in the plies it names (ADR-0198 amendment 5): the result keeps each wall's
+ * largest of five stresses, so one asked of a ply is answered where that ply holds the largest, and said not to be kept where another
+ * does. Null where the question names no stress, ply or wall. */
+function askedStressAnswer(question: string, result: PartResult, map: PartMap): PlanAnswer | null {
+  const named = new Set([...question.matchAll(/\bw(\d+)\b/g)].map((m) => `W${m[1]}`));
+  for (const wall of map.walls) if (wall.name && question.includes(wall.name.toLowerCase()) && map.walls.length > 1) named.add(wall.id);
+  const asked = askedStress(question) ?? (named.size && map.walls.length > 1 ? { component: null, sense: null, plies: null, angles: null } : null);
+  if (!asked) return null;
+  const walls = result.walls.filter((wall) => !named.size || named.has(wall.id));
+  if (!walls.length) return null;
+  const note = "Each ply's stress, read on both its faces, in the fibre axes.";
+  if (asked.component === "through") {
+    return { state: "failed", heading: "The largest shear through the thickness is not in this result",
+      more: ["The result keeps each wall's largest stress along the fibres, across them and in in-plane shear.", "Ask to read a point at a height: it gives the shear through the thickness there."], note: null, mark: null };
+  }
+  const on = { ...result, walls };
+  const line = (key: PartStressKey, f: { wall: PartResultWall; at: PartStressAt }) =>
+    `${capital(STRESS_WORDS[key])}: ${stressValue(key, f.at.MPa)}, ${stressPlace(f, map)}${f.at.value_known ? "" : ", not known from this model (the mesh's value)"}.`;
+  const kept = stressKeys(asked).flatMap((key) => { const f = largestStress(on, key); return f ? [{ key, ...f }] : []; });
+  const inside = kept.filter((f) => inPlies(asked, f.at.ply, f.at.angle_degrees));
+  const plies = pliesWords(asked), walled = named.size ? ` on ${wallList(walls.map((w) => w.id))}` : "";
+  const what = `${stressWords(asked)}${plies ? ` in ${plies}` : ""}`;
+  const other = () => largestStress(on, "sigma1_tension") ?? largestStress(on, "sigma1_compression");
+  if (!kept.length) {
+    return { state: "done", heading: `No ${what}${walled} in this result`, more: [...[other()].flatMap((f) => (f ? [line(f.at.MPa >= 0 ? "sigma1_tension" : "sigma1_compression", f)] : []))], note, mark: null };
+  }
+  // the one that leads: along the fibres where the question names no direction, as the page's own answer does
+  const first = (list: typeof kept) => list.filter((f) => f.key.startsWith("sigma1")).length ? list.filter((f) => f.key.startsWith("sigma1")) : list;
+  const lead = first(kept).reduce((best, next) => (Math.abs(next.at.MPa) > Math.abs(best.at.MPa) ? next : best));
+  if (!inside.includes(lead)) {
+    return { state: "failed", heading: `The largest ${what} is not kept in this result`,
+      more: [`The result keeps each wall's largest over all its plies, and that is in another: ${line(lead.key, lead).replace(/^./, (c) => c.toLowerCase())}`,
+        ...inside.map((f) => line(f.key, f)), "Ask to read a point: it gives every ply's stresses there."], note, mark: null };
+  }
+  const why = singularWhy(lead.at.why);
+  return { state: "done", heading: lead.at.value_known ? `${stressValue(lead.key, lead.at.MPa)} ${STRESS_WORDS[lead.key]}, on ${lead.wall.id}` : `${capital(why.place)}: not known from this model`,
+    more: [lead.at.value_known ? `${stressPlace(lead, map)}; marked on the part.`
+      : `The largest ${what}${walled} lies there. This mesh gives ${stressValue(lead.key, lead.at.MPa)}, ${stressPlace(lead, map)}, but the number grows as the mesh is refined.`,
+    ...(!lead.at.value_known && why.instead ? [`${capital(why.instead)}.`] : []), ...inside.filter((f) => f !== lead).map((f) => line(f.key, f))],
+    note, mark: { wall: lead.wall.id, at_mm: lead.at.at_mm } };
+}
+
 /** The face at the lowest ratio's three stresses, in one line (ADR-0198 amendment 3); empty when the result does not give them. On a
  * reference load (ADR-0171 amendments 16, 19) they are said to be that load's, and the ratio times them the stresses at failure
  * (ADR-0172 amendment 16). */
@@ -1007,6 +1056,8 @@ export function partPlanAnswer(question: string, result: PartResult, map: PartMa
   // the largest stress (ADR-0198 amendment 3): the part's largest along the fibres leads, then across them and in shear, each with its
   // wall, ply and place; the one leading is marked. A value at a singular place is said not to be known, with what to read instead.
   const fibre = [largestStress(result, "sigma1_tension"), largestStress(result, "sigma1_compression")].filter((f): f is NonNullable<typeof f> => !!f);
+  const particular = ASKS_STRESS.test(qs) && fibre.length && !/\bvon\s*mis+es\b/.test(q) ? askedStressAnswer(qs, result, map) : null;
+  if (particular) return particular;
   if (ASKS_STRESS.test(qs) && fibre.length) {
     const lead = fibre.reduce((best, next) => (Math.abs(next.at.MPa) > Math.abs(best.at.MPa) ? next : best));
     const sign = (f: { at: PartStressAt }): PartStressKey => (f.at.MPa >= 0 ? "sigma1_tension" : "sigma1_compression");

@@ -11,6 +11,7 @@ import {
   type WingRuleName, type WingStrengthBasis,
 } from "./wing";
 import { askedLevel, levelWords, namesLevel, type AskedLevel } from "./asked-level";
+import { askedStress, inPlies, pliesWords, stressWords, type AskedStress } from "./asked-stress";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
 import { asksChangeToTry, NO_WING_RESULT } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
@@ -44,7 +45,7 @@ export type WingAsk =
   // `check`: for the working (ADR-0160), the one check a message names ("the formula for the web buckling margin")
   // `verdict`: what a yes-or-no question is Yes to, and the load it names (ADR-0128 amendment 2)
   // `named`: for a question of the criterion, the one the message names ("what is the tsai-wu there?"), when it names one
-  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; check?: WingCheckName; named?: string | null; verdict?: AskedVerdict }
+  | { route: "wing-result"; topic: ResultTopic; yesNo: boolean; part?: WingPart | null; decides?: boolean; check?: WingCheckName; named?: string | null; verdict?: AskedVerdict; stress?: AskedStress }
   | { route: "wing-rules"; rules: WingRuleName[]; part: WingPart | null; limit: boolean }
   | { route: "wing-strengths"; part: WingPart | null }
   /** A question of why, how or which test: the reference pages answer it, beside the wing's own facts on what it names. */
@@ -215,7 +216,10 @@ export function readWingAsk(message: string): WingAsk {
   const topic = topicOf(text);
   if (topic === "layup" && !/\bwhy\b/.test(text)) return { route: "wing-result", topic, yesNo, part: rulePart(text) };
   if (/\bwhy\b|\bhow (?:does|do|is|are|can|should)\b|\bexplain\b/.test(text)) return { route: "wing-reference", topic };
-  if (topic === "stress") return { route: "wing-result", topic, yesNo, part: rulePart(text) };
+  if (topic === "stress") {
+    const asked = askedStress(text);
+    return { route: "wing-result", topic, yesNo, part: rulePart(text), ...(asked ? { stress: asked } : {}) };
+  }
   if (topic === "criterion") return { route: "wing-result", topic, yesNo, named: criterionNamed(text) };
   if (topic) {
     const decides = topic === "verdict" && DECIDES.test(text), judged = topic === "verdict" || topic === "skin" || topic === "web" || (CHECK_NAMES as readonly string[]).includes(topic);
@@ -523,7 +527,7 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
       return pointed(said("result", heading, [...line, checkLine(report, ask.topic), basisLine(report)], { topic: ask.topic, check: ask.topic, margin: low.margin }),
         report, ask.topic, low, `Found the lowest ${CHECK_WORDS[ask.topic].toLowerCase()} margin`, wing);
     }
-    case "stress": return stressAnswer(ask.part ?? null, report, wing);
+    case "stress": return stressAnswer(ask.part ?? null, report, wing, ask.stress);
     case "criterion": return criterionAnswer(ask.named ?? null, report, wing);
     case "failure_load": return failureLoadAnswer(report, wing);
     case "working": return workingAnswer(ask.part ?? null, ask.check ?? null, report, wing);
@@ -566,11 +570,18 @@ function resultAnswer(ask: Extract<WingAsk, { route: "wing-result" }>, report: W
   }
 }
 
+/** Whether a failure mode's stress is the one asked for, by its direction and its sign. */
+function isMode(asked: AskedStress, mode: string): boolean {
+  const index = MODE_STRESS[mode]?.index;
+  return (!asked.component || index === { fibre: 0, transverse: 1, shear: 2, through: 3 }[asked.component])
+    && (!asked.sense || (index !== 2 && MODE_STRESS[mode].words.startsWith(asked.sense)));
+}
+
 /** The stress of the ply nearest its strength (results plan, slice 5; ADR-0159): the lowest margin of the ply checks of the part named
  * (the skin with its spar caps, or the spar webs; both when none is named) over every case, and that ply's stresses at limit load as the
  * engine keeps them where the check governs (ADR-0153). The heading is the stress its failure mode reads, by size, in the mode's words:
  * the stress nearest its strength, which need not be the largest of the three. Every number is the report's. */
-function stressAnswer(part: WingPart | null, report: WingReport, wing: WingDescription | null): WingSaid {
+function stressAnswer(part: WingPart | null, report: WingReport, wing: WingDescription | null, asked?: AskedStress): WingSaid {
   if (part === "rib") {
     return said("none", "A rib's own stresses are not worked", ["The hand calculation takes the ribs as the ends of the bays the skins and webs buckle in; it does not work a rib's own load. The finite element check models them."]);
   }
@@ -599,6 +610,14 @@ function stressAnswer(part: WingPart | null, report: WingReport, wing: WingDescr
     ...(part === "cap" && !/\bcap\b/.test(c.member ?? "") ? [`The spar caps are checked with the skins: this ply is in the ${c.member}.`] : []),
     `By the hand calculation of the ${report.cases.length} case${report.cases.length === 1 ? "" : "s"} run${basis ? `, on ${basis}` : ""}.`,
   ];
+  // a stress of another direction, sign or ply is not kept apart: it is said so, with that ply's own, and never answered with this one
+  // (ADR-0128 amendment 3)
+  if (asked && !(inPlies(asked, null, c.ply_angle) && isMode(asked, c.mode!))) {
+    const index = asked.component === "fibre" ? 0 : asked.component === "transverse" ? 1 : asked.component === "shear" ? 2 : null, plies = pliesWords(asked);
+    const own = index !== null && !plies ? [`In the ply nearest its strength it is ${shown(stress[index])} ${unit}${index === 2 ? "" : "; negative is compression"}.`] : [];
+    return said("none", `The largest ${stressWords(asked)}${plies ? ` in ${plies}` : ""} is not kept`, [
+      "The hand calculation keeps the stresses of the ply nearest its strength, not the largest of each stress in each ply.", ...own, `That ply: ${heading}.`, ...lines], { topic: "stress" });
+  }
   const whose = part === "spar" ? "the spar webs' ply" : part === "skin" || part === "cap" ? "the skin's ply" : "the ply";
   return pointed(said("result", heading, lines,
     { topic: "stress", check, mode: c.mode, value: Math.abs(stress[mode.index]), margin: c.margin_ultimate }), report, check, low!, `Found ${whose} nearest its strength`, wing);

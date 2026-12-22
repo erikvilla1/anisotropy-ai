@@ -207,3 +207,15 @@ No number is computed in the page, and no model reads or writes any of this.
 **Decision.** `thresholdVerdict` reads the limit with `lib/numbers.ts`. A stress may be set against another unit of stress, and a strain against percent, microstrain or millistrain; the line keeps the limit as the engineer wrote it. A limit of another quantity, or a share of another value ("half of the strength"), gets no Yes or No.
 
 **Evidence.** `npx tsx --test tests/result-question.test.ts`.
+
+## Amendment 14, 2026-12-22 (the stress asked is the one answered; not yet confirmed by the founder)
+
+**Context.** "The largest compressive stress" was answered with the largest tension, and "the largest stress in the 90 degree plies" with a 0 degree ply's. The part, the wing, the repair and the joint did the same: each gave its one leading stress whatever stress, ply or step was named.
+
+**Options.**
+1. Send every such question to the model. Rejected: the values are in the result the page shows, and a page with no model would still be wrong.
+2. Read what the question names with one reader, and answer with it or say it is not kept (chosen).
+
+**Decision.** `lib/asked-stress.ts` reads the direction, the sign, the plies by number or by angle, and the step. A compression asked for is the most negative value, and is said to be none where no value is negative. An unsigned 45 is both +45 and -45; a bare number is an angle only where it is 0, 30, 45, 60 or 90. An angle the laminate does not have is refused with those it has.
+
+**Evidence.** `npx tsx --test tests/asked-stress.test.ts tests/result-question.test.ts`.

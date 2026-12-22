@@ -175,3 +175,11 @@ Built as decided, with these additions and differences.
 **Decision.** `lib/repair-chat.ts` reads numbers with the one reader the other pages use (`lib/numbers.ts`, ADR-0099 amendment 12), in changes, sweeps and ranges. "Step 2 1/2 in" is step 2 at half an inch; "each step 1 1/2 in" is one length. A stress in N/mm² is a MPa and never the running load.
 
 **Evidence.** `npx tsx --test tests/repair-chat.test.ts`.
+
+## Amendment 7, 2026-12-22 (the plies' stress and the step's shear that were asked; not yet confirmed by the founder)
+
+**Context.** Whatever ply, direction or sign was named, the chat gave the ply nearest its strength; whatever step was named, the shear of the whole bond.
+
+**Decision.** The stress asked is read from the plies the solved slice keeps, in the patch, the cover or the laminate where one is named. The answer says the slice keeps each ply's stresses where it is nearest its strength, so a ply may hold a larger one elsewhere. A step's largest shear is the larger of the hand calculation's two ends of that step.
+
+**Evidence.** `npx tsx --test tests/asked-stress.test.ts tests/repair-chat.test.ts`.

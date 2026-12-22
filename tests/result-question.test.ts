@@ -115,7 +115,7 @@ test("a quantity with an extreme word asks where it is largest: the end, the pli
   assert.deepEqual(readResultQuestion("minimum sigma 1 in ply 4"), { kind: "extreme", sense: "smallest", plies: [4], region: "default", columns: ["S11"] });
   assert.deepEqual(readResultQuestion("largest stress in the gauge section"), { kind: "extreme", sense: "magnitude", plies: null, region: "gauge", columns: ["S11", "S22", "S12"] });
   assert.deepEqual(readResultQuestion("peak transverse strain anywhere"), { kind: "extreme", sense: "magnitude", plies: null, region: "whole", columns: ["E22"] });
-  assert.deepEqual(readResultQuestion("most compressive stress along the fibres"), { kind: "extreme", sense: "smallest", plies: null, region: "default", columns: ["S11"] });
+  assert.deepEqual(readResultQuestion("most compressive stress along the fibres"), { kind: "extreme", sense: "smallest", plies: null, region: "default", columns: ["S11"], sign: "compression" });
   assert.deepEqual(readResultQuestion("highest stress at element 12"), { kind: "values", element: 12, plies: null, columns: ["S11", "S22", "S12"] });
 });
 
@@ -483,4 +483,20 @@ test("a value set against a number takes the number whole and in the value's own
   // a share of another value, or a number of another quantity, is no number to set it against
   for (const limit of ["1/2 of the strength", "80% of the strength", "0.5%", "10 kN", "3 mm"]) assert.equal(verdict(`is σ₁ in ply 2 at element 125 above ${limit}?`), null, limit);
   assert.equal(strain("100 MPa"), null);
+});
+
+test("the stress asked is the one answered: its sign, and its plies by number or by angle (ADR-0099 amendment 14)", () => {
+  assert.deepEqual(readResultQuestion("largest compressive stress"), { kind: "extreme", sense: "smallest", plies: null, region: "default", columns: ["S11", "S22"], sign: "compression" });
+  assert.deepEqual(readResultQuestion("largest stress in the 90 degree plies"), { kind: "extreme", sense: "magnitude", plies: null, region: "default", columns: ["S11", "S22", "S12"], angles: [90] });
+  assert.deepEqual(readResultQuestion("stress in plies 2 and 3 at element 125"), { kind: "values", element: 125, plies: [2, 3], columns: ["S11", "S22", "S12"] });
+  const across = extremes(answerResultQuestion(fields, readResultQuestion("largest stress in the 90 degree plies")!, null));
+  assert.deepEqual([...new Set(across.blocks.flatMap((b) => b.rows.map((r) => r.angle)))], [90]);
+  assert.deepEqual([...new Set(extremes(answerResultQuestion(fields, readResultQuestion("largest stress in the 45 plies")!, null)).blocks[0].rows.map((r) => r.angle))].sort(), [-45, 45]);
+  assert.deepEqual(values(answerResultQuestion(fields, readResultQuestion("stress in the 0 degree plies at element 125")!, null)).rows.map((r) => r.ply), [2, 7]);
+  const squeezed = extremes(answerResultQuestion(fields, readResultQuestion("largest compressive stress")!, null)).blocks[0];
+  assert.equal(extremeLines(squeezed, "the gauge section", "MPa", printed).headline, "Smallest σ₁: −364.8 MPa");
+  const none = extremes(answerResultQuestion(fields, readResultQuestion("largest compressive stress along the fibres in ply 2")!, null)).blocks[0];
+  assert.match(extremeLines(none, "the gauge section", "MPa", printed).headline, /^No compression in σ₁: the smallest is \d/);
+  const missing = answerResultQuestion(fields, readResultQuestion("largest stress in the 30 degree plies")!, null);
+  assert.ok(missing.kind === "refused" && /no ply at 30°/.test(missing.text));
 });

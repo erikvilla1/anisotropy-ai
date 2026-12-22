@@ -81,3 +81,11 @@
 **Decision.** `readWingAsk` gives a question of a verdict or a margin `verdict`: whether it asks that the part holds, fails or goes first (neither, where the words say neither), and the level it names (ADR-0099 amendment 12). The level is judged by the strength ratio of the lowest check, which is on the limit load: limit, proof and ultimate load by the wing's own factors, a factor of safety on the limit load. "The load" alone could be limit or ultimate, so it is answered only where both give one answer. A load of its own ("5 kN", "3 g") is not compared, and the check's ratio on the limit load is given.
 
 **Evidence.** `npx tsx --test tests/wing-chat.test.ts`: all pass; two questions more in the `wing` bank.
+
+## Amendment 3, 2026-12-22 (a stress the wing does not keep is said not to be kept; not yet confirmed by the founder)
+
+**Context.** The hand calculation keeps the three stresses of the ply nearest its strength. Asked for the largest shear in the skin, the chat gave that ply's compression.
+
+**Decision.** The stress is given where it is the one asked: its direction, its sign and its ply's angle. Otherwise the heading says it is not kept, and the lines give that ply's own value of it (ADR-0099 amendment 14).
+
+**Evidence.** `npx tsx --test tests/asked-stress.test.ts`.
