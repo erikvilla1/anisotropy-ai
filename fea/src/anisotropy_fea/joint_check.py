@@ -72,6 +72,9 @@ def check(table: dict, adhesive: int, width: float, poisson_load_in: float, pois
     name, stated = joint.adhesives[adhesive]
     at_limit = joint.load_n_per_m is None
     load = elastic_limit_load(step_lap(joint.steps, stated, 1.0)) if at_limit else joint.load_n_per_m
+    if joint.yields[adhesive] and abs(load) > elastic_limit_load(step_lap(joint.steps, stated, 1.0)):
+        raise SolidJointError("The load stated is past the adhesive's elastic limit and the hand answer has it yield; the solid model is elastic, so it "
+                              "is no check of that answer. State a load up to the elastic limit, or none, and the joint is checked at the limit")
     lap = step_lap(joint.steps, stated, load)
 
     held = hand_check(joint, adhesive, out / "hand-assumptions", load_n_per_m=load, ccx=ccx)

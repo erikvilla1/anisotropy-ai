@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from anisotropy_engine.repair import (
-    Adhesive, Step, double_lap_strength, elastic_limit_load, lap_from_dict, lap_report, long_overlap_strength, step_lap,
+    Adhesive, Step, double_lap_strength, elastic_limit_load, failure_lap, lap_from_dict, lap_report, long_overlap_strength, step_lap,
 )
 from anisotropy_engine.units import UNIT_SYSTEMS
 
@@ -49,6 +49,12 @@ def answers(case: dict) -> dict:
         joint = case["double_lap"]
         stiffness = lambda side: joint[f"{side}_modulus"] * system["modulus"][0] * joint[f"{side}_thickness"] * system["length"][0]  # noqa: E731
         report["double_lap_strength"] = double_lap_strength(stiffness("inner"), stiffness("outer"), lap.adhesive) / system["N"][0]
+    if "yielding" in case:  # the lap at the load its adhesive fails at (ADR-0130 amendment 2)
+        system = UNIT_SYSTEMS[case["units"]]
+        failed = failure_lap(list(lap.steps), lap.adhesive)
+        lengths = [(high - low) / system["length"][0] for low, high in failed.yielded]
+        report |= {"failure_load": failed.load_n_per_m / system["N"][0], "yielded_lengths": lengths,
+                   "still_elastic": case["steps"][0]["length"] - sum(lengths)}
     return report
 
 

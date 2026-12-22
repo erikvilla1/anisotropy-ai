@@ -20,7 +20,7 @@ for a ductile adhesive is the start of yielding, well below failure; `long_overl
 a bond between two uniform adherends with an elastic-plastic adhesive (Hart-Smith, NASA CR-112235, 1973).
 
 Not covered: peel stresses and bending from the eccentric load path, the stress concentration through the adhesive's
-thickness, residual stresses from cure, a yielding adhesive in a stepped lap, adherends that fail between the plies, and
+thickness, residual stresses from cure, a yielding adhesive in a stepped lap (`yielding_lap`), adherends that fail between the plies, and
 any change across the width. SI throughout: m, Pa, N/m.
 """
 

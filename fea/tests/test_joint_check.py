@@ -81,6 +81,14 @@ def test_what_a_solid_needs_is_never_guessed_and_what_cannot_be_is_refused_in_wo
         check(TABLE, 1, out=tmp_path, **STATED)
 
 
+def test_a_hand_answer_past_the_adhesives_yield_is_not_held_to_an_elastic_solid(tmp_path):
+    yielding = TABLE | {"adhesives": [TABLE["adhesives"][0] | {"plastic_strain": 0.5}], "applied": {"load": 230}}
+    limit = joint_report(joint_from_dict(yielding))["adhesives"][0]["elastic_limit_load"]
+    assert limit < 230  # past the elastic limit and below the load it fails at
+    with pytest.raises(SolidJointError, match="past the adhesive's elastic limit"):
+        check(yielding, 0, out=tmp_path, **STATED)
+
+
 def test_the_command_refuses_on_its_last_line_with_status_2_and_asks_for_every_stated_value(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(joint_check, "find_ccx", lambda: "ccx")
     stated = tmp_path / "joint.json"
