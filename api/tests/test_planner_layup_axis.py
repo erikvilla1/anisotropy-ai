@@ -35,6 +35,22 @@ def test_a_layup_counted_from_the_length_or_named_from_no_axis_is_kept_as_writte
         assert checked.steps[0]["change"] == {"action": "layup", "value": "[0/90]s"} and "derived" not in checked.steps[0]
 
 
+def test_a_plate_plan_says_where_it_takes_zero_when_the_sentence_does_not():
+    """ADR-0088 amendment 24: said once, at the first angles, on a plate; a sentence that names the direction, and a coupon, need no such line."""
+    silent = layup_plan("Lay the panel up as [0/90]s and solve it.", "[0/90]s")
+    assert silent.steps[0]["line"].endswith("(0° is taken along y, the length: the sentence does not say where it points)")
+    for sentence, content in (("Lay the panel up as [0/90]s with 0 along the length and solve it.", PLATE),
+                              ("Lay the panel up as [0/90]s with 0 along x and solve it.", PLATE), ("Lay the coupon up as [0/90]s and solve it.", COUPON)):
+        checked = layup_plan(sentence, "[0/90]s", content)
+        assert checked.ok, checked.reasons
+        assert "is taken along" not in checked.steps[0]["line"], sentence
+    said = "Set ply 2 to 30 degrees and ply 3 to 60 degrees"
+    plies = planner.check_plan({"steps": [step("stack", "Set ply 2 to 30 degrees", key="ply_2", value="30"), step("stack", "ply 3 to 60 degrees", key="ply_3", value="60")],
+                                "question": None, "unread": []}, said, PLATE)
+    assert plies.ok, plies.reasons
+    assert ["is taken along" in s["line"] for s in plies.steps] == [True, False]
+
+
 def test_a_layup_counted_from_both_axes_is_refused():
     checked = layup_plan("Lay the panel up as [0/90]s with 0 along x; angles from the y axis are also fine. Solve it.", "[0/90]s")
     assert not checked.ok

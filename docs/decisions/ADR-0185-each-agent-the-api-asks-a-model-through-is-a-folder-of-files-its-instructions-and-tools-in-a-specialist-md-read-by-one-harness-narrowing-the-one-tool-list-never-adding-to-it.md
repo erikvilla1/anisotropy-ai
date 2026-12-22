@@ -103,3 +103,17 @@
 **Decision.** The one tool list gains the project kind `joint` (`planner.KINDS` with it), the door `joint_planner` and the group `joint` (`tool_groups/joint.py`: `joint.describe`, carried by the approval as the engine's description, and `joint.answer`), with the words the planner showed before. `api/specialists/planners/joint/specialist.md` holds the joint's frame, with the rules `plan-steps`, `voice` and `decides`; its `bank.json` chooses the 7 questions of `joint.json` on the route `joint-plan`. The FEA agent owns `joint.describe` and `joint.answer` and has no words on the joint. `JOINT_PLAN_SYSTEM` leaves `assistant.py`; a joint's plan names its planner, version and agents as every other plan does, and the orchestrator maps the kind `joint` to it. No word or tool a model is given changes.
 
 **Evidence.** `api/tests/test_specialists.py` (the joint's instructions and tools equal to what the fixture held for `JOINT_PLAN_SYSTEM` before the move, its bank, FEA owning both tools), `api/tests/test_tool_list.py`, `api/tests/test_joint_planner.py` (the system sent is the planner's file; the row names it); the request comparison over the API suite against plan/agents: in the pull request.
+
+## Amendment 6, 2026-12-22 (three instructions that contradicted another or the product; not yet confirmed by the founder)
+
+**Context.** An audit of the workspace AI read every agent's words against each other and against the code.
+- The skills `shell-or-solid` and `thick-laminate` load together on a thick wall. One said that only shells are solved today, and the other told the agent to offer a solve as solid layers. Since ADR-0201 a flat wall joined to no other can be solved as solid layers where the setup asks for it, but a plan on the part page solves shells only. Neither skill said so.
+- The part planner's words ended "Otherwise the question is null" after a sentence about total thicknesses, so what it was otherwise to was lost.
+- The wing's tools asked for a place along the span as a percentage, though the server now reads a share of the span and a length too (ADR-0128 amendment 4).
+
+**Decision.**
+- Both skills say the same: solid layers read what a shell leaves out, on a flat wall joined to no other. They name both cases: `solve_part` takes `"elements": "solid"`, and a plan on the part page cannot. (A first wording, "the part page's plans solve shells only: offer them where you can start them", was read by a client that has `solve_part` as its own limit, in the real-model check.)
+- The part planner asks a question only where its words tell it to, and in every other plan the question is null.
+- The wing's planner copies a place along the span as the sentence writes it, with its unit: a percentage, a share or a length.
+
+**Evidence.** `cd api && uv run pytest tests/test_specialists.py tests/test_laminate_checks.py`. What a real model makes of the changed words is checked before the change is merged.

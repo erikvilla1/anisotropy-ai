@@ -6,7 +6,8 @@
  */
 import { shown } from "./wing";
 import { customerText } from "./studio-copy";
-import { SINGULAR_PLACES, criterionWords, layupWords, wallList, wallName } from "./part-page";
+import { SINGULAR_PLACES, criterionWords, layupWords, partPlanAnswer, wallList, wallName } from "./part-page";
+import type { PlanAnswer } from "./plan-kinds";
 import type { CardVerdict } from "./wing";
 import type { PartCheck, PartDesign, PartDesignJob, PartDesignRegion, PartMap } from "./studio-api";
 
@@ -227,4 +228,36 @@ export function designedCheck(design: PartDesign, before: PartCheck | null): Par
     regions: design.regions.map((r) => ({ id: r.id, walls: r.walls, plies: r.chosen.count, thickness_mm: r.chosen.thickness_mm, mass_g: r.chosen.mass_g })),
     mass_g: design.mass_g.after,
   };
+}
+
+// ------------------------------------------------------------------------------------------------------------------ an answer step
+
+/** A result word: a question that comes to one before it names a layup asks for the result ("what stress is in the plies"). */
+const RESULT_WORD = "(?:ratios?|fail\\w*|stress\\w*|strains?|strength|holds?|buckl\\w*|deflect\\w*|displac\\w*|loads?|margins?|moves?|reactions?)";
+const ASKS_LAYUP = new RegExp(`\\b(?:which|what|show|give|name|list|tell|describe|how)\\b(?:(?!\\b${RESULT_WORD}\\b).)*?`
+  + "\\b(?:lay-?\\s?ups?|stacks?|stacking|laminates?|ply\\s+(?:angles?|orientations?)|orientations?|(?:many|number\\s+of|count\\s+of)\\s+(?:\\w+\\s+)?(?:plies|layers)|thick(?:ness\\w*)?)\\b", "i");
+const ASKS_MASS = /\b(?:weigh\w*|weights?|mass(?:es)?|heavier|lighter)\b/i;
+const ASKS_TARGET = /\btargets?\b|\bdid\s+(?:it|the\s+design)\s+(?:work|succeed|make\s+it)\b/i;
+
+/** An answer step of a design's plan (ADR-0173 amendment 2): a question about the design (the layup it chose, how many plies, the
+ * walls' mass, whether it reached its target) is answered from the design; any other is asked of its verifying solve, as a solve's
+ * answer steps are. A design that fell short says so beside its layup. */
+export function designPlanAnswer(question: string, design: PartDesign, map: PartMap,
+  steps?: readonly { change: Record<string, unknown> | null }[]): PlanAnswer {
+  const said = designAnswer(design, map);
+  const lines = said.regions.map((r) => r.line);
+  const chosen = design.regions.filter((r) => r.designed);
+  const kept = design.regions.filter((r) => !r.designed);
+  const keptLine = kept.length ? [`Not designed, kept as laid up: ${kept.map((r) => regionWalls(r.walls, map)).join("; ")}.`] : [];
+  if (ASKS_LAYUP.test(question) && chosen.length) {
+    const one = chosen.length === 1 ? chosen[0] : null;
+    return { state: "done", heading: one ? `${layupWords(one.chosen.angles_degrees.map((a) => ({ angle_degrees: a })))}, ${one.chosen.count} plies${unchanged(one) ? ", as it was" : ""}`
+      : chosen.map((r) => `${capital(regionWalls(r.walls, map))}: ${chosenWords(r)}`).join("; "),
+      more: [`${said.heading}.`, ...said.why, ...lines, ...keptLine, ...(said.mass ? [said.mass] : [])], note: said.basis };
+  }
+  if (ASKS_MASS.test(question) && said.mass) return { state: "done", heading: said.mass, more: [`${said.heading}.`, ...lines, ...keptLine], note: null };
+  if (ASKS_TARGET.test(question)) {
+    return { state: "done", heading: `${said.heading}.`, more: [...said.why, ...lines, ...keptLine], note: said.basis };
+  }
+  return partPlanAnswer(question, design.part_result, map, steps);
 }

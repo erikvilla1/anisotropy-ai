@@ -699,6 +699,35 @@ def _no_unit(value: Decimal, unit: str | None, sentence: str) -> str | None:
     return f"{said}, and the step gives it {'with no unit' if unit is None else f'in {unit}'}"
 
 
+# one step or ledge named by its number or its place, as the repair page's chat reads it (`namesOneStep` in lib/repair-chat.ts)
+_ONE_STEP = re.compile(r"\b(?:step|ledge)\s*(?:no\.?\s*|number\s+|#\s*)?(?:\d+(?![\d./]|\s*(?:mm|cm|m|in|inch|inches)\b|\s*\")|one|two|three|four|five|six)\b|"
+                       r"\b(?:steps|ledges)\s+\d+\s*(?:,|and|&)\s*\d+\b|"
+                       r"\b(?:first|second|third|fourth|fifth|sixth|\d+(?:st|nd|rd|th)|last|other|deepest|widest|top|bottom|lowest|uppermost|outer(?:most)?|"
+                       r"inner(?:most)?|middle)\s+(?:steps?|ledges?)\b")
+_EVERY_STEP = re.compile(r"\b(?:each|every|all(?: of)?(?: the)?)\s+(?:steps?|ledges?)\b")
+_BUT_ONE = re.compile(r"\b(?:except|but|apart from|other than)\b")
+ONE_STEP_REASON = ("the sentence gives one step its own length, and this step would set every step's; each ledge's own length is stated only with all "
+                   "of them, one for each ledge from the widest step inward")
+
+
+def _one_steps_length(tool: str, args: dict[str, Any], quote: str, sentence: str) -> str | None:
+    """Why a length is not every step's: its quote names one step, or, where the quote names no step, the sentence does (ADR-0136 amendment 8)."""
+    if tool == "set":
+        single = args.get("quantity") == "step_length"
+    else:
+        stated = args.get("stated") if tool == "describe" and isinstance(args.get("stated"), list) else []
+        single = sum(isinstance(entry, dict) and entry.get("path") == "steps.length" for entry in stated) == 1
+    if not single:
+        return None
+    words, whole = _plain(quote), _plain(sentence)
+    if not re.search(r"\b(?:steps?|ledges?)\b", words):
+        words = whole
+    elif words in whole:  # with the rest of its clause, where "except the first" stands
+        words += re.split(r"[,;:?!]|\.(?!\d)|\s(?:and|then)\s", whole.split(words, 1)[1], maxsplit=1)[0]
+    named = _BUT_ONE.search(words) if _EVERY_STEP.search(words) else _ONE_STEP.search(words)
+    return ONE_STEP_REASON if named else None
+
+
 def path_said(path: str) -> str:
     """A description's path in the words the model is shown it by ("the patch's ply thickness"): a reason shown to the engineer names no
     key (chat-answer criterion 8)."""
@@ -1136,6 +1165,8 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             continue
         plies = ply_thicknesses(repair)
         change, reasons = _repair_change(tool, args, own, held_values(repair), plies)
+        if not reasons and (reason := _one_steps_length(tool, args, quote, own)):
+            change, reasons = None, [reason]
         for reason in reasons:
             refuse(reason)
         if change is not None:
