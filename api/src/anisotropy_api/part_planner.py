@@ -73,9 +73,9 @@ from anisotropy_engine.units import INCH, LBF, PSI
 from . import derived, part_services, specialists, tool_list
 from .theory import SUPPORTS_LOADS
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
-                      decimal_points, plan_with, run_leaves_out, shown, shown_numbers, units_beside)
+                      asked_unplanned, decimal_points, plan_with, quotes_of, run_leaves_out, shown, shown_numbers, units_beside)
 from .planner_kinds import COUNT_WORDS, _count, _number, _opened, _schema, _step, repair_digest
-from .proposals import _BOTTOM_FIRST, _TOP_FIRST, _plain, number_of, _squash, _written, line_load_unit, numbers_written, plies_by_line, unit_named
+from .proposals import _BOTTOM_FIRST, _TOP_FIRST, _plain, lost_sign, number_of, _squash, _written, line_load_unit, numbers_written, plies_by_line, unit_named
 from .setup_tools import LAYUP_WRITTEN, NUMBER_IN_TEXT, UNIT_AFTER, layup_parts, read_listed
 from .setup_tools import measures as _measures
 from .tool_groups import part as part_group
@@ -1527,7 +1527,7 @@ def _blank(value: Any) -> bool:
 def _measure(value: Any, unit: Any, sentence: str, table: dict[str, Decimal], what: str) -> tuple[Decimal | None, Decimal | None, str, list[str]]:
     """A value a step copies from the sentence, with the unit the sentence writes beside it: the number, the value in the table's first
     unit (by the table's factor alone), and the words a line gives it ("2 kN (2000 N)"); or why it is none of the sentence's."""
-    number, reason = _number(value, sentence, what)
+    number, reason = _number(value, sentence, what, directed=what in ("force", "pressure"))
     if reason:
         return None, None, "", [reason]
     written = _written(abs(number))
@@ -1643,6 +1643,17 @@ def _direction_reasons(direction: str, sign: int, groups: list[str], sentence: s
             if effective != wanted:
                 return [f"the sentence {'pulls' if pulled else 'pushes'} on the end, and the step's force points along {effective}"]
     return []
+
+
+def _sense_lost(number: Decimal, direction: str, sentence: str) -> str | None:
+    """Why a value written only with a minus and given with none is not the sentence's, where its direction did not turn instead: "-2 kN
+    in x" is -2 kN along +x or 2 kN along -x, never 2 kN along +x (ADR-0144 amendment 31). A sentence naming a minus axis itself, or a
+    sense in words, is judged by those."""
+    text = _plain(sentence)
+    if direction[0] != "+" or re.search(r"-\s?[xyz]\b", text) or any(p.search(text) for p in (UP, DOWN, PULL, PUSH)):
+        return None
+    signed = lost_sign(number, sentence)
+    return f"the sentence writes {signed}, and the step gives {_written(number)} along {direction}: copy the value with its sign" if signed else None
 
 
 def _sense_words(effective: str, groups: list[str], sentence: str, offer: Offer) -> str:
@@ -1823,7 +1834,8 @@ def _typed(tool: str, args: dict[str, Any], sentence: str, offer: Offer, stated:
     if reasons:
         out.reasons += reasons
         return out
-    out.reasons += _direction_reasons(direction, -1 if number < 0 else 1, out.groups, sentence, offer)
+    out.reasons += _direction_reasons(direction, -1 if number < 0 else 1, out.groups, sentence, offer) or [
+        r for r in (_sense_lost(number, direction, sentence),) if r]
     if out.reasons:
         return out
     k = AXES.index(direction[1])
@@ -1959,7 +1971,7 @@ def _per_width(value: Any, unit: tuple[str, str], edges: list[Edge], sentence: s
     that load per length beside it, times the length of the edges it is on (each edge once, a seam two walls share counted once), as
     the total a force step spreads evenly along them; its words say both."""
     force_unit, length_unit = unit
-    number, reason = _number(value, sentence, "force")
+    number, reason = _number(value, sentence, "force", directed=True)
     if reason:
         return None, None, "", [reason]
     if force_unit not in FORCE_UNITS or length_unit not in LENGTH_UNITS:
@@ -2124,7 +2136,7 @@ def _moment(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, 
     if not MOMENT_SAID.search(text):
         out.reasons.append("the sentence names no moment, couple or torque; a moment is set only as the sentence names it")
         return out
-    number, reason = _number(args.get("value"), sentence, "moment")
+    number, reason = _number(args.get("value"), sentence, "moment", directed=True)
     if reason:
         out.reasons.append(reason)
         return out
@@ -2142,6 +2154,10 @@ def _moment(args: dict[str, Any], edges: list[Edge], where: str, sentence: str, 
     direction = args.get("direction")
     if direction not in DIRECTIONS:
         out.reasons.append("a moment names the axis it turns about, by the right-hand rule: +x, -x, +y, -y, +z or -z")
+        return out
+    turned = _sense_lost(number, direction, sentence)
+    if turned:
+        out.reasons.append(turned)
         return out
     k = AXES.index(direction[1])
     walls = list(dict.fromkeys(edge.wall for edge in edges))
@@ -2492,7 +2508,7 @@ def _acceleration(args: dict[str, Any], walls: list[str] | None, sentence: str, 
         out.reasons.append("an acceleration names the walls whose own mass it acts on, or all of them")
         return out
     out.walls = walls
-    number, reason = _number(args.get("value"), sentence, "acceleration")
+    number, reason = _number(args.get("value"), sentence, "acceleration", directed=True)
     if reason:
         out.reasons.append(reason)
         return out
@@ -2507,6 +2523,10 @@ def _acceleration(args: dict[str, Any], walls: list[str] | None, sentence: str, 
     direction = args.get("direction")
     if direction not in DIRECTIONS:
         out.reasons.append("an acceleration names the direction it acts along: +x, -x, +y, -y, +z or -z")
+        return out
+    turned = _sense_lost(number, direction, sentence)
+    if turned:
+        out.reasons.append(turned)
         return out
     text = _plain(quote or sentence)
     axis = direction[1]
@@ -4752,6 +4772,7 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     total = len(planned) + (1 if solved_at is not None else 0)  # the check the software adds before the solve
     if total > MAX_STEPS:
         out.reasons.append(f"the plan has {total} steps with the check the software adds; a plan has at most {MAX_STEPS}")
+    listed = list(out.unread)
     # words naming the 0 degree direction a kept layup step set are read, whatever the model listed (ADR-0171 amendment 20)
     out.unread = [u for u in out.unread if not _zero_read(str(u.get("quote") or ""), [entry[2] for entry in planned], offer)]
     # and words naming the strength basis a kept layup step took its dataset on (ADR-0171 amendment 25)
@@ -4762,6 +4783,12 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
         return out
     if bond_asked is not None:  # in the server's words, once, as a material's constants are (ADR-0171 amendment 5)
         return Checked(question=bond_asked, unread=out.unread)
+    # as a coupon's (ADR-0144 amendment 31): a repair's line answers its verdict and a study's line how far its values can be trusted
+    left = asked_unplanned(sentence, quotes_of(steps), listed,
+                           {"repair": (VERDICT_ASKED, ELASTIC_ASKED), "study": (TRUST_ASKED,)}.get(run_tool or "", ()))
+    if left:
+        out.reasons.append(left)
+        return out
 
     changes = [(index, typed.change) for index, _, typed, _, _ in planned if typed is not None]
     try:

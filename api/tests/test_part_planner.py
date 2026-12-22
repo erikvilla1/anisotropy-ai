@@ -2010,16 +2010,21 @@ PARTLY_SAYS = "Lay [0/90]2s of AS4 PW / 8552S on every wall, clamp the end at x 
 
 
 def partly(sentence: str, *more):
-    return checked(plan(step("layup", "Lay [0/90]2s of AS4 PW / 8552S on every wall", walls=["all"], material=PARTLY, layup="[0/90]2s"),
-                        step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
-                        step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
-                        *more, step("solve", "solve")), sentence)
+    return checked(partly_plan(*more), sentence)
+
+
+def partly_plan(*more, after=()):
+    return plan(step("layup", "Lay [0/90]2s of AS4 PW / 8552S on every wall", walls=["all"], material=PARTLY, layup="[0/90]2s"),
+                step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+                step("force", "pull the end at x = 200 with 2 kN", edges=["end-x-high"], value="2", unit="kN", direction="+x"),
+                *more, step("solve", "solve"), *after)
 
 
 @pytest.mark.parametrize("asks", ["What is the maximum stress?", "Where is the max stress in the 0 plies?", "Give the max stress at the hole."])
 def test_a_largest_stress_asked_of_it_asks_for_no_strength(asks):
     assert pp.STRENGTH_ASKED.search(asks.lower()) is None
-    out = partly(f"{PARTLY_SAYS}. {asks}")
+    out = checked(partly_plan(after=(step("answer", asks, question=asks if asks.endswith("?") else "What is the largest stress at the hole?"),)),
+                  f"{PARTLY_SAYS}. {asks}")
     assert out.ok and out.question is None and out.steps[0]["line"].endswith("so its plies get no strength ratio")
 
 
@@ -2039,7 +2044,8 @@ def test_a_layup_of_it_with_no_strength_asked_is_laid_up_and_its_line_says_its_p
 @pytest.mark.parametrize("asks", ["Does any ply fail?", "What is the lowest strength ratio?", "What is the margin of safety?",
                                   "Is it OK by max stress?", "Run a maximum-stress check.", "Judge it against maximum strain.", "Will it break?"])
 def test_a_strength_answer_asked_of_it_is_asked_back_for_the_missing_strength_in_the_servers_words(asks):
-    out = partly(f"{PARTLY_SAYS}. {asks}")
+    out = checked(partly_plan(after=(step("answer", asks, question=asks if asks.endswith("?") else "What is the largest stress at the hole?"),)),
+                  f"{PARTLY_SAYS}. {asks}")
     assert out.ok and out.steps == [] or all(s["tool"] != "layup" for s in out.steps)
     assert out.question.startswith("The library gives AS4 PW / 8552S F1t, F1c, F2t and F2c and no in-plane shear strength F6")
     assert "0.2% offset" in out.question and out.question.endswith("?")

@@ -505,3 +505,20 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 **Decision.** `planner.case_layups` and the page's `caseLayups` compare layups by the plies they build, the mirror written out. Two that build the same plies are one layup.
 
 **Evidence.** `cd api && uv run pytest tests/test_planner_cases.py`; `npx tsx --test tests/angle-axis.test.ts`.
+
+## Amendment 31, 2026-12-22 (a plan keeps every sign, unit and ask of its sentence; not yet confirmed by the founder)
+
+**Context.** An audit of the workspace AI found plans that passed the checks and were not the sentence's. "Put −5 kPa on the face" was accepted as 5 kPa, which presses instead of lifting. A bonded joint and a repair took a unit from another number of the sentence. The check for an ask left out (amendment 25) knew few verbs, so "tell me", "pull", "set" and "determine" were dropped without a word, and only a coupon's or a plate's plan had that check. One ply's angle counted from x was set as if counted from y, though a whole layup's is turned.
+
+**Options.**
+1. Tell the model in its instructions to keep signs, units and asks. Rejected: it is told already, and nothing holds it to that.
+2. Have the server correct the value. Rejected: a corrected plan is one the model did not write, and a wrong correction would be silent.
+3. Refuse the plan with the reason, so the model's one more try fixes it, or the engineer reads why (chosen).
+
+**Decision.**
+- *Signs.* `proposals.lost_sign`: a number that every place of the sentence (or the step's own quote) writes with a minus, "minus" or "negative" is refused without it. A suction given as a pressing pressure is refused. A strength in compression, a compression test's load and a force whose sense the step gives are sizes, and need no minus. A part's force, moment or acceleration may turn its direction instead.
+- *Units.* `planner_kinds._no_unit` refuses a repair's or a joint's value whose unit is not the one beside that number, as a coupon's and a part's already is. A place that writes no unit beside the number, such as a range's first end, refuses nothing.
+- *Asks.* `ASK_VERBS` holds more of the verbs that open a request. A verb that is also a noun ("pull", "load", "set") asks only of something it is done to. The wing's, the repair's, the joint's and the part's plans have the same check. What a part's run answers in the server's own words (a repair's verdict, a study's trust) is no ask left out. The reason is given beside what the tools refuse, so one more try can answer both.
+- *One ply's angle.* A ply row in a sentence that counts angles from x is turned to the page's count from y, and the step says so.
+
+**Evidence.** `cd api && uv run pytest tests/test_plans_keep_signs.py`: the audit's cases and made-up ones, refused and accepted. Every plan the question banks script still passes.

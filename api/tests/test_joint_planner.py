@@ -243,7 +243,8 @@ def test_a_load_per_unit_width_whose_unit_is_written_in_words_is_read_as_its_uni
     # amendment 9: "N per mm" is N/mm; the words are still the sentence's, and a unit it does not write is still refused
     ask = f"set the load to {written} and tell me the largest shear stress"
     number = written.split()[0]
-    raw = plan(step("describe", f"set the load to {written}", whole=False, stated=[said("applied.load", number, unit)]))
+    raw = plan(step("describe", f"set the load to {written}", whole=False, stated=[said("applied.load", number, unit)]),
+               step("answer", "tell me the largest shear stress", question="What is the largest shear stress?"))
     out = checked(raw, ask)
     assert out.ok, out.reasons
     assert out.steps[0]["line"] == f"Describe the joint: the load {held_as}"

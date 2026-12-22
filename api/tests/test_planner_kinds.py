@@ -437,8 +437,8 @@ def test_a_description_writes_only_the_sentences_numbers_units_words_and_the_lib
         "description gives E alone"], "the engine's own words"
     library = "Lay up the laminate in IM7/8552 and solve it"
     assert kinds._library_id("IM7/8552") == "im7-8552"
-    assert kinds.check_repair_plan(plan(repair_step("describe", "Lay up the laminate in IM7/8552", stated=[entry("parent.library", "IM7/8552")])),
-                                   library, repair()).ok
+    assert kinds.check_repair_plan(plan(repair_step("describe", "Lay up the laminate in IM7/8552", stated=[entry("parent.library", "IM7/8552")]),
+                                        repair_step("solve", "solve it")), library, repair()).ok
     lone = plan(repair_step("answer", "what load does it stay elastic to?", question="What load does the adhesive stay elastic to?"))
     assert kinds.check_repair_plan(lone, DESCRIBE_ASK, repair()).reasons == [
         "step 1: an answer reads the result of a change worked by hand, the sweep, the solve, the bond or the plies' run, so it comes after one of them"]

@@ -210,6 +210,25 @@ def numbers_written(text: str) -> list[Decimal]:
     return out
 
 
+# what gives the number after it a minus, or either sign, in words or marks: "minus 5", "negative 5", "\u00b145", "+/-45"
+_MINUS_WORD = re.compile(r"\b(?:minus|negative)\s+$")
+_EITHER_SIGN = re.compile(r"(?:\u00b1|\+\s*/\s*-?|\bplus\s*(?:-|/|or)\s*minus)\s*$")
+
+
+def lost_sign(value: Decimal, *texts: str) -> str | None:
+    """The number as a text writes it, with its minus, where a step gives it with none: one of the texts (a step's quote, the sentence)
+    writes the number, and with a minus every time ("-5 kPa", "\u221245 degrees", "minus 5"); else None (ADR-0144 amendment 31)."""
+    if value <= 0:
+        return None
+    for text in texts:
+        plain = _plain(text)
+        found = [(m, n) for m in _NUMBER.finditer(plain) if (n := number_of(m.group())) is not None and abs(n) == value]
+        if found and all((n < 0 or _MINUS_WORD.search(plain, 0, m.start())) and not _EITHER_SIGN.search(plain[:m.start()] + ("-" if n < 0 else ""))
+                         for m, n in found):
+            return f"-{_written(value)}"
+    return None
+
+
 def _decimal(text: str) -> Decimal | None:
     t = _plain(text)
     if _POWER.fullmatch(t):
