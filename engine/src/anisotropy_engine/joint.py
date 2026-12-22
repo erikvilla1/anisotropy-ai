@@ -60,7 +60,7 @@ import copy
 import math
 import re
 
-from .repair.combined_lap import CombinedLap, combined_lap
+from .repair.combined_lap import CombinedLap, combined_lap, least
 from .repair.step_lap import Adhesive, Step, StepLap, elastic_limit_load, step_lap
 from .repair.yielding_lap import YieldingLap, failure_lap, yielding_lap
 from .units import LBF, UNIT_SYSTEMS, to_si, units_of
@@ -432,7 +432,8 @@ def _interaction(joint: Joint, lap: CombinedLap, system: dict, yields: bool) -> 
     """The elastic limit under the two loads (amendment 22), each load in the joint's unit: `alone`, each load's own limit and where the
     adhesive yields first, with the load it fails at where it states a plastic strain; `ends`, both loads' limits at every step
     boundary, the half axes of the ellipse of loads the adhesive takes there; and `held`, for each load applied or asked held, the
-    limit of the other beside it and where, None where the load held is past its own limit."""
+    limit of the other beside it and where, None where the load held is past its own limit. Where the adhesive reaches the limit at
+    other boundaries at the same time, they are listed beside the first (`also`)."""
     force, length = system["N"][0], system["length"][0]
     limits = lap.limits
     starts = lap.along.starts
@@ -441,10 +442,13 @@ def _interaction(joint: Joint, lap: CombinedLap, system: dict, yields: bool) -> 
         x = float(starts[boundary])
         return {"step": max(1, boundary), "end": "end" if boundary else "start", "x": x / length, "at": _tidy(joint.position(x) / length)}
 
+    def first(boundaries: list[int]) -> dict:
+        return place(boundaries[0]) | ({"also": [place(k) for k in boundaries[1:]]} if len(boundaries) > 1 else {})
+
     alone = {}
-    for key, solved, steps in (("load", lap.along, joint.stretched), ("shear", lap.across, joint.sheared)):
-        value, step, end = solved.peak_shear
-        alone[key] = {"limit": lap.along.adhesive.strength / abs(value) / force, **place(step + (end == "end"))}
+    for column, (key, steps) in enumerate((("load", joint.stretched), ("shear", joint.sheared))):
+        value, boundaries = least(limits[:, column])
+        alone[key] = {"limit": value / force, **first(boundaries)}
         if yields:
             alone[key]["failure"] = abs(failure_lap(steps, lap.along.adhesive, 1.0).load_n_per_m) / force
     rows = [(which, abs(value), None, "applied") for which, value in (("load", None if joint.loading == "shear" else joint.load_n_per_m),
@@ -455,7 +459,7 @@ def _interaction(joint: Joint, lap: CombinedLap, system: dict, yields: bool) -> 
         value = own * share if value is None else value
         found = lap.limit_beside(which, value)
         held.append({"held": which, "value": value / force, "share": value / own, "from": source,
-                     "limit": None if found is None else found[0] / force, **({} if found is None else place(found[1]))})
+                     "limit": None if found is None else found[0] / force, **({} if found is None else first(found[1]))})
     return {"alone": alone, "ends": [{**place(k), "load": float(row[0]) / force, "shear": float(row[1]) / force} for k, row in enumerate(limits)],
             "held": held}
 

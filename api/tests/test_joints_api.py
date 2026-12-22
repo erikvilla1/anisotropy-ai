@@ -167,6 +167,11 @@ def test_the_pages_fixtures_are_what_the_api_answers_today():
     # the example's film with the shear strain it takes past its yield, under its load, past the elastic limit and past its failure (amendment 21)
     film = {**example, "adhesives": [{**example["adhesives"][0], "plastic_strain": 0.12}]}
     cases += [("example-ductile", film), *((name, {**film, "applied": {**example["applied"], "load": load}}) for name, load in (("example-yields", 700), ("example-past-failure", 5000)))]
+    # the example sheared in its plane, alone, with the pull, and with one load held (amendment 22)
+    unloaded = {key: value for key, value in example.items() if key != "applied"}
+    unloaded["adherends"] = {side: {**row, "shear_modulus": {"load_in": 12000, "load_out": 24000}[side]} for side, row in example["adherends"].items()}
+    cases += [("example-shear", {**unloaded, "applied": {"shear": 120}}), ("example-both", {**unloaded, "applied": {"load": 250, "shear": 120}, "stations": {"at": [{"step": 2, "fraction": 0.5}]}}),
+              ("example-held", {**unloaded, "adherends": {side: {**row, "modulus": {"load_in": 90000, "load_out": 45000}[side]} for side, row in unloaded["adherends"].items()}, "applied": {"load": 250}, "held": [{"load_share": 0.25}, {"load_share": 0.85}]})]
     for name, joint in cases:
         stored = json.loads((root / "tests" / "fixtures" / "joint" / f"{name}.json").read_text(encoding="utf-8"))
         body = client.post(ENDPOINT, json={"joint": joint}).json()

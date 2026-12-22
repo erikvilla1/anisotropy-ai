@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  adhesiveLine, boundaryName, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, jointTotals, notAStrength, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
+  adhesiveLine, boundaryName, combinedLines, EXAMPLE_JOINT, forcesTable, JOINT_LEAVES_OUT, jointHeadline, jointTotals, notAStrength, readKeptJoint, stepLoadsTable, valueAt, withAdhesiveAdded,
   withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue, type JointReport, type JointState,
 } from "../lib/joint";
 import { shown } from "../lib/repair";
@@ -143,4 +143,19 @@ test("the headline and the adhesive's line say the elastic limit and the load it
   assert.equal(jointTotals(wide), "On the 20 mm width: 5,000 N applied; the elastic limit is 7,722 N, and it fails at 18,187 N".replace("18,187", shown(18187)));
   assert.equal(notAStrength(ductile) === notAStrength(answered("example-answer")), false);
   assert.equal(forcesTable(ductile, "failure")!.caption.includes("at the load film adhesive fails at"), true);
+});
+
+test("a joint under a shear load, or two loads at once, names each load it is under and shows the shear beside the force", () => {
+  const shear = answered("example-shear"), both = answered("example-both"), pulled = answered("example-answer");
+  assert.equal(jointHeadline(shear), "The adhesive stays elastic at 120 N/mm of in-plane shear: its elastic limit is 137.3 N/mm of in-plane shear");
+  assert.match(jointHeadline(both), /250 N\/mm along the joint with 120 N\/mm of in-plane shear.*229\.8 N\/mm along the joint with 110\.3 N\/mm of in-plane shear/);
+  assert.match(forcesTable(shear, "load")!.caption, /^Each adherend's in-plane shear load per unit width/);
+  assert.match(forcesTable(both, "load", "shear")!.caption, /^Each adherend's in-plane shear load per unit width/);
+  assert.deepEqual(forcesTable(both, "load", "shear")!.rows[1].slice(-2), ["66.66", "53.34"]);
+  assert.equal(forcesTable(pulled, "load", "shear"), null);
+  assert.deepEqual(combinedLines(pulled.adhesives[0], pulled), [], "no in-plane shear moduli, nothing of the two together");
+  // a shear load alone keeps the load's table; both emptied, the table goes
+  const alone = withValue(withValue(EXAMPLE_JOINT, "applied.shear", 120), "applied.load", undefined);
+  assert.deepEqual(alone.applied, { shear: 120 });
+  assert.equal("applied" in withValue(alone, "applied.shear", undefined), false);
 });

@@ -527,3 +527,49 @@ test("several adhesives worked to their failure are named and compared", () => {
   const one: JointReport = { ...TWO_DUCTILE, adhesives: [TWO_DUCTILE.adhesives[0], { ...EXAMPLE.report.adhesives[0], name: "brittle paste" }] };
   assert.match(say("what load does each adhesive fail at?", one).lines.join(" "), /brittle paste: no plastic strain stated, so the load it fails at is not worked out/);
 });
+
+/** A shear load in the joint's plane, alone and with a load along it (amendment 22). */
+const SHEAR = yielding("example-shear"), BOTH = yielding("example-both"), HELD = yielding("example-held");
+
+test("a shear load is named as one, and the end that yields first is said with the limit, both ends where they yield at once", () => {
+  const limit = say("What is the elastic limit and where does it yield first?", SHEAR);
+  assert.equal(limit.heading, "137.3 N/mm of in-plane shear, the elastic limit load");
+  assert.match(limit.lines.join(" "), /It yields first at the start of step 1 \(0 mm\)\./);
+  assert.match(say("What is the largest shear stress?", SHEAR).lines[0], /at 120 N\/mm of in-plane shear, by hand\.$/);
+  for (const text of ["which end yields first?", "where does the adhesive yield first?", "at which end does yielding begin?"]) assert.equal(jointQuestion(text), "limit", text);
+  assert.equal(say("which end yields first?", EXAMPLE.report).heading, "Step 1's start and step 4's end yield first");
+  assert.match(say("which end yields first?", EXAMPLE.report).lines.join(" "), /It yields first at the start of step 1 \(0 mm\) and the end of step 4 \(32 mm\), at once\./);
+  // how far it has gone is another question
+  assert.equal(jointQuestion("how much of the overlap has yielded?"), "yielded");
+});
+
+test("two loads at once are answered together: each alone, one with the other held, both raised, and the shear stress's two parts", () => {
+  assert.equal(say("is it still elastic?", BOTH).heading, "No, it is not elastic under both loads");
+  assert.equal(say("is it still elastic with a safety factor of 1.5?", BOTH).heading, "No, it is not elastic under both loads, a factor of safety of 1.5");
+  const both = say("How do the shear and tension act together?", BOTH);
+  assert.equal(both.heading, "Both loads reach the elastic limit at 0.9193 times the loads stated");
+  const said = both.lines.join(" ");
+  assert.match(said, /In-plane shear alone: 137\.3 N\/mm; it yields first at the start of step 1/);
+  assert.match(said, /With 250 N\/mm along the joint held \(0\.6475 of its own limit\): 104\.6 N\/mm of in-plane shear/);
+  assert.match(said, /229\.8 N\/mm along the joint with 110\.3 N\/mm of in-plane shear/);
+  assert.match(both.lines.at(-1)!, /none of these is the joint's strength\.$/);
+  // the parts, at right angles, make the stress of both
+  const place = BOTH.adhesives[0].at_load!.places![0];
+  assert.ok(Math.abs(Math.hypot(place.along!, place.across!) - Math.abs(place.shear)) < 1e-9 * Math.abs(place.shear));
+  const there = say("what is the shear stress at the middle of step 2?", BOTH);
+  assert.match([there.heading, ...there.lines].join(" "), new RegExp(`${shown(Math.abs(place.along!))} MPa along the joint and ${shown(Math.abs(place.across!))} MPa across it`));
+  assert.match(say("what force does each adherend carry?", BOTH).lines[1], /^At 8 mm: left laminate 177\.8 N\/mm along the joint and 66\.66 N\/mm in shear, right laminate 72\.18 N\/mm along the joint and 53\.34 N\/mm in shear$/);
+  // past the elastic limit the two at once are not worked, and it says so
+  assert.equal(say("what load does it fail at?", BOTH).heading, "Past the elastic limit, two loads at once are not worked");
+});
+
+test("the end that yields first moves with the load held, and a joint with no in-plane shear moduli says what to state", () => {
+  const held = say("What in-plane shear can it take with the tension held, and which end yields first?", HELD).lines;
+  assert.match(held.join(" "), /With 250 N\/mm along the joint held \(0\.967 of its own limit\): 85\.75 N\/mm of in-plane shear; it yields first at the end of step 4/);
+  assert.match(held.join(" "), /With 64\.63 N\/mm along the joint held \(0\.25 of its own limit\): 136\.6 N\/mm of in-plane shear; it yields first at the start of step 1/);
+  const none = say("what is the elastic limit envelope?", EXAMPLE.report);
+  assert.equal(none.heading, "The two loads are not worked together for this joint");
+  assert.match(none.lines[0], /^State both adherends' modulus and in-plane shear modulus/);
+  // the word "shear" beside a pull still asks for the stress
+  for (const [text, kind] of [["what is the largest shear stress with this load?", "peak"], ["what does each step pass?", "steps"], ["what is the peel under combined loading?", "outside"]] as const) assert.equal(jointQuestion(text), kind, text);
+});

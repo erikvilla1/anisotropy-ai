@@ -60,18 +60,24 @@ class CombinedLap:
             raise ValueError("No load is applied, so there is no shear stress to scale")
         return self.along.adhesive.strength / most
 
-    def limit_beside(self, held: str, load_n_per_m: float) -> tuple[float, int] | None:
+    def limit_beside(self, held: str, load_n_per_m: float) -> tuple[float, list[int]] | None:
         """The other load at the elastic limit while one is held: `held` names the one held, "load" (along the lap) or "shear", at
-        `load_n_per_m`. The limit in N/m, positive, and the boundary that yields first; None where the load held is past its own limit."""
+        `load_n_per_m`. The limit in N/m, positive, and the boundary that yields first, or those
+        that do at once; None where the load held is past its own limit."""
         if held not in ("load", "shear"):
             raise ValueError(f'The load held is "load" or "shear", got {held!r}')
         mine, other = self.limits.T if held == "load" else self.limits.T[::-1]
         left = 1 - (load_n_per_m / mine) ** 2
         if left.min() < -1e-12:
             return None
-        limits = other * np.sqrt(np.maximum(0.0, left))
-        least = float(limits.min())
-        return least, int(np.argmax(limits <= least * (1 + 1e-9)))
+        return least(other * np.sqrt(np.maximum(0.0, left)))
+
+
+def least(limits: np.ndarray) -> tuple[float, list[int]]:
+    """The lowest of the boundaries' limits, and every boundary (from 0) that reaches it within one part in 10^9: both ends of a lap whose
+    adherends are alike yield at once."""
+    low = float(limits.min())
+    return low, [int(k) for k in np.flatnonzero(limits <= low * (1 + 1e-9))]
 
 
 def combined_lap(steps: list[Step], shear_steps: list[Step], adhesive: Adhesive) -> CombinedLap:

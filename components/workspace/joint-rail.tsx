@@ -69,6 +69,7 @@ const Grid = ({ fields }: { fields: readonly Field[] }) => <div className="wing-
 
 function Steps() {
   const { joint, addStep, removeStep } = useJoint();
+  const sheared = joint.adherends.load_in.shear_modulus !== undefined && joint.adherends.load_out.shear_modulus !== undefined;
   return (
     <>
       <p className="studio-hint">Listed from the joint&apos;s start, where the load-out adherend&apos;s tip is. A step&apos;s own modulus replaces its adherend&apos;s there.</p>
@@ -85,6 +86,8 @@ function Steps() {
             <Grid fields={[
               { path: `steps.${k}.load_in_modulus`, label: "Load-in adherend's modulus", unit: "modulus", optional: true },
               { path: `steps.${k}.load_out_modulus`, label: "Load-out adherend's modulus", unit: "modulus", optional: true },
+              ...(sheared ? [{ path: `steps.${k}.load_in_shear_modulus`, label: "Load-in adherend's in-plane shear modulus", unit: "modulus" as const, optional: true },
+                { path: `steps.${k}.load_out_shear_modulus`, label: "Load-out adherend's in-plane shear modulus", unit: "modulus" as const, optional: true }] : []),
             ]} />
           </details>
           {joint.steps.length > 1 ? (
@@ -133,6 +136,8 @@ export function JointRail() {
   const { joint, setValue, restart } = useJoint();
   const units = JOINT_UNIT_LABELS[joint.units];
   const load = valueAt(joint, "applied.load");
+  const shear = valueAt(joint, "applied.shear");
+  const loads = [...(load !== undefined ? [textOf(load)] : []), ...(shear !== undefined ? [`${textOf(shear)} shear`] : [])];
   const divisions = valueAt(joint, "stations.divisions");
   return (
     <div className="studio-form ws-rail-panels" data-testid="joint-rail">
@@ -147,16 +152,16 @@ export function JointRail() {
         <button type="button" className="studio-text-button" onClick={restart} data-testid="joint-restart">Start again from the example</button>
       </StepPanel>
       <StepPanel id="joint-adherends" step={2} title="Adherends" note={`${textOf(valueAt(joint, "adherends.load_in.modulus"))} · ${textOf(valueAt(joint, "adherends.load_out.modulus"))} ${units.modulus}`}>
-        <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the load: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole.</p>
+        <p className="studio-hint">The load comes in through one adherend and leaves through the other. A modulus is along the joint: a metal&apos;s Young&apos;s modulus, or a laminate&apos;s in-plane modulus as a whole. A shear load in the joint&apos;s plane needs both in-plane shear moduli.</p>
         <fieldset className="ws-question">
           <legend>Load in</legend>
           <JointName path="adherends.load_in.name" label="Name" />
-          <Grid fields={[{ path: "adherends.load_in.modulus", label: "Modulus", unit: "modulus" }]} />
+          <Grid fields={[{ path: "adherends.load_in.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_in.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true }]} />
         </fieldset>
         <fieldset className="ws-question">
           <legend>Load out</legend>
           <JointName path="adherends.load_out.name" label="Name" />
-          <Grid fields={[{ path: "adherends.load_out.modulus", label: "Modulus", unit: "modulus" }]} />
+          <Grid fields={[{ path: "adherends.load_out.modulus", label: "Modulus", unit: "modulus" }, { path: "adherends.load_out.shear_modulus", label: "In-plane shear modulus", unit: "modulus", optional: true }]} />
         </fieldset>
       </StepPanel>
       <StepPanel id="joint-steps" step={3} title="Steps" note={`${joint.steps.length} step${joint.steps.length === 1 ? "" : "s"}`}>
@@ -165,9 +170,11 @@ export function JointRail() {
       <StepPanel id="joint-adhesives" step={4} title="Adhesives" note={`${joint.adhesives.length}`}>
         <Adhesives />
       </StepPanel>
-      <StepPanel id="joint-load" step={5} title="Load" note={load !== undefined ? `${textOf(load)} ${units.load}` : "Each adhesive's limit"}>
+      <StepPanel id="joint-load" step={5} title="Load" note={loads.length ? `${loads.join(" · ")} ${units.load}` : "Each adhesive's limit"}>
         <Grid fields={[{ path: "applied.load", label: "Load per unit width", unit: "load", optional: true,
           hint: "Tension positive. Left empty, each adhesive is answered at its own elastic limit load." },
+          { path: "applied.shear", label: "In-plane shear load per unit width", unit: "load", optional: true,
+            hint: "Along the bond's own length. It needs both adherends' in-plane shear moduli." },
           ...(load !== undefined ? [{ path: "applied.width", label: "Width the load acts on", unit: "length" as const, optional: true,
             hint: "Left empty, loads are per unit width only. With a width, each load is also given as a total on it." }] : [])]} />
       </StepPanel>

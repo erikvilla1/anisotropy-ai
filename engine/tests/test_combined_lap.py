@@ -99,6 +99,15 @@ def test_a_published_envelope_of_the_two_loads(half, bond, shear, tension):
     assert both["held"][0]["limit"] == pytest.approx(0.8 * both["alone"]["shear"]["limit"], rel=1e-9)  # an ellipse, the two ends alike
 
 
+def test_two_ends_that_yield_at_once_are_both_named():
+    web = {"modulus": 60000, "shear_modulus": 20000}
+    both = answer(adherends={"load_in": web, "load_out": web}, steps=[{"length": 20, "load_in_thickness": 2, "load_out_thickness": 2}], held=[{"load_share": 0.5}])["interaction"]
+    for row in (both["alone"]["load"], both["alone"]["shear"], both["held"][0]):
+        assert (row["x"], [place["x"] for place in row["also"]]) == (0, [20])
+    one_end = answer(steps=[{"length": 20, "load_in_thickness": 2, "load_out_thickness": 2}])["interaction"]["alone"]["load"]
+    assert "also" not in one_end
+
+
 def test_a_shear_load_alone_is_a_joint_of_the_shear_moduli_and_needs_no_other():
     only = {side: {"shear_modulus": row["shear_modulus"]} for side, row in joint()["adherends"].items()}
     glue = [{**FILM, "plastic_strain": 0.3}]

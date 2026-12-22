@@ -475,3 +475,36 @@ test("an adhesive with a plastic strain is worked to the load it fails at: the h
   await expect(page.getByTestId("joint-basis-failure")).toHaveAttribute("aria-pressed", "true");
   expect(errors).toEqual([]);
 });
+
+test("a shear load beside the load along the joint: the two parts of the stress, the envelope with the end that yields first, and the shear each adherend carries", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const BOTH = read("example-both"), HELD = read("example-held");
+  const sent = await playJoints(page, () => null, (body) => {
+    if (!(body.joint?.applied as { shear?: number } | undefined)?.shear) return (body.joint?.adherends as { load_in: { modulus: number } }).load_in.modulus === 90000 ? HELD : LOADED;
+    return BOTH;
+  });
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await expect(page.getByTestId("joint-two-loads")).toHaveCount(0);
+  await page.getByTestId("joint-adherends-load-in-shear-modulus").fill("12000");
+  await page.getByTestId("joint-adherends-load-out-shear-modulus").fill("24000");
+  await page.getByTestId("joint-applied-shear").fill("120");
+  await expect.poll(() => sent.at(-1)?.joint?.applied).toEqual({ load: 250, shear: 120 });
+  await expect(page.getByTestId("joint-headline")).toContainText("250 N/mm along the joint with 120 N/mm of in-plane shear");
+  await expect(page.getByTestId("joint-chart").locator("[data-part]")).toHaveCount(2);
+  await expect(page.getByTestId("joint-envelope").locator("[data-end]")).toHaveCount(1);
+  await expect(page.getByTestId("joint-envelope-load")).toHaveCount(1);
+  await expect(page.getByTestId("joint-combined")).toContainText("Both raised together: 0.9193 times the loads stated");
+  await page.getByTestId("details-toggle").click();
+  await expect(page.getByTestId("joint-shear-forces").locator("tbody tr").nth(1).locator("td")).toHaveText(["8", "Between steps 1 and 2", "66.66", "53.34"]);
+  await page.getByTestId("details-toggle").click();
+  // with the pull held on other laminates, the two ends each govern part of the envelope
+  await page.getByTestId("joint-adherends-load-in-modulus").fill("90000");
+  await page.getByTestId("joint-applied-shear").fill("");
+  await expect(page.getByTestId("joint-envelope").locator("[data-end]")).toHaveCount(2);
+  await expect(page.getByTestId("joint-envelope").locator("[data-case]")).toHaveCount(2);
+  await expect(page.getByTestId("joint-combined")).toContainText("it yields first at the end of step 4");
+  expect(bannedIn(await page.getByTestId("joint-two-loads").innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});

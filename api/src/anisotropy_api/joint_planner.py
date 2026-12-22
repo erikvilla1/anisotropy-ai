@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
+from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, HELD_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
 from anisotropy_engine.units import UNIT_SYSTEMS, to_si, units_of
 
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, decimal_points, plan_with, quotes_of, settling, shown_numbers
@@ -32,9 +32,10 @@ JOINT_TOOLS = SPECIALIST.tools_offered("joint")
 JOINT_ARGS = ("stated", "whole", "question", "asks")
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
-JOINT_ASKS = ("limit", "failure", "yielded", "peak", "stations", "forces", "steps", "place", "outside", "whole")
+JOINT_ASKS = ("limit", "failure", "yielded", "combined", "peak", "stations", "forces", "steps", "place", "outside", "whole")
 # How the question was read, said after it in the answer step's line, so the engineer sees it before approving.
 ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesive fails at", "yielded": "how much of the adhesive has yielded, and its shear strain",
+              "combined": "the load along the joint and the shear load in its plane together",
               "peak": "the largest shear stress", "stations": "the adhesive's shear stress at every station",
               "forces": "each adherend's load at the steps' ends", "steps": "the load each step passes", "place": "at the place asked",
               "outside": "what the calculation leaves out", "whole": "the result as a whole"}
@@ -48,6 +49,9 @@ PATH_WORDS = {
                                  "the joint's start and runs to its far end: a metal's Young's modulus, a laminate's in-plane modulus as a whole",
     "adherends.load_out.modulus": "the modulus along the load of the adherend the load leaves through, whose tip is at the joint's start "
                                   "and which carries the whole load at its far end",
+    "adherends.load_in.shear_modulus": "the load-in adherend's in-plane shear modulus (Gxy), where the sentence gives one: a shear load in the "
+                                       "joint's plane is worked with it. A sentence with a shear load alone states these and no modulus",
+    "adherends.load_out.shear_modulus": "the load-out adherend's in-plane shear modulus (Gxy)",
     "adherends.load_in.name": "the load-in adherend's name, words of the sentence", "adherends.load_out.name": "the load-out adherend's name",
     "adherends.load_in.ply_thickness": "one ply's thickness of the load-in adherend, for its thicknesses counted in plies",
     "adherends.load_out.ply_thickness": "one ply's thickness of the load-out adherend, for its thicknesses counted in plies",
@@ -69,6 +73,8 @@ PATH_WORDS = {
     "steps.<n>.load_out_plies": "the load-out adherend's thickness in that step as a number of its plies",
     "steps.<n>.load_in_modulus": "the load-in adherend's own modulus in that step, only where the sentence gives one for it",
     "steps.<n>.load_out_modulus": "the load-out adherend's own modulus in that step, only where the sentence gives one for it",
+    "steps.<n>.load_in_shear_modulus": "the load-in adherend's own in-plane shear modulus in that step, only where the sentence gives one for it",
+    "steps.<n>.load_out_shear_modulus": "the load-out adherend's own in-plane shear modulus in that step, only where the sentence gives one for it",
     "adhesives.count": f"the number of adhesives the joint is worked for, one at a time, at most {MAX_ADHESIVES}",
     "adhesives.<n>.shear_modulus": "an adhesive's shear modulus", "adhesives.<n>.thickness": "the bondline's thickness",
     "adhesives.<n>.shear_strength": "the adhesive's shear strength or allowable shear stress, where its elastic limit is reached",
@@ -80,10 +86,18 @@ PATH_WORDS = {
                                     "strain at failure or at break, an ultimate or largest shear strain), in place of plastic_strain, which is "
                                     "worked out from it, never by you",
     "adhesives.<n>.name": "the adhesive's name, words of the sentence",
-    "applied.load": "the load per unit width, tension positive, where the sentence writes it per unit width",
+    "applied.load": "the load along the joint per unit width (Nx), tension positive, where the sentence writes it per unit width",
+    "applied.shear": "the shear load in the joint's plane per unit width (Nxy, a shear flow), which shears one adherend past the other along the bond's "
+                     "own length; never a load along the joint, which pulls the bond in shear too. 0 takes off the one the joint holds",
     "applied.force": "the load as a total force, tension positive, where the sentence writes a force and not a load per unit width; "
                      "with applied.width, and the joint's load per unit width is worked out from the two",
     "applied.width": "the width the load acts on (the joint's width across the load), where the sentence writes it",
+    "held.<n>.load": "a load along the joint (Nx) held while the shear load is raised to the elastic limit, where the sentence asks the limit of one "
+                     "with the other held at a value; one held load for each case it asks, numbered from 1, each a single value",
+    "held.<n>.load_share": "the same held load where the sentence gives it as a share of its own elastic limit (Nx = 0.25 of (Nx) at its elastic "
+                           "limit, 85 % of it): that share, never the load worked out by you",
+    "held.<n>.shear": "a shear load in the plane (Nxy) held while the load along the joint is raised to the elastic limit",
+    "held.<n>.shear_share": "the same held shear load as a share of its own elastic limit",
     "stations.divisions": "how many equal parts each step is divided into for the shear stress reported along it, only when the sentence "
                           "asks for places along each step: the count it writes for each step's parts, or the word it writes for "
                           "the places themselves, " + ", ".join(f"{word} ({parts} parts)" for word, parts in (("middle, mid-length or halfway", 2), ("thirds", 3), ("quarter points", 4))),
@@ -121,7 +135,7 @@ def _held(joint: dict[str, Any]) -> dict[str, Any]:
             if key == "name":
                 continue
             kind = kinds.get(key)
-            out[key] = f"{value:g} {system[kind][1]}" if kind and kind != "strain" and isinstance(value, (int, float)) and not isinstance(value, bool) else value
+            out[key] = f"{value:g} {system[kind][1]}" if kind and kind not in ("strain", "share") and isinstance(value, (int, float)) and not isinstance(value, bool) else value
         return out | ({"named": "name" in row} if "name" in kinds else {})
 
     adherends = joint.get("adherends") if isinstance(joint.get("adherends"), dict) else {}
@@ -131,6 +145,8 @@ def _held(joint: dict[str, Any]) -> dict[str, Any]:
             "adherends": {side: written(row, ADHEREND_KEYS) for side, row in adherends.items() if isinstance(row, dict)},
             "steps": [written(row, STEP_KEYS) for row in rows("steps")], "adhesives": [written(row, ADHESIVE_KEYS) for row in rows("adhesives")],
             "load": None if not isinstance(load, (int, float)) else f"{load:g} {system['N'][1]}",
+            **({"shear_load": f"{shear:g} {system['N'][1]}"} if isinstance(shear := (joint.get("applied") or {}).get("shear"), (int, float)) else {}),
+            **({"held": [written(row, HELD_KEYS) for row in rows("held")]} if joint.get("held") else {}),
             **({"load_width": f"{width:g} {system['length'][1]}"} if isinstance(width := (joint.get("applied") or {}).get("width"), (int, float)) else {}),
             # the end the engineer's positions are measured from, where it is not the joint's start at 0 (amendment 12)
             **({"positions": {"measured_from": axis.get("from", "load_in"),
@@ -169,7 +185,9 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
     if key in ("count", "load_in_plies", "load_out_plies") or table == "stations":
         return "count"
     if table == "applied":
-        return {"load": "N", "force": "force", "width": "length"}[key]
+        return {"load": "N", "shear": "N", "force": "force", "width": "length"}[key]
+    if table == "held":
+        return HELD_KEYS[key]
     if key == "ply_thickness":
         return "length"
     if key in ("plastic_ratio", "failure_strain"):
@@ -241,7 +259,7 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
             continue
         converted, unit_reason = _unit(unit, sentence)
         converted = converted if unit_reason else _spelled(converted, kind)
-        missing = None if unit_reason else _percent_left(value, converted, sentence) if kind in ("strain", "ratio") else _no_unit(value, converted, sentence)
+        missing = None if unit_reason else _percent_left(value, converted, sentence) if kind in ("strain", "ratio", "share") else _no_unit(value, converted, sentence)
         if unit_reason or missing:
             reasons.append(unit_reason or missing)
             continue
@@ -250,7 +268,7 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
 
 
 def _percent_left(value: Any, unit: str | None, sentence: str) -> str | None:
-    """Why a strain given with no unit is not the sentence's: it writes the number as a percentage everywhere it writes it ("40 %"),
+    """Why a strain or a share given with no unit is not the sentence's: it writes the number as a percentage everywhere it writes it ("40 %"),
     which read as a ratio is a hundred times too much."""
     beside = [bool(match.group(2)) for match in re.finditer(r"(?<![\d.])(\d+(?:\.\d+)?|\.\d+)\s*(%|per\s?cent\b)?", sentence, re.I) if float(match.group(1)) == float(value)]
     if unit is None and beside and all(beside):
@@ -269,7 +287,7 @@ def _spelled(unit: str | None, kind: str | None) -> str | None:
     force as "lbf" or "pounds". Any other unit goes on as it is, and the engine refuses one it has no name for in its words."""
     if unit is None:
         return None
-    if kind == "strain":
+    if kind in ("strain", "share"):
         plain = re.sub(r"[\s.]", "", unit).lower()
         return "%" if plain in ("%", "percent") else None if plain in ("in/in", "inch/inch", "mm/mm", "m/m", "strain") else unit
     if kind == "force":
@@ -383,8 +401,8 @@ def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str
         table, index, key = stated_path(path)
         if key != "name":
             continue
-        needed = f"{table}.{index}.{'modulus' if table == 'adherends' else 'shear_modulus'}"
-        if needed not in paths:
+        needed = [f"{table}.{index}.{key}" for key in (("modulus", "shear_modulus") if table == "adherends" else ("shear_modulus",))]
+        if not set(needed) & paths:
             what = f"the {index.replace('_', '-')} adherend" if table == "adherends" else f"adhesive {index}"
             reasons.append(f"{what} is named, and its {'modulus' if table == 'adherends' else 'shear modulus'} is not stated: a new one states "
                            "what it is made of, or the plan asks for it")

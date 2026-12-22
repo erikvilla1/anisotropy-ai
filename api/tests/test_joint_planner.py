@@ -115,7 +115,7 @@ def test_an_answer_says_what_its_question_asks_for_and_the_step_carries_it_to_th
         assert words in jp.SPECIALIST.instructions
     for missing in (None, "", "shear", "Stations"):
         refused = checked(plan(step("answer", ask, question=ask, asks=missing)), ask)
-        assert not refused.ok and "asks is one of limit, failure, yielded, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
+        assert not refused.ok and "asks is one of limit, failure, yielded, combined, peak, stations, forces, steps, place, outside, whole" in refused.reasons[0]
     assert jp.joint_schema()["properties"]["steps"]["items"]["properties"]["args"]["properties"]["asks"]["anyOf"][0]["enum"] == list(jp.JOINT_ASKS)
     assert "chosen by what the question wants and not by its words" in jp.SPECIALIST.instructions
     assert all(kind in jp.JOINT_TOOL_WORDS["answer"][1]["asks"] for kind in jp.JOINT_ASKS)
@@ -304,6 +304,44 @@ def test_a_plastic_strain_given_another_way_is_worked_out_by_the_engine(ask, pat
     assert out.ok, out.reasons
     table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
     assert table["adhesives"][0]["plastic_strain"] == pytest.approx(held_as)
+
+
+BOTH_ASK = ("Single lap, overlap 20 mm. The skin (load comes in) is 2 mm thick with Ex = 60 GPa and Gxy = 5 GPa, the doubler is 1.6 mm with "
+            "Ex = 45 GPa and Gxy = 18 GPa. Film: G = 800 MPa, 0.2 mm, yield 35 MPa in shear. Find the in-plane shear elastic limit Nxy, and Nxy when "
+            "Nx = 0.3 (Nx) at its elastic limit and when Nx is held at 90 N/mm. Which end yields first in each case?")
+
+
+def test_a_shear_load_and_a_load_held_are_stated_as_written_and_asked_together():
+    """ADR-0184 amendment 22: the in-plane shear moduli, and each load held as the value or the share the sentence gives, never worked out."""
+    stated = [said("adherends.load_in.modulus", "60", "GPa"), said("adherends.load_in.shear_modulus", "5", "GPa"),
+              said("adherends.load_out.modulus", "45", "GPa"), said("adherends.load_out.shear_modulus", "18", "GPa"),
+              said("steps.1.length", "20", "mm"), said("steps.1.load_in_thickness", "2", "mm"), said("steps.1.load_out_thickness", "1.6", "mm"),
+              said("adhesives.1.shear_modulus", "800", "MPa"), said("adhesives.1.thickness", "0.2", "mm"), said("adhesives.1.shear_strength", "35", "MPa"),
+              said("held.1.load_share", "0.3"), said("held.2.load", "90", "N/mm")]
+    ask = step("answer", BOTH_ASK[BOTH_ASK.index("Find"):], question="What is the in-plane shear elastic limit in each case and which end yields first?", asks="combined")
+    out = checked(plan(step("describe", "Single lap, overlap 20 mm", stated=stated, whole=True), ask), BOTH_ASK)
+    assert out.ok, out.reasons
+    assert "the load along the joint held at 0.3 times its own elastic limit; the load along the joint held at 90 N/mm" in out.steps[0]["line"]
+    assert out.steps[1]["change"] == {"asks": "combined"} and out.steps[1]["line"].endswith("(read as: the load along the joint and the shear load in its plane together)")
+    table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
+    assert table["held"] == [{"load_share": 0.3}, {"load": 90}]
+    both = joint_report(joint_from_dict(table))["adhesives"][0]["interaction"]
+    assert [row["from"] for row in both["held"]] == ["held", "held"] and both["held"][0]["value"] == pytest.approx(0.3 * both["alone"]["load"]["limit"])
+    shown = jp._held(table)  # the model sees them with their units
+    assert shown["held"] == [{"load_share": 0.3}, {"load": "90 N/mm"}] and shown["adherends"]["load_in"]["shear_modulus"] == "5000 MPa"
+
+
+def test_a_shear_load_alone_needs_no_modulus_and_a_share_in_percent_keeps_its_sign():
+    ask = "Gxy is 5 GPa for the skin and 18 GPa for the doubler. Hold Nxy at 40 % of its limit; what Nx can it take? Then apply an in-plane shear of 60 N/mm."
+    stated = [said("adherends.load_in.shear_modulus", "5", "GPa"), said("adherends.load_out.shear_modulus", "18", "GPa"), said("held.1.shear_share", "40", "%"),
+              said("applied.shear", "60", "N/mm")]
+    out = checked(plan(step("describe", ask, stated=stated, whole=False), step("answer", ask, question="What Nx can it take?", asks="combined")), ask)
+    assert out.ok, out.reasons
+    table = jp.described(held(), [{**s, "state": "planned"} for s in out.steps])
+    assert table["held"] == [{"shear_share": 0.4}] and table["applied"]["shear"] == 60 and "load" in table["applied"]
+    assert jp._held(table)["shear_load"] == "60 N/mm"
+    refused = checked(plan(step("describe", ask, stated=[*stated[:2], said("held.1.shear_share", "40")], whole=False)), ask)
+    assert not refused.ok and "its unit is %" in " ".join(refused.reasons)
 
 
 def test_a_joint_stated_whole_with_a_value_missing_is_refused_in_the_engines_words():

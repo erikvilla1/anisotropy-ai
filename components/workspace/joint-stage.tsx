@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { CATEGORICAL } from "@/lib/studio-colors";
 import {
   adherendName, adhesiveLine, adhesiveName, besideTable, forcesTable, JOINT_IS, JOINT_LEAVES_OUT, jointCheckSaid, jointHeadline, jointTotals, meshesTable,
-  basisWords, notAStrength, stateOf, stepLoadsTable, strainSaid, yieldedSaid,
+  basisWords, COMBINED_IS, combinedLines, stateLoadSaid, type JointAdhesiveAnswer, notAStrength, stateOf, stepLoadsTable, strainSaid, yieldedSaid,
   type JointAnswer, type JointBasis, type JointCheck, type JointReport, type JointState, type JointTable, type JointTableShown,
   ownAxis, positionHead, positionOf,
 } from "@/lib/joint";
@@ -18,6 +18,8 @@ import { AnswerBasis } from "./answer-basis";
 
 const WIDTH = 720, LEFT = 64, RIGHT = 18;
 type Basis = JointBasis;
+/** The two parts of the stress under two loads at once: from the load along the joint, and from the shear load. */
+const PART_DASH = { along: "7 4", across: "2 3" } as const;
 
 /** What the answer is and what it leaves out, before any number (ADR-0184). */
 export function JointScope({ testId = "joint-scope" }: { testId?: string }) {
@@ -70,13 +72,16 @@ function JointDrawing({ joint, report }: { joint: JointTable; report: JointRepor
  * strain of each adhesive worked past its yield in place of its stress (amendment 21): where the stress is level the strain is not. */
 function ShearChart({ report, basis, strain = false }: { report: JointReport; basis: Basis; strain?: boolean }) {
   const series = report.adhesives.map((a, i) => ({ a, i, state: stateOf(a, basis) })).filter((s): s is typeof s & { state: JointState } => s.state !== null && (!strain || !!s.state.strain_curve))
-    .map((s) => ({ ...s, points: s.state.curve.map((c, k) => ({ x: c.x, value: strain ? s.state.strain_curve![k] : c.shear })) }));
+    .map((s) => ({ ...s, points: s.state.curve.map((c, k) => ({ x: c.x, value: strain ? s.state.strain_curve![k] : c.shear })),
+      // under two loads at once, the stress of each beside that of both (amendment 22)
+      parts: strain ? [] : (["along", "across"] as const).filter((part) => typeof s.state.curve[0]?.[part] === "number")
+        .map((part) => ({ part, points: s.state.curve.map((c) => ({ x: c.x, value: c[part]! })) })) }));
   const [at, setAt] = useState<number | null>(null);
   if (!series.length) return <p className="studio-muted" data-testid="joint-chart-empty">{basis === "load" ? "No load is stated: each adhesive is shown at its elastic limit." : "No adhesive has a shear strength, so none has an elastic limit."}</p>;
   const height = 230, top = 14, bottom = 30;
   const stress = strain ? "" : unitText(report.units.stress), length = unitText(report.units.length);
   const what = strain ? "shear strain" : "shear stress", testId = strain ? "joint-strain-chart" : "joint-chart";
-  const all = series.flatMap((s) => s.points.map((c) => c.value));
+  const all = series.flatMap((s) => [s.points, ...s.parts.map((p) => p.points)].flatMap((points) => points.map((c) => c.value)));
   const low = Math.min(0, ...all), high = Math.max(0, ...all);
   const pad = (high - low || 1) * 0.06;
   const lowest = low < 0 ? low - pad : 0, highest = high + pad;
@@ -114,6 +119,10 @@ function ShearChart({ report, basis, strain = false }: { report: JointReport; ba
           </g>
         ))}
         <text x={WIDTH - RIGHT} y={height - 2} textAnchor="end" className="wing-label wing-label-small">{length} from the joint&apos;s start</text>
+        {series.flatMap((s) => s.parts.map((p) => (
+          <polyline key={`${s.i}-${p.part}`} points={p.points.map((c) => `${X(c.x).toFixed(1)},${Y(c.value).toFixed(1)}`).join(" ")} fill="none"
+            stroke={CATEGORICAL[s.i % CATEGORICAL.length]} strokeWidth={1.2} strokeDasharray={PART_DASH[p.part]} opacity={0.85} data-part={p.part} />
+        )))}
         {series.map((s) => (
           <polyline key={s.i} points={s.points.map((c) => `${X(c.x).toFixed(1)},${Y(c.value).toFixed(1)}`).join(" ")} fill="none"
             stroke={CATEGORICAL[s.i % CATEGORICAL.length]} strokeWidth={2} strokeLinejoin="round" data-series={s.i} />
@@ -124,12 +133,60 @@ function ShearChart({ report, basis, strain = false }: { report: JointReport; ba
       <p className="wing-legend repair-chart-key" data-testid={`${testId}-key`}>
         {series.map((s) => (
           <span key={s.i}><span className="wing-swatch repair-swatch-line" style={{ borderTopColor: CATEGORICAL[s.i % CATEGORICAL.length] }} />
-            {adhesiveName(s.a, s.i)}{basis !== "load" ? ` at ${shown(Math.abs(s.state.load))} ${unitText(report.units.force)}` : ""}</span>
+            {adhesiveName(s.a, s.i)}{basis !== "load" ? ` at ${stateLoadSaid(s.state, report)}` : ""}</span>
         ))}
+        {series.some((s) => s.parts.length) ? <span>Dashed: from the load along the joint. Dotted: from the shear load. Full line: both together.</span> : null}
         {series.some((s) => s.state.yielded?.length) ? <span>Shaded where the adhesive has yielded.</span> : null}
         <span className="repair-readout" aria-live="off">{readout
           ? readout.map((s) => `${adhesiveName(s.a, s.i)} ${strain ? strainSaid(s.near.value) : `${shown(s.near.value)} ${stress}`} at ${shown(s.near.x)} ${length}${ownAxis(report) ? " from the start" : ""}`).join(" · ") : "Point at the chart to read a value."}</span>
       </p>
+    </>
+  );
+}
+
+/** The loads an adhesive stays elastic under (amendment 22): the load along the joint against the shear load in its plane, one quarter of
+ * an ellipse for each step boundary, and the region inside all of them shaded; the loads stated and the cases asked marked on it. The two
+ * half axes of each are the engine's, and the curve between them is their ellipse. */
+function EnvelopeChart({ answer, index, report }: { answer: JointAdhesiveAnswer; index: number; report: JointReport }) {
+  const both = answer.interaction;
+  if (!both) return null;
+  const width = 420, height = 280, left = 58, bottom = 40, top = 12, right = 14, colour = CATEGORICAL[index % CATEGORICAL.length];
+  const force = unitText(report.units.force);
+  // the ends that yield first for some mix of the loads, and no others: the rest lie outside the envelope, or touch it under one load alone
+  const inside = (shear: number) => Math.min(...both.ends.map((e) => (shear >= e.shear ? 0 : e.load * Math.sqrt(1 - (shear / e.shear) ** 2))));
+  const PARTS = 60, most = both.alone.shear.limit;
+  const edge = Array.from({ length: PARTS + 1 }, (_, k) => most * Math.sin((k / PARTS) * (Math.PI / 2))).map((shear) => ({ shear, load: inside(shear) }));
+  const govern = both.ends.filter((e) => edge.some((p) => p.shear < e.shear && Math.abs(e.load * Math.sqrt(1 - (p.shear / e.shear) ** 2) - p.load) <= 1e-6 * both.alone.load.limit && p.shear > 0));
+  const applied = report.loading === "both" && answer.at_load ? { shear: Math.abs(answer.at_load.shear_load!), load: Math.abs(answer.at_load.load) }
+    : answer.at_load ? (report.loading === "shear" ? { shear: Math.abs(answer.at_load.load), load: 0 } : { shear: 0, load: Math.abs(answer.at_load.load) }) : null;
+  const cases = both.held.filter((row) => row.limit !== null && row.from === "held").map((row) => (row.held === "load" ? { shear: row.limit!, load: row.value } : { shear: row.value, load: row.limit! }));
+  const wide = 1.08 * Math.max(...govern.map((e) => e.shear), applied?.shear ?? 0), tall = 1.08 * Math.max(...govern.map((e) => e.load), applied?.load ?? 0);
+  const X = (shear: number) => left + (shear / wide) * (width - left - right), Y = (load: number) => height - bottom - (load / tall) * (height - top - bottom);
+  const at = (p: { shear: number; load: number }) => `${X(p.shear).toFixed(1)},${Y(p.load).toFixed(1)}`;
+  const quarter = (e: { shear: number; load: number }) => Array.from({ length: 41 }, (_, k) => (k / 40) * (Math.PI / 2)).map((t) => at({ shear: e.shear * Math.sin(t), load: e.load * Math.cos(t) })).join(" ");
+  const name = report.adhesives.length > 1 ? `${adhesiveName(answer, index)}: ` : "";
+  return (
+    <>
+      <svg viewBox={`0 0 ${width} ${height}`} className="wing-svg repair-svg joint-envelope" role="img" data-testid="joint-envelope"
+        aria-label={`${name}the load along the joint and the in-plane shear load, in ${force}, inside which the adhesive stays elastic`}>
+        {axisTicks(0, tall).map((t) => <g key={`y${t}`}><line x1={left} x2={width - right} y1={Y(t)} y2={Y(t)} className={t === 0 ? "repair-zero" : "wing-grid"} />
+          <text x={left - 6} y={Y(t) + 4} textAnchor="end" className="wing-label wing-label-small">{shown(t, 3)}</text></g>)}
+        {axisTicks(0, wide).map((t) => <g key={`x${t}`}><line x1={X(t)} x2={X(t)} y1={top} y2={height - bottom} className={t === 0 ? "repair-zero" : "wing-grid"} />
+          <text x={X(t)} y={height - bottom + 15} textAnchor="middle" className="wing-label wing-label-small">{shown(t, 3)}</text></g>)}
+        <text x={width - right} y={height - 6} textAnchor="end" className="wing-label wing-label-small">in-plane shear load, {force}</text>
+        <text x={13} y={top + (height - top - bottom) / 2} textAnchor="middle" className="wing-label wing-label-small" transform={`rotate(-90 13 ${top + (height - top - bottom) / 2})`}>load along the joint, {force}</text>
+        <polygon points={[at({ shear: 0, load: 0 }), ...edge.map(at)].join(" ")} fill={colour} opacity={0.14} />
+        {govern.map((e, k) => <polyline key={k} points={quarter(e)} fill="none" stroke={colour} strokeWidth={1.8} strokeDasharray={k ? "6 4" : undefined} data-end={`${e.step}-${e.end}`} />)}
+        {cases.map((p, k) => <circle key={k} cx={X(p.shear)} cy={Y(p.load)} r={4} fill="none" stroke="currentColor" strokeWidth={1.6} data-case={k} />)}
+        {applied ? <circle cx={X(applied.shear)} cy={Y(applied.load)} r={4.5} className="repair-dot" fill={colour} data-testid="joint-envelope-load" /> : null}
+      </svg>
+      <p className="wing-legend repair-chart-key">
+        {govern.map((e, k) => <span key={k}><span className="wing-swatch repair-swatch-line" style={{ borderTopColor: colour, borderTopStyle: k ? "dashed" : "solid" }} />{name}yields first at the {e.end} of step {e.step}</span>)}
+        <span>Shaded: elastic.</span>
+        {applied ? <span>Dot: the load{report.loading === "both" ? "s" : ""} stated.</span> : null}
+        {cases.length ? <span>Rings: the cases asked.</span> : null}
+      </p>
+      <ul className="joint-check-words" data-testid="joint-combined">{combinedLines(answer, report).map((line) => <li key={line}>{line}</li>)}</ul>
     </>
   );
 }
@@ -320,6 +377,13 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
           ) : null}
           <ShearChart report={report} basis={basis} />
         </figure>
+        {report.adhesives.some((a) => a.interaction) ? (
+          <figure className="wing-figure" data-testid="joint-two-loads">
+            <h3>The load along the joint and the shear load together</h3>
+            {report.adhesives.map((a, i) => <EnvelopeChart key={i} answer={a} index={i} report={report} />)}
+            <p className="studio-hint">{COMBINED_IS}</p>
+          </figure>
+        ) : null}
         {yielding.length ? (
           <figure className="wing-figure">
             <h3>The adhesive&apos;s shear strain along the joint</h3>
@@ -360,6 +424,7 @@ function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer
         <section className="studio-panel">
           <h3>Forces at the steps&apos; boundaries</h3>
           <ShownTable table={forcesTable(report, basis)} testId="joint-forces" />
+          <ShownTable table={forcesTable(report, basis, "shear")} testId="joint-shear-forces" />
         </section>
         {check && said ? (
           <section className="studio-panel" data-testid="joint-check-details">
