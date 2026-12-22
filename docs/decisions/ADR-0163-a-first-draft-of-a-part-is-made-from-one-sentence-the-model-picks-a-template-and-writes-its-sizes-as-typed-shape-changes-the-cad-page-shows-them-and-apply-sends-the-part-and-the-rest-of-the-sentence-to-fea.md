@@ -155,3 +155,11 @@
 **Decision.** `draftPart` in `lib/draft.ts` drafts a plate that is pressed, supported or asked for its deflection though the statement speaks of homework, a hand calculation or a laminate. Laminate theory asked for by name (CLT, ABD, the laminate calculator) still opens its page. `draft.SIZE_AXIS` takes a letter alone in brackets, and a quote that gives both sizes is read by the axis written after the size being set.
 
 **Evidence.** `npx tsx --test tests/draft.test.ts`; `cd api && uv run pytest tests/test_plate_unseen_words_8.py`. The real-model check of the draft bank: no evidence yet.
+
+## Amendment 10, 2026-12-22 (a size is put on the side its axis names; not yet confirmed by the founder)
+
+**Context.** Amendment 9 made the draft refuse a size set on the wrong side when an axis letter stands beside it. On the live model the refusal did not help: the model followed "long" and "wide", was refused, answered the same again, and a plate stated in full got no draft.
+
+**Decision.** Code already knows the side from the letter, so `draft.put_on_axis` sets the size there itself and the step's line ends with the reason ("because the words give it along x"). The refusal stays where the move would change one side twice, because then the words disagree and code does not choose. This replaces the refusal of amendment 5 in every other case.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`. The question that failed is in `tests/assistant-questions/draft.json`, unchanged; asked of the real model again: no evidence yet.
