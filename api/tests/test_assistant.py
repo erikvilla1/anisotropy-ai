@@ -223,6 +223,14 @@ def test_the_claude_writer_falls_back_when_the_model_does_not_answer():
     assert "no text" in empty.reason
 
 
+def test_a_plan_and_a_list_of_stages_have_room_for_the_models_thinking():
+    """ADR-0121 amendment 20: the tokens a call may answer with hold its thinking too, so a long plan was cut at 4,000 and never shown."""
+    for ask, room in (("plan", 8000), ("stages", 4000)):
+        client = StubClient('{"steps": []}')
+        getattr(ClaudeAssistant("m", client=client), ask)({"sentence": "?"}, {}, "instructions")
+        assert client.calls[-1]["max_tokens"] == room, ask
+
+
 def test_the_model_sees_the_items_but_not_the_teams_source():
     view = model_view_of_checklist(CHECKLIST)
     material = next(item for item in view["items"] if item["id"] == "material")
