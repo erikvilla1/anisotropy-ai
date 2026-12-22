@@ -335,13 +335,13 @@ test("the one colour is an analysis's scale, low to high: a line, a ring or a do
   assert.ok(part(tones[1]!, 5) > part(tones[1]!, 1), "the low end is blue");
   assert.ok(part(tones[6]!, 1) > part(tones[6]!, 5), "the high end is red");
   assert.match(sheet, /--an-scale: linear-gradient\(90deg, var\(--an-s1\) 0%, .* var\(--an-s7\) 100%\);/);
-  // the blue is a plot's ground and nothing else: it is named once, and only the opening's halves and the name's screen
-  // are laid with it; no title is filled with colour
+  // the blue is a plot's ground and nothing else: it is named once, and only the stress ground, which the opening's
+  // halves and the name's screen are laid with, has it; no title is filled with colour
   assert.doesNotMatch(sheet, /--an-blue/);
   assert.equal(sheet.match(/#1418f0/gi)?.length, 1);
   assert.match(sheet, /--an-plot: #1418f0;/);
   const plots = Array.from(sheet.matchAll(/([^{}]*)\{[^{}]*var\(--an-plot\)[^{}]*\}/g), ([, selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim());
-  assert.deepEqual(plots, [".an-ground", ".an-name"]);
+  assert.deepEqual(plots, [".an-ground"]);
   assert.doesNotMatch(sheet, /background-clip: text;[^}]*\}\s*\.an-word|\.an-word[^{]*\{[^}]*background-clip: text/);
   // a title's last words stand over a line in the scale, a few pixels thick at most
   assert.match(sheet, /\.an-accent-run \{\s+background: var\(--an-scale\) 0 100% \/ 100% var\(--an-line\) no-repeat;/);

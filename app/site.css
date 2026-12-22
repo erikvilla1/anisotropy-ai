@@ -1092,7 +1092,6 @@ html[data-an-seen] .an-stage {
   text-align: center;
   color: #ffffff;
   --object-w: min(70vw, 40svh, 440px);
-  background: var(--an-plot);
   overflow: hidden;
 }
 .an-name::before,
