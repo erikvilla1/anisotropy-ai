@@ -556,6 +556,8 @@ class ClaudeAssistant:
             return None, "the model declined the request; the template's prose stands", call
         if response.stop_reason == "max_tokens":
             return None, "the model's answer was cut short; the template's prose stands", call
+        if response.stop_reason == "schema_enforcement_failed":  # Claude Opus 5.6: a 200 whose text does not match the schema asked for
+            return None, "the model's answer did not match the schema asked for; the template's prose stands", call
         text = answer.strip()
         if not text:
             return None, "the model answered with no text; the template's prose stands", call

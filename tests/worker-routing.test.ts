@@ -54,12 +54,23 @@ test("a solver's server shuts down within seconds of its host's stop and the API
   assert.match(readFileSync("Dockerfile", "utf8"), /CMD \["\/app\/api\/\.venv\/bin\/uvicorn"/, "the server is started by uvicorn's own command, which reads the variable");
 });
 
-test("fast mode's switch reaches the API's container and never a solver's, and the site sets it with the higher cap (ADR-0225 amendment 1)", () => {
+test("the site's model is the one wrangler.jsonc names, over a secret of the old name, and a solver gets none (ADR-0121 amendment 19)", () => {
+  const secret = { ANISOTROPY_ASSISTANT_MODEL: "claude-from-the-secret", DATABASE_URL: "postgresql://u:p@h/db" };
+  const set = { ...secret, ANISOTROPY_SITE_MODEL: " claude-from-the-variable " };
+  assert.equal(containerEnvironment(set).ANISOTROPY_ASSISTANT_MODEL, "claude-from-the-variable");
+  assert.ok(!("ANISOTROPY_SITE_MODEL" in containerEnvironment(set)), "the API reads one name");
+  assert.equal(containerEnvironment(secret).ANISOTROPY_ASSISTANT_MODEL, "claude-from-the-secret");
+  assert.equal(containerEnvironment({ ...secret, ANISOTROPY_SITE_MODEL: " " }).ANISOTROPY_ASSISTANT_MODEL, "claude-from-the-secret");
+  assert.ok(!("ANISOTROPY_ASSISTANT_MODEL" in solverEnvironment(set)), "a solver calls no model");
+  assert.match(readFileSync("wrangler.jsonc", "utf8"), /^ *"ANISOTROPY_SITE_MODEL": "claude-[a-z0-9-]+",$/m);
+});
+
+test("fast mode's switch reaches the API's container and never a solver's, and the site sets the higher cap without it (ADR-0225 amendments 1 and 2)", () => {
   const set = { ANISOTROPY_FAST_FEATURES: "plan_stages,plan_steps", DATABASE_URL: "postgresql://u:p@h/db" };
   assert.equal(containerEnvironment(set).ANISOTROPY_FAST_FEATURES, "plan_stages,plan_steps");
   assert.ok(!("ANISOTROPY_FAST_FEATURES" in solverEnvironment(set)), "a solver calls no model");
   const vars = readFileSync("wrangler.jsonc", "utf8");
-  assert.match(vars, /"ANISOTROPY_FAST_FEATURES": "plan_stages,plan_steps"/);
+  assert.doesNotMatch(vars, /"ANISOTROPY_FAST_FEATURES"/, "Claude Opus 5.6 has no fast mode on the Claude API, and the API would not start");
   assert.match(vars, /"ANISOTROPY_ORCHESTRATOR_COST_CAP_USD": "0\.60"/);
 });
 

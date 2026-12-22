@@ -315,7 +315,7 @@ def main() -> int:
     if info.get("model") and info.get("checked") is False:
         return fail(f"the site's model {info['model']} is not one the Assistant check has been run with: run the workflow \"Assistant check\" "
                     "with that model and add it to CHECKED_MODELS (api/src/anisotropy_api/assistant.py) by pull request, or set "
-                    "ANISOTROPY_ASSISTANT_MODEL back (docs/ai-catalog.md)")
+                    "ANISOTROPY_SITE_MODEL back in wrangler.jsonc (docs/ai-catalog.md)")
     step(f"The chat reads with {info['model'] + ', a checked model' if info.get('model') else 'its own patterns: no model is set'}.")
 
     # 3. one public coupon job, through the queue to a solver, to its result

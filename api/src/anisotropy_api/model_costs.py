@@ -37,9 +37,10 @@ SOURCES = ("live", "check")  # who a call was made for: a person on the site, or
 # US dollars per million tokens, from https://platform.claude.com/docs/en/about-claude/pricing.md read on PRICES_AS_OF:
 # (input, cache write 5 minutes, cache write 1 hour, cache read, output). A model not listed is not priced: its row's cost is
 # empty and the report counts it, so the list is brought up to date.
-PRICES_AS_OF = "2026-11-19"
+PRICES_AS_OF = "2026-12-22"
 PRICES: dict[str, tuple[str, str, str, str, str]] = {
     "claude-fable-5-2": ("8", "10", "16", "0.20", "40"),
+    "claude-opus-5-6": ("4", "5", "8", "0.20", "20"),
     "claude-opus-5-5": ("4", "5", "8", "0.20", "20"),
     "claude-opus-5": ("5", "6.25", "10", "0.50", "25"),
     "claude-opus-4-8": ("5", "6.25", "10", "0.50", "25"),
@@ -54,8 +55,10 @@ LONG_PROMPT_PRICES: dict[str, tuple[str, str, str, str, str]] = {
 }
 # Fast mode (`speed: "fast"`, ADR-0225): the same model writing up to 2.5 times faster, priced apart on the same page, read 2026-12-11:
 # Claude Opus 5.5 at $8 and $40 per million tokens in and out, Claude Fable 5.2 at $16 and $80, the prompt cache's multipliers on top
-# (1.25x and 2x the input price to write, 0.05x and 0.025x to read). A model not listed here has no fast price: its call is not priced.
-FAST_PRICES_AS_OF = "2026-12-11"
+# (1.25x and 2x the input price to write, 0.05x and 0.025x to read). A model not listed here has no fast price: its call is not priced,
+# and a deployment that asks for fast mode on it is refused at startup (`settings.fast_features`). Claude Opus 5.6 is left out on
+# purpose: the Claude API, which we call, does not offer fast mode on it (read 2026-12-22); add it here when it does.
+FAST_PRICES_AS_OF = "2026-12-22"
 FAST_PRICES: dict[str, tuple[str, str, str, str, str]] = {
     "claude-opus-5-5": ("8", "10", "16", "0.40", "40"),
     "claude-fable-5-2": ("16", "20", "32", "0.40", "80"),

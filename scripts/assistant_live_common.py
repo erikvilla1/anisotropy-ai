@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -17,6 +18,7 @@ from types import SimpleNamespace
 from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
+WRANGLER = ROOT / "wrangler.jsonc"  # the live site's settings, its model among them
 JUDGE_MODEL = "claude-haiku-5-5"
 SKILL = ROOT / "docs" / "agents" / "skills" / "chat-answer-quality" / "SKILL.md"
 VERDICTS = ("holds", "weak", "fails")
@@ -26,17 +28,32 @@ JUDGE_SCHEMA = {
                    "why": {"type": "string"}},
 }
 
-# Dollars per million tokens, input and output (the claude-api reference, read 2026-11-19). A batch costs half of each. A cache read
-# costs a twentieth of the input price on the 5.5 models named here, a tenth elsewhere; a cache write a quarter more.
-PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
+# Dollars per million tokens, input and output (the pricing page, read 2026-12-22). A batch costs half of each. A cache read
+# costs a twentieth of the input price on the models named in CACHE_READ, a tenth elsewhere; a cache write a quarter more.
+PRICES = {"claude-opus-5-6": (4.0, 20.0), "claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
 UNKNOWN_PRICE = (15.0, 75.0)  # a model not listed is budgeted as an expensive one
 # fast mode's prices (ADR-0225, `model_costs.FAST_PRICES`): a request that asks for it, and an answer whose usage says it got it
 FAST_PRICES = {"claude-opus-5-5": (8.0, 40.0), "claude-fable-5-2": (16.0, 80.0)}
-CACHE_READ = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}
+CACHE_READ = {"claude-opus-5-6": 0.05, "claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}
 CACHE_WRITE = 1.25
 CHARS_PER_TOKEN = 3.0  # an estimate on the high side, for the budget only
 OUTPUT_GUESS = 800  # tokens an answer is budgeted at, or its max_tokens when lower
 AT_ONCE = 8  # requests sent at the same time when not in a batch, well under the API's rate limits
+
+
+def site_setting(name: str, text: str | None = None) -> str | None:
+    """A setting the live site is given (`wrangler.jsonc` "vars", a string), or None where it sets none."""
+    text = WRANGLER.read_text(encoding="utf-8") if text is None else text
+    found = re.findall(rf'^\s*"{re.escape(name)}"\s*:\s*"([^"]*)"', text, flags=re.MULTILINE)
+    return found[-1] if found else None
+
+
+def site_model() -> str:
+    """The model the live site asks, from the one line that names it (ADR-0121 amendment 19)."""
+    model = site_setting("ANISOTROPY_SITE_MODEL")
+    if not model:
+        raise RuntimeError(f"{WRANGLER.name} names no ANISOTROPY_SITE_MODEL")
+    return model
 
 
 def criteria() -> str:
