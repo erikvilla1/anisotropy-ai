@@ -1,0 +1,67 @@
+# ADR-0232: A stated plate problem is read into fields that code checks and an engineer confirms, before anything is solved
+
+- Status: Proposed
+- Date: 2026-12-22
+- Decided by: Founder, 2026-12-21 (study how engineers word plate problems, then build the reader, then a card that shows the reading before it solves) and 2026-12-22 ("pause them until rebuilt notify me when ready", of the live plate problems) | Drafted by: Claude Code
+- Related: [ADR-0144](ADR-0144-one-planner-in-the-api-turns-an-engineers-sentence-into-a-plan-of-typed-tool-steps-the-server-checks-it-and-one-approval-applies-it-and-starts-the-run.md), [ADR-0163](ADR-0163-a-first-draft-of-a-part-is-made-from-one-sentence-the-model-picks-a-template-and-writes-its-sizes-as-typed-shape-changes-the-cad-page-shows-them-and-apply-sends-the-part-and-the-rest-of-the-sentence-to-fea.md), [ADR-0088](ADR-0088-the-model-proposes-rows-from-the-engineers-words-a-source-guard-keeps-what-the-message-writes-and-the-engineer-ticks-what-enters.md), [ADR-0185](ADR-0185-each-agent-the-api-asks-a-model-through-is-a-folder-of-files-its-instructions-and-tools-in-a-specialist-md-read-by-one-harness-narrowing-the-one-tool-list-never-adding-to-it.md), [ADR-0003](ADR-0003-reject-invalid-input.md), [ADR-0001](ADR-0001-deterministic-engine.md), `api/src/anisotropy_api/statement_reader.py`, `api/specialists/reader/`, `tests/assistant-questions/plate-reading.json`
+- Area: api, assistant
+
+## Context
+
+A plate problem typed at the start box is read twice: by patterns that draft the part, and by a planner whose steps are held to
+patterns of the sentence. Each pattern was added for a wording that failed. A wording none of them had met was refused, or drafted
+the wrong way round, and each fix served the last wording only.
+
+A study of 50 plate and laminate problems from public reports, course work and solver manuals (2026-12-21) showed what such a
+statement holds and leaves out. About four in five do not say what 0° is measured from. Nearly every "simply supported" or "clamped"
+leaves the movement in the plane unsaid. One in three keeps a size, a point or a property in a figure or a table. Counts lose their
+subscripts and powers of ten their marks when they are copied. Some sources hold a slip of their own.
+
+## Options considered
+
+1. Keep adding patterns to the drafter and the planner's guards. Each is cheap; the next wording fails all the same.
+2. Let the model state the finished setup, with no check of its words. No wording is refused, and a wrong value looks like a right one.
+3. The model copies what the words say into typed fields, each with its quote, and says what they leave out. Code holds the quotes and
+   numbers to the statement and does every expansion, conversion and comparison. The engineer sees the reading, with what is assumed,
+   missing or in doubt marked, and confirms it before anything is solved.
+
+## Decision
+
+Option 3.
+
+- **One agent, one call.** The Reader (`api/specialists/reader/`) has a call of its own, `statement`, and no tool: it changes nothing.
+  The harness takes an agent with no tool when it has a call of its own.
+- **Eight fields and the material**: size, plies, 0° direction, supports, loads, units, places, what is asked. A support is four
+  answers, each held, free or not said: deflection, rotation, and movement in the plane across and along the edge.
+- **Code judges the fields, never the sentence** (`statement_reader.judge`). A quote or a number the statement does not write is sent
+  back once with the reason; after that the field is shown and marked. The layup is expanded by its structure
+  (`layup_code.py`: groups, counts, ± pairs, the mirror, a mark that is no ply). A number and a unit are read by their parts
+  (`statement_words.py`), so a new spelling needs no row in a table. A second unit, a ply count and a thickness are compared with
+  the first printing and shown when they are more than 3 % apart.
+- **Four states**: read, assumed, check, missing. A flag says what is unsure in one sentence and, where one choice settles it, offers
+  the choices. A choice is judged again by code, with no call to the model.
+- **What is usual is shown as assumed, never as read**: 0° along x, x along the first side given, the first ply at the bottom of an
+  unsymmetric list, + counter-clockwise.
+- **A bank graded by field** (`tests/assistant-questions/plate-reading.json`, `scripts/plate_reading_bank.py`): a value with no mark
+  where a mark is wanted is a miss. Further statements, never shown to whoever writes the reader, are kept apart and scored by
+  another person or thread; the mark to pass is 95 % of fields.
+
+This slice adds the reader and its bank. No page sends it a statement yet: the card that shows a reading and takes the engineer's yes
+is the next piece, and the current drafter stays in place until then.
+
+## Why (evidence)
+
+The wording study above. The code layer holds on hand-written readings (`api/tests/test_statement_reader.py`). The score with the real
+model is added here when the run is made; there is none yet.
+
+## Consequences
+
+- A new way to word a plate problem needs no new pattern. The planner's guards are not asked about a statement that was confirmed
+  field by field.
+- A statement costs one longer call before the plan, and the engineer reads one card.
+- Flat, rectangular plates and laminates only. A reading of another part is refused in words, and the other start routes stand.
+
+## How we will know it was wrong
+
+The held-apart statements score under 95 % of fields after the general rules have been revised twice, or engineers confirm cards that
+turn out misread.
