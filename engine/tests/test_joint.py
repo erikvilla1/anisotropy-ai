@@ -425,6 +425,27 @@ def _by_positions(axis: str | None, ends: dict[int, dict[str, float]]) -> list[d
     return entries
 
 
+def test_a_step_stated_by_half_its_length_is_the_joint_stated_by_the_whole():
+    whole = describe_joint(None, [*_one_step(), {"path": "steps.1.length", "value": 18, "unit": "mm"}], whole=True)
+    entries = [*_one_step(), {"path": "steps.1.half_length", "value": 0.9, "unit": "cm"}]
+    assert describe_joint(None, entries, whole=True) == whole
+    assert "step 1: load-in 3 mm, load-out 2 mm, half length 0.9 cm (9 mm), so 18 mm long" in described_words(whole, entries)
+    every = describe_joint({**whole, "steps": whole["steps"] * 2}, [{"path": "steps.all.half_length", "value": 5, "unit": None}])
+    assert [step["length"] for step in every["steps"]] == [10, 10]
+    with pytest.raises(ValueError, match="Step 1 is stated once: by its length, or by half of it"):
+        describe_joint(None, [*entries, {"path": "steps.1.length", "value": 18, "unit": "mm"}], whole=True)
+    with pytest.raises(ValueError, match="stated once"):
+        describe_joint(None, [*entries, {"path": "steps.1.from", "value": 0, "unit": "mm"}, {"path": "steps.1.to", "value": 18, "unit": "mm"}], whole=True)
+
+
+def _one_step() -> list[dict]:
+    """A joint of one step but for its length: made-up values."""
+    return [{"path": path, "value": value, "unit": unit} for path, value, unit in (
+        ("adherends.load_in.modulus", 70000, "MPa"), ("adherends.load_out.modulus", 110000, "MPa"), ("steps.1.load_in_thickness", 3, "mm"),
+        ("steps.1.load_out_thickness", 2, "mm"), ("adhesives.1.shear_modulus", 800, "MPa"), ("adhesives.1.thickness", 0.2, "mm"),
+        ("applied.load", 100, "N/mm"))]
+
+
 def test_steps_stated_by_positions_are_the_joint_stated_by_lengths():
     # Test values only. The steps finish at 7, 16 and 21 mm from the joint's start: 7, 9 and 5 mm long.
     entries = _by_positions(None, {1: {"to": 7}, 2: {"to": 16}, 3: {"to": 21}})

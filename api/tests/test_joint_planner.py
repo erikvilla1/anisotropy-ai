@@ -464,6 +464,15 @@ def test_a_name_is_the_words_before_the_clause_that_describes_it():
     assert jp._name_only("is a paste") == "is a paste"  # nothing before the clause: left as written
 
 
+def test_a_step_given_by_half_its_length_is_stated_so_and_the_engine_doubles_it():
+    ask = "make step 1 of length 2c with c = 8 mm"
+    out = checked(plan(step("describe", ask, stated=[said("steps.1.half_length", "8", "mm")])), ask)
+    assert out.ok and "step 1: half length 8 mm, so 16 mm long" in out.steps[0]["line"], out.reasons
+    doubled = checked(plan(step("describe", ask, stated=[said("steps.1.length", "16", "mm")])), ask)
+    assert not doubled.ok and "16 is not a number the sentence writes" in doubled.reasons[0]
+    assert "steps.<n>.half_length" in {p["path"] for p in jp.joint_view(ask, held())["paths"]}
+
+
 def test_steps_given_by_positions_are_stated_as_written_and_the_engine_works_the_lengths_out():
     # amendment 12 (test values only): a joint dimensioned from the load-out adherend's full-load end, its steps as ranges; and one
     # whose steps are given by where each finishes. No length here is a number the sentence writes, and none is asked for.

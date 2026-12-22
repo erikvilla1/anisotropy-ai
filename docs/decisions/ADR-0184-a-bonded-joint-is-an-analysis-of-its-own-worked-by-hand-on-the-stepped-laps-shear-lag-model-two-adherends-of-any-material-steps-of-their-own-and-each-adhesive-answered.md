@@ -274,3 +274,11 @@ The step's line says how the question was read, after it ("(read as: the elastic
 **Decision.** The same two lines above the joint's headline, on the card and in the right column. The parts named are the adherends' moduli, the steps, the adhesive and the load.
 
 **Evidence.** `npx tsx --test tests/worked-with.test.ts`; `tests/browser/joint.spec.ts` plays a refused plan, then an approved one, and reads the lines come and go.
+
+## Amendment 20, 2026-12-22 (a step may be stated by half its length; not yet confirmed by the founder)
+
+**Context.** Textbooks and reports write an overlap as 2c and give c. A joint stated so was asked for its step length, which it had given, because a plan may state only numbers the sentence writes and must never double one.
+
+**Decision.** A description takes `steps.<n>.half_length`. The engine doubles it, as it multiplies out plies and subtracts positions, and the step's line shows both ("half length 8 mm, so 16 mm long"). A step is stated once: by its length, by half of it, or by positions.
+
+**Evidence.** `engine/tests/test_joint.py`, `api/tests/test_joint_planner.py`; one question more in the `joint` bank. The path and one sentence of the instructions are new to the model: a real-model check of the joint bank is owed.
