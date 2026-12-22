@@ -21,7 +21,7 @@ from typing import Any
 from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
 from anisotropy_engine.units import UNIT_SYSTEMS, to_si, units_of
 
-from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, decimal_points, plan_with, shown_numbers
+from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, decimal_points, plan_with, quotes_of, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, repair_digest
 from .proposals import _squash, line_load_unit
 from . import specialists, tool_list
@@ -424,6 +424,9 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         if not reasons:
             planned.append((index, tool, {"action": "describe", "stated": entries, "whole": whole}, quote))
 
+    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread)  # as a coupon's (ADR-0144 amendment 31)
+    if left:
+        out.reasons.append(left)
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
     if out.reasons:

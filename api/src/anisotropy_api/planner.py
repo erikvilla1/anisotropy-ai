@@ -40,7 +40,7 @@ from . import setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
 from .numbers_read import whole_numbers
 from .proposals import (_NUMBER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, PART_UNITS, UNREAD_REASONS, _angle_text, _layup_parts, _plain,
-                        _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, line_load_unit, numbers_written, turned_from_x, unit_named,
+                        _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, line_load_unit, lost_sign, numbers_written, turned_from_x, unit_named,
                         x_along_length)
 from .plate_proposals import CENTRE_ORIGIN, COSINE_WORDS
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
@@ -524,7 +524,32 @@ def reads_as_unit(text: str) -> bool:
     return bool(text.strip()) and len(text) <= MAX_QUOTE and (line_load_unit(text) is not None or unit_named(text.strip()) is not None)
 
 
-def _value_reasons(change: dict[str, Any], sentence: str) -> list[str]:
+# A strength in compression is a size: "F1c = -1200 MPa" is typed as 1200, and a compression test's load with no sign
+PLY_ROW = re.compile(r"ply_\d+")
+COMPRESSIVE_ROW = re.compile(r"own_F[12]c")
+# suction lifts the face, and a plate's pressure is positive where it presses: said beside its value, not of the face underneath
+SUCTION = re.compile(r"\bsuction\b")
+UNDERSIDE = re.compile(r"\b(?:under(?:side|neath)?|below|beneath|bottom|lower)\b")
+
+
+def _sign_reason(change: dict[str, Any], sentence: str, quote: str) -> str | None:
+    """Why a change's value has lost the sign the sentence gives it (ADR-0144 amendment 31): a number written only with a minus and given
+    without one, or a suction given as a pressing pressure. A force whose sense the step gives (tension, compression), a strength in
+    compression and a compression test's load are sizes, and their sign is the setup's."""
+    numbers = numbers_written(str(change.get("value")))
+    if len(numbers) != 1 or change.get("sense") is not None or COMPRESSIVE_ROW.fullmatch(str(change.get("key") or "")):
+        return None
+    if change.get("key") == "value" and "compress" in _plain(sentence):
+        return None
+    signed = lost_sign(numbers[0], quote, sentence)
+    if signed:
+        return f"the sentence writes {signed}, and the step gives {_written(numbers[0])}: copy the value with its sign"
+    if change.get("action") == "pressure" and numbers[0] > 0 and SUCTION.search(_plain(quote)) and not UNDERSIDE.search(_plain(quote)):
+        return f"the sentence gives {_written(numbers[0])} as a suction, which lifts the face: its value takes a minus sign"
+    return None
+
+
+def _value_reasons(change: dict[str, Any], sentence: str, quote: str = "") -> list[str]:
     """Why a change's value cannot be the sentence's: a number it does not write, a unit it does not write beside that number (a unit
     found anywhere in the sentence is not enough: the N of "2 kN" is not 2 N, the m of "2 mm" is not 2 m), or a value the sentence writes
     with a unit given with none (which the tools would read in the model's own units). A unit is read by what it means, not held to a
@@ -540,6 +565,9 @@ def _value_reasons(change: dict[str, Any], sentence: str) -> list[str]:
     if stray:
         reasons.append(f"{', '.join(stray)} is not a number the sentence writes; a value is copied as written and the tools convert it")
         return reasons
+    sign = _sign_reason(change, sentence, quote)
+    if sign:
+        return [sign]
     if unit is not None:
         if not str(unit).strip() or _squash(str(unit)) not in _squash(sentence):
             reasons.append(f"the unit {shown(unit, 'given')} is not written in the sentence")
@@ -1074,6 +1102,11 @@ def from_corner(question: str, sentence: str, content: dict[str, Any]) -> str:
     return PLACE_COORDINATE.sub(turn, question)
 
 
+def _names_the_axis_only(quote: str, plate: bool) -> bool:
+    """Whether words left unread say only which axis the ply angles count from ("the ply angles are counted from x"), and ask or set nothing else."""
+    return angle_reference(quote, plate) is not None and not (set(numbers_written(_plain(quote))) - {Decimal(0)}) and not ASK_WORDS.search(quote)
+
+
 def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
     """The model's answer judged against the sentence and the setup it was worked out on. A question asked back stands alone, with no
     step; otherwise every check below must pass, or the plan is not kept and each reason says which step failed and why. A sentence of
@@ -1116,6 +1149,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
     ran_at: int | None = None
     known: dict[str, Derived] = {}  # the plan's derived values so far, by name: a later one may take one of them by "@name"
     working: dict[int, str] = {}  # each derived value's line, by its step
+    counted = False  # whether a step has counted its ply angles from the axis the sentence names
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -1192,6 +1226,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                 elif turned is None:
                     refuse("the layup counted from x could not be turned into this page's count from y: write it ply by ply, as written")
                 else:
+                    counted = counted or reference is not None
                     if reference == "x":
                         working[index] = f"{value.strip()} counted from x is {turned} counted from y, as this page counts"
                     planned.append((index, tool, {"action": "layup", "value": turned}, quote, None))
@@ -1208,7 +1243,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             refuse(f"{named} is not a region of this model; it has {', '.join(sorted(regions)) or 'none'}")
             continue
         material = tool in ROW_TOOLS and change.get("key") == "library"  # an id's digits are its name ("as4-8552"), not a number written
-        value_reasons = [] if material or worked else _value_reasons(change, own)
+        value_reasons = [] if material or worked else _value_reasons(change, own, quote)
         if value_reasons == [TOO_LONG]:  # never the whole plan for one field it could not read: the step is left out and its words listed
             # in the engineer's own words (ADR-0144 amendment 12); the model's value is never shown
             if _plain(quote) not in {_plain(u["quote"]) for u in out.unread}:
@@ -1219,6 +1254,17 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             for reason in [*value_reasons, *([free] if free else [])]:
                 refuse(reason)
             continue
+        if tool in ROW_TOOLS and PLY_ROW.fullmatch(str(change["key"])) and not worked and (angle := _decimal(str(change.get("value")))) is not None:
+            # a ply's own angle is counted from the axis the sentence counts from, as a whole layup's is (ADR-0144 amendment 31)
+            reference = angle_reference(own, plate)
+            if reference == "both":
+                refuse("the sentence counts the ply angles from x and from y: the ply's angle cannot be read until it says which")
+                continue
+            counted = counted or reference is not None
+            if reference == "x":
+                turned = _angle_text(turned_from_x(angle))
+                working[index] = f"{_written(angle)} counted from x is {turned} counted from y, as this page counts"
+                change = {**change, "value": turned}
         if change.get("distribution") not in (None, "uniform") and not half_sine_said(sentence):
             refuse(f"the sentence does not give the pressure as a {shown(change['distribution'], 'distribution')}; a pressure is spread "
                    "that way only when the sentence says so")
@@ -1231,6 +1277,9 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                                   + " and ".join(f"{'xy'[slide - 1]} with the tilt about {'yx'[slide - 1]}" for slide in sorted(HEIGHT_TILT)
                                                  if HEIGHT_TILT[slide] in tilts))
         planned.append((index, tool, change, quote, None))
+
+    if counted:  # the words that only name the axis were read, by the steps they turned: never listed beside them as not read
+        out.unread = [u for u in out.unread if not _names_the_axis_only(u["quote"], plate)]
 
     # a coupon's test set by the plan is the first change, so the rows only that test shows are rows when they are set; it stands only when
     # the sentence names it or the plan's own rows give it (ADR-0144 amendment 20)
@@ -1252,14 +1301,13 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
         if not planned:
             out.reasons.append(no_step_reason(out.unread))
     left = None if out.reasons else asked_unplanned(own, list(out.quotes.values()), out.unread)
-    if left:
-        out.reasons.append(left)
     total = len(planned) + (len(SERVER_TOOLS) if ran_at is not None else 0)
     if total > MAX_STEPS:
         out.reasons.append(f"the plan has {total} steps with the checks the software adds; a plan has at most {MAX_STEPS}")
     out.reasons += run_leaves_out(out.unread, ran=ran_at is not None, changes=any(change is not None for _, _, change, _, _ in planned),
-                                  refused=bool(out.reasons))
+                                  refused=bool(out.reasons) or left is not None)
     if out.reasons:
+        out.reasons += [left] if left else []
         return out
 
     changes = [(index, change) for index, tool, change, _, _ in planned if change is not None]
@@ -1271,8 +1319,12 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             for refused in previewed.refused:
                 where = changes[refused["change"] - 1][0] if refused["change"] >= 1 else None
                 out.reasons.append(f"step {where}: {refused['reason']}" if where else refused["reason"])
+            out.reasons += [left] if left else []  # beside what the tools refuse, so the model's one more try answers both
             return out
         done, after = previewed.done, previewed.content
+    if left:
+        out.reasons.append(left)
+        return out
 
     kept: list[dict[str, Any]] = []
     lines = iter(done)
@@ -1302,8 +1354,12 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
 # The words that ask for a step of a plan: a run, an answer, a support or a load. Words that ask for one, quoted by no step and listed in
 # no unread words, were dropped by the model without a word: the plan is refused with them named, so the one more try plans them or says
 # why not (ADR-0144 amendment 25; a plate's pressure planned alone with its supports, its run and its answer left out, 2026-12-20)
-ASK_WORDS = re.compile(r"\b(?:run|re-run|rerun|solve|analy[sz]e|press|support|hold|clamp|pin|fix|restrain|give|report|find|compute|"
-                       r"calculate|plot|what\s+(?:is|are|will|would)|how\s+(?:much|far|many|large|big))\b", re.IGNORECASE)
+# The verbs among them, which ask only where their clause opens with one (`_asks_here`). "Tell me, for each ply, the stress" is one ask;
+# "pull test" and "load of 2 kN" name a thing, so "pull" and "load" ask only of something they are done to (ADR-0144 amendment 31)
+ASK_VERBS = (r"(?:run|re-run|rerun|solve|analy[sz]e|press|support|hold|clamp|pin|fix|restrain|give|report|find|compute|calculate|plot|"
+             r"determine|apply|put|add|remove|(?:tell|show)(?:\s+(?:me|us))?(?:\s*,[^,;:.?!\n]*,|\s*:)?|check\s+(?:whether|if|that|how)|"
+             r"(?:i|we)\s+need(?!\s+(?:to|you)\b|[^,;:.?!]*\breport\b)|(?:pull|push|load|set|change|make)(?=\s+(?:the|it|its|this|each|every|both|all|ply|plies|edge|on)\b))")
+ASK_WORDS = re.compile(rf"\b(?:{ASK_VERBS}|what\s+(?:is|are|will|would)|how\s+(?:much|far|many|large|big))(?!\w)", re.IGNORECASE)
 CLAUSE_END = re.compile(r"[,;:.?!]\s|[,;:?!]$|\.$|\s(?:and|then)\s", re.IGNORECASE)
 
 
@@ -1317,8 +1373,7 @@ LEAD_IN = re.compile(r"(?:(?:please|kindly|also|just|then|now|to|simply|finally|
 def _asks_here(sentence: str, found: re.Match[str]) -> bool:
     """Whether the asking word at `found` asks: a question's words always do; a verb does where its clause opens with it, or with only
     the words a request opens with."""
-    if not re.match(r"run|re-run|rerun|solve|analy[sz]e|press|support|hold|clamp|pin|fix|restrain|give|report|find|compute|calculate|plot",
-                    found.group(0), re.IGNORECASE):
+    if not re.match(rf"{ASK_VERBS}(?!\w)", sentence[found.start():], re.IGNORECASE):
         return True
     starts = [m.end() for m in CLAUSE_END.finditer(sentence, 0, found.start())]
     before = sentence[starts[-1] if starts else 0:found.start()].strip()
@@ -1326,11 +1381,37 @@ def _asks_here(sentence: str, found: re.Match[str]) -> bool:
     return LEAD_IN.fullmatch(before + " " if before else "") is not None
 
 
-def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str]]) -> str | None:
+def quotes_of(steps: list[Any]) -> list[str]:
+    """The words every step of a raw plan quotes, those of a step left out or answered elsewhere among them."""
+    return [s["quote"] for s in steps if isinstance(s, dict) and isinstance(s.get("quote"), str) and s["quote"].strip()]
+
+
+# The engineer's change of a stage that waits, said after the words it was planned from ("make it 4 plies instead of 2"): it may take the
+# place of an earlier word that sets something, so a plan that leaves that word out has dropped nothing (ADR-0144 amendment 31)
+_CHANGE: contextvars.ContextVar[str] = contextvars.ContextVar("a stage's change", default="")
+# the asking words a change does not take the place of unsaid: a run and a question
+STILL_ASKED = re.compile(r"(?:run|re-run|rerun|solve|analy[sz]e|give|report|find|compute|calculate|plot|determine|tell|show|check|i\s+need|we\s+need|what|how)\b",
+                         re.IGNORECASE)
+
+
+@contextlib.contextmanager
+def changed_by(change: str) -> Iterator[None]:
+    """A plan made again with the engineer's change, the last of its sentence's words."""
+    token = _CHANGE.set(change)
+    try:
+        yield
+    finally:
+        _CHANGE.reset(token)
+
+
+def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str]], answered: tuple[re.Pattern[str], ...] = ()) -> str | None:
     """Why a plan leaves out words that ask for a step: each word asking for one (`ASK_WORDS`) has its clause, up to the next comma, "and" or
-    full stop, taken in part by a step's quote or the words the plan lists as not read; otherwise that clause is named, once each."""
+    full stop, taken in part by a step's quote or the words the plan lists as not read; otherwise that clause is named, once each. `answered` are the asks
+    the plan's run answers in the server's own words, with no step of their own (a repair's verdict)."""
     spans = [span for words in [*quotes, *(u["quote"] for u in unread)] if (span := _span_of(words, sentence))]
     left: list[str] = []
+    change = _CHANGE.get().strip().rstrip(".")
+    changed = sentence.rfind(decimal_points(change)) if change else 0  # where the change begins; what is set before it may be replaced by it
     reached = 0  # where the last clause looked at ends: a second asking word inside it ("report how far") is the same clause
     for found in ASK_WORDS.finditer(sentence):
         if found.start() < reached:
@@ -1348,7 +1429,11 @@ def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str
         if any(start < stop and found.start() < end for start, end in spans):  # a step or the words not read take some of the clause
             continue
         clause = sentence[found.start():stop].strip()
-        if clause and clause not in left:
+        if re.match(r"\w+\s+(?:no|nothing)\b", clause, re.IGNORECASE):  # "put no force on it" asks for no step
+            continue
+        if found.start() < changed and not STILL_ASKED.match(clause):
+            continue
+        if clause and clause not in left and not any(p.search(_plain(clause)) for p in answered):
             left.append(clause)
     if not left:
         return None

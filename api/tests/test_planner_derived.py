@@ -101,7 +101,7 @@ def case_share(case: str) -> dict:
     return {"cases": THICKNESSES, "case": case, "question": None, "unread": [],
             "steps": [with_derived("stack", "six plies of equal thickness", derived("share", case, "six plies of equal thickness"),
                                    key="ply_thickness"),
-                      step("run", "Solve it")]}
+                      step("run", "Solve it"), step("answer", "tell me the stress", question="What is the stress?")]}
 
 
 def test_each_case_of_several_totals_works_out_its_own_share_though_one_total_ends_another():

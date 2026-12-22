@@ -961,6 +961,7 @@
    },
    "source": "which adhesive to keep at the load stated, ADR-0184 amendment 15, 2026-12-18"
   },
-    {"ask": "is it still elastic at twice the load?", "kind": "yes-no", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "opens": "No", "heading": "No, it is not elastic at 500 N/mm, 2 × the load", "never": ["safe", "strong enough"]}, "source": "the audit of the workspace AI, a load named in the question, 2026-12-21"}
+    {"ask": "is it still elastic at twice the load?", "kind": "yes-no", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "opens": "No", "heading": "No, it is not elastic at 500 N/mm, 2 × the load", "never": ["safe", "strong enough"]}, "source": "the audit of the workspace AI, a load named in the question, 2026-12-21"},
+    {"ask": "make the bondline 0.02 in and each step 12 mm, then tell me the largest shear stress", "kind": "change", "style": "units", "page": "joint", "route": "joint-plan", "offline": "joint-help", "source": "the audit of the workspace AI, two units in one sentence, 2026-12-21 (ADR-0144 amendment 31)", "live": {"plan": {"state": "proposed", "has": ["describe", "answer"]}, "judge": "The describe step states the bondline as 0.02 in and every step as 12 mm, each with the unit written beside it, and the answer step asks for the largest shear stress (peak)."}}
  ]
 }
