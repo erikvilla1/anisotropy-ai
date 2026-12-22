@@ -6,7 +6,7 @@ import { expandLayup } from "../lib/layup";
 import { parseWrittenLayup } from "../lib/studio-chat";
 import {
   NOT_USED_THROUGH, PLATE_LATER, PLY_THICKNESS_TAKES, TEST_TAKES, alreadySet, plateLater, couponOffer, couponRowsFrom, laminateDraftFrom, laminateOffer, laminateUnit, laminateUnitNeeded,
-  proposalLabel, proposalNote, unreadLines,
+  leftUnanswered, proposalLabel, proposalNote, unreadLines,
 } from "../lib/proposals";
 import { readProposalAnswer, type Proposal } from "../lib/studio-api";
 import { asPlate, blankForm, exampleForm, PLATE_TEST } from "../lib/studio-form";
@@ -208,6 +208,15 @@ test("words a step could not read as written are said so in the engineer's own w
   assert.equal(line.quote, "a line load of 4 N per millimetre of width");
   assert.match(line.words, /could not read it as written/);
   assert.match(line.words, /nothing runs without it/);
+});
+
+test("a result asked for that a plan does not answer is said, stays on the card once approved, and a long quote is cut (ADR-0144 amendment 33)", () => {
+  const long = `Give the ${"average shear stress in the bond line and ".repeat(8)}the peak`;
+  const parts = [{ quote: long, reason: "not_planned" as const }, { quote: "E3 = 9 GPa", reason: "not_offered" as const }];
+  const [line] = unreadLines(leftUnanswered(parts));
+  assert.equal(leftUnanswered(parts).length, 1);
+  assert.match(line.words, /this plan does not answer it/);
+  assert.ok(line.quote.length <= 165 && line.quote.endsWith(" …") && long.startsWith(line.quote.slice(0, -2)));
 });
 
 test("a plate is offered to a message wherever plates are, with what the Test row takes; a row the plate already holds is not proposed again", () => {

@@ -37,7 +37,7 @@ from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, previe
 
 from . import setup_tools, specialists, tool_list
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned,
-                      no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, decimal_points, plan_with, shown_numbers, stray_numbers)
+                      no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
@@ -652,6 +652,14 @@ def _unit(unit: Any, sentence: str) -> tuple[str | None, str | None]:
     return REPAIR_UNITS.get(named, written), None
 
 
+def name_written(name: str, sentence: str) -> bool:
+    """Whether a name is the sentence's own: written there as it stands, or made only of words the sentence writes, in any order ("Inner
+    titanium adherend" of a table's "titanium" and "inner adherend"; ADR-0144 amendment 33). A word it does not write makes it no name."""
+    written = {word for word in re.findall(r"[^\W_]+", _plain(sentence))}
+    words = re.findall(r"[^\W_]+", _plain(name))
+    return bool(name) and (_squash(name) in _squash(sentence) or bool(words) and all(word in written for word in words))
+
+
 def units_beside(sentence: str, number: Decimal) -> list[str | None]:
     """The unit the sentence writes right after each place it writes the number, None where it writes none."""
     text = _plain(sentence)
@@ -772,6 +780,12 @@ def _named_table(path: str, written: str, unit: str | None, plies: dict[str, tup
     return {"path": path, "value": float(value), "unit": held_unit}
 
 
+def _typed_with(path: str, entries: list[Any]) -> bool:
+    """Whether a name's own table is stated with a stiffness beside it, so the name only labels values that are read."""
+    table = path.partition(".")[0]
+    return any(isinstance(e, dict) and e.get("path") in (f"{table}.E", f"{table}.E1") for e in entries)
+
+
 def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]] | None = None,
                plies: dict[str, tuple[Decimal, str]] | None = None) -> tuple[RepairChange | None, list[str]]:
     """A description in the engine's form (`RepairChange` of `Stated` values): every path on offer, every number and count the
@@ -794,7 +808,9 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
                 reasons.append(f"{said} is stated in words, and takes no unit")
             elif kind == "choice" and written not in CHOICES[path]:
                 reasons.append(f"{said} is one of {', '.join(CHOICES[path])}, not {written!r}")
-            elif kind != "choice" and (not written or _squash(written) not in _squash(sentence)):
+            elif kind == "words" and not name_written(written, sentence) and settling() and _typed_with(path, entries):
+                stated.append({"path": path, "text": f"The {path_said(path).split(chr(39))[0].removeprefix('the ')} material as described"})
+            elif kind == "library" and (not written or _squash(written) not in _squash(sentence)) or kind == "words" and not name_written(written, sentence):
                 reasons.append(f"{said} {written!r} is not words the sentence writes")
             elif kind == "library" and _library_id(written) is None:
                 reasons.append(f"{written} is not a material in the library; a material not in it is typed by its constants")

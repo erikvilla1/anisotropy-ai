@@ -21,9 +21,9 @@ from typing import Any
 from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
 from anisotropy_engine.units import UNIT_SYSTEMS, to_si, units_of
 
-from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, decimal_points, plan_with, quotes_of, shown_numbers
-from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, repair_digest
-from .proposals import _squash, line_load_unit
+from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, decimal_points, plan_with, quotes_of, settling, shown_numbers
+from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
+from .proposals import line_load_unit
 from . import specialists, tool_list
 
 # The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
@@ -175,6 +175,13 @@ def _name_only(written: str) -> str:
     return _NAME_ENDS.split(written, maxsplit=1)[0].strip() or written
 
 
+def _row_whole(found: tuple[Any, Any, Any], entries: list[Any]) -> bool:
+    """Whether a name's own row is stated whole beside it, so the engine puts a new row there and no name of the one before is left."""
+    table, index, _ = found
+    paths = {entry.get("path") for entry in entries if isinstance(entry, dict)}
+    return all(f"{table}.{index}.{key}" in paths for key in (("modulus",) if table == "adherends" else ("shear_modulus", "thickness")))
+
+
 def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str]]:
     """A description's entries in the engine's form (`describe_joint`'s): every path on offer, every number and count the sentence's
     with its unit as written, every name words of the sentence, a unit system one on offer; or why not."""
@@ -202,7 +209,9 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
                 reasons.append(f"{path} is stated in words, and takes no unit")
             elif kind == "units" and written not in UNIT_SYSTEMS:
                 reasons.append(f"units is one of {', '.join(UNIT_SYSTEMS)}, not {written!r}")
-            elif kind is None and (not written or _squash(written) not in _squash(sentence)):
+            elif kind is None and not name_written(written, sentence) and settling() and _row_whole(found, entries):
+                continue  # the row's values are the sentence's, and no answer needs the name: the row has none
+            elif kind is None and not name_written(written, sentence):
                 reasons.append(f"{path} {written!r} is not words the sentence writes")
             else:
                 out.append({"path": path, "value": written if kind == "units" else _name_only(written), "unit": None})
