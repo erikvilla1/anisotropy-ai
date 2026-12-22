@@ -14,6 +14,12 @@ and holds at most a yielded zone at its start, an elastic middle and a yielded z
 is known, zone lengths and all, from the strains at its two ends (`_Span`), and the lap from the strains at every step boundary, fixed
 by one equation each: the outer adherend's force at the end of a step is the force at the start of the next.
 
+Adherends that shear through their thickness (`Step.adherend_m_per_pa`) lag the adhesive by the same stress, so the slip between them
+is the adhesive's and theirs. Past the yield the stress holds and their part holds with it, and only the adhesive's strain grows. With r
+the lag over the adhesive's own flexibility, the slip over its value at the yield is h = (|g| / ge + r) / (1 + r) there, and h obeys the
+equation above in the strain's place with the lambda of `step_constants`. A step is solved in h, and joined to the next in the
+adhesive's own strain, which runs on from one step to the next.
+
 The load is found for the largest strain, not the strain for the load: past its yield the load of a short lap stops rising while its
 strain goes on. The largest strain is raised from the elastic limit to the strain wanted, the boundary that holds it found on the way.
 The stress and the strain are those of a load that only rises: nothing is said of what is left when it is taken off. Not covered:
@@ -160,7 +166,10 @@ class YieldingLap:
 
     def strain(self, k: int, x: float) -> float:
         """The adhesive's shear strain in step k, at x from the step's middle."""
-        return self._place(k, x)[0] * self.adhesive.elastic_strain
+        slip, lag = self._place(k, x)[0], _lag(self.steps[k], self.adhesive)
+        if lag and abs(slip) > 1:
+            slip = math.copysign(1 + (abs(slip) - 1) * (1 + lag), slip)
+        return slip * self.adhesive.elastic_strain
 
     def shear(self, k: int, x: float) -> float:
         """The adhesive's shear stress (Pa) there: elastic up to its strength, which it holds past its yield."""
@@ -216,6 +225,16 @@ class YieldingLap:
         return [(low, high) for low, high in zones]
 
 
+def _lag(step: Step, adhesive: Adhesive) -> float:
+    """The adherends' shear through their thickness over the adhesive's own: r of the module's words."""
+    return step.adherend_m_per_pa * adhesive.shear_modulus_pa / adhesive.thickness_m
+
+
+def _slip(strain: float, lag: float) -> float:
+    """The slip between the adherends over its value at the yield, from the adhesive's strain over its elastic one."""
+    return strain if not lag or abs(strain) <= 1 else math.copysign(1 + (abs(strain) - 1) / (1 + lag), strain)
+
+
 class _System:
     """The lap's equations in the scaled strains at its step boundaries and the load over the adhesive's strength (m)."""
 
@@ -223,10 +242,11 @@ class _System:
         self.steps, self.adhesive = steps, adhesive
         lam, share = np.array([step_constants(step, adhesive, 1.0) for step in steps]).T
         self.share, self.weight = share, 1 / lam  # the outer adherend's share of the load, and its force for one unit of slope
+        self.lags = [_lag(step, adhesive) for step in steps]
         self.lengths = lam * np.array([step.length_m for step in steps])
 
     def residual(self, g: np.ndarray, load: float) -> tuple[np.ndarray, list[_Span]]:
-        spans = [_span(float(g[k]), float(g[k + 1]), float(length)) for k, length in enumerate(self.lengths)]
+        spans = [_span(_slip(float(g[k]), self.lags[k]), _slip(float(g[k + 1]), self.lags[k]), float(length)) for k, length in enumerate(self.lengths)]
         begin = self.share * load + self.weight * np.array([span.slope_a for span in spans])
         finish = self.share * load + self.weight * np.array([span.slope_b for span in spans])
         return np.concatenate([begin, [load]]) - np.concatenate([[0.0], finish]), spans
@@ -237,6 +257,9 @@ class _System:
         out = np.zeros((m + 1, m + 2))
         for k, span in enumerate(spans):
             aa, ab, ba, bb = (self.weight[k] * value for value in span.tangent())
+            if self.lags[k]:  # the slopes with the adhesive's strain, of which the slip past the yield is a part
+                da, db = (1 / (1 + self.lags[k]) if abs(value) > 1 else 1.0 for value in (span.a, span.b))
+                aa, ab, ba, bb = aa * da, ab * db, ba * da, bb * db
             out[k, k] += aa
             out[k, k + 1] += ab
             out[k + 1, k] -= ba

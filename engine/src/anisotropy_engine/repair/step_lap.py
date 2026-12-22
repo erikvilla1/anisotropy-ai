@@ -15,6 +15,13 @@ outer adherend would carry if both strained alike. The solution in a step is fix
 is continuous from one step to the next because both displacements are, which gives one linear equation per boundary between
 steps: a tridiagonal system for the boundary forces.
 
+The adherends of a composite also shear through their thickness, which spreads the load and lowers the peaks. Where their transverse
+shear moduli are given (`with_adherend_shear`), the shear stress is taken to fall evenly from the bond to each adherend's far face, as it
+must where the stress along the adherend is even through it. The adherend's mean displacement then lags its bonded face by tau t / (3 Gt),
+so a third of each thickness shears in series with the adhesive (MIL-HDBK-17-3F, volume 3, 6.2.3.4.4):
+
+    G / eta  becomes  1 / (eta / G + to / (3 Gto) + ti / (3 Gti))
+
 The model is elastic. Its strength is the load at which the largest shear stress reaches the adhesive's shear strength, which
 for a ductile adhesive is the start of yielding, well below failure; `long_overlap_strength` is the closed-form strength of
 a bond between two uniform adherends with an elastic-plastic adhesive (Hart-Smith, NASA CR-112235, 1973).
@@ -25,7 +32,7 @@ any change across the width. SI throughout: m, Pa, N/m.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -92,7 +99,8 @@ class Adhesive:
 class Step:
     """One step of the lap, with each adherend's thickness (m) and modulus along the load (Pa) in it. `layer_m_per_pa` is a
     layer that shears in series with the adhesive under this step, its thickness over its shear modulus (m/Pa): the resin
-    cast into a repair's pocket (ADR-0199), none unless said."""
+    cast into a repair's pocket (ADR-0199), none unless said. `adherend_m_per_pa` is the same for the adherends' own shear through
+    their thickness (`with_adherend_shear`), none unless said."""
 
     length_m: float
     outer_thickness_m: float
@@ -100,6 +108,7 @@ class Step:
     inner_thickness_m: float
     inner_modulus_pa: float
     layer_m_per_pa: float = 0.0
+    adherend_m_per_pa: float = 0.0
 
     def __post_init__(self):
         for value, name in ((self.length_m, "length"), (self.outer_thickness_m, "outer thickness"), (self.outer_modulus_pa, "outer modulus"),
@@ -108,6 +117,9 @@ class Step:
         layer = self.layer_m_per_pa
         if isinstance(layer, bool) or not isinstance(layer, (int, float)) or not math.isfinite(layer) or layer < 0:
             raise ValueError(f"A step's layer in series with the adhesive must be finite and not negative, got {layer!r}")
+        lag = self.adherend_m_per_pa
+        if isinstance(lag, bool) or not isinstance(lag, (int, float)) or not math.isfinite(lag) or lag < 0:
+            raise ValueError(f"The adherends' shear through their thickness must be finite and not negative, got {lag!r}")
 
     @property
     def outer_stiffness(self) -> float:
@@ -118,12 +130,28 @@ class Step:
         return self.inner_modulus_pa * self.inner_thickness_m
 
 
+ADHEREND_SHARE = 1 / 3  # of each adherend's thickness, the part that shears as the bond does: a shear stress that falls evenly to nothing
+
+
+def with_adherend_shear(steps: list[Step], outer_shear_pa: list[float], inner_shear_pa: list[float], share: float = ADHEREND_SHARE) -> list[Step]:
+    """The same steps with their adherends shearing through their thickness: each step's transverse shear moduli, outer and inner (Pa), and
+    the share of each thickness that shears in series with the adhesive, a third unless said."""
+    if len(outer_shear_pa) != len(steps) or len(inner_shear_pa) != len(steps):
+        raise ValueError("Each step has one transverse shear modulus for each adherend")
+    if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 < share <= 1:
+        raise ValueError(f"The share of an adherend's thickness that shears with the bond must be above 0 and at most 1, got {share!r}")
+    return [replace(step, adherend_m_per_pa=share * (step.outer_thickness_m / _positive(outer, "An outer adherend's transverse shear modulus")
+                                                     + step.inner_thickness_m / _positive(inner, "An inner adherend's transverse shear modulus")))
+            for step, outer, inner in zip(steps, outer_shear_pa, inner_shear_pa, strict=True)]
+
+
 def step_constants(step: Step, adhesive: Adhesive, load_n_per_m: float) -> tuple[float, float]:
     """lambda (1/m) of a step, and P (N/m): the force the outer adherend carries where the two adherends strain alike. A
     layer in series with the adhesive (`Step.layer_m_per_pa`) adds its thickness over its shear modulus to the adhesive's:
-    the same shear stress passes through both, and their slips add."""
+    the same shear stress passes through both, and their slips add. The adherends' shear through their thickness
+    (`Step.adherend_m_per_pa`) adds to them the same way."""
     so, si = step.outer_stiffness, step.inner_stiffness
-    layer = step.layer_m_per_pa
+    layer = step.layer_m_per_pa + step.adherend_m_per_pa
     shear = adhesive.shear_modulus_pa / adhesive.thickness_m if layer == 0 else 1 / (adhesive.thickness_m / adhesive.shear_modulus_pa + layer)
     lam = math.sqrt(shear * (1 / so + 1 / si))
     return lam, load_n_per_m * so / (so + si)
