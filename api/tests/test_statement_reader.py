@@ -10,7 +10,7 @@ import pytest
 from schema_limits import assert_within_limits
 from statement_readings import COPIED, FULL, ask, copied, full, layup, load, material, place, ply, reading, size, support
 
-from anisotropy_api import specialists, statement_reader
+from anisotropy_api import reading_setup, specialists, statement_reader
 from anisotropy_api.layup_code import NotACode, expanded, same_code
 from anisotropy_api.statement_reader import FIELDS, judge
 from anisotropy_api.statement_words import number, says, unit, writes
@@ -265,3 +265,20 @@ def test_a_statement_of_no_plate_is_answered_so_with_one_call():
     assistant = Scripted(reading(kind="other"))
     made = statement_reader.make_reading(assistant, "a wing of 5 m", [])
     assert made.state == "refused" and made.reason == statement_reader.NOT_A_PLATE and len(assistant.views) == 1
+
+
+def test_what_the_first_real_reading_left_unsaid():
+    """Three gaps the first run with a real model showed: a statement whose only condition is no static load still has no load; a layup
+    named by its class alone leaves the thickness open; and a density in a unit not known stops nothing static."""
+    raw = full()
+    raw["loads"], raw["not_static"] = [], ["A uniform pressure of 2 kPa"]
+    assert [f["code"] for f in judge(raw, FULL)[0]["fields"]["loads"]["flags"]] == ["not_static", "loads_missing"]
+    raw = full()
+    raw["sizes"] = raw["sizes"][:2]
+    raw["layups"] = [layup("eight plies", "", form="class")]
+    assert "thickness_missing" in [f["code"] for f in judge(raw, FULL)[0]["fields"]["size"]["flags"]]
+    raw = full()
+    raw["material"] = [material("", "words", ("E1", "140", "GPa"), ("E2", "10", "GPa"), ("G12", "5", "GPa"), ("nu12", "0.3", ""),
+                                ("density", "2", "kPa s2/m2"), quote="E1 = 140 GPa")]
+    shown = judge(raw, FULL)[0]
+    assert shown["fields"]["units"]["state"] == "read" and reading_setup.built(shown).ready

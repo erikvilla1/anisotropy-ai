@@ -407,6 +407,29 @@ class _Builder:
         z = value if start == "middle" else value - whole / 2 if start == "bottom" else whole / 2 - abs(value)
         return {"z": float(self.to(z, "length"))}
 
+    # ---- the drawing beside it
+
+    def picture(self) -> dict[str, Any] | None:
+        """The plate as the card draws it, on the statement's own axes: its two sides, how each edge is held, where 0° runs, each ply's
+        angle and what loads it. What is not read yet is left out; None with no size."""
+        x, y = self.setup.get("x"), self.setup.get("y")
+        if not x or not y or self.setup.get("round"):
+            return None
+        self.x, self.y = Decimal(x["si"]), Decimal(y["si"])
+        edges = dict.fromkeys(("x_low", "x_high", "y_low", "y_high"), "free")
+        asked = list(self.out.needs)
+        for support in self.setup["supports"]:
+            for region in self.edges(support["where"]):
+                side = next((name for name, regions in SIDES.items() if regions == (region,)), "")
+                if side in edges:
+                    edges[side] = "clamped" if support["rotation"] == "held" and support["deflection"] == "held" else \
+                        "supported" if support["deflection"] == "held" else "guided" if "held" in (support["normal"], support["along"]) else edges[side]
+        self.out.needs = asked  # an edge that cannot be told is asked about by the setup, not by the drawing
+        return {"x": x["text"], "y": y["text"], "ratio": round(float(self.x / self.y), 4), "edges": edges, "zero": self.setup.get("zero"),
+                "plies": (self.setup.get("layup") or {}).get("plies", []), "clockwise": self.setup.get("positive") == "clockwise",
+                "hole": bool(self.setup.get("hole")),
+                "loads": [{k: load[k] for k in ("quantity", "component", "on", "sense", "shape")} for load in self.setup["loads"]]}
+
     # ---- all of it
 
     def build(self) -> Built:
@@ -495,5 +518,5 @@ def steps_of(made: Built) -> list[dict[str, Any]]:
 def card(reading: dict[str, Any], choices: dict[str, str] | None = None) -> dict[str, Any]:
     """The reading as the card shows it: with whether it can be confirmed, and what stands in the way or is left out."""
     made = built(reading, choices)
-    return {**reading, "ready": made.ready, "needs": made.needs, "cannot": made.cannot, "left": made.left,
+    return {**reading, "picture": _Builder(reading).picture() if reading["kind"] == "plate" else None, "ready": made.ready, "needs": made.needs, "cannot": made.cannot, "left": made.left,
             "answers": [answer["question"] for answer in made.answers], "choices": dict(choices or {})}

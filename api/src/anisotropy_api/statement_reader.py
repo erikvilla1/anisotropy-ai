@@ -353,6 +353,8 @@ class _Judge:
         layups = self.raw["layups"]
         if not layups:
             shown.flag("layup_missing", "The plies are not in the words. What is the layup?", "missing")
+            if not self.setup.get("thickness") and not self.setup.get("ply_thickness"):
+                self._no_thickness()
             return
         made: list[dict[str, Any]] = []
         for n, entry in enumerate(layups):
@@ -370,6 +372,11 @@ class _Judge:
                            **({"key": "layup", "options": [(str(k), m["name"]) for k, m in enumerate(made)]} if made else {}))
         elif made:
             self.setup["layup"] = made[0]
+        if not made and not self.setup.get("thickness") and not self.setup.get("ply_thickness"):
+            self._no_thickness()
+
+    def _no_thickness(self) -> None:
+        self.shown["size"].flag("thickness_missing", "No thickness is in the words, for a ply or for the plate. How thick is one ply?", "missing")
 
     def _stack(self, entry: dict[str, Any], shown: Shown, what: str) -> dict[str, Any] | None:
         written = entry["written"].strip()
@@ -460,7 +467,7 @@ class _Judge:
                 self.shown["size"].flag("thickness_differs", f"{len(stack.plies)} plies make {_mm(total)}, and the statement says the plate is "
                                         f"{stated['text']}. Which should I use?", key="thickness", options=[("plies", "The plies"), ("stated", stated["text"])])
         if total is None and stated is None and not self.setup.get("ply_thickness"):
-            self.shown["size"].flag("thickness_missing", "No thickness is in the words, for a ply or for the plate. How thick is one ply?", "missing")
+            self._no_thickness()
         elif total is None and len(single) > 1 and not all(p["only_for"] for p in single):
             self.shown["size"].flag("several", f"The statement gives several ply thicknesses: {'; '.join(p['text'] for p in single)}. Which one should I set up?")
 
@@ -639,7 +646,7 @@ class _Judge:
         asked = {entry["quantity"] for entry in self.raw["asks"]}
         if not kept and asked and asked <= NO_LOAD and not self.plate:
             shown.line("None needed: only the laminate's own constants are asked")
-        elif not kept and not self.raw["not_static"]:
+        elif not kept:
             shown.flag("loads_missing", "No load is in the words. What acts on the plate?", "missing")
 
     def _change(self, ends: dict[str, Quantity], shown: Shown, kept: list[dict[str, Any]]) -> None:
@@ -744,6 +751,9 @@ class _Judge:
             shown.line(entry["name"] or "Material", entry["quote"] or entry["name"])
             sizes: dict[str, dict[str, Any]] = {}
             for p in entry["properties"]:
+                if p["role"] in ("density", "other") and p["unit"].strip() and unit(p["unit"].strip()) is None:
+                    shown.line(f"{p['role']} {p['value']} {p['unit']}", "")  # nothing static needs it, so its unit is not asked about
+                    continue
                 got = self.quantity(p, p["role"], "material")
                 if got is None:
                     continue

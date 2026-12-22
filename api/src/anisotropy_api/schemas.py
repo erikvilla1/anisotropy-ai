@@ -2424,10 +2424,12 @@ class ReadingOutput(Contract):
 
 
 class ReadingConfirmed(Contract):
-    """A confirmed reading: the project its setup was kept as, and the plan on it that checks, runs and answers."""
+    """A confirmed reading: the project its setup was kept as, and the plan on it that checks, runs and answers, with the digest of the
+    setup it was made on (`base`), which its approval names."""
 
     project: str
     plan: str
+    base: str
     run_id: str | None = None
 
 

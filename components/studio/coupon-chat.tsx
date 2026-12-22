@@ -47,6 +47,7 @@ import { panel, panelOfKey, panelOfStep, panelToFix, type PanelId } from "@/lib/
 import { tab, TAB_OF_STEP, tabOfKey, tabToFix, type TabId } from "@/lib/model-tree";
 import { revealPanel, showPanel } from "@/components/workspace/panels/step-panel";
 import { takeHandoff } from "@/lib/handoff";
+import { takeConfirmed } from "@/lib/reading";
 import { hasWork, isUuid, projectOfRecord, uploadOf } from "@/lib/project-store";
 import { saysMore, TARGET_TITLES } from "@/lib/work-intent";
 import { SwitchAsk } from "@/components/workspace/switch-ask";
@@ -277,6 +278,14 @@ export function CouponChat({ apiBaseUrl, onSwitch }: {
     const name = remembered(RUN_BY_KEY);
     const start: StudioForm = { ...formRef.current, filled_by: formRef.current.filled_by || name, date: formRef.current.date || today() };
     setForm(start);
+    // a reading confirmed in the start box (ADR-0233): its plan is approved and under way, shown on its card as one approved here
+    const confirmed = takeConfirmed(tabStorage(), projectRef.current.id);
+    if (confirmed) {
+      if (confirmed.job) { planJobs.current.add(confirmed.job.job_id); runner.follow(confirmed.job); }
+      add({ role: "user", text: confirmed.statement }, { role: "assistant", kind: "plan", said: confirmed.statement,
+        flow: { ...newFlow(confirmed.plan), stage: "approved", job: confirmed.job?.job_id ?? null, blocked: confirmed.blocked } });
+      return;
+    }
     const tensionRows = ["library", "ply_1", "own_name"].some((key) => (start[key] ?? "").trim()); // the tension screen names the test itself
     if (simpleRef.current ? tensionRows : start.test) {
       add({ role: "assistant", kind: "text", stage: false, title: restored ? "Picked up where you left off" : "Picked up from the panels", // the project's, also when a past run opens with the page

@@ -130,6 +130,12 @@ export function PlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, onUsual
       // a question of a value at a place ("the stress concentration factor at the hole") is read as a place and answered by the API's
       // reader from the run's stored result (ADR-0181 amendment 1); anything else, or a place not read, is answered in words as before
       const runId = flow.job;
+      // an answer of a confirmed reading names the place and the quantity it reads, so no model is asked where it is (ADR-0233)
+      if (answerStep.read && apiBaseUrl && runId) {
+        readPlace(apiBaseUrl, runId, answerStep.read.place, answerStep.read.quantity)
+          .then((read) => given(placeStepAnswer(placeShown(read)))).catch(() => inWords());
+        continue;
+      }
       const atPlace = placeAsked(question, answerStep.quote); // the place's numbers as the engineer wrote them (ADR-0181 amendment 5)
       if (!apiBaseUrl || !runId || !asksPlace(atPlace)) { void inWords(); continue; }
       readResultRequest(apiBaseUrl, resultOffer(results, atPlace, null))

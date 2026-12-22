@@ -10,6 +10,7 @@ import type { WingAnswer, WingDescription, WingFeCheck, WingShape } from "./wing
 import type { PartRepair, PartRepairAsk, PartRepairJob } from "./part-repair";
 import type { PlyChange, WingChangePreview } from "./wing-chat";
 import type { Checklist, StudioValues } from "./studio-form";
+import { readReading, type Reading } from "./reading";
 import { readQARecord, type QARecord } from "./qa";
 import { readShapeParts, type ModelDownload, type ShapeParts } from "./model-shape";
 import { readSuggestion, type Suggestion } from "./result-suggestion";
@@ -1265,7 +1266,9 @@ export type AssistantInfo = { proposes: boolean; provider: string | null; model:
   plates_on_model?: boolean;
   /** a statement that names no section starts on the one model, with no pick of a section (ADR-0206 amendment 33); absent or false,
    * the three sections are offered as before */
-  start_on_model?: boolean };
+  start_on_model?: boolean;
+  /** whether a stated plate problem is read into fields the engineer confirms before it is set up (ADR-0233) */
+  readings?: boolean };
 
 const isText = (v: unknown): v is string => typeof v === "string";
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
@@ -1471,7 +1474,9 @@ export type PlanStep = { n: number; role: PlanRole; tool: string; line: string; 
   /** a part's solve the page asks once for each value listed (ADR-0171 amendment 7), held as the server wrote it */
   sweep?: PartSweep;
   /** a part's solve the page asks as buckling (ADR-0171 amendment 11): the setup sent with its analysis set to buckling */
-  analysis?: "buckling" };
+  analysis?: "buckling";
+  /** the place and the quantity an answer of a confirmed reading reads (ADR-0233), so it is read with no model */
+  read?: { place: Record<string, unknown>; quantity: string } };
 /** What a plan plans on: a coupon's or a plate's setup, a wing project, the repair the page holds (ADR-0144, step 5), a first draft of a
  * part from one sentence, made on the CAD page only once applied there (ADR-0163), or any part read from a STEP file, with its map and
  * setup as the part's page holds them (ADR-0171, ADR-0172). */
@@ -1522,7 +1527,9 @@ function readPlanStep(value: unknown): PlanStep | null {
     ...(isObject(value.design) ? { design: value.design } : {}), ...(value.tool === "repair" && isObject(value.repair) ? { repair: value.repair } : {}),
     ...(value.tool === "solve" && value.mesh_study === true ? { mesh_study: true } : {}),
     ...(value.tool === "solve" && isObject(value.sweep) ? { sweep: value.sweep as PartSweep } : {}),
-    ...(value.tool === "solve" && value.analysis === "buckling" ? { analysis: "buckling" as const } : {}) };
+    ...(value.tool === "solve" && value.analysis === "buckling" ? { analysis: "buckling" as const } : {}),
+    ...(value.tool === "answer" && isObject(value.read) && isObject(value.read.place) && isText(value.read.quantity)
+      ? { read: { place: value.read.place, quantity: value.read.quantity } } : {}) };
 }
 
 /** A plan as the API answers it, checked: its id, sentence and state are needed, and its project unless it plans on a repair, a part or
@@ -1609,6 +1616,29 @@ export async function reportPlanStep(apiBase: string, project: string, plan: str
 /** True when an answer means there is no planner here and the page reads the sentence as before: no such route (404), or an API that
  * keeps no projects (`noProjectStore`). */
 export const noPlanner = (error: unknown): boolean => noProjectStore(error) || (error instanceof StudioError && error.status === 404);
+
+/** A stated problem read into fields for the engineer to confirm (ADR-0233), with what they added after a reading of it. */
+export async function readStatement(apiBase: string, statement: string, added: readonly string[] = [], signal?: AbortSignal): Promise<Reading> {
+  return knownReading(await call(`${base(apiBase)}/v1/workspace/readings`, { method: "POST", headers, body: JSON.stringify({ statement, added }), signal }, "the reading"));
+}
+
+/** The engineer's pick among a reading's own choices, taken by the server's code with no model. */
+export async function chooseInReading(apiBase: string, id: string, choices: Record<string, string>, signal?: AbortSignal): Promise<Reading> {
+  return knownReading(await call(`${base(apiBase)}/v1/workspace/readings/${encodeURIComponent(id)}/choices`, { method: "POST", headers, body: JSON.stringify({ choices }), signal }, "the reading"));
+}
+
+/** A reading confirmed: the project its setup was kept as and the plan on it to approve, with the digest it was made on. */
+export async function confirmReading(apiBase: string, id: string, signal?: AbortSignal): Promise<{ project: string; plan: string; base: string }> {
+  const payload = await call(`${base(apiBase)}/v1/workspace/readings/${encodeURIComponent(id)}/confirm`, { method: "POST", headers, body: "{}", signal }, "confirming the reading");
+  if (!isObject(payload) || !isText(payload.project) || !isText(payload.plan) || !isText(payload.base)) throw unreadable("the confirmed reading");
+  return { project: payload.project, plan: payload.plan, base: payload.base };
+}
+
+function knownReading(payload: unknown): Reading {
+  const reading = readReading(payload);
+  if (!reading) throw unreadable("the reading");
+  return reading;
+}
 
 /** A first draft of a part from one sentence (ADR-0163): the template it starts from, its typed shape changes and FEA's words, checked by
  * the server and counted with the day's planned requests. It names no project: the CAD page makes the part once the engineer applies it. */

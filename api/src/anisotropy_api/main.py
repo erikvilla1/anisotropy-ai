@@ -6376,7 +6376,7 @@ def confirm_a_reading(reading_id: uuid.UUID, picked: ReadingChoices, actor: Acto
             plan = add_plan(engine, kind="plate", project_id=project.id, user_email=_email(request), actor=actor, ask=row.ask, state="proposed",
                             steps=reading_setup.steps_of(made), base=setup_tools.content_digest(made.content), question=None, unread=[], reason=None,
                             writer="template", model=None, created_at=now, updated_at=now)
-            confirmed = {"project": str(project.id), "plan": str(plan.id)}
+            confirmed = {"project": str(project.id), "plan": str(plan.id), "base": plan.base}
             update_plan(engine, row.id, state="approved", approved_at=now, updated_at=now,
                         steps=[{**row.steps[0], "state": "done", "change": {**change, "confirmed": confirmed}}])
         except SQLAlchemyError as exc:
