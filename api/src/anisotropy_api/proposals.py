@@ -459,7 +459,9 @@ TOTAL_THICKNESS = re.compile(rf"\b{_STACK}(?:'s)?\s+thickness(?:es)?\b|\bthickne
                              rf"|\bthick\s+{_STACK}\b|\b{_STACK}\s+(?:is\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+thick\b"
                              r"|\b(?:in\s+total|in\s+all|altogether|all\s+told)\b|\ba\s+total\s+of\b|\d\s*[a-z]*\s+(?:thick\s+)?total\b")
 ONE_PLY = re.compile(r"\bply(?:'s)?\s+thickness(?:es)?\b|\bthickness(?:es)?\s+(?:of\s+)?(?:each|every|one|a)\s+ply\b|\b(?:per|each|every|one)\s+ply\b"
-                     r"|\bplies\s+(?:are\s+|of\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+(?:thick|each)\b")
+                     r"|\bplies\s+(?:are\s+|of\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+(?:thick|each)\b"
+                     # "eight layers, 0.15 mm apiece": the size of one, whatever total follows it (ADR-0088 amendment 23)
+                     r"|\d\s*[a-z]+\s+(?:thick\s+)?(?:apiece|each)\b|\b(?:plies|layers|laminae)\s*,?\s+(?:each\s+)?(?:of\s+)?\d+(?:\.\d+)?\s*[a-z]*\s+(?:thick\s+)?(?:apiece|each)\b")
 
 
 def _clause_of(message: str, quote: str) -> str | None:
@@ -518,6 +520,10 @@ _REFERENCE = (
     re.compile(rf"\bangles?\b[^.;:]{{0,40}}?\bbetween\s+(?:the\s+|its\s+)?fib(?:re|er)s?(?:\s+direction)?\s+and\s+(?:the\s+)?{_AXIS}"
                rf"(?:[\s-]*axis)?(?![a-z0-9])"),
     re.compile(rf"\bangles?\b[^.;:]{{0,40}}?\bbetween\s+(?:the\s+)?{_AXIS}(?:[\s-]*axis)?\s+and\s+(?:the\s+|its\s+)?fib(?:re|er)s?\b"),
+    # what 0 degrees stands for, said of the fibres: "0 deg means fibres running along y", "at 0 the fibre is parallel to x" (amendment 23)
+    re.compile(rf"(?<![a-z0-9.])0\s*(?:°|º|deg(?:rees?)?)?\s*,?\s+(?:(?:means|meaning|denotes|indicates|has|have|having|being|is|puts|=)\s+)?(?:that\s+|when\s+|where\s+)?"
+               rf"(?:the\s+|its\s+|a\s+ply's\s+)?fib(?:re|er)s?\s+(?:direction\s+)?(?:(?:that\s+)?(?:are|is)\s+)?"
+               rf"(?:run(?:s|ning)?\s+|l(?:ie|ies|ying)\s+|laid\s+|oriented\s+|point(?:s|ing)?\s+)?(?:along|parallel\s+to)\s+{_THE}{_AXIS}(?![a-z0-9])"),
 )
 _AXIS_OF = {"x": "x", "width": "x", "y": "y", "length": "y", "span": "y"}
 _LOAD_NAMES = ("load", "loading direction", "pull")
@@ -806,6 +812,96 @@ def plies_by_line(words: str) -> list[tuple[str, Decimal | None]] | None:
     return plies
 
 
+# The same list with the thickness first, or the fibres' way said by one of the plate's sizes, the axis in brackets beside it or not:
+# "0.3 mm widthwise (along x)", "0.5 mm, fibres lengthwise", "ply 2: 0.3 mm along y again" (ADR-0088 amendment 23)
+_PLY_NUMBER = re.compile(r"^\s*(?:(?:ply|layer|lamina)\s*#?(?:\d+|[a-z])\b|#?\d+(?=\s*[).:](?!\d))|[-•])?\s*(?:[):,–-]|\.(?!\d))*\s*")
+_PLY_THICK = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?|\.\d+)\s*(mm|in|inch|inches)\b\.?(?:\s+thick)?")
+_PLY_WORDS = (r"\b(?:with|its|the|all|fib(?:re|er)s?|run(?:s|ning)?|l(?:ie|ies|ying)|laid|is|are|again|also|too|then|and|next|on|top|of|it|one|a|"
+              r"ply|plies|layer|direction|axis|unidirectional|ud|thick)\b")
+
+
+def _ply_items(words: str) -> list[tuple[str | None, str | None, Decimal | None]] | None:
+    """A layup listed ply by ply, each item its thickness and its fibres' way: per ply the message's axis (x or y) where it is written,
+    the plate's size its fibres run along (width or length) where that is, and its thickness in mm. None when the words are no such list."""
+    items = [item for item in re.split(r"\r?\n|\r|;", words) if item.strip()]
+    if len(items) < 2 or len(items) > MAX_LISTED:
+        return None
+    plies: list[tuple[str | None, str | None, Decimal | None]] = []
+    for item in items:
+        rest = _PLY_NUMBER.sub("", _plain(item), count=1)
+        thick, axes = list(_PLY_THICK.finditer(rest)), {m.group(1) or m.group(2) for m in _FIBRE_AXIS.finditer(rest)}
+        ways = {m.group(1) or m.group(2) for m in _SIZE_WAY.finditer(rest)}
+        if len(thick) > 1 or len(axes) > 1 or len(ways) > 1 or not (axes or ways):
+            return None
+        for pattern in (_PLY_THICK, _FIBRE_AXIS, _SIZE_WAY, re.compile(_PLY_WORDS)):
+            rest = pattern.sub(" ", rest)
+        if re.search(r"[a-z0-9]", rest):
+            return None  # words beyond a ply's thickness and its fibres' way: not a list of plies
+        plies.append((axes.pop() if axes else None, ways.pop() if ways else None,
+                      Decimal(thick[0].group(1)) * LENGTH_IN_MM[thick[0].group(2)] if thick else None))
+    if len({t is None for *_, t in plies}) > 1:
+        return None
+    return plies
+
+
+def _item_axes(items: list[tuple[str | None, str | None, Decimal | None]], swap: bool) -> list[str] | str:
+    """The message's axis of each listed ply: the one written, else the one its size runs along (the width is the page's x, the length its
+    y). The reason when one list's words give a size two axes."""
+    of_size = {way: {axis for axis, w, _ in items if w == way and axis} for way in ("width", "length")}
+    if any(len(axes) > 1 for axes in of_size.values()) or (of_size["width"] and of_size["width"] == of_size["length"]):
+        return "the list of plies gives the plate's width or length two axes: say which axis each runs along"
+    page = {"width": "y" if swap else "x", "length": "x" if swap else "y"}
+    for way, other in (("width", "length"), ("length", "width")):  # the list's own words for one size settle the other
+        if of_size[way]:
+            page[way] = next(iter(of_size[way]))
+            page[other] = "y" if page[way] == "x" else "x"
+    return [axis or page[str(way)] for axis, way, _ in items]
+
+
+def listed_thicknesses(words: str, before: str) -> list[Decimal] | None:
+    """Each ply's thickness in mm, bottom ply first, of a layup listed ply by ply with a thickness on every line; None otherwise, or when
+    the list does not say which face it starts at and that matters."""
+    lined = plies_by_line(words)
+    found = [t for _, t in lined] if lined else [t for *_, t in _ply_items(words) or []]
+    if not found or any(t is None for t in found):
+        return None
+    thick = [t for t in found if t is not None]
+    said = _plain(before) + " " + _plain(words)
+    bottom, top = bool(_BOTTOM_FIRST.search(said)), bool(_TOP_FIRST.search(said))
+    if bottom == top and thick != thick[::-1]:
+        return None
+    return thick[::-1] if top and not bottom else thick
+
+
+# A layup given as a bare list of ply angles ("30, -30, 0 and 90 degrees"), three or more, in words that speak of plies or angles
+# (ADR-0088 amendment 23). In brackets the page reads it itself.
+_ONE_ANGLE = r"[-+]?\d{1,2}(?:\.\d+)?\s*(?:°|º|deg(?:rees?)?\b)?"
+_ANGLE_LIST = re.compile(rf"(?<![\w.,/\[+-])(?<!, )(?<!\d and ){_ONE_ANGLE}(?:\s*(?:,\s*(?:and\s+|then\s+)?|\band\s+|/\s*){_ONE_ANGLE}){{2,}}(?![\w/\]]|\.\d)")
+_OF_ANGLES = re.compile(r"\b(?:angles?|orientations?|orientated|oriented|fib(?:re|er)s?|pl(?:y|ies)|lay-?up|stack(?:ing)?|layers?|laminae?|degrees?|deg)\b|°|º")
+
+
+def listed_angles(words: str, before: str, message: str) -> tuple[str, None] | tuple[None, str] | None:
+    """A layup written as a bare list of ply angles, as the page writes one, bottom ply first: (layup, None); (None, reason) when the
+    list cannot be read; None when the words hold no such list, or more than one."""
+    plain, lead = _plain(words), _plain(before)
+    found = [m for m in _ANGLE_LIST.finditer(plain) if _OF_ANGLES.search(m.group()) or _OF_ANGLES.search((lead + " " + plain[:m.start()])[-60:])]
+    if len(found) != 1:
+        return None
+    angles = [Decimal(a) for a in re.findall(r"[-+]?\d+(?:\.\d+)?", found[0].group())]
+    if len(angles) > MAX_LISTED or any(abs(a) > 90 for a in angles):
+        return None
+    stated = plies_stated(message)
+    if stated is not None and stated != len(angles):
+        return None, f"the list gives {len(angles)} plies and the words say {stated}: write the layup ply by ply"
+    said = lead + " " + plain
+    bottom, top = bool(_BOTTOM_FIRST.search(said)), bool(_TOP_FIRST.search(said))
+    if bottom and top:
+        return None, "the words say the plies are listed from the bottom and from the top: say which face the list starts at"
+    if not bottom and not top and angles != angles[::-1]:
+        return None, "the ply angles are listed without the face the list starts at: say whether the first is the bottom or the top ply"
+    return "[" + "/".join(_angle_text(a) for a in (angles[::-1] if top else angles)) + "]", None
+
+
 # Plies named by their numbers in groups, each group's fibres along an axis or a side ("plies 1 and 4 run along y; plies 2 and 3 along the
 # long side"), the side named by its size or as the long or short one (ADR-0088 amendment 19)
 _NUMBERED = re.compile(r"\bplies\s+(\d+(?:\s*(?:,\s*and|,|and|&)\s*\d+)+)\s+(?:(?:have|has|with)\s+)?(?:(?:their|its|the)\s+)?"
@@ -869,6 +965,11 @@ def fibre_layup(words: str, before: str, message: str, plate: bool = True) -> tu
     lined = plies_by_line(words) if axes is None else None  # one ply to a line, its thickness beside it (ADR-0088 amendment 17)
     axes = [axis for axis, _ in lined] if lined else axes
     plain = _plain(words)
+    if axes is None and (items := _ply_items(words)) is not None:
+        listed = _item_axes(items, x_along_length(_plain(message), plate))
+        if isinstance(listed, str):
+            return listed
+        axes = listed
     numbered = _numbered_layup(plain, message) if axes is None else None
     if isinstance(numbered, str):
         return numbered

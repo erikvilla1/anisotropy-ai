@@ -147,3 +147,11 @@
 **Decision.** `isPlate` in `lib/draft.ts` drafts a plate from its shape: one sentence says two of flat, rectangular or square, and a size by a size; the statement names plies; and it names nothing the template does not draw (a stiffener, a bend, a duct, several holes) nor a specimen. The first draft's template says a plate may go by any name. `statesValues` counts a pressure in Pa or kPa as a value.
 
 **Evidence.** `npx tsx --test tests/draft.test.ts`. Asked offline of the plate statements of the earlier checks with their nouns taken out, about half are now drafted; the rest give their size and shape in separate sentences and are offered the sections as before. The real-model check of the planner and draft banks: no evidence yet.
+
+## Amendment 9, 2026-12-22 (a plate that bends is FEA's though it checks a hand calculation, and an axis letter in brackets; not yet confirmed by the founder)
+
+**Context.** The start box sent a whole plate problem to the laminate's page because it named a hand calculation it was checked against. That page has no supports and no face pressure, so nothing could be solved. A second statement gave each size its axis as a letter in brackets; the draft did not read it and set the two sizes the wrong way round.
+
+**Decision.** `draftPart` in `lib/draft.ts` drafts a plate that is pressed, supported or asked for its deflection though the statement speaks of homework, a hand calculation or a laminate. Laminate theory asked for by name (CLT, ABD, the laminate calculator) still opens its page. `draft.SIZE_AXIS` takes a letter alone in brackets, and a quote that gives both sizes is read by the axis written after the size being set.
+
+**Evidence.** `npx tsx --test tests/draft.test.ts`; `cd api && uv run pytest tests/test_plate_unseen_words_8.py`. The real-model check of the draft bank: no evidence yet.

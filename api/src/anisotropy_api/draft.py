@@ -586,8 +586,24 @@ def blank_share(template: str, changes: list[tuple[dict[str, Any], str]], shape:
 # A size given along an axis ("250 mm in x", "200 mm along y", "120 mm in the x direction", "an x-length of 90 mm"): on a coupon or a plate
 # the page's x runs across the width and its y along the length (ADR-0065), so the axis says which size it is (ADR-0163 amendment 5).
 SIZE_AXIS = re.compile(r"\b(?:in|along|parallel\s+to)\s+(?:the\s+)?([xy])(?:[\s-]*(?:axis|direction))?(?![a-z0-9=])"
-                       r"|(?<![a-z0-9=])([xy])[\s-]*(?:direction|dimension|extent|length|span|axis)\b")  # "(our x axis)" too: ADR-0163 am. 7
+                       r"|(?<![a-z0-9=])([xy])[\s-]*(?:direction|dimension|extent|length|span|axis)\b"  # "(our x axis)" too: ADR-0163 am. 7
+                       r"|\(\s*(?:its\s+|the\s+)?([xy])\s*\)")  # the letter alone in brackets, "250 mm wide (y)": ADR-0163 am. 9
 AXIS_SIZE = {"x": "width", "y": "length"}
+
+
+def _axes_of(words: str) -> set[str]:
+    return {m.group(1) or m.group(2) or m.group(3) for m in SIZE_AXIS.finditer(words)}
+
+
+def _axis_beside(quote: str, value: Any) -> set[str]:
+    """The axis a quote of several sizes gives the one set: the words from its number to the next ("400 mm long (y) by 250 mm wide (x)")."""
+    numbers = list(re.finditer(r"\d+(?:\.\d+)?|\.\d+", quote))
+    wanted = setup_tools._decimal(setup_tools._text(value))
+    found: set[str] = set()
+    for m, following in zip(numbers, [*numbers[1:], None]):
+        if wanted is not None and Decimal(m.group()) == wanted:
+            found |= _axes_of(quote[m.end():following.start() if following else len(quote)])
+    return found
 
 
 def size_axis_reason(template: str, change: dict[str, Any], quote: str, sentence: str) -> str | None:
@@ -595,11 +611,13 @@ def size_axis_reason(template: str, change: dict[str, Any], quote: str, sentence
     along y, the length (turned where the sentence says its x runs along the length). None when it names no axis or the right size."""
     if PAGES.get(template) != "coupon" or change.get("action") != "set" or change.get("size") not in ("length", "width"):
         return None
-    axes = {m.group(1) or m.group(2) for m in SIZE_AXIS.finditer(_plain(quote))}
+    axes = _axes_of(_plain(quote))
+    if len(axes) > 1:
+        axes = _axis_beside(_plain(quote), change.get("value"))
     if not axes:  # the axis said in brackets just after the size the quote gives ("... 250 mm (its y axis)"; ADR-0163 amendment 7)
         at = _plain(sentence).find(_plain(quote))
         after = re.match(r"\s*\(([^()]{1,40})\)", _plain(sentence)[at + len(_plain(quote)):]) if at >= 0 and quote.strip() else None
-        axes = {m.group(1) or m.group(2) for m in SIZE_AXIS.finditer(after.group(1))} if after else set()
+        axes = _axes_of(after.group(0)) if after else set()
     if len(axes) != 1:
         return None
     axis = axes.pop()
