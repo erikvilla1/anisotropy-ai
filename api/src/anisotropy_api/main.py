@@ -5070,7 +5070,8 @@ def _change_stage(request: Request, response: Response, actor: str, engine, kept
 
     def compute() -> AgentRequestOutput:
         words = [*stage["words"], change]
-        plan = plan_stage(orchestrator.sentence_of(words), calls)
+        with planner.changed_by(change):  # what it changes may take the place of a word the stage was planned from
+            plan = plan_stage(orchestrator.sentence_of(words), calls)
         if plan.state != "proposed":
             told = plan.question if plan.state == "question" else plan.reason
             raise HTTPException(status_code=422, detail=" ".join(part for part in (CHANGE_NOT_PLANNED, told) if part))

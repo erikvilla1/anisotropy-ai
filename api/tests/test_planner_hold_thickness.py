@@ -12,7 +12,8 @@ SENTENCE = ("Make a made-up panel. Supports. Its four edges are held across the 
 
 
 def holds(sentence: str, *given):
-    plan = {"steps": [*(step("hold", quote, region=region, dofs=dofs) for region, dofs, quote in given), step("run", "solve it")],
+    plan = {"steps": [*(step("hold", quote, region=region, dofs=dofs) for region, dofs, quote in given),
+                      step("pressure", "Put a uniform 2 kPa on the face", region="Face", value="2", unit="kPa"), step("run", "solve it")],
             "question": None, "unread": []}
     return planner.check_plan(plan, sentence, PLATE)
 

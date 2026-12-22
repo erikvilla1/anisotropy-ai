@@ -36,9 +36,9 @@ from anisotropy_engine.wing.shape_changes import _in_length, length_unit
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
 from . import setup_tools, specialists, tool_list
-from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason,
-                      no_step_reason, own_words, read_cases, run_leaves_out, said_back, decimal_points, plan_with, shown_numbers, stray_numbers)
-from .proposals import _NUMBER, UNREAD_REASONS, number_of, _plain, _squash, numbers_written
+from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned,
+                      no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, decimal_points, plan_with, shown_numbers, stray_numbers)
+from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
 REFUSALS = (ValueError, TypeError, KeyError, ArithmeticError)
@@ -94,10 +94,11 @@ def _opened(raw: dict[str, Any], sentence: str, places: str = "", shown: Shown =
     return out, steps
 
 
-def _number(text: Any, sentence: str, what: str, named: bool = False) -> tuple[Decimal | None, str | None]:
-    """One number as a step copies it from the sentence: the number, or why it cannot be one (none, several, or one the sentence does not
-    write). The sign may come from the words, as a coupon's force's may. `named`: `what` names whose value it is already ("the patch's
-    ply thickness"), so the reason does not begin "its"."""
+def _number(text: Any, sentence: str, what: str, named: bool = False, directed: bool = False) -> tuple[Decimal | None, str | None]:
+    """One number as a step copies it from the sentence: the number, or why it cannot be one (none, several, one the sentence does not
+    write, or one it writes only with a minus the step leaves off, ADR-0144 amendment 31). A minus may come from the words, as a coupon's
+    force's may. `named`: `what` names whose value it is already ("the patch's ply thickness"), so the reason does not begin "its".
+    `directed`: the step gives the value's direction beside it, and may turn that instead of the sign."""
     if text is None or not str(text).strip():
         return None, f"it names no {what}" if not named else f"{what} is given no value"
     found = numbers_written(str(text))
@@ -106,6 +107,9 @@ def _number(text: Any, sentence: str, what: str, named: bool = False) -> tuple[D
     stray = stray_numbers(str(text), sentence)
     if stray:
         return None, f"{', '.join(stray)} is not a number the sentence writes; a value is copied as written and the tools convert it"
+    signed = None if directed else lost_sign(found[0], sentence)
+    if signed:
+        return None, f"the sentence writes {signed}, and the step gives {setup_tools._written(found[0])}: copy the value with its sign"
     return found[0], None
 
 
@@ -376,6 +380,9 @@ def check_wing_plan(raw: dict[str, Any], sentence: str, wing: dict[str, Any]) ->
     # worked or answered with no change while the sentence asks for one no step makes: the answer would be read as the changed wing's
     out.reasons += run_leaves_out(out.unread, ran=any(entry[2] is None for entry in planned),
                                   changes=any(entry[2] is not None for entry in planned), refused=bool(out.reasons))
+    left = None if out.reasons else asked_unplanned(sentence, quotes_of(steps), out.unread)  # as a coupon's (ADR-0144 amendment 31)
+    if left:
+        out.reasons.append(left)
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
     if out.reasons:
@@ -658,14 +665,30 @@ def units_beside(sentence: str, number: Decimal) -> list[str | None]:
     return found
 
 
+def _unit_meant(text: str) -> str | None:
+    """The one name of a unit however it is written ("inches", "N per mm", "lbf/in"); None for words that are no unit."""
+    line = line_load_unit(text)
+    named = f"{line[0]}/{line[1]}" if line else REPAIR_UNITS.get(_squash(text)) or unit_named(text)
+    return None if named is None else {"lb": "lbf"}.get(named, named).replace("lb/", "lbf/")
+
+
 def _no_unit(value: Decimal, unit: str | None, sentence: str) -> str | None:
-    """A value given with no unit that the sentence writes with one everywhere: the engine would read it in the file's own unit."""
-    if unit is not None:
+    """Why a value's unit is not the one the sentence writes with it: the value given with none where the sentence writes one everywhere
+    (the engine would read it in the file's own unit), or given in a unit written beside another number ("the bondline 0.01 in and each step 10 mm"
+    is no 0.01 mm; ADR-0144 amendment 31). A place that writes no unit beside the number says nothing: a range's end has its unit."""
+    text, meant = _plain(sentence), None if unit is None else _unit_meant(unit)
+    if unit is not None and meant is None:
         return None
-    beside = units_beside(sentence, value)
-    if beside and all(beside):
-        return f"the sentence writes {setup_tools._written(abs(value))} {REPAIR_UNITS.get(beside[0], beside[0])}, and the step gives it with no unit"
-    return None
+    beside = []
+    for match in _NUMBER.finditer(text):
+        number = number_of(match.group())
+        if number is not None and abs(number) == abs(value):
+            line, after = line_load_unit(text[match.end():]), _UNIT_AFTER.match(text, match.end())
+            beside.append(f"{line[0]}/{line[1]}" if line else after.group(1) if after else None)
+    if not beside or not all(beside) or (unit is not None and meant in {_unit_meant(b) for b in beside}):
+        return None
+    said = f"the sentence writes {setup_tools._written(abs(value))} {REPAIR_UNITS.get(beside[0].lower(), beside[0])}"
+    return f"{said}, and the step gives it {'with no unit' if unit is None else f'in {unit}'}"
 
 
 def path_said(path: str) -> str:
@@ -1106,6 +1129,9 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     # swept, solved or answered with no change while the sentence asks for one no step makes: as a wing's and a coupon's
     changing = [entry for entry in planned if entry[1] in REPAIR_CHANGES or entry[1] == "use_pick"]
     out.reasons += run_leaves_out(out.unread, ran=len(planned) > len(changing), changes=bool(changing), refused=bool(out.reasons))
+    left = None if out.reasons else asked_unplanned(own, quotes_of(steps), out.unread)  # as a coupon's (ADR-0144 amendment 31)
+    if left:
+        out.reasons.append(left)
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
     if out.reasons:
