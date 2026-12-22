@@ -41,7 +41,11 @@ Option 3.
 - **Four states**: read, assumed, check, missing. A flag says what is unsure in one sentence and, where one choice settles it, offers
   the choices. A choice is judged again by code, with no call to the model.
 - **What is usual is shown as assumed, never as read**: 0° along x, x along the first side given, the first ply at the bottom of an
-  unsymmetric list, + counter-clockwise.
+  unsymmetric list, + counter-clockwise, x and y from a corner and z from the middle of the thickness, an edge held along itself
+  held over the whole thickness, and G13 = G12 and G23 = E2/3. A material given by name alone is the library's of that name.
+- **A question is asked only where its answer matters.** Movement in the plane that is not stated is a question for an unsymmetric
+  layup or a load in the plane. With symmetric plies and a load across the plate it changes nothing in a linear analysis, and is
+  shown as assumed.
 - **A bank graded by field** (`tests/assistant-questions/plate-reading.json`, `scripts/plate_reading_bank.py`): a value with no mark
   where a mark is wanted is a miss. Further statements, never shown to whoever writes the reader, are kept apart and scored by
   another person or thread; the mark to pass is 95 % of fields.

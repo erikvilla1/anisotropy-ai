@@ -93,7 +93,7 @@ def test_a_copied_report_keeps_its_exponents_and_its_glued_counts_and_says_what_
     assert [m["plies"].count("0") for m in shown["setup"]["layups"]] == [20, 10, 0]
     assert codes(fields["layup"]) == {"several"} and codes(fields["zero"]) == {"zero_assumed"}
     assert codes(fields["supports"]) == {"fixture", "in_plane_not_said"} and codes(fields["loads"]) == {"load_to_find"}
-    assert fields["material"]["state"] == "read" and codes(fields["asks"]) == {"nothing_asked"}
+    assert codes(fields["material"]) == {"shear_assumed"} and codes(fields["asks"]) == {"nothing_asked"}
 
 
 def test_a_choice_settles_its_flag_with_no_call_to_a_model():
@@ -189,8 +189,42 @@ def test_places_a_range_a_number_with_no_unit_and_what_is_left_to_a_figure():
     shown = judged("Find the stress at C and at x = 3. Its size is in Figure 2. Its width runs from 3 to 9 in.",
                    sizes=[size("width", "3", "in", "from 3 to 9 in", to="9")], places=[place("at C", known="figure"), place("at x = 3", x="3")],
                    asks=[ask("stress", "Find the stress at C", place="at C")], elsewhere=[{"field": "size", "what": "the length", "quote": "Its size is in Figure 2"}])
-    assert codes(shown["fields"]["places"]) == {"place_in_figure"} and "no_unit" in codes(shown["fields"]["units"])
+    assert codes(shown["fields"]["places"]) == {"place_in_figure", "origin_assumed"} and "no_unit" in codes(shown["fields"]["units"])
     assert {"several", "elsewhere"} <= codes(shown["fields"]["size"])
+
+
+def test_movement_in_the_plane_is_asked_only_where_it_changes_the_answer():
+    statement = "simply supported all round, [0/90]s, 3 kPa on top"
+    parts = {"supports": [support("all_edges", "simply supported all round")], "loads": [load("pressure", "3", "kPa", "3 kPa on top")]}
+    bent = judged(statement, layups=[layup("[0/90]s")], **parts)["fields"]["supports"]
+    assert bent["state"] == "assumed" and codes(bent) == {"in_plane_not_said"} and "changes nothing" in bent["flags"][0]["words"]
+    coupled = judged(statement.replace("]s", "]"), layups=[layup("[0/90]")], **parts)["fields"]["supports"]
+    assert coupled["state"] == "check" and codes(coupled) == {"in_plane_not_said"}
+
+
+def test_an_edge_held_along_itself_is_held_through_the_thickness_unless_told_otherwise():
+    statement = "every edge kept from deflecting and from sliding along itself"
+    raw = reading(supports=[support("all_edges", statement, normal="free", along="held")])
+    shown, _ = judge(raw, statement)
+    assert codes(shown["fields"]["supports"]) == {"through_assumed"} and shown["fields"]["supports"]["state"] == "assumed"
+    assert judge(raw, statement, {"through": "no"})[0]["setup"]["supports"][0]["through"] == "no"
+
+
+def test_where_a_place_is_measured_from_is_read_or_shown_as_assumed():
+    statement = "the stress at x = -20 mm, at z = 0.1 mm, with the origin at mid-plane in the center"
+    at = place("at x = -20 mm, at z = 0.1 mm", x="-20", z="0.1", unit="mm")
+    silent = judged(statement, places=[at])
+    assert codes(silent["fields"]["places"]) == {"origin_assumed", "height_assumed"} and silent["setup"]["origin"] == {"along": "center", "height": "middle"}
+    said = judged(statement, places=[at], origin={"along": "center", "height": "middle", "quote": "the origin at mid-plane in the center"})
+    assert said["fields"]["places"]["state"] == "read"
+
+
+def test_a_material_by_name_is_the_librarys_a_choice_or_asked_for():
+    known = judged("made of IM7/8552", material=[material("IM7/8552")])
+    assert known["setup"]["material"][0]["library"] == "im7-8552" and codes(known["fields"]["material"]) == {"material_by_name"} and known["fields"]["material"]["state"] == "assumed"
+    assert judged("made of Zorblax 77", material=[material("Zorblax 77")])["fields"]["material"]["state"] == "missing"
+    partly = judged("E1 = 140 GPa", material=[material("", "words", ("E1", "140", "GPa"), quote="E1 = 140 GPa")])
+    assert "property_missing" in codes(partly["fields"]["material"])
 
 
 # ---- the call

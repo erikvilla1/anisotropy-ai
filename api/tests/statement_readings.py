@@ -31,11 +31,11 @@ def load(quantity: str, value: str, unit: str, quote: str, **more: Any) -> dict[
 
 
 def ask(quantity: str, quote: str, **more: Any) -> dict[str, Any]:
-    return {"quantity": quantity, "quote": quote, "place": "", "unit": "", "method": "", "how": "value", **more}
+    return {"quantity": quantity, "component": "not_said", "quote": quote, "place": "", "unit": "", "method": "", "how": "value", **more}
 
 
 def place(quote: str, **more: Any) -> dict[str, Any]:
-    return {"quote": quote, "x": "", "y": "", "z": "", "unit": "", "known": "words", **more}
+    return {"quote": quote, "x": "", "y": "", "z": "", "unit": "", "ply": "", "face": "not_said", "known": "words", **more}
 
 
 def material(name: str, given: str = "name_only", *properties: tuple[str, str, str], **more: Any) -> dict[str, Any]:
@@ -45,7 +45,7 @@ def material(name: str, given: str = "name_only", *properties: tuple[str, str, s
 
 def reading(**more: Any) -> dict[str, Any]:
     return {"kind": "plate", "part": "", "sizes": [], "layups": [], "zero": {"along": "not_said", "positive": "not_said", "quote": ""}, "supports": [],
-            "loads": [], "not_static": [], "places": [], "asks": [], "given_answers": [], "material": [], "elsewhere": [], "cases": [],
+            "loads": [], "not_static": [], "places": [], "origin": {"along": "not_said", "height": "not_said", "quote": ""}, "asks": [], "given_answers": [], "material": [], "elsewhere": [], "cases": [],
             "system": {"name": "not_said", "quote": ""}, "doubts": [], **more}
 
 

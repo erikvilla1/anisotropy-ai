@@ -93,11 +93,18 @@ cure or service temperature when the statement also gives the temperature it cha
 
 places holds each place where a value is asked or a load acts: its words, and along x, along y and through the
 thickness its coordinate as printed, a fraction such as a/2 included, with its unit; or center, low or high when
-words say that and give no number, and nothing for a direction the words leave out. known is words when the statement
+words say that and give no number, and nothing for a direction the words leave out. A place named by its ply has the
+ply's number in ply and its bottom, top or middle in face, with z empty. known is words when the statement
 says where it is, and figure when it is a letter or a mark only a figure explains.
 
+origin says where the coordinates start, only when the words, a formula or limits show it, with their quote: along is corner
+when x and y run from 0 at an edge, center when they run both ways from the middle, other for anything else; height is
+middle, bottom or top, where z is 0.
+
 asks holds one entry for each thing the statement asks to be found, in its words: quantity from the names on offer,
-quote, place, the wanted unit, and method, the criterion or theory it is to be found by. how is value, plot for a
+component, its subscript as x and y of the plate or 1, 2 and 3 of the ply, all when every one is wanted and not_said when none
+is named, quote, place, the words that say where as places gives them, the wanted unit, and method, the criterion or theory it is
+to be found by. A stress or strain wanted in two components is two entries. how is value, plot for a
 curve or a sweep, compare, or find_load when a load is to be found that brings a stated state about. Words that
 describe what was done or how a test was run ask for nothing: with no request, asks is empty. An answer the
 statement gives as a hint or a check goes under given_answers, never under asks or loads. Remarks on grading, on

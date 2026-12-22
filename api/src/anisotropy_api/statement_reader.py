@@ -14,16 +14,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from . import specialists
+from . import setup_tools, specialists
 from .layup_code import NotACode, Stack, expanded, same_code
 from .planner import Checked, Planned, plan_with
 from .planner_kinds import _step
 from .statement_words import Unit, number, says, unit, writes
 
+_LETTERS = re.compile(r"[^a-z0-9]")
 SCHEMA = "anisotropy.statement-reading.v1"
 AGENT, CALL = "reader", "statement"
 FIELDS = ("size", "layup", "zero", "supports", "loads", "units", "places", "asks")
@@ -45,6 +47,9 @@ EDGES = ("all_edges", "x_low", "x_high", "y_low", "y_high", "loaded_edges", "unl
 QUANTITIES = ("pressure", "force", "force_per_length", "moment_per_length", "stress", "displacement", "temperature_change", "temperature", "other")
 MEASURED = {"pressure": "pressure", "stress": "pressure", "force": "force", "force_per_length": "force_per_length",
             "moment_per_length": "moment_per_length", "displacement": "length", "temperature_change": "temperature", "temperature": "temperature"}
+COMPONENTS = ("x", "y", "xy", "z", "xz", "yz", "11", "22", "12", "13", "23", "all", "not_said")  # of a stress, a strain or a curvature asked for
+FACES = ("bottom", "top", "middle", "not_said")
+ORIGINS, HEIGHTS = ("corner", "center", "other", "not_said"), ("middle", "bottom", "top", "not_said")
 ASKS = ("deflection", "stress", "strain", "ply_stress", "ply_strain", "curvature", "stiffness", "laminate_constants", "thermal_expansion",
         "thermal_resultants", "first_ply_failure", "failure_index", "failure_load", "buckling_load", "mode_shape", "frequency", "reaction", "load_to_apply", "other")
 NO_LOAD = frozenset({"stiffness", "laminate_constants", "thermal_expansion"})  # what a laminate has with no load on it
@@ -84,14 +89,15 @@ def schema() -> dict[str, Any]:
                also_unit=text, on=_one(("face", "patch", "point", "edges", "body")),
                sense=_one(("tension", "compression", "shear", "up", "down", "not_said")), shape=_one(("uniform", "sine", "other", "not_said")),
                relation=text, role=_one(("start", "end", "none")), varies=flag, place=text, case=text, quote=text)
-    place = _of(quote=text, x=text, y=text, z=text, unit=text, known=_one(("words", "figure")))
-    ask = _of(quantity=_one(ASKS), quote=text, place=text, unit=text, method=text, how=_one(HOWS))
+    place = _of(quote=text, x=text, y=text, z=text, unit=text, ply=text, face=_one(FACES), known=_one(("words", "figure")))
+    ask = _of(quantity=_one(ASKS), component=_one(COMPONENTS), quote=text, place=text, unit=text, method=text, how=_one(HOWS))
     prop = _of(role=_one(ROLES), value=text, unit=text, also_value=text, also_unit=text)
     material = _of(name=text, given=_one(GIVEN), sheet=flag, properties=_many(prop), quote=text)
     return _of(kind=_one(KINDS), part=text, sizes=_many(size), layups=_many(layup),
                zero=_of(along=_one(("x", "y", "long_side", "short_side", "load", "other", "not_said")),
                         positive=_one(("counter_clockwise", "clockwise", "not_said")), quote=text),
-               supports=_many(support), loads=_many(load), not_static=_many(text), places=_many(place), asks=_many(ask),
+               supports=_many(support), loads=_many(load), not_static=_many(text), places=_many(place),
+               origin=_of(along=_one(ORIGINS), height=_one(HEIGHTS), quote=text), asks=_many(ask),
                given_answers=_many(text), material=_many(material), elsewhere=_many(_of(field=_one(ABOUT), what=text, quote=text)),
                cases=_many(_of(field=_one(ABOUT), quote=text)), system=_of(name=_one(("SI", "US", "not_said")), quote=text),
                doubts=_many(_of(field=_one(ABOUT), quote=text, why=_one(WHY), other=text)))
@@ -113,7 +119,7 @@ class Shown:
 
     def flag(self, code: str, words: str, state: str = "check", **choice: Any) -> None:
         """What is unsure, in words; with `key` and `options` ([value, words] pairs), the choice that settles it."""
-        entry: dict[str, Any] = {"code": code, "words": words}
+        entry: dict[str, Any] = {"code": code, "words": words, "state": state}
         if choice:
             entry["choice"] = {"key": choice["key"], "options": [{"value": v, "words": w} for v, w in choice["options"]]}
         if entry not in self.flags:
@@ -399,7 +405,9 @@ class _Judge:
         first = self.choices.get("first") or (entry["first"] if entry["first"] != "not_said" else "bottom")
         plies = stack.plies if first == "bottom" else stack.plies[::-1]
         self._sum(entry, stack, shown, name)
-        return {"name": name, "plies": [_angle(a) for a in plies], "symmetric": stack.symmetric, "case": entry["case"]}
+        if first == "top" and "ply_thicknesses" in self.setup:
+            self.setup["ply_thicknesses"].reverse()  # bottom ply first, as the plies
+        return {"name": name, "plies": [_angle(a) for a in plies], "symmetric": stack.symmetric, "first": first, "case": entry["case"]}
 
     def _list(self, entry: dict[str, Any], what: str) -> Stack | None:
         angles: list[float] = []
@@ -545,8 +553,30 @@ class _Judge:
         if not held:
             shown.flag("supports_missing", "The words do not say how the edges are held. How are they?", "missing")
         elif silent:
-            shown.flag("in_plane_not_said", f"The statement does not say whether {' and '.join(dict.fromkeys(silent))} can move in the plane.", "check",
-                       key="in_plane", options=[("free", "Free to move in the plane"), ("held", "Held in the plane")])
+            words = f"The statement does not say whether {' and '.join(dict.fromkeys(silent))} can move in the plane."
+            options = [("free", "Free to move in the plane"), ("held", "Held in the plane")]
+            if self._bends_only():
+                shown.flag("in_plane_not_said", f"{words} With symmetric plies and only a load across the plate it changes nothing in a linear "
+                           "analysis, so I leave it free.", "assumed", key="in_plane", options=options)
+            else:
+                shown.flag("in_plane_not_said", words, "check", key="in_plane", options=options)
+        if any(h.get("along") == "held" and h.get("rotation") == "free" and h.get("through") == "not_said" for h in held):
+            through = self.choices.get("through")
+            if through in ("yes", "no"):
+                for h in held:
+                    if h.get("through") == "not_said":
+                        h["through"] = through
+                shown.line("Held along the edge " + ("over the whole thickness" if through == "yes" else "at mid-thickness only"))
+            else:
+                shown.flag("through_assumed", "The statement holds an edge from moving along itself and does not say at which height. I take the whole "
+                           "thickness.", "assumed", key="through", options=[("yes", "The whole thickness"), ("no", "Mid-thickness only")])
+
+    def _bends_only(self) -> bool:
+        """Whether nothing the statement says makes the plate stretch in its plane: every layup symmetric, and every load across the plate."""
+        made, each = self.setup.get("layups", []), self.setup.get("ply_thicknesses", [])
+        loads = [e for e in self.raw["loads"] if e["value"].strip() or e["relation"].strip() or e["varies"]]
+        return (bool(made) and all(m["symmetric"] for m in made) and each == each[::-1] and bool(loads)
+                and all(e["quantity"] == "pressure" or (e["quantity"] in ("force", "displacement") and e["component"] == "z") for e in loads))
 
     def loads(self) -> None:
         shown = self.shown["loads"]
@@ -623,6 +653,11 @@ class _Judge:
         for entry in self.raw["places"]:
             self.quoted(entry["quote"], "a place")
             at = [f"{axis} = {entry[axis]}{' ' + entry['unit'] if entry['unit'].strip() and number(entry[axis]) is not None else ''}" for axis in ("x", "y", "z") if entry[axis].strip()]
+            face = "" if entry["face"] == "not_said" else f"{entry['face']} of "
+            if entry["ply"].strip():
+                at.append(f"{face}ply {entry['ply']}")
+                if number(entry["ply"]) is None or not writes(self.statement, entry["ply"]):
+                    self.refuse(f"the place {entry['quote']!r}: the statement does not write ply {entry['ply']}")
             shown.line(f"{entry['quote']}{': ' + ', '.join(at) if at else ''}", entry["quote"])
             if entry["known"] == "figure":
                 shown.flag("place_in_figure", f"{entry['quote']} is marked only on a figure. Where is it?", "missing")
@@ -634,8 +669,33 @@ class _Judge:
                     self.unitless.append(f"place {entry['quote']}")
             kept.append(dict(entry))
         self.setup["places"] = kept
+        self._origin(kept, shown)
         if not kept:
             shown.line("No place is named, so I report the largest value and where it is")
+
+    def _origin(self, kept: list[dict[str, Any]], shown: Shown) -> None:
+        """Where x, y and z are measured from. A place written as a number needs it; words such as the center or an edge do not."""
+        raw, words = self.raw["origin"], {"corner": "a corner of the plate", "center": "the middle of the plate"}
+        if raw["along"] != "not_said" or raw["height"] != "not_said":
+            self.quoted(raw["quote"], "where x, y and z are measured from")
+        along, height = self.choices.get("origin") or raw["along"], raw["height"]
+        written = lambda *axes: any(number(p[a]) is not None or "/" in p[a] for p in kept for a in axes if p[a].strip())  # noqa: E731
+        if along in words:
+            shown.line(f"x and y are measured from {words[along]}", raw["quote"] if along == raw["along"] else "")
+        elif written("x", "y"):
+            options = [("corner", "From a corner"), ("center", "From the middle")]
+            if along == "other":
+                shown.flag("origin_other", f"x and y are measured from this: {raw['quote']}. Is that a corner or the middle?", key="origin", options=options)
+            else:
+                below = any((number(p[a]) or 0) < 0 for p in kept for a in ("x", "y") if p[a].strip())
+                along = "center" if below else "corner"
+                shown.flag("origin_assumed", f"The statement does not say where x and y start. I take {words[along]}"
+                           f"{', since a value is negative' if below else ''}.", "assumed", key="origin", options=options)
+        if height != "not_said":
+            shown.line(f"z is measured from the {height} of the thickness", raw["quote"])
+        elif written("z"):
+            shown.flag("height_assumed", "The statement does not say where z starts. I take the middle of the thickness, positive up.", "assumed")
+        self.setup["origin"] = {"along": along if along in words else "", "height": "middle" if height == "not_said" else height}
 
     def asks(self) -> None:
         shown = self.shown["asks"]
@@ -646,7 +706,8 @@ class _Judge:
             at = f", {entry['place']}" if entry["place"].strip() else ""
             in_ = f", in {entry['unit']}" if entry["unit"].strip() else ""
             how = {"plot": "Plot of ", "compare": "Comparison of ", "find_load": "Load to find: ", "yes_no": "Yes or no: "}.get(entry["how"], "")
-            text = f"{how}{entry['quantity'].replace('_', ' ')}{at}{by}{in_}"
+            of = "" if entry["component"] in ("all", "not_said") else f" {entry['component']}"
+            text = f"{how}{entry['quantity'].replace('_', ' ')}{of}{at}{by}{in_}"
             shown.line(text[0].upper() + text[1:], entry["quote"])
             kept.append(dict(entry))
         for quote in self.raw["given_answers"]:
@@ -672,21 +733,59 @@ class _Judge:
         for entry in self.raw["material"]:
             self.quoted(entry["quote"] or entry["name"], "the material", needed=entry["given"] != "not_given")
             shown.line(entry["name"] or "Material", entry["quote"] or entry["name"])
+            sizes: dict[str, dict[str, Any]] = {}
             for p in entry["properties"]:
                 got = self.quantity(p, p["role"], "material")
                 if got is None:
                     continue
                 shown.line(f"{p['role']} {p['value']} {p['unit']}".rstrip(), "")
                 self._usual(p, got, entry["sheet"], shown)
-            if entry["given"] == "elsewhere":
-                shown.flag("material_elsewhere", f"The properties of {entry['name'] or 'the material'} are in a table or a source I do not have.", "missing")
-            elif entry["given"] == "name_only":
-                shown.flag("material_by_name", f"Only the name {entry['name']} is given. I take its properties from the library if it is there; please confirm them.", "assumed")
-            kept.append({"name": entry["name"], "given": entry["given"], "sheet": entry["sheet"],
+                sizes[p["role"]] = {"text": got.text, "si": str(got.value if p["role"] == "nu12" else got.si) if p["role"] == "nu12" or got.si is not None else None}
+            held = self._held(entry, shown) if entry["given"] in ("elsewhere", "name_only") else None
+            if entry["given"] == "words" and self.plate:
+                self._through_shear(entry, sizes, shown)
+            kept.append({"name": entry["name"], "given": entry["given"], "sheet": entry["sheet"], "library": held, "sizes": sizes,
                          "properties": [{k: p[k] for k in ("role", "value", "unit")} for p in entry["properties"]]})
         self.setup["material"] = kept
         if not kept or all(m["given"] == "not_given" for m in kept):
             shown.flag("material_missing", "No material is in the words. Which one is it?", "missing")
+
+    def _held(self, entry: dict[str, Any], shown: Shown) -> str | None:
+        """The library's material a name alone stands for, by its letters and digits: one, a choice of several, or none."""
+        found = library_named(entry["name"])
+        pick = self.choices.get("material")
+        chosen = next((row for row in found if row["Id"] == pick), found[0] if len(found) == 1 else None)
+        name = entry["name"] or "the material"
+        if chosen is not None:
+            shown.flag("material_by_name", f"The properties of {name} are not in the words. I take {chosen['Name']} from the library.", "assumed")
+            return chosen["Id"]
+        if found:
+            shown.flag("material_which", f"The library holds {len(found)} materials that {name} may be. Which one is it?", key="material",
+                       options=[(row["Id"], row["Name"]) for row in found])
+        elif entry["given"] == "elsewhere":
+            shown.flag("material_elsewhere", f"The properties of {name} are in a table or a source I do not have.", "missing")
+        else:
+            shown.flag("material_by_name", f"Only the name {name} is given, and the library does not hold it. What are its E1, E2, G12 and ν12?", "missing")
+        return None
+
+    def _through_shear(self, entry: dict[str, Any], sizes: dict[str, dict[str, Any]], shown: Shown) -> None:
+        """G13 and G23, which a plate's shear through the thickness needs, by the usual estimate when the statement leaves them out."""
+        lacks = [role for role in ("E1", "E2", "G12", "nu12") if role not in sizes]
+        if lacks:
+            shown.flag("property_missing", f"{' and '.join(lacks)} of {entry['name'] or 'the material'} {'is' if len(lacks) == 1 else 'are'} not in the words. "
+                       f"What {'is it' if len(lacks) == 1 else 'are they'}?", "missing")
+            return
+        made = []
+        if "G13" not in sizes:
+            sizes["G13"] = {"text": sizes["G12"]["text"], "si": sizes["G12"]["si"]}
+            made.append("G13 = G12")
+        if "G23" not in sizes and sizes["E2"]["si"] is not None:
+            of = "G12" if entry["sheet"] else "E2"
+            third = Decimal(sizes[of]["si"]) / (1 if entry["sheet"] else 3) if sizes[of]["si"] is not None else None
+            sizes["G23"] = {"text": "", "si": None if third is None else str(third)}
+            made.append("G23 = G12" if entry["sheet"] else "G23 = E2/3")
+        if made:
+            shown.flag("shear_assumed", f"The statement does not give {' and '.join(m.split(' ')[0] for m in made)}. I take {' and '.join(made)}, the usual estimate.", "assumed")
 
     def _usual(self, p: dict[str, Any], got: Quantity, sheet: bool, shown: Shown) -> None:
         limits = MODULUS.get(p["role"])
@@ -737,6 +836,17 @@ class _Judge:
             self.quoted(entry["quote"], "a doubt")
             other = f" It may be meant as {entry['other']}." if entry["other"].strip() else ""
             self.shown[entry["field"]].flag("doubt", f"{entry['quote']}: {WHY_WORDS[entry['why']]}.{other}")
+
+
+def library_named(name: str) -> list[dict[str, Any]]:
+    """The library's materials whose name or id holds the letters and digits of `name`, or the other way round; the exact ones alone when
+    there are some."""
+    asked = _LETTERS.sub("", name.lower())
+    if len(asked) < 4:
+        return []
+    rows = [(row, [_LETTERS.sub("", str(row[key]).lower()) for key in ("Id", "Name")]) for row in setup_tools.form_definition()["library"]]
+    exact = [row for row, held in rows if asked in held]
+    return exact or [row for row, held in rows if any(h in asked or asked in h for h in held)]
 
 
 def judge(raw: dict[str, Any], statement: str, choices: dict[str, str] | None = None, last: bool = False) -> tuple[dict[str, Any], list[str]]:
