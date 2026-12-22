@@ -28,7 +28,8 @@ step, with the width and the three Poisson's ratios it writes; a sentence that d
 the sentence gives as a total force on a stated width is stated as that force and that width, each as written, and never
 divided out by you; a load it gives per unit width is stated as that load, and the width too where the sentence writes one. A step the sentence gives by positions along the joint (where it starts and ends, or where it finishes) is stated by those
 positions, each as written, with the end they are measured from; never subtract one position from another, and never ask for a
-length the positions already give. Give a
+length the positions already give. A step or an overlap the sentence gives by half its length ("half length c = 9 mm", an overlap 2c with c
+written) is stated by that half as written, never doubled by you and never asked for. Give a
 step's own modulus only where the sentence gives one for that step. Name an adherend or an adhesive only in words the sentence
 writes, and with what it is made of. State the units when the sentence works in another unit system than the joint's. Copy each
 number exactly as the sentence writes it, digit for digit, and its unit exactly as written beside it, or an empty string when it

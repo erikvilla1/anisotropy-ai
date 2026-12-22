@@ -52,6 +52,8 @@ PATH_WORDS = {
     "adherends.load_out.ply_thickness": "one ply's thickness of the load-out adherend, for its thicknesses counted in plies",
     "steps.count": "the number of steps",
     "steps.<n>.length": "a step's length along the joint; the steps are numbered from the joint's start",
+    "steps.<n>.half_length": "half of a step's length, where the sentence gives half: the c of an overlap or a step written 2c, a half "
+                             "length, or a value from the middle to the end; in place of its length, which is worked out from it, never by you",
     "steps.<n>.from": "where a step starts, as a position along the joint the sentence writes (x = 6, from 6 to 16) in place of its "
                       "length; with steps.<n>.to. The length is worked out from the two positions, never by you",
     "steps.<n>.to": "where a step ends or finishes, as a position the sentence writes. A step the sentence gives only by where it ends "
@@ -154,7 +156,7 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
         return "units"
     if table == "axis":
         return "axis"
-    if table == "steps" and key in ("from", "to"):
+    if table == "steps" and key in ("from", "to", "half_length"):
         return "length"
     if key in ("count", "load_in_plies", "load_out_plies") or table == "stations":
         return "count"
