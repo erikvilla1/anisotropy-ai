@@ -172,34 +172,61 @@ test("the first window is the statement alone: no paragraph stands under it", ()
   assert.doesNotMatch(readFileSync("app/site.css", "utf8"), /an-hero-lede/);
 });
 
-test("the opening goes as the reference's does: one blue, a count of three figures at its foot, two hairlines out from beside the middle, the mark where the first window's stands, and the blue opening sideways", () => {
+test("the opening goes as the reference's does, on the stress ground: a count of three figures at its foot, two hairlines out from beside the middle, the mark spinning to a stop where the first window's stands, and the ground opening sideways", () => {
   // The lead, 2026-12-22, with a recording of the reference's opening: "just make it just like this. the load in
-  // animation." And of its ground, the same day: not black, "the stress gradient blue colored".
+  // animation." Of its ground, the same day: not black, "the stress gradient blue colored"; then "theres no gradient
+  // showing stress on the background loader. can we have animated stress cureves with some of the super faint grid style
+  // like shown in the old pic. if it can be dynamic thatd be great. maybe moving from top left corner down towards bottom
+  // right." And of the mark: "can we have the anisotropy logo start by decelerating from a spin".
   const sheet = readFileSync("app/site.css", "utf8");
   const opening = sheet.slice(sheet.indexOf("/* ---------- the opening"), sheet.indexOf("/* ---------- the stage"));
   assert.ok(opening.length > 1000);
-  // the halves are the window's left and its right, in the plot's blue, and they leave sideways
-  assert.match(opening, /\.an-loader::before,\n\.an-loader::after \{[^}]*top: 0;\s+width: 50\.1%;\s+height: 100%;[^}]*background-color: var\(--an-plot\);/);
-  assert.match(opening, /\.an-loader::before \{[^}]*left: 0;[^}]*--an-away: -101%;/);
-  assert.match(opening, /\.an-loader::after \{[^}]*right: 0;[^}]*--an-away: 101%;/);
+  const loader = readFileSync("components/site/loader.tsx", "utf8");
+  // the halves are the window's left and its right, each with its half of the one ground, and they leave sideways
+  assert.match(loader, /<span className="an-loader-half is-left">\s+<StressGround \/>\s+<\/span>\s+<span className="an-loader-half is-right">\s+<StressGround \/>\s+<\/span>/);
+  assert.match(opening, /\.an-loader-half \{[^}]*top: 0;\s+width: 50\.1%;\s+height: 100%;\s+overflow: hidden;/);
+  assert.match(opening, /\.an-loader-half\.is-left \{\s+left: 0;\s+--an-away: -101%;/);
+  assert.match(opening, /\.an-loader-half\.is-right \{\s+right: 0;\s+--an-away: 101%;/);
   assert.match(opening, /@keyframes an-loader-part \{\s+from \{ transform: none; \}\s+to \{ transform: translateX\(var\(--an-away\)\); \}/);
+  // the ground in each half is the whole window's, laid from the half's outer side: 50.1% of 199.6% is the window
+  assert.match(opening, /\.an-loader-half \.an-ground \{\s+right: auto;\s+width: 199\.6%;/);
+  assert.match(opening, /\.an-loader-half\.is-right \.an-ground \{\s+left: auto;\s+right: 0;/);
+  // a band of the scale goes across it once, from the top left corner to the bottom right, and the band that stood on
+  // that corner goes on out of the window
+  assert.match(opening, /\.an-loader \.an-ground i \{\s+animation: an-wave-cross 2\.3s linear 0\.1s both;/);
+  assert.match(opening, /\.an-loader \.an-ground i \+ i \{\s+animation: an-wave-leave 1\.15s linear 0\.1s both;/);
+  assert.match(sheet, /@keyframes an-wave-cross \{\s+0% \{ transform: translateX\(-46\.3%\); opacity: 1; \}\s+50% \{ transform: translateX\(0%\); opacity: 0\.5; \}\s+100% \{ transform: translateX\(46\.3%\); opacity: 1; \}/);
   // each half's hairline starts beside the mark and grows away from it
-  assert.match(opening, /\.an-loader::before \{[^}]*background-position: right var\(--an-gap\) top 46%, 0 0;/);
-  assert.match(opening, /\.an-loader::after \{[^}]*background-position: left var\(--an-gap\) top 46%, 100% 0;/);
-  assert.match(opening, /@keyframes an-loader-line \{\s+from \{ background-size: 0 1px,[^}]+\}\s+to \{ background-size: var\(--an-reach\) 1px,/);
-  // the mark is the first window's own, in place and in size, so nothing moves when the blue has gone
-  const place = /top: 46%;[^}]*width: clamp\(58px, 7vw, 112px\);/;
+  assert.match(opening, /\.an-loader-half::after \{[^}]*top: 46%;\s+width: 0;\s+height: 1px;/);
+  assert.match(opening, /\.an-loader-half\.is-left::after \{\s+right: var\(--an-gap\);/);
+  assert.match(opening, /\.an-loader-half\.is-right::after \{\s+left: var\(--an-gap\);/);
+  assert.match(opening, /@keyframes an-loader-line \{\s+from \{ width: 0; \}\s+to \{ width: var\(--an-reach\); \}/);
+  // the mark is the first window's own, in place and in size, so nothing moves when the ground has gone
+  const place = /top: 46%;[^}]*width: var\(--an-mark-w\);/;
   assert.match(/\.an-loader-mark \{[^}]*\}/.exec(opening)?.[0] ?? "", place);
   assert.match(/\n\.an-hero-mark \{[^}]*\}/.exec(sheet)?.[0] ?? "", place);
+  assert.match(sheet, /--an-mark-w: clamp\(58px, 7vw, 112px\);/);
+  // it comes in spinning about its upright and slows to a stop facing the window: whole turns, eased out. The first
+  // window's mark under it spins with the same clock, so the two are one mark while the ground opens
+  assert.match(opening, /@keyframes an-mark-spin \{\s+from \{ transform: perspective\(600px\) rotateY\(-1080deg\); \}\s+to \{ transform: perspective\(600px\) rotateY\(0deg\); \}/);
+  const spin = "an-mark-spin var(--an-spin) var(--an-spin-ease) var(--an-spin-wait) both";
+  assert.ok((/\.an-loader-mark \{[^}]*\}/.exec(opening)?.[0] ?? "").includes(spin));
+  assert.ok((/\n  \.an-hero-mark i \{[^}]*\}/.exec(sheet)?.[0] ?? "").includes(spin));
+  const [takes, waits] = [Number(/--an-spin: ([\d.]+)s;/.exec(sheet)?.[1]), Number(/--an-spin-wait: ([\d.]+)s;/.exec(sheet)?.[1])];
+  assert.ok(takes >= 2 && takes <= 3.5 && waits > 0 && waits < 1, `the spin starts at ${waits} s and takes ${takes} s`);
+  assert.ok(waits + takes > 2.8, "it is still slowing when the ground has gone");
+  const ease = /--an-spin-ease: cubic-bezier\(([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\);/.exec(sheet)?.slice(1).map(Number) ?? [];
+  assert.ok(ease[1] / ease[0] > 3 && ease[3] === 1 && ease[2] < 0.4, "fast at first, and ever slower");
+  assert.match(sheet, /html\[data-an-seen\] \.an-stage \{\s+--an-open: 0\.1s;\s+--an-spin-wait: 0\.1s;/);
   // the count: three figures, at the middle of the window's foot, run by the stylesheet
   assert.match(opening, /@counter-style an-three \{\s+system: extends decimal;\s+pad: 3 "0";/);
   assert.match(opening, /\.an-loader-count::after \{\s+content: counter\(an-count, an-three\);/);
   assert.match(opening, /\.an-loader-count \{[^}]*left: 50%;\s+bottom: clamp\(/);
   assert.match(opening, /@keyframes an-loader-count \{\s+from \{ --an-count: 0; \}\s+to \{ --an-count: 100; \}/);
-  // nothing of the opening before it is left: no halves parting up and down, no colour at the corners
-  assert.doesNotMatch(sheet, /an-bloom|an-corner|an-loader-bloom|scaleY/);
+  // nothing of the openings before it is left: no halves parting up and down, no mark turned in flat
+  assert.doesNotMatch(sheet, /an-bloom|an-corner|an-loader-bloom|scaleY|an-hero-mark-in/);
   // and the page's script draws none of it
-  assert.doesNotMatch(readFileSync("components/site/loader.tsx", "utf8"), /requestAnimationFrame|setInterval|useState/);
+  assert.doesNotMatch(loader, /requestAnimationFrame|setInterval|useState/);
 });
 
 test("the opening plays each time the page is loaded: nothing remembers it past the document", () => {

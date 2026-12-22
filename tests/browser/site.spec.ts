@@ -604,7 +604,7 @@ test("the first stage is held, not scrolled like an article: the first window's 
   const fifth = stageAt(0.2);
   await said("--shut", fifth.shut);
   await said("--lift", fifth.lift);
-  await said("--turn", fifth.turn);
+  await said("--turn", fifth.rise);
   expect(await tops()).toEqual([0, 0, 0]);
   await expect(stage).toHaveAttribute("data-frame", "0");
   await expect.poll(() => shown(page, "#top .an-hero-a")).toBe(0);
@@ -626,13 +626,13 @@ test("the first stage is held, not scrolled like an article: the first window's 
   // is most of the way out through the top.
   await toStage(page, 0.3);
   const third = stageAt(0.3);
-  await said("--turn", third.turn);
+  await said("--turn", third.rise);
   expect(await pair()).toEqual([0, 1]);
   const least = await stageSays(page, "--mark-s");
   expect(least).toBeGreaterThan(0.2);
   expect(least).toBeLessThan(0.5);
   const full = (await page.locator(".an-stage .an-object").boundingBox())!;
-  await expect.poll(async () => Math.abs((await frame.boundingBox())!.width - full.width * (least + (1 - least) * third.turn))).toBeLessThan(6);
+  await expect.poll(async () => Math.abs((await frame.boundingBox())!.width - full.width * (least + (1 - least) * third.rise))).toBeLessThan(6);
   expect(apart(await triangleAt(page), stood)).toBeLessThanOrEqual(1.5);
   expect(await turned()).toEqual([false, false]);
   const leaving = (await card.boundingBox())!;
@@ -649,7 +649,7 @@ test("the first stage is held, not scrolled like an article: the first window's 
 
   // Further: the name's screen. The triangle is at its size, where the mark stood, and the word and what it means have
   // risen in under it, in white on the blue.
-  await toStage(page, (STAGE.words + 1) / 2);
+  await toStage(page, (STAGE.gone + 1) / 2);
   await expect(stage).toHaveAttribute("data-frame", "1");
   await expect.poll(words).toEqual([1, 1, 1]);
   await expect.poll(() => shown(page, ".an-stage .an-object-frame")).toBe(1);
@@ -663,7 +663,7 @@ test("the first stage is held, not scrolled like an article: the first window's 
 
   // The stage's end: the blue goes down to the black the next section stands on.
   await toStage(page, 0.93);
-  await expect.poll(async () => Math.abs((await dusk())[0] - stageAt(0.93).dusk)).toBeLessThan(0.03);
+  await expect.poll(async () => Math.abs((await dusk())[0] - stageAt(0.93).rise)).toBeLessThan(0.03);
   await toStage(page, 1);
   await expect.poll(dusk).toEqual([1, BLACK]);
   expect(await tops()).toEqual([0, 0, 0]);

@@ -2,16 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import { hero } from "@/lib/site-content";
-import { HELD, LIGHT, lightAt, OBJECT, STAGE, stageAt } from "@/lib/site-graphics";
-import { fieldGround, tribarLights, tribarPhoto } from "@/lib/site-media";
+import { HELD, LIGHT, lightAt, pictureFoot, STAGE, stageAt } from "@/lib/site-graphics";
+import { tribarLights, tribarPhoto } from "@/lib/site-media";
 
 const SIDES = ["left", "right", "up", "down"] as const;
 /** What the script says to the stylesheet about the stage (app/site.css, the held stage). */
-const SAID = ["--shut", "--lift", "--turn", "--dusk"] as const;
+const SAID = ["--shut", "--lift", "--rise", "--an-ground-play"] as const;
+/** How far down the window the triangle's top is, near enough: while the picture's lower edge is below it the picture
+ * covers the carbon triangle. */
+const TRIANGLE_TOP = 0.4;
 
-/** The object of the page's stage (ADR-0228 amendments 6, 8 and 9): the logo's triangle in carbon fiber, on the screen
- * the first window opens into, over the word the company is named for. Round it lies the stress round a hole of its own
- * shape, in the scale's colours (lib/site-media.ts, `fieldGround`): the screen's ground.
+/** The object of the page's stage (ADR-0228 amendments 6, 8, 9 and 11): the logo's triangle in carbon fiber, on the
+ * screen the first window opens into, over the word the company is named for.
  *
  * It is a picture: a studio render of the logo's triangle (lib/site-media.ts, `tribarPhoto`), there from the server's own
  * page, before any script. The lead chose it on 2026-12-14 over a scene drawn live. It answers the pointer in two ways,
@@ -27,14 +29,14 @@ const SAID = ["--shut", "--lift", "--turn", "--dusk"] as const;
  *
  * This is also the stage's own clock. On a window wide and tall enough the first window is held while the stage is
  * scrolled through, and the scroll turns it into the name's screen (app/site.css, the held stage): the first window's
- * picture draws in to a card and goes up out of the window, and the logo's mark, which stays where it was in the middle
- * of the window, becomes this triangle and grows (the lead, 2026-12-22: the logo does what the reference's does on the
- * scroll, without turning, and becomes "the 3d carbon fiber version of itself"). This reads how far the page is through
- * the stage and says so to the stylesheet: how far the picture has drawn in (`--shut`) and gone up (`--lift`), how far
- * the mark has become the triangle (`--turn`), how far the screen has gone to the next section's black (`--dusk`), and
- * whether the name's words are due (`data-frame`). It also says where the triangle's middle stands (`--object-y`), which
- * is where the mark stands, and how small the triangle is when it is the mark's size (`--mark-s`). What it says follows
- * the scroll a moment behind, eased, so a wheel's steps are not seen. */
+ * picture draws in to a card and goes up out of the window, and this triangle, which lies under the picture exactly
+ * where the logo's white mark stands on it and is the mark's size, is seen where the picture has gone (the lead,
+ * 2026-12-22: the logo becomes "the 3d carbon fiber version of itself", white over the picture and carbon below it, and
+ * "doesnt enlarge or change position"). The stylesheet places the two on each other. This reads how far the page is
+ * through the stage and says so to the stylesheet: how far the picture has drawn in (`--shut`) and gone up (`--lift`),
+ * how far the name's words have come up under the triangle (`--rise`), whether the picture has gone (`data-frame`), and
+ * whether the ground's bands are to move (`--an-ground-play`: they rest while the picture covers all of the ground).
+ * What it says follows the scroll a moment behind, eased, so a wheel's steps are not seen. */
 export function StageObject() {
   const box = useRef<HTMLDivElement>(null);
   const lights = useRef<Partial<Record<(typeof SIDES)[number], HTMLImageElement | null>>>({});
@@ -44,9 +46,8 @@ export function StageObject() {
   useEffect(() => {
     const element = box.current;
     const stage = element?.closest<HTMLElement>(".an-stage");
-    const name = element?.closest<HTMLElement>(".an-name");
-    const first = stage?.querySelector<HTMLElement>(".an-hero");
-    if (!element || !stage || !name || !first) return;
+    const pin = element?.closest<HTMLElement>(".an-stage-pin");
+    if (!element || !stage || !pin) return;
     const held = window.matchMedia(HELD);
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     /** The light follows where there is a pointer that hovers, and motion is wanted. */
@@ -57,21 +58,16 @@ export function StageObject() {
     /** How far the page is through the stage, and how far what is drawn has followed it. */
     let target = 0, shown = -1;
 
-    /** Where the triangle's middle stands, down from the top of the name's screen, and how small the triangle is when it
-     * is as wide as the first window's mark. */
-    const place = () => {
-      const [around, at] = [name.getBoundingClientRect(), element.getBoundingClientRect()];
-      stage.style.setProperty("--object-y", `${(at.top - around.top + OBJECT.down * at.height).toFixed(1)}px`);
-      // the mark's own width, whatever the stage has scaled it to
-      const mark = first.querySelector<HTMLElement>(".an-hero-mark")?.offsetWidth ?? 0;
-      if (mark > 0 && at.width > 0) stage.style.setProperty("--mark-s", (mark / (OBJECT.wide * at.width)).toFixed(4));
-    };
+    /** Whether the first window's picture still covers the triangle. */
+    let under = true;
+
     const draw = () => {
       frame = 0;
       if (!held.matches) {
         delete stage.dataset.frame;
         for (const value of SAID) stage.style.removeProperty(value);
         shown = -1;
+        under = false;
         return;
       }
       // toward where the page is, a share of the way each frame; the first frame is drawn where the page is
@@ -80,21 +76,22 @@ export function StageObject() {
       const at = stageAt(shown);
       stage.style.setProperty("--shut", at.shut.toFixed(4));
       stage.style.setProperty("--lift", at.lift.toFixed(4));
-      stage.style.setProperty("--turn", at.turn.toFixed(4));
-      stage.style.setProperty("--dusk", at.dusk.toFixed(4));
+      stage.style.setProperty("--rise", at.rise.toFixed(4));
+      stage.style.setProperty("--an-ground-play", at.shut > 0 ? "running" : "paused");
       stage.dataset.frame = String(at.frame);
+      under = pictureFoot(at.shut, at.lift) > TRIANGLE_TOP;
       // once the triangle is seen its light goes on (it stops by itself while the first window covers the triangle)
       wake();
       if (shown !== target) frame = requestAnimationFrame(draw);
     };
     const measure = () => {
+      // the stage is scrolled through while its pinned window, which is taller than the window, has room to stay
       const around = stage.getBoundingClientRect();
-      const span = around.height - window.innerHeight;
+      const span = around.height - pin.offsetHeight;
       target = span > 0 ? Math.min(1, Math.max(0, -around.top / span)) : 0;
       if (!frame) frame = requestAnimationFrame(draw);
     };
     const onResize = () => {
-      place();
       shown = -1;
       measure();
     };
@@ -103,7 +100,7 @@ export function StageObject() {
     // follows it also wanders while the pointer rests, so this runs for as long as the object is seen: in the window,
     // and not while the first window still covers it on the held stage; where it does not, only while there is a lean
     // to draw.
-    const covered = () => stage.dataset.frame !== undefined && Number.parseFloat(stage.style.getPropertyValue("--turn") || "0") < 0.02;
+    const covered = () => stage.dataset.frame !== undefined && under;
     const pointer = { x: 0, y: 0, at: -1e9 };
     const lean = { x: 0, y: 0, frame: 0, last: 0 };
     const tilt = (now: number) => {
@@ -149,14 +146,12 @@ export function StageObject() {
       if (seen && follows) wake();
     });
     watch.observe(element);
-    place();
     // For a visitor who asks for reduced motion the stage is two plain screens, and the scroll plays nothing.
     if (!still) {
       measure();
       window.addEventListener("scroll", measure, { passive: true });
       window.addEventListener("resize", onResize);
       window.addEventListener("pointermove", onPointer, { passive: true });
-      void document.fonts?.ready.then(place);
     }
     return () => {
       cancelAnimationFrame(frame);
@@ -172,8 +167,6 @@ export function StageObject() {
 
   return (
     <div ref={box} className="an-object" role="img" aria-label={hero.object}>
-      {/* the screen's ground: the stress round a hole of the triangle's shape, laid with that hole under the triangle */}
-      <img className="an-object-field" src={fieldGround.src} width={fieldGround.width} height={fieldGround.height} alt="" decoding="async" fetchPriority="low" />
       <div className="an-object-frame">
         <span className="an-object-shadow" aria-hidden="true" />
         {/* what leans to the pointer: the picture, and over it the same picture with its light moved each way */}

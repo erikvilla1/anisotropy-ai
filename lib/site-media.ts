@@ -32,7 +32,6 @@ import tribarRight from "@/public/assets/site/tribar-photo-right.webp";
 import tribarUp from "@/public/assets/site/tribar-photo-up.webp";
 import tribarDown from "@/public/assets/site/tribar-photo-down.webp";
 import analysis from "@/public/assets/site/repair-analysis.webp";
-import ground from "@/public/assets/site/field-ground.webp";
 import lines from "@/public/assets/site/field-lines.webp";
 import type { IndustryFigure, PictureId, ProblemPicture, RepairPicture } from "@/lib/site-content";
 
@@ -116,7 +115,3 @@ export const repairAnalysis: Picture = analysis;
 /** The same kind of field as fine white lines on a clear ground: the picture on the dark card under "Our own software".
  * Both fields are drawn by scripts/site-fields.py from the textbook solution for a plate with a round hole. */
 export const fieldLines: Picture = lines;
-/** The stress round a hole the shape of the logo's triangle, in the scale's colours and clear where it is the far stress:
- * what lies round the triangle on the screen the first window opens into (ADR-0228 amendment 10). Worked out and drawn by
- * scripts/site-fields.py; a decoration, not an analysis of any part. */
-export const fieldGround: Picture = ground;

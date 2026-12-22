@@ -1,6 +1,7 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { StageObject } from "@/components/site/stage";
+import { StressGround } from "@/components/site/ground";
 import { Loader } from "@/components/site/loader";
 import { ArriveAtPlace } from "@/components/site/arrive-at-place";
 import { SiteMotion } from "@/components/site/motion";
@@ -118,15 +119,17 @@ export function SiteHome() {
             </div>
             {/* the statement, split across the window: its first words high at the left, the logo's triangle in the
                 middle, its last words low at the right. On the held stage the triangle stays where it is while the
-                picture goes, and becomes the one in carbon under it. */}
+                picture goes: it is drawn only where the picture still is, and the one in carbon is under the picture. */}
             <h1 className="an-hero-title" id="an-hero-title" aria-label={hero.title.join(" ")}>
               <span className="an-hero-part an-hero-a" aria-hidden="true">
                 <span className="an-hero-line" style={css({ "--i": 0 })}>
                   <span>{first}</span>
                 </span>
               </span>
-              <span className="an-hero-mark" aria-hidden="true">
-                <i />
+              <span className="an-hero-window" aria-hidden="true">
+                <span className="an-hero-mark">
+                  <i />
+                </span>
               </span>{" "}
               <span className="an-hero-part an-hero-b" aria-hidden="true">
                 {/* a space between the lines, so the statement is one sentence to whatever reads the page's text */}
@@ -149,9 +152,10 @@ export function SiteHome() {
             </div>
           </section>
 
-          {/* the screen the first window opens into: the company's name, explained by the material itself, on the blue
-              of a stress plot with the stress round the triangle in the scale's colours */}
+          {/* the screen the first window opens into: the company's name, explained by the material itself, on the
+              opening's stress ground */}
           <section className="an-name" id="name" aria-label={`${material.word.replaceAll("·", "")}: ${material.meaning}`} data-an-ground="dark">
+            <StressGround />
             <StageObject />
             <div className="an-name-words">
               <p className="an-name-word" style={css({ "--i": 0 })}>

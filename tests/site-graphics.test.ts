@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import * as content from "../lib/site-content";
-import { HELD, LIGHT, lightAt, OBJECT, STAGE, stageAt } from "../lib/site-graphics";
+import { HELD, LIGHT, lightAt, OBJECT, pictureFoot, STAGE, stageAt } from "../lib/site-graphics";
 import { overDarkGround } from "../components/header-scroll";
 
 // The hero's triangle is a picture (ADR-0228 amendment 6). The lead, 2026-12-14, of the scene drawn live: "it looks kinda
@@ -136,86 +136,145 @@ test("the triangle is lit as a solid: three tones from the upper left, a shaded 
 // amendment 9 (the reference he gave on 2026-12-22) the first window is all picture, and on a wide window it is held
 // while the scroll takes that picture away. The lead, the same day, of the reference's first scroll: "lets make the
 // anisotropy logo follow what this one does when scroll, except doesnt rotate along y axis. and then it can be the 3d
-// carbon fiber version of itself."; and of the screen it lands on: "this background can be the stress gradient we been
-// using".
+// carbon fiber version of itself."; then, of the first build of that (amendment 11): "for any part of the triangle still
+// against the hero background, it should be white outline style, and for any below and against the gradient background,
+// should be the CF style."; "please ensure the logo doesnt enlarge or change position, it should remain in same spot and
+// at same size, and the text should float up towards it underneath. not the other way around."; and of the stage's end,
+// where the blue went to black with the name left standing: "it should be more fluid and transitional".
 
-test("the held stage: the picture draws in and goes up, the mark stays and becomes the triangle in carbon, then the name's words, and at the end the blue goes to black", () => {
-  for (const [from, to] of [STAGE.shut, STAGE.lift, STAGE.turn, STAGE.dusk]) assert.ok(from >= 0 && to > from && to <= 1);
+test("the held stage: the picture draws in and goes up, the triangle stays as it is, white over the picture and carbon under it, the name's words come up to it, and the page scrolls on", () => {
+  for (const [from, to] of [STAGE.shut, STAGE.lift, STAGE.rise]) assert.ok(from >= 0 && to > from && to <= 1);
   assert.ok(STAGE.shut[0] > 0 && STAGE.shut[0] < 0.1, "the first window stands for the first of the scroll, and not for long");
   assert.ok(STAGE.lift[0] >= STAGE.shut[0] && STAGE.lift[1] >= STAGE.shut[1], "the picture draws in first, and is still going up when it has");
-  assert.ok(STAGE.turn[0] > STAGE.shut[0] && STAGE.turn[0] < STAGE.lift[1], "the mark starts to change while the picture is still in the window");
-  assert.ok(STAGE.words >= STAGE.lift[1] && STAGE.words <= STAGE.turn[1], "the words come once the picture is gone, as the triangle arrives");
-  assert.ok(STAGE.turn[1] <= 0.7 && STAGE.dusk[0] >= STAGE.turn[1] + 0.2, "the name's screen then stands whole, in its blue, for a good part of the stage");
-  assert.equal(STAGE.dusk[1], 1, "and is black only where the stage ends");
-  assert.deepEqual(stageAt(0), { shut: 0, lift: 0, turn: 0, dusk: 0, frame: 0 });
-  assert.deepEqual(stageAt(1), { shut: 1, lift: 1, turn: 1, dusk: 1, frame: 1 });
+  assert.equal(STAGE.gone, STAGE.lift[1], "the picture has gone where it has gone all the way up");
+  assert.ok(STAGE.rise[0] > STAGE.lift[0] && STAGE.rise[0] < STAGE.lift[1], "the words start up while the picture is still leaving");
+  assert.ok(STAGE.rise[1] > STAGE.lift[1] && STAGE.rise[1] <= 0.8, "and stand under the triangle for the last of the stage");
+  assert.deepEqual(stageAt(0), { shut: 0, lift: 0, rise: 0, frame: 0 });
+  assert.deepEqual(stageAt(1), { shut: 1, lift: 1, rise: 1, frame: 1 });
   assert.deepEqual(stageAt(-3), stageAt(0));
   assert.deepEqual(stageAt(7), stageAt(1));
   // nothing goes back as the page goes on
   let before = stageAt(0);
   for (let step = 1; step <= 200; step++) {
     const now = stageAt(step / 200);
-    assert.ok(now.shut >= before.shut && now.lift >= before.lift && now.turn >= before.turn && now.dusk >= before.dusk && now.frame >= before.frame);
-    for (const value of [now.shut, now.lift, now.turn, now.dusk]) assert.ok(value >= 0 && value <= 1);
+    assert.ok(now.shut >= before.shut && now.lift >= before.lift && now.rise >= before.rise && now.frame >= before.frame);
+    for (const value of [now.shut, now.lift, now.rise]) assert.ok(value >= 0 && value <= 1);
     before = now;
   }
-  assert.equal(stageAt(STAGE.words - 1e-6).frame, 0);
-  assert.equal(stageAt(STAGE.words).frame, 1);
+  assert.equal(stageAt(STAGE.gone - 1e-6).frame, 0);
+  assert.equal(stageAt(STAGE.gone).frame, 1);
   assert.ok(STAGE.follow > 0 && STAGE.follow < 1);
+  // the picture's lower edge: the window's foot at first, above its top at the end, and never lower as the page goes on
+  assert.equal(pictureFoot(0, 0), 1);
+  assert.ok(pictureFoot(1, 1) < 0);
+  // when the words start up, that edge is already above the triangle, so the words never come up under the picture
+  const starts = stageAt(STAGE.rise[0]);
+  assert.ok(pictureFoot(starts.shut, starts.lift) < 0.4, `the picture's foot is ${pictureFoot(starts.shut, starts.lift).toFixed(2)} down the window when the words start`);
   // the stage and the stylesheet hold the window in the same windows
   const sheet = readFileSync("app/site.css", "utf8");
   assert.ok(sheet.includes(`@media ${HELD} and (prefers-reduced-motion: no-preference) {`), "app/site.css holds the stage where lib/site-graphics.ts says");
-  const tall = Number(/\.an-js \.an-stage \{[^}]*?height: (\d+)svh;/.exec(sheet)?.[1]);
-  assert.ok(tall >= 280 && tall <= 380, `the stage is ${tall}svh tall`);
+  const held = sheet.slice(sheet.indexOf("/* ---------- the held stage"), sheet.indexOf("/* ---------- the walk through a repair"));
+  // the pinned window is taller than the window by the run to black under its foot, and the stage by the scroll that
+  // plays it besides
+  const tall = Number(/\.an-js \.an-stage \{[^}]*?height: (\d+)svh;/.exec(held)?.[1]);
+  const pinned = Number(/\.an-js \.an-stage-pin \{[^}]*?height: (\d+)svh;/.exec(held)?.[1]);
+  assert.ok(pinned >= 140 && pinned <= 180, `the pinned window is ${pinned}svh tall`);
+  assert.ok(tall - pinned >= 150 && tall - pinned <= 220, `${tall - pinned}svh of scroll plays the stage`);
+  assert.match(held, /\.an-js \.an-stage-pin > \.an-hero \{\s+height: 100svh;/);
   const stage = readFileSync("components/site/stage.tsx", "utf8");
   assert.match(stage, /window\.matchMedia\(HELD\)/);
   assert.match(stage, /const at = stageAt\(shown\);/);
   assert.match(stage, /stage\.dataset\.frame = String\(at\.frame\)/);
-  for (const said of ["--shut", "--lift", "--turn", "--dusk"]) assert.ok(stage.includes(`stage.style.setProperty("${said}", at.${said.slice(2)}.toFixed(4));`), said);
-  // the picture draws in to a card and goes up out of the window, and is gone when the name's words are due
-  const held = sheet.slice(sheet.indexOf("/* ---------- the held stage"), sheet.indexOf("/* ---------- the walk through a repair"));
+  for (const said of ["--shut", "--lift", "--rise"]) assert.ok(stage.includes(`stage.style.setProperty("${said}", at.${said.slice(2)}.toFixed(4));`), said);
+  assert.match(stage, /const span = around\.height - pin\.offsetHeight;/, "the stage is played by the scroll its pinned window has room for");
+  // the picture draws in to a card and goes up out of the window, and is not drawn once it has gone
   assert.match(held, /\.an-js \.an-stage \.an-hero-card \{\s+z-index: 1;\s+transform: translateY\(calc\(var\(--lift\) \* -100svh\)\) scale\(calc\(1 - var\(--shut\) \* 0\.4\)\);/);
   assert.match(held, /\.an-js \.an-stage\[data-frame="1"\] \.an-hero-card \{\s+visibility: hidden;/);
-  assert.match(held, /\.an-js \.an-stage\[data-frame="1"\] \.an-name-words > \* \{\s+opacity: 1;/);
-  // the mark is not part of that card: it stays on the triangle's middle, and the two change places at one size, the
-  // one going as the other comes
+  // the white mark is not part of that card. It stands in a layer of the window's size that is cut off at the card's
+  // lower edge: the same sum as `pictureFoot`
   const home = readFileSync("components/site/home.tsx", "utf8");
   const card = /<div className="an-hero-card">([\s\S]*?)<h1 className="an-hero-title"/.exec(home)?.[1] ?? "none";
   assert.doesNotMatch(card, /an-hero-mark|an-hero-title|an-hero-lede/, "the card is the picture alone");
-  assert.match(home, /<span className="an-hero-mark" aria-hidden="true">\s+<i \/>\s+<\/span>/);
-  assert.match(held, /--grown: calc\(var\(--mark-s, [\d.]+\) \+ \(1 - var\(--mark-s, [\d.]+\)\) \* var\(--turn\)\);/);
-  assert.match(held, /\.an-js \.an-stage \.an-hero-mark \{\s+top: var\(--object-y, 46%\);\s+scale: calc\(var\(--grown\) \/ var\(--mark-s, [\d.]+\)\);\s+opacity: clamp\(0, calc\(1 - var\(--turn\) \* 5\), 1\);/);
-  assert.match(held, /\.an-js \.an-stage \.an-object-frame \{\s+transform-origin: 49\.97% 41\.7%;\s+scale: var\(--grown\);\s+opacity: clamp\(0, calc\(var\(--turn\) \* 5\), 1\);/);
-  assert.match(held, /\.an-js \.an-stage \.an-object-field \{\s+scale: var\(--grown\);/);
-  assert.match(stage, /stage\.style\.setProperty\("--mark-s", \(mark \/ \(OBJECT\.wide \* at\.width\)\)\.toFixed\(4\)\);/);
-  // it does not turn: nothing on the held stage is rotated by the scroll
-  assert.doesNotMatch(held.replace(/\/\*[\s\S]*?\*\//g, ""), /rotate/);
-  // at the stage's end the blue goes to the black of the section after it
-  assert.match(held, /\.an-js \.an-stage \.an-name::after \{[^}]*background: #000000;\s+opacity: var\(--dusk\);/);
+  assert.match(home, /<span className="an-hero-window" aria-hidden="true">\s+<span className="an-hero-mark">\s+<i \/>\s+<\/span>\s+<\/span>/);
+  assert.match(held, /\.an-js \.an-stage \.an-hero-window \{\s+clip-path: inset\(0 0 calc\(\(var\(--shut\) \* 0\.2 \+ var\(--lift\)\) \* 100svh\) 0\);/);
+  assert.match(readFileSync("lib/site-graphics.ts", "utf8"), /export const pictureFoot = \(shut: number, lift: number\) => 1 - 0\.2 \* shut - lift;/);
+  // the carbon triangle lies under the card, is the mark's width, and stands on the mark: the stylesheet has the
+  // render's three numbers
+  assert.match(held, /\.an-js \.an-stage \.an-object-frame \{\s+z-index: 0;/);
+  assert.ok(held.includes(`--object-w: calc(var(--an-mark-w) / ${OBJECT.wide});`));
+  assert.ok(held.includes(`left: calc(50% - ${OBJECT.across} * var(--object-w));`));
+  assert.ok(held.includes(`top: calc(46svh - ${OBJECT.down} * var(--object-w) * 5.7 / 6.1);`));
+  assert.match(sheet, /\n\.an-hero-mark \{\s+position: absolute;\s+left: 50%;\s+top: 46%;\s+width: var\(--an-mark-w\);/);
+  // neither triangle is moved, made larger or faded by the scroll, and nothing on the held stage is turned by it
+  const rules = held.replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(rules, /rotate/);
+  for (const part of ["an-hero-mark", "an-object-frame", "an-object"]) {
+    const rule = new RegExp(`\\.an-js \\.an-stage \\.${part} \\{([^}]*)\\}`).exec(rules)?.[1] ?? "";
+    assert.doesNotMatch(rule, /scale|opacity|translate|transform|var\(--(?:shut|lift|rise)\)/, part);
+  }
+  assert.doesNotMatch(stage, /--mark-s|--object-y|--turn|--dusk/);
+  // the name's words come up to stand under the triangle, by the scroll
+  assert.match(held, /\.an-js \.an-stage \.an-name-words \{[^}]*top: calc\(46svh \+ var\(--an-mark-w\) \* 0\.408 \+ clamp\(16px, 3\.2svh, 34px\)\);[^}]*translate: 0 calc\(\(1 - var\(--rise\)\) \* 30svh\);\s+opacity: clamp\(0, calc\(var\(--rise\) \* 1\.7 - 0\.2\), 1\);/);
+  // nothing goes to black while the stage is held: the run to black lies under the window's foot, and comes into the
+  // window only when the page scrolls on
+  assert.doesNotMatch(rules, /--dusk/);
+  const run = /\.an-js \.an-stage \.an-name::after \{([^}]*)\}/.exec(rules)?.[1] ?? "";
+  const from = Number(/top: (\d+)svh;/.exec(run)?.[1]);
+  assert.ok(from >= 88 && from <= 100, `the run to black starts ${from}svh down the pinned window`);
+  assert.match(run, /background: linear-gradient\(180deg, rgba\(0, 0, 0, 0\) 0%,[^;]*#000000 \d+%\);/);
+  assert.doesNotMatch(run, /opacity/);
 });
 
-test("the name's screen is a stress plot's blue, with the stress round a hole of the triangle's own shape laid under the triangle", () => {
+test("the name's screen has the opening's stress ground, and nothing drawn round the triangle", () => {
   const sheet = readFileSync("app/site.css", "utf8");
-  const media = readFileSync("lib/site-media.ts", "utf8");
-  assert.ok(media.includes('import ground from "@/public/assets/site/field-ground.webp";'), "imported, so the build serves it from the folder the sign-in lets through");
-  assert.ok(existsSync("public/assets/site/field-ground.webp"));
-  const stage = readFileSync("components/site/stage.tsx", "utf8");
-  assert.match(stage, /<img className="an-object-field" src=\{fieldGround\.src\} width=\{fieldGround\.width\} height=\{fieldGround\.height\} alt="" /);
-  // the picture is laid by the triangle's middle in its render: the script that draws it, the stylesheet and the stage
-  // have the same two numbers
-  const fields = readFileSync("scripts/site-fields.py", "utf8");
-  assert.ok(fields.includes(`MIDDLE = (${OBJECT.across}, ${OBJECT.down})`), "scripts/site-fields.py");
-  const [across, down] = [`${(OBJECT.across * 100).toFixed(2)}%`, `${(OBJECT.down * 100).toFixed(1)}%`];
-  assert.match(sheet, new RegExp(`\\.an-object-field \\{\\s+position: absolute;\\s+left: ${across.replace(".", "\\.")};\\s+top: ${down.replace(".", "\\.")};`));
-  assert.ok(sheet.includes(`transform-origin: ${across} ${down};`));
+  const home = readFileSync("components/site/home.tsx", "utf8");
+  // the one ground, in the opening's two halves and under the name
+  const ground = readFileSync("components/site/ground.tsx", "utf8");
+  assert.match(ground, /<span className="an-ground" aria-hidden="true">\s+<i \/>\s+<i \/>\s+<\/span>/);
+  assert.match(home, /<section className="an-name" id="name"[^>]*>\s+<StressGround \/>\s+<StageObject \/>/);
+  assert.equal(readFileSync("components/site/loader.tsx", "utf8").match(/<StressGround \/>/g)?.length, 2);
+  // the plot's blue, the mesh over all of it, and two bands of the scale from cyan up to orange and down again
+  const rule = (selector: string) => new RegExp(`\\n${selector.replace(/[.+:]/g, "\\$&")} \\{([^}]*)\\}`).exec(sheet)?.[1] ?? "";
+  assert.match(rule(".an-ground"), /background: linear-gradient\(118deg, var\(--an-plot-deep\) 0%, var\(--an-plot\) 46%, #0d2cff 100%\);/);
+  assert.match(rule(".an-ground::after"), /repeating-linear-gradient\(to right, rgba\(255, 255, 255, 0\.\d+\) 0 1px, transparent 1px 18px\),\s+repeating-linear-gradient\(to bottom, rgba\(255, 255, 255, 0\.\d+\) 0 1px, transparent 1px 18px\);/);
+  // a band is the scale's cool end, cyan to green and back, with the warm end, yellow to orange and back, on its crest
+  const tones = (of: string) => [...of.matchAll(/var\(--an-s(\d)\) calc/g)].map((stop) => Number(stop[1]));
+  const band = rule(".an-ground i");
+  assert.deepEqual(tones(band), [3, 4, 3]);
+  assert.deepEqual(tones(rule(".an-ground i::after")), [5, 6, 5]);
+  for (const layer of [band, rule(".an-ground i::after")]) assert.ok(layer.includes("circle at calc(50% - var(--an-far) * 1.1) 50%,"), "both are arcs of one circle");
+  assert.match(band, /rotate: var\(--an-slope\);\s+transform: translateX\(-46\.3%\);/, "standing still, the first band is on the top left corner");
+  assert.match(rule(".an-ground i + i"), /transform: translateX\(46\.3%\);/, "and the second on the bottom right");
+  // a band is moved along the window's diagonal and faded, and never redrawn: nothing but its transform and its
+  // opacity is animated
+  assert.match(sheet, /--an-slope: atan2\(100svh, 100vw\);/);
+  const frames = (name: string) => new RegExp(`@keyframes ${name} \\{([^@]*?)\\n\\}`).exec(sheet)?.[1] ?? "none";
+  for (const name of ["an-wave-round", "an-wave-round-crest", "an-wave-cross", "an-wave-cross-crest", "an-wave-leave"]) {
+    const moved = [...frames(name).matchAll(/([a-z-]+): /g)].map(([, property]) => property);
+    assert.ok(moved.length > 0 && moved.every((property) => property === "transform" || property === "opacity"), `${name}: ${moved.join(" ")}`);
+  }
+  assert.doesNotMatch(sheet, /@property --an-wave/);
+  // on the name's screen the bands go round at one speed, one half a round behind the other, and start on the two
+  // corners: a quarter and three quarters of the way round
+  assert.match(frames("an-wave-round"), /0% \{ transform: translateX\(-92\.6%\); opacity: 1; \}\s+25% \{ transform: translateX\(-46\.3%\); opacity: 1; \}\s+50% \{ transform: translateX\(0%\); opacity: 0\.42; \}\s+75% \{ transform: translateX\(46\.3%\); opacity: 1; \}\s+100% \{ transform: translateX\(92\.6%\); opacity: 1; \}/);
+  assert.match(sheet, /\.an-name \.an-ground i \{\s+animation: an-wave-round 20s linear -5s infinite;\s+\}/);
+  assert.match(sheet, /\.an-name \.an-ground i::after \{\s+animation: an-wave-round-crest 20s linear -5s infinite;\s+\}/);
+  assert.match(sheet, /\.an-name \.an-ground i \+ i,\s+\.an-name \.an-ground i \+ i::after \{\s+animation-delay: -15s;/);
+  // crossing the window's middle a band has no warm crest and is faint, so the mark and the words read on it
+  assert.match(frames("an-wave-round-crest"), /41%, 59% \{ opacity: 0; \}/);
+  assert.match(frames("an-wave-cross-crest"), /34%, 66% \{ opacity: 0; \}/);
+  // and on the held stage the bands rest while the first window's picture covers all of the ground
+  assert.match(sheet, /\.an-js \.an-stage \.an-ground i,\s+\.an-js \.an-stage \.an-ground i::after \{\s+animation-play-state: var\(--an-ground-play, running\);/);
+  assert.match(readFileSync("components/site/stage.tsx", "utf8"), /stage\.style\.setProperty\("--an-ground-play", at\.shut > 0 \? "running" : "paused"\);/);
+  // the picture of the stress round a hole of the triangle's shape is gone, with what drew it
+  assert.ok(!existsSync("public/assets/site/field-ground.webp"));
+  assert.doesNotMatch(readFileSync("lib/site-media.ts", "utf8"), /field-ground|fieldGround/);
+  assert.doesNotMatch(readFileSync("components/site/stage.tsx", "utf8"), /an-object-field|fieldGround/);
+  assert.doesNotMatch(sheet, /an-object-field/);
+  assert.doesNotMatch(readFileSync("scripts/site-fields.py", "utf8"), /field-ground|spsolve/);
+  // the screen's words are white
+  assert.match(rule(".an-name"), /color: #ffffff;/);
   assert.ok(OBJECT.wide > 0.8 && OBJECT.wide < 0.9);
-  // it is worked out for the triangle's own outline, not drawn by hand
-  assert.match(fields, /alpha = Image\.open\(OUT \/ "tribar-photo\.webp"\)\.getchannel\("A"\)/);
-  assert.match(fields, /spsolve\(matrix, right\)/);
-  // the screen's ground is the plot's blue, and its words are white
-  const name = /\n\.an-name \{([^}]*)\}/.exec(sheet)?.[1] ?? "";
-  assert.match(name, /background: linear-gradient\(118deg, var\(--an-plot-deep\) 0%, var\(--an-plot\) 46%, #0d2cff 100%\);/);
-  assert.match(name, /color: #ffffff;/);
 });
 
 // The lead's recording of 2026-12-14 ("the text that animates here on this page glitches", ADR-0228 amendment 5): the
@@ -282,7 +341,7 @@ test("the one colour is an analysis's scale, low to high: a line, a ring or a do
   assert.equal(sheet.match(/#1418f0/gi)?.length, 1);
   assert.match(sheet, /--an-plot: #1418f0;/);
   const plots = Array.from(sheet.matchAll(/([^{}]*)\{[^{}]*var\(--an-plot\)[^{}]*\}/g), ([, selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim());
-  assert.deepEqual(plots, [".an-loader::before,\n.an-loader::after", ".an-name"]);
+  assert.deepEqual(plots, [".an-ground", ".an-name"]);
   assert.doesNotMatch(sheet, /background-clip: text;[^}]*\}\s*\.an-word|\.an-word[^{]*\{[^}]*background-clip: text/);
   // a title's last words stand over a line in the scale, a few pixels thick at most
   assert.match(sheet, /\.an-accent-run \{\s+background: var\(--an-scale\) 0 100% \/ 100% var\(--an-line\) no-repeat;/);
