@@ -76,13 +76,30 @@ const ANGLE = String.raw`([+-]?\d+(?:\.\d+)?|zero|plus \d+|minus \d+)`;
 const DEGREES = String.raw`(?:\s*(?:°|deg(?:ree)?s?\b|-degree\b))?`;
 const PLIES = String.raw`(?:plies|ply|layers?)\b`;
 // "2 0 plies", "two 0° plies", "2 x 0 deg plies", "2 more 0-degree plies"
-const COUNT_ANGLE = new RegExp(String.raw`\b${COUNT}\s*(?:x|×)?\s*(?:more\s+|extra\s+|additional\s+)?${ANGLE}${DEGREES}\s*-?\s*${PLIES}`);
+const COUNT_ANGLE = new RegExp(String.raw`\b${COUNT}\s*(?:x|×)?\s*(?:more\s+|extra\s+|additional\s+|fewer\s+|less\s+)?${ANGLE}${DEGREES}\s*-?\s*${PLIES}`);
 // "2 plies at 0°", "2 plies of 45", "two more plies at -45 degrees"
-const COUNT_PLIES_AT = new RegExp(String.raw`\b${COUNT}\s*(?:more\s+|extra\s+|additional\s+)?${PLIES}\s*(?:at|of|@|oriented at)\s*${ANGLE}${DEGREES}`);
+const COUNT_PLIES_AT = new RegExp(String.raw`\b${COUNT}\s*(?:more\s+|extra\s+|additional\s+|fewer\s+|less\s+)?${PLIES}\s*(?:at|of|@|oriented at)\s*${ANGLE}${DEGREES}`);
 const PERCENT = String.raw`(\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)`;
 
-const ADD = /\b(?:add|adding|put|place|insert|lay up|layup|more|extra|increase|reinforce|thicken|thicker|beef up|stiffen)\b/;
-const REMOVE = /\b(?:remove|removing|take (?:out|off|away)|delete|cut|fewer|less|reduce|thin(?:ner)?|drop (?:\d|a |an |one|two|four|the))\b/;
+const ADD = /\b(?:add(?:ed|ing)?|put(?:ting)?|place|insert(?:ed|ing)?|lay up|layup|more|extra|increase|reinforce|thicken(?:ing)?|thicker|beef up|stiffen)\b/;
+const REMOVE = /\b(?:remov(?:e|ed|ing)|tak(?:e|en|ing) (?:out|off|away)|delet(?:e|ed|ing)|cut(?:ting)?|fewer|less|reduce|thin(?:ner)?|drop (?:\d|a |an |one|two|four|the))\b/;
+// the verbs whose object is the plies; the others above may be said of a result ("reduce the stress by adding 2 plies", "increase the
+// margin by removing 2")
+const PUTS = /\b(?:add(?:ed|ing)?|put(?:ting)?|place|insert(?:ed|ing)?|lay up)\b/g;
+const TAKES = /\b(?:remov(?:e|ed|ing)|tak(?:e|en|ing) (?:out|off|away)|delet(?:e|ed|ing))\b/g;
+
+/** Whether the count of plies found is put in or taken out: "2 fewer 0 plies" says so itself; else the verb of plies nearest before it, or
+ * the first after it; else, with no such verb, the nearest of the looser words ("thicken the skin by 2 0 plies"). */
+function takesOut(text: string, found: RegExpMatchArray): boolean {
+  if (/\b(?:fewer|less)\b/.test(found[0])) return true;
+  const at = found.index ?? 0;
+  const nearest = (puts: RegExp, takes: RegExp): boolean | null => {
+    const verbs = [...[...text.matchAll(puts)].map((m) => ({ at: m.index ?? 0, out: false })), ...[...text.matchAll(takes)].map((m) => ({ at: m.index ?? 0, out: true }))]
+      .sort((a, b) => a.at - b.at);
+    return (verbs.filter((v) => v.at < at).pop() ?? verbs[0])?.out ?? null;
+  };
+  return nearest(PUTS, TAKES) ?? nearest(new RegExp(ADD, "g"), new RegExp(REMOVE, "g")) ?? false;
+}
 
 function countOf(word: string): number {
   return COUNT_WORDS[word] ?? Number(word);
@@ -106,29 +123,57 @@ function partOf(text: string): PlyPart | "rib" | "both" | null {
   return found.size ? [...found][0] : null;
 }
 
+const SAY_WHERE = "Say where along the half span, as a percentage: for example “from the root to 40% span”.";
+const PLACE = String.raw`(?<![\w.])(\d+(?:\.\d+)?|\.\d+)`;
+/** A place along the span as a length ("1 m", "20 in"), which the chat does not work out: the wing's own half span is not in the words. */
+const SPAN_LENGTH = new RegExp(String.raw`\b(?:from|to|between|and|at|beyond|past|outboard of|inboard of|first|last|up to)\s+(?:the\s+)?${PLACE}\s*(?:mm|cm|m|met(?:re|er)s?|ft|feet|foot|inch(?:es)?|in(?!\s+(?:the|a|an|each|both)\b))(?![a-z0-9])`);
+
+/** A stretch's places written as shares of the span or as a range with one per cent sign, each written as a percentage: "from 0.2 to 0.6 of
+ * the half span" and "between 20 and 60%" as "from 20% to 60%" (ADR-0128 amendment 4). */
+function spanPercents(text: string): string {
+  const share = (n: string) => `${Number((Number(n) * 100).toPrecision(12))}%`;
+  const inShare = (n: string) => Number(n) <= 1;
+  return text
+    .replace(new RegExp(String.raw`${PLACE}(\s*(?:to|and|-)\s*)(?=${PERCENT})`, "g"), "$1%$2")
+    .replace(new RegExp(String.raw`${PLACE}(\s*(?:to|and|-)\s*)${PLACE}(?=\s*(?:of|times|x)\s+(?:the\s+)?(?:(?:wing|half|semi|full)(?:'s)?[\s-]*)*span\b)`, "g"),
+      (whole, a: string, between: string, b: string) => (inShare(a) && inShare(b) ? `${share(a)}${between}${share(b)}` : whole))
+    .replace(new RegExp(String.raw`${PLACE}(?=\s*(?:of|times|x)\s+(?:the\s+)?(?:(?:wing|half|semi|full)(?:'s)?[\s-]*)*span\b)`, "g"), (whole, a: string) => (inShare(a) ? share(a) : whole))
+    .replace(/\b(from|between|to|and|beyond|past|outboard of|inboard of)\s+(0?\.\d+)(?![\d.%]|\s*(?:%|percent|per cent|mm|cm|m|met|in|ft|feet|deg|°|pl))/g, (_, word: string, a: string) => `${word} ${share(a)}`)
+    .replace(/(\d%\s+to\s+)1(?![\d.%]|\s*(?:%|per|mm|cm|m|met|in|ft|feet|deg|°|pl))/g, "$1100%");
+}
+
 /** Where along the half span a message puts its change: from and to as fractions, the whole span when it names none, or a problem when it
- * names a place the patterns cannot put a number on ("near the root"). Every number is one the message writes. */
-function spanOf(text: string): { start: number; end: number; whole: boolean } | { problem: string } {
-  if (/\b(?:whole|full|entire|all along the|along the whole|everywhere|root to tip|from root to tip|all the way)\b/.test(text)) return { start: 0, end: 1, whole: false };
+ * names a place the patterns cannot put a number on ("near the root", "from 1 m"). Every number is one the message writes. */
+function spanOf(message: string): { start: number; end: number; whole: boolean } | { problem: string } {
+  if (/\b(?:whole|full|entire|all along the|along the whole|everywhere|root to tip|from root to tip|all the way)\b(?! span\b.*%)/.test(message)) return { start: 0, end: 1, whole: false };
+  if (SPAN_LENGTH.test(message)) return { problem: `${SAY_WHERE} A length along the span is not read here.` };
+  const text = spanPercents(message);
+  const percents = [...text.matchAll(new RegExp(PERCENT, "g"))];
+  const share = (m: RegExpMatchArray) => Number(m[1]) / 100;
+  if (percents.some((m) => share(m) > 1)) return { problem: SAY_WHERE };
+  // "the last 30%", "the outer 30%", "30% from the tip": counted from the tip
+  if (percents.length === 1) {
+    const at = percents[0].index ?? 0, before = text.slice(0, at), after = text.slice(at + percents[0][0].length), p = share(percents[0]);
+    if (/\b(?:last|outer(?:most)?|outboard|final)\s+$/.test(before)) return { start: 1 - p, end: 1, whole: false };
+    if (/^[^.,;\d]{0,24}?\b(?:from|of|before) the tip\b/.test(after)) return { problem: SAY_WHERE };
+  }
   const places: { at: number; value: number }[] = [];
-  for (const m of text.matchAll(new RegExp(PERCENT, "g"))) places.push({ at: m.index ?? 0, value: Number(m[1]) / 100 });
+  for (const m of percents) places.push({ at: m.index ?? 0, value: share(m) });
   for (const m of text.matchAll(/\broot\b/g)) places.push({ at: m.index ?? 0, value: 0 });
   for (const m of text.matchAll(/\btip\b/g)) places.push({ at: m.index ?? 0, value: 1 });
   places.sort((a, b) => a.at - b.at);
-  const percents = [...text.matchAll(new RegExp(PERCENT, "g"))];
   if (places.length >= 2) {
     const [a, b] = [places[0].value, places[places.length - 1].value];
     return { start: Math.min(a, b), end: Math.max(a, b), whole: false };
   }
   if (percents.length === 1) {
     const before = text.slice(0, percents[0].index ?? 0);
-    const p = Number(percents[0][1]) / 100;
+    const p = share(percents[0]);
     if (/\b(?:outboard of|outboard from|beyond|past|after|from|starting at)\s*(?:the\s+)?$/.test(before)) return { start: p, end: 1, whole: false };
+    if (/\b(?:at|near|around|close to|about)\s*(?:the\s+)?$/.test(before)) return { problem: SAY_WHERE };
     return { start: 0, end: p, whole: false }; // "to 40 %", "the first 40 %", "inboard of 40 %"
   }
-  if (places.length === 1 || /\b(?:near|close to|around|by|at|toward|towards)\s+the\s+(?:root|tip)\b|\binboard\b|\boutboard\b/.test(text)) {
-    return { problem: "Say where along the half span, as a percentage: for example “from the root to 40% span”." };
-  }
+  if (places.length === 1 || /\b(?:near|close to|around|by|at|toward|towards)\s+the\s+(?:root|tip)\b|\binboard\b|\boutboard\b/.test(text)) return { problem: SAY_WHERE };
   return { start: 0, end: 1, whole: true };
 }
 
@@ -148,6 +193,8 @@ function changeOf(text: string): WingAsk | null {
   }
   const found = text.match(COUNT_ANGLE) ?? text.match(COUNT_PLIES_AT);
   if (!found) return change(`How many plies, and at what angle? For example “${adds || !removes ? "add" : "remove"} 2 0° plies to ${PART_WORDS[part]} from the root to 40% span”.`);
+  const each = [COUNT_ANGLE, COUNT_PLIES_AT].map((pattern) => [...text.matchAll(new RegExp(pattern, "g"))]).find((all) => all.length > 1);
+  if (each) return change(`One change at a time: “${each[0][0]}” first, then “${each[1][0]}”, so each can be checked before the next.`);
   const count = countOf(found[1]), angle = angleOf(found[2]);
   if (!Number.isFinite(angle) || angle < -90 || angle > 180) return change(`${found[2]}° is not a ply angle: give one from −90° to 180°.`);
   if (count % 2) {
@@ -159,7 +206,7 @@ function changeOf(text: string): WingAsk | null {
   if (span.end - span.start < 1e-9) return change("The stretch is empty: say where it starts and where it ends, for example “from the root to 40% span”.");
   const placement = /\b(?:in|at|to) the (?:middle|centre|center|mid-?plane)\b|\bnext to the core\b|\bon the inside\b/.test(text) ? "middle" : "beside";
   return { route: "wing-change", whole: span.whole, problem: null, asks: false,
-    change: { action: removes && !/\badd\b/.test(text) ? "remove_plies" : "add_plies", part, angle, count, start: span.start, end: span.end, placement } };
+    change: { action: takesOut(text, found) ? "remove_plies" : "add_plies", part, angle, count, start: span.start, end: span.end, placement } };
 }
 
 const RULE_WORDS: [WingRuleName, RegExp][] = [
