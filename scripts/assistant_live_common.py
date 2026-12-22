@@ -93,7 +93,7 @@ def key_of(params: dict[str, Any]) -> str:
     system = plain.get("system")
     if isinstance(system, list) and len(system) == 1 and isinstance(system[0], dict) and set(system[0]) == {"type", "text"} and system[0]["type"] == "text":
         plain["system"] = system[0]["text"]
-    return hashlib.sha256(json.dumps(plain, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+    return hashlib.sha256((__import__("os").environ.get("PROBE_REPEAT", "") + json.dumps(plain, sort_keys=True, ensure_ascii=False, default=str)).encode("utf-8")).hexdigest()
 
 
 class Store:
