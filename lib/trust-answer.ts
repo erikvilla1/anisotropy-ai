@@ -38,7 +38,7 @@ const TRUST = new RegExp([
   String.raw`\b(?:results?|values?|numbers?|answers?|solutions?|model|theory|analysis|approach|method)\b[^.?;]{0,60}?\b(?:good|accurate|reliable|close)\s+enough\b`,
   // whether the values could be far from the truth (ADR-0099 amendment 11)
   String.raw`\b(?:could|might|may|would|will)\s+(?:be|come\s+out)\s+(?:(?:badly|far|way)\s+(?:off|out|wrong)|very\s+wrong)\b`,
-  // whether the model or its elements suit the part ("is shell theory adequate here?"; ADR-0099 amendment 12)
+  // whether the model or its elements suit the part ("is shell theory adequate here?"; ADR-0099 amendment 14)
   String.raw`\b(?:shells?|plates?|membranes?|solids?|2-?d|3-?d|finite[- ]elements?)\s+(?:elements?|theory|models?|solutions?|analys[ie]s|assumptions?)\b[^.?;]{0,40}?\b(?:adequate|appropriate|suitable|valid|justified|sufficient|acceptable)\b`,
   String.raw`\b(?:be|is|are)\s+believed\b|\bhow\s+(?:large|big|small|great)\b[^.?;]{0,30}?\berrors?\b`,
   String.raw`\b(?:adequacy|validity|suitability)\s+of\s+(?:the\s+|a\s+|using\s+)*(?:shells?|plates?|finite[- ]elements?|2-?d|3-?d)\b`,

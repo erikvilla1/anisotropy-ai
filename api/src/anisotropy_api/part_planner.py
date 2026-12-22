@@ -109,7 +109,7 @@ TRUST_ASKED = re.compile("|".join((
     r"\bhow\s+(?:close|near)\b[^.?;]{0,80}?\b(?:true|exact|real|actual|three[- ]dimensional|3-?d)\b",
     r"\b(?:results?|values?|numbers?|answers?|solutions?|model|theory|analysis|approach|method)\b[^.?;]{0,60}?\b(?:good|accurate|reliable|close)\s+enough\b",
     r"\b(?:could|might|may|would|will)\s+(?:be|come\s+out)\s+(?:(?:badly|far|way)\s+(?:off|out|wrong)|very\s+wrong)\b",  # ADR-0099 amendment 11
-    # whether the model or its elements suit the part ("is shell theory adequate here?"; ADR-0099 amendment 12)
+    # whether the model or its elements suit the part ("is shell theory adequate here?"; ADR-0099 amendment 14)
     r"\b(?:shells?|plates?|membranes?|solids?|2-?d|3-?d|finite[- ]elements?)\s+(?:elements?|theory|models?|solutions?|analys[ie]s|assumptions?)\b[^.?;]{0,40}?"
     r"\b(?:adequate|appropriate|suitable|valid|justified|sufficient|acceptable)\b",
     r"\b(?:be|is|are)\s+believed\b|\bhow\s+(?:large|big|small|great)\b[^.?;]{0,30}?\berrors?\b",

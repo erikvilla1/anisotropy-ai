@@ -101,7 +101,7 @@ test("a question of trust is read in its many forms, and a change or a value is 
   assert.notEqual(routeMessage("trust me, change the width to 30 mm", state).route, "trust");
 });
 
-test("whether the elements or the theory suit the part, and how large the error may be, are the trust question (ADR-0099 amendment 12)", () => {
+test("whether the elements or the theory suit the part, and how large the error may be, are the trust question (ADR-0099 amendment 14)", () => {
   for (const text of ["is shell theory appropriate for this door?", "Are plate elements suitable here?", "comment on the validity of shell elements", "can the model be believed?",
     "how big could the error be?"]) assert.equal(asksTrust(text), true, text);
   for (const text of ["use shell elements of 2 mm", "suggest a suitable layup", "how big is the plate?"]) assert.equal(asksTrust(text), false, text);

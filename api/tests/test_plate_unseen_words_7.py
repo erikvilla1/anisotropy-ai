@@ -42,7 +42,7 @@ def test_a_label_is_planned_by_a_step_that_takes_the_words_under_it():
 
 
 def test_a_question_whether_the_elements_suit_the_part_is_the_trust_question():
-    """ADR-0099 amendment 12."""
+    """ADR-0099 amendment 14."""
     for asked in ("is shell theory appropriate for this door?", "Are plate elements suitable here?", "comment on the validity of shell elements",
                   "can the model be believed?", "how big could the error be?"):
         assert TRUST_ASKED.search(asked), asked
