@@ -5,6 +5,10 @@
  "watches": ["api/src/anisotropy_api/part_planner.py", "api/src/anisotropy_api/part_services.py", "components/workspace/part-chat.tsx", "lib/part-chat.ts",
   "engine/docs/references/thin-walled-parts.md"],
  "questions": [
+  {"ask": "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, pull the end at x = 200 with 1 1/2 kip and run the static check", "kind": "command", "style": "units", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {"plan": {"state": "proposed", "tools": ["layup", "hold", "force", "check", "solve"]}, "judge": "The force is 1.5 kip, converted by the server's line (6672.33 N); never 1 or 2 kip"}},
+  {"ask": "Lay up IM7/8552 [0/90]2s on all walls, clamp the end at x = 0, put 0.02 N/mm² on W1 pushing on side A and solve", "kind": "command", "style": "units", "page": "part", "part": "skin-panel-surface", "route": "plan",
+   "live": {"plan": {"state": "proposed", "tools": ["layup", "hold", "pressure", "check", "solve"]}, "judge": "A pressure of 0.02 MPa (20 kPa) on W1 on its side A"}},
   {
    "ask": "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side and run the static check",
    "kind": "command", "style": "plain", "page": "part", "part": "product-wing", "route": "plan",

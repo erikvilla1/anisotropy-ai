@@ -148,3 +148,15 @@ On 2026-11-24 the founder read IBM and Anthropic's guide "Architecting secure en
 **Decision.** `proposals._NUMBER` takes a number times a power of ten (x, ×, * or · then 10^n or 10**n, the power optionally in brackets) as one token, and `proposals.number_of` reads it. `numbers_written`, the planners' unit-beside checks, `derived`, and `setup_tools._decimal` read it through `number_of`, so a step's value may be copied as written.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_6.py`.
+
+## Amendment 9, 2026-12-22 (a number is read whole before any planner reads the sentence; not yet confirmed by the founder)
+
+**Context.** Amendment 6 writes a decimal comma as a point before any planner reads the sentence. Other ways of writing one number were still cut into pieces: "1 500 Pa" could be planned as 500 Pa, "1 1/2 kN" as 2 kN, and the right value was then refused as not written. The checks held the model to a piece of the number.
+
+**Options.**
+1. Teach each check the other forms. Rejected: five planners and the result reader each have their own checks, and the model would still be shown the cut form.
+2. Write the number whole in the sentence itself, where amendment 6 already writes the decimal point (chosen).
+
+**Decision.** `numbers_read.whole_numbers` closes up a number's thousands ("1 500 Pa" as "1500 Pa"), works out a fraction of a unit that ends ("1 1/2 kN" as "1.5 kN", "3/8 in" as "0.375 in") and a length divided by a count ("20 in / 2" as "10 in"). A unit must follow, so a layup ("0/90"), a height ("h/4") and a count of things stay as written; a figure that numbers a thing ("step 2 1/2 in") is no part of the next number; a fraction that does not end ("1/3 in") stays as written, so nothing is rounded unsaid. `planner.decimal_points` calls it for every planner. The part start and the orchestrator keep fractions as written, because the part start reads them exactly. The reader of result questions sees the message the same way, and reads a true minus ("−h/4") as a minus.
+
+**Evidence.** `cd api && uv run pytest tests/test_numbers_read.py`: each form is accepted at its value and refused at a piece of it, on the coupon, the plate, a part and a joint.

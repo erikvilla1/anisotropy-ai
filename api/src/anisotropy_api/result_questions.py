@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from .numbers_read import whole_numbers
 from .proposals import MAX_QUOTE, _decimal, _written, numbers_written
 
 # The probe table's columns (lib/result-question.ts RESULT_ORDER: the fibre axes', then the laminate axes'), each in the words the model reads.
@@ -184,7 +185,7 @@ def model_view(message: str, quantities: list[str], plies: list[dict[str, Any]],
     element is clicked, and the places a value may be read at (a hole's only where the model has one). No result, no file, no name, note
     or source (R-11), no size of the model, and no region the engineer named."""
     regions = [key for key in REGIONS if key != "gauge" or gauge]
-    return {"message": message, "quantities": [{"key": key, "words": QUANTITIES[key]} for key in quantities],
+    return {"message": whole_numbers(message), "quantities": [{"key": key, "words": QUANTITIES[key]} for key in quantities],
             "plies": [{"ply": int(p["ply"]), "angle": p["angle"], "fibres": fibres_of(p["angle"])} for p in plies],
             "regions": [{"key": key, "words": REGIONS[key]} for key in regions], "element_clicked": bool(picked),
             "places": [{"key": key, "words": words} for key, words in PLACES.items() if hole or key not in HOLE_PLACES],
@@ -206,7 +207,7 @@ def question_guard(raw: dict[str, Any], message: str, view: dict[str, Any]) -> K
     """What of the model's reading stands: the request, inside the offer and with an element the message writes, or none with the reasons;
     and a question back that holds only the message's numbers. `raw` is the model's answer as parsed; `view` is what it was shown."""
     kept = KeptQuestion()
-    written = [abs(n) for n in numbers_written(message)]
+    written = [abs(n) for n in numbers_written(whole_numbers(message))]  # as the model was shown it (`model_view`)
     question = raw.get("question")
     if isinstance(question, str) and question.strip():
         stray = [n for n in numbers_written(question) if abs(n) not in written]
@@ -276,7 +277,7 @@ def _numbers(raw: Any, written: list[Decimal], what: str, many: bool, units: set
     out = []
     for value in values:
         number = _decimal_of(value)
-        length = LENGTH.match(value) if number is None and units is not None and isinstance(value, str) else None
+        length = LENGTH.match(value.replace("−", "-")) if number is None and units is not None and isinstance(value, str) else None
         if length is not None:
             number = _decimal(length.group(1))
             if length.group(2):
@@ -394,7 +395,7 @@ def _height(raw: Any, written: list[Decimal], units: set[str] | None = None) -> 
         return None, None
     if not isinstance(raw, str):
         return None, "the height is not written as the message writes it"
-    text = raw.strip()
+    text = raw.strip().replace("−", "-").replace("–", "-")  # a true minus is a minus ("−h/4", "−50 mm")
     if text.lower() in HEIGHT_WORDS:
         return {"z": text.lower()}, None
     share = SHARE.match(text)

@@ -10,6 +10,7 @@
  * Also here: a tension coupon's own grips and pull written as a plate's lists (`plateFromCoupon`), so an engineer who asks for a boundary
  * condition of their own starts from the test's, not from nothing.
  */
+import { NUMBER_SOURCE, readNumber } from "./numbers";
 import type { Preview } from "./studio-api";
 import { heldWords } from "./studio-copy";
 import { NO_STANDARD, fieldByKey, formDefinition, isIsotropic, unitLabels, unitsOf, withTest, type StudioForm } from "./studio-form";
@@ -43,7 +44,7 @@ const CODES: [RegExp, number][] = [[/\bu1\b/, 1], [/\bu2\b/, 2], [/\bu3\b/, 3], 
 const HOLDS = /\b(?:fix(?:ed|es)?|hold(?:s)?|held|support(?:ed|s)?|restrain(?:ed|s)?|constrain(?:ed|s)?|lock(?:ed|s)?|ground(?:ed)?|anchor(?:ed)?|symmetr(?:y|ic)|mirror|frictionless|roller|sliding)\b/;
 const REMOVES = /\b(?:remove|delete|free|release|unfix|unpin|unclamp|clear|drop|take (?:off|away)|get rid of|unsupported|unconstrained)\b/;
 const NOT_AN_EDIT = /\?\s*$|^\s*(?:what|which|where|why|how|is|are|does|do|did|can|could|should|would|will|show|list|tell)\b|\b(?:don'?t|do not|never|without|instead of)\b/;
-const NUMBER = String.raw`[-+−]?\s?(?:\d+(?:[.,]\d+)?|\.\d+)(?:e[-+]?\d+)?`;
+const NUMBER = String.raw`[-+−]?\s?${NUMBER_SOURCE}`; // read whole, as every page reads it (ADR-0139 amendment 9)
 // what a number is by the unit written after it, the longest unit first: a moment before a force, a pressure before a length
 const UNITS: [string, "moment" | "force" | "stress" | "length" | "angle", number][] = [
   ["kn[·.* -]?m", "moment", 1e3], ["n[·.* -]?mm", "moment", 1e-3], ["n[·.* -]?m", "moment", 1], ["lbf?[·.* -]?in", "moment", 0.1129848290276167],
@@ -61,7 +62,7 @@ const IN_SI: Record<string, number> = { N: 1, lbf: 4.4482216152605, MPa: 1e6, Pa
 /** A moment on a region is not read into a load yet: the package's own check of one against a hand calculation is still to be made. */
 const NO_MOMENT = "A moment is not offered yet: say the force and where it acts, or turn the edge by an angle.";
 
-const numberOf = (text: string) => Number(text.replace(/\s/g, "").replace("−", "-").replace(",", "."));
+const numberOf = (text: string) => (/^\s*[-−]/.test(text) ? -1 : 1) * readNumber(text.replace(/^\s*[-+−]\s?/, ""));
 const written = (value: number) => String(Number(value.toPrecision(12)));
 const plain = (text: string) => text.toLowerCase().replace(/[“”"’']/g, "'").replace(/\s+/g, " ").trim();
 
@@ -168,7 +169,7 @@ function heldIn(clause: string, region: string, kind: "edge" | "area"): number[]
 
 const holdLine = (region: string, dofs: number[]) => heldWords(region, dofs, dofs.map((d) => DOF_WORDS[d] ?? `direction ${d}`));
 const CLAUSES = new RegExp(String.raw`\s*(?:;|\.(?=\s|$)|,?\s+then\s+|,?\s+and\s+(?=(?:also\s+|then\s+)?(?:fix|clamp|pin|hold|apply|add|put|remove|delete|free|release|clear|load|pull|push|press|move|set|make|simply|[-+−]?\d))`
-  + String.raw`|,\s*(?=(?:fix|clamp|pin|hold|apply|add|put|remove|delete|free|release|clear|load|pull|push|press|move|set|make|[-+−]?\d)))\s*`, "i");
+  + String.raw`|,\s*(?=(?:fix|clamp|pin|hold|apply|add|put|remove|delete|free|release|clear|load|pull|push|press|move|set|make|(?<!\d,)[-+−]?\d)))\s*`, "i"); // never inside "1,200"
 
 const JOINED = new RegExp(String.raw`\b(?:all|every|each|both|four|4)\b|\bperimeter\b|\btabs\b|\b(?:${SIDES.join("|")})(?:\s*(?:,|and|&|\+)\s*(?:the\s+)?(?:${SIDES.join("|")}))+\s+(?:edges|sides)\b`);
 const ACTS = (part: string): boolean => REMOVES.test(part) || HOLDS.test(part) || NAMED.some(([pattern]) => pattern.test(part))
@@ -176,7 +177,7 @@ const ACTS = (part: string): boolean => REMOVES.test(part) || HOLDS.test(part) |
 /** A clause that joins two changes, each on a region of its own, by "and" or a comma ("encastre the left edge and CF2 = 500 N on the right
  * edge"), as its parts; "fix the left and right edges" is one change on two regions and stays whole. */
 function parts(clause: string, options: Option[], here: string[]): string[] {
-  for (const join of clause.matchAll(/\s*(?:,|\band\b)\s*/g)) {
+  for (const join of clause.matchAll(/\s*(?:,(?!(?<=\d,)\d)|\band\b)\s*/g)) {
     const a = clause.slice(0, join.index).trim(), b = clause.slice(join.index! + join[0].length).trim();
     const names = (part: string) => regionsIn(part, options, here).regions.length > 0 || /\b(?:face|surface|holes?|tabs?)\b/.test(part);
     if (a && b && names(a) && names(b) && ACTS(a) && ACTS(b)) return [...parts(a, options, here), ...parts(b, options, here)];

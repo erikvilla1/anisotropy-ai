@@ -38,7 +38,8 @@ from typing import Any
 
 from . import setup_tools, specialists, tool_list
 from .derived import Derived, NotDerived, derive, inputs_of
-from .proposals import (_NUMBER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, UNREAD_REASONS, _angle_text, _layup_parts, _plain,
+from .numbers_read import whole_numbers
+from .proposals import (_NUMBER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, MAX_QUOTE, NOT_READ, PART_UNITS, UNREAD_REASONS, _angle_text, _layup_parts, _plain,
                         X_ALONG_LENGTH, _squash, _turn_layup, _written, angle_reference, coupon_converted, fibre_layup, line_load_unit, numbers_written, turned_from_x, unit_named)
 from .plate_proposals import CENTRE_ORIGIN, COSINE_WORDS
 from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
@@ -375,13 +376,15 @@ def comma_numbers(sentence: str) -> set[Decimal]:
 _NOT_DECIMAL_AFTER = re.compile(r"\s*(?:°|deg\b|degrees?\b|pl(?:y|ies)\b|(?:or|and)\s+\d+(?![\d,.]))", re.IGNORECASE)
 
 
-def decimal_points(sentence: str) -> str:
+def decimal_points(sentence: str, fractions: bool = True) -> str:
     """The sentence with each decimal comma written as a point ("135,5 GPa" as "135.5 GPa", "0,15 mm" as "0.15 mm"), every other
     character where it was (ADR-0139 amendment 6): what every planner's model is shown and what its checks read, so a value is
     read once, one way. A comma is left as written where it may be something else: three digits after it behind a whole part
     that is not 0 ("1,250 N" may be a thousand), a list of three or more, a layup in brackets or between slashes
     (`_COMMA_NUMBER`), an angle or a ply count ("0,90 degree plies"), a list ended by "or" or "and" ("3,4 or 5"), and a pair alone in parentheses
-    ("(100,50)")."""
+    ("(100,50)"). A number's thousands and fractions are closed up too (`whole_numbers`)."""
+    sentence = whole_numbers(sentence, fractions)
+
     def point(found: re.Match[str]) -> str:
         whole, part = found.groups()
         if len(part) == 3 and whole.strip("0"):
@@ -456,7 +459,7 @@ def _unit_word(word: str, angle: bool) -> str | None:
     if angle:
         return word if word in ANGLE_WORDS else None
     named = unit_named(word)
-    return named if named in COUPON_UNITS or named in ("bar", "mbar") else None  # a part's pressure may be in bar (`part_planner`)
+    return named if named in COUPON_UNITS or named in PART_UNITS else None  # a part's load may be in bar or kgf (`part_planner`)
 
 
 # A table's row and the unit its column's head names after a comma or in brackets ("Thickness, in", "t (mm)", "E [GPa]", "size in mm").

@@ -14,6 +14,7 @@ import {
 } from "./repair";
 import { askedLevel } from "./asked-level";
 import { ANSWERS, clauses, isQuestion } from "./ask-words";
+import { NUMBER_SOURCE, readNumber } from "./numbers";
 import { asksChangeToTry } from "./wing-suggestion";
 import { asksSearch } from "./design-search";
 import { repairWorking, type ShownWorking } from "./model-working";
@@ -106,26 +107,21 @@ const ENGINE_UNIT: Record<string, string> = {
   mm: "mm", millimeter: "mm", millimeters: "mm", millimetre: "mm", millimetres: "mm", cm: "cm", m: "m", in: "in", inch: "in", inches: "in", '"': "in",
   "n/mm": "N/mm", "n/m": "N/m", "kn/m": "kN/m", "kn/mm": "kN/mm", "lb/in": "lb/in", "lbf/in": "lb/in", "lbs/in": "lb/in", "lb/inch": "lb/in", "lbf/inch": "lb/in",
   "lbs/inch": "lb/in", pli: "lb/in", "kip/in": "kip/in", "kips/in": "kip/in", psi: "psi", ksi: "ksi", msi: "Msi", mpa: "MPa", gpa: "GPa",
+  "n/mm²": "MPa", "n/mm2": "MPa", "n/mm^2": "MPa", // a force over an area, by its unit's own name
 };
 const LENGTH_UNITS = new Set(["mm", "cm", "m", "in"]);
 const LOAD_UNITS = new Set(["N/mm", "N/m", "kN/m", "kN/mm", "lb/in", "kip/in"]);
-const NUMBER = String.raw`(\d+\s*\/\s*\d+(?![\d/])|\d*\.\d+|\d+)`;
-const UNIT = String.raw`(kn\/mm|kn\/m|n\/mm|n\/m|lbf?s?\/in(?:ch)?\b|kips?\/in\b|pli\b|millimet(?:er|re)s?\b|mm\b|cm\b|inch(?:es)?\b|in\b|"|ft\b|feet\b|foot\b|mils?\b|thou\b|microns?\b|µm|um\b|psi\b|ksi\b|msi\b|mpa\b|gpa\b|m\b|%|percent\b)`;
+const NUMBER = `(${NUMBER_SOURCE})`; // read whole, as every page reads it: "1,200", "1 000", "1 1/2" (ADR-0139 amendment 9)
+const UNIT = String.raw`(n\/mm(?:²|\^?2\b)|kn\/mm|kn\/m|n\/mm|n\/m|lbf?s?\/in(?:ch)?\b|kips?\/in\b|pli\b|millimet(?:er|re)s?\b|mm\b|cm\b|inch(?:es)?\b|in\b|"|ft\b|feet\b|foot\b|mils?\b|thou\b|microns?\b|µm|um\b|psi\b|ksi\b|msi\b|mpa\b|gpa\b|m\b|%|percent\b)`;
 const VALUE = new RegExp(String.raw`(?<![\w./-])${NUMBER}\s*${UNIT}?`, "g");
 
 type Written = { value: number; unit?: string; kind: "length" | "load" | "relative" | "other" | null; at: number; end: number };
-
-/** A number as written: a decimal, or a simple fraction ("1/2"). */
-function numberOf(text: string): number {
-  const parts = text.split("/").map((part) => Number(part.trim()));
-  return parts.length === 2 ? parts[0] / parts[1] : parts[0];
-}
 
 /** Every number a message writes, each with the unit that follows it and where it stands. */
 function written(text: string): Written[] {
   const found: Written[] = [];
   for (const m of text.matchAll(VALUE)) {
-    const value = numberOf(m[1]);
+    const value = readNumber(m[1]);
     if (!Number.isFinite(value)) continue;
     const word = m[2];
     const unit = word === undefined ? undefined : ENGINE_UNIT[word] ?? word;
@@ -279,7 +275,7 @@ function sweepOf(text: string, kind: RepairKind): RepairAsk | null {
   if (range && found.quantity !== "steps") {
     const at = range.index ?? 0;
     inRange = [at, at + range[0].length];
-    const [start, end] = [numberOf(range[1]), numberOf(range[3])];
+    const [start, end] = [readNumber(range[1]), readNumber(range[3])];
     const units = [range[2], range[4]].filter((u) => u !== undefined).map((u) => ENGINE_UNIT[u] ?? u);
     if (units.length === 2 && units[0] !== units[1]) return sweep("One unit for the range: for example “sweep the step length from 3 to 25 mm”.");
     if (!(start < end)) return sweep("A range runs from its smaller value up to its larger one: for example “from 3 to 25 mm”.");

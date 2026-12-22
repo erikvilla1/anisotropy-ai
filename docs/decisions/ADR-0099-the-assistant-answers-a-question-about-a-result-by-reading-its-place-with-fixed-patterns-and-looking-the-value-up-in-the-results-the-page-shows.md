@@ -195,3 +195,15 @@ No number is computed in the page, and no model reads or writes any of this.
 **Decision.** `lib/asked-level.ts` reads the level a question names: a multiple of the load, a factor of safety, or a load with its unit; `lib/numbers.ts` reads the number whole ("1,200", "1 1/2"). `failureLevel` compares it with the applied value or its reaction, of the same kind of unit, and `failureVerdict` judges the load factor against it: "No, it fails at 50 kN". The line below then says its verdict is at the applied load. Where the two cannot be compared (a pressure beside a pull, nonlinear geometry, several loads) the heading is "Not compared at ...", with the load at first ply failure below. `followedAsked` leaves a question of holding or failing to this answer.
 
 **Evidence.** `npx tsx --test tests/asked-level.test.ts tests/result-failure.test.ts`: all pass; two questions more in the `which-ply-fails` bank.
+
+## Amendment 13, 2026-12-22 (a limit is read whole and in its own unit; not yet confirmed by the founder)
+
+**Context.** "Is it above 2,000 MPa?" was answered against 2 MPa, and "is the strain above 0.5%?" against 0.5, so the Yes or No was wrong.
+
+**Options.**
+1. Answer nothing where the limit is not a plain number in the value's unit. Rejected: the engineer's question is plain and the conversion is exact.
+2. Read the number whole and take it in the value's unit (chosen; amendment 4 converted nothing).
+
+**Decision.** `thresholdVerdict` reads the limit with `lib/numbers.ts`. A stress may be set against another unit of stress, and a strain against percent, microstrain or millistrain; the line keeps the limit as the engineer wrote it. A limit of another quantity, or a share of another value ("half of the strength"), gets no Yes or No.
+
+**Evidence.** `npx tsx --test tests/result-question.test.ts`.

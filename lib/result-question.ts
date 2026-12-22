@@ -1,3 +1,4 @@
+import { NUMBER_SOURCE, readNumber } from "./numbers";
 import type { Fields, ResultOffer, ResultRequest } from "./studio-api";
 import { DEFAULT_CHOICE, fieldOptions, hasFaces, LAMINATE_COLUMNS, PROBE_COLUMNS, probeTable, valuesFor } from "./studio-fields";
 import { hasHole } from "./place-answer";
@@ -515,17 +516,30 @@ export function valueLines(answer: ResultValues, unit: string, print: (value: nu
     facts: [plyLabel(row), `element ${answer.label}`, ...(answer.place === "gauge centre" ? ["gauge centre"] : [])] };
 }
 
-const THRESHOLD = /\b(above|over|more than|greater than|higher than|bigger than|larger than|exceed(?:s|ing)?|beyond|below|under|less than|lower than|smaller than)\s+(-?\d+(?:\.\d+)?)\s*([a-z]+)?/i;
+const THRESHOLD = new RegExp(String.raw`\b(above|over|more than|greater than|higher than|bigger than|larger than|exceed(?:s|ing)?|beyond|below|under|less than|lower than|smaller than)\s+([-−]?)(${NUMBER_SOURCE})\s*(n\/mm(?:²|\^?2)|%|percent\b|[a-zµμ]+)?`, "i");
+/** What a strain is written in, as a share of 1: a stress is never one of these. */
+const OF_ONE: Record<string, number> = { "%": 1e-2, percent: 1e-2, microstrain: 1e-6, "µε": 1e-6, "με": 1e-6, millistrain: 1e-3 };
+const STRESS_IN_MPA: Record<string, number> = { mpa: 1, gpa: 1e3, kpa: 1e-3, pa: 1e-6, psi: 6.894757293168361e-3, ksi: 6.894757293168361, msi: 6894.757293168361 };
 const YES_NO = /^\s*(?:is|are|does|do|did|will|would|was|were|has|have)\b/i;
 
 /** A yes-or-no question of a value against a number ("is ply 2 above 1000 MPa?"), answered from the one value the answer gives:
  * "Yes, 1203 MPa is above 1000 MPa" (ADR-0099 amendment 4). Null when the message asks no such thing, the answer gives more than one
- * value, or the number is in a unit other than the value's, since the page converts nothing. A largest magnitude, and a shear, is compared
+ * value, or the number is in a unit of another quantity. The number is read whole ("2,000 MPa") and taken in the value's own unit: a stress in
+ * another unit of stress, a strain in percent or microstrain (ADR-0099 amendment 13). A largest magnitude, and a shear, is compared
  * by its size; any other value with its sign, so −364.8 MPa is below 100 MPa. */
 export function thresholdVerdict(text: string, answer: ResultAnswer, unit: string, print: (value: number | null) => string): string | null {
   const asked = THRESHOLD.exec(text);
   if (!asked || !YES_NO.test(text)) return null;
-  if (asked[3] && /^(?:mpa|gpa|kpa|pa|psi|ksi|msi|n|kn|lbf|mm|in|m)$/i.test(asked[3]) && asked[3].toLowerCase() !== unit.toLowerCase()) return null;
+  if (/^(?:of|times|x)$/i.test(asked[4] ?? "") || /^\s*of\b/i.test(text.slice(asked.index + asked[0].length))) return null; // "half of the strength" is a share of another value
+  const typed = (asked[4] ?? "").toLowerCase().replace(/^n\/mm.*$/, "mpa"), own = unit.toLowerCase();
+  let scale = 1;
+  if (typed in OF_ONE) {
+    if (own) return null;
+    scale = OF_ONE[typed];
+  } else if (typed in STRESS_IN_MPA && typed !== own) {
+    if (!(own in STRESS_IN_MPA)) return null;
+    scale = STRESS_IN_MPA[typed] / STRESS_IN_MPA[own];
+  } else if (/^(?:n|kn|lbf|mm|in|m)$/.test(typed) && typed !== own) return null;
   let value: number | null = null;
   if (answer.kind === "values" && answer.rows.length === 1 && answer.columns.length === 1) {
     value = answer.rows[0].values[0];
@@ -535,9 +549,9 @@ export function thresholdVerdict(text: string, answer: ResultAnswer, unit: strin
     value = block.sense === "magnitude" || UNSIGNED.has(block.column) ? Math.abs(block.rows[block.best].value) : block.rows[block.best].value;
   }
   if (value === null) return null;
-  const limit = Number(asked[2]);
+  const limit = (asked[2] ? -1 : 1) * readNumber(asked[3]) * scale;
   const above = !/^(?:below|under|less|lower|smaller)/i.test(asked[1]);
   const holds = above ? value > limit : value < limit;
   const u = unit ? ` ${unit}` : "";
-  return `${holds ? "Yes" : "No"}, ${print(value)}${u} is ${holds ? "" : "not "}${above ? "above" : "below"} ${asked[2]}${u}`;
+  return `${holds ? "Yes" : "No"}, ${print(value)}${u} is ${holds ? "" : "not "}${above ? "above" : "below"} ${asked[2] ? "−" : ""}${asked[3].trim()}${asked[4] && scale !== 1 ? (typed === "%" ? " %" : ` ${asked[4]}`) : u}`;
 }

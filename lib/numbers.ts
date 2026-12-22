@@ -3,10 +3,11 @@
 
 const VULGAR: Record<string, number> = { "½": 1 / 2, "¼": 1 / 4, "¾": 3 / 4, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 1 / 8, "⅜": 3 / 8, "⅝": 5 / 8, "⅞": 7 / 8 };
 const GAP = "[ \\u00a0\\u2009\\u202f]";
-// a space inside a number groups its thousands ("1 200"), unless the figure before it numbers a thing: "step 2 150 mm" is step 2, 150 mm
-const NUMBERED = "(?<!\\b(?:steps?|pl(?:y|ies)|layers?|cases?|elements?|holes?|walls?|regions?|nodes?|stations?|modes?|parts?|no\\.?|#)\\s*)";
+// a space inside a number groups its thousands ("1 200"), unless the figure before it numbers a thing: "step 2 150 mm" is step 2, 150 mm, and
+// "step 2 1/2 in" is step 2, half an inch, where "each step 1 1/2 in" is one length
+const NUMBERED = "(?<!(?<!\\b(?:each|every|per|all|the|of)\\s+)\\b(?:steps?|pl(?:y|ies)|layers?|cases?|elements?|holes?|walls?|regions?|nodes?|stations?|modes?|parts?|no\\.?|#)\\s*)";
 const GROUPED = `\\d{1,3}(?:,\\d{3})+(?![\\d,])(?:\\.\\d+)?|${NUMBERED}[1-9]\\d{0,2}(?:${GAP}\\d{3})+(?!${GAP}?\\d|/)(?:\\.\\d+)?`;
-const MIXED = `\\d+(?:${GAP}+|-)\\d+\\s*\\/\\s*\\d+(?![\\d/])|\\d+${GAP}?[½¼¾⅓⅔⅛⅜⅝⅞]|[½¼¾⅓⅔⅛⅜⅝⅞]`;
+const MIXED = `${NUMBERED}\\d+(?:${GAP}+|-)\\d+\\s*\\/\\s*\\d+(?![\\d/])|\\d+${GAP}?[½¼¾⅓⅔⅛⅜⅝⅞]|[½¼¾⅓⅔⅛⅜⅝⅞]`;
 const FRACTION = "\\d+\\s*\\/\\s*\\d+(?![\\d/])";
 const PLAIN = "(?:\\d+,\\d+(?![\\d,])|\\d*\\.\\d+|\\d+\\.?(?!\\d))";
 const POWER = "(?:e[+-]?\\d+\\b|\\s*[x×*·]\\s*10\\s*(?:\\^\\s*[-−+]?\\d+|\\*\\*\\s*[-−+]?\\d+|[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))?";

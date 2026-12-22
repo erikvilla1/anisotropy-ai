@@ -116,12 +116,15 @@ _SPELLINGS: dict[str, str] = {
     "inch": "in", "inches": "in", '"': "in", "millimetre": "mm", "millimetres": "mm", "millimeter": "mm", "millimeters": "mm",
     "metre": "m", "metres": "m", "meter": "m", "meters": "m", "centimetre": "cm", "centimetres": "cm", "centimeter": "cm", "centimeters": "cm",
     "newton": "N", "newtons": "N", "kilonewton": "kN", "kilonewtons": "kN", "lb": "lbf", "lbs": "lbf", "pound": "lbf", "pounds": "lbf",
-    "pound-force": "lbf", "kips": "kip", "lbf/in": "lb/in", "lbs/in": "lb/in", "kips/in": "kip/in", "n*mm/mm": "N*mm/mm", "nmm/mm": "N*mm/mm",
+    "pound-force": "lbf", "kips": "kip", "kilogram-force": "kgf", "meganewton": "MN", "meganewtons": "MN", "atmosphere": "atm", "atmospheres": "atm", "bars": "bar", "lbf/in": "lb/in", "lbs/in": "lb/in", "kips/in": "kip/in", "n*mm/mm": "N*mm/mm", "nmm/mm": "N*mm/mm",
     "n*m/m": "N*m/m", "nm/m": "N*m/m", "kn*m/m": "kN*m/m", "knm/m": "kN*m/m", "lb*in/in": "lb*in/in", "lbf*in/in": "lb*in/in",
     "lbin/in": "lb*in/in", "kip*in/in": "kip*in/in", "kipin/in": "kip*in/in",
 }
 _CANONICAL = {name.lower(): name for name in [*UNITS, *COUPON_UNITS] if name not in ("K",) and "deg" not in name}
-_CANONICAL |= {"bar": "bar", "mbar": "mbar"}  # a pressure's units only (a part's pressure, `part_planner.PRESSURE_UNITS`): never a modulus
+# a pressure's units only (a part's pressure, `part_planner.PRESSURE_UNITS`), never a modulus, and forces only a part's load takes
+# (`part_planner.FORCE_UNITS`)
+PART_UNITS = ("bar", "mbar", "atm", "kgf", "MN")
+_CANONICAL |= {name.lower(): name for name in PART_UNITS}
 # a number, with an exponent written as e6 or as a power of ten ("18.2 x 10^6", "2.1×10^-3"; ADR-0139 amendment 8): one number, read by
 # `number_of`
 _TENS = r"\s*[x×*·]\s*10\s*(?:\^|\*\*)\s*\(?\s*[-+−]?\d{1,3}\s*\)?"
@@ -141,11 +144,24 @@ def number_of(token: str) -> Decimal | None:
 _MICRO = re.compile(r"^(?:[x×*]?\s*10\s*\^?\s*\(?\s*-\s*6\s*\)?|[x×*]?\s*10⁻⁶|1?e-6|µ|μ|micro(?:strain)?s?|ppm)$")
 
 
+# a pressure or a stress written as a force over an area, which is a unit the tables name by definition: 1 N/mm² is 1 MPa and 1 kN/m² is
+# 1 kPa, exactly (ADR-0061 amendment 4)
+_OVER_AREA = re.compile(r"(?<![a-z·*.])(k?n)\s*(?:/\s*(mm|m)(?:\s*\^\s*2|\s*²|2)(?!\d)|(?:/|per\s)\s*(?:sq(?:uare)?\.?\s*)(mm|m|millimet(?:re|er)|met(?:re|er))(?![a-z]))")
+_AREA_UNIT = {("n", "mm"): "mpa", ("kn", "mm"): "gpa", ("n", "m"): "pa", ("kn", "m"): "kpa"}
+
+
+def _over_area(found: re.Match[str]) -> str:
+    length = found.group(2) or found.group(3)
+    return _AREA_UNIT[(found.group(1), "mm" if length.startswith("mi") or length == "mm" else "m")]
+
+
 def _plain(text: str) -> str:
-    """Text as the guard compares it: one kind of minus and quote mark, thousands separators gone, spaces collapsed, lower case."""
+    """Text as the guard compares it: one kind of minus and quote mark, thousands separators gone, spaces collapsed, lower case, and a
+    force over an area by its unit's own name ("N/mm²" is MPa)."""
     t = text.replace("−", "-").replace("–", "-").replace("“", '"').replace("”", '"').replace("’", "'").replace(" ", " ")
     t = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", t)
-    return re.sub(r"\s+", " ", t).strip().lower()
+    t = re.sub(r"\s+", " ", t).strip().lower()
+    return _OVER_AREA.sub(_over_area, t) if "/" in t or " per " in t else t
 
 
 def _squash(text: str) -> str:
@@ -161,7 +177,7 @@ def temperature_unit(text: str) -> str | None:
 def unit_named(text: str) -> str | None:
     """The canonical name of a unit as typed, from the engine's table and the coupon's forces; None when the text names no unit."""
     t = _plain(text)
-    if not t:
+    if not t or text.strip() in ("mN", "mPa"):  # a thousandth, never the million the lower case would read
         return None
     temperature = temperature_unit(t)
     if temperature:

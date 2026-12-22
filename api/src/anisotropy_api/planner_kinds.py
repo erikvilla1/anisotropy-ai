@@ -549,7 +549,8 @@ def _unit(unit: Any, sentence: str) -> tuple[str | None, str | None]:
     written = str(unit).strip()
     if not written or _squash(written) not in _squash(sentence):
         return None, f"the unit {unit} is not written in the sentence"
-    return REPAIR_UNITS.get(written.lower(), written), None
+    named = _squash(written)  # "N/mm²" is MPa there
+    return REPAIR_UNITS.get(named, written), None
 
 
 def units_beside(sentence: str, number: Decimal) -> list[str | None]:

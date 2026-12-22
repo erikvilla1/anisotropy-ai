@@ -146,6 +146,38 @@
    }
   },
   {
+   "ask": "set the load to 1,200 N/mm",
+   "kind": "change",
+   "style": "units",
+   "page": "repair",
+   "route": "repair-change",
+   "answer": {
+    "kind": "preview",
+    "change": {
+     "action": "set",
+     "quantity": "load",
+     "value": 1200,
+     "unit": "N/mm"
+    }
+   }
+  },
+  {
+   "ask": "make each step 1 1/2 in",
+   "kind": "change",
+   "style": "units",
+   "page": "repair",
+   "route": "repair-change",
+   "answer": {
+    "kind": "preview",
+    "change": {
+     "action": "set",
+     "quantity": "step_length",
+     "value": 1.5,
+     "unit": "in"
+    }
+   }
+  },
+  {
    "ask": "set the load to 800 lb/in",
    "kind": "change",
    "style": "units",

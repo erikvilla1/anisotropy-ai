@@ -9,7 +9,7 @@ import { exampleForm } from "../lib/studio-form";
 import { LAMINATE_COLUMNS, PROBE_COLUMNS, probeTable } from "../lib/studio-fields";
 import { readResultReading } from "../lib/studio-api";
 import { answerResultQuestion, asksElement, comparisonNote, describeElement, elementWhere, extremeLines, extremesNote, extremeWords, gaugeSection, questionFrom, readFollowUp, readResultQuestion, resultOffer, RESULT_COLUMNS,
-  resultUnit, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "../lib/result-question";
+  resultUnit, thresholdVerdict, valueLines, type ElementFacts, type ResultExtremes, type ResultQuestion, type ResultValues } from "../lib/result-question";
 
 const fields = JSON.parse(readFileSync("tests/fixtures/studio/fields.json", "utf8")) as Fields;
 /** The mesh index of the element the fixture labels `Strip-1.<number>`. */
@@ -459,4 +459,28 @@ test("a ply's stress in the laminate axes is read by its symbol, its plane or it
   assert.equal(top.blocks[0].rows[top.blocks[0].best].value, -(shell.mesh.element_labels.length - 0.5));
   assert.equal(top.note, "Element centroids, no averaging, laminate axes x and y.");
   assert.equal(extremeLines(top.blocks[0], top.region, "MPa", printed).headline.startsWith("Largest |τxz|"), true);
+});
+
+test("a value set against a number takes the number whole and in the value's own unit (ADR-0099 amendment 13)", () => {
+  const verdict = (text: string) => {
+    const question = readResultQuestion(text)!;
+    const answer = answerResultQuestion(fields, question, null);
+    return thresholdVerdict(text, answer, resultUnit(fields, question.columns[0]), printed);
+  };
+  for (const [text, says] of [
+    ["is σ₁ in ply 2 at element 125 above 2,000 MPa?", "No, 1182 MPa is not above 2,000 MPa"],
+    ["is σ₁ in ply 2 at element 125 above 1 000 MPa?", "Yes, 1182 MPa is above 1 000 MPa"],
+    ["is σ₁ in ply 2 at element 125 above 1.1 GPa?", "Yes, 1182 MPa is above 1.1 GPa"],
+    ["is σ₁ in ply 2 at element 125 below 200 ksi?", "Yes, 1182 MPa is below 200 ksi"],
+    ["is σ₁ in ply 2 at element 125 above 1000 N/mm²?", "Yes, 1182 MPa is above 1000 MPa"],
+    ["is σ₁ in ply 2 at element 125 above 1000?", "Yes, 1182 MPa is above 1000 MPa"],
+  ] as const) assert.equal(verdict(text), says, text);
+  const strain = (limit: string) => verdict(`is ε₁ in ply 2 at element 125 above ${limit}?`);
+  assert.match(strain("0.5%")!, /^Yes, 0\.00\d+ is above 0\.5 %$/);
+  assert.match(strain("5000 microstrain")!, /^Yes, .* is above 5000 microstrain$/);
+  assert.match(strain("2 %")!, /^No, .* is not above 2 %$/);
+  assert.match(strain("0.02")!, /^No, .* is not above 0\.02$/);
+  // a share of another value, or a number of another quantity, is no number to set it against
+  for (const limit of ["1/2 of the strength", "80% of the strength", "0.5%", "10 kN", "3 mm"]) assert.equal(verdict(`is σ₁ in ply 2 at element 125 above ${limit}?`), null, limit);
+  assert.equal(strain("100 MPa"), null);
 });
