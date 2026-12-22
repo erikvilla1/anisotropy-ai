@@ -8,10 +8,10 @@
     "takes": {
      "angle": "the ply angle in degrees, as the sentence writes it",
      "count": "the plies of the whole laminate as the sentence writes them, in digits or a word",
-     "from": "where along the half span it starts: root, or a percentage of the half span as written; null for the root",
+     "from": "where along the half span it starts: root, or the place copied with its unit as the sentence writes it, a percentage of the half span (20%), a share of it (0.2) or a length (1 m), never converted; null for the root",
      "part": "the part, by name",
      "placement": "beside the plies of the same angle, or at the middle of the laminate; null for beside",
-     "to": "where it ends: tip, or a percentage of the half span as written; null for the tip"
+     "to": "where it ends: tip, or the place copied as from is; null for the tip"
     }
    },
    {
@@ -20,9 +20,9 @@
     "takes": {
      "angle": "the ply angle in degrees, as the sentence writes it",
      "count": "the plies of the whole laminate as the sentence writes them, in digits or a word",
-     "from": "where along the half span it starts: root, or a percentage of the half span as written; null for the root",
+     "from": "where along the half span it starts: root, or the place copied with its unit as the sentence writes it, a percentage of the half span (20%), a share of it (0.2) or a length (1 m), never converted; null for the root",
      "part": "the part, by name",
-     "to": "where it ends: tip, or a percentage of the half span as written; null for the tip"
+     "to": "where it ends: tip, or the place copied as from is; null for the tip"
     }
    },
    {
