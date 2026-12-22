@@ -38,6 +38,29 @@ test("a change reads its part, its angle, its stretch and where the plies go, an
   assert.equal(changeOf("add 2 −45° plies to the spar web").change?.angle, -45);
 });
 
+test("the verb of the plies says which way they go, whatever is said of the result (ADR-0128 amendment 4)", () => {
+  const ways: [string, PlyChange["action"]][] = [
+    ["Reduce the skin stress by adding 2 0 plies to the skin", "add_plies"], ["to cut the deflection, 2 0 plies should be added to the skin", "add_plies"],
+    ["thicken the skin by 2 0 plies to reduce its stress", "add_plies"], ["2 more 0 plies on the skin for less stress", "add_plies"],
+    ["increase the web margin by removing 2 45 plies from the web", "remove_plies"], ["don't add, remove 2 45 plies from the skin", "remove_plies"],
+    ["put 2 fewer 0 plies in the skin", "remove_plies"], ["cut 2 0 plies from the skin", "remove_plies"], ["make the skin 2 0 plies thinner", "remove_plies"],
+  ];
+  for (const [message, action] of ways) assert.equal(changeOf(message).change?.action, action, message);
+  assert.match(changeOf("add 2 0 plies to the skin, remove 2 45 plies from the skin").problem ?? "", /^One change at a time: “2 0 plies” first/);
+});
+
+test("a stretch is read by both its ends and by how it is written; a length or a place it cannot put a number on is asked (amendment 4)", () => {
+  const stretch = (words: string) => { const c = changeOf(`add 2 0 plies to the skin ${words}`).change; return c && [c.start, c.end]; };
+  for (const [words, ends] of [
+    ["between 20 and 60%", [0.2, 0.6]], ["from 20-60%", [0.2, 0.6]], ["from 0.2 to 0.6 of the half span", [0.2, 0.6]], ["from 0.2 to 0.6", [0.2, 0.6]],
+    ["from 0.5 to 1", [0.5, 1]], ["from the root to 0.4 of the span", [0, 0.4]], ["over the last 30%", [0.7, 1]], ["over the first 30%", [0, 0.3]],
+    ["from 2 to 40%", [0.02, 0.4]],
+  ] as [string, number[]][]) assert.deepEqual(stretch(words), ends, words);
+  for (const words of ["from 1 m to 3 m", "from 20 in to the tip", "at 40%", "30% from the tip", "from the root to 150%"]) {
+    assert.match(changeOf(`add 2 0 plies to the skin ${words}`).problem ?? "", /as a percentage/, words);
+  }
+});
+
 test("a change it cannot read whole asks once, with an example; one it does not make says where it is made", () => {
   const asks = (message: string, words: string) => {
     const ask = changeOf(message);

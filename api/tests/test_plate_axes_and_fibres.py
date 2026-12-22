@@ -146,3 +146,14 @@ def test_a_plan_that_drops_the_supports_the_run_and_the_answer_without_a_word_is
                                             {"quote": "solve it and report how far the middle moves", "reason": "not_offered"}]},
                                 sentence, PANEL)
     assert not any("leaves out words that ask" in r for r in listed.reasons)
+
+
+def test_a_place_measured_from_the_middle_uses_the_size_the_same_plan_sets():
+    """ADR-0181 amendment 9: the middle is the new plate's, not the one on the page before the plan."""
+    sentence = ("Make the panel 320 mm wide and 0.5 m long, coordinates counted from its center. Run it and give the deflection at x = 0, y = 70 mm.")
+    checked = plan(sentence, step("size", "320 mm wide", key="width", value="320", unit="mm"),
+                   step("size", "0.5 m long", key="length", value="0.5", unit="m"), step("run", "Run it"),
+                   step("answer", "give the deflection at x = 0, y = 70 mm", question="What is the deflection at x = 0, y = 70 mm?"))
+    assert checked.ok, checked.reasons
+    assert checked.steps[-1]["question"] == ("What is the deflection at x = 160 mm (x = 0 from the centre), "
+                                             "y = 320 mm (y = 70 mm from the centre)?")

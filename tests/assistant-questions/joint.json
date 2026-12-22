@@ -13,6 +13,8 @@
   "api/src/anisotropy_api/joint_planner.py"
  ],
  "questions": [
+    {"ask": "what is the peak shear in step 2?", "kind": "value", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "11.09 MPa, in step 2"}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
+    {"ask": "what is the largest stress in the titanium?", "kind": "value", "style": "plain", "page": "joint", "route": "joint-answer", "answer": {"kind": "answer", "heading": "The adherends' own stress is not in this answer", "never": ["22.66"]}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
   {
    "ask": "where is the shear stress highest?",
    "kind": "which",

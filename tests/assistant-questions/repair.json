@@ -28,6 +28,7 @@
   "fea/src/anisotropy_fea/repair_plies.py"
  ],
  "questions": [
+  {"ask": "what is the peak shear in step 3?", "kind": "value", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "heading": "2.565 MPa by hand, in step 3"}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
   {
    "ask": "Add a step",
    "kind": "change",

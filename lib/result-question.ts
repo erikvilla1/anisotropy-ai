@@ -1,3 +1,4 @@
+import { askedStress, sameAngle } from "./asked-stress";
 import { NUMBER_SOURCE, readNumber } from "./numbers";
 import type { Fields, ResultOffer, ResultRequest } from "./studio-api";
 import { DEFAULT_CHOICE, fieldOptions, hasFaces, LAMINATE_COLUMNS, PROBE_COLUMNS, probeTable, valuesFor } from "./studio-fields";
@@ -22,6 +23,8 @@ export type ResultQuestion =
     plies: number[] | null;
     /** The quantities asked for, by the probe table's column names (`RESULT_ORDER`). */
     columns: string[];
+    /** The plies by their angle ("the 90 degree plies"), where no ply is named by its number; found in the laminate when it is answered. */
+    angles?: number[];
   }
   | {
     /** Where a quantity is largest: one stored value picked out of those of the plies and the region named, never a derived number. */
@@ -30,6 +33,9 @@ export type ResultQuestion =
     plies: number[] | null;
     region: Region;
     columns: string[];
+    angles?: number[];
+    /** The sign asked for ("the largest compressive stress"): the end of that sign, said as none where no value has it. */
+    sign?: "tension" | "compression";
   };
 
 /** What the page says of each column: the symbol, the quantity in words, whether it carries the stress unit, and the viewer's field of
@@ -147,17 +153,22 @@ export function readResultQuestion(message: string): ResultQuestion | null {
   if (SETTING.test(text) || CRITERION.test(text)) return null;
   const named = ELEMENT.exec(text);
   const element = named ? Number(named[1]) : PICKED.test(text) ? "picked" : null;
-  const plyNamed = PLY.exec(text);
-  const plies = plyNamed ? [Number(plyNamed[1])] : null;
-  const sense = EXTREME_WORDS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
+  const asked = askedStress(text);
+  const plies = asked?.plies ?? null, angles = !plies && asked?.angles ? { angles: asked.angles } : {};
+  const end = EXTREME_WORDS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
+  const sign = end && asked?.sense ? { sign: asked.sense } : {};
+  // "the largest compressive stress" is the most negative value, not the largest of either sign (ADR-0099 amendment 14)
+  const sense: Sense | null = end && asked?.sense ? (asked.sense === "compression" ? "smallest" : "largest") : end;
   if (element === null && plies === null && sense === null) return null;
 
-  const ordered = columnsOf(text);
+  const named3 = columnsOf(text);
+  // a sign asked of "the stress" is of the two that have one: a shear's sign is its direction
+  const ordered = sense && asked?.sense && !SHEAR.test(text) && named3.length > 1 ? named3.filter((c) => !UNSIGNED.has(c)) : named3;
   if (!ordered.length) return null;
   // an element named, or "here", is a place to read every value at; with none, an extreme word asks where the quantity is largest
-  if (element !== null || sense === null) return { kind: "values", element, plies, columns: ordered };
+  if (element !== null || sense === null) return { kind: "values", element, plies, columns: ordered, ...angles };
   const region: Region = GAUGE.test(text.replace(/\bstrain\s+gau?ge\b/g, " ")) ? "gauge" : WHOLE.test(text) ? "whole" : "default";
-  return { kind: "extreme", sense, plies, region, columns: ordered };
+  return { kind: "extreme", sense, plies, region, columns: ordered, ...angles, ...sign };
 }
 
 // the small words of a follow-up: with the place and the quantity taken out, nothing else may be left of one
@@ -182,8 +193,9 @@ export function readFollowUp(message: string, last: ResultQuestion | null): Resu
     .reduce((rest, pattern) => rest.replace(new RegExp(pattern.source, "g"), " "), text);
   if (/[a-z0-9]/.test(said)) return null;
   const asked = columns.length ? columns : last?.columns ?? DEFAULT_COLUMNS;
-  if (last?.kind === "extreme" && element === null) return { kind: "extreme", sense: last.sense, plies: plies ?? last.plies, region: last.region, columns: asked };
-  return { kind: "values", element: element ?? (last?.kind === "values" ? last.element : null), plies: plies ?? last?.plies ?? null, columns: asked };
+  const angles = !plies && last?.angles ? { angles: last.angles } : {};
+  if (last?.kind === "extreme" && element === null) return { kind: "extreme", sense: last.sense, plies: plies ?? last.plies, region: last.region, columns: asked, ...angles, ...(last.sign ? { sign: last.sign } : {}) };
+  return { kind: "values", element: element ?? (last?.kind === "values" ? last.element : null), plies: plies ?? last?.plies ?? null, columns: asked, ...angles };
 }
 
 const WHAT_IS = /^\s*(?:(?:no|but|ok|okay|so|and)[,.!]?\s+)*(?:what|where|which|whats|wheres)\b/;
@@ -294,7 +306,7 @@ export type ExtremeRow = { ply: number; angle: number; face: string | null; valu
 export type ResultExtremes = {
   kind: "extremes";
   /** The end asked for, per column: an unsigned quantity is always read by magnitude. */
-  blocks: { column: string; sense: Sense; rows: ExtremeRow[]; best: number; tied: number[] }[];
+  blocks: { column: string; sense: Sense; sign?: "tension" | "compression"; rows: ExtremeRow[]; best: number; tied: number[] }[];
   /** The region read, in words ("the gauge section"), and how many elements it holds. */
   region: string;
   elements: number;
@@ -327,7 +339,11 @@ export function answerResultQuestion(fields: Fields, question: ResultQuestion, p
   if (unknown !== undefined) {
     return { kind: "refused", text: `This laminate has ${count} ${count === 1 ? "ply" : "plies"}, counted from the bottom face; there is no ply ${unknown}.` };
   }
-  const asked = question.plies ? [...new Set(question.plies)].sort((a, b) => a - b) : null;
+  const atAngles = question.angles?.length && !question.plies ? fields.mesh.angles.flatMap((angle, i) => (question.angles!.some((a) => sameAngle(a, angle)) ? [i + 1] : [])) : null;
+  if (atAngles && !atAngles.length) {
+    return { kind: "refused", text: `This laminate has no ply at ${question.angles!.map((a) => `${a}°`).join(" or ")}: its plies are at ${[...new Set(fields.mesh.angles)].map((a) => `${a}°`).join(", ")}.` };
+  }
+  const asked = atAngles ?? (question.plies ? [...new Set(question.plies)].sort((a, b) => a - b) : null);
   // a question of the shear through the thickness alone, of results that hold none, says why rather than show a column of blanks
   const missing = throughMissing(fields, question.columns);
   if (missing && question.columns.length && question.columns.every((c) => THROUGH_COLUMNS.has(c))) return { kind: "refused", text: missing };
@@ -466,7 +482,7 @@ function extremesOf(fields: Fields, question: Extract<ResultQuestion, { kind: "e
     let best = 0;
     rows.forEach((row, i) => { if (score(row.value) > score(rows[best].value)) best = i; });
     const tied = rows.filter((row, i) => i !== best && score(row.value) === score(rows[best].value)).map((row) => row.ply);
-    return { column, sense, rows, best, tied };
+    return { column, sense, rows, best, tied, ...(question.sign && !UNSIGNED.has(column) ? { sign: question.sign } : {}) };
   }).filter((block) => block.rows.length);
   if (!blocks.length) return { kind: "refused", text: "These results hold no value of that quantity." };
   const grips = atGrips(fields);
@@ -502,6 +518,11 @@ export function extremeLines(block: ResultExtremes["blocks"][number], region: st
   // "the most tension" read as the largest σ₁ of a ply in compression everywhere: the largest is the least compression, and is said so
   const signed = !UNSIGNED.has(block.column) && RESULT_COLUMNS[block.column]?.stress && !COMPARISON_ONLY.has(block.column);
   const all = signed && block.sense === "largest" && row.value < 0 ? ", all in compression" : signed && block.sense === "smallest" && row.value > 0 ? ", all in tension" : "";
+  // a sign asked for that no value has is said to be none, never answered with the other sign (ADR-0099 amendment 14)
+  if (block.sign && (block.sign === "compression" ? row.value >= 0 : row.value <= 0)) {
+    return { headline: `No ${block.sign} in ${RESULT_COLUMNS[block.column].symbol}: the ${block.sense} is ${print(row.value)}${unit ? ` ${unit}` : ""}`,
+      facts: [plyLabel(row), `element ${row.label}`, region.replace(/^the /, ""), ...tied] };
+  }
   return { headline: `${words.charAt(0).toUpperCase()}${words.slice(1)}: ${print(row.value)}${unit ? ` ${unit}` : ""}${all}`,
     facts: [plyLabel(row), `element ${row.label}`, region.replace(/^the /, ""), ...tied] };
 }

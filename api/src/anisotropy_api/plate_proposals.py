@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from .proposals import MAX_QUOTE, X_ALONG_LENGTH, _plain, _row_value, _written
+from .proposals import MAX_QUOTE, _plain, _row_value, _written, x_along_length
 
 # The regions a plate always has or gains from its rows (ADR-0054; `lib/coupon-form-definition.json`, the `plate` block), with their kind.
 REGION_KINDS: dict[str, str] = {
@@ -61,7 +61,7 @@ SINE_WORDS = re.compile(r"\bsin\b|\bsine\b|\bsinus|half-sine|\bsinusoid")
 # same double half-sine, its peak at the middle and nothing on the sides (ADR-0054 amendment 4); from a corner a cosine is not, so a
 # cosine stands for it only in a message that measures its coordinates from the middle (or sets its origin there).
 COSINE_WORDS = re.compile(r"\bcos(?:ine|ines)?\b")
-CENTRE_ORIGIN = re.compile(r"\b(?:measur\w*|count\w*|tak\w*)\b[^.;]{0,30}?\bfrom\s+(?:the\s+)?(?:\w+'s\s+)?(?:centre|center|middle|mid-?point)\b"
+CENTRE_ORIGIN = re.compile(r"\b(?:measur\w*|count\w*|tak\w*)\b[^.;]{0,30}?\bfrom\s+(?:the\s+|its\s+)?(?:\w+'s\s+)?(?:centre|center|middle|mid-?point)\b"
                            r"|\borigin\b[^.;]{0,30}?\b(?:centre|center|middle|mid-?point)\b")
 EVEN_WORDS = re.compile(r"\buniform(?:ly)?\b|\bconstant\b|\beven(?:ly)?\b|\bthe same (?:everywhere|all over)\b")
 
@@ -281,7 +281,7 @@ def plate_guard(raw: dict[str, Any], message: str, offer: dict[str, Any]) -> Kep
 
     only_area = [name for name, kind in kinds.items() if kind == "area"] == ["Face"]
     # a message whose x runs along the length has turned axes: an edge it places by a coordinate is not the page's (ADR-0088 amendment 9)
-    turned = X_ALONG_LENGTH.search(plain_message) is not None
+    turned = x_along_length(plain_message)
 
     def placed(region: str, quote: str, pressure: bool = False) -> str | None:
         """Why the proposal's region or quote does not stand, or None. A pressure whose words name no area is on the face when the face
