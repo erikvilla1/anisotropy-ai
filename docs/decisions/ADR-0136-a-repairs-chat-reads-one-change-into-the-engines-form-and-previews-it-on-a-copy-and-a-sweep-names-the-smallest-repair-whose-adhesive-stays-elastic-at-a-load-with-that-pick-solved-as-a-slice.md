@@ -167,3 +167,19 @@ Built as decided, with these additions and differences.
 **Decision.** The question's load is read by `lib/asked-level.ts` (ADR-0099 amendment 12), as `load` with its unit or as `times` the load stated. "Is it past its elastic limit?" is Yes when it is past it. The page still converts no number: a load in another unit gets the limit and is asked for in the repair's unit.
 
 **Evidence.** `npx tsx --test tests/repair-chat.test.ts`: all pass; one question more in the `repair` bank.
+
+## Amendment 6, 2026-12-22 (a change's number is read whole; not yet confirmed by the founder)
+
+**Context.** The repair's chat read "1,200 N/mm" as 200 N/mm, "1 1/2 in" as 0.5 in and "12,5 mm" as 5 mm: its own pattern took the last piece of the number.
+
+**Decision.** `lib/repair-chat.ts` reads numbers with the one reader the other pages use (`lib/numbers.ts`, ADR-0099 amendment 12), in changes, sweeps and ranges. "Step 2 1/2 in" is step 2 at half an inch; "each step 1 1/2 in" is one length. A stress in N/mm² is a MPa and never the running load.
+
+**Evidence.** `npx tsx --test tests/repair-chat.test.ts`.
+
+## Amendment 7, 2026-12-22 (the plies' stress and the step's shear that were asked; not yet confirmed by the founder)
+
+**Context.** Whatever ply, direction or sign was named, the chat gave the ply nearest its strength; whatever step was named, the shear of the whole bond.
+
+**Decision.** The stress asked is read from the plies the solved slice keeps, in the patch, the cover or the laminate where one is named. The answer says the slice keeps each ply's stresses where it is nearest its strength, so a ply may hold a larger one elsewhere. A step's largest shear is the larger of the hand calculation's two ends of that step.
+
+**Evidence.** `npx tsx --test tests/asked-stress.test.ts tests/repair-chat.test.ts`.

@@ -475,8 +475,8 @@ BANKED = [(path.stem, q) for path in sorted(BANKS.glob("*.json")) for q in json.
 def test_every_plan_a_bank_expects_is_one_the_contract_allows():
     """`live.plan` (tests/assistant-questions/plan-faults.ts) names states a plan has before its approval, and tools on offer or the
     server's own (a part's among them, ADR-0171); the real-model run and the site check hold a plan to it."""
-    tools_known = {*planner.tool_names(PLATE), *planner.tool_names(COUPON), *part_planner.TOOLS, *joint_planner.JOINT_TOOLS, "check",
-                   "qa", "approve", "apply"}  # the last two only as never
+    tools_known = {*planner.tool_names(PLATE), *planner.tool_names(COUPON), *part_planner.TOOLS, *joint_planner.JOINT_TOOLS,
+                   *kinds.WING_TOOLS, *kinds.REPAIR_TOOLS, "check", "qa", "approve", "apply"}  # the last two only as never
     rows = {r["key"] for content in (PLATE, COUPON) for r in planner.offered_rows(content)}
     wanted = [(bank, q) for bank, q in BANKED if (q.get("live") or {}).get("plan")]
     assert len(wanted) >= 30

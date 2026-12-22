@@ -264,3 +264,11 @@ On a tension coupon the same sentence first carries the coupon over to a plate (
 **Decision.** The thickness or depth may be a panel's, skin's, sheet's, section's or wall's as well.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.
+
+## Amendment 18, 2026-12-22 (a load's number is read whole; not yet confirmed by the founder)
+
+**Context.** "Pull the right edge with 1,200 N" was read by the page's own patterns as 1.2 N, or split at the comma.
+
+**Decision.** `lib/plate-edits.ts` reads numbers with the one reader the other pages use (`lib/numbers.ts`), and never splits a message inside a number. Three figures after a comma are thousands; one or two are a decimal.
+
+**Evidence.** `npx tsx --test tests/plate-edits.test.ts`.

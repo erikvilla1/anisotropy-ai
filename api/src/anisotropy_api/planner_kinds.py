@@ -32,6 +32,7 @@ from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, ply_
 from anisotropy_engine.library import library_material, list_datasets
 from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, Stated
 from anisotropy_engine.units import UNIT_SYSTEMS
+from anisotropy_engine.wing.shape_changes import _in_length, length_unit
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
 from . import setup_tools, specialists, tool_list
@@ -188,32 +189,115 @@ def wing_schema(wing: dict[str, Any]) -> dict[str, Any]:
         "question": _nullable(text)})
 
 
-def _span(text: Any, sentence: str, end: str) -> tuple[Decimal | None, str | None]:
-    """Where along the half span, as a percentage from the root: `root` or `tip` by the word, else a percentage the sentence writes."""
+# How a place along the span is written after its number (ADR-0128 amendment 4): a percentage, a length, or a share of the span
+_NUM = r"(?<![\w.])[-+]?(?:\d+(?:\.\d+)?|\.\d+)"
+_PLACE_UNIT = (r"(?:\s*(?P<percent>%|percent\b|per\s+cent\b|pct\b)|\s*(?P<length>mm|cm|m|met(?:re|er)s?|millimet(?:re|er)s?|centimet(?:re|er)s?|"
+               r"ft|feet|foot|inch(?:es)?|in(?!\s+(?:the|a|an|each|both)\b))(?![a-z0-9])"
+               r"|\s*(?P<share>(?:of|times|x)\s+(?:the\s+|its\s+)?(?:(?:wing|half|semi|full)(?:'s)?[\s-]*)*span\b))")
+_PLACE = re.compile(rf"(?P<far>\b(?:last|outer(?:most)?|outboard|final)\s+)?(?P<number>{_NUM})(?:{_PLACE_UNIT})?(?P<tip>[^.,;\d]{{0,20}}?\b(?:from|of|before)\s+the\s+tip\b)?")
+_TO_NEXT = re.compile(r"\s*(?:to|and|through|until|up\s+to|-)\s*(?:the\s+)?$")
+LENGTH_WORDS = {"metre": "m", "metres": "m", "meter": "m", "meters": "m", "millimetre": "mm", "millimetres": "mm", "millimeter": "mm",
+                "millimeters": "mm", "centimetre": "cm", "centimetres": "cm", "centimeter": "cm", "centimeters": "cm", "feet": "ft", "foot": "ft",
+                "inch": "in", "inches": "in"}
+
+
+def _places(words: str) -> list[tuple[Decimal, str | None, bool]]:
+    """Each number of the words as a place along the span: its value, how it is written ("%", "share", a length unit, or None where the
+    words give no unit) and whether it counts from the tip. The two ends of a range share a unit written once ("from 1 to 3 m", "20 and
+    60%"), and a bare number between 0 and 1 is a share."""
+    plain = _plain(words)
+    found = list(_PLACE.finditer(plain))
+    kinds: list[str | None] = []
+    for m in found:
+        length = m.group("length")
+        bare = "share" if 0 < Decimal(m.group("number")) < 1 else None
+        kinds.append("%" if m.group("percent") else LENGTH_WORDS.get(length, length) if length else "share" if m.group("share") else bare)
+    written = [bool(m.group("percent") or m.group("length") or m.group("share")) for m in found]
+    for i in range(len(found) - 1):
+        if _TO_NEXT.fullmatch(plain[found[i].end():found[i + 1].start()]):
+            if written[i + 1] and not written[i]:
+                kinds[i] = kinds[i + 1]
+            elif not written[i + 1] and kinds[i] is not None:
+                kinds[i + 1] = kinds[i]
+    return [(Decimal(m.group("number")), kind, bool(m.group("far") or m.group("tip"))) for m, kind in zip(found, kinds)]
+
+
+def _span(text: Any, sentence: str, end: str, quote: str = "", wing: dict[str, Any] | None = None) -> tuple[Decimal | None, str | None]:
+    """Where along the half span, as a percentage from the root: `root` or `tip` by the word, else a number the sentence writes, read by
+    what it is written as: a percentage, a share of the span ("0.2 of the half span") or a length ("1 m"), which is worked out on the
+    wing's own half span (ADR-0128 amendment 4). A place counted from the tip, or the outer part of the span, is turned to count from
+    the root."""
     if text is None or not str(text).strip():
         return SPAN_ENDS["root" if end == "from" else "tip"], None
     word = str(text).strip().lower()
     if word in SPAN_ENDS:
         return SPAN_ENDS[word], None
-    return _number(text, sentence, f"place along the span ({end})")
+    what = f"place along the span ({end})"
+    number, reason = _number(text, sentence, what)
+    if number is None:
+        return None, reason
+    for words in (quote, sentence):
+        ways = {(kind, far) for value, kind, far in _places(words) if value == number}
+        ways = {w for w in ways if w[0] is not None} or ways
+        if ways:
+            break
+    if not ways:
+        return number, None
+    if len(ways) > 1:
+        return None, f"its {what} {text!r} is written in more than one way in the sentence: plan nothing and ask for it as a percentage of the half span"
+    kind, far = ways.pop()
+    if kind in (None, "%"):
+        place = number
+    elif kind == "share":
+        place = number * 100
+    else:
+        half = (wing or {}).get("geometry", {}).get("half_span")
+        length = _in_length(number, kind, wing or {})
+        if isinstance(length, str):
+            return None, f"its {what} {number} {kind}: {length}"
+        if not isinstance(half, (int, float)) or half <= 0:
+            return None, f"its {what} {number} {kind} is a length, and this wing gives no half span to work it out on: ask for a percentage"
+        place = 100 * length / Decimal(str(half))
+        if place > 100:
+            return None, f"its {what} {number} {kind} is past the tip: the half span is {half:g} {length_unit(wing or {})}"
+    if place > 100 or place < 0:
+        return None, f"its {what} {text!r} is not on the half span, which runs from 0 to 100 %"
+    return (100 - place if far else place), None
 
 
-def _ply_change(tool: str, args: dict[str, Any], sentence: str, parts: list[str]) -> tuple[PlyChange | None, list[str]]:
+# The words that put plies in or take them out, whatever else the sentence says of the wing ("reduce the stress by adding 2 plies")
+_PUTS = re.compile(r"\b(?:add(?:s|ed|ing)?|insert(?:s|ed|ing)?|put(?:s|ting)?|lay(?:ing)?\s+(?:on|up)|more|extra|additional)\b")
+_TAKES = re.compile(r"\b(?:remov(?:e|es|ed|ing)|delet(?:e|es|ed|ing)|tak(?:e|es|en|ing)\s+(?:out|off|away)|fewer|less)\b")
+_BOTH_SIGNS = re.compile(r"(?:±|\+/-|\+-|plus\s+(?:or|and)\s+minus|plus-minus)\s*(\d+(?:\.\d+)?)")
+
+
+def _way_reason(tool: str, quote: str) -> str | None:
+    """Why a step puts plies in where its own words take them out, or the other way round. None where the words say both or neither."""
+    puts, takes = _PUTS.search(_plain(quote)), _TAKES.search(_plain(quote))
+    if tool == "add_plies" and takes and not puts:
+        return "its words take plies out, and add_plies puts them in: use remove_plies"
+    if tool == "remove_plies" and puts and not takes:
+        return "its words put plies in, and remove_plies takes them out: use add_plies"
+    return None
+
+
+def _ply_change(tool: str, args: dict[str, Any], sentence: str, parts: list[str], quote: str, wing: dict[str, Any]) -> tuple[PlyChange | None, list[str]]:
     """A step's change of plies in the engine's form, every number the sentence's; or why it cannot be made one."""
     part = args.get("part")
     if part not in parts:
         return None, [f"{part or 'no part'} is not a part of this wing; it has {', '.join(parts)}"]
-    reasons = []
+    way = _way_reason(tool, quote)
+    reasons = [way] if way else []
     angle, reason = _number(args.get("angle"), sentence, "ply angle")
     if reason:
         reasons.append(reason)
     count, reason = _count(args.get("count"), sentence, "count of plies")
     if reason:
         reasons.append(reason)
-    start, reason = _span(args.get("from"), sentence, "from")
+    start, reason = _span(args.get("from"), sentence, "from", quote, wing)
     if reason:
         reasons.append(reason)
-    end, reason = _span(args.get("to"), sentence, "to")
+    end, reason = _span(args.get("to"), sentence, "to", quote, wing)
     if reason:
         reasons.append(reason)
     placement = args.get("placement") or "beside"
@@ -275,11 +359,19 @@ def check_wing_plan(raw: dict[str, Any], sentence: str, wing: dict[str, Any]) ->
         if ran:
             refuse("a change after the hand calculation or the check would not be in it: the changes come first")
             continue
-        change, reasons = _ply_change(tool, args, sentence, parts)
+        change, reasons = _ply_change(tool, args, sentence, parts, quote, wing)
         for reason in reasons:
             refuse(reason)
         if change is not None:
             planned.append((index, tool, change, quote, None))
+
+    # "±45" is two angles: a step for one of them alone would leave the other out
+    changes = [(index, change, quote) for index, _, change, quote, _ in planned if change is not None]
+    for index, change, quote in changes:
+        both = {float(m.group(1)) for m in _BOTH_SIGNS.finditer(quote.lower())}
+        if abs(change.angle) in both and change.angle and not any(c.part == change.part and c.angle == -change.angle for _, c, _ in changes):
+            out.reasons.append(f"step {index}: its words write ±{abs(change.angle):g}, which is both signs, and no step takes "
+                               f"{-change.angle:g}: ask whether the count is of each angle or of both together")
 
     # worked or answered with no change while the sentence asks for one no step makes: the answer would be read as the changed wing's
     out.reasons += run_leaves_out(out.unread, ran=any(entry[2] is None for entry in planned),
@@ -549,7 +641,8 @@ def _unit(unit: Any, sentence: str) -> tuple[str | None, str | None]:
     written = str(unit).strip()
     if not written or _squash(written) not in _squash(sentence):
         return None, f"the unit {unit} is not written in the sentence"
-    return REPAIR_UNITS.get(written.lower(), written), None
+    named = _squash(written)  # "N/mm²" is MPa there
+    return REPAIR_UNITS.get(named, written), None
 
 
 def units_beside(sentence: str, number: Decimal) -> list[str | None]:

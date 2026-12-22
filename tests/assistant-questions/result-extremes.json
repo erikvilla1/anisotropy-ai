@@ -4,6 +4,8 @@
   "records": ["ADR-0100", "ADR-0108", "ADR-0108 amendment 6"],
   "watches": ["lib/result-question.ts", "mcp-server/src/anisotropy_mcp/results.py"],
   "questions": [
+    {"ask": "what is the largest compressive stress?", "kind": "which", "style": "plain", "page": "results", "route": "value", "answer": {"kind": "extremes", "says": ["Smallest σ₁: −364.8 MPa"], "never": ["1203"]}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
+    {"ask": "largest stress in the 90 degree plies", "kind": "which", "style": "plain", "page": "results", "route": "value", "answer": {"kind": "extremes", "says": ["ply 4 (90°)"], "never": ["1203", "ply 2 (0°)"]}, "source": "the audit of the workspace AI, the stress asked, 2026-12-22"},
     {"ask": "where is sigma 2 highest", "kind": "which", "style": "jargon", "page": "plate-results", "route": "value", "answer": {"kind": "extremes", "says": ["Largest σ₂", "whole model", "Beside a point where a held edge meets a free one", "no single value"], "never": ["grip", "gauge section"]}},
     {"ask": "max sigma 1", "kind": "which", "style": "terse", "page": "plate-followed", "route": "value", "answer": {"kind": "extremes", "says": ["Largest σ₁", "whole model", "At a held edge", "smaller element size"], "never": ["grip", "gauge section"]}},
     {"ask": "where is the fibre stress highest", "kind": "which", "style": "plain", "page": "plate-results", "route": "value", "answer": {"kind": "extremes", "says": ["Largest σ₁", "whole model"], "never": ["grip", "held edge", "no single value"]}},

@@ -196,6 +196,48 @@ def test_an_unknown_part_and_a_change_after_the_check_are_refused():
     assert refused == [f"step 1: {expected}"], "the engine's own refusal: the spar has four 0° plies"
 
 
+@pytest.mark.parametrize("words, given, ends", [
+    ("from 0.2 to 0.6 of the half span", ("0.2", "0.6"), (0.2, 0.6)), ("from 0.5 to 1", ("0.5", "1"), (0.5, 1.0)),
+    ("between 20 and 60%", ("20", "60"), (0.2, 0.6)), ("from 2 to 40%", ("2", "40"), (0.02, 0.4)), ("from 0.5% to 40%", ("0.5", "40"), (0.005, 0.4)),
+    ("from 1 m to 1.5 m", ("1", "1.5"), (0.5, 0.75)), ("from 1 to 1.5 m", ("1 m", "1.5 m"), (0.5, 0.75)), ("from 500 mm to the tip", ("500", "tip"), (0.25, 1.0)),
+    ("over the outer 30%", ("30", None), (0.7, 1.0)), ("from the root to 0.5 m from the tip", ("root", "0.5"), (0.0, 0.75)),
+])
+def test_a_stretch_of_the_wing_is_read_by_how_the_sentence_writes_it(words, given, ends):
+    """ADR-0128 amendment 4: a percentage, a share of the span or a length on the wing's own half span (2 m here)."""
+    ask = f"add 2 0-degree plies to the spar caps {words} and run the check"
+    checked = kinds.check_wing_plan(plan(wing_step("add_plies", ask.removesuffix(" and run the check"), part="spar_caps", angle="0", count="2",
+                                                   **{"from": given[0], "to": given[1]}), wing_step("check", "run the check")), ask, capped())
+    assert checked.ok, checked.reasons
+    change = checked.steps[0]["change"]
+    assert (change["start"], change["end"]) == pytest.approx(ends)
+
+
+@pytest.mark.parametrize("words, given, reason", [
+    ("from 1 m to 3 m", ("1", "3"), "past the tip: the half span is 2 m"), ("from 2 ft to the tip", ("2", "tip"), "the other unit system"),
+    ("from the root to 150%", ("root", "150"), "not on the half span"),
+])
+def test_a_place_off_the_wing_is_refused(words, given, reason):
+    ask = f"add 2 0-degree plies to the spar caps {words} and run the check"
+    checked = kinds.check_wing_plan(plan(wing_step("add_plies", ask.removesuffix(" and run the check"), part="spar_caps", angle="0", count="2",
+                                                   **{"from": given[0], "to": given[1]}), wing_step("check", "run the check")), ask, capped())
+    assert not checked.ok and any(reason in r for r in checked.reasons), checked.reasons
+
+
+def test_a_ply_step_goes_the_way_its_words_say_and_both_signs_of_an_angle_are_planned():
+    def made(ask: str, *steps):
+        return kinds.check_wing_plan(plan(*steps, wing_step("check", "run the check")), f"{ask} and run the check", capped())
+    out = "remove 2 0-degree plies from the spar caps"
+    wrong = made(out, wing_step("add_plies", out, part="spar_caps", angle="0", count="2"))
+    assert any("use remove_plies" in r for r in wrong.reasons)
+    by_adding = "reduce the skin stress by adding 2 0-degree plies to the skin"
+    assert any("use add_plies" in r for r in made(by_adding, wing_step("remove_plies", by_adding, part="skin", angle="0", count="2")).reasons)
+    assert made(by_adding, wing_step("add_plies", by_adding, part="skin", angle="0", count="2")).ok
+    both = "add 2 ±45 plies to the skin"
+    plus, minus = (wing_step("add_plies", both, part="skin", angle=a, count="2") for a in ("45", "-45"))
+    assert any("both signs" in r for r in made(both, plus).reasons)
+    assert made(both, plus, minus).ok
+
+
 def test_a_wing_or_repair_problem_stated_whole_is_seen_and_checked_whole():
     for ask, view, check, good, model in ((WING_ASK, kinds.wing_view, kinds.check_wing_plan, WING_GOOD, capped()),
                                           (REPAIR_ASK, kinds.repair_view, kinds.check_repair_plan, REPAIR_GOOD, repair())):

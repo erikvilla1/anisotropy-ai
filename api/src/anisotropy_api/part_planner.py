@@ -266,9 +266,10 @@ REPAIR_BASIS = ("Worked by hand, elastic, at the wall's largest in-plane load at
                 "up. Not the repair's strength: the adhesive yields before it fails.")
 
 # Each unit a value may be written in, to the setup's own (N, kPa, mm), by a fixed table with the engine's own factors (ADR-0002).
-FORCE_UNITS = {"N": Decimal(1), "kN": Decimal(1000), "lbf": Decimal(repr(LBF))}
+FORCE_UNITS = {"N": Decimal(1), "kN": Decimal(1000), "lbf": Decimal(repr(LBF)), "kip": Decimal(repr(LBF)) * 1000,
+               "kgf": Decimal("9.80665"), "MN": Decimal(10) ** 6}
 PRESSURE_UNITS = {"kPa": Decimal(1), "Pa": Decimal("0.001"), "MPa": Decimal(1000), "psi": Decimal(repr(PSI)) / 1000, "bar": Decimal(100),
-                  "mbar": Decimal("0.1")}  # a bar is 100 kPa exactly
+                  "mbar": Decimal("0.1"), "ksi": Decimal(repr(PSI)), "atm": Decimal("101.325")}  # a bar is 100 kPa and an atmosphere 101.325 kPa, exactly
 THICKNESS_UNITS = {"mm": Decimal(1), "in": Decimal(repr(INCH)) * 1000}
 LENGTH_UNITS = {"mm": Decimal(1), "cm": Decimal(10), "m": Decimal(1000), "in": Decimal(repr(INCH)) * 1000}  # a repair's (mm)
 STRESS_UNITS = {"MPa": Decimal(1), "GPa": Decimal(1000), "kPa": Decimal("0.001"), "psi": Decimal(repr(PSI)) / 10**6,

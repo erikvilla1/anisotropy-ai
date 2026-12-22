@@ -3,6 +3,7 @@
  * holds is answered from the engine's answer by the page's own patterns, model or not. With no model, a sentence the patterns do not read
  * is said plainly, with what to do instead. Every number is the engine's (ADR-0001): this file words the report and computes nothing. */
 import { askedLevel, levelWords, unitOf as unitOfLoad } from "./asked-level";
+import { askedStep, askedStress } from "./asked-stress";
 import { shown, unitText } from "./repair";
 import { aboveLowestLine, adhesiveLine, adhesiveName, adherendName, jointHeadline, jointTotals, reserveLine, JOINT_IS, JOINT_LEAVES_OUT, NOT_A_STRENGTH, peakPlace, positionSaid, type JointPlace,
   type JointPlaceAnswer, type JointReport, type JointState } from "./joint";
@@ -347,11 +348,48 @@ export function withPlaceAsked<T extends { stations?: { divisions?: number; at?:
   return places.length ? { ...joint, stations: { ...(joint.stations ?? {}), at: places } } : null;
 }
 
+/** Whether a question of the largest stress is of an adherend's own, which the shear-lag answer does not give: a stress along it or in
+ * its plies, or one "in" an adherend by its name (amendment 18). */
+function asksAdherendStress(question: string, report: JointReport): boolean {
+  const text = question.toLowerCase();
+  if (!/\bstress(?:es)?\b/.test(text) || /\b(?:shear|tau|adhesive|bond\w*|glue)\b/.test(text)) return false;
+  const words = [report.adherends.load_in, report.adherends.load_out].flatMap((name) => (name ?? "").toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((w) => !["load", "left", "right", "with", "part"].includes(w));
+  const asked = askedStress(text);
+  return /\b(?:normal|axial|membrane|direct|tensile|compressive|bending)\s+stress/.test(text) || (!!asked && !!(asked.component || asked.plies || asked.angles))
+    || new RegExp(`\\b(?:in|of|on|within|through)\\s+(?:the\\s+|each\\s+|either\\s+|both\\s+)?(?:[\\w-]+\\s+)?(?:${["adherends?", "laminates?", "pl(?:y|ies)", "skins?", "straps?", "doublers?", "titanium", "steel", "alumini?um", "metal", "composite", ...words].join("|")})\\b`).test(text);
+}
+
+/** The largest shear stress of one step, from the engine's values along it (amendment 18). */
+function stepPeak(state: JointState, step: number): { x: number; shear: number; at?: number } | null {
+  const from = state.boundaries[step - 1], to = state.boundaries[step];
+  if (!from || !to) return null;
+  const inside = state.curve.filter((p) => p.x >= from.x - 1e-9 && p.x <= to.x + 1e-9);
+  if (!inside.length) return null;
+  const top = inside.reduce((a, b) => (Math.abs(b.shear) > Math.abs(a.shear) ? b : a));
+  // its position on the engineer's own axis, between the step's two ends
+  return { ...top, ...(from.at !== undefined && to.at !== undefined ? { at: from.at + ((to.at - from.at) * (top.x - from.x)) / (to.x - from.x) } : {}) };
+}
+
 /** A question of the result answered from the engine's answer (`asks`), or the answer whole. */
 export function jointAnswer(asks: JointQuestion | undefined, report: JointReport | null, question = ""): JointSaid {
   if (asks === "outside") return { kind: "answer", heading: "Not in this calculation", asks, lines: [JOINT_IS, "It leaves out:", ...JOINT_LEAVES_OUT] };
   if (!report) return { kind: "help", heading: "No answer yet", lines: ["The joint is answered once every value it needs is in the model tree."] };
   const several = report.adhesives.length > 1;
+  if (asks === "peak" && asksAdherendStress(question, report)) {
+    return { kind: "answer", heading: "The adherends' own stress is not in this answer", asks,
+      lines: ["This calculation gives the adhesive's shear stress and each adherend's load per unit width.", "Ask “what force does each adherend carry?” and divide by its thickness there for its average stress."] };
+  }
+  const steps = stateOf(report, 0)?.state.boundaries.length ?? 0;
+  const inStep = asks === "peak" && steps > 1 ? askedStep(question, steps - 1) : null;
+  if (inStep !== null) {
+    if (inStep < 1 || inStep >= steps) return { kind: "answer", heading: `There is no step ${inStep}`, asks, lines: [`The joint has ${steps - 1} step${steps === 2 ? "" : "s"}.`] };
+    const each = report.adhesives.map((a, i) => ({ name: adhesiveName(a, i), found: stateOf(report, i) }))
+      .flatMap(({ name, found }) => { const top = found && stepPeak(found.state, inStep); return top ? [{ name, top, at: found.at }] : []; });
+    const said = (e: (typeof each)[number]) => `${shown(Math.abs(e.top.shear))} ${stress(report)}`;
+    if (each.length) return { kind: "answer", heading: several ? `The largest shear stress in step ${inStep}` : `${said(each[0])}, in step ${inStep}`, asks,
+      lines: several ? each.map((e) => `${e.name}: ${said(e)} at ${positionSaid(e.top, report)}, ${e.at}`)
+        : [`The largest shear stress in that step's adhesive, at ${positionSaid(each[0].top, report)}, ${each[0].at}, by hand.`] };
+  }
   if (asks === "peak") {
     if (!several) {
       const found = stateOf(report, 0);

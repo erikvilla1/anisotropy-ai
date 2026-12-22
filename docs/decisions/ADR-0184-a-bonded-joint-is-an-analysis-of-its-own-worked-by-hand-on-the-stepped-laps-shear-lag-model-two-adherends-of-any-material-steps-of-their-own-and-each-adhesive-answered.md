@@ -258,3 +258,11 @@ The step's line says how the question was read, after it ("(read as: the elastic
 **Decision.** `loadAsked` in `lib/joint-chat.ts` judges the limit at the load named, a load per width in any unit or a multiple of the load stated (ADR-0099 amendment 12); a load of another kind gets the limit and no Yes or No. "Is the elastic limit more than twice the load?" asks it from the limit's side, so Yes means within it.
 
 **Evidence.** `npx tsx --test tests/joint-chat.test.ts`: all pass; one question more in the `joint` bank.
+
+## Amendment 18, 2026-12-22 (a step's own shear, and an adherend's stress said not to be given; not yet confirmed by the founder)
+
+**Context.** "The peak shear in step 2" was answered with the whole joint's, and "the largest stress in the titanium" with the adhesive's shear.
+
+**Decision.** A step named is answered with the largest of the engine's values along that step. A stress in an adherend, along it or in its plies, is said not to be in this answer, with the force per unit width it does give.
+
+**Evidence.** `npx tsx --test tests/asked-stress.test.ts tests/joint-chat.test.ts`.

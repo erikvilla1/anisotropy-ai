@@ -734,7 +734,7 @@ def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held
     (`check_carried`, amendment 16); `sizes_mm` are the held part's own lengths. Before a part is held, a sentence that is a page's own
     work ends `done` with that page (`opens`) and its fixed reason, and no stage (amendment 21); `designs` are the library's designs
     close to the sentence, shown by name before a part is held (ADR-0215 amendment 3)."""
-    sentence, answer = decimal_points(sentence), None if answer is None else decimal_points(answer)
+    sentence, answer = decimal_points(sentence, fractions=False), None if answer is None else decimal_points(answer, fractions=False)
     system = specialists.orchestrator().instructions("stages")
     def check(raw: dict[str, Any], plain_lines: bool = False) -> Checked:
         return check_carried(whole_for_one(check_stages(raw, sentence, kind, part_held, sized, plain_lines), sentence, sizes_mm), sentence, answer,
@@ -849,7 +849,7 @@ def check_next(raw: dict[str, Any], sentence: str, stages: list[dict[str, Any]],
 
 def make_next(assistant: Any, sentence: str, stages: list[dict[str, Any]], n: int, calls: list) -> tuple[Next | None, str | None]:
     """What stage `n` does, asked of the model once the stages before it have ended; None with the reason when no model answered."""
-    sentence = decimal_points(sentence)  # as the list of stages read it (ADR-0139 amendment 6)
+    sentence = decimal_points(sentence, fractions=False)  # as the list of stages read it (ADR-0139 amendment 6)
     system = specialists.orchestrator().instructions("next")
     reading, checked, reason = _twice(assistant, calls, lambda refused: next_view(sentence, stages, n, refused), next_schema(), system,
                                       lambda raw: check_next(raw, sentence, stages, n), "answer")

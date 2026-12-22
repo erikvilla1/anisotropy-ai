@@ -91,6 +91,15 @@ test("a value is set by its quantity, with the unit as written or the repair's o
   assert.deepEqual(set("set the step length to 1 ft"), { action: "set", quantity: "step_length", value: 1, unit: "ft" });
 });
 
+test("a number is read whole and a force over an area is a pressure (ADR-0136 amendment 6)", () => {
+  for (const [message, quantity, value, unit] of [["set the load to 1,200 N/mm", "load", 1200, "N/mm"], ["set the load to 1 200 N/mm", "load", 1200, "N/mm"],
+    ["make the step length 1 1/2 in", "step_length", 1.5, "in"], ["make each step 1 1/2 in", "step_length", 1.5, "in"], ["make the step length 1½ in", "step_length", 1.5, "in"], ["set the step length to 12,5 mm", "step_length", 12.5, "mm"]] as const) {
+    assert.deepEqual(changeOf(message).change, { action: "set", quantity, value, unit }, message);
+  }
+  assert.equal(sweepOf("smallest repair that stays elastic at 1,200 N/mm").sweep?.load, 1200);
+  assert.notEqual((readRepairAsk("set the load to 300 N/mm²", "flush") as { change?: { unit?: string } }).change?.unit, "N/mm"); // a stress is never the running load
+});
+
 test("a change with no value is asked for one, and what the chat does not change is said", () => {
   // an amount to add is no value to set: "make the hole 5 mm bigger" set the diameter to 5 mm before (ADR-0136 amendment 1)
   for (const message of ["make the steps longer", "double the step length", "increase the bondline by 0.05 mm", "thicker bondline", "raise the load 10%",
