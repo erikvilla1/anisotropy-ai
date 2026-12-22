@@ -386,6 +386,8 @@ test("\"Let's work\" opens the form over the page, from the header, the menu and
   await expect(sheet).toHaveAccessibleName(hero.primary.label);
   await expect(sheet.getByRole("heading", { name: hero.primary.label })).toBeVisible();
   await expect(sheet.locator("form")).toBeVisible();
+  // its picture is the first window's triangle, and it is there with the sheet
+  await expect.poll(() => sheet.locator("img.an-work-object").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
   // two cards side by side, inside the window: a black one with what to tell us, and a white one with the form
   const [lead, form] = await Promise.all([".an-work-lead", ".an-work-sheet"].map(async (part) => (await sheet.locator(part).boundingBox())!));
   expect(lead.x).toBeGreaterThanOrEqual(0);
@@ -430,13 +432,22 @@ test("\"Let's work\" opens the form over the page, from the header, the menu and
   // until the script has it
   const call = page.locator("#contact .an-call .an-button");
   await call.evaluate((button) => button.scrollIntoView({ block: "center", behavior: "instant" }));
+  const brought = await page.evaluate(() => window.scrollY);
+  expect(brought).toBeGreaterThan(900);
   await expect(call).toHaveText(hero.primary.label);
   await expect(call).toHaveAttribute("href", /^mailto:/);
+  // The button comes in as it enters the window: it rises 26 px to its place. The page does not move for that. (In the
+  // checks' WebKit the page's place after the press was 26 px less than a place read while the button was still on its
+  // way, on three commits, 2026-12-22. So the place is read at each step, and each step says which it is.)
+  await expect.poll(() => call.evaluate((button) => getComputedStyle(button.parentElement!).transform)).toBe("none");
+  expect(await page.evaluate(() => window.scrollY), "the page's place once the button has come in, against its place when the button was brought to the window's middle").toBe(brought);
+  // The test's runner brings what it is about to press into the window in its own way: the place is read after it has,
+  // so what is measured is the press.
+  await call.scrollIntoViewIfNeeded();
   const place = await page.evaluate(() => window.scrollY);
-  expect(place).toBeGreaterThan(900);
   await call.click();
   await expect(sheet).toBeVisible();
-  expect(await page.evaluate(() => window.scrollY)).toBe(place);
+  expect(await page.evaluate(() => window.scrollY), `the page's place after the press, against its place before it (${brought} when the button was brought to the window's middle)`).toBe(place);
   expect(new URL(page.url()).pathname).toBe("/");
 });
 
@@ -1318,7 +1329,7 @@ test.describe("the address the closed site sent visitors to", () => {
     await scrollThrough(page);
     const pictures = page.locator("main#main img");
     expect(await pictures.count()).toBeGreaterThanOrEqual(team.length + 1);
-    await expect.poll(() => pictures.evaluateAll((all) => all.filter((image) => !((image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).map((image) => image.getAttribute("src")))).toEqual([]);
+    await expect.poll(() => pictures.evaluateAll((all) => all.filter((image) => !((image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).map((image) => `${image.className} ${image.getAttribute("src")}`))).toEqual([]);
     expect(await pictures.evaluateAll((all) => all.map((image) => new URL((image as HTMLImageElement).src).pathname).filter((path) => !path.startsWith("/_next/static/media/")))).toEqual([]);
     const drawn = await page.evaluate(() => performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname));
     expect(drawn.filter((path) => /\.(png|jpe?g|webp|avif|svg|woff2?|css|js|mp4|webm)$/.test(path) && !["/_next/", "/assets/brand/", "/favicon.ico"].some((open) => path.startsWith(open)))).toEqual([]);

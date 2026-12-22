@@ -67,7 +67,9 @@ export function WorkDialog() {
     >
       <div className="an-work-box">
         <div className="an-work-lead">
-          <img className="an-work-object" src={tribarPhoto.src} width={tribarPhoto.width} height={tribarPhoto.height} alt="" loading="lazy" decoding="async" />
+          {/* Not marked to load late: it is the first window's own picture, fetched already, and a late picture inside a
+              closed dialog is not loaded at all until the sheet opens (WebKit in the checks, 2026-12-22). */}
+          <img className="an-work-object" src={tribarPhoto.src} width={tribarPhoto.width} height={tribarPhoto.height} alt="" decoding="async" />
           <h2 className="an-work-title" id="an-work-title">
             {hero.primary.label}
           </h2>
