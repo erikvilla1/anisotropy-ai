@@ -359,3 +359,13 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 **Decision.** `proposals.angle_reference` takes whether the setup is a plate. On a plate, 0 degrees along the load, the pull or the loading direction is the axis the message's in-plane load runs along: the one it names with the load, or the one across the straight edge it acts on. Loads along both axes make the reference "both", which is refused as before. On a coupon the load is the length whatever the message calls it, so a coupon pulled along x has its x along the length. `x_along_length` holds the same rule for a message whose x runs along the load. 0 degree plies along the load or an axis, and "0° in the loading direction", are read too. The page's patterns read the same table (`lib/angle-axis.ts`).
 
 **Evidence.** `cd api && uv run pytest tests/test_proposal_thickness_and_angles.py tests/test_planner_layup_axis.py`; `npx tsx --test tests/angle-axis.test.ts`.
+
+## Amendment 23, 2026-12-22 (a plate's plan says where it takes 0 degrees when the sentence does not; not yet confirmed by the founder)
+
+**Context.** A plate has no one load direction, and a sentence that gives a layup may not say where 0 degrees points. The plan counted the angles from y, the length, and did not say so.
+
+**Options.** (1) Ask which direction. Rejected: it stops every plan whose layup names no direction, and the engineer approves the steps before anything runs. (2) Keep the count from y and say it in the step the engineer approves (chosen; easy to change later).
+
+**Decision.** `planner.check_plan` ends the line of a plate plan's first angles, a layup or one ply's, with "0° is taken along y, the length: the sentence does not say where it points". A sentence that names the direction gets no such words, nor does a coupon, whose length is its load's. The chat's own rows still ask where the message sets its own x and y (amendment 9).
+
+**Evidence.** `cd api && uv run pytest tests/test_planner_layup_axis.py`.
