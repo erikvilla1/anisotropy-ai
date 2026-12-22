@@ -385,9 +385,10 @@ test("links pressed one after the other end on the last page, whole, with the ve
   await expect(veil).toHaveCount(1);
   await expect(veil).toHaveCSS("opacity", "0");
   await expect(page.locator(".intro-overlay, [data-intro-run]")).toHaveCount(0);
-  // The page under it is whole: the statement stands, and the header's links are there to press.
+  // The page under it is whole: the statement stands, and the header's two controls are there to press.
   await expect(page.locator("#top h1")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Services", exact: true })).toBeVisible();
+  await expect(page.locator(".an-header .an-menu-toggle")).toBeVisible();
+  await expect(page.locator(".an-header > .an-cta")).toBeVisible();
 });
 
 test("a page the browser brings back as it was left is shown at once, never left black", async ({ page }) => {

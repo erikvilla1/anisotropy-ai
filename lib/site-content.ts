@@ -12,14 +12,14 @@ export const company = {
   descriptor: "Composites engineering",
 } as const;
 
-/** The page's sections, in order. `nav` puts the section in the header and the footer. */
-export type SectionId = "top" | "problem" | "services" | "repair" | "industries" | "approach" | "team" | "contact";
+/** The page's sections, in order. `nav` puts the section in the menu and the footer. */
+export type SectionId = "top" | "repair" | "problem" | "services" | "industries" | "approach" | "team" | "contact";
 export type Section = { id: SectionId; label: string; nav?: boolean };
 export const sections: readonly Section[] = [
   { id: "top", label: "Overview" },
+  { id: "repair", label: "A repair, start to finish" },
   { id: "problem", label: "The problem" },
   { id: "services", label: "Services", nav: true },
-  { id: "repair", label: "A repair, start to finish" },
   { id: "industries", label: "Industries", nav: true },
   { id: "approach", label: "Approach", nav: true },
   { id: "team", label: "Team", nav: true },
@@ -30,16 +30,24 @@ export const hero = {
   title: ["Hand us the", "composites", "problem."],
   lede: "Anisotropy is an engineering team that works only on composite structures. We find the damage, size it, design the repair and show the analysis behind it, for aerospace and defense.",
   primary: { label: "Let's work", href: "#contact" },
-  /** The words of the sign in the first window's corner that the page goes on. It is not a link. */
-  scroll: "Scroll to explore",
+  /** The word of the sign in the first window's corner that the page goes on. It is not a link. */
+  scroll: "Scroll",
   /** What the object beside the title is, for a reader who cannot see it. */
   object: "The Anisotropy mark, a triangle of three beams, in woven carbon fiber",
 } as const;
+
+/** A title's last words, which the page sets in the colours of an analysis's scale (ADR-0228 amendment 9): each title
+ * below that has an `accent` ends with exactly those words. */
+export const accentOf = (title: string, accent: string): readonly [string, string] => {
+  if (!accent || !title.endsWith(accent)) return [title, ""];
+  return [title.slice(0, title.length - accent.length).trimEnd(), accent];
+};
 
 /** The picture beside the problem's statement and beside each of its lines (lib/site-media.ts has the pictures). */
 export type ProblemPicture = "direction" | "damage" | "indication" | "waiting" | "defend";
 export const problem = {
   title: "Composites do not behave like metal.",
+  accent: "like metal.",
   lede: "Their strength depends on direction. Their damage hides under the surface. And the repair manual rarely covers the damage you actually have. That direction-dependence has a name, and we took it.",
   picture: "direction",
   /** A headache a client brings, what we do about it, and the picture that stands beside it. */
@@ -65,7 +73,7 @@ export const problem = {
       picture: "defend",
     },
   ],
-} as const satisfies { title: string; lede: string; picture: ProblemPicture; headaches: readonly { pain: string; relief: string; picture: ProblemPicture }[] };
+} as const satisfies { title: string; accent: string; lede: string; picture: ProblemPicture; headaches: readonly { pain: string; relief: string; picture: ProblemPicture }[] };
 
 export type PictureId = "step-patch" | "wing" | "nde" | "laminate";
 export type Service = {
@@ -114,12 +122,14 @@ export const services: readonly Service[] = [
 
 export const servicesIntro = {
   title: "What we take on.",
+  accent: "take on.",
   lede: "Three kinds of work today. The list grows with the problems clients bring, so if yours is composite and structural, ask.",
 } as const;
 
 export type RepairPicture = "scan" | "cutout" | "patch" | "inspect" | "analysis";
 export const repair = {
   title: "A step-patch repair, start to finish.",
+  accent: "start to finish.",
   lede: "The work we are asked about most. Scroll to follow one repair from the first scan to the last calculation.",
   steps: [
     { name: "Map the damage", text: "Inspection sets the boundary: how wide, how deep, which plies.", picture: "scan" },
@@ -130,12 +140,13 @@ export const repair = {
   ],
   /** Under the last picture, where the colours are a calculation and not a photograph. */
   analysisNote: "Stress around a cutout, from the classical solution. Illustrative.",
-} as const satisfies { title: string; lede: string; steps: readonly { name: string; text: string; picture: RepairPicture }[]; analysisNote: string };
+} as const satisfies { title: string; accent: string; lede: string; steps: readonly { name: string; text: string; picture: RepairPicture }[]; analysisNote: string };
 
 export type IndustryFigure = "aircraft" | "satellite" | "fin";
 export type Industry = { id: string; name: string; text: string; parts: readonly string[]; figure: IndustryFigure };
 export const industriesIntro = {
   title: "Aerospace and defense, where composites carry the load.",
+  accent: "carry the load.",
   lede: "One sector, on purpose. These are the structures we take on.",
 } as const;
 export const industries: readonly Industry[] = [
@@ -164,6 +175,7 @@ export const industries: readonly Industry[] = [
 
 export const approach = {
   title: "You get an answer you can check.",
+  accent: "you can check.",
   lede: "A small team, one material class and a method that shows its working.",
   steps: [
     { name: "Scope", text: "A call about the part, the damage or the question. We say plainly whether we can help." },
@@ -183,6 +195,7 @@ export const approach = {
 
 export const teamIntro = {
   title: "Five engineers who only do composites.",
+  accent: "only do composites.",
   /** Said of the team as a whole, as the lead gave it on 2026-11-14 (components/team-band.tsx), and of no one by name. */
   text: "Trained in structures and mechanics: two are pursuing PhDs in structural engineering, two hold a BS in structural engineering and one a BS in mechanical engineering. Between them they cover modeling and validation, fabrication and mechanical testing, and the software that connects them.",
   cohort: "Part of the Fall 2026 Launchpad cohort",
@@ -190,12 +203,16 @@ export const teamIntro = {
 
 export const contact = {
   title: "Bring us the headache.",
+  accent: "the headache.",
   lede: "Tell us about the part, the damage or the deadline. It goes straight to an engineer.",
   help: "The part and its material, what was found and how, and what you need back.",
   submit: "Open in your email app",
+  /** The line over the address, for a visitor who would sooner write than fill a form in. */
+  direct: "Or write to us directly",
 } as const;
 
-/** The band of carbon fiber that closes the problem: the company's name, explained by the material itself. */
+/** The company's name, explained by the material itself: the words under the logo's triangle, on the screen the hero
+ * opens into. */
 export const material = {
   word: "an·i·sot·ro·py",
   kind: "noun",
@@ -205,6 +222,9 @@ export const material = {
   across: "Across the fiber",
   caption: "Unidirectional carbon fiber, close up",
 } as const;
+
+/** The header's two controls: the button that opens the page's sections as a panel, and its word once the panel is open. */
+export const menu = { open: "Menu", close: "Close" } as const;
 
 export const footer = {
   /** The way in for the team: the internal software, behind the sign-in. */

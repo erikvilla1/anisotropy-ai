@@ -58,7 +58,7 @@ test("the public page states the company without an AI implementation pitch", as
     /machine learning|scikit-learn|PyTorch|surrogate|FastAPI/i,
   );
   // One sector on purpose (ADR-0228): the industries are a section of the page, three structures of aerospace and defense.
-  await expect(page.locator("#industries .an-industry")).toHaveCount(3);
+  await expect(page.locator("#industries .an-market")).toHaveCount(3);
 });
 
 // The Resources pages (the library, a source's page, the test data page) and the calculator stand on white under the

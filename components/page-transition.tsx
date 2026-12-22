@@ -37,7 +37,7 @@ function focusRingShown() {
 }
 
 /** How a page that was loaded starts: the workspace, an app, and the old addresses that only pass on to it start without the
- * veil, and so does the public page, which has an opening of its own (components/site/opening.tsx, ADR-0228); every other
+ * veil, and so does the public page, which has an opening of its own (components/site/loader.tsx, ADR-0228); every other
  * page of the site starts black. */
 function firstPhase(pathname: string): Phase {
   if (isAppPath(pathname) || isPublicPath(pathname)) return "idle";

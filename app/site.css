@@ -1,20 +1,23 @@
-/* The public site (ADR-0228 amendment 1), drawn from the logo out. The logo is an ink outline on mist grey, sharp-cornered,
- * with the name in bold capitals; so the page's grounds are mist, white and ink, its corners are square, its titles are the
- * name's typeface set large and tight, and the logo's triangle marks every section. The pictures do the rest: an object and
- * photographs that fill their room. The one colour is the analysis's own, the blue and the contour scale, and it is kept for
- * the contact card and the one picture that is a calculation.
+/* The public site (ADR-0228), as its amendment 9 lays it out. The grounds, the type and the logo are amendment 1's: mist,
+ * white and ink, the name's typeface set large and tight, the logo's triangle on every section's label. The arrangement is
+ * the reference the lead gave on 2026-12-22: a first window that is all picture with the statement split across it, a
+ * screen it opens into, a walk held in the window, cards, large rounded panels, a dark grid, and the name across the foot.
+ * The one colour is the scale an analysis is coloured with, low stress to high. It is an accent: a line, a title's last
+ * words, a ring that fills. No ground is ever all colour.
  *
  * Everything here is under the `an-` prefix and touches no rule of the workspace or of the pages kept from before;
- * app/globals.css still draws those. The parts, in the page's order: the tokens; type; the header and its folded menu;
- * buttons; motion; the opening; the stage (hero and problem beside the object); the fiber band; services; the repair;
- * industries; approach; team; contact; the footer. Motion is one rule: an element marked `data-reveal` comes in once when
- * it enters the window (components/site/motion.tsx), and a visitor who asks for reduced motion gets everything still and
- * in place. */
+ * app/globals.css still draws those. The parts, in the page's order: the tokens; type; the header, its menu and its
+ * button; motion; the opening; the stage (the hero and the name); the walk through a repair; the problem's cards;
+ * services; industries; approach; team; the call and the form's sheet; the footer. An element marked `data-reveal` comes
+ * in once when it enters the window (components/site/motion.tsx), and a visitor who asks for reduced motion gets
+ * everything still and in place. */
 
 .an-site,
 .an-header,
+.an-menu,
 .an-footer,
-.an-opening {
+.an-loader,
+.an-work {
   /* The logo's two colours, and their neighbours. */
   --an-mist: #d1d5db;
   --an-mist-hi: #e3e6ea;
@@ -30,19 +33,32 @@
   --an-snow-dim: rgba(238, 240, 242, 0.7);
   --an-snow-faint: rgba(238, 240, 242, 0.46);
   --an-rule-dark: rgba(255, 255, 255, 0.16);
-  /* The analysis's blue: the contact card's ground, and what a button turns to under the pointer. */
-  --an-blue: #1418f0;
+  --an-graphite: #0b0c0f;
+  /* The scale an analysis is coloured with, low to high, as the stress plot the lead gave shows it (2026-12-22). */
+  --an-s1: #8e4df2;
+  --an-s2: #3a55ea;
+  --an-s3: #37cdee;
+  --an-s4: #3ecf4a;
+  --an-s5: #d9c62f;
+  --an-s6: #e07a2c;
+  --an-s7: #cf3d2c;
+  --an-scale: linear-gradient(90deg, var(--an-s1) 0%, var(--an-s2) 15%, var(--an-s3) 33%, var(--an-s4) 50%, var(--an-s5) 67%, var(--an-s6) 84%, var(--an-s7) 100%);
   --an-gutter: clamp(20px, 4vw, 64px);
   --an-max: 1640px;
   --an-ease: cubic-bezier(0.19, 1, 0.22, 1);
   --an-header-h: 76px;
+  --an-radius: 14px;
+  --an-radius-s: 7px;
   --an-mark: url("/assets/brand/anisotropy-triangle.svg");
 }
 @media (max-width: 700px) {
   .an-site,
   .an-header,
-  .an-footer {
+  .an-menu,
+  .an-footer,
+  .an-work {
     --an-header-h: 64px;
+    --an-radius: 12px;
   }
 }
 
@@ -63,31 +79,33 @@ body:has(.an-site) {
   color: var(--an-mist);
 }
 .an-site :focus-visible,
-.an-header :focus-visible {
-  outline: 2px solid var(--an-blue);
+.an-header :focus-visible,
+.an-menu :focus-visible,
+.an-work :focus-visible {
+  outline: 2px solid var(--an-ink);
   outline-offset: 4px;
 }
-.an-band :focus-visible,
+.an-hero :focus-visible,
 .an-night :focus-visible,
-.an-repair :focus-visible,
-.an-industry :focus-visible,
-.an-contact-card :focus-visible,
+.an-walk :focus-visible,
 .an-software :focus-visible,
+.an-work-lead :focus-visible,
+.an-header[data-ground="dark"] :focus-visible,
 .an-footer :focus-visible {
   outline: 2px solid #ffffff;
   outline-offset: 4px;
 }
 /* The page's own reset, without weight, so any rule below it wins. */
-:where(.an-site) :where(img, video) {
+:where(.an-site, .an-work) :where(img, video) {
   display: block;
   max-width: 100%;
 }
-:where(.an-site, .an-footer) :where(ul, ol) {
+:where(.an-site, .an-footer, .an-menu, .an-work) :where(ul, ol) {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-:where(.an-site, .an-footer) :where(h1, h2, h3, p, figure) {
+:where(.an-site, .an-footer, .an-menu, .an-work) :where(h1, h2, h3, p, figure) {
   margin: 0;
 }
 .an-wrap {
@@ -134,10 +152,6 @@ body:has(.an-site) {
   letter-spacing: -0.047em;
   text-wrap: balance;
 }
-/* A title that is a whole sentence is set a size smaller, so it stays three lines at most. */
-.an-industries-section .an-title {
-  font-size: clamp(2.2rem, 4.5vw, 4.5rem);
-}
 .an-lede {
   max-width: 34em;
   font-size: clamp(1.05rem, 1.32vw, 1.3rem);
@@ -146,8 +160,18 @@ body:has(.an-site) {
   color: var(--an-ink-soft);
   text-wrap: pretty;
 }
+/* A title's last words (lib/site-content.ts, `accent`) stand over a line in the colours of the analysis's scale, drawn
+ * under them as they come in. The words keep the ground's own ink: the scale is a line on this page, never a fill. */
+.an-accent-run {
+  background: var(--an-scale) 0 100% / 100% var(--an-line) no-repeat;
+  padding-bottom: 0.1em;
+  --an-line: clamp(2px, 0.042em, 4px);
+}
 
 /* ---------- the header ---------- */
+/* The logo at the left, and at the right the two controls: the menu's button and the way to an engineer. On the public
+ * page it has no ground and stays where it is while the page moves under it; the logo and the controls take the light ink
+ * over a dark ground (components/site-shell.tsx says when, `data-ground`). */
 .an-header {
   position: fixed;
   inset: 0 0 auto 0;
@@ -155,222 +179,346 @@ body:has(.an-site) {
   height: var(--an-header-h);
   display: flex;
   align-items: center;
-  gap: clamp(20px, 2.6vw, 40px);
+  gap: 8px;
   padding: 0 var(--an-gutter);
   color: var(--an-ink);
-  transition: transform 0.5s var(--an-ease), background-color 0.3s ease, color 0.3s ease;
+  transition: transform 0.5s var(--an-ease), background-color 0.3s ease, color 0.35s ease;
+}
+.an-header:not(.is-plain) {
+  pointer-events: none;
+}
+.an-header:not(.is-plain) > * {
+  pointer-events: auto;
 }
 .an-header .wordmark {
-  color: var(--an-ink);
+  color: inherit;
   margin-right: auto;
-  transition: color 0.3s ease;
 }
-/* Out of sight on the way down, back as a bar on the way up (components/header-scroll.ts decides). */
-.an-header[data-scroll="away"],
-.an-header[data-scroll="hidden"] {
+.an-header[data-ground="dark"],
+.an-header[data-menu="open"] {
+  color: var(--an-snow);
+}
+/* On the public page the logo, which has no ground of its own, leaves as the page goes down, so no title passes under
+ * it, and comes back as soon as the page goes up (components/header-scroll.ts decides); the two controls stay. */
+.an-header:not(.is-plain) .wordmark {
+  transition: opacity 0.35s ease, transform 0.6s var(--an-ease);
+}
+.an-header:not(.is-plain):not([data-menu="open"])[data-scroll="away"] .wordmark,
+.an-header:not(.is-plain):not([data-menu="open"])[data-scroll="hidden"] .wordmark {
+  opacity: 0;
+  transform: translateY(-14px);
+  pointer-events: none;
+}
+/* A narrow window's menu covers the logo's place: over the sheet it is ink. */
+@media (max-width: 820px) {
+  .an-header[data-menu="open"] {
+    color: var(--an-ink);
+  }
+}
+/* A page kept from before (the library, the calculator) has the header as a bar from the start, with its room, and the
+ * bar leaves on the way down and comes back on the way up (components/header-scroll.ts decides). */
+.an-header.is-plain {
+  background: #d1d5db;
+}
+.an-header.is-plain[data-scroll="away"],
+.an-header.is-plain[data-scroll="hidden"] {
   transform: translateY(-101%);
 }
-.an-header[data-scroll="away"] {
+.an-header.is-plain[data-scroll="away"] {
   transition: none;
 }
-.an-header[data-scroll="shown"],
-.an-header[data-scroll="hidden"],
-.an-header.is-plain,
-.an-header:has(.an-menu-toggle[aria-expanded="true"]) {
-  background: rgba(209, 213, 219, 0.86);
-  -webkit-backdrop-filter: blur(16px) saturate(1.3);
-  backdrop-filter: blur(16px) saturate(1.3);
-}
-/* Over one of the page's black grounds the bar is black, with the logo and the links in the light ink and the button
- * turned over (the lead's review of 2026-12-14). components/site-shell.tsx says when (`data-ground`). */
-.an-header[data-ground="dark"][data-scroll="shown"],
-.an-header[data-ground="dark"][data-scroll="hidden"] {
-  background: rgba(0, 0, 0, 0.84);
-  color: var(--an-snow);
-  --an-ink: var(--an-snow);
-  --an-rule-strong: rgba(255, 255, 255, 0.3);
-}
-.an-header[data-ground="dark"][data-scroll="shown"] .an-cta,
-.an-header[data-ground="dark"][data-scroll="hidden"] .an-cta {
-  color: #0f1115;
-}
-.an-header[data-ground="dark"][data-scroll] .an-cta:hover,
-.an-header[data-ground="dark"][data-scroll] .an-cta:focus-visible {
-  color: #ffffff;
-}
-/* A page kept from before (the library, the calculator) keeps the bar from the start, and its room. */
 body:has(> .an-header.is-plain) {
   padding-top: var(--an-header-h, 76px);
 }
-body:has(> .an-header.is-plain) > .an-header {
-  background: #d1d5db;
-}
-.an-nav {
-  display: flex;
-  align-items: center;
-  gap: clamp(20px, 2.6vw, 40px);
-}
-.an-nav a:not(.an-cta) {
-  position: relative;
-  padding: 8px 0;
-  font-size: 14.5px;
-  font-weight: 550;
-  letter-spacing: -0.012em;
-  color: var(--an-ink);
-  transition: color 0.3s ease;
-}
-.an-nav a:not(.an-cta)::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 3px;
-  height: 1.5px;
-  background: currentColor;
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 0.45s var(--an-ease);
-}
-.an-nav a:not(.an-cta):hover::after,
-.an-nav a:not(.an-cta):focus-visible::after {
-  transform: scaleX(1);
-}
-/* The way to an engineer: the header's one button. */
+/* The two controls share a height and a type: the label's own capitals. */
+.an-menu-toggle,
 .an-cta {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  height: 42px;
-  padding: 0 16px 0 18px;
-  background: var(--an-ink);
-  color: var(--an-mist-hi);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.012em;
+  height: 40px;
+  border-radius: var(--an-radius-s);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   white-space: nowrap;
-  transition: background-color 0.25s ease, color 0.25s ease;
+  cursor: pointer;
 }
-.an-cta:hover,
-.an-cta:focus-visible {
-  background: var(--an-blue);
-  color: #ffffff;
-}
-.an-cta svg {
-  transition: transform 0.4s var(--an-ease);
-}
-.an-cta:hover svg {
-  transform: translateX(4px);
-}
+/* The menu's button: a pane of glass over whatever the page shows, with the word and two bars that cross when it is open. */
 .an-menu-toggle {
-  display: none;
-  width: 42px;
-  height: 42px;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: 1px solid var(--an-rule-strong);
+  gap: 16px;
+  padding: 0 13px 0 16px;
+  background: rgba(15, 17, 21, 0.06);
+  border: 1px solid rgba(15, 17, 21, 0.14);
+  color: inherit;
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  transition: background-color 0.3s ease, border-color 0.3s ease, color 0.35s ease;
+}
+.an-menu-toggle:hover {
+  background: rgba(15, 17, 21, 0.12);
+}
+.an-header[data-ground="dark"]:not([data-menu="open"]) .an-menu-toggle {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.an-header[data-ground="dark"]:not([data-menu="open"]) .an-menu-toggle:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.an-menu-bars {
+  position: relative;
+  width: 16px;
+  height: 8px;
+}
+.an-menu-bars::before,
+.an-menu-bars::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 1.5px;
+  background: currentColor;
+  transition: transform 0.45s var(--an-ease);
+}
+.an-menu-bars::before {
+  top: 0;
+}
+.an-menu-bars::after {
+  bottom: 0;
+}
+.an-menu-toggle[aria-expanded="true"] .an-menu-bars::before {
+  transform: translateY(3.25px) rotate(45deg);
+}
+.an-menu-toggle[aria-expanded="true"] .an-menu-bars::after {
+  transform: translateY(-3.25px) rotate(-45deg);
+}
+/* The way to an engineer: the one solid button, with the analysis's scale along its foot. Under the pointer the scale
+ * runs along it. */
+.an-cta {
+  position: relative;
+  padding: 0 16px;
+  background: var(--an-ink);
+  color: var(--an-paper);
+  overflow: hidden;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+.an-cta::after,
+.an-button::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 2px;
+  background: var(--an-scale);
+  background-size: 200% 100%;
+  transition: height 0.3s var(--an-ease), background-position 0.9s var(--an-ease);
+}
+.an-cta:hover::after,
+.an-cta:focus-visible::after,
+.an-button:hover::after,
+.an-button:focus-visible::after {
+  height: 4px;
+  background-position: 100% 0;
+}
+.an-header[data-ground="dark"]:not([data-menu="open"]) .an-cta {
+  background: var(--an-paper);
   color: var(--an-ink);
 }
-@media (max-width: 899px) {
+/* While the menu is open the logo stands over the darkened page and the controls over the panel. */
+.an-header[data-menu="open"] .an-menu-toggle,
+.an-header[data-menu="open"] .an-cta {
+  color: var(--an-ink);
+}
+.an-header[data-menu="open"] .an-cta {
+  color: var(--an-paper);
+}
+.an-menu-toggle,
+.an-cta {
+  flex: none;
+}
+/* On a phone the menu's button is its two bars alone: the word would push the other button off the window. The button
+ * keeps its name for a reader that speaks the page. */
+@media (max-width: 520px) {
   .an-menu-toggle {
-    display: inline-flex;
+    justify-content: center;
+    width: 40px;
+    padding: 0;
   }
-  .an-header > .an-cta {
+  .an-menu-toggle > span {
     display: none;
   }
-  .an-nav {
-    position: fixed;
-    inset: var(--an-header-h) 0 auto 0;
-    height: calc(100dvh - var(--an-header-h));
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-    padding: 8px var(--an-gutter) 32px;
-    background: var(--an-mist);
-    overflow-y: auto;
-    visibility: hidden;
-    opacity: 0;
-    transform: translateY(-8px);
-    transition: opacity 0.3s ease, transform 0.4s var(--an-ease), visibility 0s linear 0.4s;
-  }
-  .an-nav.open {
-    visibility: visible;
-    opacity: 1;
-    transform: none;
-    transition: opacity 0.3s ease, transform 0.4s var(--an-ease);
-  }
-  .an-header[data-ground="dark"][data-scroll="shown"] .an-nav,
-  .an-header[data-ground="dark"][data-scroll="hidden"] .an-nav {
-    background: #000000;
-  }
-  .an-nav a:not(.an-cta) {
-    padding: 14px 0;
-    font-size: clamp(30px, 9vw, 44px);
-    font-weight: 700;
-    letter-spacing: -0.045em;
-    line-height: 1.05;
-  }
-  .an-nav a:not(.an-cta)::after {
-    display: none;
-  }
-  .an-nav .an-cta {
-    align-self: flex-start;
-    margin-top: 28px;
-    height: 52px;
-    padding: 0 20px 0 22px;
-    font-size: 16px;
+  .an-cta {
+    padding: 0 13px;
   }
 }
-@media (min-width: 900px) {
-  .an-nav .an-cta {
-    display: none;
+
+/* ---------- the menu: the page's sections, on a sheet at the right ---------- */
+/* The page behind it is dimmed and out of focus; the sheet comes in from the right with the sections set large, each
+ * rising in after the one before. */
+.an-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  visibility: hidden;
+  transition: visibility 0s linear 0.6s;
+}
+.an-menu[data-open] {
+  visibility: visible;
+  transition: none;
+}
+.an-menu-shade {
+  position: absolute;
+  inset: 0;
+  background: rgba(9, 10, 13, 0.56);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+.an-menu[data-open] .an-menu-shade {
+  opacity: 1;
+}
+.an-menu-sheet {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(100%, 580px);
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--an-header-h) + clamp(20px, 5vh, 56px)) var(--an-gutter) clamp(22px, 4vh, 40px);
+  background: var(--an-paper);
+  color: var(--an-ink);
+  overflow-y: auto;
+  transform: translateX(102%);
+  transition: transform 0.6s var(--an-ease);
+}
+/* the scale, as a hairline down the sheet's edge */
+.an-menu-sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: linear-gradient(180deg, var(--an-s1), var(--an-s2), var(--an-s3), var(--an-s4), var(--an-s5), var(--an-s6), var(--an-s7));
+}
+.an-menu[data-open] .an-menu-sheet {
+  transform: none;
+}
+.an-menu-places {
+  display: grid;
+  gap: clamp(2px, 0.8vh, 8px);
+}
+.an-menu-places a {
+  display: block;
+  padding: 6px 0;
+  font-size: clamp(2.4rem, min(6.4vw, 8.4vh), 4.4rem);
+  font-weight: 700;
+  font-variation-settings: "opsz" 32;
+  line-height: 1.02;
+  letter-spacing: -0.05em;
+  color: var(--an-ink);
+  overflow: hidden;
+}
+.an-menu-places a > span {
+  display: inline-block;
+  transition: transform 0.5s var(--an-ease), color 0.25s ease;
+}
+.an-menu-places a:hover > span,
+.an-menu-places a:focus-visible > span {
+  transform: translateX(0.22em);
+}
+.an-menu-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 26px;
+  margin-top: auto;
+  padding-top: clamp(26px, 5vh, 48px);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.an-menu-foot a:not(.an-button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--an-ink-soft);
+}
+.an-menu-foot a:not(.an-button):hover {
+  color: var(--an-ink);
+}
+.an-menu-foot .an-button {
+  margin-right: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .an-menu-places a > span {
+    transform: translateY(110%);
   }
+  .an-menu[data-open] .an-menu-places a > span {
+    transform: none;
+    transition: transform 0.9s var(--an-ease), color 0.25s ease;
+    transition-delay: calc(0.12s + var(--i, 0) * 55ms);
+  }
+  .an-menu[data-open] .an-menu-places a:hover > span,
+  .an-menu[data-open] .an-menu-places a:focus-visible > span {
+    transform: translateX(0.22em);
+    transition-delay: 0s;
+    transition-duration: 0.5s;
+  }
+  .an-menu-foot {
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+  .an-menu[data-open] .an-menu-foot {
+    opacity: 1;
+    transition: opacity 0.7s ease 0.45s;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .an-menu,
+  .an-menu-shade,
+  .an-menu-sheet {
+    transition: none;
+  }
+}
+/* While the menu's sheet or the form's sheet is open the page behind stays where it is (components/site-shell.tsx and
+ * components/site/work-dialog.tsx hold the wheel and the finger); a sheet taller than the window scrolls by itself and
+ * hands nothing on to the page at its ends. */
+.an-menu-sheet,
+.an-work-box {
+  overscroll-behavior: contain;
 }
 
 /* ---------- buttons ---------- */
 .an-button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 14px;
-  height: 56px;
-  padding: 0 22px 0 26px;
+  height: 54px;
+  padding: 0 22px 0 24px;
   background: var(--an-ink);
   border: 0;
-  color: var(--an-mist-hi);
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  border-radius: var(--an-radius-s);
+  color: var(--an-paper);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.25s ease, color 0.25s ease;
+  overflow: hidden;
 }
 .an-button svg {
   transition: transform 0.4s var(--an-ease);
 }
-.an-button:hover,
-.an-button:focus-visible {
-  background: var(--an-blue);
-  color: #ffffff;
-}
 .an-button:hover svg {
   transform: translateX(5px);
 }
-.an-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 0;
-  border-bottom: 1.5px solid var(--an-ink);
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  color: var(--an-ink);
-}
-.an-link svg {
-  transition: transform 0.4s var(--an-ease);
-}
-.an-link:hover svg {
-  transform: translateY(4px);
+.an-night .an-button,
+.an-work-lead .an-button {
+  background: var(--an-paper);
+  color: #0f1115;
 }
 
 /* ---------- motion: come in once ---------- */
@@ -411,6 +559,14 @@ body:has(> .an-header.is-plain) > .an-header {
   .an-js [data-reveal="words"][data-in] .an-word > span {
     transform: none;
   }
+  /* the line under a title's last words is drawn after they are in */
+  .an-js [data-reveal="words"] .an-accent-run {
+    background-size: 0% var(--an-line);
+    transition: background-size 1.3s var(--an-ease) 0.55s;
+  }
+  .an-js [data-reveal="words"][data-in] .an-accent-run {
+    background-size: 100% var(--an-line);
+  }
   /* A photograph is uncovered from its foot, and settles as it is. */
   .an-js [data-reveal="picture"] {
     opacity: 1;
@@ -438,6 +594,27 @@ body:has(> .an-header.is-plain) > .an-header {
   }
   .an-js [data-reveal="picture"][data-in] figcaption {
     opacity: 1;
+  }
+  /* A panel or a card opens from under a dark cover, which leaves by its top with the scale as a line along its foot.
+   * What is opened cuts its own overflow off, so the cover is gone once it is above it. */
+  .an-js [data-reveal="cover"] {
+    opacity: 1;
+    transform: none;
+  }
+  .an-js [data-reveal="cover"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    border-radius: inherit;
+    background: var(--an-scale) 0 100% / 100% 2px no-repeat, #16181d;
+    transition: transform 1.25s var(--an-ease), visibility 0s linear 1.4s;
+    transition-delay: calc(var(--i, 0) * 90ms), calc(1.25s + var(--i, 0) * 90ms);
+    pointer-events: none;
+  }
+  .an-js [data-reveal="cover"][data-in]::after {
+    transform: translateY(-101%);
+    visibility: hidden;
   }
 }
 /* A section whose ground is the pictures' own black (ADR-0228 amendment 2): the renders are lit on black, so on black
@@ -469,251 +646,298 @@ body:has(> .an-header.is-plain) > .an-header {
   height: 100%;
   object-fit: cover;
 }
-.an-night .an-picture {
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 9%, #000 91%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 9%, #000 91%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 9%, #000 91%, transparent 100%), linear-gradient(180deg, transparent 0%, #000 9%, #000 91%, transparent 100%);
-  -webkit-mask-composite: source-in;
-  mask-composite: intersect;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .an-js .an-night [data-reveal="picture"] .an-picture {
-    clip-path: none;
-    opacity: 0;
-    transition: opacity 1.5s ease;
-    transition-delay: calc(var(--i, 0) * 80ms);
-  }
-  .an-js .an-night [data-reveal="picture"] .an-picture > * {
-    transform: scale(1.06);
-  }
-  .an-js .an-night [data-reveal="picture"][data-in] .an-picture {
-    opacity: 1;
-  }
-  .an-js .an-night [data-reveal="picture"][data-in] .an-picture > * {
-    transform: none;
-  }
-}
 
-/* ---------- the opening: the logo on black, with a film's dust, as the early-access page opened ---------- */
-.an-opening {
+/* ---------- the opening: a line in the scale's colours, the mark, and the page opening behind them ---------- */
+/* Two black halves meet across the window's middle. Along the seam a line grows out from the centre in the colours of the
+ * scale while the count runs to a hundred and the mark stands over it; then the halves part, each keeping its half of
+ * the line on its edge, and the first window is there. Drawn by the stylesheet alone, so a page without its script opens
+ * the same way; seen once in a tab (components/site/loader.tsx). */
+@property --an-count {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+.an-loader {
   position: fixed;
   inset: 0;
   z-index: 80;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(14px, 2vw, 28px);
-  background: #000000;
   color: #ffffff;
   pointer-events: none;
-  animation: an-opening-out 0.65s ease-in-out 2s both;
+  animation: an-loader-gone 0s linear 2.55s both;
 }
-.an-opening canvas {
+.an-loader::before,
+.an-loader::after {
+  content: "";
   position: absolute;
-  inset: 0;
+  left: 0;
   width: 100%;
-  height: 100%;
+  height: 50.2%;
+  background-color: #000000;
+  background-image: var(--an-scale);
+  background-repeat: no-repeat;
+  background-size: 0% 1.5px;
+  animation: an-loader-line 1.15s var(--an-ease) 0.2s both, an-loader-part 0.85s cubic-bezier(0.7, 0, 0.2, 1) 1.65s both;
 }
-.an-opening-mark {
-  position: relative;
-  flex: none;
-  height: clamp(56px, 8vw, 112px);
+.an-loader::before {
+  top: 0;
+  background-position: 50% 100%;
+  --an-away: -101%;
+}
+.an-loader::after {
+  bottom: 0;
+  background-position: 50% 0;
+  --an-away: 101%;
+}
+.an-loader-mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  height: clamp(44px, 6vw, 84px);
   aspect-ratio: 246.24 / 201.022;
+  margin-top: calc(-1 * clamp(44px, 6vw, 84px) - clamp(18px, 3vh, 30px));
+  transform: translateX(-50%);
   background: #ffffff;
   -webkit-mask: var(--an-mark) center / contain no-repeat;
   mask: var(--an-mark) center / contain no-repeat;
-  animation: an-mark-in 1.1s var(--an-ease) 0.15s both, an-logo-out 0.36s ease-in 1.72s forwards;
+  animation: an-mark-in 1s var(--an-ease) 0.1s both, an-loader-out 0.3s ease-in 1.5s forwards;
 }
-.an-opening-name {
-  position: relative;
-  font-size: clamp(40px, 7vw, 100px);
+.an-loader-count {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  margin-top: clamp(16px, 2.6vh, 26px);
+  transform: translateX(-50%);
+  font-size: 12.5px;
   font-weight: 700;
-  font-variation-settings: "opsz" 32;
   line-height: 1;
-  letter-spacing: -0.03em;
-  text-transform: uppercase;
-  animation: an-fade-in 0.9s ease 0.45s both, an-logo-out 0.36s ease-in 1.72s forwards;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  counter-reset: an-count var(--an-count);
+  animation: an-loader-count 1.25s cubic-bezier(0.3, 0, 0.2, 1) 0.15s both, an-loader-out 0.3s ease-in 1.5s forwards;
 }
-/* The mark and the name leave before the black does, so the hero's title never shows through them. */
-@keyframes an-logo-out {
+.an-loader-count::after {
+  content: counter(an-count, decimal-leading-zero);
+}
+@keyframes an-loader-line {
+  from { background-size: 0% 1.5px; }
+  to { background-size: 100% 1.5px; }
+}
+@keyframes an-loader-part {
+  from { transform: none; }
+  to { transform: translateY(var(--an-away)); }
+}
+@keyframes an-loader-count {
+  from { --an-count: 0; }
+  to { --an-count: 100; }
+}
+@keyframes an-loader-out {
   from { opacity: 1; }
-  to { opacity: 0; transform: scale(1.04); }
+  to { opacity: 0; }
+}
+@keyframes an-loader-gone {
+  to { visibility: hidden; }
 }
 @keyframes an-mark-in {
-  from { opacity: 0; transform: rotate(-200deg) scale(0.55); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translateX(-50%) translateY(14px) scale(0.86); }
+  to { opacity: 1; transform: translateX(-50%); }
 }
 @keyframes an-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-@keyframes an-opening-out {
-  from { opacity: 1; }
-  to { opacity: 0; visibility: hidden; }
-}
 /* Seen once in this tab, or motion not wanted: no opening. */
-html[data-an-seen] .an-opening {
+html[data-an-seen] .an-loader {
   display: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .an-opening {
+  .an-loader {
     display: none;
   }
 }
 
-/* ---------- the stage: the hero and the problem, beside the object ---------- */
-/* On a wide window the words are on the left and the object is held in the window at the right for as long as they
- * take (components/site/hero.tsx). Where the window allows it the words are held too, and change in place (the held
- * stage, below); this is the plain run they change from. On a narrow window the object stands between the hero and the
- * problem. */
+/* ---------- the stage: the first window, and the screen it opens into ---------- */
+/* The first window is all picture: carbon fiber under a moving light, edge to edge, with the statement split across it,
+ * its first words high at the left and its last low at the right, and the logo's triangle between them. Under it stands
+ * the name's screen: the triangle in carbon fiber, and the word the company is named for with what it means. On a window
+ * wide and tall enough, and where motion is wanted, the two are held in the window and the scroll turns the one into the
+ * other (the held stage, below); elsewhere the second follows the first down the page. */
 .an-stage {
   position: relative;
-  display: flex;
-  flex-direction: column;
   /* How long the opening holds the hero's own entrance back. */
-  --an-open: 2.2s;
+  --an-open: 2s;
 }
 html[data-an-seen] .an-stage {
   --an-open: 0.1s;
 }
 .an-hero {
-  order: 1;
-  display: flex;
-  flex-direction: column;
-  padding: calc(var(--an-header-h) + clamp(28px, 6vh, 72px)) var(--an-gutter) 0;
-}
-.an-object {
-  order: 2;
   position: relative;
-  height: min(96vw, 78svh);
-  margin-top: 8px;
+  height: 100svh;
+  min-height: 540px;
+  color: #ffffff;
 }
-/* The problem stands on the pictures' black (.an-night), and its statement and each of its lines has a picture of its
- * own beside it (the lead's choice of 2026-12-14, "A picture for each problem": ADR-0228 amendment 7). The triangle is the
- * hero's alone. In the plain run the page's grey goes into that black over the section's head, eased as the page's other
- * ramps are: flat where it starts and flat where it ends, in fifteen stops. */
-.an-problem {
-  order: 3;
-  --ramp: clamp(200px, 36vh, 360px);
-  padding: calc(var(--ramp) * 0.8) var(--an-gutter) clamp(72px, 14vh, 180px);
-  background: linear-gradient(180deg, rgba(209, 213, 219, 1.000) 0.0%, rgba(209, 213, 219, 0.997) 7.1%, rgba(209, 213, 219, 0.977) 14.3%, rgba(209, 213, 219, 0.931) 21.4%, rgba(209, 213, 219, 0.855) 28.6%, rgba(209, 213, 219, 0.754) 35.7%, rgba(209, 213, 219, 0.632) 42.9%, rgba(209, 213, 219, 0.500) 50.0%, rgba(209, 213, 219, 0.368) 57.1%, rgba(209, 213, 219, 0.246) 64.3%, rgba(209, 213, 219, 0.145) 71.4%, rgba(209, 213, 219, 0.069) 78.6%, rgba(209, 213, 219, 0.023) 85.7%, rgba(209, 213, 219, 0.003) 92.9%, rgba(209, 213, 219, 0.000) 100.0%) top / 100% var(--ramp) no-repeat, #000000;
+/* What the scroll takes away: the picture and everything on it, as one card. */
+.an-hero-card {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000000;
 }
-@media (min-width: 900px) {
-  .an-stage {
-    display: grid;
-    grid-template-columns: minmax(0, 47fr) minmax(0, 53fr);
-  }
-  .an-hero {
-    grid-column: 1;
-    grid-row: 1;
-    min-height: 100svh;
-    padding-right: 0;
-  }
-  .an-object {
-    grid-column: 2;
-    grid-row: 1;
-    height: 100svh;
-    margin: 0;
-  }
-  .an-problem {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
+.an-hero-film {
+  position: absolute;
+  inset: 0;
 }
-.an-hero-inner {
-  margin-block: auto;
-  padding-bottom: clamp(24px, 5vh, 64px);
+.an-hero-film img,
+.an-hero-film video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* the picture is taken down a little, and more toward its foot and its top, so the words and the header read on it */
+.an-hero-film::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0.16) 26%, rgba(0, 0, 0, 0.14) 60%, rgba(0, 0, 0, 0.62) 100%), rgba(0, 0, 0, 0.12);
 }
 .an-hero-title {
-  font-size: clamp(3.3rem, 14.6vw, 5.6rem);
+  position: absolute;
+  inset: 0;
+  font-size: clamp(2.9rem, 13.4vw, 4.4rem);
   font-weight: 700;
   font-variation-settings: "opsz" 32;
-  /* the name's bold letters reach 0.73 em up and 0.205 em down: under 0.94 a p in one line touches an l in the next */
-  line-height: 1;
+  line-height: 0.96;
   letter-spacing: -0.055em;
 }
-@media (min-width: 900px) {
-  .an-hero-title {
-    font-size: clamp(4.2rem, 7.5vw, 8.2rem);
-  }
-}
-.an-hero-title .an-hero-line,
-.an-hero-title .an-hero-line > span {
+.an-hero-part {
+  position: absolute;
   display: block;
 }
+.an-hero-line,
+.an-hero-line > span {
+  display: block;
+}
+.an-hero-a {
+  left: var(--an-gutter);
+  top: clamp(108px, 21svh, 240px);
+}
+.an-hero-b {
+  right: var(--an-gutter);
+  bottom: clamp(150px, 25svh, 250px);
+}
+.an-hero-mark {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: clamp(58px, 7vw, 112px);
+  aspect-ratio: 246.24 / 201.022;
+  transform: translate(-50%, -50%);
+  background: #ffffff;
+  -webkit-mask: var(--an-mark) center / contain no-repeat;
+  mask: var(--an-mark) center / contain no-repeat;
+}
 .an-hero-lede {
+  position: absolute;
+  left: var(--an-gutter);
+  right: var(--an-gutter);
+  bottom: clamp(20px, 3.4vh, 34px);
   max-width: 31em;
-  margin-top: clamp(22px, 3.6vh, 40px);
-  font-size: clamp(1.05rem, 1.34vw, 1.3rem);
+  font-size: 0.94rem;
   line-height: 1.45;
-  letter-spacing: -0.012em;
-  color: var(--an-ink-soft);
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.84);
   text-wrap: pretty;
 }
-.an-hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px 30px;
-  margin-top: clamp(26px, 4.4vh, 48px);
-}
-/* The sign that the page goes on: a few words and an arrow in the first window's bottom right corner. It is not a link
- * and takes no press; it leaves with the hero as the page scrolls. */
+/* The sign that the page goes on: a word and a hairline a light runs down, in the first window's bottom right corner. It
+ * is not a link and takes no press. */
 .an-scroll {
   position: absolute;
-  top: 0;
   right: var(--an-gutter);
-  z-index: 2;
-  display: flex;
+  bottom: clamp(20px, 3.4vh, 34px);
+  display: none;
   align-items: flex-end;
-  gap: 10px;
-  height: 100svh;
-  padding-bottom: clamp(22px, 3.6vh, 36px);
+  gap: 12px;
   font-size: 12.5px;
   font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.035em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   pointer-events: none;
   user-select: none;
 }
-.an-scroll svg {
-  flex: none;
-  margin-bottom: -2px;
+.an-scroll i {
+  position: relative;
+  width: 1px;
+  height: 44px;
+  background: rgba(255, 255, 255, 0.3);
+  overflow: hidden;
 }
-/* On a narrow screen that corner is the object's, and the object cut by the window's edge says the same thing. */
-@media (max-width: 899px) {
+.an-scroll i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  transform: translateY(-101%);
+}
+@media (min-width: 900px) {
+  .an-hero-title {
+    font-size: clamp(4rem, min(8.4vw, 16.5svh), 9.8rem);
+  }
+  .an-hero-a {
+    top: 23svh;
+  }
+  .an-hero-b {
+    bottom: 17svh;
+  }
+  .an-hero-lede {
+    right: auto;
+  }
   .an-scroll {
-    display: none;
+    display: flex;
   }
 }
-/* The object: the triangle's picture and a soft shadow under it, in one frame. The frame is the picture's own shape (6.1
- * by 5.7, with the triangle in its upper part: scripts/site-tribar-render.py). On a narrow window it is the whole of the
- * object's room. Beside the hero it is smaller than that room and stands lower in
- * it (the lead's review of 2026-12-14: the triangle stood too close to the top, and too large): at most 86% of the
- * column's width, and placed so that the triangle at rest, which reaches further up from its middle than down, is
- * centred a little under the middle of the window's room below the header's bar. */
+/* The name's screen. */
+.an-name {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: clamp(10px, 2.2svh, 26px);
+  min-height: 100svh;
+  padding: calc(var(--an-header-h) + 8px) var(--an-gutter) clamp(28px, 5svh, 56px);
+  text-align: center;
+  overflow: hidden;
+}
+/* Behind the triangle: the lines of a stress field (scripts/site-fields.py drew them for a plate with a round hole), in
+ * the scale's colours, hot at the middle and fading out before the window's edges. A decoration, not a result. */
+.an-name-field {
+  position: absolute;
+  left: 50%;
+  top: var(--field-y, 34%);
+  width: max(150vw, 190svh);
+  aspect-ratio: 1400 / 1100;
+  /* the hole's middle is 66% across the picture and 33% down it */
+  transform: translate(-66%, -33%) scale(var(--field-s, 1));
+  transform-origin: 66% 33%;
+  background: radial-gradient(circle at 66% 33%, var(--an-s7) 0%, var(--an-s6) 9%, var(--an-s5) 14%, var(--an-s4) 20%, var(--an-s3) 27%, var(--an-s2) 36%, var(--an-s1) 46%, rgba(142, 77, 242, 0) 60%);
+  -webkit-mask: var(--field) center / 100% 100% no-repeat;
+  mask: var(--field) center / 100% 100% no-repeat;
+  opacity: 0.62;
+  pointer-events: none;
+}
+.an-object {
+  position: relative;
+  width: min(86vw, 62svh, 640px);
+  aspect-ratio: 6.1 / 5.7;
+}
 .an-object-frame {
   position: absolute;
   inset: 0;
 }
-@media (min-width: 900px) {
-  .an-object {
-    container-type: size;
-  }
-  .an-object-frame {
-    --room: calc(100cqh - var(--an-header-h));
-    --wide: min(86cqw, var(--room) * 0.84 * 6.1 / 5.7);
-    --tall: calc(var(--wide) * 5.7 / 6.1);
-    inset: auto;
-    left: calc(50cqw - var(--wide) / 2);
-    top: calc(var(--an-header-h) + var(--room) / 2 - var(--tall) * var(--object-mid, 0.41));
-    width: var(--wide);
-    height: var(--tall);
-  }
-}
 /* The object is a picture (ADR-0228 amendment 6): a studio render of the logo's triangle, cut out, whole in its frame.
  * It leans to the pointer as a picture does: what holds it tilts a few degrees, the pointer's side toward the eye
- * (components/site/hero.tsx says where the pointer is). Over it lie four more renders of the same picture, each with the
+ * (components/site/stage.tsx says where the pointer is). Over it lie four more renders of the same picture, each with the
  * studio's light moved one way; the script shows each as far as the pointer is that way, and until it does they are not
  * seen. */
 .an-object-tilt {
@@ -732,63 +956,101 @@ html[data-an-seen] .an-stage {
   opacity: 0;
 }
 /* The ground under it (amendment 8: the object has to read as a solid). The render's light comes from the upper left, so
- * the shadow lies a little to the right of the object's middle, dense where the object is nearest the ground and soft
- * round that. It is not part of what leans: as the picture leans to the pointer the shadow slides a few pixels the other
- * way, so the two are seen to be apart. */
+ * the shadow lies a little to the right of the object's middle. It is not part of what leans: as the picture leans to the
+ * pointer the shadow slides a few pixels the other way, so the two are seen to be apart. */
 .an-object-shadow {
   position: absolute;
   left: 52%;
-  bottom: 12.5%;
-  width: min(74%, 660px);
+  bottom: 10.5%;
+  width: 74%;
   height: 8.5%;
   transform: translateX(calc(-50% + var(--lean-x, 0) * -12px)) translateY(calc(var(--lean-y, 0) * -4px));
   background: radial-gradient(closest-side, rgba(15, 17, 21, 0.46), rgba(15, 17, 21, 0.2) 48%, rgba(15, 17, 21, 0));
   filter: blur(11px);
 }
-@media (min-width: 900px) {
-  /* the frame fits the triangle closely here, so the shadow lies nearer the frame's foot to stay as far under it */
-  .an-object-shadow {
-    bottom: 9%;
-  }
+.an-name-words {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: clamp(8px, 1.6svh, 16px);
+  margin-top: clamp(-34px, -3svh, -10px);
+}
+.an-name-word {
+  /* the word with its letters and dots apart; at this spacing it is 5.9 times its size wide */
+  font-size: clamp(2.7rem, min(11.6vw, 17svh), 10.5rem);
+  font-weight: 700;
+  font-variation-settings: "opsz" 32;
+  line-height: 0.9;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.an-name-meaning {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 4px 14px;
+  font-size: clamp(1.15rem, min(2vw, 3.4svh), 1.9rem);
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+.an-name-meaning i {
+  font-size: 0.62em;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--an-ink-faint);
+}
+.an-name-text {
+  max-width: 34em;
+  font-size: clamp(0.98rem, min(1.2vw, 2.2svh), 1.12rem);
+  line-height: 1.5;
+  color: var(--an-ink-soft);
+  text-wrap: pretty;
 }
 /* The hero's parts come in after the opening. */
 @media (prefers-reduced-motion: no-preference) {
   /* The statement comes up line by line from under each line's own foot, when the page opens and at every refresh; the
-   * lede and the button rise in after it. */
-  .an-hero-title .an-hero-line {
-    clip-path: inset(-0.1em -0.1em -0.12em -0.1em);
+   * mark, the lede and the sign come in after it. */
+  .an-hero-line {
+    clip-path: inset(-0.1em -0.1em -0.14em -0.1em);
   }
-  .an-hero-title .an-hero-line > span {
+  .an-hero-line > span {
     animation: an-line-rise 1.25s var(--an-ease) both;
-    animation-delay: calc(var(--an-open) + var(--i, 0) * 120ms);
+    animation-delay: calc(var(--an-open) + var(--i, 0) * 130ms);
   }
-  .an-hero-lede,
-  .an-hero-actions {
-    animation: an-rise 1.2s var(--an-ease) both;
-    animation-delay: calc(var(--an-open) + var(--i, 0) * 100ms);
+  .an-hero-mark {
+    animation: an-hero-mark-in 1.3s var(--an-ease) both;
+    animation-delay: calc(var(--an-open) + 0.12s);
   }
   .an-hero-lede {
-    --i: 4.4;
-  }
-  .an-hero-actions {
-    --i: 5.6;
+    animation: an-rise 1.2s var(--an-ease) both;
+    animation-delay: calc(var(--an-open) + 0.55s);
   }
   .an-scroll {
-    /* held before it begins and not after it ends: the held stage fades the sign out with the hero */
-    animation: an-fade-in 1.2s ease backwards;
+    animation: an-fade-in 1.2s ease both;
     animation-delay: calc(var(--an-open) + 0.9s);
   }
-  .an-scroll svg {
-    animation: an-scroll-bob 2.2s ease-in-out infinite;
+  .an-scroll i::after {
+    animation: an-scroll-run 2.4s cubic-bezier(0.6, 0, 0.2, 1) infinite;
   }
-  .an-object {
-    animation: an-fade-in 1.4s ease both;
-    animation-delay: calc(var(--an-open) - 0.1s);
+  /* the picture settles as the opening parts */
+  .an-hero-film > :first-child {
+    animation: an-film-settle 2.6s var(--an-ease) both;
+    animation-delay: calc(var(--an-open) - 0.45s);
   }
 }
-@keyframes an-scroll-bob {
-  0%, 100% { transform: translateY(-3px); }
-  50% { transform: translateY(3px); }
+@keyframes an-scroll-run {
+  0% { transform: translateY(-101%); }
+  55%, 100% { transform: translateY(101%); }
+}
+@keyframes an-film-settle {
+  from { transform: scale(1.09); }
+  to { transform: none; }
+}
+@keyframes an-hero-mark-in {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.7) rotate(-50deg); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
 }
 @keyframes an-line-rise {
   from { transform: translateY(118%); }
@@ -799,419 +1061,626 @@ html[data-an-seen] .an-stage {
   to { opacity: 1; transform: none; }
 }
 
-/* The problem: the title, and four headaches with what we do about each. */
-.an-problem .an-title {
+/* ---------- the held stage ---------- */
+/* On a window wide and tall enough, and where motion is wanted, the first window is held while the stage is scrolled
+ * through, and the scroll turns it into the name's screen: the picture, with everything on it, draws in to a small card
+ * where the triangle is and is gone, the page's grey is there in its place, and the triangle stands where the card went,
+ * in carbon. Then the word comes in under it. components/site/stage.tsx reads how far the page is through the stage and
+ * says so here: `--shut` is how far the picture has drawn in, `--turn` how far the triangle has come, and `data-frame`
+ * is 1 once the name's words are due. Without the script (`an-js` is not set) none of this applies, and the name's screen
+ * follows the first window down the page. */
+@media (min-width: 900px) and (min-height: 620px) and (prefers-reduced-motion: no-preference) {
+  .an-js .an-stage {
+    height: 290svh;
+    --shut: 0;
+    --turn: 0;
+  }
+  .an-js .an-stage-pin {
+    position: sticky;
+    top: 0;
+    display: grid;
+    height: 100svh;
+    overflow: clip;
+  }
+  .an-js .an-stage-pin > .an-hero,
+  .an-js .an-stage-pin > .an-name {
+    grid-area: 1 / 1;
+    height: 100svh;
+    min-height: 0;
+  }
+  .an-js .an-stage .an-hero {
+    z-index: 2;
+    pointer-events: none;
+  }
+  .an-js .an-stage .an-hero-card {
+    /* toward where the triangle stands on the name's screen */
+    transform-origin: 50% var(--object-y, 36%);
+    transform: scale(calc(1 - var(--shut) * 0.86));
+    border-radius: calc(var(--shut) * 16px / (1 - var(--shut) * 0.86));
+    opacity: clamp(0, calc(1 - var(--turn) * 1.7), 1);
+    will-change: transform;
+  }
+  .an-js .an-stage[data-frame="1"] .an-hero-card {
+    visibility: hidden;
+  }
+  /* the statement, the lede and the sign leave before the picture has drawn in far */
+  .an-js .an-stage .an-hero-part,
+  .an-js .an-stage .an-hero-lede,
+  .an-js .an-stage .an-scroll {
+    opacity: calc(1 - var(--shut) * 5);
+  }
+  .an-js .an-stage .an-hero-a {
+    translate: calc(var(--shut) * -9vw) 0;
+  }
+  .an-js .an-stage .an-hero-b {
+    translate: calc(var(--shut) * 9vw) 0;
+  }
+  .an-js .an-stage .an-name {
+    z-index: 1;
+  }
+  .an-js .an-stage .an-object {
+    opacity: var(--turn);
+    scale: calc(0.82 + 0.18 * var(--turn));
+  }
+  .an-js .an-stage .an-name-field {
+    --field-s: calc(0.72 + 0.28 * var(--turn) + 0.1 * var(--drift, 0));
+    opacity: calc(0.62 * var(--turn));
+  }
+  /* the name's words: out of sight below until their frame, risen in while it stands */
+  .an-js .an-stage .an-name-words > * {
+    opacity: 0;
+    transform: translateY(30px);
+    transition: opacity 0.35s ease, transform 0.7s var(--an-ease);
+  }
+  .an-js .an-stage[data-frame="1"] .an-name-words > * {
+    opacity: 1;
+    transform: none;
+    transition: opacity 0.8s ease, transform 1.15s var(--an-ease);
+    transition-delay: calc(var(--i, 0) * 90ms);
+  }
+}
+
+/* ---------- the walk through a repair: held in the window while the page scrolls through it ---------- */
+/* One step-patch repair in five photographs that fill the window, from the first scan to the last calculation
+ * (components/site/walkthrough.tsx). The section's name stands at the top left; at the foot the steps are numbered, and
+ * the one in play has its name set large beside a ring that fills as it plays; what the step is stands on a pane of glass
+ * at the right. Each step takes the next colour of the scale, low to high, so the last, where the picture is a
+ * calculation, is the hot one. It is where the wing's walk will stand (the lead, 2026-12-22); these are the pictures the
+ * page has now. */
+.an-walk {
+  position: relative;
+  background: #000000;
+  color: var(--an-snow);
+}
+.an-walk .an-lede {
+  color: var(--an-snow-dim);
+}
+.an-walk-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.an-walk-pictures {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: #000000;
+  overflow: hidden;
+}
+.an-walk-picture {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.an-walk-picture:first-child {
+  opacity: 1;
+}
+.an-walk-picture img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.an-walk-picture figcaption {
+  position: absolute;
+  right: var(--an-gutter);
+  bottom: clamp(16px, 3vh, 30px);
+  z-index: 2;
+  max-width: 22em;
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: right;
+  color: var(--an-snow-dim);
+}
+/* The analysis: colour over the photograph, light where the stress is. */
+.an-walk-analysis {
+  mix-blend-mode: screen;
+}
+.an-walk-words {
+  position: relative;
+  z-index: 2;
+  padding: clamp(36px, 6vh, 64px) var(--an-gutter) clamp(48px, 8vh, 88px);
+}
+.an-walk-head .an-title {
   max-width: 11em;
-  margin-top: clamp(20px, 3.4vh, 36px);
-  font-size: clamp(2.3rem, 4.6vw, 4.6rem);
+  margin-top: clamp(16px, 2.6vh, 26px);
+  font-size: clamp(2rem, 3.5vw, 3.5rem);
 }
-.an-problem .an-lede {
-  margin-top: clamp(20px, 3.2vh, 34px);
-  max-width: 30em;
+.an-walk-head .an-lede {
+  max-width: 27em;
+  margin-top: clamp(12px, 2vh, 20px);
+  font-size: clamp(0.98rem, 1.1vw, 1.1rem);
 }
-/* The page's lists are parted by room, not by rules (the lead's review of 2026-12-14: too many lines across the site). */
-/* each line is one thing with its picture: close to it, and well apart from the next */
-.an-headaches {
+.an-walk-steps {
   display: grid;
-  gap: clamp(72px, 13vh, 136px);
-  margin-top: clamp(64px, 11vh, 120px);
+  gap: 18px;
+  margin-top: clamp(28px, 5vh, 52px);
+  max-width: 32em;
+}
+.an-walk-step {
+  display: grid;
+  grid-template-columns: 2.6em minmax(0, 1fr);
+  align-items: baseline;
+  --tone: var(--an-s2);
+}
+.an-walk-step:nth-child(2) { --tone: var(--an-s3); }
+.an-walk-step:nth-child(3) { --tone: var(--an-s4); }
+.an-walk-step:nth-child(4) { --tone: var(--an-s5); }
+.an-walk-step:nth-child(5) { --tone: var(--an-s7); }
+.an-walk-n {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--an-snow-faint);
+}
+.an-walk-step h3 {
+  font-size: clamp(1.15rem, 1.5vw, 1.45rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+.an-walk-step button {
+  padding: 0;
+  background: none;
+  border: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.an-walk-step p {
+  grid-column: 2;
+  margin-top: 6px;
+  font-size: 0.98rem;
+  line-height: 1.45;
+  color: var(--an-snow-dim);
+}
+.an-walk-step p b,
+.an-walk-step p small {
+  display: none;
+}
+.an-walk-step p small {
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--an-snow-faint);
+}
+/* With the page's script the stage holds the window, the photographs fill it and one step is in play at a time. */
+.an-walk-track[data-live] {
+  height: calc(var(--steps) * 78svh + 100svh);
+}
+.an-walk-track[data-live] .an-walk-stage {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: hidden;
+}
+.an-walk-track[data-live] .an-walk-pictures {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+}
+.an-walk-track[data-live] .an-walk-picture {
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+.an-walk-track[data-live] .an-walk-picture img:first-child {
+  transform: scale(1.1);
+  transition: transform 2.4s var(--an-ease);
+}
+.an-walk-track[data-live] .an-walk-picture[data-on],
+.an-walk-track[data-live] .an-walk-picture[data-past] {
+  opacity: 1;
+}
+.an-walk-track[data-live] .an-walk-picture[data-on] img:first-child,
+.an-walk-track[data-live] .an-walk-picture[data-past] img:first-child {
+  transform: none;
+}
+/* The window's top and foot are darkened, where the words stand, so they read on any photograph. */
+.an-walk-track[data-live] .an-walk-pictures::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.2) 30%, rgba(0, 0, 0, 0) 48%, rgba(0, 0, 0, 0.3) 70%, rgba(0, 0, 0, 0.86) 100%);
+  pointer-events: none;
+}
+.an-walk-track[data-live] .an-walk-words {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(var(--an-header-h) + clamp(4px, 1.6vh, 18px)) var(--an-gutter) clamp(22px, 4vh, 40px);
+  pointer-events: none;
+}
+.an-walk-track[data-live] .an-walk-words > * {
+  pointer-events: auto;
+}
+/* the head's line is read at the first step and then leaves the photograph clear */
+.an-walk-track[data-live] .an-walk-head .an-lede {
+  transition: opacity 0.6s ease;
+}
+.an-walk-track[data-live]:not([data-step="0"]) .an-walk-head .an-lede {
+  opacity: 0;
+}
+.an-walk-track[data-live] .an-walk-steps {
+  gap: 0;
+  margin-top: 0;
+  max-width: none;
+}
+.an-walk-track[data-live] .an-walk-step {
+  grid-template-columns: 34px minmax(0, 1fr);
+  column-gap: 16px;
+  align-items: center;
+  min-height: 34px;
+  transition: min-height 0.7s var(--an-ease);
+}
+.an-walk-track[data-live] .an-walk-step[data-on] {
+  min-height: clamp(58px, 9vh, 88px);
+}
+/* the number, in a ring that fills as its step plays */
+.an-walk-track[data-live] .an-walk-n {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  transition: color 0.3s ease;
+}
+.an-walk-track[data-live] .an-walk-step[data-on] .an-walk-n {
+  color: #ffffff;
+}
+.an-walk-track[data-live] .an-walk-n::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--tone) calc(var(--step-p, 0) * 360deg), rgba(255, 255, 255, 0.2) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.an-walk-track[data-live] .an-walk-step[data-on] .an-walk-n::before {
+  opacity: 1;
+}
+.an-walk-track[data-live] .an-walk-step h3 {
+  font-size: 0.98rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--an-snow-faint);
+  transition: font-size 0.7s var(--an-ease), color 0.4s ease, letter-spacing 0.7s var(--an-ease);
+}
+.an-walk-track[data-live] .an-walk-step button:hover {
+  color: #ffffff;
+}
+.an-walk-track[data-live] .an-walk-step[data-on] h3 {
+  font-size: clamp(1.9rem, min(3.6vw, 6.4vh), 3.6rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  color: #ffffff;
+}
+/* what the step is: a pane of glass at the window's right, by the picture's subject */
+.an-walk-track[data-live] .an-walk-step p {
+  position: absolute;
+  right: var(--an-gutter);
+  top: 50%;
+  width: min(330px, 76vw);
+  margin: 0;
+  padding: 18px 20px 20px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--an-radius);
+  background: rgba(20, 22, 27, 0.42);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  backdrop-filter: blur(20px) saturate(1.3);
+  font-size: 0.98rem;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.88);
+  opacity: 0;
+  transform: translateY(calc(-50% + 18px));
+  transition: opacity 0.35s ease, transform 0.7s var(--an-ease);
+  pointer-events: none;
+}
+.an-walk-track[data-live] .an-walk-step p b {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tone);
+}
+.an-walk-track[data-live] .an-walk-step[data-on] p {
+  opacity: 1;
+  transform: translateY(-50%);
+  transition: opacity 0.7s ease 0.25s, transform 1.1s var(--an-ease) 0.25s;
+}
+@media (max-width: 899px) {
+  /* On a narrow window the photographs take the stage's upper part, cut to its middle, and the words stand on the black
+     under them; the head's lede is left out, so the steps fit, and the glass lies over the picture's foot. */
+  .an-walk-track[data-live] .an-walk-pictures {
+    inset: 0 0 auto 0;
+    height: min(58svh, 120vw);
+  }
+  .an-walk-track[data-live] .an-walk-pictures::after {
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.1) 34%, rgba(0, 0, 0, 0) 60%, #000000 100%);
+  }
+  /* the note on the analysis has no room on the photograph here: it stands with the step's words, on the glass */
+  .an-walk-track[data-live] .an-walk-picture figcaption {
+    display: none;
+  }
+  .an-walk-track[data-live] .an-walk-step p small {
+    display: block;
+  }
+  .an-walk-track[data-live] .an-walk-head .an-lede {
+    display: none;
+  }
+  .an-walk-track[data-live] .an-walk-head .an-title {
+    font-size: clamp(1.5rem, 6.4vw, 2rem);
+    margin-top: 12px;
+  }
+  .an-walk-track[data-live] .an-walk-step p {
+    left: var(--an-gutter);
+    right: var(--an-gutter);
+    top: auto;
+    bottom: calc(100svh - min(58svh, 120vw) + 4px);
+    width: auto;
+    padding: 14px 16px 16px;
+    transform: translateY(14px);
+  }
+  .an-walk-track[data-live] .an-walk-step[data-on] p {
+    transform: none;
+  }
+  .an-walk-track[data-live] .an-walk-step[data-on] {
+    min-height: 54px;
+  }
+  .an-walk-track[data-live] .an-walk-step {
+    min-height: 30px;
+  }
+  .an-walk-track[data-live] .an-walk-n {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+/* ---------- the problem: the statement, and four headaches as cards, one at a time ---------- */
+/* On the pictures' black. At the left the statement; at the right the headache that stands, as a card: its picture, whole,
+ * with what the client says and what we do about it on the picture's foot, and under the card a dot for each with a ring
+ * round the one that stands (components/site/problem-cards.tsx turns them). Without the script, and for a visitor who
+ * asks for reduced motion, the four stand one under another. */
+.an-problem {
+  padding-block: clamp(84px, 13vh, 170px);
+}
+.an-problem-grid {
+  display: grid;
+  gap: clamp(36px, 6vh, 64px);
+}
+.an-problem-head {
+  display: grid;
+  gap: clamp(18px, 3vh, 30px);
+  align-content: start;
+}
+.an-problem-head .an-title {
+  max-width: 9em;
+  font-size: clamp(2.3rem, 4.5vw, 4.6rem);
+}
+.an-problem-head .an-lede {
+  max-width: 28em;
+}
+.an-cards {
+  display: grid;
+  gap: clamp(12px, 1.4vw, 18px);
+}
+/* A card: the headache's picture, whole, with its words standing on the picture's foot. */
+.an-card {
+  position: relative;
+  display: grid;
+  min-height: clamp(400px, 104vw, 540px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--an-radius);
+  background: var(--an-graphite);
+  overflow: hidden;
+}
+.an-card-picture {
+  position: absolute;
+  inset: 0;
+}
+.an-card-picture .an-picture {
+  width: 100%;
+  height: 100%;
+}
+.an-card-picture[data-picture="damage"] .an-picture > *,
+.an-card-picture[data-picture="indication"] .an-picture > * {
+  object-position: 66% 50%;
+}
+/* a micrograph is a light picture: taken down so that the words stay the lightest thing on the card */
+.an-card-picture[data-picture="defend"] .an-picture > * {
+  filter: brightness(0.7);
+}
+/* the picture's foot is shaded, where the words stand */
+.an-card-picture::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.42) 0%, rgba(0, 0, 0, 0) 24%, rgba(0, 0, 0, 0) 40%, rgba(0, 0, 0, 0.62) 70%, rgba(0, 0, 0, 0.92) 100%);
+}
+.an-card-words {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: clamp(20px, 2.4vw, 34px);
+}
+.an-card-n {
+  margin-bottom: auto;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--an-snow-dim);
 }
 .an-pain {
-  max-width: 24em;
-  font-size: clamp(1.2rem, 1.75vw, 1.62rem);
-  font-weight: 650;
-  line-height: 1.16;
-  letter-spacing: -0.032em;
+  max-width: 17em;
+  font-size: clamp(1.45rem, 2.3vw, 2.3rem);
+  font-weight: 700;
+  font-variation-settings: "opsz" 32;
+  line-height: 1.06;
+  letter-spacing: -0.042em;
   text-wrap: balance;
 }
 .an-relief {
   display: flex;
   gap: 12px;
-  max-width: 34em;
-  margin-top: 10px;
+  max-width: 30em;
   font-size: 1.02rem;
   line-height: 1.45;
-  color: var(--an-ink-soft);
+  color: rgba(238, 240, 242, 0.82);
 }
 .an-relief svg {
   flex: none;
   margin-top: 3px;
-  color: var(--an-ink);
+  color: var(--an-s3);
 }
-
-/* A picture of the problem: beside the statement, and beside each line. On a narrow window it runs from edge to edge,
- * under the statement and over each line; on a wide one it stands at the right of its words. Each is a studio render on
- * black, so on this ground it has no frame (.an-night .an-picture fades its edges). Where the box is not the picture's own
- * shape, each is held by where its subject is. */
-.an-problem-figure {
-  margin: clamp(28px, 5vh, 48px) calc(-1 * var(--an-gutter)) 0;
-}
-.an-headache .an-problem-figure {
-  margin-top: 0;
-  margin-bottom: 6px;
-}
-.an-problem-figure .an-picture {
-  aspect-ratio: 16 / 10;
-}
-.an-problem-figure[data-picture="direction"] .an-picture > * {
-  object-position: 100% 50%;
-}
-.an-problem-figure[data-picture="damage"] .an-picture > *,
-.an-problem-figure[data-picture="indication"] .an-picture > * {
-  object-position: 82% 50%;
-}
-/* the fibers run off the picture's right edge, so that edge is not faded, and their tips go out well before the words */
-.an-problem-figure[data-picture="direction"] .an-picture {
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 30%), linear-gradient(180deg, transparent 0%, #000 9%, #000 91%, transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0%, #000 30%), linear-gradient(180deg, transparent 0%, #000 9%, #000 91%, transparent 100%);
-}
-/* a micrograph is a light picture: taken down so that the words stay the lightest thing on the black */
-.an-problem-figure[data-picture="defend"] .an-picture > * {
-  filter: brightness(0.8);
-}
-@media (min-width: 900px) {
-  .an-problem-say,
-  .an-headache {
-    display: grid;
-    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
-    align-items: center;
-    column-gap: clamp(24px, 3vw, 56px);
-  }
-  .an-problem-words,
-  .an-headache-words {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .an-problem-figure,
-  .an-headache .an-problem-figure {
-    grid-column: 2;
-    grid-row: 1;
-    margin: 0 calc(-1 * var(--an-gutter)) 0 0;
-  }
-}
-
-/* The section's label over the lines: only where the lines stand in a frame of their own (the held stage, below). */
-.an-problem-again,
-.an-problem-count {
+.an-cards-turn {
   display: none;
 }
-
-/* ---------- the held stage ---------- */
-/* On a window wide and tall enough, and where motion is wanted, the stage does not run on like an article (the lead's
- * review of 2026-12-14, ADR-0228 amendment 4). The window is held while the stage is scrolled through, and the words
- * change in place beside the object: the hero, then the problem's statement, then its lines one at a time, each fading
- * for the next.
- * components/site/hero.tsx says which frame stands (`data-frame`: 0, 1, 2) and which beat the scroll has reached
- * (`--beat`; lib/site-graphics.ts has the beats and this same media query); a line of the third frame stands for its own
- * beat. The frames move in their own time, not with the scroll, so the page never rests on two frames at once. Without
- * the script (`an-js` is not set) none of this applies, and every word stands in a plain run. */
-@media (min-width: 900px) and (min-height: 620px) and (prefers-reduced-motion: no-preference) {
-  .an-js .an-stage {
-    /* the window, and after it the scroll the frames are played by */
-    height: 340svh;
-    --beat: 0;
-  }
-  .an-js .an-stage > .an-object {
-    position: sticky;
-    top: 0;
-  }
-  /* the triangle is the hero's alone: it goes with the hero under the black that comes over the window, and is taken
-   * away once that black is whole; back at the hero it is there at once, under the black as it clears */
-  .an-js .an-stage[data-frame="1"] > .an-object,
-  .an-js .an-stage[data-frame="2"] > .an-object {
-    visibility: hidden;
-    transition: visibility 0s linear 0.7s;
-  }
-  .an-js .an-stage > .an-hero,
-  .an-js .an-stage > .an-problem,
-  .an-js .an-stage > .an-scroll {
-    grid-row: 1;
-    position: sticky;
-    top: 0;
-    align-self: start;
-    height: 100svh;
-    min-height: 0;
-  }
-  .an-js .an-stage > .an-hero,
-  .an-js .an-stage > .an-problem {
-    grid-column: 1;
-  }
-  .an-js .an-stage > .an-scroll {
-    grid-column: 2;
-    justify-self: end;
-    right: auto;
-    margin-right: var(--an-gutter);
-    transition: opacity 0.5s ease;
-  }
-  /* The problem lies over the whole window, clear while the hero stands and black from its own first frame: the screen
-   * fades to black, and the problem's pictures stand at the right where the triangle stood. */
-  .an-js .an-stage > .an-problem {
-    grid-column: 1 / -1;
-    display: grid;
-    /* the words' room, from the window's left edge; the pictures have the rest */
-    --words: 46vw;
-    grid-template-columns: minmax(0, calc(var(--words) - var(--an-gutter))) minmax(0, 1fr);
-    align-items: safe center;
-    padding: calc(var(--an-header-h) + 16px) 0 clamp(20px, 4.4vh, 56px) var(--an-gutter);
-    background: rgba(0, 0, 0, 0);
-    transition: background-color 0.7s ease;
-    /* the frame that stands is the one that takes the pointer */
-    pointer-events: none;
-  }
-  .an-js .an-stage[data-frame="1"] > .an-problem,
-  .an-js .an-stage[data-frame="2"] > .an-problem {
-    background-color: #000000;
-  }
-  .an-js .an-stage .an-problem-say,
-  .an-js .an-stage .an-problem-list {
-    grid-area: 1 / 1;
-    display: block;
-  }
-  .an-js .an-stage .an-problem-again {
-    display: block;
-  }
-
-  /* the hero: it leaves upward at once, and comes back after the frame it replaces has gone */
-  .an-js .an-stage .an-hero-inner {
-    transition: opacity 0.5s ease 0.26s, transform 1s var(--an-ease) 0.26s;
-  }
-  .an-js .an-stage[data-frame="1"] .an-hero-inner,
-  .an-js .an-stage[data-frame="2"] .an-hero-inner {
-    opacity: 0;
-    transform: translateY(-34px);
-    pointer-events: none;
-    transition: opacity 0.4s ease, transform 0.8s var(--an-ease);
-  }
-  .an-js .an-stage[data-frame="1"] > .an-scroll,
-  .an-js .an-stage[data-frame="2"] > .an-scroll {
-    /* over the sign's own entrance too: on a page refreshed at a later frame the sign does not come in and go */
-    opacity: 0 !important;
-  }
-
-  /* the problem's words: out of sight below until their frame, risen in while it stands, gone upward after it */
-  .an-js .an-stage .an-problem [data-reveal] {
-    opacity: 0;
-    transform: translateY(34px);
-    transition: opacity 0.4s ease, transform 0.8s var(--an-ease);
-    transition-delay: 0s;
-  }
-  .an-js .an-stage[data-frame="1"] .an-problem-say,
-  .an-js .an-stage[data-frame="2"] .an-problem-list {
-    pointer-events: auto;
-  }
-  .an-js .an-stage[data-frame="1"] .an-problem-say [data-reveal],
-  .an-js .an-stage[data-frame="2"] .an-problem-again [data-reveal] {
-    opacity: 1;
-    transform: none;
-    transition: opacity 0.7s ease, transform 1.1s var(--an-ease);
-    transition-delay: calc(0.26s + var(--i, 0) * 90ms);
-  }
-  .an-js .an-stage[data-frame="2"] .an-problem-say [data-reveal] {
-    transform: translateY(-30px);
-  }
-  .an-js .an-stage .an-problem-say [data-reveal="words"] .an-word > span {
-    transform: translateY(122%);
-    transition: transform 0s linear 0.45s;
-  }
-  .an-js .an-stage[data-frame="1"] .an-problem-say [data-reveal="words"] .an-word > span {
-    transform: none;
-    transition: transform 1.15s var(--an-ease);
-    transition-delay: calc(0.3s + var(--w, 0) * 55ms);
-  }
-  /* the statement has its frame to itself */
-  .an-js .an-stage .an-problem-say .an-title {
-    font-size: clamp(2.5rem, 5vw, 5.2rem);
-  }
-  .an-js .an-stage .an-problem-say .an-lede {
-    font-size: clamp(1.08rem, 1.42vw, 1.4rem);
-  }
-  /* the lines: one stands at a time, each at its own beat (`--k` is the line's place in the list). The lead, 2026-12-14,
-   * of the four standing together: "theres just too much text here" (ADR-0228 amendment 5). The line before has gone up
-   * and the next waits below; the one that comes waits for the one that goes. */
-  .an-js .an-stage .an-headaches {
-    gap: 0;
-    margin-top: clamp(22px, 4vh, 44px);
-  }
-  .an-js .an-stage .an-headache,
-  .an-js .an-stage .an-problem-count > span {
-    /* how many beats this line is from the one that stands: under 0 it is still to come, over 0 it has gone */
-    --from: calc(var(--beat) - 2 - var(--k, 0));
-    --away: clamp(0, max(var(--from), -1 * var(--from)), 1);
-  }
-  .an-js .an-stage .an-headache {
-    grid-area: 1 / 1;
-    display: block;
-  }
-  .an-js .an-stage .an-headache-words[data-reveal] {
-    opacity: calc(1 - var(--away));
-    transform: translateY(calc(clamp(-1, -1 * var(--from), 1) * 30px));
-    transition: opacity 0.4s ease, transform 0.9s var(--an-ease);
-    transition-delay: calc((1 - var(--away)) * 0.3s);
-  }
-  /* The pictures: each at the right of the window, in the room under the header, while its words stand. The statement's
-   * stands for the statement's frame; a line's comes as its line does and gives way with it, a little more slowly, and
-   * settles as it comes. Nothing that holds them is placed or moved, so they are placed by the window the problem
-   * fills (and not by a column of its grid, which a place in a grid would make their room). */
-  .an-js .an-stage .an-problem-figure[data-reveal] {
-    position: absolute;
-    grid-area: auto;
-    inset: var(--an-header-h) 0 0 var(--words);
-    display: grid;
-    align-items: center;
-    margin: 0;
-    opacity: 0;
-    transform: none;
-    transition: opacity 0.6s ease;
-    transition-delay: 0s;
-  }
-  .an-js .an-stage .an-problem-figure .an-picture {
-    width: 100%;
-    height: min(68svh, 100%);
-    aspect-ratio: auto;
-    opacity: 1;
-    clip-path: none;
-  }
-  .an-js .an-stage .an-problem-figure .an-picture > * {
-    transform: scale(1.07);
-    transition: transform 2.6s var(--an-ease);
-  }
-  .an-js .an-stage[data-frame="1"] .an-problem-say .an-problem-figure[data-reveal] {
-    opacity: 1;
-    transition: opacity 1.3s ease 0.4s;
-  }
-  .an-js .an-stage[data-frame="1"] .an-problem-say .an-problem-figure .an-picture > * {
-    transform: none;
-  }
-  .an-js .an-stage .an-headache .an-problem-figure[data-reveal] {
-    opacity: calc(1 - var(--away));
-    transition: opacity 0.9s ease;
-    transition-delay: calc((1 - var(--away)) * 0.3s);
-  }
-  .an-js .an-stage .an-headache .an-problem-figure .an-picture > * {
-    transform: scale(calc(1 + 0.07 * var(--away)));
-  }
-  .an-js .an-stage .an-pain {
-    max-width: 13em;
-    font-size: clamp(1.9rem, min(3.6vw, 6.4vh), 3.8rem);
-    font-weight: 700;
-    line-height: 1.05;
-    letter-spacing: -0.042em;
-  }
-  .an-js .an-stage .an-relief {
-    max-width: 27em;
-    margin-top: clamp(16px, 3vh, 30px);
-    font-size: clamp(1.02rem, min(1.36vw, 2.5vh), 1.3rem);
-  }
-  .an-js .an-stage .an-relief svg {
-    margin-top: 0.22em;
-  }
-  /* which of the lines stands: a dot for each, the standing one's in ink */
-  .an-js .an-stage .an-problem-count {
-    display: flex;
-    gap: 9px;
-    margin-top: clamp(22px, 4.4vh, 44px);
-    opacity: 0;
-    transition: opacity 0.4s ease;
-  }
-  .an-js .an-stage[data-frame="2"] .an-problem-count {
-    opacity: 1;
-    transition: opacity 0.7s ease 0.5s;
-  }
-  .an-js .an-stage .an-problem-count > span {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--an-ink);
-    opacity: calc(0.2 + 0.8 * (1 - var(--away)));
-    transition: opacity 0.5s ease;
-  }
-}
-
-/* ---------- the fiber band ---------- */
-/* The stage closes on the material itself, edge to edge: carbon fiber running one way under a moving light, and the word
- * for what that does, as large as the window lets it be. */
-.an-band {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  min-height: min(96svh, 920px);
-  background: #000000;
-  color: var(--an-snow);
-  overflow: hidden;
-}
-.an-band-picture {
-  position: absolute;
-  inset: 0;
-}
-.an-band-picture img,
-.an-band-picture video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-/* The band comes out of the black the problem stands on and goes back into it at its foot, where the services begin
- * (ADR-0228 amendment 7; before it the page's grey went to black here). Each ramp is eased, flat where it starts and flat
- * where it ends, and given as fifteen stops so that no straight piece of it shows as a line. */
-.an-band::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  z-index: 1;
-  height: min(46%, 440px);
-  background: linear-gradient(180deg, rgba(0, 0, 0, 1.000) 0.0%, rgba(0, 0, 0, 0.997) 7.1%, rgba(0, 0, 0, 0.977) 14.3%, rgba(0, 0, 0, 0.931) 21.4%, rgba(0, 0, 0, 0.855) 28.6%, rgba(0, 0, 0, 0.754) 35.7%, rgba(0, 0, 0, 0.632) 42.9%, rgba(0, 0, 0, 0.500) 50.0%, rgba(0, 0, 0, 0.368) 57.1%, rgba(0, 0, 0, 0.246) 64.3%, rgba(0, 0, 0, 0.145) 71.4%, rgba(0, 0, 0, 0.069) 78.6%, rgba(0, 0, 0, 0.023) 85.7%, rgba(0, 0, 0, 0.003) 92.9%, rgba(0, 0, 0, 0.000) 100.0%);
-  pointer-events: none;
-}
-.an-band::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.100) 26.0%, rgba(0, 0, 0, 0.113) 31.3%, rgba(0, 0, 0, 0.150) 36.6%, rgba(0, 0, 0, 0.206) 41.9%, rgba(0, 0, 0, 0.278) 47.1%, rgba(0, 0, 0, 0.362) 52.4%, rgba(0, 0, 0, 0.454) 57.7%, rgba(0, 0, 0, 0.550) 63.0%, rgba(0, 0, 0, 0.646) 68.3%, rgba(0, 0, 0, 0.738) 73.6%, rgba(0, 0, 0, 0.822) 78.9%, rgba(0, 0, 0, 0.894) 84.1%, rgba(0, 0, 0, 0.950) 89.4%, rgba(0, 0, 0, 0.987) 94.7%, rgba(0, 0, 0, 1.000) 100.0%);
-  pointer-events: none;
-}
-.an-band-inner {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  gap: clamp(18px, 3vw, 40px);
-  padding-block: clamp(40px, 8vh, 96px);
-}
-.an-band-word {
-  /* the word with its letters and dots apart (the lead's review of 2026-12-14: they were too tight at -0.06 em); at this
-   * spacing it is 5.9 times its size wide, so it stays in a 320 px window */
-  font-size: clamp(2.9rem, 12.2vw, 13.5rem);
-  font-weight: 700;
-  font-variation-settings: "opsz" 32;
-  line-height: 0.86;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
-.an-band-words {
-  display: grid;
-  gap: 8px 40px;
-  align-items: baseline;
-}
 @media (min-width: 900px) {
-  .an-band-words {
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr);
-    padding-top: 6px;
+  .an-problem-grid {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    column-gap: clamp(32px, 4vw, 80px);
+    align-items: center;
+  }
+  .an-card {
+    min-height: clamp(420px, 64vh, 640px);
   }
 }
-.an-band-kind {
-  font-size: 15px;
-  font-style: italic;
-  color: var(--an-snow-dim);
+/* Turned by the script: one card stands at a time, the others wait behind it. */
+.an-cards-box[data-live] {
+  position: relative;
 }
-.an-band-meaning {
-  font-size: clamp(1.3rem, 2.1vw, 2rem);
-  font-weight: 650;
-  line-height: 1.1;
-  letter-spacing: -0.035em;
+.an-cards-box[data-live] .an-cards {
+  gap: 0;
 }
-.an-band-text {
-  max-width: 30em;
-  font-size: 1.02rem;
-  line-height: 1.5;
-  color: var(--an-snow-dim);
+.an-cards-box[data-live] .an-card {
+  grid-area: 1 / 1;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.5s ease, visibility 0s linear 0.5s;
+}
+.an-cards-box[data-live] .an-card[data-on] {
+  z-index: 1;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.8s ease;
+}
+.an-cards-box[data-live] .an-card-picture .an-picture > * {
+  transform: scale(1.08);
+  transition: transform 2.4s var(--an-ease);
+}
+.an-cards-box[data-live] .an-card[data-on] .an-card-picture .an-picture > * {
+  transform: none;
+}
+.an-cards-box[data-live] .an-card-words > * {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.3s ease, transform 0.5s var(--an-ease);
+}
+.an-cards-box[data-live] .an-card[data-on] .an-card-words > * {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.7s ease, transform 1s var(--an-ease);
+  transition-delay: calc(0.3s + var(--i, 0) * 80ms);
+}
+.an-cards-box[data-live] .an-cards-turn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+.an-cards-turn button {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.an-cards-turn button::before {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.34);
+  transition: background-color 0.3s ease, inset 0.4s var(--an-ease);
+}
+.an-cards-turn button:hover::before {
+  background: #ffffff;
+}
+.an-cards-turn button[aria-current="true"]::before {
+  inset: 9px;
+  background: #ffffff;
+}
+/* the ring round the dot of the card that stands: it fills while the card has its turn */
+.an-cards-turn button::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: conic-gradient(var(--an-s3) calc(var(--turn-p, 0) * 360deg), rgba(255, 255, 255, 0.2) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.an-cards-turn button[aria-current="true"]::after {
+  opacity: 1;
+}
+.an-cards-turn .an-cards-next {
+  width: 40px;
+  height: 40px;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+.an-cards-turn .an-cards-next::before,
+.an-cards-turn .an-cards-next::after {
+  display: none;
+}
+.an-cards-turn .an-cards-next:hover {
+  background: #ffffff;
+  color: #0f1115;
 }
 
 /* ---------- the section frame ---------- */
@@ -1235,56 +1704,53 @@ html[data-an-seen] .an-stage {
     padding-bottom: 0.5em;
   }
 }
-
-/* ---------- services ---------- */
-/* On the pictures' own black (.an-night): each photograph stands in the page, with no frame. */
-.an-services {
-  margin-top: clamp(48px, 8vh, 110px);
+/* A head that stands in the middle: the label, the title and the lede, one under another. */
+.an-head.is-centred {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
 }
-.an-service {
-  display: grid;
-  gap: 26px;
-  padding-block: clamp(34px, 6vh, 76px);
-}
-.an-service:last-child {
+.an-head.is-centred .an-lede {
   padding-bottom: 0;
 }
-.an-service-picture .an-picture {
+
+/* ---------- services: three large panels ---------- */
+/* On the pictures' own black. Each service is a panel nearly as wide as the window, its picture filling it, its name at
+ * the left and what it is at the right. A panel stays under the header while the next comes up over it. */
+.an-services-section {
+  padding-bottom: clamp(40px, 7vh, 96px);
+}
+.an-panels {
+  display: grid;
+  gap: clamp(10px, 1.2vw, 18px);
+  margin-top: clamp(40px, 7vh, 88px);
+  padding-inline: clamp(8px, 1.2vw, 18px);
+}
+.an-panel {
+  position: relative;
+  display: grid;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--an-radius);
+  background: var(--an-graphite);
+  overflow: hidden;
+}
+.an-panel-picture {
+  position: relative;
   aspect-ratio: 16 / 10;
+  background: #000000;
 }
-.an-service-picture figcaption,
-.an-lab figcaption span {
-  margin-top: 12px;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--an-ink-faint);
+.an-panel-picture img,
+.an-panel-picture video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-@media (min-width: 1000px) {
-  .an-service {
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    column-gap: clamp(20px, 2vw, 32px);
-    align-items: end;
-  }
-  .an-service-picture {
-    grid-column: 1 / span 8;
-    grid-row: 1;
-  }
-  .an-service-words {
-    grid-column: 9 / span 4;
-    grid-row: 1;
-    padding-left: clamp(0px, 1.4vw, 28px);
-    padding-bottom: 34px;
-  }
-  .an-service:nth-child(even) .an-service-picture {
-    grid-column: 5 / span 8;
-  }
-  .an-service:nth-child(even) .an-service-words {
-    grid-column: 1 / span 4;
-    padding-left: 0;
-    padding-right: clamp(0px, 1.4vw, 28px);
-  }
+.an-panel-words {
+  display: grid;
+  gap: 22px;
+  padding: clamp(20px, 5vw, 30px);
 }
-.an-service-tag {
+.an-panel-tag {
   display: flex;
   gap: 14px;
   font-size: 12.5px;
@@ -1292,431 +1758,208 @@ html[data-an-seen] .an-stage {
   letter-spacing: 0.035em;
   text-transform: uppercase;
 }
-.an-service-tag span {
+.an-panel-tag span {
   color: var(--an-ink-faint);
 }
-.an-service h3 {
-  margin-top: 18px;
-  font-size: clamp(2rem, 3.3vw, 3.3rem);
+.an-panel h3 {
+  margin-top: 14px;
+  font-size: clamp(2rem, 4vw, 4rem);
   font-weight: 700;
   font-variation-settings: "opsz" 32;
-  line-height: 0.98;
-  letter-spacing: -0.045em;
+  line-height: 0.96;
+  letter-spacing: -0.05em;
   text-wrap: balance;
 }
-.an-service-text {
-  margin-top: 20px;
-  font-size: 1.04rem;
+.an-panel-text {
+  font-size: 1.02rem;
   line-height: 1.5;
-  color: var(--an-ink-soft);
-}
-.an-deliverables-label {
-  margin-top: 30px;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.035em;
-  text-transform: uppercase;
-  color: var(--an-ink-faint);
+  color: var(--an-snow-dim);
 }
 .an-deliverables {
-  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
 }
 .an-deliverables li {
-  padding: 5px 0;
-  font-size: 1.02rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  padding: 7px 12px;
+  border: 1px solid var(--an-rule-dark);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
 }
-
-/* ---------- the repair, start to finish: held in the window while the page scrolls through it ---------- */
-.an-repair {
-  background: #000000;
-  color: var(--an-snow);
-}
-.an-repair .an-lede {
-  color: var(--an-snow-dim);
-}
-.an-repair-stage {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-.an-repair-pictures {
-  position: relative;
-  aspect-ratio: 16 / 10;
-  background: #000000;
-  overflow: hidden;
-}
-.an-repair-picture {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-}
-.an-repair-picture:first-child {
-  opacity: 1;
-}
-.an-repair-picture img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.an-repair-picture figcaption {
-  position: absolute;
-  right: var(--an-gutter);
-  bottom: clamp(16px, 3vh, 30px);
-  z-index: 2;
-  max-width: 22em;
+.an-panel-caption {
   font-size: 12.5px;
   line-height: 1.4;
-  text-align: right;
-  color: var(--an-snow-dim);
-}
-/* The analysis: colour over the photograph, light where the stress is. */
-.an-repair-analysis {
-  mix-blend-mode: screen;
-}
-.an-repair-words {
-  position: relative;
-  z-index: 2;
-  padding: clamp(40px, 7vh, 72px) var(--an-gutter) clamp(56px, 9vh, 96px);
-}
-.an-repair-head .an-title {
-  max-width: 10em;
-  margin-top: clamp(18px, 3vh, 30px);
-  font-size: clamp(2.2rem, 4.3vw, 4.3rem);
-}
-.an-repair-head .an-lede {
-  max-width: 26em;
-  margin-top: clamp(14px, 2.4vh, 24px);
-  font-size: clamp(1rem, 1.16vw, 1.14rem);
-}
-.an-repair-steps {
-  margin-top: clamp(28px, 5vh, 56px);
-  max-width: 30em;
-}
-.an-repair-step {
-  position: relative;
-  display: grid;
-  grid-template-columns: 2.6em minmax(0, 1fr);
-  padding: 11px 0 10px;
-}
-.an-repair-n {
-  font-size: 12.5px;
-  font-weight: 650;
-  line-height: 1.9;
-  letter-spacing: 0.02em;
-  color: var(--an-snow-faint);
-}
-.an-repair-step h3 {
-  font-size: clamp(1.1rem, 1.45vw, 1.4rem);
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: -0.03em;
-}
-.an-repair-step button {
-  padding: 0;
-  background: none;
-  border: 0;
-  font: inherit;
-  letter-spacing: inherit;
-  text-align: left;
-  color: var(--an-snow-faint);
-  cursor: pointer;
-  transition: color 0.3s ease;
-}
-.an-repair-step[data-on] button,
-.an-repair-step button:hover {
-  color: #ffffff;
-}
-.an-repair-step p {
-  grid-column: 2;
-  display: grid;
-  grid-template-rows: 1fr;
-  font-size: 0.98rem;
-  line-height: 1.45;
-  color: var(--an-snow-dim);
-}
-.an-repair-step p span {
-  overflow: hidden;
-  padding-top: 6px;
-}
-/* With the page's script the stage holds the window, the photographs fill it and one step is open at a time. */
-.an-repair-track[data-live] {
-  height: calc(var(--steps) * 82svh + 100svh);
-}
-.an-repair-track[data-live] .an-repair-stage {
-  position: sticky;
-  top: 0;
-  height: 100svh;
-  justify-content: flex-end;
-  overflow: hidden;
-}
-.an-repair-track[data-live] .an-repair-pictures {
-  position: absolute;
-  inset: 0;
-  aspect-ratio: auto;
-}
-.an-repair-track[data-live] .an-repair-picture {
-  opacity: 0;
-  transition: opacity 0.9s ease;
-}
-.an-repair-track[data-live] .an-repair-picture img:first-child {
-  transform: scale(1.1);
-  transition: transform 2.4s var(--an-ease);
-}
-.an-repair-track[data-live] .an-repair-picture[data-on],
-.an-repair-track[data-live] .an-repair-picture[data-past] {
-  opacity: 1;
-}
-.an-repair-track[data-live] .an-repair-picture[data-on] img:first-child,
-.an-repair-track[data-live] .an-repair-picture[data-past] img:first-child {
-  transform: none;
-}
-/* The words' side of the picture is darkened, so they read on any photograph. */
-.an-repair-track[data-live] .an-repair-pictures::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: linear-gradient(0deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.6) 46%, rgba(0, 0, 0, 0.1) 78%);
-  pointer-events: none;
-}
-.an-repair-track[data-live] .an-repair-step p {
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition: grid-template-rows 0.6s var(--an-ease), opacity 0.4s ease;
-}
-.an-repair-track[data-live] .an-repair-step[data-on] p {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-/* How far through the open step the page is: a line that fills along the step's top. */
-.an-repair-track[data-live] .an-repair-step[data-on]::before {
-  content: "";
-  position: absolute;
-  top: -1px;
-  left: 0;
-  width: 100%;
-  height: 2px;
-  background: #ffffff;
-  transform: scaleX(var(--step-p, 0));
-  transform-origin: left;
+  color: var(--an-ink-faint);
 }
 @media (min-width: 900px) {
-  .an-repair-track[data-live] .an-repair-stage {
-    justify-content: center;
+  .an-panel {
+    position: sticky;
+    top: calc(var(--an-header-h) - 6px);
+    height: min(calc(100svh - var(--an-header-h) - 8px), 61vw, 860px);
+    min-height: 480px;
   }
-  /* Beside the words, not under them: the photographs take the window from a quarter of the way across, and their left
-     edge is lost in the black the words stand on. */
-  .an-repair-track[data-live] .an-repair-pictures {
-    left: 25%;
+  .an-panel-picture {
+    position: absolute;
+    inset: 0;
+    aspect-ratio: auto;
   }
-  .an-repair-track[data-live] .an-repair-pictures::after {
-    background: linear-gradient(90deg, #000000 0%, rgba(0, 0, 0, 0.7) 14%, rgba(0, 0, 0, 0.18) 34%, rgba(0, 0, 0, 0) 52%);
+  /* the name's side is shaded, so it reads on any picture */
+  .an-panel-picture::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.2) 34%, rgba(0, 0, 0, 0) 52%, rgba(0, 0, 0, 0.3) 100%);
   }
-  .an-repair-words {
-    width: min(46%, 640px);
-    padding-top: calc(var(--an-header-h) + 24px);
-    padding-bottom: 40px;
+  .an-panel-words {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 0;
+    padding: clamp(28px, 3.4vw, 60px);
   }
-}
-@media (max-width: 899px) {
-  /* On a narrow window the photographs take the stage's upper half, cut to its middle, and the words stand under them
-     on the black; the head's lede is left out, so the steps fit. */
-  .an-repair-track[data-live] .an-repair-pictures {
-    inset: 0 0 auto 0;
-    height: min(54svh, 116vw);
+  /* what the service is: on a pane of glass, as a step of the repair is */
+  .an-panel-more {
+    grid-column: 3;
+    justify-self: end;
+    max-width: 25em;
+    padding: 20px 22px 22px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: var(--an-radius);
+    background: rgba(20, 22, 27, 0.44);
+    -webkit-backdrop-filter: blur(20px) saturate(1.3);
+    backdrop-filter: blur(20px) saturate(1.3);
   }
-  .an-repair-track[data-live] .an-repair-pictures::after {
-    background: linear-gradient(0deg, #000000 0%, rgba(0, 0, 0, 0.55) 20%, rgba(0, 0, 0, 0) 46%);
-  }
-  /* The note on the analysis stands at the picture's top, clear of the header's bar: the words overlap its foot. */
-  .an-repair-track[data-live] .an-repair-picture figcaption {
-    top: calc(var(--an-header-h) + 10px);
-    bottom: auto;
-  }
-  .an-repair-track[data-live] .an-repair-head .an-lede {
-    display: none;
-  }
-  .an-repair-track[data-live] .an-repair-words {
-    padding-top: 24px;
-    padding-bottom: 28px;
-  }
-  .an-repair-track[data-live] .an-repair-steps {
-    margin-top: 20px;
-  }
-  .an-repair-track[data-live] .an-repair-step {
-    padding: 9px 0 8px;
+  .an-panel-caption {
+    position: absolute;
+    left: clamp(28px, 3.4vw, 60px);
+    bottom: clamp(18px, 2.4vw, 32px);
   }
 }
 
-/* ---------- industries ---------- */
-/* Three tall plates side by side on the black ground, each a studio render, parted by a hairline. The open one is the
- * wide one. The section's foot goes from black to the next section's paper without an edge. */
+/* ---------- industries: a grid on black ---------- */
+/* Three plots side by side, parted by a hairline: what the structure is, its picture, and the parts we take on. The one
+ * under the pointer is the one whose light moves (components/site/industries.tsx). The section's foot goes from black to
+ * the next section's paper without an edge. */
 .an-industries-section {
   position: relative;
   padding-bottom: 0;
+}
+.an-industries-section .an-title {
+  font-size: clamp(2.2rem, 4.5vw, 4.5rem);
 }
 .an-industries-section::after {
   content: "";
   display: block;
   height: clamp(180px, 38vh, 380px);
   margin-top: clamp(56px, 9vh, 120px);
-  /* eased like the band's ramps: flat at both ends, in fifteen stops */
+  /* eased: flat at both ends, in fifteen stops, so that no straight piece of it shows as a line */
   background: linear-gradient(180deg, rgba(0, 0, 0, 1.000) 0.0%, rgba(0, 0, 0, 0.997) 7.1%, rgba(0, 0, 0, 0.977) 14.3%, rgba(0, 0, 0, 0.931) 21.4%, rgba(0, 0, 0, 0.855) 28.6%, rgba(0, 0, 0, 0.754) 35.7%, rgba(0, 0, 0, 0.632) 42.9%, rgba(0, 0, 0, 0.500) 50.0%, rgba(0, 0, 0, 0.368) 57.1%, rgba(0, 0, 0, 0.246) 64.3%, rgba(0, 0, 0, 0.145) 71.4%, rgba(0, 0, 0, 0.069) 78.6%, rgba(0, 0, 0, 0.023) 85.7%, rgba(0, 0, 0, 0.003) 92.9%, rgba(0, 0, 0, 0.000) 100.0%), var(--an-paper);
 }
-.an-industries {
+.an-markets {
   display: grid;
-  gap: 0;
-  margin-top: clamp(40px, 7vh, 88px);
-  padding-inline: var(--an-gutter);
+  margin-top: clamp(44px, 8vh, 100px);
 }
-.an-industry {
+.an-market {
   position: relative;
-  background: #000000;
-  color: var(--an-snow);
-  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: clamp(20px, 2.4vw, 32px) 0 clamp(28px, 4vh, 44px);
+  border-top: 1px solid var(--an-rule-dark);
 }
-.an-industry + .an-industry {
-  margin-top: 10px;
-}
-.an-industry-picture {
-  position: relative;
-  aspect-ratio: 4 / 3;
-}
-.an-industry-picture img,
-.an-industry-picture video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.an-industry-words {
-  position: relative;
-  padding: 4px 22px 26px;
-}
-.an-industry-n {
-  display: block;
+.an-market-n {
   font-size: 12.5px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
   color: var(--an-snow-faint);
 }
-.an-industry h3 {
+.an-market h3 {
   margin-top: 10px;
-  font-size: clamp(1.5rem, 2.3vw, 2.3rem);
+  font-size: clamp(1.5rem, 2.1vw, 2.1rem);
   font-weight: 700;
   font-variation-settings: "opsz" 32;
-  line-height: 1;
-  letter-spacing: -0.04em;
+  line-height: 1.02;
+  letter-spacing: -0.042em;
+  text-wrap: balance;
 }
-.an-industry button {
-  padding: 0;
-  background: none;
-  border: 0;
-  font: inherit;
-  letter-spacing: inherit;
-  text-align: left;
-  color: inherit;
-  cursor: pointer;
+.an-market-picture {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  margin-block: clamp(4px, 1vh, 12px);
+  /* the render is a picture on black, and is drawn a little larger than its box: what is over the box is cut off */
+  overflow: hidden;
 }
-.an-industry-more p {
-  max-width: 28em;
-  margin-top: 14px;
-  font-size: 1.02rem;
+.an-market-picture img,
+.an-market-picture video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0.7;
+  transform: scale(1.1);
+  transition: opacity 0.8s ease, transform 1.6s var(--an-ease);
+}
+.an-market[data-on] .an-market-picture img,
+.an-market[data-on] .an-market-picture video {
+  opacity: 1;
+  transform: scale(1.16);
+}
+.an-market-text {
+  max-width: 27em;
+  font-size: 1rem;
   line-height: 1.45;
   color: var(--an-snow-dim);
 }
-.an-industry-more ul {
+.an-market-parts {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--an-snow-faint);
+}
+.an-market-parts li {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 18px;
+  align-items: center;
+  gap: 10px;
+  transition: color 0.4s ease;
+  transition-delay: calc(var(--k, 0) * 70ms);
 }
-.an-industry-more li {
-  padding: 7px 12px;
-  border: 1px solid var(--an-rule-dark);
-  font-size: 13px;
-  font-weight: 550;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
+.an-market-parts li::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: background-color 0.4s ease;
+  transition-delay: calc(var(--k, 0) * 70ms);
 }
+.an-market[data-on] .an-market-parts li {
+  color: var(--an-snow);
+}
+.an-market[data-on] .an-market-parts li:nth-child(1)::before { background: var(--an-s4); }
+.an-market[data-on] .an-market-parts li:nth-child(2)::before { background: var(--an-s5); }
+.an-market[data-on] .an-market-parts li:nth-child(3)::before { background: var(--an-s6); }
+.an-market[data-on] .an-market-parts li:nth-child(n + 4)::before { background: var(--an-s7); }
 @media (min-width: 900px) {
-  /* The plates run to the screen's edges, so no render ends at an edge of its own; the outer plates' words keep the
-   * page's margin. */
-  .an-industries {
-    display: flex;
-    height: clamp(520px, 80svh, 820px);
-    padding-inline: 0;
+  .an-markets {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .an-industry:first-child .an-industry-words {
-    padding-left: var(--an-gutter);
+  .an-market {
+    padding-inline: clamp(18px, 2vw, 32px);
   }
-  .an-industry:last-child .an-industry-words {
-    padding-right: var(--an-gutter);
+  .an-market:first-child {
+    padding-left: 0;
   }
-  .an-industry {
-    flex: 1 1 0;
-    min-width: 0;
-    cursor: pointer;
-    transition: flex-grow 0.95s var(--an-ease);
+  .an-market:last-child {
+    padding-right: 0;
   }
-  .an-industry + .an-industry {
-    margin-top: 0;
+  .an-market + .an-market {
     border-left: 1px solid var(--an-rule-dark);
-  }
-  .an-industry[data-on] {
-    flex-grow: 3.3;
-    cursor: default;
-  }
-  /* The render keeps one size whatever its plate's width, so opening a plate uncovers the picture and never rescales it. */
-  .an-industry-picture {
-    position: absolute;
-    inset: 0;
-    aspect-ratio: auto;
-  }
-  .an-industry-picture img,
-  .an-industry-picture video {
-    position: absolute;
-    top: 46%;
-    left: 50%;
-    width: auto;
-    height: 92%;
-    max-width: none;
-    aspect-ratio: 4 / 3;
-    transform: translate(-50%, -50%);
-    opacity: 0.5;
-    transition: opacity 0.8s ease;
-  }
-  .an-industry[data-on] .an-industry-picture img,
-  .an-industry[data-on] .an-industry-picture video {
-    opacity: 1;
-  }
-  .an-industry-words {
-    position: absolute;
-    inset: auto 0 0 0;
-    padding: 90px 26px 28px;
-    background: linear-gradient(0deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.6) 55%, rgba(0, 0, 0, 0) 100%);
-  }
-  .an-industry-more {
-    display: grid;
-    grid-template-rows: 0fr;
-    /* as wide as it will be when open, so its lines do not re-break while the plate opens */
-    width: min(30em, 44vw);
-    opacity: 0;
-    transition: grid-template-rows 0.8s var(--an-ease), opacity 0.35s ease;
-  }
-  .an-industry-more > * {
-    min-height: 0;
-  }
-  .an-industry-more {
-    overflow: hidden;
-  }
-  .an-industry[data-on] .an-industry-more {
-    grid-template-rows: 1fr;
-    opacity: 1;
-    transition: grid-template-rows 0.8s var(--an-ease), opacity 0.6s ease 0.3s;
   }
 }
 
@@ -1764,7 +2007,7 @@ html[data-an-seen] .an-stage {
 }
 .an-proof {
   display: grid;
-  gap: clamp(20px, 2vw, 32px);
+  gap: clamp(12px, 1.2vw, 18px);
   margin-top: clamp(56px, 10vh, 130px);
 }
 @media (min-width: 1000px) {
@@ -1780,6 +2023,7 @@ html[data-an-seen] .an-stage {
   align-items: flex-end;
   min-height: clamp(340px, 44vw, 560px);
   padding: clamp(24px, 3vw, 44px);
+  border-radius: var(--an-radius);
   background: var(--an-ink);
   color: var(--an-snow);
   overflow: hidden;
@@ -1815,27 +2059,35 @@ html[data-an-seen] .an-stage {
   color: var(--an-snow-dim);
 }
 .an-lab {
+  position: relative;
   display: flex;
-  flex-direction: column;
+  border-radius: var(--an-radius);
+  overflow: hidden;
 }
 .an-lab .an-picture {
   flex: 1;
   min-height: clamp(260px, 36vw, 480px);
 }
 .an-lab figcaption {
+  position: absolute;
+  inset: auto 0 0 0;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 18px;
-  margin-top: 14px;
+  padding: 64px clamp(20px, 2.4vw, 32px) clamp(18px, 2vw, 26px);
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0));
+  color: #ffffff;
 }
 .an-lab figcaption strong {
-  font-size: 1.15rem;
+  font-size: clamp(1.3rem, 1.9vw, 1.8rem);
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.04em;
 }
 .an-lab figcaption span {
-  margin-top: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.78);
 }
 
 /* ---------- team ---------- */
@@ -1893,6 +2145,7 @@ html[data-an-seen] .an-stage {
   grid-row: 1 / span 2;
   position: relative;
   aspect-ratio: 4 / 5;
+  border-radius: 6px;
   background: var(--an-mist-hi);
   overflow: hidden;
 }
@@ -1970,82 +2223,193 @@ html[data-an-seen] .an-stage {
   mix-blend-mode: multiply;
 }
 
-/* ---------- contact: the one card in the analysis's colours ---------- */
+/* ---------- the call: the page's last words, and its one button ---------- */
+/* In the middle of the page's paper: the title, a line, the button that opens the form, and the address for a visitor who
+ * would sooner write. */
 .an-contact {
-  padding: 0 var(--an-gutter) clamp(20px, 4vw, 64px);
-}
-.an-contact-card {
   position: relative;
-  isolation: isolate;
-  display: grid;
-  gap: clamp(36px, 6vw, 110px);
-  max-width: calc(var(--an-max) - 2 * var(--an-gutter));
-  margin-inline: auto;
-  padding: clamp(28px, 5.4vw, 92px);
-  color: #ffffff;
+  padding: clamp(96px, 17vh, 220px) var(--an-gutter) clamp(88px, 15vh, 200px);
+  background: linear-gradient(180deg, var(--an-mist) 0%, var(--an-paper) 62%);
+  text-align: center;
   overflow: hidden;
-  /* Blue over the whole card, and from two of its corners the contour scale an analysis is coloured with. */
-  background:
-    radial-gradient(ellipse clamp(200px, 34vw, 560px) clamp(180px, 30vw, 480px) at calc(100% + 2vw) calc(100% + 4vw), #ff2a12 0%, #ff8a1a 16%, #ffd91a 30%, #3fdc5a 46%, #12c4f0 62%, #12c4f000 84%),
-    radial-gradient(ellipse clamp(120px, 19vw, 320px) clamp(110px, 17vw, 280px) at -1.5vw -3vw, #ff2a12 0%, #ff8a1a 16%, #ffd91a 30%, #3fdc5a 46%, #12c4f0 62%, #12c4f000 84%),
-    linear-gradient(118deg, #0a10b8 0%, #1418f0 46%, #0d2cff 100%);
 }
-@media (min-width: 1000px) {
-  .an-contact-card {
-    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
-    align-items: end;
-  }
+.an-call {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: clamp(18px, 3vh, 30px);
 }
-/* Some of a mesh on it: hairlines 18 px apart, seen in the two coloured corners and gone before the words. */
-.an-contact-field {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    repeating-linear-gradient(to right, #ffffff2e 0 1px, transparent 1px 18px),
-    repeating-linear-gradient(to bottom, #ffffff2e 0 1px, transparent 1px 18px);
-  -webkit-mask-image: radial-gradient(ellipse clamp(320px, 54vw, 900px) clamp(280px, 46vw, 760px) at 100% 100%, #000000 0%, #000000 30%, transparent 100%), radial-gradient(ellipse clamp(200px, 32vw, 520px) clamp(180px, 28vw, 460px) at 0% 0%, #000000 0%, #000000 26%, transparent 100%);
-  mask-image: radial-gradient(ellipse clamp(320px, 54vw, 900px) clamp(280px, 46vw, 760px) at 100% 100%, #000000 0%, #000000 30%, transparent 100%), radial-gradient(ellipse clamp(200px, 32vw, 520px) clamp(180px, 28vw, 460px) at 0% 0%, #000000 0%, #000000 26%, transparent 100%);
-}
-.an-contact-title {
-  margin-top: clamp(22px, 4vh, 44px);
-  font-size: clamp(2.9rem, 7.2vw, 7.4rem);
+.an-call-title {
+  font-size: clamp(2.9rem, 8.6vw, 9rem);
   font-weight: 700;
   font-variation-settings: "opsz" 32;
-  line-height: 1;
-  letter-spacing: -0.055em;
+  line-height: 0.96;
+  letter-spacing: -0.058em;
   text-wrap: balance;
 }
-.an-contact .an-lede {
-  max-width: 24em;
-  margin-top: clamp(20px, 3.4vh, 36px);
-  color: rgba(255, 255, 255, 0.9);
+.an-call-title .an-accent-run {
+  padding-bottom: 0.12em;
 }
-.an-contact-mail {
+.an-call .an-lede {
+  max-width: 26em;
+  margin-top: clamp(4px, 1vh, 12px);
+}
+.an-call .an-button {
+  margin-top: clamp(6px, 1.4vh, 14px);
+}
+.an-call-mail {
   display: grid;
+  justify-items: center;
   gap: 6px;
-  margin-top: clamp(28px, 5vh, 56px);
+  margin-top: clamp(10px, 2vh, 22px);
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.78);
+  color: var(--an-ink-faint);
 }
-.an-contact-mail a {
+.an-call-mail a {
+  border-bottom: 1.5px solid var(--an-rule-strong);
+  font-size: clamp(1.05rem, 1.4vw, 1.3rem);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  color: var(--an-ink);
+  transition: border-color 0.25s ease;
+}
+.an-call-mail a:hover {
+  border-color: var(--an-ink);
+}
+
+/* ---------- the form's sheet: over the page, dimmed and out of focus ---------- */
+/* Two cards side by side: a black one with the triangle and what to tell us, and a white one with the form
+ * (components/site/work-dialog.tsx). */
+.an-work {
+  width: min(1060px, calc(100vw - 2 * clamp(10px, 2vw, 24px)));
+  max-width: none;
+  max-height: calc(100dvh - 2 * clamp(10px, 2vw, 24px));
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--an-ink);
+  text-align: left;
+  overflow: visible;
+}
+.an-work::backdrop {
+  background: rgba(9, 10, 13, 0.58);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.an-work-box {
+  display: grid;
+  gap: 8px;
+  max-height: calc(100dvh - 2 * clamp(10px, 2vw, 24px));
+  overflow-y: auto;
+  border-radius: var(--an-radius);
+}
+.an-work-lead {
+  position: relative;
+  display: grid;
+  align-content: end;
+  gap: 14px;
+  min-height: 200px;
+  padding: clamp(22px, 3vw, 40px);
+  border-radius: var(--an-radius);
+  background: #000000;
+  color: var(--an-snow);
+  overflow: hidden;
+}
+.an-work-object {
+  position: absolute;
+  right: -6%;
+  top: -4%;
+  width: min(74%, 420px);
+  height: auto;
+  opacity: 0.9;
+  pointer-events: none;
+}
+.an-work-lead > :not(.an-work-object) {
+  position: relative;
+}
+.an-work-title {
+  font-size: clamp(2rem, 4vw, 3.4rem);
+  font-weight: 700;
+  font-variation-settings: "opsz" 32;
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+}
+.an-work-lead p {
+  max-width: 24em;
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--an-snow-dim);
+}
+.an-work-mail {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--an-snow-faint);
+}
+.an-work-mail a {
   justify-self: start;
-  border-bottom: 1.5px solid rgba(255, 255, 255, 0.6);
-  font-size: clamp(1.1rem, 1.6vw, 1.5rem);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.4);
+  font-size: 1.05rem;
   font-weight: 650;
   letter-spacing: -0.03em;
   color: #ffffff;
-  transition: border-color 0.25s ease;
 }
-.an-contact-mail a:hover {
-  border-color: #ffffff;
-}
-/* The form, on a white sheet laid on the card. */
-.an-contact-form {
-  padding: clamp(22px, 2.8vw, 40px);
+.an-work-sheet {
+  position: relative;
+  padding: clamp(22px, 3vw, 40px);
+  border-radius: var(--an-radius);
   background: #ffffff;
+}
+.an-work-close {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  background: rgba(15, 17, 21, 0.06);
+  border: 0;
+  border-radius: 50%;
   color: var(--an-ink);
+  cursor: pointer;
+  transition: background-color 0.25s ease;
+}
+.an-work-close:hover {
+  background: rgba(15, 17, 21, 0.14);
+}
+/* On a narrow window the black card is low, and the triangle stands back in its corner, behind no word. */
+@media (max-width: 859px) {
+  .an-work-object {
+    right: -16%;
+    top: -34%;
+    width: 58%;
+    opacity: 0.5;
+  }
+}
+@media (min-width: 860px) {
+  .an-work-box {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+  .an-work-lead {
+    min-height: 560px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .an-work[open] .an-work-lead,
+  .an-work[open] .an-work-sheet {
+    animation: an-rise 0.8s var(--an-ease) both;
+  }
+  .an-work[open] .an-work-sheet {
+    animation-delay: 0.07s;
+  }
+  .an-work[open]::backdrop {
+    animation: an-fade-in 0.4s ease both;
+  }
 }
 .an-form {
   display: grid;
@@ -2097,8 +2461,8 @@ html[data-an-seen] .an-stage {
 .an-field input:focus,
 .an-field textarea:focus {
   outline: none;
-  border-bottom-color: var(--an-blue);
-  box-shadow: 0 1.5px 0 0 var(--an-blue);
+  border-bottom-color: var(--an-ink);
+  box-shadow: 0 1.5px 0 0 var(--an-ink);
 }
 .an-field small {
   font-size: 13px;
@@ -2124,18 +2488,21 @@ html[data-an-seen] .an-stage {
 .an-footer {
   background: var(--an-ink);
   color: var(--an-snow);
-  padding: clamp(44px, 6vw, 88px) max(var(--an-gutter), (100vw - var(--an-max)) / 2 + var(--an-gutter)) 22px;
+  padding: clamp(40px, 5vw, 72px) max(var(--an-gutter), (100vw - var(--an-max)) / 2 + var(--an-gutter)) 22px;
   font-size: 15px;
   overflow: hidden;
 }
 .an-footer .wordmark {
   color: var(--an-snow);
 }
+/* The name, as wide as the page. Under a pointer it is lit where the pointer is, in the colours of the scale
+ * (components/site-shell.tsx says where the pointer is: `--mx`, `--my`). */
 .an-footer-name {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.2em;
-  margin: 0;
+  margin: clamp(34px, 5vw, 72px) 0 0;
   /* The mark and the name together are about 7.8 times the type's size wide: this makes them the page's width. */
   font-size: calc((min(100vw, var(--an-max)) - 2 * var(--an-gutter)) / 7.84);
   font-weight: 700;
@@ -2154,13 +2521,25 @@ html[data-an-seen] .an-stage {
   -webkit-mask: var(--an-mark) center / contain no-repeat;
   mask: var(--an-mark) center / contain no-repeat;
 }
+.an-footer-name[data-lit] {
+  color: transparent;
+  background:
+    radial-gradient(circle calc(1.15em) at var(--mx, 50%) var(--my, 50%), var(--an-s7) 0%, var(--an-s6) 14%, var(--an-s5) 28%, var(--an-s4) 44%, var(--an-s3) 60%, var(--an-s2) 78%, rgba(58, 85, 234, 0) 100%),
+    var(--an-mist);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.an-footer-name[data-lit] .an-footer-mark {
+  background:
+    radial-gradient(circle calc(1.15em) at var(--mx-mark, 50%) var(--my-mark, 50%), var(--an-s7) 0%, var(--an-s6) 14%, var(--an-s5) 28%, var(--an-s4) 44%, var(--an-s3) 60%, var(--an-s2) 78%, rgba(58, 85, 234, 0) 100%),
+    var(--an-mist);
+}
 /* Kept low (the lead's review of 2026-12-14: "can we condense height here"): each list runs along its line, not down
  * the page, and nothing is ruled off. */
 .an-footer-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 26px 24px;
-  margin-top: clamp(30px, 4.4vw, 60px);
 }
 @media (min-width: 900px) {
   .an-footer-grid {
@@ -2219,7 +2598,7 @@ html[data-an-seen] .an-stage {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 10px 28px;
-  margin-top: clamp(26px, 3.4vw, 46px);
+  margin-top: clamp(22px, 3vw, 40px);
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--an-snow-faint);

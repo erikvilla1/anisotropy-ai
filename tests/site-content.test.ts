@@ -12,7 +12,7 @@ import { team } from "../lib/team";
 // every service, repair step and industry) and to the voice's rules (docs/brain/voice.md).
 
 const home = readFileSync("components/site/home.tsx", "utf8");
-const drawn = `${home}\n${readFileSync("components/site/hero.tsx", "utf8")}`;
+const drawn = `${home}\n${readFileSync("components/site/stage.tsx", "utf8")}`;
 const media = readFileSync("lib/site-media.ts", "utf8");
 /** The names a table of pictures in lib/site-media.ts has an entry for. */
 function picturesIn(table: string): string[] {
@@ -21,7 +21,7 @@ function picturesIn(table: string): string[] {
 }
 
 test("the page has eight sections, in the order a visitor reads them, and draws every one", () => {
-  assert.deepEqual(sections.map((section) => section.id), ["top", "problem", "services", "repair", "industries", "approach", "team", "contact"]);
+  assert.deepEqual(sections.map((section) => section.id), ["top", "repair", "problem", "services", "industries", "approach", "team", "contact"]);
   for (const section of sections) {
     assert.ok(section.label.trim().length > 0, section.id);
     assert.match(drawn, new RegExp(`id="${section.id}"`), `the page draws no section with the id ${section.id}`);
@@ -40,7 +40,7 @@ test("every link the words carry leads to a section of the page, and the team's 
   assert.doesNotMatch(home, /<a[^>]*an-scroll|hero\.secondary/);
   assert.deepEqual(footer.teamLogin, { label: "Team login", href: "/login" });
   assert.ok(existsSync(join("app", "login", "page.tsx")), "app/login/page.tsx");
-  // the header has room for five items beside the logo
+  // the menu's sheet has room for five places
   assert.ok(sections.filter((section) => section.nav).length <= 5);
 });
 
@@ -54,8 +54,17 @@ test("the team's way in is in the footer and nowhere in the header, whose one bu
   assert.equal((foot.match(/footer\.teamLogin\.href/g) ?? []).length, 1, "the footer links to the sign-in once");
   assert.match(above, /label: hero\.primary\.label, href: CONTACT_HREF/, "the header's button is the hero's first link, to the contact section");
   assert.equal(hero.primary.href, "#contact");
-  // The button's words are the lead's (2026-12-14, ADR-0228 amendment 2): "Let's work", in the hero and in the header.
+  // The button's words are the lead's (2026-12-14, ADR-0228 amendment 2; again on 2026-12-22: "instead of join waitlist,
+  // will be Let's Work"): in the header, the menu and the page's last section.
   assert.equal(hero.primary.label, "Let's work");
+  // each of them opens the form's sheet over the page (ADR-0228 amendment 9), and is a plain link where the sheet is not
+  assert.equal((above.match(/className="an-(cta|button)" work>/g) ?? []).length, 2, "the header's button and the menu's");
+  assert.match(above, /const mark = work \? \{ "data-an-work": "" \} : \{\};/);
+  assert.match(home, /<a className="an-button" href=\{`mailto:\$\{CONTACT\.email\}`\} data-an-work="">/);
+  const sheet = readFileSync("components/site/work-dialog.tsx", "utf8");
+  assert.match(sheet, /export const WORK_LINK = "\[data-an-work\]";/);
+  assert.match(sheet, /<SiteContactForm to=\{CONTACT\.email\} \/>/);
+  assert.match(home, /<WorkDialog \/>/);
 });
 
 test("every service has a name, what the client gets back and a photograph the page has; every repair step and industry too", () => {
@@ -166,7 +175,7 @@ test("the layout's script, written on the server, gets the opening's key as a st
   assert.doesNotMatch(source, /^\s*["']use client["']/, `${from} is a client module`);
   assert.equal(SEEN_KEY, "an-opening-seen");
   // the opening remembers the tab under the same key: its own copy of the string, or this module's
-  const opening = readFileSync("components/site/opening.tsx", "utf8");
+  const opening = readFileSync("components/site/loader.tsx", "utf8");
   const own = /SEEN_KEY = "([^"]+)"/.exec(opening)?.[1];
   assert.ok(own === SEEN_KEY || (own === undefined && /import \{[^}]*\bSEEN_KEY\b[^}]*\} from "@\/lib\/site-opening"/.test(opening)), `the opening's key is ${own}`);
 });

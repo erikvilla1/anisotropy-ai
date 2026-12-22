@@ -10,16 +10,19 @@ const PLAY = 0.94;
 
 const two = (n: number) => String(n).padStart(2, "0");
 
-/** The repair, start to finish (ADR-0228 amendment 1): the section holds the window while the page scrolls through it, and
- * the scroll plays one step-patch repair in five photographs that fill the window, from the first scan to the last
+/** The walk through a repair (ADR-0228 amendments 1 and 9): the section holds the window while the page scrolls through
+ * it, and the scroll plays one step-patch repair in five photographs that fill the window, from the first scan to the last
  * calculation. The track is several windows tall and the stage inside it is sticky; how far the track has passed picks the
- * step. The steps at the left are the same progress in words: the one that plays is open, with a line that fills as it
- * plays, and a press on a step scrolls the page to it. Over the last photograph the analysis is drawn in colour, the one
- * place on the page where a picture is a calculation and says so.
+ * step. The steps are numbered at the window's foot: the one that plays has its name set large beside a ring that fills as
+ * it plays, what it is stands on a pane of glass at the right, and a press on a step scrolls the page to it. Over the last
+ * photograph the analysis is drawn in colour, the one place on the page where a picture is a calculation and says so.
+ *
+ * This is where the walk over a wing will stand, find the damage, size it, repair it (the lead, 2026-12-22); until that
+ * film is made it plays the pictures the page has.
  *
  * `children` is the section's head, drawn over the pictures. Without the page's script, and for a visitor who asks for
  * reduced motion, nothing is held: the steps are a plain list under the first photograph. */
-export function RepairSequence({ children }: { children: ReactNode }) {
+export function Walkthrough({ children }: { children: ReactNode }) {
   const track = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState(0);
   const [live, setLive] = useState(false);
@@ -65,17 +68,17 @@ export function RepairSequence({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div ref={track} className="an-repair-track" data-live={live ? "" : undefined} style={{ "--steps": STEPS } as React.CSSProperties}>
-      <div className="an-repair-stage">
-        <div className="an-repair-pictures" aria-hidden={live ? undefined : true}>
+    <div ref={track} className="an-walk-track" data-live={live ? "" : undefined} data-step={step} style={{ "--steps": STEPS } as React.CSSProperties}>
+      <div className="an-walk-stage">
+        <div className="an-walk-pictures" aria-hidden={live ? undefined : true}>
           {repair.steps.map((item, index) => {
             const picture = repairPictures[item.picture];
             return (
-              <figure key={item.name} className="an-repair-picture" data-on={step === index ? "" : undefined} data-past={index < step ? "" : undefined}>
+              <figure key={item.name} className="an-walk-picture" data-on={step === index ? "" : undefined} data-past={index < step ? "" : undefined}>
                 <img src={picture.src} width={picture.width} height={picture.height} alt={picture.alt} loading="lazy" decoding="async" />
                 {item.picture === "analysis" ? (
                   <>
-                    <img className="an-repair-analysis" src={repairAnalysis.src} width={repairAnalysis.width} height={repairAnalysis.height} alt="" loading="lazy" decoding="async" />
+                    <img className="an-walk-analysis" src={repairAnalysis.src} width={repairAnalysis.width} height={repairAnalysis.height} alt="" loading="lazy" decoding="async" />
                     <figcaption>{repair.analysisNote}</figcaption>
                   </>
                 ) : null}
@@ -83,19 +86,23 @@ export function RepairSequence({ children }: { children: ReactNode }) {
             );
           })}
         </div>
-        <div className="an-repair-words">
-          <header className="an-repair-head">{children}</header>
-          <ol className="an-repair-steps">
+        <div className="an-walk-words">
+          <header className="an-walk-head">{children}</header>
+          <ol className="an-walk-steps">
             {repair.steps.map((item, index) => (
-              <li key={item.name} className="an-repair-step" data-on={step === index || !live ? "" : undefined}>
-                <span className="an-repair-n">{two(index + 1)}</span>
+              <li key={item.name} className="an-walk-step" data-on={step === index || !live ? "" : undefined}>
+                <span className="an-walk-n">{two(index + 1)}</span>
                 <h3>
                   <button type="button" aria-current={step === index && live ? "step" : undefined} onClick={() => go(index)}>
                     {item.name}
                   </button>
                 </h3>
                 <p>
+                  {/* the step's name again, as the glass's own label: seen only where the glass is */}
+                  <b aria-hidden="true">{item.name}</b>
                   <span>{item.text}</span>
+                  {/* on a narrow window the note on the analysis stands here, not on the photograph */}
+                  {item.picture === "analysis" ? <small aria-hidden="true">{repair.analysisNote}</small> : null}
                 </p>
               </li>
             ))}

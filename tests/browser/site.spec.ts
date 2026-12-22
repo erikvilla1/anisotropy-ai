@@ -1,21 +1,27 @@
 import { test, expect, type Page } from "@playwright/test";
-import { contact, hero, industries, problem, repair, sections, services } from "../../lib/site-content";
+import { contact, hero, industries, material, menu, problem, repair, sections, services, servicesIntro } from "../../lib/site-content";
+import { STAGE } from "../../lib/site-graphics";
 import { primaryNav } from "../../lib/site-nav";
 import { team } from "../../lib/team";
 import { pageErrors } from "./page-errors";
 import { closedSite, openWhileClosed, seenOpening, type ClosedSite } from "./site";
+import { wheel } from "./wheel";
 
-// The public site (ADR-0228, redrawn in its amendment 1): one page that says who Anisotropy is, what it takes on and for
-// whom, with the team's way in to the internal software at its foot and no list to join. Runs against the built site. What
-// the pictures show is not read here.
+// The public site (ADR-0228; laid out as its amendment 9 says): one page that says who Anisotropy is, what it takes on and
+// for whom, with the team's way in to the internal software at its foot and no list to join. Runs against the built site.
+// What the pictures show is not read here.
 
 const IDS = sections.map((section) => section.id);
+const SNOW = "rgb(238, 240, 242)";
+const INK = "rgb(15, 17, 21)";
+const PAPER = "rgb(246, 247, 248)";
+const BLACK = "rgb(0, 0, 0)";
 /** Where a section's top is in the window. */
 const topOf = (page: Page, id: string) => page.locator(`#${id}`).evaluate((section) => Math.round(section.getBoundingClientRect().top));
 /** The page has come to rest with the section's top at the window's top, under the header at the most; the page's last
  * section may be stopped short of it by the page's foot. At rest: the page is where it was at the look before, at least
  * 100 ms earlier. A link's scroll is a smooth one, and a page read as arrived while it was still on its way took the next
- * move of the wheel into that scroll and left the header out of the window (seen once in CI, 2026-12-12). */
+ * move of the wheel into that scroll (seen once in CI, 2026-12-12). */
 const arrivedAt = (page: Page, id: string) => {
   let before = Number.NaN;
   return expect
@@ -41,7 +47,7 @@ function problems(page: Page): string[] {
 /** The page is gone through from top to foot a window at a time, as a visitor scrolls it, and left at its foot. */
 async function scrollThrough(page: Page): Promise<void> {
   const step = Math.round((page.viewportSize()?.height ?? 900) * 0.8);
-  for (let guard = 0; guard < 80; guard++) {
+  for (let guard = 0; guard < 120; guard++) {
     const done = await page.evaluate((by) => {
       window.scrollBy({ top: by, behavior: "instant" });
       return Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 1;
@@ -51,18 +57,52 @@ async function scrollThrough(page: Page): Promise<void> {
   }
   throw new Error("the page's foot was not reached");
 }
+/** The page is taken to a share of the way through the first stage, in one move. */
+const toStage = (page: Page, share: number) =>
+  page.locator(".an-stage").evaluate((stage, share) => {
+    const span = (stage as HTMLElement).offsetHeight - window.innerHeight;
+    window.scrollTo({ top: Math.round((stage as HTMLElement).offsetTop + span * share), behavior: "instant" });
+  }, share);
+/** How much of an element is drawn: its own opacity times every opacity over it, and nothing if it or anything over it is
+ * hidden. */
+const shown = (page: Page, part: string) =>
+  page.locator(part).first().evaluate((element) => {
+    let seen = 1;
+    for (let at: Element | null = element; at; at = at.parentElement) {
+      const style = getComputedStyle(at);
+      seen *= style.visibility === "hidden" ? 0 : Math.min(1, Math.max(0, Number(style.opacity)));
+    }
+    return seen;
+  });
+/** One of the stage's own numbers (`--shut`, `--turn`), as its script last wrote it. */
+const stageSays = (page: Page, name: string) => page.locator(".an-stage").evaluate((stage, name) => Number((stage as HTMLElement).style.getPropertyValue(name) || 0), name);
+/** The menu's button and its sheet. */
+const menuButton = (page: Page) => page.locator(".an-header .an-menu-toggle");
+const menuSheet = (page: Page) => page.getByRole("navigation", { name: "Main navigation" });
+/** Opens the menu. A press that comes before the page's script has taken the button over opens nothing: press until it has. */
+async function openMenu(page: Page): Promise<void> {
+  const toggle = menuButton(page);
+  await expect(async () => {
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+  await expect(menuSheet(page)).toBeVisible();
+}
+/** The form's sheet. */
+const workSheet = (page: Page) => page.locator("dialog.an-work");
 
-test("the home page is the company's eight sections in order, under one statement, with nothing to sign up for", async ({ page }) => {
+test("the home page is the company's sections in order, under one statement, with nothing to sign up for", async ({ page }) => {
   await seenOpening(page);
   const errors = problems(page);
   await page.goto("/");
   await expect(page).toHaveTitle("Anisotropy | Composites engineering");
   // one statement, the page's only first heading
   await expect(page.locator("h1")).toHaveCount(1);
+  await expect(page.locator("#top h1")).toHaveAccessibleName(hero.title.join(" "));
   for (const line of hero.title) await expect(page.locator("#top h1")).toContainText(line);
   await expect(page.locator("#top")).toContainText(hero.lede);
-  // the eight sections, in the page's order, each named by its own heading
-  expect(await page.locator("main#main section[id]").evaluateAll((all) => all.map((section) => section.id))).toEqual(IDS);
+  // the sections, in the page's order, each named by its own heading; after the first window, the screen it opens into
+  expect(await page.locator("main#main section[id]").evaluateAll((all) => all.map((section) => section.id))).toEqual([IDS[0], "name", ...IDS.slice(1)]);
   for (const id of IDS) {
     const section = page.locator(`#${id}`);
     const labelled = await section.getAttribute("aria-labelledby");
@@ -70,30 +110,45 @@ test("the home page is the company's eight sections in order, under one statemen
     await expect(page.locator(`#${labelled}`), id).toHaveCount(1);
     expect(((await page.locator(`#${labelled}`).textContent()) ?? "").trim().length, id).toBeGreaterThan(0);
   }
-  // what a client reads for: the headaches, the services with what comes back, the repair's steps, the industries, the team
-  await expect(page.locator("#problem .an-headache")).toHaveCount(problem.headaches.length);
-  await expect(page.locator("#services .an-service h3")).toHaveText(services.map((service) => service.name));
+  // the name's screen says the word the company is named for, and what it means
+  await expect(page.locator("#name")).toHaveAccessibleName(`${material.word.replaceAll("·", "")}: ${material.meaning}`);
+  await expect(page.locator("#name .an-name-word")).toHaveText(material.word);
+  await expect(page.locator("#name .an-name-meaning")).toContainText(material.meaning);
+  // what a client reads for: the repair's steps, the headaches, the services with what comes back, the industries, the team
+  await expect(page.locator("#repair .an-walk-step")).toHaveCount(repair.steps.length);
+  await expect(page.locator("#problem .an-card")).toHaveCount(problem.headaches.length);
+  for (const [index, item] of problem.headaches.entries()) {
+    await expect(page.locator("#problem .an-card").nth(index).locator(".an-pain")).toHaveText(item.pain);
+    await expect(page.locator("#problem .an-card").nth(index).locator(".an-relief")).toHaveText(item.relief);
+  }
+  await expect(page.locator("#services .an-panel h3")).toHaveText(services.map((service) => service.name));
   for (const service of services) await expect(page.locator(`#${service.id} .an-deliverables li`)).toHaveText([...service.deliverables]);
-  await expect(page.locator("#repair .an-repair-step")).toHaveCount(repair.steps.length);
-  await expect(page.locator("#industries .an-industry h3")).toHaveText(industries.map((industry) => new RegExp(industry.name)));
+  await expect(page.locator("#industries .an-market h3")).toHaveText(industries.map((industry) => new RegExp(industry.name)));
   await expect(page.locator("#team .an-person")).toHaveCount(team.length);
-  await expect(page.locator("#contact form")).toHaveCount(1);
-  // The pictures carry the page (the lead's review of 2026-12-13): the hero's object, a photograph for every service with
-  // a line under it, one for every step of the repair and a plate for every industry. Each says what it is to a reader who
-  // cannot see it. What is in them is the pictures' own business.
+  // one form, in the sheet the page's one button opens, and not seen until it is
+  await expect(page.locator("main#main form")).toHaveCount(1);
+  await expect(workSheet(page).locator("form")).toHaveCount(1);
+  await expect(workSheet(page)).toBeHidden();
+  // The pictures carry the page (the lead's review of 2026-12-13): the first window's, the stage's object, one for every
+  // step of the repair, every headache, every service and every industry. Each says what it is to a reader who cannot
+  // see it. What is in them is the pictures' own business.
   await expect(page.locator(".an-stage .an-object")).toHaveAttribute("role", "img");
   await expect(page.locator(".an-stage .an-object")).toHaveAttribute("aria-label", hero.object);
-  const photographs = page.locator("#services figure.an-service-picture");
-  await expect(photographs).toHaveCount(services.length);
+  const said = (picture: Element) => picture.getAttribute("alt") ?? picture.getAttribute("aria-label") ?? "";
+  expect((await page.locator("#top .an-hero-film").locator("img, video").first().evaluate(said)).trim().length).toBeGreaterThan(0);
+  const panels = page.locator("#services figure.an-panel-picture");
+  await expect(panels).toHaveCount(services.length);
   for (const [index, service] of services.entries()) {
-    await expect(photographs.nth(index).locator("figcaption")).toHaveText(service.caption);
-    expect(((await photographs.nth(index).locator("img, video").first().evaluate((picture) => picture.getAttribute("alt") ?? picture.getAttribute("aria-label"))) ?? "").trim().length, service.id).toBeGreaterThan(0);
+    await expect(page.locator("#services .an-panel").nth(index).locator(".an-panel-caption")).toHaveText(service.caption);
+    expect((await panels.nth(index).locator("img, video").first().evaluate(said)).trim().length, service.id).toBeGreaterThan(0);
   }
-  await expect(page.locator("#repair figure.an-repair-picture")).toHaveCount(repair.steps.length);
-  await expect(page.locator("#repair figure.an-repair-picture").last().locator("figcaption")).toHaveText(repair.analysisNote);
-  await expect(page.locator("#industries .an-industry-picture")).toHaveCount(industries.length);
-  // nothing of the first drawing of the page: no numbered figures, no rail of plies, no line screens
-  await expect(page.locator(".an-plate, .an-rail, .an-kicker, .an-mono")).toHaveCount(0);
+  await expect(page.locator("#repair figure.an-walk-picture")).toHaveCount(repair.steps.length);
+  await expect(page.locator("#repair figure.an-walk-picture").last().locator("figcaption")).toHaveText(repair.analysisNote);
+  await expect(page.locator("#problem figure.an-card-picture")).toHaveCount(problem.headaches.length);
+  await expect(page.locator("#industries .an-market-picture")).toHaveCount(industries.length);
+  // nothing of the page's earlier drawings: no numbered figures, no rail of plies, no row of links in the header, no
+  // button in the first window, no band between the sections
+  await expect(page.locator(".an-plate, .an-rail, .an-kicker, .an-mono, .an-band, .an-nav, .an-hero-actions, .an-headache, .an-opening")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Sections" })).toHaveCount(0);
   await expect(main_(page)).not.toContainText(/\bFig\. \d/);
   // The company sells engineering now: no email list, no early access, no demo of a product, no workspace or resources on offer.
@@ -106,50 +161,79 @@ test("the home page is the company's eight sections in order, under one statemen
   expect(errors).toEqual([]);
 });
 
-test("the services and the industries stand on the photographs' own black, with soft-edged pictures, and the page comes back to its light ground after them (ADR-0228 amendment 2)", async ({ page }) => {
+test("from the first window to the industries the page stands on the pictures' black, with large pictures; after them it is the light ground again (ADR-0228 amendments 2 and 9)", async ({ page }) => {
   // The lead's second review (2026-12-14): the pictures on black sections read better than black pictures on a light
-  // ground, and should look smoother. So from the band to the industries the ground is black, the words are the light
-  // ones, and a photograph has no frame: its edges go out into the ground.
+  // ground. And the reference he gave on 2026-12-22: large rounded picture panels, a grid of markets on black.
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const BLACK = "rgb(0, 0, 0)";
-  const SNOW = "rgb(238, 240, 242)";
-  for (const id of ["services", "industries"]) {
+  for (const id of ["repair", "problem", "services", "industries"]) {
     const section = page.locator(`#${id}`);
     await expect(section, id).toHaveCSS("background-color", BLACK);
     await expect(section.locator("h2").first(), id).toHaveCSS("color", SNOW);
+    await expect(section, id).toHaveAttribute("data-an-ground", "dark");
   }
-  await expect(page.locator("#repair")).toHaveCSS("background-color", BLACK);
-  // every service's photograph lets the ground through at its four edges, and nothing else is laid over it
-  const pictures = page.locator("#services .an-service-picture .an-picture");
-  await expect(pictures).toHaveCount(services.length);
-  const masks = await pictures.evaluateAll((all) => all.map((picture) => { const style = getComputedStyle(picture); return style.maskImage || style.webkitMaskImage; }));
-  for (const mask of masks) expect((mask.match(/linear-gradient/g) ?? []).length).toBe(2);
-  // the service's words are read on black: its name in the light ink, what comes back too
-  await expect(page.locator("#services .an-service h3").first()).toHaveCSS("color", SNOW);
-  await expect(page.locator("#services .an-deliverables li").first()).toHaveCSS("color", SNOW);
-  // the industries' plates run to the window's two edges, so no render ends at an edge of its own
-  const plates = await page.locator("#industries .an-industry").evaluateAll((all) => all.map((plate) => { const box = plate.getBoundingClientRect(); return [Math.round(box.left), Math.round(box.right)]; }));
-  expect(plates[0][0]).toBe(0);
-  expect(plates[plates.length - 1][1]).toBe(await page.evaluate(() => document.documentElement.clientWidth));
-  // and the first plate's words keep the page's margin: they start where the section's title does
-  const [title, words] = await Promise.all(["#industries h2", "#industries .an-industry:first-child h3"].map((part) => page.locator(part).evaluate((element) => Math.round(element.getBoundingClientRect().left))));
-  expect(Math.abs(title - words)).toBeLessThanOrEqual(1);
+  // A service is a panel nearly as wide as the window, with round corners, and its picture fills it; its name stands at
+  // the left and what it is on a pane of glass at the right.
+  const panels = page.locator("#services .an-panel");
+  await expect(panels).toHaveCount(services.length);
+  for (const index of services.keys()) {
+    const panel = panels.nth(index);
+    await panel.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+    const [around, picture, name, more] = await Promise.all([panel, panel.locator(".an-panel-picture"), panel.locator("h3"), panel.locator(".an-panel-more")].map(async (part) => (await part.boundingBox())!));
+    expect(around.width, `panel ${index + 1}`).toBeGreaterThan(1440 * 0.94);
+    expect(around.height).toBeGreaterThan(900 * 0.7);
+    expect(Math.abs(picture.width - around.width)).toBeLessThanOrEqual(3);
+    expect(Math.abs(picture.height - around.height)).toBeLessThanOrEqual(3);
+    expect(name.x + name.width).toBeLessThan(more.x);
+    expect(more.x + more.width).toBeLessThanOrEqual(around.x + around.width);
+    expect(Number.parseFloat(await panel.evaluate((element) => getComputedStyle(element).borderTopLeftRadius))).toBeGreaterThanOrEqual(10);
+    expect(await panel.locator(".an-panel-more").evaluate((element) => { const style = getComputedStyle(element); return (style.backdropFilter || (style as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter || "").includes("blur"); })).toBe(true);
+    await expect(panel.locator("h3")).toHaveCSS("color", SNOW);
+  }
+  // The industries are three plots side by side on the black, parted by hairlines, inside the page's margins.
+  const plots = await page.locator("#industries .an-market").evaluateAll((all) => all.map((plot) => { const box = plot.getBoundingClientRect(); return { left: Math.round(box.left), right: Math.round(box.right), top: Math.round(box.top), line: getComputedStyle(plot).borderLeftWidth }; }));
+  expect(plots).toHaveLength(industries.length);
+  expect(new Set(plots.map((plot) => plot.top)).size).toBe(1);
+  expect(plots.map((plot) => plot.line)).toEqual(["0px", "1px", "1px"]);
+  const title = await page.locator("#industries h2").evaluate((element) => Math.round(element.getBoundingClientRect().left));
+  expect(Math.abs(plots[0].left - title)).toBeLessThanOrEqual(1);
+  expect(plots[plots.length - 1].right).toBeLessThanOrEqual(1440 - title + 1);
   // after the industries the ground comes back without an edge: a ramp at the section's foot, and the light sections after
   expect(await page.locator("#industries").evaluate((section) => getComputedStyle(section, "::after").backgroundImage)).toMatch(/linear-gradient/);
-  await expect(page.locator("#approach")).toHaveCSS("background-color", "rgb(246, 247, 248)");
-  await expect(page.locator("#approach h2").first()).toHaveCSS("color", "rgb(15, 17, 21)");
-  await expect(page.locator("#team h2").first()).toHaveCSS("color", "rgb(15, 17, 21)");
+  await expect(page.locator("#approach")).toHaveCSS("background-color", PAPER);
+  for (const id of ["approach", "team", "contact"]) {
+    await expect(page.locator(`#${id} h2`).first(), id).toHaveCSS("color", INK);
+    await expect(page.locator(`#${id}`), id).not.toHaveAttribute("data-an-ground", "dark");
+  }
 });
 
-test("the hero's button and the header's links take the page to their sections, and the sign in the corner is only a sign", async ({ page }) => {
+test("the first window is all picture, with the statement split across it and nothing to press; the sign in its corner is only a sign", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  // The hero has one button, to an engineer. What stood beside it is now a sign that the page goes on (the lead's review
-  // of 2026-12-14, ADR-0228 amendment 4): in the first window's bottom right corner, not a link, and no press reaches it.
-  await expect(page.locator("#top").getByRole("link")).toHaveCount(1);
+  // The picture fills the window, edge to edge, under the header.
+  const card = (await page.locator("#top .an-hero-card").boundingBox())!;
+  expect([Math.round(card.x), Math.round(card.y), Math.round(card.width), Math.round(card.height)]).toEqual([0, 0, 1440, 900]);
+  const film = page.locator("#top .an-hero-film").locator("img, video").first();
+  expect(await film.evaluate((picture) => { const box = picture.getBoundingClientRect(); return [Math.round(box.width) >= window.innerWidth, Math.round(box.height) >= window.innerHeight, getComputedStyle(picture).objectFit]; })).toEqual([true, true, "cover"]);
+  // The statement is split across it: its first words high at the left, the logo's mark between, its last low at the right.
+  await expect.poll(() => page.locator("#top .an-hero-line > span").evaluateAll((all) => all.every((line) => new DOMMatrix(getComputedStyle(line).transform).m42 === 0))).toBe(true);
+  const [first, mark, last, lede] = await Promise.all([".an-hero-a", ".an-hero-mark", ".an-hero-b", ".an-hero-lede"].map(async (part) => (await page.locator(`#top ${part}`).boundingBox())!));
+  expect(first.y).toBeGreaterThanOrEqual(76);
+  expect(first.x).toBeLessThan(1440 * 0.1);
+  expect(first.y + first.height).toBeLessThanOrEqual(mark.y + mark.height / 2);
+  expect(Math.abs(mark.x + mark.width / 2 - 720)).toBeLessThanOrEqual(2);
+  expect(last.y).toBeGreaterThanOrEqual(mark.y + mark.height / 2);
+  expect(last.x + last.width).toBeGreaterThan(1440 * 0.9);
+  expect(last.x + last.width).toBeLessThanOrEqual(1440);
+  expect(last.y + last.height).toBeLessThanOrEqual(lede.y);
+  expect(lede.y + lede.height).toBeLessThanOrEqual(900);
+  await expect(page.locator("#top h1")).toHaveCSS("color", "rgb(255, 255, 255)");
+  // Nothing in it is pressed: the page's one button is the header's (the reference of 2026-12-22).
+  await expect(page.locator("#top").locator("a, button")).toHaveCount(0);
+  // The sign that the page goes on (the lead's review of 2026-12-14, ADR-0228 amendment 4): in the first window's bottom
+  // right corner, not a link, and no press reaches it.
   const sign = page.locator(".an-stage .an-scroll");
   await expect(sign).toHaveText(hero.scroll);
   await expect(sign).toHaveAttribute("aria-hidden", "true");
@@ -160,22 +244,49 @@ test("the hero's button and the header's links take the page to their sections, 
   expect(words.x + words.width).toBeLessThanOrEqual(1440);
   expect(words.y).toBeGreaterThan(900 * 0.88);
   expect(words.y + words.height).toBeLessThanOrEqual(900);
-  const talk = page.locator("#top").getByRole("link", { name: hero.primary.label });
-  await expect(talk).toHaveAttribute("href", /#contact$/);
-  await talk.click();
-  await arrivedAt(page, "contact");
-  // the header's links and, for the contact section, its button, each from the section before it
-  const nav = page.getByRole("navigation", { name: "Main navigation" });
-  for (const item of primaryNav) {
+});
+
+test("the menu lists the page's sections on a sheet at the right, and each takes the page to its section; the footer's links do too", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const places = primaryNav.filter((item) => item.href !== "/#contact");
+  const sheet = menuSheet(page);
+  await expect(sheet).toBeHidden();
+  await expect(menuButton(page)).toHaveText(menu.open);
+  await openMenu(page);
+  await expect(menuButton(page)).toHaveText(menu.close);
+  await expect(sheet.locator(".an-menu-places a")).toHaveText(places.map((item) => item.label));
+  expect(await sheet.locator(".an-menu-places a").evaluateAll((links) => links.map((link) => link.getAttribute("href")))).toEqual(places.map((item) => item.href.slice(1)));
+  // the sheet stands at the window's right, from its top to its foot, and the page behind it is dimmed
+  await expect.poll(async () => { const box = (await sheet.boundingBox())!; return [Math.round(box.x + box.width), Math.round(box.y), Math.round(box.height)]; }).toEqual([1440, 0, 900]);
+  expect((await sheet.boundingBox())!.width).toBeLessThanOrEqual(580);
+  await expect(page.locator(".an-menu-shade")).toHaveCSS("opacity", "1");
+  // while it is open the page behind does not scroll: not under the dimmed page, not under the sheet
+  for (const x of [300, 1200]) {
+    await page.mouse.move(x, 450);
+    await page.mouse.wheel(0, 500);
+    await page.waitForTimeout(200);
+    expect(await page.evaluate(() => window.scrollY), `the wheel at ${x}`).toBe(0);
+  }
+  await menuButton(page).click();
+  await expect(sheet).toBeHidden();
+  for (const item of places) {
     const id = item.href.slice(2);
-    // the header leaves on the way down: a small move up brings it back with its links
-    await page.mouse.move(720, 500);
-    await page.mouse.wheel(0, -60);
-    const link = id === "contact" ? page.locator(".an-header > .an-cta") : nav.getByRole("link", { name: item.label, exact: true });
-    if (id === "contact") await expect(link).toHaveText(hero.primary.label);
-    await link.click();
+    await openMenu(page);
+    await sheet.getByRole("link", { name: item.label, exact: true }).click();
+    await expect(sheet, item.label).toBeHidden();
     await expect(page, item.label).toHaveURL(new RegExp(`/#${id}$`));
     await arrivedAt(page, id);
+  }
+  // the footer's, the contact section among them
+  for (const item of primaryNav) {
+    const id = item.href.slice(2);
+    await page.locator(".an-footer .an-footer-grid").getByRole("link", { name: item.label, exact: true }).click();
+    await expect(page, item.label).toHaveURL(new RegExp(`/#${id}$`));
+    await arrivedAt(page, id);
+    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+    await page.waitForTimeout(300);
   }
 });
 
@@ -186,27 +297,20 @@ async function backUp(page: Page): Promise<void> {
   await page.waitForTimeout(300);
 }
 
-test("a link in the header or the footer works a second time: a visitor who went to a section and came back up is taken there again", async ({ page }) => {
+test("a link in the menu or the footer works a second time: a visitor who went to a section and came back up is taken there again", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const sheet = menuSheet(page);
   // on the page itself each is a plain link to the place, which the browser follows as often as it is pressed
-  await expect(nav.getByRole("link", { name: "Approach", exact: true })).toHaveAttribute("href", "#approach");
-  await nav.getByRole("link", { name: "Approach", exact: true }).click();
+  await openMenu(page);
+  await expect(sheet.getByRole("link", { name: "Approach", exact: true })).toHaveAttribute("href", "#approach");
+  await sheet.getByRole("link", { name: "Approach", exact: true }).click();
   await arrivedAt(page, "approach");
   await backUp(page);
-  await nav.getByRole("link", { name: "Approach", exact: true }).click();
+  await openMenu(page);
+  await sheet.getByRole("link", { name: "Approach", exact: true }).click();
   await arrivedAt(page, "approach");
-  // the header's button too
-  await backUp(page);
-  const talk = page.locator(".an-header > .an-cta");
-  await expect(talk).toHaveAttribute("href", "#contact");
-  await talk.click();
-  await arrivedAt(page, "contact");
-  await backUp(page);
-  await talk.click();
-  await arrivedAt(page, "contact");
   // the footer's, from the page's foot
   const foot = page.locator(".an-footer").getByRole("link", { name: "Team", exact: true });
   await foot.click();
@@ -215,22 +319,92 @@ test("a link in the header or the footer works a second time: a visitor who went
   await page.waitForTimeout(300);
   await foot.click();
   await arrivedAt(page, "team");
-  // on a page kept from before the same links lead to the home page at the place
+  // on a page kept from before the same links lead to the home page at the place, and the button to its last section
   await page.goto("/library");
-  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Approach", exact: true })).toHaveAttribute("href", "/#approach");
+  await openMenu(page);
+  await expect(menuSheet(page).getByRole("link", { name: "Approach", exact: true })).toHaveAttribute("href", "/#approach");
   await expect(page.locator(".an-header > .an-cta")).toHaveAttribute("href", "/#contact");
+  await page.keyboard.press("Escape");
+  await page.locator(".an-header > .an-cta").click();
+  await expect(page).toHaveURL(/\/#contact$/);
+  await arrivedAt(page, "contact");
 });
 
-test("the hero's button works a second time too", async ({ page }) => {
+test("\"Let's work\" opens the form over the page, from the header, the menu and the page's last section; Escape, its own button and a press on the dimmed page close it", async ({ page }) => {
+  // The lead, 2026-12-22: "instead of join waitlist, will be Let's Work", of the reference's one button, which opens its
+  // form over the page.
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const talk = page.locator("#top").getByRole("link", { name: hero.primary.label });
+  const sheet = workSheet(page);
+  const talk = page.locator(".an-header > .an-cta");
+  await expect(talk).toHaveText(hero.primary.label);
+  // without the page's script it is a link to the page's last section
+  await expect(talk).toHaveAttribute("href", "#contact");
+  await expect(sheet).toBeHidden();
+  // from the keyboard: the sheet opens over the page, which stays where it is and keeps its address
+  await expect(async () => {
+    await talk.focus();
+    await page.keyboard.press("Enter");
+    await expect(sheet).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+  expect(await sheet.evaluate((dialog) => (dialog as HTMLDialogElement).open && dialog.matches(":modal"))).toBe(true);
+  expect(await page.evaluate(() => [window.scrollY, window.location.hash])).toEqual([0, ""]);
+  await expect(sheet).toHaveAccessibleName(hero.primary.label);
+  await expect(sheet.getByRole("heading", { name: hero.primary.label })).toBeVisible();
+  await expect(sheet.locator("form")).toBeVisible();
+  // two cards side by side, inside the window: a black one with what to tell us, and a white one with the form
+  const [lead, form] = await Promise.all([".an-work-lead", ".an-work-sheet"].map(async (part) => (await sheet.locator(part).boundingBox())!));
+  expect(lead.x).toBeGreaterThanOrEqual(0);
+  expect(lead.x + lead.width).toBeLessThanOrEqual(form.x);
+  expect(form.x + form.width).toBeLessThanOrEqual(1440);
+  expect(Math.max(lead.y + lead.height, form.y + form.height)).toBeLessThanOrEqual(900);
+  await expect(sheet.locator(".an-work-lead")).toHaveCSS("background-color", BLACK);
+  await expect(sheet.locator(".an-work-sheet")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  // while it is open the page behind does not scroll: not under the dimmed page, not under the cards
+  for (const x of [8, 720]) {
+    await page.mouse.move(x, 450);
+    await page.mouse.wheel(0, 600);
+    await page.waitForTimeout(200);
+    expect(await page.evaluate(() => window.scrollY), `the wheel at ${x}`).toBe(0);
+  }
+  // Escape closes it and the focus goes back to the button that opened it
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(talk).toBeFocused();
+  // a press on the button opens it, and its own button closes it
   await talk.click();
-  await arrivedAt(page, "contact");
-  await backUp(page);
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("button", { name: menu.close, exact: true }).click();
+  await expect(sheet).toBeHidden();
+  // a press on the dimmed page closes it; a press inside the cards does not
   await talk.click();
-  await arrivedAt(page, "contact");
+  await expect(sheet).toBeVisible();
+  await sheet.locator(".an-work-lead").click({ position: { x: 30, y: 30 } });
+  await expect(sheet).toBeVisible();
+  await page.mouse.click(12, 450);
+  await expect(sheet).toBeHidden();
+  // from the menu: the menu gives way to it
+  await openMenu(page);
+  const inMenu = menuSheet(page).getByRole("link", { name: hero.primary.label });
+  await expect(inMenu).toHaveAttribute("href", "#contact");
+  await inMenu.click();
+  await expect(sheet).toBeVisible();
+  await expect(menuSheet(page)).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  // from the page's last section, where the button is the page's last word; there it is a link that writes an email
+  // until the script has it
+  const call = page.locator("#contact .an-call .an-button");
+  await call.evaluate((button) => button.scrollIntoView({ block: "center", behavior: "instant" }));
+  await expect(call).toHaveText(hero.primary.label);
+  await expect(call).toHaveAttribute("href", /^mailto:/);
+  const place = await page.evaluate(() => window.scrollY);
+  expect(place).toBeGreaterThan(900);
+  await call.click();
+  await expect(sheet).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(place);
+  expect(new URL(page.url()).pathname).toBe("/");
 });
 
 test("the logo takes the home page to its top, and the address gives up the place it named", async ({ page }) => {
@@ -238,8 +412,10 @@ test("the logo takes the home page to its top, and the address gives up the plac
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#team");
   await arrivedAt(page, "team");
+  // the logo leaves on the way down: a small move up brings it back
   await page.mouse.move(720, 500);
-  await page.mouse.wheel(0, -60);
+  await wheel(page, -60);
+  await expect(page.locator(".an-header .wordmark")).toHaveCSS("opacity", "1");
   await page.locator(".an-header .wordmark").click();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page).toHaveURL(/\/$/);
@@ -257,7 +433,7 @@ test("the logo takes the home page to its top, and the address gives up the plac
   expect(new URL(page.url()).pathname).toBe("/");
 });
 
-test("the hero's object is the logo's triangle as a studio render: there from the first paint, clear of the header, and held beside the stage's words", async ({ page }) => {
+test("the stage's object is the logo's triangle as a studio render: in the page from the first paint, and in the middle of the screen the first window opens into", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -270,37 +446,29 @@ test("the hero's object is the logo's triangle as a studio render: there from th
   await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
   await expect(object.locator("canvas, video")).toHaveCount(0);
   expect(await photo.evaluate((image: HTMLImageElement) => image.naturalWidth / image.naturalHeight)).toBeCloseTo(6.1 / 5.7, 2);
-  const [around, held0] = [(await object.locator(".an-object-frame").boundingBox())!, (await photo.boundingBox())!];
-  expect(Math.abs(held0.width - around.width)).toBeLessThan(1.5);
-  expect(Math.abs(held0.height - around.height)).toBeLessThan(1.5);
-  // beside the statement, in the window, and large: it is the page's first picture
-  const [title, box] = [(await page.locator("#top h1").boundingBox())!, (await object.boundingBox())!];
-  expect(box.x).toBeGreaterThanOrEqual(title.x + title.width - 4);
-  expect(box.x + box.width).toBeLessThanOrEqual(1440);
-  expect(box.width).toBeGreaterThan(1440 * 0.4);
-  expect(box.height).toBeGreaterThan(900 * 0.6);
-  // The lead, 2026-12-14: "move the triangle down, its too close to top" and "prolly descale it too". Its frame is well
-  // under the header's bar, narrower than its column, and wholly in the window.
-  const frame = (await object.locator(".an-object-frame").boundingBox())!;
-  expect(frame.y).toBeGreaterThan(76 + 100);
-  expect(frame.y + frame.height).toBeLessThanOrEqual(900);
-  expect(frame.width).toBeLessThanOrEqual(box.width * 0.86 + 1);
-  expect(frame.x).toBeGreaterThan(box.x + 20);
-  expect(frame.x + frame.width).toBeLessThan(1440 - 20);
-  // The stage says how far the page is through it: nothing at the top, all of it at its end.
-  const through = () => stage.evaluate((element) => Number((element as HTMLElement).style.getPropertyValue("--stage-p")));
-  await expect.poll(through).toBe(0);
-  await expect(object).toBeVisible();
-  await toStage(page, 0.5);
-  await expect.poll(through).toBeGreaterThan(0.49);
-  // The triangle is the hero's alone (the lead's choice of 2026-12-14, ADR-0228 amendment 7): once the problem's black
-  // has come over the window it is taken away, and back at the hero it is there again.
-  await expect(object).toBeHidden();
-  await toStage(page, 1);
-  await expect.poll(through).toBeGreaterThan(0.99); // the window scrolls by whole pixels, so the stage's end is read to a pixel
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  await expect.poll(through).toBe(0);
-  await expect(object).toBeVisible();
+  // Under the first window it is not seen; the stage's scroll brings it in.
+  await expect(stage).toHaveAttribute("data-frame", "0");
+  await expect.poll(() => shown(page, ".an-stage .an-object")).toBe(0);
+  await toStage(page, 0.8);
+  await expect(stage).toHaveAttribute("data-frame", "1");
+  await expect.poll(() => shown(page, ".an-stage .an-object")).toBe(1);
+  await expect.poll(() => object.evaluate((element) => getComputedStyle(element).scale)).toMatch(/^(1|none)$/);
+  const [around, held] = [(await object.locator(".an-object-frame").boundingBox())!, (await photo.boundingBox())!];
+  expect(Math.abs(held.width - around.width)).toBeLessThan(1.5);
+  expect(Math.abs(held.height - around.height)).toBeLessThan(1.5);
+  // In the window's middle, clear of the header, large, and over the word: it is the screen's picture.
+  const box = (await object.boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - 720)).toBeLessThanOrEqual(2);
+  expect(box.y).toBeGreaterThanOrEqual(76);
+  expect(box.width).toBeGreaterThan(1440 * 0.3);
+  expect(box.height).toBeGreaterThan(900 * 0.4);
+  const word = (await page.locator("#name .an-name-word").boundingBox())!;
+  expect(word.y + word.height).toBeLessThanOrEqual(900);
+  expect(word.y).toBeGreaterThan(box.y + box.height * 0.6);
+  // Back at the first window it is covered again.
+  await toStage(page, 0);
+  await expect(stage).toHaveAttribute("data-frame", "0");
+  await expect.poll(() => shown(page, ".an-stage .an-object")).toBe(0);
 });
 
 test("the triangle leans to the pointer as one picture, the light goes over it with the pointer, and it never turns", async ({ page }) => {
@@ -309,6 +477,7 @@ test("the triangle leans to the pointer as one picture, the light goes over it w
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
+  const stage = page.locator(".an-stage");
   const object = page.locator(".an-stage .an-object");
   const tilt = object.locator(".an-object-tilt");
   const lean = () => object.evaluate((element) => ["--lean-x", "--lean-y"].map((name) => Number((element as HTMLElement).style.getPropertyValue(name) || 0)));
@@ -322,9 +491,11 @@ test("the triangle leans to the pointer as one picture, the light goes over it w
     await expect(light).toHaveAttribute("src", new RegExp(`^/_next/static/media/tribar-photo-${side}\\.[\\w-]+\\.webp$`));
     await expect.poll(() => light.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
   }
-  const shown = () => lights.evaluateAll((all) => Object.fromEntries(all.map((light) => [(light as HTMLElement).dataset.light, Number(getComputedStyle(light).opacity)])));
-  expect(await lean()).toEqual([0, 0]);
-  expect(await tilt.evaluate((element) => getComputedStyle(element).transform)).toMatch(/^(none|matrix3d\(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,)/);
+  const lit = () => lights.evaluateAll((all) => Object.fromEntries(all.map((light) => [(light as HTMLElement).dataset.light, Number(getComputedStyle(light).opacity)])));
+  // on the name's screen, where the triangle is seen
+  await toStage(page, 0.8);
+  await expect(stage).toHaveAttribute("data-frame", "1");
+  await expect.poll(() => stageSays(page, "--turn")).toBe(1);
   // the pointer in the window's bottom right corner: the picture leans that way, whole, and the light is there
   for (let move = 0; move < 14; move++) {
     await page.mouse.move(1380 + (move % 2), 850);
@@ -334,224 +505,190 @@ test("the triangle leans to the pointer as one picture, the light goes over it w
   expect((await lean())[1]).toBeGreaterThan(0.2);
   expect(Math.abs(await tilt.evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).m13))).toBeGreaterThan(0.005);
   expect(await flatTurn()).toBeLessThan(0.5);
-  await expect.poll(async () => (await shown()).right).toBeGreaterThan(0.25);
-  let light = await shown();
+  await expect.poll(async () => (await lit()).right).toBeGreaterThan(0.25);
+  let light = await lit();
   expect(light.down).toBeGreaterThan(0.15);
   // the top left corner: the light has crossed to the other side
   for (let move = 0; move < 30; move++) {
     await page.mouse.move(40 + (move % 2), 60);
     await page.waitForTimeout(60);
   }
-  await expect.poll(async () => (await shown()).left).toBeGreaterThan(0.25);
-  light = await shown();
+  await expect.poll(async () => (await lit()).left).toBeGreaterThan(0.25);
+  light = await lit();
   expect(light.up).toBeGreaterThan(0.15);
   expect(light.right).toBe(0);
   expect(light.down).toBe(0);
   // left alone the picture settles back into the logo, and the light only wanders a little
   await expect.poll(lean, { timeout: 8_000 }).toEqual([0, 0]);
-  for (const share of Object.values(await shown())) expect(share).toBeLessThanOrEqual(0.4);
-  // The light is drawn only while the triangle is seen: under the black of the stage's later frames nothing is asked of
-  // it, and back at the hero it goes on again.
-  await toStage(page, 0.5);
-  await expect(object).toBeHidden();
-  expect(await flatTurn()).toBeLessThan(0.5);
+  for (const share of Object.values(await lit())) expect(share).toBeLessThanOrEqual(0.4);
+  // The light is drawn only while the triangle is seen: under the first window nothing is asked of it, and back on the
+  // name's screen it goes on again.
   await toStage(page, 0);
-  await expect(object).toBeVisible();
+  await expect(stage).toHaveAttribute("data-frame", "0");
+  await expect.poll(() => stageSays(page, "--turn")).toBe(0);
+  expect(await flatTurn()).toBeLessThan(0.5);
+  await toStage(page, 0.8);
+  await expect.poll(() => stageSays(page, "--turn")).toBe(1);
   for (let move = 0; move < 14; move++) {
     await page.mouse.move(1380 + (move % 2), 850);
     await page.waitForTimeout(60);
   }
-  await expect.poll(async () => (await shown()).right).toBeGreaterThan(0.25);
+  await expect.poll(async () => (await lit()).right).toBeGreaterThan(0.25);
 });
 
-/** The page is taken to a share of the way through the first stage, in one move. */
-const toStage = (page: Page, share: number) =>
-  page.locator(".an-stage").evaluate((stage, share) => {
-    const span = (stage as HTMLElement).offsetHeight - window.innerHeight;
-    window.scrollTo({ top: Math.round((stage as HTMLElement).offsetTop + span * share), behavior: "instant" });
-  }, share);
-/** How much of an element is drawn: its own opacity times every opacity over it. */
-const shown = (page: Page, part: string) =>
-  page.locator(part).first().evaluate((element) => {
-    let seen = 1;
-    for (let at: Element | null = element; at; at = at.parentElement) seen *= Number(getComputedStyle(at).opacity);
-    return seen;
-  });
-
-test("the first stage is held, not scrolled like an article: the hero gives way to the problem's statement and that to its lines, one at a time, in place, each on black with a picture of its own", async ({ page }) => {
-  // The lead's review of 2026-12-14 (ADR-0228 amendment 4): a transition between the first two, not one long page. And
-  // his choice of the same day for what stands beside the problem, "A picture for each problem": "Each problem brings
-  // its own photo or loop on the right. That screen fades to black, because the pictures sit on black, and the triangle
-  // stays in the hero only." (amendment 7.)
+test("the first stage is held, not scrolled like an article: the first window's picture draws in to where the triangle stands, the triangle is there in its place, and the name's words come in under it", async ({ page }) => {
+  // The lead's review of 2026-12-14 (ADR-0228 amendment 4): a transition between the first two, not one long page. And the
+  // reference he gave on 2026-12-22, where the first picture shrinks away and the mark stands where it went (amendment 9).
   await seenOpening(page);
   const errors = problems(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const stage = page.locator(".an-stage");
+  const card = page.locator("#top .an-hero-card");
+  const tops = () => Promise.all(["#top", "#name", ".an-stage-pin"].map((part) => page.locator(part).evaluate((element) => Math.round(element.getBoundingClientRect().top))));
+  const words = () => page.locator("#name .an-name-words > *").evaluateAll((all) => all.map((word) => Number(getComputedStyle(word).opacity)));
+  // The first window stands: its picture fills the window, the statement is read, and nothing of the name's screen is seen.
   await expect(stage).toHaveAttribute("data-frame", "0");
-  // The hero stands and the problem's words are not seen, though they are in the window: nothing has scrolled.
-  await expect.poll(() => shown(page, "#top h1")).toBe(1);
-  await expect.poll(() => shown(page, "#an-problem-title")).toBe(0);
-  for (const line of await page.locator("#problem .an-headache-words").all()) await expect(line).toHaveCSS("opacity", "0");
-  // the problem lies over the window, clear: the page's grey and the triangle are what is seen, and none of its pictures
-  const ground = page.locator("#problem");
-  const figures = page.locator("#problem .an-problem-figure");
-  await expect(figures).toHaveCount(problem.headaches.length + 1);
-  /** Which of the problem's pictures are seen, in the page's order: the statement's, then each line's. */
-  const pictured = () => figures.evaluateAll((all) => all.map((figure) => Number(getComputedStyle(figure).opacity) === 1));
-  const unpictured = () => figures.evaluateAll((all) => all.map((figure) => Number(getComputedStyle(figure).opacity) === 0));
-  await expect(ground).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(page.locator(".an-stage .an-object")).toBeVisible();
-  await expect.poll(unpictured).toEqual([true, true, true, true, true]);
-  const tops = () => Promise.all(["#top", "#problem", ".an-stage .an-object"].map((part) => page.locator(part).evaluate((element) => Math.round(element.getBoundingClientRect().top))));
+  await expect.poll(() => stageSays(page, "--shut")).toBe(0);
+  await expect.poll(() => shown(page, "#top .an-hero-a")).toBe(1);
+  expect(await words()).toEqual([0, 0, 0]);
+  expect(await shown(page, ".an-stage .an-object")).toBe(0);
   expect(await tops()).toEqual([0, 0, 0]);
-  // the hero's button is the one that takes a press while the hero stands
-  expect(await page.locator("#top .an-hero-actions .an-button").evaluate((button) => { const box = button.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest("a") === button; })).toBe(true);
+  expect((await card.boundingBox())!.width).toBe(1440);
 
-  // A little of the scroll, and the statement stands where the hero stood. The window has not moved off the stage.
-  await toStage(page, 0.25);
+  // A third of the way: the window has not moved off the stage, the picture has drawn in toward where the triangle
+  // stands, and the statement has gone from it.
+  await toStage(page, 0.3);
+  await expect.poll(async () => Math.abs((await stageSays(page, "--shut")) - 0.61)).toBeLessThan(0.02);
+  expect(await tops()).toEqual([0, 0, 0]);
+  await expect(stage).toHaveAttribute("data-frame", "0");
+  await expect.poll(() => shown(page, "#top .an-hero-a")).toBe(0);
+  await expect.poll(() => shown(page, ".an-stage .an-scroll")).toBe(0);
+  const drawn = (await card.boundingBox())!;
+  expect(Math.abs(drawn.width - 1440 * (1 - 0.61 * 0.86))).toBeLessThan(40);
+  expect(Math.abs(drawn.x + drawn.width / 2 - 720)).toBeLessThanOrEqual(2);
+  const middle = await stage.evaluate((element) => Number.parseFloat((element as HTMLElement).style.getPropertyValue("--object-y")));
+  expect(middle).toBeGreaterThan(150);
+  expect(middle).toBeLessThan(500);
+  expect(drawn.y).toBeLessThanOrEqual(middle);
+  expect(drawn.y + drawn.height).toBeGreaterThanOrEqual(middle);
+  expect(Number.parseFloat(await card.evaluate((element) => getComputedStyle(element).borderTopLeftRadius))).toBeGreaterThan(0);
+
+  // Half way: the picture is a small card inside the triangle's own place, and going; the triangle is coming.
+  await toStage(page, 0.5);
+  await expect.poll(() => stageSays(page, "--shut")).toBe(1);
+  const small = (await card.boundingBox())!;
+  const object = (await page.locator(".an-stage .an-object").boundingBox())!;
+  expect(Math.abs(small.width - 1440 * 0.14)).toBeLessThan(3);
+  expect(small.x).toBeGreaterThanOrEqual(object.x);
+  expect(small.x + small.width).toBeLessThanOrEqual(object.x + object.width);
+  expect(small.y).toBeGreaterThanOrEqual(object.y);
+  expect(small.y + small.height).toBeLessThanOrEqual(object.y + object.height);
+  await expect.poll(() => shown(page, ".an-stage .an-object")).toBeGreaterThan(0.6);
+  expect(await shown(page, "#top .an-hero-card")).toBeLessThan(0.05);
+  expect(await words()).toEqual([0, 0, 0]);
+
+  // Further: the name's screen, on the page's own grey, with the word and what it means risen in under the triangle.
+  await toStage(page, (STAGE.words + 1) / 2);
   await expect(stage).toHaveAttribute("data-frame", "1");
-  await expect.poll(() => shown(page, "#top h1")).toBe(0);
-  await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
-  await expect.poll(() => shown(page, "#problem .an-problem-say .an-lede")).toBe(1);
+  await expect.poll(words).toEqual([1, 1, 1]);
+  await expect.poll(() => shown(page, ".an-stage .an-object")).toBe(1);
+  await expect(card).toBeHidden();
   expect(await tops()).toEqual([0, 0, 0]);
-  await expect(page.locator(".an-stage .an-scroll")).toHaveCSS("opacity", "0");
-  for (const line of await page.locator("#problem .an-headache-words").all()) await expect(line).toHaveCSS("opacity", "0");
-  // the screen has gone to black, the words are the light ones, and the triangle has gone with the hero
-  await expect(ground).toHaveCSS("background-color", "rgb(0, 0, 0)");
-  await expect(page.locator("#an-problem-title")).toHaveCSS("color", "rgb(238, 240, 242)");
-  await expect(page.locator(".an-stage .an-object")).toBeHidden();
-  // the statement's picture stands at the right, in the window under the header, and the statement is beside it
-  await expect.poll(pictured).toEqual([true, false, false, false, false]);
-  /** A picture of the problem is one of the build's own, loaded, and stands whole in the window at the right of `words`. */
-  const beside = async (index: number, words: string, file: string) => {
-    const image = figures.nth(index).locator("img");
-    await expect(image).toHaveAttribute("src", new RegExp(`^/_next/static/media/${file}\\.[\\w-]+\\.webp$`));
-    await expect.poll(() => image.evaluate((picture: HTMLImageElement) => picture.complete && picture.naturalWidth > 0)).toBe(true);
-    const [text, picture] = [(await page.locator(words).boundingBox())!, (await figures.nth(index).locator(".an-picture").boundingBox())!];
-    expect(text.x + text.width, `${file}: the words end where the picture's room begins`).toBeLessThanOrEqual(picture.x + 1);
-    expect(picture.y).toBeGreaterThanOrEqual(76);
-    expect(picture.y + picture.height).toBeLessThanOrEqual(900);
-    expect(picture.x + picture.width).toBeLessThanOrEqual(1440);
-    expect(picture.width, `${file} is large: it has the window's right half`).toBeGreaterThan(1440 * 0.45);
-    expect(picture.height).toBeGreaterThan(900 * 0.5);
-  };
-  await beside(0, "#problem .an-problem-words", "problem-direction");
-  const title = (await page.locator("#an-problem-title").boundingBox())!;
-  expect(title.y).toBeGreaterThan(76);
-  expect(title.y + title.height).toBeLessThan(900);
-
-  // Further, and the lines take the statement's place, in the page's order, and one stands at a time (the lead,
-  // 2026-12-14, of the four together: "theres just too much text here"; ADR-0228 amendment 5).
-  const lines = page.locator("#problem .an-headache-words");
-  await expect(lines).toHaveCount(problem.headaches.length);
-  const files = { damage: "problem-damage", indication: "problem-indication", waiting: "problem-waiting", defend: "micrograph-wide" } as const;
-  const risen = () => lines.evaluateAll((all) => all.map((line) => Number(getComputedStyle(line).opacity) === 1));
-  const gone = () => lines.evaluateAll((all) => all.map((line) => Number(getComputedStyle(line).opacity) === 0));
-  const dots = page.locator("#problem .an-problem-count > span");
-  await expect(dots).toHaveCount(problem.headaches.length);
-  const places: number[] = [];
-  for (const [index, share] of [0.35, 0.53, 0.7, 0.9].entries()) {
-    await toStage(page, share);
-    await expect(stage).toHaveAttribute("data-frame", "2");
-    const standing = problem.headaches.map((_, line) => line === index);
-    await expect.poll(risen, { message: `line ${index + 1} stands` }).toEqual(standing);
-    await expect.poll(gone, { message: `and the other lines are not seen` }).toEqual(standing.map((stands) => !stands));
-    await expect.poll(() => shown(page, "#an-problem-title")).toBe(0);
-    expect(await tops()).toEqual([0, 0, 0]);
-    // it is in the window, under the header and beside the object, where the line before it stood
-    const line = lines.nth(index);
-    await expect(line).toContainText(problem.headaches[index].pain);
-    await expect(line).toContainText(problem.headaches[index].relief);
-    await expect.poll(() => line.evaluate((element) => new DOMMatrix(getComputedStyle(element).transform).m42)).toBe(0);
-    const box = (await line.boundingBox())!;
-    expect(box.y).toBeGreaterThan(76);
-    expect(box.y + box.height).toBeLessThanOrEqual(900);
-    places.push(Math.round(box.y));
-    // its own picture is the one that is seen, beside it, on the black
-    await expect(ground).toHaveCSS("background-color", "rgb(0, 0, 0)");
-    await expect.poll(pictured, { message: `picture ${index + 1} stands` }).toEqual([false, ...standing]);
-    await expect.poll(unpictured, { message: `and no other picture is seen` }).toEqual([true, ...standing.map((stands) => !stands)]);
-    await beside(index + 1, `#problem .an-headache:nth-child(${index + 1}) .an-headache-words`, files[problem.headaches[index].picture]);
-    // and the dot for it is the one in ink
-    await expect.poll(() => dots.evaluateAll((all) => all.map((dot) => Number(getComputedStyle(dot).opacity) === 1))).toEqual(standing);
-  }
-  expect(new Set(places).size, "every line stands at the same height").toBe(1);
+  await expect(page.locator("#name .an-name-word")).toHaveCSS("color", INK);
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(209, 213, 219)");
+  // behind the triangle, the lines of a stress field in the scale's colours: a decoration, hidden from a reader
+  await expect(page.locator("#name .an-name-field")).toHaveAttribute("aria-hidden", "true");
+  expect(await page.locator("#name .an-name-field").evaluate((element) => getComputedStyle(element).backgroundImage)).toMatch(/radial-gradient/);
 
   // Back up, and the frames come back the way they went.
-  await toStage(page, 0.25);
-  await expect(stage).toHaveAttribute("data-frame", "1");
-  await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
-  await expect.poll(gone).toEqual([true, true, true, true]);
+  await toStage(page, 0.3);
+  await expect(stage).toHaveAttribute("data-frame", "0");
+  await expect.poll(words).toEqual([0, 0, 0]);
   await toStage(page, 0);
-  await expect(stage).toHaveAttribute("data-frame", "0");
-  await expect.poll(() => shown(page, "#top h1")).toBe(1);
-  await expect.poll(() => shown(page, "#an-problem-title")).toBe(0);
-  await expect(ground).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(page.locator(".an-stage .an-object")).toBeVisible();
-  await expect.poll(unpictured).toEqual([true, true, true, true, true]);
-
-  // The keyboard never lands on a button that is not seen: from the lines, the focus on the hero's button brings the hero back.
-  await toStage(page, 0.9);
-  await expect(stage).toHaveAttribute("data-frame", "2");
-  await page.locator("#top .an-hero-actions .an-button").focus();
-  await expect(stage).toHaveAttribute("data-frame", "0");
-  await expect.poll(() => shown(page, "#top h1")).toBe(1);
+  await expect.poll(() => stageSays(page, "--shut")).toBe(0);
+  await expect.poll(() => shown(page, "#top .an-hero-a")).toBe(1);
+  await expect.poll(async () => (await card.boundingBox())!.width).toBe(1440);
   expect(errors).toEqual([]);
 });
 
-test("the bar that comes back on the way up is black over the page's black grounds and the logo's grey over the light ones", async ({ page }) => {
-  // The lead's review of 2026-12-14 (ADR-0228 amendment 4).
+test("the header has no bar on the public page: its logo and controls take the light ink over the dark grounds and the dark ink over the light ones", async ({ page }) => {
+  // The lead's review of 2026-12-14 (ADR-0228 amendment 4) asked for a black bar over the black sections; since the
+  // reference of 2026-12-22 the header has no bar at all (amendment 9), and it is its ink that follows the ground.
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const header = page.locator(".an-header");
-  /** The page is put a little under a section's top and moved up by the wheel, as a visitor does, so the bar comes back over it. */
-  const backOver = async (id: string) => {
-    await page.locator(`#${id}`).evaluate((section) => window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY + 600, behavior: "instant" }));
-    await page.mouse.move(720, 500);
-    await page.mouse.wheel(0, -60);
-    await expect(header).toHaveAttribute("data-scroll", "shown");
-  };
-  // Over the held stage the bar is the logo's grey while the hero stands and black once the problem's black has come
-  // (ADR-0228 amendment 7): the stage's frame is read from the scroll, as the stage reads it.
-  const backOnStage = async (share: number) => {
-    await toStage(page, share);
-    await page.mouse.move(720, 500);
-    await page.mouse.wheel(0, -40);
-    await expect(header).toHaveAttribute("data-scroll", "shown");
-  };
-  await backOnStage(0.06);
-  await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "0");
-  await expect(header).not.toHaveAttribute("data-ground", "dark");
-  await backOnStage(0.25);
-  await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "1");
-  await expect(header).toHaveAttribute("data-ground", "dark");
-  await backOnStage(0.7);
-  await expect(header).toHaveAttribute("data-ground", "dark");
-  // the band comes out of that black, so the bar is black from the band's top
-  await page.locator(".an-band").evaluate((band) => window.scrollTo({ top: band.getBoundingClientRect().top + window.scrollY + 60, behavior: "instant" }));
-  await page.mouse.wheel(0, -40);
-  await expect(header).toHaveAttribute("data-scroll", "shown");
-  await expect(header).toHaveAttribute("data-ground", "dark");
-  await backOver("services");
-  await expect(header).toHaveAttribute("data-ground", "dark");
-  await expect(header).toHaveCSS("background-color", "rgba(0, 0, 0, 0.84)");
-  await expect(header.locator(".wordmark")).toHaveCSS("color", "rgb(238, 240, 242)");
-  await expect(header.getByRole("link", { name: "Services", exact: true })).toHaveCSS("color", "rgb(238, 240, 242)");
-  // the button is turned over: light, with the ink's words
+  const logo = header.locator(".wordmark");
   const button = header.locator("> .an-cta");
-  await expect(button).toHaveCSS("background-color", "rgb(238, 240, 242)");
-  await expect(button).toHaveCSS("color", "rgb(15, 17, 21)");
-  await backOver("industries");
-  await expect(header).toHaveAttribute("data-ground", "dark");
-  await backOver("approach");
-  await expect(header).not.toHaveAttribute("data-ground", "dark");
-  await expect(header).toHaveCSS("background-color", "rgba(209, 213, 219, 0.86)");
-  await expect(header.locator(".wordmark")).toHaveCSS("color", "rgb(15, 17, 21)");
-  await expect(button).toHaveCSS("background-color", "rgb(15, 17, 21)");
-  await backOver("team");
-  await expect(header).not.toHaveAttribute("data-ground", "dark");
+  await expect(header).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const light = async (where: string) => {
+    await expect(header, where).toHaveAttribute("data-ground", "dark");
+    await expect(logo, where).toHaveCSS("color", SNOW);
+    await expect(menuButton(page), where).toHaveCSS("color", SNOW);
+    // the button is turned over: light, with the ink's words
+    await expect(button, where).toHaveCSS("background-color", PAPER);
+    await expect(button, where).toHaveCSS("color", INK);
+  };
+  const dark = async (where: string) => {
+    await expect(header, where).not.toHaveAttribute("data-ground", "dark");
+    await expect(logo, where).toHaveCSS("color", INK);
+    await expect(menuButton(page), where).toHaveCSS("color", INK);
+    await expect(button, where).toHaveCSS("background-color", INK);
+    await expect(button, where).toHaveCSS("color", PAPER);
+  };
+  // Over the first window's picture it is the light ink; once the picture has drawn in from under it, the dark.
+  await light("the first window");
+  await toStage(page, 0.3);
+  await dark("the stage, once the picture has drawn in");
+  await toStage(page, 0.8);
+  await dark("the name's screen");
+  await toStage(page, 0);
+  await light("the first window again");
+  /** The page is put a little under a section's top. */
+  const over = (id: string) => page.locator(`#${id}`).evaluate((section) => window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY + 300, behavior: "instant" }));
+  for (const id of ["repair", "problem", "services", "industries"]) {
+    await over(id);
+    await light(id);
+  }
+  for (const id of ["approach", "team", "contact"]) {
+    await over(id);
+    await dark(id);
+  }
+  // through all of it the header has stayed where it is, with no ground of its own
+  await expect(header).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  expect(await header.evaluate((element) => [getComputedStyle(element).position, Math.round(element.getBoundingClientRect().top)])).toEqual(["fixed", 0]);
+});
+
+test("the page's one colour is an analysis's scale, and it is only ever a line: under a title's last words, along the button's foot", async ({ page }) => {
+  // The lead, 2026-12-22: "for our color, instead of blue, lets use the spectrum as seen in stress analysis", and of how
+  // loud: "I dont want it to be too strong and bold".
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const title = page.locator("#an-services-title");
+  await title.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+  await expect(title).toHaveAttribute("data-in", "");
+  const run = title.locator(".an-accent-run");
+  await expect(run).toHaveText(servicesIntro.accent);
+  // the words themselves are the title's ink, whole; the scale is a thin line under them, drawn in after they are
+  const line = () => run.evaluate((element) => { const style = getComputedStyle(element); return { image: style.backgroundImage, size: style.backgroundSize, repeat: style.backgroundRepeat, fill: style.webkitTextFillColor, colour: style.color, tall: element.getBoundingClientRect().height }; });
+  await expect.poll(async () => (await line()).size.split(" ")[0]).toBe("100%");
+  const drawn = await line();
+  expect(drawn.image).toMatch(/^linear-gradient\(90deg, rgb\(142, 77, 242\) 0%.*rgb\(207, 61, 44\) 100%\)$/);
+  expect(drawn.repeat).toBe("no-repeat");
+  expect(drawn.colour).toBe(SNOW);
+  expect(drawn.fill).toBe(SNOW);
+  const thick = Number.parseFloat(drawn.size.split(" ")[1]);
+  expect(thick).toBeGreaterThanOrEqual(2);
+  expect(thick).toBeLessThanOrEqual(4);
+  expect(thick).toBeLessThan(drawn.tall * 0.1);
+  // the header's button: solid, with the scale along its foot, two pixels of it
+  const foot = await page.locator(".an-header > .an-cta").evaluate((button) => { const style = getComputedStyle(button, "::after"); return { image: style.backgroundImage, tall: style.height }; });
+  expect(foot.image).toMatch(/linear-gradient\(90deg, rgb\(142, 77, 242\)/);
+  expect(foot.tall).toBe("2px");
+  // and nothing on the page is the blue it had
+  expect(await page.evaluate(() => [...document.querySelectorAll("body *")].filter((element) => { const style = getComputedStyle(element); return [style.color, style.backgroundColor, style.borderTopColor].includes("rgb(20, 24, 240)"); }).length)).toBe(0);
 });
 
 test("text comes in: the statement line by line when the page opens, a section's title word by word when it enters the window", async ({ page }) => {
@@ -592,19 +729,19 @@ test("a refresh draws no word before its turn: the words wait from the first pai
   const root = page.locator("html");
   await expect(root).toHaveClass(/(^| )an-js( |$)/);
   expect(await root.getAttribute("data-an-live")).toBeNull();
-  // the hero stands, and the problem's words, which share its place on a wide window, are not drawn over it
-  await expect.poll(() => shown(page, "#top h1")).toBe(1);
-  expect(await shown(page, "#an-problem-title")).toBe(0);
-  for (const line of await page.locator("#problem .an-headache-words").all()) await expect(line).toHaveCSS("opacity", "0");
-  // nor its black ground, nor any of its pictures (amendment 7)
-  await expect(page.locator("#problem")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  for (const figure of await page.locator("#problem .an-problem-figure").all()) await expect(figure).toHaveCSS("opacity", "0");
+  // the first window stands, and the name's screen, which shares its place on a wide window, is not drawn under it
+  await expect.poll(() => shown(page, "#top .an-hero-a")).toBe(1);
+  const name = () => page.locator("#name .an-name-words > *").evaluateAll((all) => all.map((word) => Number(getComputedStyle(word).opacity)));
+  expect(await name()).toEqual([0, 0, 0]);
+  expect(await shown(page, ".an-stage .an-object")).toBe(0);
+  expect(await page.locator(".an-stage-pin").evaluate((pin) => getComputedStyle(pin).position)).toBe("sticky");
   expect(await page.locator("#an-services-title .an-word > span").first().evaluate((word) => new DOMMatrix(getComputedStyle(word).transform).m42)).toBeGreaterThan(10);
   // If the script never comes, nothing stays hidden: after a wait the page is the plain one, every word in a plain run.
   await expect(root).not.toHaveClass(/an-js/, { timeout: 12_000 });
-  await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
-  for (const line of await page.locator("#problem .an-headache-words").all()) await expect(line).toHaveCSS("opacity", "1");
-  for (const figure of await page.locator("#problem .an-problem-figure").all()) await expect(figure).toHaveCSS("opacity", "1");
+  expect(await page.locator(".an-stage-pin").evaluate((pin) => getComputedStyle(pin).position)).not.toBe("sticky");
+  await expect.poll(name).toEqual([1, 1, 1]);
+  await expect.poll(() => shown(page, ".an-stage .an-object")).toBe(1);
+  expect(await page.locator("#an-services-title .an-word > span").first().evaluate((word) => getComputedStyle(word).transform)).toBe("none");
 });
 
 test("the page's own script takes the words' entrance over and leaves the mark that hides them in place", async ({ page }) => {
@@ -615,8 +752,8 @@ test("the page's own script takes the words' entrance over and leaves the mark t
   await expect(root).toHaveAttribute("data-an-live", "");
   await expect(root).toHaveClass(/(^| )an-js( |$)/);
   await expect(root).not.toHaveClass(/an-arming/);
-  // refreshed in the middle of the stage, the frame that stands there is drawn and the hero's sign is not
-  await toStage(page, 0.2);
+  // refreshed in the middle of the stage, the frame that stands there is drawn and the first window's sign is not
+  await toStage(page, 0.8);
   await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "1");
   const place = await page.evaluate(() => window.scrollY);
   // A browser puts a refreshed page back where it was. WebKit as the checks run it did not (2026-12-14, on ff3fcda and
@@ -646,9 +783,9 @@ test("the page's own script takes the words' entrance over and leaves the mark t
       return `at ${Math.round(window.scrollY)} for ${Math.round(was)}, frame ${frame}; seen: ${(window as unknown as { placesSeen?: string[] }).placesSeen?.join(", ")}`;
     }, place);
   await expect.poll(after).toBe("in place, frame 1");
-  await expect.poll(() => shown(page, "#an-problem-title")).toBe(1);
-  await expect.poll(() => shown(page, "#top .an-hero-inner")).toBe(0);
-  await expect(page.locator(".an-stage .an-scroll")).toHaveCSS("opacity", "0");
+  await expect.poll(() => shown(page, "#name .an-name-word")).toBe(1);
+  await expect.poll(() => shown(page, "#top .an-hero-card")).toBe(0);
+  await expect.poll(() => shown(page, ".an-stage .an-scroll")).toBe(0);
 });
 
 test("the logo's triangle and its name stand a little apart in the header", async ({ page }) => {
@@ -663,66 +800,161 @@ test("the logo's triangle and its name stand a little apart in the header", asyn
   expect(gap).toBeLessThanOrEqual(mark.height * 0.55);
 });
 
-test("the repair plays with the scroll: the section holds the window, the step in play is the open one, and a press on a step goes to it", async ({ page }) => {
+test("the repair plays with the scroll: the section holds the window, its photographs fill it, the step in play is the one set large, and a press on a step goes to it", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const track = page.locator("#repair .an-repair-track");
+  const track = page.locator("#repair .an-walk-track");
   await expect(track).toHaveAttribute("data-live", "");
-  const steps = page.locator("#repair .an-repair-step");
+  const steps = page.locator("#repair .an-walk-step");
   const playing = () => steps.evaluateAll((all) => all.map((step, index) => (step.hasAttribute("data-on") ? index : -1)).filter((index) => index >= 0));
-  // at the section's top the first step plays, alone, and its picture is the one shown. The track's top falls between two
-  // pixels (5362.81 at this width) and WebKit scrolls to the whole pixel below, which is 0.8 px short of the track: the
-  // stage is then not yet held and reads 1. So the window is put on the first whole pixel inside the track, in every browser.
+  // At the section's top the first step plays, alone, and its picture is the one shown. A track's top can fall between
+  // two pixels and WebKit scrolls to the whole pixel below, short of the track: the stage is then not yet held. So the
+  // window is put on the first whole pixel inside the track, in every browser.
   await track.evaluate((element) => window.scrollTo({ top: Math.ceil(element.getBoundingClientRect().top + window.scrollY), behavior: "instant" }));
   await expect.poll(playing).toEqual([0]);
-  await expect(page.locator("#repair .an-repair-picture[data-on]")).toHaveCount(1);
+  await expect(track).toHaveAttribute("data-step", "0");
+  await expect(page.locator("#repair .an-walk-picture[data-on]")).toHaveCount(1);
   await expect(steps.nth(0).getByRole("button")).toHaveAttribute("aria-current", "step");
-  // the stage fills the window and stays in it while the track passes
-  const stage = page.locator("#repair .an-repair-stage");
+  // the stage fills the window and stays in it while the track passes, and the photograph fills the stage
+  const stage = page.locator("#repair .an-walk-stage");
   expect(await stage.evaluate((element) => { const box = element.getBoundingClientRect(); return [Math.round(box.top), Math.round(box.height) >= window.innerHeight - 1]; })).toEqual([0, true]);
+  const picture = (await page.locator("#repair .an-walk-picture[data-on]").boundingBox())!;
+  expect([Math.round(picture.x), Math.round(picture.y), Math.round(picture.width), Math.round(picture.height)]).toEqual([0, 0, 1440, 900]);
+  // the step in play has its name set large, and what it is stands on a pane of glass at the window's right
+  const sizes = () => steps.locator("h3").evaluateAll((all) => all.map((name) => Number.parseFloat(getComputedStyle(name).fontSize)));
+  await expect.poll(async () => { const now = await sizes(); return now[0] > 2 * now[1]; }).toBe(true);
+  const glass = steps.nth(0).locator("p");
+  await expect(glass).toContainText(repair.steps[0].text);
+  await expect.poll(() => glass.evaluate((element) => Number(getComputedStyle(element).opacity))).toBe(1);
+  const pane = (await glass.boundingBox())!;
+  expect(pane.x).toBeGreaterThan(1440 * 0.6);
+  expect(pane.x + pane.width).toBeLessThanOrEqual(1440);
+  for (const other of [1, 2, 3, 4]) await expect(steps.nth(other).locator("p")).toHaveCSS("opacity", "0");
+  // the ring round the step's number fills as the step plays
+  const through = () => track.evaluate((element) => Number((element as HTMLElement).style.getPropertyValue("--step-p")));
+  const before = await through();
+  await wheel(page, 200);
+  await expect.poll(through).toBeGreaterThan(before);
+  await expect.poll(playing).toEqual([0]);
   // a press on a later step takes the page to where it plays
   const last = repair.steps.length - 1;
   await steps.nth(last).getByRole("button", { name: repair.steps[last].name }).click();
   await expect.poll(playing).toEqual([last]);
   expect(await stage.evaluate((element) => Math.round(element.getBoundingClientRect().top))).toBe(0);
-  await expect(page.locator("#repair .an-repair-picture").nth(last)).toHaveAttribute("data-on", "");
+  await expect(page.locator("#repair .an-walk-picture").nth(last)).toHaveAttribute("data-on", "");
+  // over the last photograph the analysis is drawn, and the note says it is one
+  await expect(page.locator("#repair .an-walk-picture").nth(last).locator("img.an-walk-analysis")).toHaveCount(1);
+  await expect(page.locator("#repair .an-walk-picture").nth(last).locator("figcaption")).toBeVisible();
   // and the scroll back up plays it backwards
   await steps.nth(1).getByRole("button", { name: repair.steps[1].name }).click();
   await expect.poll(playing).toEqual([1]);
 });
 
-test("an industry's plate opens under the pointer, at a press and at the keyboard's focus, one at a time", async ({ page }) => {
+test("the problem's headaches are cards, one at a time: they turn by themselves, a pointer over them or the focus inside holds the one that stands, and a dot or the button picks one", async ({ page }) => {
+  // The lead, 2026-12-14, of the four together: "theres just too much text here" (ADR-0228 amendment 5), and his choice
+  // of the same day, "A picture for each problem" (amendment 7).
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const plates = page.locator("#industries .an-industry");
-  await plates.first().scrollIntoViewIfNeeded();
-  const open = () => plates.evaluateAll((all) => all.map((plate, index) => (plate.hasAttribute("data-on") ? index : -1)).filter((index) => index >= 0));
-  await expect.poll(open).toEqual([0]);
-  await expect(plates.nth(0).getByRole("button")).toHaveAttribute("aria-expanded", "true");
-  // a press on the second's name
-  await plates.nth(1).getByRole("button", { name: industries[1].name }).click();
-  await expect.poll(open).toEqual([1]);
-  await expect(plates.nth(1).getByRole("button")).toHaveAttribute("aria-expanded", "true");
-  await expect(plates.nth(0).getByRole("button")).toHaveAttribute("aria-expanded", "false");
-  await expect(plates.nth(1).locator(".an-industry-more")).toContainText(industries[1].text);
-  // the open plate is the wide one
-  const widths = await plates.evaluateAll((all) => all.map((plate) => plate.getBoundingClientRect().width));
-  await expect.poll(async () => { const now = await plates.evaluateAll((all) => all.map((plate) => plate.getBoundingClientRect().width)); return now[1] > now[0] * 1.5 && now[1] > now[2] * 1.5; }).toBe(true);
-  expect(widths).toHaveLength(industries.length);
-  // the keyboard: the focus on the third's name opens it
-  await plates.nth(2).getByRole("button").focus();
-  await expect.poll(open).toEqual([2]);
+  const box = page.locator("#problem .an-cards-box");
+  await expect(box).toHaveAttribute("data-live", "");
+  const cards = box.locator(".an-card");
+  const standing = () => cards.evaluateAll((all) => all.map((card, index) => (card.hasAttribute("data-on") ? index : -1)).filter((index) => index >= 0));
+  const ring = () => box.evaluate((element) => Number((element as HTMLElement).style.getPropertyValue("--turn-p") || 0));
+  await expect.poll(standing).toEqual([0]);
+  // out of the window nothing turns
+  expect(await ring()).toBe(0);
+  await box.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+  // the card that stands is the one that is seen, whole in the window, with its picture behind its words; the others are
+  // not seen and are kept from a reader
+  const seen = () => cards.evaluateAll((all) => all.map((card) => { const style = getComputedStyle(card); return style.visibility === "visible" && Number(style.opacity) === 1; }));
+  await expect.poll(seen).toEqual([true, false, false, false]);
+  expect(await cards.evaluateAll((all) => all.map((card) => card.getAttribute("aria-hidden")))).toEqual([null, "true", "true", "true"]);
+  const first = (await cards.nth(0).boundingBox())!;
+  expect(first.y).toBeGreaterThanOrEqual(0);
+  expect(first.y + first.height).toBeLessThanOrEqual(900);
+  expect(first.width).toBeGreaterThan(1440 * 0.4);
+  const picture = (await cards.nth(0).locator(".an-card-picture").boundingBox())!;
+  expect(Math.abs(picture.width - first.width)).toBeLessThanOrEqual(3);
+  expect(Math.abs(picture.height - first.height)).toBeLessThanOrEqual(3);
+  await expect(cards.nth(0).locator(".an-pain")).toHaveText(problem.headaches[0].pain);
+  // the statement stands beside them, at the left
+  const title = (await page.locator("#an-problem-title").boundingBox())!;
+  expect(title.x + title.width).toBeLessThanOrEqual(first.x);
+  // in the window its turn runs: the ring round its dot fills
+  const dots = box.locator(".an-cards-turn button:not(.an-cards-next)");
+  await expect(dots).toHaveCount(problem.headaches.length);
+  await expect(dots.nth(0)).toHaveAttribute("aria-current", "true");
+  await expect.poll(ring).toBeGreaterThan(0.02);
+  // a press on a dot picks its card, and the pointer over the cards holds it there
+  await dots.nth(2).click();
+  await expect.poll(standing).toEqual([2]);
+  await expect.poll(seen).toEqual([false, false, true, false]);
+  await expect(dots.nth(2)).toHaveAttribute("aria-current", "true");
+  await expect(dots.nth(0)).not.toHaveAttribute("aria-current", "true");
+  expect(await ring()).toBe(0);
+  await page.waitForTimeout(400);
+  expect(await ring()).toBe(0);
+  // the button takes the next, and after the last comes the first
+  const next = box.getByRole("button", { name: "Next problem" });
+  await next.click();
+  await expect.poll(standing).toEqual([3]);
+  await next.click();
+  await expect.poll(standing).toEqual([0]);
+  // left alone, with the pointer away and the focus gone, the cards turn by themselves
+  await page.mouse.move(200, 120);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect.poll(ring).toBeGreaterThan(0.02);
+  await expect.poll(standing, { timeout: 12_000 }).toEqual([1]);
+  await expect(cards.nth(1).locator(".an-pain")).toHaveText(problem.headaches[1].pain);
+});
+
+test("of the industries' three plots the one under the pointer is the lit one", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const plots = page.locator("#industries .an-market");
+  await plots.first().evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
+  const lit = () => plots.evaluateAll((all) => all.map((plot, index) => (plot.hasAttribute("data-on") ? index : -1)).filter((index) => index >= 0));
+  await expect.poll(lit).toEqual([0]);
+  for (const index of [1, 2, 0]) {
+    await plots.nth(index).hover();
+    await expect.poll(lit).toEqual([index]);
+    // its picture is at full strength and the others are held back; its parts are in the light ink
+    await expect.poll(() => plots.locator(".an-market-picture").evaluateAll((all) => all.map((picture) => Number(getComputedStyle(picture.querySelector("img, video")!).opacity)))).toEqual(industries.map((_, at) => (at === index ? 1 : 0.7)));
+    await expect(plots.nth(index).locator(".an-market-parts li").first()).toHaveCSS("color", SNOW);
+    await expect(plots.nth(index).locator(".an-market-text")).toHaveText(industries[index].text);
+    await expect(plots.nth(index).locator(".an-market-parts li")).toHaveText([...industries[index].parts]);
+  }
+});
+
+test("the name across the page's foot is lit where the pointer is, and only while the pointer is over the foot", async ({ page }) => {
+  await seenOpening(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+  const name = page.locator(".an-footer .an-footer-name");
+  await expect(name).not.toHaveAttribute("data-lit", "");
+  const box = (await name.boundingBox())!;
+  for (let move = 0; move < 4; move++) await page.mouse.move(box.x + box.width * 0.4 + move, box.y + box.height * 0.5);
+  await expect(name).toHaveAttribute("data-lit", "");
+  // where the light is, measured from the name
+  await expect.poll(async () => Math.abs(Number.parseFloat(await name.evaluate((element) => (element as HTMLElement).style.getPropertyValue("--mx"))) - (box.width * 0.4 + 3))).toBeLessThan(2);
+  // off the foot it goes out
+  const foot = (await page.locator(".an-footer").boundingBox())!;
+  await page.mouse.move(720, Math.max(2, foot.y - 40));
+  await expect(name).not.toHaveAttribute("data-lit", "");
 });
 
 test("Team login is the one way to the internal software, at the page's foot: it leads to the sign-in's address, which passes on to the workspace", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  // once on the page, in the footer's last row, and not in the header (the lead's review of 2026-12-13)
+  // once on the page, in the footer's last row, and not in the header or the menu (the lead's review of 2026-12-13)
   await expect(page.locator("a[href='/login']")).toHaveCount(1);
   await expect(page.locator(".an-header")).not.toContainText("Team login");
+  await expect(page.locator(".an-menu")).not.toContainText("Team login");
   const login = page.locator(".an-footer .an-footer-row .an-team-login");
   await expect(login).toHaveText("Team login");
   await expect(login).toHaveAttribute("href", "/login");
@@ -772,6 +1004,13 @@ for (const [name, width, height] of [["a phone", 390, 844], ["a desktop window",
     }
     await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
     await fits("at the foot");
+    // and the header's logo and two controls are all in the window, clear of each other
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    const parts = await Promise.all([".wordmark", ".an-menu-toggle", ".an-cta"].map(async (part) => (await page.locator(`.an-header > ${part}`).boundingBox())!));
+    expect(parts[0].x).toBeGreaterThanOrEqual(0);
+    expect(parts[0].x + parts[0].width).toBeLessThanOrEqual(parts[1].x);
+    expect(parts[1].x + parts[1].width).toBeLessThanOrEqual(parts[2].x);
+    expect(parts[2].x + parts[2].width).toBeLessThanOrEqual(width);
     expect(errors).toEqual([]);
   });
 }
@@ -779,49 +1018,94 @@ for (const [name, width, height] of [["a phone", 390, 844], ["a desktop window",
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("the menu opens and closes, and the hero's words and buttons are all in the window's width", async ({ page }) => {
+  test("the menu opens and closes, the first window's words are all in the window's width, and the name's screen follows it down the page", async ({ page }) => {
     await seenOpening(page);
     await page.goto("/");
-    const nav = page.getByRole("navigation", { name: "Main navigation" });
-    await expect(nav).toBeHidden();
-    await expect(page.locator(".an-header > .an-cta")).toBeHidden();
+    const sheet = menuSheet(page);
+    await expect(sheet).toBeHidden();
+    // the header's two controls are there: the menu's button, which is its two bars alone here, and the way to an engineer
+    await expect(page.locator(".an-header > .an-cta")).toBeVisible();
+    await expect(page.locator(".an-header > .an-cta")).toHaveText(hero.primary.label);
+    await expect(menuButton(page).locator("> span")).toBeHidden();
     await page.getByRole("button", { name: "Open menu" }).click();
-    await expect(nav).toBeVisible();
-    await expect(nav.getByRole("link")).toHaveText([...primaryNav.filter((item) => item.href !== "/#contact").map((item) => item.label), hero.primary.label]);
+    await expect(sheet).toBeVisible();
+    // the sheet covers the phone's window
+    await expect.poll(async () => { const box = (await sheet.boundingBox())!; return [Math.round(box.x), Math.round(box.width)]; }).toEqual([0, 390]);
+    await expect(sheet.locator(".an-menu-places a")).toHaveText(primaryNav.filter((item) => item.href !== "/#contact").map((item) => item.label));
+    await expect(sheet.locator(".an-menu-foot .an-button")).toHaveText(hero.primary.label);
     await page.getByRole("button", { name: "Close menu" }).click();
-    await expect(nav).toBeHidden();
+    await expect(sheet).toBeHidden();
     await expect(page.getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
-    for (const part of ["#top h1", "#top .an-hero-lede", "#top .an-hero-actions .an-button"]) {
+    for (const part of ["#top .an-hero-a", "#top .an-hero-b", "#top .an-hero-lede"]) {
       const box = (await page.locator(part).boundingBox())!;
       expect(box.x, part).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width, part).toBeLessThanOrEqual(390);
     }
-    // the object stands under the statement, as wide as the screen allows and inside it
+    // nothing is held on a phone: the name's screen stands under the first window, the object as wide as the screen
+    // allows and inside it, over the word
+    await expect(page.locator(".an-stage")).not.toHaveAttribute("data-frame", /./);
+    const [first, name] = [(await page.locator("#top").boundingBox())!, (await page.locator("#name").boundingBox())!];
+    expect(name.y).toBeGreaterThanOrEqual(first.y + first.height - 1);
+    await page.locator("#name").evaluate((section) => section.scrollIntoView({ block: "start", behavior: "instant" }));
     const object = (await page.locator(".an-stage .an-object").boundingBox())!;
-    const words = (await page.locator("#top .an-hero-actions").boundingBox())!;
-    expect(object.y).toBeGreaterThanOrEqual(words.y + words.height);
+    const word = (await page.locator("#name .an-name-word").boundingBox())!;
     expect(object.x).toBeGreaterThanOrEqual(0);
     expect(object.x + object.width).toBeLessThanOrEqual(390);
     expect(object.width).toBeGreaterThan(390 * 0.8);
+    expect(word.x).toBeGreaterThanOrEqual(0);
+    expect(word.x + word.width).toBeLessThanOrEqual(390);
+    expect(word.y).toBeGreaterThan(object.y + object.height * 0.6);
+    expect(await shown(page, ".an-stage .an-object")).toBe(1);
     // a tap on one of the menu's links folds the menu and takes the page to the section
     await page.getByRole("button", { name: "Open menu" }).click();
-    await nav.getByRole("link", { name: "Team", exact: true }).click();
-    await expect(nav).toBeHidden();
+    await sheet.getByRole("link", { name: "Team", exact: true }).click();
+    await expect(sheet).toBeHidden();
     await arrivedAt(page, "team");
+  });
+
+  test("the form's sheet fits the phone: its two cards one under the other, inside the window's width, with the form in reach", async ({ page }) => {
+    await seenOpening(page);
+    await page.goto("/");
+    const sheet = workSheet(page);
+    await expect(async () => {
+      await page.locator(".an-header > .an-cta").click();
+      await expect(sheet).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 10_000 });
+    const [lead, form] = await Promise.all([".an-work-lead", ".an-work-sheet"].map(async (part) => (await sheet.locator(part).boundingBox())!));
+    for (const card of [lead, form]) {
+      expect(card.x).toBeGreaterThanOrEqual(0);
+      expect(card.x + card.width).toBeLessThanOrEqual(390);
+    }
+    expect(form.y).toBeGreaterThanOrEqual(lead.y + lead.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // the form's last field and its button can be brought into the window
+    const send = sheet.getByRole("button", { name: contact.submit });
+    await send.scrollIntoViewIfNeeded();
+    await expect(send).toBeInViewport();
+    await sheet.getByRole("button", { name: menu.close, exact: true }).click();
+    await expect(sheet).toBeHidden();
   });
 });
 
 test("the contact form sends nothing: it writes an email to the company's one address from what was typed", async ({ page }) => {
   await seenOpening(page);
   await page.goto("/#contact");
-  const form = page.locator("#contact form");
-  await form.scrollIntoViewIfNeeded();
-  await expect(page.locator("#contact h2")).toHaveText(contact.title);
+  await arrivedAt(page, "contact");
+  await expect(page.locator("#contact h2").first()).toHaveText(contact.title);
+  // one address on the page's last section, the words of its own mailto link, for a visitor who would sooner write
+  await expect(page.locator("#contact .an-call-mail")).toContainText(contact.direct);
+  await expect(page.locator("#contact .an-call-mail").getByRole("link", { name: "chvalerio@ucsd.edu" })).toHaveAttribute("href", "mailto:chvalerio@ucsd.edu");
+  expect(await page.locator("#contact a[href^='mailto:']").evaluateAll((links) => [...new Set(links.map((link) => link.getAttribute("href")))])).toEqual(["mailto:chvalerio@ucsd.edu"]);
+  // the form is in the sheet the section's button opens
+  const sheet = workSheet(page);
+  await expect(async () => {
+    await page.locator("#contact .an-call .an-button").click();
+    await expect(sheet).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+  const form = sheet.locator("form");
   await expect(form.locator(".an-form-note")).toHaveText("Nothing is sent from this page. Your email app opens with the message written, and you send it from there.");
   expect(await form.evaluate((element: HTMLFormElement) => [element.getAttribute("action"), element.method])).toEqual([null, "get"]);
-  // one address, the words of its own mailto link, beside the form
-  await expect(page.locator("#contact a[href^='mailto:']")).toHaveCount(1);
-  await expect(page.locator("#contact").getByRole("link", { name: "chvalerio@ucsd.edu" })).toHaveAttribute("href", "mailto:chvalerio@ucsd.edu");
+  await expect(sheet.locator(".an-work-mail").getByRole("link", { name: "chvalerio@ucsd.edu" })).toHaveAttribute("href", "mailto:chvalerio@ucsd.edu");
   // it will not write an email with a field missing
   await form.getByRole("button", { name: contact.submit }).click();
   await expect(form.getByRole("link", { name: "open the email here" })).toHaveCount(0);
@@ -842,12 +1126,13 @@ test("the contact form sends nothing: it writes an email to the company's one ad
   expect(posted).toEqual([]);
 });
 
-test("the old contact address lands on the home page's contact section", async ({ page }) => {
+test("the old contact address lands on the home page's last section, where the button to the form is", async ({ page }) => {
   await seenOpening(page);
   await page.goto("/contact");
   await expect(page).toHaveURL(/\/#contact$/);
   await arrivedAt(page, "contact");
-  await expect(page.locator("#contact form")).toBeVisible();
+  await expect(page.locator("#contact .an-call .an-button")).toBeVisible();
+  await expect(page.locator("#contact .an-call .an-button")).toBeInViewport();
 });
 
 test.describe("the address the closed site sent visitors to", () => {
@@ -872,9 +1157,9 @@ test.describe("the address the closed site sent visitors to", () => {
     await expect.poll(() => new URL(page.url()).pathname).toBe("/");
     await page.waitForTimeout(300);
     expect(sentBack.filter((request) => request !== "HEAD /")).toEqual([]);
-    // the same page as the home page: the sections, the header over the hero, the footer; no form for an email list
+    // the same page as the home page: the sections, the header over the first window, the footer; no form for an email list
     await expect(page).toHaveTitle("Anisotropy | Composites engineering");
-    expect(await page.locator("main#main section[id]").evaluateAll((all) => all.map((section) => section.id))).toEqual(IDS);
+    expect(await page.locator("main#main section[id]").evaluateAll((all) => all.map((section) => section.id))).toEqual([IDS[0], "name", ...IDS.slice(1)]);
     await expect(page.locator(".an-header")).toHaveClass("an-header");
     await expect(page.locator(".an-footer")).toHaveCount(1);
     await expect(page.locator(".early-form, .early-backdrop, .site-note")).toHaveCount(0);
@@ -900,9 +1185,10 @@ test.describe("the address the closed site sent visitors to", () => {
     expect(loops.length).toBeGreaterThanOrEqual(industries.length + 1);
     expect(loops.filter((path) => !/^\/_next\/static\/media\/[^/]+\.mp4$/.test(path))).toEqual([]);
     expect(await page.evaluate((paths) => Promise.all(paths.map((path) => fetch(path, { method: "HEAD" }).then((answer) => answer.status))), loops)).toEqual(loops.map(() => 200));
-    // A header link is a place on this page, so the address the rule holds back is not asked for: the page goes to the section.
+    // A link of the menu is a place on this page, so the address the rule holds back is not asked for: the page goes to the section.
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Services", exact: true }).click();
+    await openMenu(page);
+    await menuSheet(page).getByRole("link", { name: "Services", exact: true }).click();
     await expect.poll(() => new URL(page.url()).hash, { timeout: 15_000 }).toBe("#services");
     expect(new URL(page.url()).pathname).toBe("/");
     await arrivedAt(page, "services");
@@ -911,11 +1197,16 @@ test.describe("the address the closed site sent visitors to", () => {
     await page.locator(".an-footer").getByRole("link", { name: "Team", exact: true }).click();
     await arrivedAt(page, "team");
     await page.mouse.move(640, 400);
-    await page.mouse.wheel(0, -60);
+    await wheel(page, -60);
+    await expect(page.locator(".an-header .wordmark")).toHaveCSS("opacity", "1");
     await page.locator(".an-header .wordmark").click();
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     expect(new URL(page.url()).pathname).toBe("/");
     expect(new URL(page.url()).hash).toBe("");
+    // and the page's one button opens the form over it, asking for no address at all
+    await page.locator(".an-header > .an-cta").click();
+    await expect(workSheet(page)).toBeVisible();
+    await page.keyboard.press("Escape");
     // through all of it the page was never loaded again: nothing but its one question was sent back
     expect(sentBack.filter((request) => request !== "HEAD /")).toEqual([]);
     // Team login leads to the sign-in's address, which the rule leaves to the sign-in.
@@ -924,7 +1215,7 @@ test.describe("the address the closed site sent visitors to", () => {
     expect(errors).toEqual([]);
   });
 
-  test("behind the rule it fits a phone from top to foot, and the folded menu's links are places on it", async ({ page }) => {
+  test("behind the rule it fits a phone from top to foot, and the menu's links are places on it", async ({ page }) => {
     await seenOpening(page);
     const { sentBack } = closed;
     await page.setViewportSize({ width: 390, height: 844 });
@@ -934,8 +1225,8 @@ test.describe("the address the closed site sent visitors to", () => {
     const seen = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, window: window.innerWidth }));
     expect(seen.page).toBeLessThanOrEqual(seen.window);
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-    await page.getByRole("button", { name: "Open menu" }).click();
-    await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Team", exact: true }).click();
+    await openMenu(page);
+    await menuSheet(page).getByRole("link", { name: "Team", exact: true }).click();
     await arrivedAt(page, "team");
     expect(new URL(page.url()).pathname).toBe("/");
     expect(sentBack.filter((request) => request !== "HEAD /")).toEqual([]);
@@ -950,50 +1241,72 @@ test.describe("the address the closed site sent visitors to", () => {
   });
 });
 
-test("the page opens once in a tab on the mark and the name, then gives way to the hero; a second visit is there at once", async ({ page }) => {
+test("the page opens once in a tab: black, a line in the scale's colours, a count and the mark, and then it parts onto the first window; a second visit is there at once", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/", { waitUntil: "commit" });
-  const opening = page.locator(".an-opening");
+  const opening = page.locator(".an-loader");
   await expect(opening).toHaveCount(1);
   // a picture only: it takes no press and is hidden from assistive technology
   await expect(opening).toHaveAttribute("aria-hidden", "true");
   await expect(opening).toHaveCSS("pointer-events", "none");
-  await expect(opening.locator(".an-opening-name")).toHaveText("Anisotropy");
-  // it is out of the way within a few seconds, by the stylesheet alone, and the hero's words are there
+  // two black halves that cover the window between them, each with the scale's line on the edge where they meet
+  const halves = await opening.evaluate((element) => ["::before", "::after"].map((half) => { const style = getComputedStyle(element, half); return { ground: style.backgroundColor, line: style.backgroundImage, tall: Number.parseFloat(style.height) / window.innerHeight }; }));
+  for (const half of halves) {
+    expect(half.ground).toBe(BLACK);
+    expect(half.line).toMatch(/linear-gradient\(90deg, rgb\(142, 77, 242\)/);
+    expect(half.tall).toBeGreaterThanOrEqual(0.5);
+  }
+  await expect(opening.locator(".an-loader-mark")).toHaveCount(1);
+  await expect(opening.locator(".an-loader-count")).toHaveCount(1);
+  // it is out of the way within a few seconds, by the stylesheet alone, and the first window's words are there
   await expect(opening).toBeHidden({ timeout: 8_000 });
   await expect(page.locator("#top h1")).toBeVisible();
-  await expect.poll(() => page.locator("#top h1").evaluate((title) => Number(getComputedStyle(title).opacity)), { timeout: 8_000 }).toBe(1);
+  await expect.poll(() => page.locator("#top .an-hero-line > span").evaluateAll((all) => all.every((line) => new DOMMatrix(getComputedStyle(line).transform).m42 === 0)), { timeout: 8_000 }).toBe(true);
   // the same tab, again: no opening
   await page.reload({ waitUntil: "commit" });
   await expect(page.locator("html")).toHaveAttribute("data-an-seen", "");
-  await expect(page.locator(".an-opening")).toBeHidden({ timeout: 500 });
+  await expect(page.locator(".an-loader")).toBeHidden({ timeout: 500 });
   await expect(page.locator("#top h1")).toBeVisible();
 });
 
 test.describe("for a visitor who asks for reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("the page is there at once and whole: no opening, nothing waiting to rise in, the repair's steps all open", async ({ page }) => {
+  test("the page is there at once and whole: no opening, nothing waiting to rise in, nothing held or turning", async ({ page }) => {
     const errors = problems(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
-    await expect(page.locator(".an-opening")).toBeHidden();
+    await expect(page.locator(".an-loader")).toBeHidden();
     await expect(page.locator("#top h1")).toBeVisible();
     await scrollThrough(page);
-    // nothing marked to rise in is left transparent or moved, and no photograph is left covered
+    // nothing marked to rise in is left transparent or moved, and nothing is left under a cover
     const waiting = await page.locator("main#main [data-reveal]").evaluateAll((all) => all.filter((element) => { const style = getComputedStyle(element); return Number(style.opacity) < 1 || (style.transform !== "none" && style.transform !== "matrix(1, 0, 0, 1, 0, 0)"); }).length);
     expect(waiting).toBe(0);
-    expect(await page.locator("main#main [data-reveal='picture'] .an-picture").evaluateAll((all) => all.filter((picture) => getComputedStyle(picture).clipPath !== "none").length)).toBe(0);
+    expect(await page.locator("main#main [data-reveal='cover']").evaluateAll((all) => all.filter((element) => getComputedStyle(element, "::after").content !== "none").length)).toBe(0);
     // the triangle is its one picture: the moved lights are not fetched for a visitor who asks for stillness
     await expect(page.locator(".an-stage img.an-object-photo")).toHaveCount(1);
-    // no title's word waits under its line, no line of the statement either, and the first stage is not held
+    // no title's word waits under its line, no line of the statement either, and the line under a title's last words is drawn
     expect(await page.locator("main#main .an-word > span, #top h1 .an-hero-line > span").evaluateAll((all) => all.filter((word) => getComputedStyle(word).transform !== "none").length)).toBe(0);
-    expect(await page.locator(".an-stage > .an-problem").evaluate((section) => getComputedStyle(section).position)).not.toBe("sticky");
+    expect(await page.locator("#an-services-title .an-accent-run").evaluate((run) => getComputedStyle(run).backgroundSize.split(" ")[0])).toBe("100%");
+    // the first stage is not held: the name's screen follows the first window down the page, with its triangle and its words
+    expect(await page.locator(".an-stage-pin").evaluate((pin) => getComputedStyle(pin).position)).not.toBe("sticky");
     await expect(page.locator(".an-stage")).not.toHaveAttribute("data-frame", /./);
-    // the repair holds nothing: its steps are a plain list, all open, under the pictures
-    await expect(page.locator("#repair .an-repair-track")).not.toHaveAttribute("data-live", "");
-    expect(await page.locator("#repair .an-repair-stage").evaluate((stage) => getComputedStyle(stage).position)).not.toBe("sticky");
-    await expect(page.locator("#repair .an-repair-step[data-on]")).toHaveCount(repair.steps.length);
-    // the object is the still triangle, and the stage's scroll does not play it
-    expect(await page.locator(".an-stage").evaluate((stage) => getComputedStyle(stage).getPropertyValue("--stage-p").trim())).toMatch(/^(|0|0\.0+)$/);
+    expect(await page.locator(".an-stage").evaluate((stage) => (stage as HTMLElement).style.getPropertyValue("--shut"))).toBe("");
+    const [first, name] = [(await page.locator("#top").boundingBox())!, (await page.locator("#name").boundingBox())!];
+    expect(name.y).toBeGreaterThanOrEqual(first.y + first.height - 1);
+    expect(await shown(page, ".an-stage .an-object")).toBe(1);
+    expect(await shown(page, "#name .an-name-word")).toBe(1);
+    // the repair holds nothing: its steps are a plain list, all open, under the first photograph
+    await expect(page.locator("#repair .an-walk-track")).not.toHaveAttribute("data-live", "");
+    expect(await page.locator("#repair .an-walk-stage").evaluate((stage) => getComputedStyle(stage).position)).not.toBe("sticky");
+    await expect(page.locator("#repair .an-walk-step[data-on]")).toHaveCount(repair.steps.length);
+    for (const step of await page.locator("#repair .an-walk-step p").all()) await expect(step).toBeVisible();
+    // the problem's cards do not turn: the four stand one under another, with nothing to turn them by
+    await expect(page.locator("#problem .an-cards-box")).not.toHaveAttribute("data-live", "");
+    await expect(page.locator("#problem .an-card[data-on]")).toHaveCount(problem.headaches.length);
+    const cards = await page.locator("#problem .an-card").evaluateAll((all) => all.map((card) => { const box = card.getBoundingClientRect(); return [Math.round(box.top), Math.round(box.bottom)]; }));
+    for (let index = 1; index < cards.length; index++) expect(cards[index][0]).toBeGreaterThanOrEqual(cards[index - 1][1]);
+    await expect(page.locator("#problem .an-cards-turn")).toBeHidden();
     expect(errors).toEqual([]);
   });
 });
@@ -1002,8 +1315,9 @@ test.describe("in a browser with scripting off", () => {
   test.use({ javaScriptEnabled: false });
 
   test("the page still says everything: the opening gives way by the stylesheet alone and no word waits for a script", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
-    await expect(page.locator(".an-opening")).toBeHidden({ timeout: 8_000 });
+    await expect(page.locator(".an-loader")).toBeHidden({ timeout: 8_000 });
     await expect(page.locator("#top h1")).toBeVisible();
     for (const id of IDS.slice(1)) {
       const title = page.locator(`#${id} h2`).first();
@@ -1011,14 +1325,23 @@ test.describe("in a browser with scripting off", () => {
       await expect(title, id).toBeVisible();
       expect(await title.evaluate((element) => Number(getComputedStyle(element).opacity)), id).toBe(1);
     }
-    await expect(page.locator("#contact a[href^='mailto:']")).toBeVisible();
+    // the page's one button is a link that writes an email, and the menu's and the header's lead to the last section
+    await expect(page.locator("#contact .an-call .an-button")).toBeVisible();
+    await expect(page.locator("#contact .an-call .an-button")).toHaveAttribute("href", "mailto:chvalerio@ucsd.edu");
+    await expect(page.locator(".an-header > .an-cta")).toHaveAttribute("href", "#contact");
     await expect(page.locator(".an-footer .an-team-login")).toHaveAttribute("href", "/login");
-    // the object is its picture, alone; the problem's lines are all there in a plain list, and so are the repair's steps
+    // the footer lists the sections, so the page is got about without the menu
+    await expect(page.locator(".an-footer .an-footer-grid a[href^='#']")).toHaveCount(primaryNav.length);
+    // the object is its picture, alone, on the name's screen under the first window; the repair's steps are a plain list,
+    // and the problem's cards stand one under another
     await expect(page.locator(".an-stage img.an-object-photo")).toHaveCount(1);
+    await page.locator(".an-stage img.an-object-photo").scrollIntoViewIfNeeded();
     await expect(page.locator(".an-stage img.an-object-photo")).toBeVisible();
-    for (const line of await page.locator("#problem .an-headache").all()) await expect(line).toBeVisible();
-    await expect(page.locator("#problem .an-problem-count")).toBeHidden();
-    await expect(page.locator("#repair .an-repair-step")).toHaveCount(repair.steps.length);
-    for (const step of await page.locator("#repair .an-repair-step p").all()) await expect(step).toBeVisible();
+    await expect(page.locator("#name .an-name-word")).toBeVisible();
+    await expect(page.locator("#repair .an-walk-step")).toHaveCount(repair.steps.length);
+    for (const step of await page.locator("#repair .an-walk-step p").all()) await expect(step).toBeVisible();
+    for (const card of await page.locator("#problem .an-card").all()) await expect(card).toBeVisible();
+    await expect(page.locator("#problem .an-cards-turn")).toBeHidden();
+    for (const service of services) await expect(page.locator(`#${service.id} h3`)).toBeVisible();
   });
 });

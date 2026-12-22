@@ -13,8 +13,8 @@ test("the site's navigation is the home page's sections: Services, Industries, A
   // derived from the sections that ask for a place in the header, in the page's order, and nothing folds under an item
   assert.deepEqual(siteNav.map((item) => item.href), sections.filter((section) => section.nav).map((section) => sectionHref(section.id)));
   assert.ok(siteNav.every((item) => item.children === undefined));
-  // every target is a section the page draws: the hero carries the first id, the home page the rest
-  const drawn = `${readFileSync("components/site/home.tsx", "utf8")}\n${readFileSync("components/site/hero.tsx", "utf8")}`;
+  // every target is a section the page draws
+  const drawn = readFileSync("components/site/home.tsx", "utf8");
   for (const item of siteNav) assert.match(drawn, new RegExp(`id="${item.href.slice(2)}"`), `${item.href} has no section on the page`);
   // nothing the site had before is in it: no About, no Resources, no workspace by its old name
   const labels = siteNav.map((item) => item.label);

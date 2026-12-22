@@ -1,26 +1,23 @@
 import { test, expect, type Page } from "@playwright/test";
 import { wheel } from "./wheel";
 import { primaryNav, shownSocialLinks } from "../../lib/site-nav";
-import { company, footer as footerWords, hero } from "../../lib/site-content";
+import { company, footer as footerWords, hero, menu as menuWords } from "../../lib/site-content";
 import { seenOpening } from "./site";
 
-// The site's shell (ADR-0228 and its amendment 1; the rules it keeps are ADR-0077 amendment 16's and ADR-0058 amendment
-// 2's): the 404 page, the titles, the folded menu's keyboard order, the footer, Back to top and the workspace header's way
-// back to the projects. Runs against the built site.
+// The site's shell (ADR-0228 and its amendments 1 and 9; the rules it keeps are ADR-0077 amendment 16's and ADR-0058
+// amendment 2's): the 404 page, the titles, the menu's keyboard order, the footer, Back to top and the workspace header's
+// way back to the projects. Runs against the built site.
 //
-// And the header on scroll: it leaves as the page goes down and comes back as a bar at the window's top as soon as the page
-// goes up (components/header-scroll.ts, components/site-shell.tsx). `data-scroll` on the header says where it is: absent at
-// the page's top, "away" or "hidden" while it is out of sight above the window, "shown" while it is the bar. The header is
-// fixed to the window on every page: over the public page's top it has no ground until it comes back as the bar, in the
-// logo's mist grey with the page showing through, and on a page kept from before it is a mist bar from the start and the
-// page keeps its room.
+// And the header on scroll (components/header-scroll.ts, components/site-shell.tsx). `data-scroll` on the header says
+// where the page is going: absent at the page's top, "away" or "hidden" on the way down, "shown" on the way up. The
+// header is fixed to the window on every page. On a page kept from before it is a bar in the logo's mist grey, the page
+// keeps its room, and the bar leaves on the way down and comes back on the way up. On the public page it has no ground
+// and stays where it is: only its logo leaves on the way down, and the two controls stay (ADR-0228 amendment 9).
 
 const HEADER_TALL = 76; // app/site.css: --an-header-h, 64 px up to a 700 px window
 const HEADER_TALL_PHONE = 64;
 const CLEAR = "rgba(0, 0, 0, 0)";
 const MIST = "rgb(209, 213, 219)"; // app/site.css: --an-mist, the logo's grey
-const GLASS = "rgba(209, 213, 219, 0.86)";
-const NIGHT_GLASS = "rgba(0, 0, 0, 0.84)"; // the bar over a black part of the public page (ADR-0228 amendments 4 and 7)
 /** A page kept from before, long enough to scroll: the materials library. */
 const KEPT = "/library";
 
@@ -42,6 +39,19 @@ const barIn = (page: Page) =>
 const barOut = (page: Page) => expect.poll(async () => (await bar(page)).bottom).toBeLessThanOrEqual(0);
 /** Across the window's top, at the bar's middle line, what is drawn is the header and not the page under it. */
 const barOnTop = (page: Page) => page.evaluate(() => [0.05, 0.5, 0.95].every((share) => Boolean(document.elementFromPoint(window.innerWidth * share, 36)?.closest(".an-header"))));
+/** The menu's sheet, and the press that opens it. A press that comes before the page's script has taken the button over
+ * opens nothing: press until it has. */
+const sheet = (page: Page) => page.getByRole("navigation", { name: "Main navigation" });
+async function openMenu(page: Page): Promise<void> {
+  const toggle = page.locator(".an-header .an-menu-toggle");
+  await expect(async () => {
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
+  await expect(sheet(page)).toBeVisible();
+}
+/** How much of the header's logo is drawn. */
+const logoShown = (page: Page) => page.locator(".an-header .wordmark").evaluate((logo) => Number(getComputedStyle(logo).opacity));
 /** Where the page's content and its foot start, and how tall the page is: none of it may change as the header comes and goes. */
 const places = (page: Page) =>
   page.evaluate(() => [
@@ -100,37 +110,67 @@ test("every page's title is its name and the site's, and the home's says what th
   }
 });
 
-test("the header lists the page's sections and one button, to an engineer; the footer has the name, the same sections and the team's way in (ADR-0228 amendment 1)", async ({ page }) => {
+test("the header is the logo and two controls, the menu's button and the way to an engineer; the menu lists the page's sections; the footer has the name, the same sections and the team's way in (ADR-0228 amendments 1 and 9)", async ({ page }) => {
   await seenOpening(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const nav = page.getByRole("navigation", { name: "Main navigation" });
   const places = primaryNav.filter((item) => item.href !== "/#contact");
-  // the header's own links, in the page's order, standing at the right before the button
-  const row = await nav.evaluate((element) => {
-    const links = [...element.querySelectorAll(":scope > a")].filter((a) => a.getBoundingClientRect().width > 0);
-    const boxes = links.map((a) => a.getBoundingClientRect());
-    return { names: links.map((a) => a.textContent?.trim()), hrefs: links.map((a) => a.getAttribute("href")), off: (boxes[0].left + boxes[boxes.length - 1].right) / 2 - window.innerWidth / 2 };
-  });
-  expect(row.names).toEqual(places.map((item) => item.label));
-  expect(row.names).toEqual(["Services", "Industries", "Approach", "Team"]);
-  // on the page itself each is a plain link to its place, which the browser follows without asking the server for anything
-  expect(row.hrefs).toEqual(["#services", "#industries", "#approach", "#team"]);
-  expect(places.map((item) => item.href)).toEqual(row.hrefs.map((href) => `/${href}`));
-  expect(row.off).toBeGreaterThan(100);
-  // The header's one button is the page's one ask: the way to an engineer, the contact section. The header draws it once
-  // on a wide window; the copy inside the folded menu is not drawn there.
+  // the header's own parts: the logo at the left, the two controls together at the right
+  expect(await header(page).evaluate((element) => [...element.children].map((child) => child.className))).toEqual(["wordmark", "an-menu-toggle", "an-cta"]);
+  const [logo, button, talkBox] = await Promise.all([".wordmark", ".an-menu-toggle", ".an-cta"].map(async (part) => (await header(page).locator(`:scope > ${part}`).boundingBox())!));
+  expect(logo.x + logo.width).toBeLessThan(1440 * 0.3);
+  expect(button.x).toBeGreaterThan(1440 * 0.75);
+  expect(talkBox.x - (button.x + button.width)).toBeLessThanOrEqual(16);
+  expect(talkBox.x + talkBox.width).toBeLessThanOrEqual(1440);
+  // The header's one solid button is the page's one ask: the way to an engineer. A press opens the form over the page
+  // (tests/browser/site.spec.ts); without the page's script it is a link to the page's last section.
   const talk = header(page).locator(":scope > .an-cta");
   await expect(talk).toBeVisible();
   await expect(talk).toHaveText(hero.primary.label);
   await expect(talk).toHaveAttribute("href", "#contact");
-  await expect(nav.locator(".an-cta")).toBeHidden();
-  await expect(page.locator(".an-menu-toggle")).toBeHidden();
-  // The team's way in is not in the header (the lead's review of 2026-12-13), and nothing of the header the site had
-  // before is: no Workspace button, no Resources, no About, no panel of service pages.
+  // the menu's button says what it does, and what it opens is not seen until it is pressed
+  const toggle = page.getByRole("button", { name: "Open menu" });
+  await expect(toggle).toHaveText(menuWords.open);
+  await expect(toggle).toHaveAttribute("aria-controls", "site-menu");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  const nav = sheet(page);
+  await expect(nav).toBeHidden();
+  await openMenu(page);
+  await expect(page.getByRole("button", { name: "Close menu" })).toHaveText(menuWords.close);
+  // the page's sections, in the page's order, set large; on the page itself each is a plain link to its place, which
+  // the browser follows without asking the server for anything
+  const row = await nav.locator(".an-menu-places a").evaluateAll((links) => ({ names: links.map((a) => a.textContent?.trim()), hrefs: links.map((a) => a.getAttribute("href")), sizes: links.map((a) => Number.parseFloat(getComputedStyle(a).fontSize)) }));
+  expect(row.names).toEqual(places.map((item) => item.label));
+  expect(row.names).toEqual(["Services", "Industries", "Approach", "Team"]);
+  expect(row.hrefs).toEqual(["#services", "#industries", "#approach", "#team"]);
+  expect(places.map((item) => item.href)).toEqual(row.hrefs.map((href) => `/${href}`));
+  for (const size of row.sizes) expect(size).toBeGreaterThanOrEqual(38);
+  // at the sheet's foot: the way to an engineer again, and the company's pages elsewhere, each in a new tab
+  await expect(nav.locator(".an-menu-foot .an-button")).toHaveText(hero.primary.label);
+  await expect(nav.locator(".an-menu-foot .an-button")).toHaveAttribute("href", "#contact");
+  const outside = nav.locator(".an-menu-foot a[target='_blank']");
+  await expect(outside).toHaveCount(shownSocialLinks().length);
+  for (const [index, link] of shownSocialLinks().entries()) {
+    await expect(outside.nth(index)).toHaveAttribute("href", link.href);
+    await expect(outside.nth(index)).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(outside.nth(index)).toHaveAccessibleName(`Anisotropy on ${link.label} (opens in a new tab)`);
+  }
+  // The team's way in is not in the header or the menu (the lead's review of 2026-12-13), and nothing of the header the
+  // site had before is: no row of links, no Workspace button, no Resources, no About, no panel of service pages.
   await expect(header(page).locator("a[href='/login']")).toHaveCount(0);
+  await expect(nav.locator("a[href='/login']")).toHaveCount(0);
   for (const name of ["Team login", "Workspace", "Resources", "About", "Contact us", "Early access"]) await expect(header(page).getByRole("link", { name, exact: true })).toHaveCount(0);
-  await expect(page.locator(".site-header, .services-menu, .services-panel, .header-cta")).toHaveCount(0);
+  await expect(page.locator(".site-header, .services-menu, .services-panel, .header-cta, .an-nav")).toHaveCount(0);
+  // the focus went to the first place when the sheet opened; Escape closes it and gives the focus back to its button
+  await expect(nav.getByRole("link", { name: "Services", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(nav).toBeHidden();
+  await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();
+  // a press on the dimmed page beside the sheet closes it too
+  await openMenu(page);
+  await page.mouse.click(200, 500);
+  await expect(nav).toBeHidden();
+  await expect(page.getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
 
   // The footer: the name across the page, what the company is and where, the page's sections, the company's pages
   // elsewhere, each in a new tab (ADR-0077 amendment 60), the address to write to, and one quiet row with the year, the
@@ -175,56 +215,58 @@ test("the header lists the page's sections and one button, to an engineer; the f
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   // on a page kept from before, the same items lead to the home page at their places
   await page.goto(KEPT);
-  expect(await page.getByRole("navigation", { name: "Main navigation" }).locator(":scope > a:not(.an-cta)").evaluateAll((links) => links.map((a) => a.getAttribute("href")))).toEqual(places.map((item) => item.href));
+  expect(await page.locator(".an-menu .an-menu-places a").evaluateAll((links) => links.map((a) => a.getAttribute("href")))).toEqual(places.map((item) => item.href));
   await expect(header(page).locator(":scope > .an-cta")).toHaveAttribute("href", "/#contact");
+  await expect(header(page).locator(":scope > .an-cta")).toHaveText(hero.primary.label);
 });
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("the folded menu takes the focus to its links, and Escape, a press outside or Tab past its end closes it", async ({ page }) => {
+  test("the menu's sheet covers the phone's window and takes the focus to its links, and Escape or Tab past its end closes it", async ({ page }) => {
     await seenOpening(page);
     await page.goto("/");
     const toggle = page.getByRole("button", { name: "Open menu" });
     await expect(toggle).toHaveAttribute("aria-controls", "site-menu");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    const nav = page.getByRole("navigation", { name: "Main navigation" });
+    const nav = sheet(page);
     await expect(nav).toBeHidden();
-    await toggle.click();
+    await openMenu(page);
     await expect(page.getByRole("button", { name: "Close menu" })).toHaveAttribute("aria-expanded", "true");
-    await expect(nav).toBeVisible();
     await expect(nav.getByRole("link", { name: "Services", exact: true })).toBeFocused();
-    // the sections and, last, the way to an engineer, each tall enough for a finger; the team's way in is not among them
-    await expect(nav.getByRole("link")).toHaveText([...primaryNav.filter((item) => item.href !== "/#contact").map((item) => item.label), hero.primary.label]);
-    for (const link of await nav.getByRole("link").all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await expect(nav.getByRole("link", { name: hero.primary.label })).toHaveAttribute("href", "#contact");
+    // the sections and, after them, the way to an engineer, each tall enough for a finger; the team's way in is not among them
+    await expect(nav.locator(".an-menu-places a, .an-menu-foot .an-button")).toHaveText([...primaryNav.filter((item) => item.href !== "/#contact").map((item) => item.label), hero.primary.label]);
+    for (const link of await nav.locator(".an-menu-places a, .an-menu-foot .an-button").all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(nav.locator(".an-menu-foot .an-button")).toHaveAttribute("href", "#contact");
     await expect(nav.locator("a[href='/login']")).toHaveCount(0);
-    // The menu hangs from the header and covers the window under it, with nothing wider than the screen. It comes down the
-    // last 8 px as it opens (app/site.css, .an-nav: 0.4 s), and it is visible from the first of them, so where it hangs is
-    // read until it has come to rest: read once, 5 to 80 ms after the press, it was 3 to 8 px short (measured frame by
-    // frame in Chromium, 2026-12-14).
-    await expect.poll(async () => Math.abs((await nav.evaluate((element) => Math.round(element.getBoundingClientRect().top))) - (await bar(page)).bottom)).toBeLessThanOrEqual(2);
+    // The sheet covers the window from its top to its foot, under the header's logo and two controls, with nothing wider
+    // than the screen. It slides in from the right (app/site.css, .an-menu-sheet: 0.6 s), so where it stands is read
+    // until it has come to rest.
+    await expect.poll(async () => { const box = (await nav.boundingBox())!; return [Math.round(box.x), Math.round(box.y), Math.round(box.width), Math.round(box.height)]; }).toEqual([0, 0, 390, 844]);
+    expect(await bar(page)).toMatchObject({ top: 0, bottom: HEADER_TALL_PHONE, position: "fixed" });
+    for (const part of [".wordmark", ".an-menu-toggle", ".an-cta"]) {
+      expect(await header(page).locator(`:scope > ${part}`).evaluate((element) => { const box = element.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest(".an-header") !== null; }), part).toBe(true);
+    }
+    const first = (await nav.locator(".an-menu-places a").first().boundingBox())!;
+    expect(first.y).toBeGreaterThanOrEqual(HEADER_TALL_PHONE);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(nav).toBeHidden();
     await expect(page.getByRole("button", { name: "Open menu" })).toBeFocused();
-    await page.getByRole("button", { name: "Open menu" }).click();
-    await expect(nav).toBeVisible();
-    await page.locator("main#main").dispatchEvent("pointerdown"); // a press on the page outside the header
-    await expect(nav).toBeHidden();
-    // Tab past the menu's last link and out of the header, into the page, closes it too
-    await page.getByRole("button", { name: "Open menu" }).click();
-    await nav.getByRole("link", { name: hero.primary.label }).focus();
-    for (let presses = 0; presses < 3 && (await page.evaluate(() => Boolean(document.activeElement?.closest(".an-header")))); presses++) await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => Boolean(document.activeElement?.closest(".an-header")))).toBe(false);
+    // Tab past the sheet's last link, into the page, closes it too
+    await openMenu(page);
+    await nav.getByRole("link").last().focus();
+    const inMenu = () => page.evaluate(() => Boolean(document.activeElement?.closest(".an-header, .an-menu")));
+    for (let presses = 0; presses < 3 && (await inMenu()); presses++) await page.keyboard.press("Tab");
+    expect(await inMenu()).toBe(false);
     await expect(nav).toBeHidden();
   });
 
-  test("a link of the folded menu closes it and takes the page to its section", async ({ page }) => {
+  test("a link of the menu closes it and takes the page to its section", async ({ page }) => {
     await seenOpening(page);
     await page.goto("/");
-    await page.getByRole("button", { name: "Open menu" }).click();
-    const nav = page.getByRole("navigation", { name: "Main navigation" });
+    await openMenu(page);
+    const nav = sheet(page);
     await nav.getByRole("link", { name: "Industries", exact: true }).click();
     await expect(nav).toBeHidden();
     await expect(page).toHaveURL(/\/#industries$/);
@@ -238,24 +280,21 @@ test.describe("on a phone", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
-  test("the bar stays while its menu is open, with the menu hanging from it; closed, it goes on the way down", async ({ page, browserName }) => {
+  test("on a page kept from before the bar stays while its menu is open, and the page does not scroll under the sheet; closed, the bar goes on the way down", async ({ page, browserName }) => {
     await page.goto(KEPT);
     await page.mouse.move(195, 700);
     await wheel(page, 1500);
     await expect(header(page)).toHaveAttribute("data-scroll", "away");
     await wheel(page, -150);
     await barIn(page);
-    await page.getByRole("button", { name: "Open menu" }).click();
-    const nav = page.getByRole("navigation", { name: "Main navigation" });
-    await expect(nav).toBeVisible();
-    // Scrolling down with the menu open takes neither away.
-    await wheel(page, 400);
-    await expect.poll(() => pageY(page)).toBe(1750);
+    await openMenu(page);
+    const nav = sheet(page);
+    // A wheel with the menu open moves neither the page nor the bar.
+    await page.mouse.wheel(0, 400);
     await page.waitForTimeout(400);
+    expect(await pageY(page)).toBe(1350);
     expect(await bar(page)).toMatchObject({ top: 0, position: "fixed", state: "shown" });
     await expect(nav).toBeVisible();
-    const hang = await nav.evaluate((element) => Math.round(element.getBoundingClientRect().top));
-    expect(Math.abs(hang - (await bar(page)).bottom)).toBeLessThanOrEqual(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     // Closed by Escape, the keyboard's focus is on the menu's button: the bar stays for it. Firefox keeps to the letter of
     // :focus-visible's rule, where focus a script moves on from an element without the ring has none either: the menu was opened
@@ -264,7 +303,7 @@ test.describe("on a phone", () => {
     await page.keyboard.press("Escape");
     await expect(nav).toBeHidden();
     await wheel(page, 200);
-    await expect.poll(() => pageY(page)).toBe(1950);
+    await expect.poll(() => pageY(page)).toBe(1550);
     await page.waitForTimeout(400);
     expect((await bar(page)).state).toBe(browserName === "firefox" ? "hidden" : "shown");
     // The focus gone, the next scroll down sends it away.
@@ -274,20 +313,15 @@ test.describe("on a phone", () => {
     await expect(header(page)).toHaveAttribute("data-scroll", "hidden");
   });
 
-  test("a menu opened at the page's top stays with its bar while the page scrolls under it", async ({ page }) => {
+  test("a menu opened at the page's top stays with its bar, and the page stays where it is under it", async ({ page }) => {
     await page.goto(KEPT);
-    // A press that comes before the page's script has taken the button over opens nothing: press until it has.
-    const toggle = page.locator(".an-menu-toggle");
-    await expect(async () => {
-      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 500 });
-    }).toPass({ timeout: 10_000 });
-    const nav = page.getByRole("navigation", { name: "Main navigation" });
-    await expect(nav).toBeVisible();
+    await openMenu(page);
+    const nav = sheet(page);
     await page.mouse.move(195, 700);
-    await wheel(page, 500);
-    await expect.poll(() => pageY(page)).toBe(500);
-    // The header is fixed to the window (ADR-0228; in the page's flow until then, where it scrolled away with its menu).
+    await page.mouse.wheel(0, 500);
+    await page.waitForTimeout(400);
+    expect(await pageY(page)).toBe(0);
+    // The header is fixed to the window (ADR-0228).
     expect(await bar(page)).toMatchObject({ top: 0, bottom: HEADER_TALL_PHONE, position: "fixed", state: "top" });
     await expect(nav).toBeVisible();
   });
@@ -486,58 +520,68 @@ test.describe("on the public page", () => {
   /** The states the header has taken since the last look. */
   const seen = (page: Page) => page.evaluate(() => (window as unknown as { headerStates: string[] }).headerStates.splice(0));
 
-  test("the header lies over the hero at the top with no ground of its own and leaves on the way down; a scroll up or the keyboard's focus brings it in as the bar, and at the top it is the hero's header again", async ({ page }) => {
+  test("the header lies over the first window with no ground of its own and stays where it is; its logo leaves on the way down, and a scroll up or the keyboard's focus brings the logo back", async ({ page }) => {
     await seenOpening(page);
     await page.goto("/");
     await expect(page.locator("#top h1")).toBeVisible();
     await expect(header(page)).toHaveClass("an-header");
     const atTop = await bar(page);
     expect(atTop).toEqual({ top: 0, bottom: HEADER_TALL, position: "fixed", ground: CLEAR, state: "top" });
-    // The page starts under it: the hero's first line is clear of the header's foot.
+    // The page starts under it: the statement's first line is clear of the header's foot.
     expect(await page.evaluate(() => document.querySelector("main")!.getBoundingClientRect().top)).toBe(0);
-    expect(await page.locator("#top h1").evaluate((title) => Math.round(title.getBoundingClientRect().top))).toBeGreaterThanOrEqual(HEADER_TALL);
+    expect(await page.locator("#top .an-hero-a").evaluate((line) => Math.round(line.getBoundingClientRect().top))).toBeGreaterThanOrEqual(HEADER_TALL);
+    /** The two controls are in the window, drawn, and take a press. */
+    const controls = () =>
+      header(page).evaluate((element) =>
+        [".an-menu-toggle", ".an-cta"].map((part) => {
+          const control = element.querySelector<HTMLElement>(`:scope > ${part}`)!;
+          const box = control.getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= 76 && Number(getComputedStyle(control).opacity) === 1 && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest(part) === control;
+        }),
+      );
+    expect(await controls()).toEqual([true, true]);
     await watch(page);
     await page.mouse.move(720, 500);
-    // A little way down: the header has left, and is kept above the window. The hero still holds the window: its stage
-    // turns to the problem, on black, 7% of the way through its span (ADR-0228 amendment 7), which is 168 px here.
+    // A little way down: the logo has left, so that no title passes under it. The header itself has not moved and has
+    // still no ground, and its two controls are where they were.
     await wheel(page, 150);
     await expect.poll(() => pageY(page)).toBe(150);
-    await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "0");
     await expect(header(page)).toHaveAttribute("data-scroll", "away");
-    expect((await bar(page)).bottom).toBeLessThanOrEqual(0);
-    // Up a little: the bar, over what the window shows, with the page still off its top: the logo's grey with the page
-    // showing through it, so the links read over whatever is under it.
+    await expect.poll(() => logoShown(page)).toBe(0);
+    expect(await bar(page)).toEqual({ top: 0, bottom: HEADER_TALL, position: "fixed", ground: CLEAR, state: "away" });
+    expect(await controls()).toEqual([true, true]);
+    // Up a little: the logo is back, with the page still off its top.
     await wheel(page, -50);
-    await barIn(page);
-    await expect.poll(async () => (await bar(page)).ground).toBe(GLASS);
-    expect(await bar(page)).toEqual({ top: 0, bottom: HEADER_TALL, position: "fixed", ground: GLASS, state: "shown" });
+    await expect(header(page)).toHaveAttribute("data-scroll", "shown");
+    await expect.poll(() => logoShown(page)).toBe(1);
+    expect(await bar(page)).toEqual({ top: 0, bottom: HEADER_TALL, position: "fixed", ground: CLEAR, state: "shown" });
     expect(await pageY(page)).toBe(100);
-    expect(await barOnTop(page)).toBe(true);
     expect(await seen(page)).toEqual(["away", "shown"]);
-    // Down: gone. The window now shows the problem, on black.
+    // Down: gone again.
     await wheel(page, 200);
-    await barOut(page);
+    await expect(header(page)).toHaveAttribute("data-scroll", "hidden");
+    await expect.poll(() => logoShown(page)).toBe(0);
     expect(await seen(page)).toEqual(["hidden"]);
-    await expect(page.locator(".an-stage")).toHaveAttribute("data-frame", "1");
-    // The keyboard: Tab to the logo brings the bar in, and the page stays where it is. Over the black it is the black bar.
+    expect(await controls()).toEqual([true, true]);
+    // The keyboard: Tab to the logo brings it back, and the page stays where it is.
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await expect(page.locator(".an-header .wordmark")).toBeFocused();
-    await barIn(page);
+    await expect(header(page)).toHaveAttribute("data-scroll", "shown");
+    await expect.poll(() => logoShown(page)).toBe(1);
     expect(await pageY(page)).toBe(300);
-    await expect.poll(async () => (await bar(page)).ground).toBe(NIGHT_GLASS);
     await dropFocus(page);
-    // Back at the page's top it is the header over the hero, as it was when the page opened.
+    // Back at the page's top it is the header over the first window, as it was when the page opened.
     await wheel(page, -1000);
     await expect.poll(() => pageY(page)).toBe(0);
     await expect(header(page)).not.toHaveAttribute("data-scroll", /.+/);
     await expect.poll(() => bar(page)).toEqual(atTop);
+    await expect.poll(() => logoShown(page)).toBe(1);
   });
 
-  // The whole page below the hero, at the two sizes the header has most to do with: a desktop window, and a narrower one
-  // where the navigation is folded.
+  // The whole page below the first window, at two sizes: a desktop window, and a narrower one.
   for (const [name, width, height, tall] of [["a desktop window", 1440, 1000, HEADER_TALL], ["a narrower window", 800, 800, HEADER_TALL]] as const) {
-    test(`far down the page, on ${name}, a scroll up brings the bar in over the page and a scroll down sends it away`, async ({ page }) => {
+    test(`far down the page, on ${name}, the header is where it was with no ground; a scroll up brings its logo back and a scroll down sends it away`, async ({ page }) => {
       await seenOpening(page);
       await page.setViewportSize({ width, height });
       await page.goto("/");
@@ -551,23 +595,31 @@ test.describe("on the public page", () => {
       const foot = await pageY(page);
       expect(foot).toBeGreaterThan(3 * height);
       await expect(header(page)).toHaveAttribute("data-scroll", "away");
-      // Up a little: the bar, over the page.
+      await expect.poll(() => logoShown(page)).toBe(0);
+      expect(await bar(page)).toEqual({ top: 0, bottom: tall, position: "fixed", ground: CLEAR, state: "away" });
+      // the two controls are still there, inside the window
+      for (const part of [".an-menu-toggle", ".an-cta"]) {
+        const box = (await header(page).locator(`:scope > ${part}`).boundingBox())!;
+        expect(box.y, part).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width, part).toBeLessThanOrEqual(width);
+      }
+      // Up a little: the logo.
       await wheel(page, -100);
       await expect.poll(() => pageY(page)).toBe(foot - 100);
-      await barIn(page);
-      await expect.poll(async () => (await bar(page)).ground).toBe(GLASS);
-      expect(await bar(page)).toEqual({ top: 0, bottom: tall, position: "fixed", ground: GLASS, state: "shown" });
-      expect(await barOnTop(page)).toBe(true);
+      await expect(header(page)).toHaveAttribute("data-scroll", "shown");
+      await expect.poll(() => logoShown(page)).toBe(1);
+      expect(await bar(page)).toEqual({ top: 0, bottom: tall, position: "fixed", ground: CLEAR, state: "shown" });
       // Down: gone.
       await wheel(page, 100);
-      await barOut(page);
+      await expect(header(page)).toHaveAttribute("data-scroll", "hidden");
+      await expect.poll(() => logoShown(page)).toBe(0);
       // Half way up the page in one move: that is a scroll up too.
       await jumpTo(page, Math.round(foot / 2));
-      await barIn(page);
-      expect(await barOnTop(page)).toBe(true);
+      await expect(header(page)).toHaveAttribute("data-scroll", "shown");
+      await expect.poll(() => logoShown(page)).toBe(1);
       await wheel(page, 100);
-      await barOut(page);
-      // At the page's top it is the header over the hero again.
+      await expect(header(page)).toHaveAttribute("data-scroll", "hidden");
+      // At the page's top it is the header over the first window again.
       await jumpTo(page, 0);
       await expect.poll(() => pageY(page)).toBe(0);
       await expect(header(page)).not.toHaveAttribute("data-scroll", /.+/);

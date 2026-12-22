@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Menu, X } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight } from "lucide-react";
 import { headerLinksToProjects, isAppPath, isCanvasPath, isPublicPath, primaryNav, sectionHref, shownSocialLinks, isBarePath } from "@/lib/site-nav";
 import { AT_TOP, headerAfterFocus, headerAfterLock, headerAfterScroll, type HeaderMemory, type HeaderPage, overDarkGround } from "@/components/header-scroll";
-import { company, footer, hero } from "@/lib/site-content";
-import { beatAt, frameAt, HELD } from "@/lib/site-graphics";
+import { company, footer, hero, menu as menuWords } from "@/lib/site-content";
 import { CONTACT } from "@/lib/contact-mail";
 import "@/app/site.css";
 
@@ -46,18 +45,18 @@ function toPageTop(event: MouseEvent<HTMLAnchorElement>) {
  * addresses, it is a plain link to the place: the browser goes there itself, on a second press too, and asks the server
  * for nothing. The router's link does neither: it does not move for an address that has not changed, and behind the
  * hosted site's old redirect rule it changes the address and leaves the page where it was. On any other page the link
- * leads to the home page at that place. */
-function SectionLink({ item, onHome, onClick, className, children }: { item: { label: string; href: string }; onHome: boolean; onClick?: () => void; className?: string; children?: ReactNode }) {
+ * leads to the home page at that place. `work` marks it as a way to the form, which a press opens over the home page
+ * (components/site/work-dialog.tsx). */
+function SectionLink({ href, onHome, onClick, className, style, work, children }: { href: string; onHome: boolean; onClick?: () => void; className?: string; style?: CSSProperties; work?: boolean; children: ReactNode }) {
+  const mark = work ? { "data-an-work": "" } : {};
   if (onHome)
     return (
-      <a className={className} href={item.href.slice(1)} onClick={onClick}>
-        {item.label}
+      <a className={className} style={style} href={href.slice(1)} onClick={onClick} {...mark}>
         {children}
       </a>
     );
   return (
-    <Link className={className} href={item.href} onClick={onClick}>
-      {item.label}
+    <Link className={className} style={style} href={href} onClick={onClick} {...mark}>
       {children}
     </Link>
   );
@@ -138,38 +137,29 @@ function useHeaderScroll(header: RefObject<HTMLElement | null>, active: boolean)
   }, [header, active]);
 }
 
-/** The public page's black grounds (app/site.css): the fiber band, the sections on the pictures' black, the repair and the
- * page's foot. */
-const DARK_GROUNDS = ".an-band, .an-night, .an-repair, .an-footer";
+/** The public page's dark grounds (app/site.css): each section that is a picture or stands on the pictures' black says so
+ * itself, and the page's foot is one. */
+const DARK_GROUNDS = '[data-an-ground="dark"], .an-footer';
+/** The event the page's stage sends when the first window stops or starts being a dark ground (components/site/stage.tsx
+ * has the same word). */
+const GROUND_EVENT = "an:ground";
 
-/** The bar's ground on the public page (ADR-0228 amendment 4; the lead's review of 2026-12-14): where the bar comes back
- * over one of the page's black grounds it is black, with its logo, links and button in the light ink. This reads, at
- * every scroll, whether the line across the bar's middle is inside one of those grounds, and writes `data-ground="dark"`
- * on the header when it is; app/site.css draws it. Two of the grounds are not black all the way: the problem comes out
- * of the page's grey over the ramp at its head, and the industries go back to paper over the ramp at their foot. And on
- * the held stage (amendment 7) the problem lies over the whole window from the page's top, clear while the hero stands:
- * it is a black ground from the stage's second frame, which is read from the scroll as the stage reads it. */
+/** The header's ink on the public page (ADR-0228 amendments 4 and 9; the lead's review of 2026-12-14): the header has no
+ * ground there and stays at the window's top while the page moves under it, so over a dark ground its logo and controls
+ * take the light ink. This reads, at every scroll, whether the line across the header's middle is inside one of the dark
+ * grounds, and writes `data-ground="dark"` on the header when it is; app/site.css draws it. One ground is not black all
+ * the way: the industries go back to paper over the ramp at their foot. And on the held stage the first window stays in
+ * place while its picture draws in from under the header: the stage says when (it takes the mark off the section, and
+ * sends the event). */
 function useHeaderGround(header: RefObject<HTMLElement | null>, active: boolean) {
   useEffect(() => {
     const element = header.current;
     if (!active || !element) return;
-    // the stage is held where the window allows it and motion is wanted (components/site/hero.tsx, app/site.css)
-    const held = window.matchMedia(`${HELD} and (prefers-reduced-motion: no-preference)`);
     let frame = 0;
     const read = () => {
       frame = 0;
       const grounds = Array.from(document.querySelectorAll<HTMLElement>(DARK_GROUNDS), (ground) => {
         const at = ground.getBoundingClientRect();
-        if (ground.matches(".an-problem")) {
-          const stage = ground.closest<HTMLElement>(".an-stage");
-          if (stage && held.matches) {
-            const around = stage.getBoundingClientRect();
-            const span = around.height - window.innerHeight;
-            const through = span > 0 ? Math.min(1, Math.max(0, -around.top / span)) : 0;
-            return frameAt(beatAt(through)) > 0 ? { top: around.top, bottom: around.bottom } : { top: Infinity, bottom: -Infinity };
-          }
-          return { top: at.top + (Number.parseFloat(getComputedStyle(ground).getPropertyValue("--ramp")) || 0) * 0.55, bottom: at.bottom };
-        }
         const ramp = ground.matches(".an-industries-section") ? Number.parseFloat(getComputedStyle(ground, "::after").height) || 0 : 0;
         return { top: at.top, bottom: at.bottom - ramp * 0.55 };
       });
@@ -182,57 +172,80 @@ function useHeaderGround(header: RefObject<HTMLElement | null>, active: boolean)
     read();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
+    window.addEventListener(GROUND_EVENT, onScroll);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
+      window.removeEventListener(GROUND_EVENT, onScroll);
       delete element.dataset.ground;
     };
   }, [header, active]);
 }
 
-/** The header (ADR-0228 amendment 1): the logo, the page's sections and the way to an engineer. The site is one page, so
- * each item is a place on it; on any other page the same items lead back to it. The button at the right is the contact
- * section, the one thing the page asks of a visitor; the team's way in to the internal software is not here but at the
- * foot of the page (the footer). On narrow screens the items fold into a menu: its button comes before it, so the next Tab
- * after opening reaches the links; opening moves the focus to the first link, Escape closes it and returns to the button,
- * and a press outside the header, the focus leaving it or a change of page closes it. The workspace keeps its own header:
- * the logo and the ways back. */
+/** The header (ADR-0228 amendments 1 and 9): the logo at the left, and at the right the menu's button and the way to an
+ * engineer, the one thing the page asks of a visitor. The site is one page, so the menu lists its places; on any other
+ * page the same items lead back to it. The team's way in to the internal software is not here but at the foot of the page
+ * (the footer).
+ *
+ * The menu is a sheet at the window's right, over the page, which is dimmed and out of focus behind it (app/site.css). Its
+ * button comes before it; opening moves the focus to the first place, Escape closes it and returns to the button, and a
+ * press on the dimmed page, the focus leaving the header and the sheet, or a change of page closes it. While it is open
+ * the page behind does not scroll under the pointer. The workspace keeps its own header: the logo and the ways back. */
 export function SiteHeader() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const header = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
   const app = isAppPath(pathname);
+  const onHome = isPublicPath(pathname);
 
-  // The workspace's header is another one, and stays where it is.
+  // The workspace's header is another one, and stays where it is. On a page kept from before the header is a bar that
+  // leaves on the way down and comes back on the way up; on the public page only its logo does, and the controls stay.
   useHeaderScroll(header, !app);
-  useHeaderGround(header, isPublicPath(pathname));
+  useHeaderGround(header, onHome);
   useEffect(() => {
     setOpen(false);
   }, [pathname]);
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLElement>("a")?.focus();
+    const sheet = menu.current;
+    sheet?.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       event.preventDefault();
       setOpen(false);
       toggle.current?.focus();
     }
-    // A press outside the header, or Tab past the menu's last link into the page, closes it.
-    function onOutside(event: Event) {
-      if (!header.current?.contains(event.target as Node)) setOpen(false);
+    // The focus leaving the header and the sheet, as Tab past the sheet's last link does, closes it.
+    function onFocus(event: Event) {
+      const target = event.target as Node;
+      if (!header.current?.contains(target) && !sheet?.contains(target)) setOpen(false);
     }
+    // The page behind stays where it is: a wheel or a finger over the dimmed page moves nothing.
+    // The page behind does not scroll while the menu is open: a wheel or a finger over the dimmed page or the header moves
+    // nothing, and over the sheet it moves the sheet alone, where the sheet is taller than the window.
+    const places = sheet?.querySelector<HTMLElement>(".an-menu-sheet");
+    const still = [sheet?.querySelector<HTMLElement>(".an-menu-shade"), header.current];
+    const stay = (event: Event) => event.preventDefault();
+    const within = (event: Event) => {
+      if (places && places.scrollHeight <= places.clientHeight) event.preventDefault();
+    };
     document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("pointerdown", onOutside);
-    document.addEventListener("focusin", onOutside);
+    document.addEventListener("focusin", onFocus);
+    for (const move of ["wheel", "touchmove"] as const) {
+      for (const part of still) part?.addEventListener(move, stay, { passive: false });
+      places?.addEventListener(move, within, { passive: false });
+    }
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("pointerdown", onOutside);
-      document.removeEventListener("focusin", onOutside);
+      document.removeEventListener("focusin", onFocus);
+      for (const move of ["wheel", "touchmove"] as const) {
+        for (const part of still) part?.removeEventListener(move, stay);
+        places?.removeEventListener(move, within);
+      }
     };
   }, [open]);
 
@@ -256,37 +269,48 @@ export function SiteHeader() {
         </div>
       </header>
     );
-  // On the public page the header lies over the page's top and has no ground until it comes back as the bar; on a page kept
-  // from before it is a bar from the start (`is-plain`).
-  const onHome = isPublicPath(pathname);
+  // On the public page the header lies over the page and has no ground; on a page kept from before it is a bar from the
+  // start (`is-plain`).
   const places = primaryNav.filter((item) => item.href !== CONTACT_HREF);
-  const talk = (
-    <SectionLink item={{ label: hero.primary.label, href: CONTACT_HREF }} onHome={onHome} onClick={close} className="an-cta">
-      <ArrowRight size={15} aria-hidden="true" />
-    </SectionLink>
-  );
+  const talk = { label: hero.primary.label, href: CONTACT_HREF };
+  const elsewhere = shownSocialLinks();
   return (
-    <header ref={header} className={onHome ? "an-header" : "an-header is-plain"}>
-      <Wordmark onClick={close} />
-      <nav id={MENU_ID} ref={menu} className={`an-nav ${open ? "open" : ""}`} aria-label="Main navigation">
-        {places.map((item) => (
-          <SectionLink item={item} key={item.href} onHome={onHome} onClick={close} />
-        ))}
-        {talk}
-      </nav>
-      {talk}
-      <button
-        ref={toggle}
-        type="button"
-        className="an-menu-toggle"
-        aria-label={open ? "Close menu" : "Open menu"}
-        aria-expanded={open}
-        aria-controls={MENU_ID}
-        onClick={() => setOpen(!open)}
-      >
-        {open ? <X size={20} /> : <Menu size={20} />}
-      </button>
-    </header>
+    <>
+      <header ref={header} className={onHome ? "an-header" : "an-header is-plain"} data-menu={open ? "open" : undefined}>
+        <Wordmark onClick={close} />
+        <button ref={toggle} type="button" className="an-menu-toggle" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls={MENU_ID} onClick={() => setOpen(!open)}>
+          <span>{open ? menuWords.close : menuWords.open}</span>
+          <i className="an-menu-bars" aria-hidden="true" />
+        </button>
+        <SectionLink href={talk.href} onHome={onHome} onClick={close} className="an-cta" work>
+          {talk.label}
+        </SectionLink>
+      </header>
+      <div id={MENU_ID} ref={menu} className="an-menu" data-open={open ? "" : undefined}>
+        <div className="an-menu-shade" aria-hidden="true" onClick={close} />
+        <nav className="an-menu-sheet" aria-label="Main navigation">
+          <ul className="an-menu-places">
+            {places.map((item, index) => (
+              <li key={item.href}>
+                <SectionLink href={item.href} onHome={onHome} onClick={close} style={{ "--i": index } as CSSProperties}>
+                  <span>{item.label}</span>
+                </SectionLink>
+              </li>
+            ))}
+          </ul>
+          <div className="an-menu-foot">
+            <SectionLink href={talk.href} onHome={onHome} onClick={close} className="an-button" work>
+              {talk.label} <ArrowRight size={17} aria-hidden="true" />
+            </SectionLink>
+            {elsewhere.map((link) => (
+              <a key={link.label} href={link.href} target="_blank" rel="noopener noreferrer" aria-label={`Anisotropy on ${link.label} (opens in a new tab)`}>
+                {link.label} <ArrowUpRight size={14} aria-hidden="true" />
+              </a>
+            ))}
+          </div>
+        </nav>
+      </div>
+    </>
   );
 }
 
@@ -298,23 +322,67 @@ function backToTop(event: MouseEvent<HTMLAnchorElement>) {
   document.querySelector<HTMLElement>(".an-header .wordmark")?.focus({ preventScroll: true });
 }
 
-/** The footer (ADR-0228 amendment 1): the page's dark foot. The name, large, across the whole width; under it what the
- * company is and where, the page's sections, the company's pages elsewhere (lib/site-nav.ts, each in a new tab, so each
- * with the north-east arrow) and the address to write to; and a last quiet row with the year, the note on the pictures,
- * the team's way in to the internal software and the way back to the top. "Team login" is here and nowhere else on the
- * page: an address behind the sign-in, which passes a signed-in browser on to the workspace (app/login). It is a plain
- * link, so the browser loads it and the sign-in can ask. Absent in the workspace, which is an app. */
+/** The light under the pointer on the footer's name (ADR-0228 amendment 9): while a pointer is over the page's foot the
+ * name is lit where the pointer is, in the colours of the scale (app/site.css). This says where the pointer is, measured
+ * from the name and from the mark beside it, which is a picture of its own. Only where there is a pointer that hovers. */
+function useNameLight(name: RefObject<HTMLAnchorElement | null>, active: boolean) {
+  useEffect(() => {
+    const element = name.current;
+    const foot = element?.closest<HTMLElement>("footer");
+    if (!active || !element || !foot || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    const mark = element.querySelector<HTMLElement>(".an-footer-mark");
+    let frame = 0, x = 0, y = 0;
+    const draw = () => {
+      frame = 0;
+      const around = element.getBoundingClientRect();
+      element.style.setProperty("--mx", `${(x - around.left).toFixed(1)}px`);
+      element.style.setProperty("--my", `${(y - around.top).toFixed(1)}px`);
+      if (mark) {
+        const at = mark.getBoundingClientRect();
+        element.style.setProperty("--mx-mark", `${(x - at.left).toFixed(1)}px`);
+        element.style.setProperty("--my-mark", `${(y - at.top).toFixed(1)}px`);
+      }
+      element.dataset.lit = "";
+    };
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      x = event.clientX;
+      y = event.clientY;
+      if (!frame) frame = requestAnimationFrame(draw);
+    };
+    const onLeave = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      delete element.dataset.lit;
+    };
+    foot.addEventListener("pointermove", onMove, { passive: true });
+    foot.addEventListener("pointerleave", onLeave);
+    return () => {
+      cancelAnimationFrame(frame);
+      foot.removeEventListener("pointermove", onMove);
+      foot.removeEventListener("pointerleave", onLeave);
+      delete element.dataset.lit;
+    };
+  }, [name, active]);
+}
+
+/** The footer (ADR-0228 amendments 1 and 9): the page's dark foot. First what the company is, the page's sections, the
+ * company's pages elsewhere (lib/site-nav.ts, each in a new tab, so each with the north-east arrow) and the address to
+ * write to; then the name, large, across the whole width, lit under the pointer; and a last quiet row with the year, the
+ * note on the pictures, the team's way in to the internal software and the way back to the top. "Team login" is here and
+ * nowhere else on the page: an address behind the sign-in, which passes a signed-in browser on to the workspace
+ * (app/login). It is a plain link, so the browser loads it and the sign-in can ask. Absent in the workspace, which is an
+ * app. */
 export function SiteFooter() {
   const pathname = usePathname();
-  if (isAppPath(pathname) || isBarePath(pathname)) return null;
+  const name = useRef<HTMLAnchorElement>(null);
+  const shown = !isAppPath(pathname) && !isBarePath(pathname);
+  useNameLight(name, shown);
+  if (!shown) return null;
   const elsewhere = shownSocialLinks();
   const onHome = isPublicPath(pathname);
   return (
     <footer className="an-footer">
-      <Link className="an-footer-name" href="/" aria-label="Anisotropy home" onClick={onHome ? toPageTop : undefined}>
-        <i className="an-footer-mark" aria-hidden="true" />
-        <span>Anisotropy</span>
-      </Link>
       <div className="an-footer-grid">
         <div className="an-footer-brand">
           <p>{company.descriptor}</p>
@@ -324,7 +392,9 @@ export function SiteFooter() {
           <ul>
             {primaryNav.map((item) => (
               <li key={item.href}>
-                <SectionLink item={item} onHome={onHome} />
+                <SectionLink href={item.href} onHome={onHome}>
+                  {item.label}
+                </SectionLink>
               </li>
             ))}
           </ul>
@@ -350,6 +420,10 @@ export function SiteFooter() {
           </ul>
         </div>
       </div>
+      <Link ref={name} className="an-footer-name" href="/" aria-label="Anisotropy home" onClick={onHome ? toPageTop : undefined}>
+        <i className="an-footer-mark" aria-hidden="true" />
+        <span>Anisotropy</span>
+      </Link>
       <div className="an-footer-row">
         <span>© {new Date().getFullYear()} Anisotropy</span>
         <span className="an-footer-note">{footer.note}</span>

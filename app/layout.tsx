@@ -28,7 +28,7 @@ export const metadata: Metadata = {
     apple: "/assets/brand/anisotropy-touch-icon.png",
   },
 };
-/* Run before the page is drawn: a tab that has played the home page's opening once (components/site/opening.tsx) is marked,
+/* Run before the page is drawn: a tab that has played the home page's opening once (components/site/loader.tsx) is marked,
  * and app/site.css then shows the page at once. The attribute is the script's, so React is told not to mind it. */
 const seenScript = `try{if(sessionStorage.getItem(${JSON.stringify(SEEN_KEY)}))document.documentElement.setAttribute("data-an-seen","")}catch(e){}`;
 /* Also run before the page is drawn: the public page's entrances are armed (`an-js`, components/site/motion.tsx; app/site.css

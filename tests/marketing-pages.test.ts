@@ -100,8 +100,8 @@ test("an empty media slot renders nothing, a picture keeps its space, and a clip
 });
 
 test("the public site names no internal tool, record or old product name, and Abaqus only as the input file they export", () => {
-  // the page's own parts are all read: its sections, its hero with the object in it, its form and its opening
-  for (const part of ["home", "hero", "industries", "repair-sequence", "contact-form", "opening"])
+  // the page's own parts are all read: its sections, its stage with the object in it, its cards, its form and its opening
+  for (const part of ["home", "stage", "industries", "walkthrough", "problem-cards", "work-dialog", "contact-form", "loader"])
     assert.ok(SITE_FILES.includes(`components/site/${part}.tsx`), `components/site/${part}.tsx`);
   for (const file of MARKETING_FILES) {
     for (const text of wordsOf(file)) {
