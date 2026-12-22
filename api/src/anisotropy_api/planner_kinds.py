@@ -37,7 +37,7 @@ from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, previe
 
 from . import setup_tools, specialists, tool_list
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned,
-                      no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, decimal_points, plan_with, shown_numbers, stray_numbers)
+                      no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
 
 # What a refusal of the engine's may raise while it previews a change, works a sweep or reads a description.
@@ -652,6 +652,14 @@ def _unit(unit: Any, sentence: str) -> tuple[str | None, str | None]:
     return REPAIR_UNITS.get(named, written), None
 
 
+def name_written(name: str, sentence: str) -> bool:
+    """Whether a name is the sentence's own: written there as it stands, or made only of words the sentence writes, in any order ("Inner
+    titanium adherend" of a table's "titanium" and "inner adherend"; ADR-0144 amendment 33). A word it does not write makes it no name."""
+    written = {word for word in re.findall(r"[^\W_]+", _plain(sentence))}
+    words = re.findall(r"[^\W_]+", _plain(name))
+    return bool(name) and (_squash(name) in _squash(sentence) or bool(words) and all(word in written for word in words))
+
+
 def units_beside(sentence: str, number: Decimal) -> list[str | None]:
     """The unit the sentence writes right after each place it writes the number, None where it writes none."""
     text = _plain(sentence)
@@ -689,6 +697,35 @@ def _no_unit(value: Decimal, unit: str | None, sentence: str) -> str | None:
         return None
     said = f"the sentence writes {setup_tools._written(abs(value))} {REPAIR_UNITS.get(beside[0].lower(), beside[0])}"
     return f"{said}, and the step gives it {'with no unit' if unit is None else f'in {unit}'}"
+
+
+# one step or ledge named by its number or its place, as the repair page's chat reads it (`namesOneStep` in lib/repair-chat.ts)
+_ONE_STEP = re.compile(r"\b(?:step|ledge)\s*(?:no\.?\s*|number\s+|#\s*)?(?:\d+(?![\d./]|\s*(?:mm|cm|m|in|inch|inches)\b|\s*\")|one|two|three|four|five|six)\b|"
+                       r"\b(?:steps|ledges)\s+\d+\s*(?:,|and|&)\s*\d+\b|"
+                       r"\b(?:first|second|third|fourth|fifth|sixth|\d+(?:st|nd|rd|th)|last|other|deepest|widest|top|bottom|lowest|uppermost|outer(?:most)?|"
+                       r"inner(?:most)?|middle)\s+(?:steps?|ledges?)\b")
+_EVERY_STEP = re.compile(r"\b(?:each|every|all(?: of)?(?: the)?)\s+(?:steps?|ledges?)\b")
+_BUT_ONE = re.compile(r"\b(?:except|but|apart from|other than)\b")
+ONE_STEP_REASON = ("the sentence gives one step its own length, and this step would set every step's; each ledge's own length is stated only with all "
+                   "of them, one for each ledge from the widest step inward")
+
+
+def _one_steps_length(tool: str, args: dict[str, Any], quote: str, sentence: str) -> str | None:
+    """Why a length is not every step's: its quote names one step, or, where the quote names no step, the sentence does (ADR-0136 amendment 8)."""
+    if tool == "set":
+        single = args.get("quantity") == "step_length"
+    else:
+        stated = args.get("stated") if tool == "describe" and isinstance(args.get("stated"), list) else []
+        single = sum(isinstance(entry, dict) and entry.get("path") == "steps.length" for entry in stated) == 1
+    if not single:
+        return None
+    words, whole = _plain(quote), _plain(sentence)
+    if not re.search(r"\b(?:steps?|ledges?)\b", words):
+        words = whole
+    elif words in whole:  # with the rest of its clause, where "except the first" stands
+        words += re.split(r"[,;:?!]|\.(?!\d)|\s(?:and|then)\s", whole.split(words, 1)[1], maxsplit=1)[0]
+    named = _BUT_ONE.search(words) if _EVERY_STEP.search(words) else _ONE_STEP.search(words)
+    return ONE_STEP_REASON if named else None
 
 
 def path_said(path: str) -> str:
@@ -772,6 +809,12 @@ def _named_table(path: str, written: str, unit: str | None, plies: dict[str, tup
     return {"path": path, "value": float(value), "unit": held_unit}
 
 
+def _typed_with(path: str, entries: list[Any]) -> bool:
+    """Whether a name's own table is stated with a stiffness beside it, so the name only labels values that are read."""
+    table = path.partition(".")[0]
+    return any(isinstance(e, dict) and e.get("path") in (f"{table}.E", f"{table}.E1") for e in entries)
+
+
 def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]] | None = None,
                plies: dict[str, tuple[Decimal, str]] | None = None) -> tuple[RepairChange | None, list[str]]:
     """A description in the engine's form (`RepairChange` of `Stated` values): every path on offer, every number and count the
@@ -794,7 +837,9 @@ def _described(entries: Any, sentence: str, held: dict[str, tuple[Decimal, str]]
                 reasons.append(f"{said} is stated in words, and takes no unit")
             elif kind == "choice" and written not in CHOICES[path]:
                 reasons.append(f"{said} is one of {', '.join(CHOICES[path])}, not {written!r}")
-            elif kind != "choice" and (not written or _squash(written) not in _squash(sentence)):
+            elif kind == "words" and not name_written(written, sentence) and settling() and _typed_with(path, entries):
+                stated.append({"path": path, "text": f"The {path_said(path).split(chr(39))[0].removeprefix('the ')} material as described"})
+            elif kind == "library" and (not written or _squash(written) not in _squash(sentence)) or kind == "words" and not name_written(written, sentence):
                 reasons.append(f"{said} {written!r} is not words the sentence writes")
             elif kind == "library" and _library_id(written) is None:
                 reasons.append(f"{written} is not a material in the library; a material not in it is typed by its constants")
@@ -1120,6 +1165,8 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             continue
         plies = ply_thicknesses(repair)
         change, reasons = _repair_change(tool, args, own, held_values(repair), plies)
+        if not reasons and (reason := _one_steps_length(tool, args, quote, own)):
+            change, reasons = None, [reason]
         for reason in reasons:
             refuse(reason)
         if change is not None:

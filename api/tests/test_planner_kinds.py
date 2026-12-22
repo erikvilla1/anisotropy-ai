@@ -1019,3 +1019,22 @@ def test_a_plys_weave_is_a_typed_step_and_a_library_record_says_its_own():
     assert checked.steps[0]["tool"] == "weave" and checked.steps[0]["line"].startswith("The laminate: a woven fabric, its fibres running both ways")
     assert "is the laminate's (parent)" in kinds.check_repair_plan(plan(repair_step("weave", "make the laminate a woven fabric", table="skin", choice="woven")),
                                                                    ask, typed).reasons[0]
+
+
+@pytest.mark.parametrize("sentence, quote", [
+    ("Set step 2 to 15 mm and solve it.", "Set step 2 to 15 mm"), ("Set step 2 to 15 mm and solve it.", "to 15 mm"),
+    ("Make the deepest ledge 15 mm, then solve it.", "Make the deepest ledge 15 mm"), ("Make each step 15 mm except the first and solve it.", "Make each step 15 mm")])
+def test_one_steps_own_length_is_not_set_on_every_step(sentence, quote):
+    """ADR-0136 amendment 8: `set` and a description of one length give every step that length, so a sentence of one step is refused."""
+    for first in (repair_step("set", quote, quantity="step_length", value="15", unit="mm"),
+                  repair_step("describe", quote, stated=[{"path": "steps.length", "value": "15", "unit": "mm"}])):
+        checked = kinds.check_repair_plan(plan(first, repair_step("solve", "solve it")), sentence, repair_example())
+        assert any(kinds.ONE_STEP_REASON in r for r in checked.reasons), checked
+
+
+@pytest.mark.parametrize("sentence", ["Make each step 15 mm and solve it.", "Set the step length to 15 mm and solve it.", "Make the steps 15 mm long and solve it.",
+                                      "Make all the steps 15 mm and solve it."])
+def test_every_steps_length_is_still_set(sentence):
+    checked = kinds.check_repair_plan(plan(repair_step("set", sentence.split(" and ")[0], quantity="step_length", value="15", unit="mm"), repair_step("solve", "solve it")),
+                                 sentence, repair_example())
+    assert checked.ok, checked.reasons

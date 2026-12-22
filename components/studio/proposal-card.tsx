@@ -69,12 +69,21 @@ export function ProposalCard({ lines, conditions, question, dropped, unread = []
 /** The words of a message nothing was proposed for, each with why (ADR-0088 amendment 1): the engineer's own words, the page's reason. */
 export function UnreadList({ lines }: { lines: UnreadLine[] }) {
   if (!lines.length) return null;
+  const row = (u: UnreadLine, i: number) => <li key={`${u.quote}-${i}`}><span className="proposal-quote"><Quote size={11} /> {u.quote}</span><span className="chat-note">{u.words}</span></li>;
+  // a long problem may leave many: the first few stand open and the rest fold, counted, so none is lost (ADR-0144 amendment 33)
+  const open = lines.length > UNREAD_OPEN + 1 ? UNREAD_OPEN : lines.length;
   return (
-    <ul className="proposal-unread" data-testid="proposal-unread">
-      {lines.map((u, i) => <li key={`${u.quote}-${i}`}><span className="proposal-quote"><Quote size={11} /> {u.quote}</span><span className="chat-note">{u.words}</span></li>)}
-    </ul>
+    <>
+      <ul className="proposal-unread" data-testid="proposal-unread">{lines.slice(0, open).map(row)}</ul>
+      {lines.length > open ? (
+        <details className="chat-details" data-testid="proposal-unread-more"><summary>{lines.length - open} more not taken from your message</summary>
+          <ul className="proposal-unread">{lines.slice(open).map(row)}</ul>
+        </details>
+      ) : null}
+    </>
   );
 }
+const UNREAD_OPEN = 5;
 
 /** Where a suggestion's card stands: offered, applied, ignored, or left because the setup changed since it was worked out. */
 export type SuggestionStatus = "shown" | "applied" | "ignored" | "stale";

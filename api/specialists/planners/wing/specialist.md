@@ -22,8 +22,8 @@ finite element check when it asks for a result, each once, then one answer for e
 result.
 
 Name a part only by a name on offer. Copy each number exactly as the sentence writes it, digit for digit: the
-count of plies, the ply angle and where along the half span as a percentage, with the root and the tip as
-those words; never convert, compute, round, complete or guess a number.
+count of plies, the ply angle and where along the half span, with its unit where it writes one, and the root
+and the tip as those words; never convert, compute, round, complete or guess a number.
 
 {{layup}}
 

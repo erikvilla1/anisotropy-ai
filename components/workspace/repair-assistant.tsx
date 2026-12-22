@@ -4,6 +4,7 @@ import { answerWords, needsWords, NOT_THE_STRENGTH, peakPlace, shown, twoAnswers
 import { showPanel } from "./panels/step-panel";
 import { RepairChat } from "./repair-chat";
 import { useRepair } from "./repair-context";
+import { AnswerBasis } from "./answer-basis";
 
 /** Why the adhesive's shear stress peaks where it does, and what usually lowers it: general words, no number, and not a design for
  * this repair. */
@@ -30,13 +31,14 @@ function Peak({ report }: { report: RepairReport }) {
 /** The right column of the repair's page (ADR-0135): the answer in words, what the numbers are and are not, and what a solve still
  * needs, with the repair's chat under them (ADR-0136). It words the engine's report and computes nothing. */
 export function RepairAssistant() {
-  const { answer, problem, solve, solveStale } = useRepair();
+  const { basis, answer, problem, solve, solveStale } = useRepair();
   return (
     <div className="studio-panel wing-assistant" data-testid="repair-assistant">
       <h3>Repair assistant</h3>
       {problem ? <p className="studio-alert" role="alert">{problem}</p> : null}
       {answer ? (
         <>
+          <AnswerBasis lines={basis} testId="answer-basis-assistant" />
           <p className="wing-verdict"><strong>{answerWords(answer.report).headline}.</strong></p>
           <Peak report={answer.report} />
           <div className="wing-explain repair-explain" data-testid="repair-two-answers">

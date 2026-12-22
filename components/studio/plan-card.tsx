@@ -12,7 +12,7 @@ import { factsOf, readAt, whyLines } from "@/lib/result-why";
 import { plannedAnswer } from "@/lib/studio-answer";
 import { printed } from "@/lib/studio-colors";
 import { customerText } from "@/lib/studio-copy";
-import { unreadLines } from "@/lib/proposals";
+import { leftUnanswered, unreadLines } from "@/lib/proposals";
 import { revealPanel } from "@/components/workspace/panels/step-panel";
 import { UnreadList } from "./proposal-card";
 import { useProject } from "./project-context";
@@ -328,7 +328,7 @@ export function PlanFrame({ plan, stage, views, problem, blocked = [], reasons, 
       {drawn ? <p className="chat-note" data-testid="plan-drawn">The regions it holds and loads are drawn dashed on the model.</p> : null}
       <PastJobsNote plan={plan} />
       {/* what the sentence asked that no step does, shown before the approval as a refused plan shows it (ADR-0144, step 4) */}
-      {stage === "proposed" || stage === "approving" ? <UnreadList lines={unreadLines(plan.unread)} /> : null}
+      <UnreadList lines={unreadLines(stage === "proposed" || stage === "approving" ? plan.unread : stage === "approved" ? leftUnanswered(plan.unread) : [])} />
       {blocked.length ? <ul className="chat-understood" data-testid="plan-blocked">{blocked.map((line) => <li key={line}>{line}</li>)}</ul> : null}
       {problem ? <p className="chat-problem" data-testid="plan-problem">{problem}</p> : null}
       {stage === "approving" ? waiting : null}

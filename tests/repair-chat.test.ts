@@ -100,6 +100,22 @@ test("a number is read whole and a force over an area is a pressure (ADR-0136 am
   assert.notEqual((readRepairAsk("set the load to 300 N/mm²", "flush") as { change?: { unit?: string } }).change?.unit, "N/mm"); // a stress is never the running load
 });
 
+test("one step's own length is never set on every step (ADR-0136 amendment 8)", () => {
+  for (const message of ["set step 2 to 15 mm", "make the second step 15 mm", "make step 2 longer", "set the length of step 2 to 15 mm", "make the deepest step 0.5 in long",
+    "set step 2 to 15", "step 2: 15 mm", "steps 2 and 3 to 15 mm", "make each step 10 mm except the first", "make step 2 1/2 in", "what if step 1 were 20 mm?",
+    "set step 2 to 15 mm, then solve it"]) {
+    const ask = changeOf(message);
+    assert.equal(ask.change, null, message);
+    assert.ok(!ask.asks && ask.panel === "repair-damage" && ask.problem?.startsWith("The chat sets one length for every step, so nothing was changed."), message);
+    assert.ok(!asksRepairPlan(message), message);
+  }
+  for (const [message, value] of [["make every step 10 mm", 10], ["make the steps 10 mm", 10], ["step 2 mm", 2], ["make 2 steps 10 mm long", 10], ["one step 10 mm", 10], ["make the steps 1 1/2 in", 1.5]] as const) {
+    const found = changeOf(message).change;
+    assert.ok(found && found.action === "set" && found.quantity === "step_length" && found.value === value, message);
+  }
+  for (const message of ["make the last step 2 plies", "change step 2 to 45 degrees"]) assert.doesNotMatch((readRepairAsk(message) as { problem?: string | null }).problem ?? "", /one length for every step/, message);
+});
+
 test("a change with no value is asked for one, and what the chat does not change is said", () => {
   // an amount to add is no value to set: "make the hole 5 mm bigger" set the diameter to 5 mm before (ADR-0136 amendment 1)
   for (const message of ["make the steps longer", "double the step length", "increase the bondline by 0.05 mm", "thicker bondline", "raise the load 10%",

@@ -542,3 +542,28 @@ Words that only name the axis a step counted its angles from are taken as read, 
 - Where the list gives each ply's thickness, the thickness step must give them bottom ply first, as the layup is.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_8.py tests/test_planner.py`. The real-model check of the planner bank: no evidence yet.
+
+## Amendment 33, 2026-12-22 (a plan stands when all it missed is a result asked for, and the card says which; not yet confirmed by the founder)
+
+**Context.** Long statements of bonded joints were tried on the live site. Every value was read right, and each plan was refused whole over one small part:
+- a result asked for in a second sentence that no step answered, though the model may have listed it: the list of words not read kept the first five and dropped the rest without a word, and a quote over 400 characters too;
+- an opening line that only sets the problem ("Solve this problem using ...");
+- an adherend's name, which no answer needs, put in words that are not the sentence's.
+
+The engineer got nothing, not even the answers the plan did hold.
+
+**Options.**
+1. Tell the model to list more. Rejected: it may have, and the server dropped it.
+2. Take the check for an ask left out (amendments 25 and 31) away. Rejected: it catches supports and loads dropped in silence.
+3. Keep every check for the plan and for its one more try. Only when that try fails too, read the plan once again and let two faults go, each said on the card before the approval (chosen).
+
+**Decision.**
+- *After the one more try* (`planner._without_results`): the second plan, then the first, is checked again with two faults let go. (a) A clause left out that opens on a word asking for a result ("give", "find", "what is", "how much"), with no hold or loading said in it and no number the rest of the sentence does not write, or one that supposes another case ("if the length were doubled"). It joins the words not read with the server's own reason, `not_planned`: "this plan does not answer it; ask it on its own once this is worked". (b) A name that is not the sentence's, where the values it labels are stated whole beside it: the joint's row has no name, and a repair's material is "as described". Any other fault refuses the plan as before. "Solve", "check", "run", and a support or a load left out still refuse it.
+- The page keeps the asks not answered on the card after the approval too, since the answer beside it is not all that was asked. The first five lines stand open, the rest fold under a count, and a long quote is cut at 160 characters for show.
+- The words not read hold 24 entries, of any length (`MAX_UNREAD`). A refusal names every clause left out, not the first five.
+- A line that sets the whole problem and names nothing to work on is no ask of its own once a step takes other words.
+- A name is the sentence's when each of its words is written there, in any order (`planner_kinds.name_written`).
+
+No instruction, tool or schema the model is shown changed.
+
+**Evidence.** `cd api && uv run pytest tests/test_plans_stand.py`, on made-up sentences: what stands, what is said, and what still refuses. `npx tsx --test tests/proposals.test.ts`.

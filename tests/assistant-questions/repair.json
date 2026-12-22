@@ -2005,6 +2005,7 @@
    },
    "source": "a strip's grips, its gauge and a ply's weave stated in a sentence (ADR-0219), 2026-12-10"
   },
-    {"ask": "is the adhesive elastic at three times the load?", "kind": "yes-no", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "opens": "No", "heading": "No, by hand: past its elastic limit at 300 N/mm", "never": ["safe", "strong enough"]}, "source": "the audit of the workspace AI, a load named in the question, 2026-12-21"}
+    {"ask": "is the adhesive elastic at three times the load?", "kind": "yes-no", "style": "plain", "page": "repair", "route": "repair-result", "answer": {"kind": "result", "opens": "No", "heading": "No, by hand: past its elastic limit at 300 N/mm", "never": ["safe", "strong enough"]}, "source": "the audit of the workspace AI, a load named in the question, 2026-12-21"},
+    {"ask": "set step 2 to 15 mm", "kind": "change", "style": "fragment", "page": "repair", "route": "repair-change", "answer": {"kind": "refused", "heading": "Not a change the chat makes", "says": ["one length for every step, so nothing was changed", "one for each ledge, from the widest step inward"], "never": ["The step length set to 15 mm"]}, "source": "the audit of the workspace AI, one step's own length, 2026-12-22"}
  ]
 }

@@ -8,6 +8,7 @@ import { ArrowUp, MessagesSquare } from "lucide-react";
 import { MAX_MESSAGE, approveRepairPlan, askRepairPlan, assistantInfo, noPlanner, previewRepairChange, readRepairPlan, repairReferences, StudioError, suggestRepairChange, searchRepairDesigns,
   sweepRepair, type AssistantInfo, type Plan, type ReferenceSection } from "@/lib/studio-api";
 import { advanceRepairRequest, approvedOnward, askRepairRequest, changeRepairStage, currentStage, movesOn, noStages, readRepairRequest, type AgentRequest } from "@/lib/agent-requests";
+import { lastStopped } from "@/lib/worked-with";
 import { repairSuggestionLines, repairSuggestionPreview, type RepairSuggestion } from "@/lib/repair-suggestion";
 import { repairFoundPreview, repairSearchLines, type RepairFound, type RepairSearch } from "@/lib/design-search";
 import { checksToWarn, readOwnChecks } from "@/lib/agent-checks";
@@ -76,7 +77,7 @@ const OPENED: RepairSaid = { kind: "opened", heading: "Patch repair", lines: ["S
 export function RepairChat() {
   const repairContext = useRepair();
   const { apiBaseUrl, repair, answer, replace, cutFaces, adoptPlan } = repairContext;
-  const { solveSlice, followBond, carryPlies } = repairContext;
+  const { solveSlice, followBond, carryPlies, setUnchanged } = repairContext;
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -93,6 +94,8 @@ export function RepairChat() {
   const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
   const live = useRef({ entries, repair });
   live.current = { entries, repair };
+  const stopped = lastStopped(entries);
+  useEffect(() => { setUnchanged(stopped === null ? null : live.current.repair); }, [stopped, setUnchanged]);
   // one selection with the 3D repair (results plan, slice 5; ADR-0159): an answer that points at the bond marks it there, and a part
   // asked about from the model is answered here and becomes the subject of the questions after it
   const marks = useModelMarks<RepairMark, RepairSubject>();
