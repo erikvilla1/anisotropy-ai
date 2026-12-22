@@ -117,3 +117,11 @@ The founder chose it on 2026-12-09 (decision card, option "Convert it and show b
 **Decision.** `proposals._plain` reads N/mm² as MPa, kN/mm² as GPa, N/m² as Pa and kN/m² as kPa, however the square is written. A part's force may be in N, kN, MN, lbf, kip or kgf, and its pressure also in ksi and atm, by exact factors (`part_planner.FORCE_UNITS`, `PRESSURE_UNITS`). "mN" and "mPa" name no unit, so a value in one is refused, never read as a million.
 
 **Evidence.** `cd api && uv run pytest tests/test_numbers_read.py`.
+
+## Amendment 5, 2026-12-22 (a plate's pressure shows the value as given in any other unit; not yet confirmed by the founder)
+
+**Context.** The real-model check of amendment 3's question found the plan right but its line without the engineer's own number: "pressure of 0.0004 ksi" for a load written 0.4 psi. Amendment 2 shows the value as given only when it crosses from one system to the other.
+
+**Decision.** A plate's pressure shows the value as given whenever its unit is not the plate's own, within a system too ("0.002 MPa ... (2 kPa as given)"), since a pressure on a plate is small beside a modulus and its converted number has several zeros. Forces, moves and the form's rows keep amendment 2's rule: 135 GPa set as 135000 MPa, or 10 kN as 10000 N, shows the setup's number alone. The value is converted as before.
+
+**Evidence.** `cd api && uv run pytest tests/test_setup_tools.py tests/test_planner.py`.

@@ -427,6 +427,13 @@ def _given(value: Decimal, unit: Any, target: str) -> str:
     return as_given(value, unit_named(written), target) if written else ""
 
 
+def _pressure_given(value: Decimal, unit: Any, target: str) -> str:
+    """The same beside a plate's pressure, in any unit but the plate's own ("0.4 psi as given" on one kept in ksi): a pressure is often
+    given in a unit a thousandth of the page's, and its converted number is not one the engineer wrote (ADR-0061 amendment 5)."""
+    named = unit_named(_text(unit).strip())
+    return "" if named is None or named == target else f" ({_written(value)} {named} as given)"
+
+
 def _angle(value: Decimal, unit: Any) -> Decimal | str:
     written = _text(unit).strip().lower()
     if not written:
@@ -767,7 +774,7 @@ def change_setup(content: dict[str, Any], changes: list[dict[str, Any]]) -> Chan
                 continue
             load = {"region": region, "kind": "pressure", "pressure": _js_written(converted), **_spread({"distribution": distribution})}
             lists["loads"] = [*(l for l in lists["loads"] if not (l.get("region") == region and l.get("kind") == "pressure")), load]
-            done.append(load_line(load, labels) + _given(number, change.get("unit"), labels["stress"]))
+            done.append(load_line(load, labels) + _pressure_given(number, change.get("unit"), labels["stress"]))
             continue
 
         if action == "force":
