@@ -192,6 +192,7 @@
       "90",
       "0"
      ],
+     "of": [],
      "symmetric": true,
      "first": "bottom",
      "case": ""
@@ -205,6 +206,7 @@
      "90",
      "0"
     ],
+    "of": [],
     "symmetric": true,
     "first": "bottom",
     "case": ""
@@ -283,9 +285,11 @@
      "how": "value"
     }
    ],
+   "measured": [],
    "material": [
     {
      "name": "",
+     "of": "ply",
      "given": "words",
      "sheet": false,
      "library": null,

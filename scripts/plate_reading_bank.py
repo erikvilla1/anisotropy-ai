@@ -56,13 +56,18 @@ def _size(want: dict[str, Any], setup: dict[str, Any]) -> list[str]:
             had = sorted(float(p["si"]) for p in setup.get("ply_thickness", []) if p["si"])
             if not had or not all(any(_near(w / 1000, h) for h in had) for w in (mm if isinstance(mm, list) else [mm])):
                 out.append(f"the ply thickness is {had} m, not {mm} mm")
+        elif key in ("face_mm", "core_mm"):  # a sandwich's own layers
+            had = ((setup.get("sandwich") or {}).get({"face_mm": "face_sheet", "core_mm": "core"}[key]) or {}).get("si")
+            if not _near(mm / 1000, had):
+                out.append(f"the {key.partition('_')[0]} is {had} m thick, not {mm} mm")
     return out
 
 
 def _layup(want: dict[str, Any], setup: dict[str, Any]) -> list[str]:
     """Each layup wanted, bottom ply first, is among those read; `any_of` holds the readings that are all right."""
-    had = [m["plies"] for m in setup.get("layups", [])]
-    return [f"no layup reads {'/'.join(plies)}: read {['/'.join(h) for h in had]}" for plies in (code.split("/") for code in want.get("plies", [])) if plies not in had]
+    had, of = [m["plies"] for m in setup.get("layups", [])], ["/".join(m["of"]) for m in setup.get("layups", [])]
+    out = [f"no layup reads {'/'.join(plies)}: read {['/'.join(h) for h in had]}" for plies in (code.split("/") for code in want.get("plies", [])) if plies not in had]
+    return out + [f"no layup's plies are of {names}: {of}" for names in want.get("of", []) if names not in of]
 
 
 def _supports(want: dict[str, Any], setup: dict[str, Any]) -> list[str]:
@@ -106,6 +111,19 @@ def _asks(want: dict[str, Any], setup: dict[str, Any]) -> list[str]:
     out = [f"{kind} is not among what is asked: {had}" for kind in want.get("are", []) if not any(k in had for k in kind.split("|"))]
     if want.get("none") and had:
         out.append(f"{had} is read as asked, and the statement asks for nothing")
+    measured = [a["quantity"] for a in setup.get("measured", [])]
+    return out + [f"{kind} is not proposed as what was measured: {measured}" for kind in want.get("proposed", []) if not any(k in measured for k in kind.split("|"))]
+
+
+def _material(want: dict[str, Any], setup: dict[str, Any]) -> list[str]:
+    """Each property wanted, in SI, of the material the plies are made of or, under `core`, of the core."""
+    out = []
+    for of, key in (("ply", "values"), ("core", "core")):
+        had: dict[str, list[Any]] = {}
+        for entry in setup.get("material") or []:
+            for role, value in entry["sizes"].items() if entry["of"] == of else ():
+                had.setdefault(role, []).append(value["si"])
+        out += [f"{of} {role} is {had.get(role)}, not {value}" for role, value in want.get(key, {}).items() if not any(_near(value, h) for h in had.get(role, []))]
     return out
 
 
@@ -115,7 +133,8 @@ def _codes(field: dict[str, Any]) -> list[str]:
 
 def field_faults(name: str, want: dict[str, Any], reading: dict[str, Any]) -> list[str]:
     """Why a field is not what the bank wants. `marked` lists the marks wanted, each a set of codes any of which will do; `or_marked`
-    takes the field as right when it carries one of those marks, whatever its value."""
+    takes the field as right when it carries one of those marks, whatever its value; `state` is the field's own, where a value read and
+    the same value assumed are not alike."""
     shown, setup = reading["fields"][name], reading["setup"]
     codes = _codes(shown)
     if any(code in codes for code in want.get("or_marked", "").split("|")):
@@ -123,9 +142,11 @@ def field_faults(name: str, want: dict[str, Any], reading: dict[str, Any]) -> li
     out = [f"it is not marked {wanted}: {codes}" for wanted in want.get("marked", []) if not any(code in codes for code in wanted.split("|"))]
     if name == "zero" and "along" in want and setup.get("zero") != want["along"]:
         out.append(f"0° is along {setup.get('zero')}, not {want['along']}")
+    if "state" in want and shown["state"] not in want["state"].split("|"):
+        out.append(f"it is {shown['state']}, not {want['state']}: {codes}")
     if want.get("clean") and shown["state"] in ("missing", "check"):
         out.append(f"it is marked with no reason: {codes}")
-    checks = {"size": _size, "layup": _layup, "supports": _supports, "loads": _loads, "places": _places, "asks": _asks}
+    checks = {"size": _size, "layup": _layup, "supports": _supports, "loads": _loads, "places": _places, "asks": _asks, "material": _material}
     return out + (checks[name](want, setup) if name in checks else [])
 
 

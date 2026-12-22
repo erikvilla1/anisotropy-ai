@@ -19,7 +19,9 @@ _WORDS = {w: n for n, w in enumerate("zero one two three four five six seven eig
                                      "seventeen eighteen nineteen twenty".split())} | {
     "a": 1, "an": 1, "single": 1, "double": 2, "twice": 2, "triple": 3, "half": Decimal("0.5"), "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
     "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100}
-_POWER = re.compile(r"([+-]?\d[\d,]*\.?\d*|[+-]?\.\d+)\s*(?:x|\*)?\s*10\s*\^?\s*\(?\s*([+-]?\s*\d+)\s*\)?", re.I)
+# a power of ten: the sign of a product before the 10, or a space with a caret or a sign after it ("3.4 10-6"). Digits run together are one
+# number: the 10 in 0.34107 or in 1105 is no power
+_POWER = re.compile(r"([+-]?\d[\d,]*\.?\d*|[+-]?\.\d+)(?:\s*[x*]\s*10\s*(?:\^|(?!0))|\s+10\s*(?:\^|(?=\(?\s*[+-])))\s*\(?\s*([+-]?\s*\d{1,2})\s*\)?", re.I)
 _FRACTION = re.compile(r"([+-]?)(?:(\d+)[\s-]+)?(\d+)\s*/\s*(\d+)")
 
 
@@ -109,6 +111,8 @@ _ALIKE = {'"': "in", "inch": "in", "inches": "in", "ins": "in", "foot": "ft", "f
 _MEASURES = {(0, 1): "length", (0, 2): "area", (1, 0): "force", (1, 1): "moment", (1, -1): "force_per_length", (1, -2): "pressure", (1, -3): "force_per_volume"}
 
 
+_SHARES = {"%": Decimal("0.01"), "percent": Decimal("0.01"), "per cent": Decimal("0.01"), "pct": Decimal("0.01"), "in/in": Decimal(1), "in./in.": Decimal(1),
+           "mm/mm": Decimal(1), "m/m": Decimal(1), "strain": Decimal(1), "ue": Decimal("1e-6"), "uε": Decimal("1e-6"), "microstrain": Decimal("1e-6")}
 _STRAIN = {"": 1, "1": 1, "in/in": 1, "in./in.": 1, "mm/mm": 1, "m/m": 1, "strain": 1, "ue": Decimal("1e-6"), "uε": Decimal("1e-6"), "microstrain": Decimal("1e-6"),
            "ppm": Decimal("1e-6"), "10^-6": Decimal("1e-6"), "10-6": Decimal("1e-6")}
 
@@ -133,6 +137,8 @@ def unit(text: str) -> Unit | None:
         return Unit("temperature", Decimal(5) / Decimal(9) if temperature == "degF" else Decimal(1), "US" if temperature == "degF" else "SI")
     if per := _per_temperature(printed):
         return per
+    if share := _SHARES.get(printed.lower()):  # a share or a strain: 1.5 %, 500 με
+        return Unit("share", share, "both")
     t = re.sub(r"(?<=[a-z])\.(?=$|[^\w])", "", printed.lower())
     t = re.sub(r"\b(?:sq(?:uare)?)\.?\s*(\w+)", r"\1^2", re.sub(r"\s+per\s+|\bper\s+", "/", t))
     t = re.sub(r"\s*([/*^])\s*", r"\1", t)

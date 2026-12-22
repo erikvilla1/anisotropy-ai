@@ -72,7 +72,33 @@ def test_a_unit_is_read_by_its_parts(text, measures, si):
 
 
 def test_what_is_no_unit_is_none():
-    assert unit("plies") is None and unit("%") is None and unit("") is None
+    assert unit("plies") is None and unit("") is None
+
+
+def test_a_share_is_a_unit_and_not_a_length():
+    assert (unit("%").measures, float(unit("%").si)) == ("share", 0.01) and float(unit("με").si) == 1e-6
+
+
+@pytest.mark.parametrize("printed", ["0.34107", "3.1012", "-0.7103", "1105", "210.35", "0.0105"])
+def test_a_one_and_a_zero_inside_a_number_are_no_power_of_ten(printed):
+    assert number(printed) == Decimal(printed)
+    assert number("7.1 x 105") == 710000 == number("7.1 10^5"), "a power whose mark is lost keeps the sign of its product"
+    assert number("2 x 1000") is None
+
+
+@pytest.mark.parametrize(("code", "plies", "of"), [
+    ("[45_g/0_c]_s", "45/0/0/45", "g/c/c/g"), ("[0C_2/45G]", "0/0/45", "C/C/G"), ("[(0/90)_c/45_g]", "0/90/45", "c/c/g"),
+    ("[0_{AS4}/90]_2", "0/90/0/90", "AS4//AS4/"), ("[0_2^c/90^g]", "0/0/90", "c/c/g")])
+def test_a_letter_beside_an_angle_names_the_plys_material(code, plies, of):
+    stack = expanded(code)
+    assert ("/".join(f"{a:g}" for a in stack.plies), "/".join(stack.of)) == (plies, of)
+
+
+def test_a_letter_that_may_be_a_count_is_not_settled():
+    for code in ("[0_n/90_n]_s", "[0/90_S2]"):  # a family of laminates; two plies of S, or S2 glass
+        with pytest.raises(NotACode):
+            expanded(code)
+    assert not expanded("[0_c/90_g/0_g]").symmetric
 
 
 # ---- a reading judged
@@ -297,3 +323,73 @@ def test_edges_with_nothing_said_are_settled_by_one_pick():
     assert flag["code"] == "supports_missing" and [o["value"] for o in flag["choice"]["options"]] == ["simple", "clamped"]
     shown, reasons = judge(raw, FULL, {"supports": "clamped"})
     assert reasons == [] and shown["setup"]["supports"][0]["rotation"] == "held" and reading_setup.built(shown).ready
+
+
+# ---- a sandwich, plies of two materials, one load told twice, a test that asks nothing
+
+SANDWICH = ("A sandwich panel 500 mm by 300 mm has face sheets of [0/90]s, each face sheet 0.8 mm thick, on a core 12.5 mm thick, under 2 kPa. E1 = 140 GPa, "
+            "E2 = 10 GPa, G12 = 5 GPa, v12 = 0.3; the core shear modulus is 0.05 GPa.")
+
+
+def sandwich(**more):
+    return dict(
+        sizes=[size("length", "500", "mm", "500 mm by 300 mm"), size("width", "300", "mm", "500 mm by 300 mm"),
+               size("thickness", "0.8", "mm", "each face sheet 0.8 mm thick", of="face_sheet"), size("thickness", "12.5", "mm", "a core 12.5 mm thick", of="core")],
+        layups=[layup("[0/90]s", "[0/90]_s")], loads=[load("pressure", "2", "kPa", "under 2 kPa", component="z")],
+        material=[material("", "words", ("E1", "140", "GPa"), ("E2", "10", "GPa"), ("G12", "5", "GPa"), ("nu12", "0.3", ""), quote="E1 = 140 GPa"),
+                  material("", "words", ("G13", "0.05", "GPa"), quote="the core shear modulus is 0.05 GPa", of="core")], **more)
+
+
+def test_a_sandwichs_layers_keep_their_own_thickness_and_its_core_is_no_ply():
+    shown = judged(SANDWICH, **sandwich())
+    assert shown["setup"]["sandwich"] == {"face_sheet": {"text": "0.8 mm", "si": "0.0008"}, "core": {"text": "12.5 mm", "si": "0.0125"}}
+    assert "thickness" not in shown["setup"] and shown["setup"]["ply_thickness"] == []
+    assert codes(shown["fields"]["size"]) == {"x_assumed"} and not codes(shown["fields"]["units"])
+    assert codes(shown["fields"]["material"]) == {"shear_assumed"}, "a soft core is not an odd ply, and no E1 is asked of it"
+    made = reading_setup.built(shown)
+    assert not made.ready and any("sandwich" in line for line in made.cannot)
+
+
+def test_a_sandwich_whose_layers_do_not_make_the_stated_whole_is_to_look_at():
+    raw = sandwich()
+    raw["sizes"].append(size("thickness", "20", "mm", "20 mm in all"))
+    assert "thickness_differs" in codes(judged(SANDWICH + " It is 20 mm in all.", **raw)["fields"]["size"])
+
+
+def test_plies_of_two_materials_are_named_and_not_set_up_as_one():
+    statement = "A plate 200 mm x 100 mm, [0c/90g]s with 0.2 mm plies of carbon c and glass g, under 1 kPa."
+    raw = dict(sizes=[size("length", "200", "mm", "200 mm x 100 mm"), size("width", "100", "mm", "200 mm x 100 mm"), size("ply_thickness", "0.2", "mm", "0.2 mm plies")],
+               loads=[load("pressure", "1", "kPa", "under 1 kPa", component="z")])
+    shown = judged(statement, layups=[layup("[0c/90g]s", "[0_c/90_g]_s")], **raw)
+    assert (shown["setup"]["layup"]["plies"], shown["setup"]["layup"]["of"]) == (["0", "90", "90", "0"], ["c", "g", "g", "c"])
+    assert any("more than one" in line for line in reading_setup.built(shown).cannot)
+    listed = judged(statement + " Ply 1 carbon at 0, ply 2 glass at 90.", layups=[layup("", form="list", first="top", first_quote="Ply 1", plies=[
+        ply("0", material="carbon"), ply("90", material="glass")])], **raw)
+    assert (listed["setup"]["layup"]["plies"], listed["setup"]["layup"]["of"]) == (["90", "0"], ["glass", "carbon"]), "bottom ply first"
+
+
+@pytest.mark.parametrize(("again", "kept"), [
+    ({"quantity": "force", "sense": "compression"}, 1), ({"quantity": "stress"}, 1),
+    ({"quantity": "force", "sense": "tension"}, 2), ({"quantity": "force", "component": "y"}, 2), ({"quantity": "force_per_length", "component": "xy"}, 2),
+    ({"quantity": "force", "sense": "shear"}, 2), ({"quantity": "pressure", "component": "z"}, 2), ({"quantity": "force", "sense": "compression", "case": "Case 2"}, 2)])
+def test_one_load_named_again_without_its_number_is_one_load(again, kept):
+    statement = "A plate 300 mm x 200 mm is loaded on its ends. Nx = 80 N/mm in compression. Case 2 is another."
+    more = {"on": "edges", **again}
+    shown = judged(statement, loads=[load(more.pop("quantity"), "", "", "is loaded on its ends", **more),
+                                     load("force_per_length", "80", "N/mm", "Nx = 80 N/mm in compression", component="x", on="edges", sense="compression")])
+    assert len(shown["setup"]["loads"]) == kept and ("load_missing" in codes(shown["fields"]["loads"])) == (kept == 2)
+
+
+def test_a_test_that_asks_nothing_is_offered_what_it_measured():
+    statement = "The plate, 300 mm x 200 mm with 1.1 % moisture, was pressed at 2 kPa and its center deflection was recorded."
+    raw = dict(sizes=[size("length", "300", "mm", "300 mm x 200 mm"), size("width", "200", "mm", "300 mm x 200 mm")],
+               loads=[load("pressure", "2", "kPa", "pressed at 2 kPa", component="z"), load("other", "1.1", "%", "1.1 % moisture", on="body")])
+    shown = judged(statement, measured=[{"quantity": "deflection", "component": "not_said", "quote": "its center deflection was recorded"}], **raw)
+    assert codes(shown["fields"]["asks"]) == {"nothing_asked"} and "deflection" in shown["fields"]["asks"]["flags"][0]["words"]
+    assert shown["setup"]["asks"] == [] and [m["quantity"] for m in shown["setup"]["measured"]] == ["deflection"]
+    assert "unit_not_known" not in codes(shown["fields"]["units"])
+
+
+def test_a_decimal_that_holds_a_ten_is_set_up_as_it_is_shown():
+    shown = judged("A plate 0.41023 m x 0.2107 m.", sizes=[size("length", "0.41023", "m", "0.41023 m x 0.2107 m"), size("width", "0.2107", "m", "0.41023 m x 0.2107 m")])
+    assert (shown["setup"]["x"]["si"], shown["setup"]["y"]["si"]) == ("0.41023", "0.2107")

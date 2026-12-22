@@ -35,7 +35,7 @@ def test_the_bank_asks_of_every_field_in_enough_ways_and_the_agents_file_names_i
     assert len({q["ask"] for q in EVERY}) == len(EVERY) >= 35 and any(q["style"] == "typo" for q in EVERY)
     asked = [name for q in EVERY for name in q["live"]["reading"]]
     assert all(asked.count(name) >= 5 for name in statement_reader.FIELDS), {name: asked.count(name) for name in statement_reader.FIELDS}
-    assert all(set(q["live"]["reading"]) <= set(statement_reader.FIELDS) and len(q["live"]["judge"]) > 20 and q["source"] for q in EVERY)
+    assert all(set(q["live"]["reading"]) <= set(statement_reader.ABOUT) and len(q["live"]["judge"]) > 20 and q["source"] for q in EVERY)
     assert any(not q["live"]["reading"] for q in EVERY), "a statement that is no plate"
     chosen = json.loads((ROOT / "api" / "specialists" / "reader" / "bank.json").read_text(encoding="utf-8"))
     assert chosen["agent"] == statement_reader.AGENT and chosen["banks"] == ["plate-reading.json"] and chosen["count"] == len(EVERY)

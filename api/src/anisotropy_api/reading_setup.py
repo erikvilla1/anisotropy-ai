@@ -145,7 +145,7 @@ class _Builder:
         return None
 
     def material(self) -> None:
-        kept = [m for m in self.setup["material"] if m["library"] or m["sizes"]]
+        kept = [m for m in self.setup["material"] if m["of"] == "ply" and (m["library"] or m["sizes"])]
         if len(kept) != 1:
             self.need("material", "Which material are the plies of?" if not kept else "The statement names several materials. Which one are the plies of?")
             return
@@ -236,7 +236,8 @@ class _Builder:
         self.pushes: list[dict[str, Any]] = []
         thickness = sum(self.thick, Decimal(0))
         for load in self.setup["loads"]:
-            kind, component, name = load["quantity"], load["component"], load["quantity"].replace("_", " ")
+            kind, component = load["quantity"], load["component"]
+            name = "load of this kind" if kind == "other" else kind.replace("_", " ")
             if load["si"] is None or load["to"]:
                 self.need("loads", f"The {name} has no single size I can set up. How large is it, with its unit?")
                 continue
@@ -287,7 +288,7 @@ class _Builder:
     # ---- what is asked
 
     def asks(self) -> None:
-        for ask in self.setup["asks"]:
+        for ask in self.setup["asks"] or [{"component": "not_said", "place": "", **m} for m in self.setup.get("measured", []) if m["quantity"] != "other"]:
             kind = ask["quantity"]
             if kind in NOT_HERE:
                 self.out.left.append(NOT_HERE[kind])
@@ -438,6 +439,10 @@ class _Builder:
             self.out.cannot.append("This is a laminate with no edges, which the laminate's page takes.")
         if self.setup.get("round"):
             self.out.cannot.append("The plate's page takes rectangles, and this region is round.")
+        if "sandwich" in self.setup:
+            self.out.cannot.append("The plate's page takes plies of one material, and this is a sandwich with a core.")
+        elif len(set((self.setup.get("layup") or {}).get("of", []))) > 1:
+            self.out.cannot.append("The plate's page takes plies of one material, and these are of more than one.")
         if self.out.needs or self.out.cannot:
             return self.out
         self.size()

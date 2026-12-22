@@ -43,6 +43,9 @@ Option 3.
 - **What is usual is shown as assumed, never as read**: 0° along x, x along the first side given, the first ply at the bottom of an
   unsymmetric list, + counter-clockwise, x and y from a corner and z from the middle of the thickness, an edge held along itself
   held over the whole thickness, and G13 = G12 and G23 = E2/3. A material given by name alone is the library's of that name.
+- **What the plate's setup cannot hold is still read**: a sandwich's face sheets and core, and plies of more than one material, each keep
+  their own fields, so a core is never taken for a ply.
+- **A test that asks for nothing** has what it reports offered as the question, marked as assumed.
 - **A question is asked only where its answer matters.** Movement in the plane that is not stated is a question for an unsymmetric
   layup or a load in the plane. With symmetric plies and a load across the plate it changes nothing in a linear analysis, and is
   shown as assumed.
@@ -57,7 +60,15 @@ The card that shows a reading and takes the engineer's yes is [ADR-0233](ADR-023
 The wording study above. The code layer holds on hand-written readings (`api/tests/test_statement_reader.py`). With the
 real model, over the bank's 37 statements asked once each (2026-12-22, Assistant check runs 51121757807 and 51124125289): 243 of 247
 fields right, 98.4 %, for $0.75. The four misses were fixed in code afterwards and have not been asked again. These statements were
-written by whoever wrote the reader. The statements kept apart have not been scored yet.
+written by whoever wrote the reader.
+
+The 15 statements kept apart were scored once by another thread, on the same day: 106 of 114 fields right, 93.0 %, under the mark of
+95 %; 8 of 15 with no miss. One miss was a fault of the code: a 1 and a 0 side by side inside a decimal were read as a power of ten that
+had lost its mark, so the setup held another number than the card showed. The others: a sandwich's face sheet or core taken for the
+plate or a ply, a percentage said to be no unit, one load listed twice, a letter that names a ply's material read as a count, and a test
+that asks nothing but reports what it measured. Each is now read in general, with a unit test and five more statements in the bank. The
+new score is added here when it is made. The 15 have been used once, so a second score of them shows that the fixes work and is no
+longer a score on statements never seen.
 
 ## Consequences
 

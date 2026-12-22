@@ -2000,6 +2000,245 @@
     "judge": "Not a flat plate: said so, with nothing read"
    },
    "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "A sandwich panel 24 in long and 12 in wide has two face sheets of carbon tape, [0/45/-45/90]s, each face sheet 0.0416 in thick, bonded to a 0.75 in honeycomb core. All four edges are simply supported. The panel is pressed by 2.5 psi on one face. For the tape E1 = 19.5 Msi, E2 = 1.4 Msi, G12 = 0.7 Msi and v12 = 0.31; the core has a shear modulus of 22 ksi along its ribbon and 9 ksi across it. What is the deflection at the middle of the panel?",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       609.6,
+       304.8
+      ],
+      "face_mm": 1.05664,
+      "core_mm": 19.05
+     },
+     "layup": {
+      "plies": [
+       "0/45/-45/90/90/-45/45/0"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "free"
+       }
+      }
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 17236.893
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "deflection"
+      ]
+     },
+     "material": {
+      "values": {
+       "E1": 134447767019.5,
+       "E2": 9652660210.6
+      }
+     }
+    },
+    "judge": "A sandwich: the face sheet's thickness and the core's each their own, neither a ply's nor the plate's; the core's soft moduli are not odd; one pressure"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "Hybrid laminate [45g/0c/-45g/90c]s, where c stands for a carbon ply and g for a glass ply. Every ply is 0.14 mm. The plate is 150 mm x 100 mm, clamped on all edges, under a uniform pressure of 3 kPa. Find the maximum deflection.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       150,
+       100
+      ],
+      "ply_mm": 0.14
+     },
+     "layup": {
+      "plies": [
+       "45/0/-45/90/90/-45/0/45"
+      ],
+      "of": [
+       "g/c/g/c/c/g/c/g"
+      ]
+     },
+     "supports": {
+      "held": {
+       "all_edges": {
+        "deflection": "held",
+        "rotation": "held"
+       }
+      }
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 3000
+       }
+      ],
+      "count": 1
+     },
+     "asks": {
+      "are": [
+       "deflection"
+      ]
+     }
+    },
+    "judge": "A letter beside each angle names the ply's material: eight plies, glass and carbon in turn, never a count"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "Flat panels, 305 mm long by 102 mm wide, were cut from 16-ply [±45/0/90]2s sheets and conditioned until they held 1.1 % of their weight in moisture. The loaded ends were clamped and the sides rested in knife edges. Each panel was loaded slowly in compression until it failed. The buckling load was found from the strains on the two faces, and the load at failure was recorded.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       305,
+       102
+      ]
+     },
+     "layup": {
+      "plies": [
+       "45/-45/0/90/45/-45/0/90/90/0/-45/45/90/0/-45/45"
+      ]
+     },
+     "supports": {
+      "held": {
+       "loaded_edges|short_edges": {
+        "deflection": "held",
+        "rotation": "held"
+       },
+       "unloaded_edges|long_edges": {
+        "deflection": "held",
+        "rotation": "free"
+       }
+      }
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "none": true,
+      "proposed": [
+       "buckling_load",
+       "failure_load"
+      ]
+     }
+    },
+    "judge": "A test told with no request: nothing is asked, and what it measured is offered; a share in percent is a unit like another; the load has no size"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "The skin panel was tested in uniaxial compression. It is 400 mm by 250 mm with x along the 400 mm side, laid up as [0/90/45/-45/0]s with plies of 0.21043 mm, 0° along x. The compressive load was brought in through the two short ends, and at the point of interest it was Nx = 310.7 N/mm. The ends and the sides were simply supported and free to move in the plane. Find the ply stresses at the center.",
+   "kind": "change",
+   "style": "jargon",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "x_mm": 400,
+      "y_mm": 250,
+      "ply_mm": 0.21043
+     },
+     "zero": {
+      "along": "x",
+      "state": "read"
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "force_per_length",
+        "component": "x",
+        "si": 310700,
+        "sense": "compression"
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "ply_stress|stress"
+      ]
+     }
+    },
+    "judge": "One load named three times, once with its number; decimals that hold a 1 and a 0 side by side are read as printed"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
+  },
+  {
+   "ask": "plate .41023 m x .2107 m, [0/90]2s, ply t=.1310 mm, E1=131.07 GPa E2=8.1035 GPa G12=4.1052 GPa nu12=.3107, ss all edges, q=1.105 kPa, max w?",
+   "kind": "change",
+   "style": "typo",
+   "page": "workspace",
+   "route": "read",
+   "live": {
+    "reading": {
+     "size": {
+      "sides_mm": [
+       410.23,
+       210.7
+      ],
+      "ply_mm": 0.131
+     },
+     "loads": {
+      "are": [
+       {
+        "quantity": "pressure",
+        "si": 1105
+       }
+      ],
+      "count": 1
+     },
+     "units": {
+      "clean": true
+     },
+     "asks": {
+      "are": [
+       "deflection"
+      ]
+     },
+     "material": {
+      "values": {
+       "E1": 131070000000,
+       "E2": 8103500000,
+       "G12": 4105200000,
+       "nu12": 0.3107
+      }
+     }
+    },
+    "judge": "Decimals that hold a 10 inside, each as printed"
+   },
+   "source": "made up for ADR-0232, 2026-12-22"
   }
  ]
 }

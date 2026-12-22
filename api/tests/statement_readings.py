@@ -16,8 +16,8 @@ def layup(written: str, code: str | None = None, **more: Any) -> dict[str, Any]:
             "count": "", "count_quote": "", "case": "", **more}
 
 
-def ply(angle: str, thickness: str = "", unit: str = "") -> dict[str, str]:
-    return {"angle": angle, "thickness": thickness, "unit": unit}
+def ply(angle: str, thickness: str = "", unit: str = "", material: str = "") -> dict[str, str]:
+    return {"angle": angle, "thickness": thickness, "unit": unit, "material": material}
 
 
 def support(where: str, quote: str, deflection: str = "held", rotation: str = "free", **more: Any) -> dict[str, Any]:
@@ -39,13 +39,13 @@ def place(quote: str, **more: Any) -> dict[str, Any]:
 
 
 def material(name: str, given: str = "name_only", *properties: tuple[str, str, str], **more: Any) -> dict[str, Any]:
-    return {"name": name, "given": given, "sheet": False, "quote": name,
+    return {"name": name, "of": "ply", "given": given, "sheet": False, "quote": name,
             "properties": [{"role": r, "value": v, "unit": u, "also_value": "", "also_unit": ""} for r, v, u in properties], **more}
 
 
 def reading(**more: Any) -> dict[str, Any]:
     return {"kind": "plate", "part": "", "sizes": [], "layups": [], "zero": {"along": "not_said", "positive": "not_said", "quote": ""}, "supports": [],
-            "loads": [], "not_static": [], "places": [], "origin": {"along": "not_said", "height": "not_said", "quote": ""}, "asks": [], "given_answers": [], "material": [], "elsewhere": [], "cases": [],
+            "loads": [], "not_static": [], "places": [], "origin": {"along": "not_said", "height": "not_said", "quote": ""}, "asks": [], "measured": [], "given_answers": [], "material": [], "elsewhere": [], "cases": [],
             "system": {"name": "not_said", "quote": ""}, "doubts": [], **more}
 
 

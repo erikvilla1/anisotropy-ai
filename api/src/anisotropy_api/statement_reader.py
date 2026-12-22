@@ -39,7 +39,8 @@ MODULUS = {"E1": (Decimal("1e9"), Decimal("1e12")), "E2": (Decimal("1e8"), Decim
            "G13": (Decimal("1e8"), Decimal("2e11")), "G23": (Decimal("1e8"), Decimal("2e11"))}
 
 KINDS = ("plate", "laminate", "other")
-SIZE_OF = ("part", "larger", "free", "hole", "other")
+SIZE_OF = ("part", "larger", "free", "hole", "face_sheet", "core", "other")
+LAYERS = ("ply", "core", "other")  # what a material is of: only a ply's goes into the laminate
 SIZE_WHAT = ("length", "width", "side", "thickness", "ply_thickness", "diameter", "radius", "ratio")
 SAID = ("held", "free", "not_said")
 EDGES = ("all_edges", "x_low", "x_high", "y_low", "y_high", "loaded_edges", "unloaded_edges", "long_edges", "short_edges", "one_edge",
@@ -82,7 +83,7 @@ def schema() -> dict[str, Any]:
     text, flag = {"type": "string"}, {"type": "boolean"}
     size = _of(of=_one(SIZE_OF), what=_one(SIZE_WHAT), axis=_one(("x", "y", "not_said")), value=text, to=text, unit=text, also_value=text, also_unit=text,
                times_of=_one(("none", "length", "width", "thickness", "diameter")), only_for=text, quote=text)
-    layup = _of(form=_one(("code", "list", "class")), written=text, code=text, plies=_many(_of(angle=text, thickness=text, unit=text)),
+    layup = _of(form=_one(("code", "list", "class")), written=text, code=text, plies=_many(_of(angle=text, thickness=text, unit=text, material=text)),
                 first=_one(("bottom", "top", "not_said")), first_quote=text, count=text, count_quote=text, case=text)
     support = _of(where=_one(EDGES), deflection=_one(SAID), rotation=_one(SAID), normal=_one(SAID), along=_one(SAID),
                   through=_one(("yes", "no", "not_said")), word=text, fixture=flag, quote=text)
@@ -93,12 +94,13 @@ def schema() -> dict[str, Any]:
     place = _of(quote=text, x=text, y=text, z=text, unit=text, ply=text, face=_one(FACES), known=_one(("words", "figure")))
     ask = _of(quantity=_one(ASKS), component=_one(COMPONENTS), quote=text, place=text, unit=text, method=text, how=_one(HOWS))
     prop = _of(role=_one(ROLES), value=text, unit=text, also_value=text, also_unit=text)
-    material = _of(name=text, given=_one(GIVEN), sheet=flag, properties=_many(prop), quote=text)
+    material = _of(name=text, of=_one(LAYERS), given=_one(GIVEN), sheet=flag, properties=_many(prop), quote=text)
     return _of(kind=_one(KINDS), part=text, sizes=_many(size), layups=_many(layup),
                zero=_of(along=_one(("x", "y", "long_side", "short_side", "load", "other", "not_said")),
                         positive=_one(("counter_clockwise", "clockwise", "not_said")), quote=text),
                supports=_many(support), loads=_many(load), not_static=_many(text), places=_many(place),
                origin=_of(along=_one(ORIGINS), height=_one(HEIGHTS), quote=text), asks=_many(ask),
+               measured=_many(_of(quantity=_one(ASKS), component=_one(COMPONENTS), quote=text)),
                given_answers=_many(text), material=_many(material), elsewhere=_many(_of(field=_one(ABOUT), what=text, quote=text)),
                cases=_many(_of(field=_one(ABOUT), quote=text)), system=_of(name=_one(("SI", "US", "not_said")), quote=text),
                doubts=_many(_of(field=_one(ABOUT), quote=text, why=_one(WHY), other=text)))
@@ -192,8 +194,9 @@ class _Judge:
         elif not says(self.statement, quote):
             self.refuse(f"{what}: the statement does not write {quote!r}; copy one run of its words")
 
-    def quantity(self, entry: dict[str, Any], what: str, about: str, expects: str | None = None) -> Quantity | None:
-        """The value of an entry with its unit, checked against the statement and against its second printing; None with no value."""
+    def quantity(self, entry: dict[str, Any], what: str, about: str, expects: str | None = None, needed: bool | None = None) -> Quantity | None:
+        """The value of an entry with its unit, checked against the statement and against its second printing; None with no value. A unit
+        not known is asked about where the value goes into the setup: with `needed`, or when `expects` says what it measures."""
         text = entry["value"].strip()
         if not text:
             return None
@@ -212,7 +215,7 @@ class _Judge:
         known = unit(name) if name else None
         if name and not says(self.statement, name):
             self.refuse(f"{what}: the statement does not write the unit {name!r}")
-        if name and known is None:
+        if name and known is None and (expects is not None if needed is None else needed):
             self.shown["units"].flag("unit_not_known", f"The unit {name} of the {what} is not one I know. What is it?", "missing")
         if known is not None:
             if known.system != "both" and known.measures != "temperature":
@@ -266,7 +269,7 @@ class _Judge:
         found: dict[tuple[str, str], list[tuple[Quantity, dict[str, Any]]]] = {}
         for entry in self.raw["sizes"]:
             what = entry["what"].replace("_", " ")
-            name = what if entry["of"] == "part" else f"{'free region' if entry['of'] == 'free' else 'larger piece' if entry['of'] == 'larger' else entry['of']} {what}"
+            name = what if entry["of"] == "part" else f"{ {'free': 'free region', 'larger': 'larger piece'}.get(entry['of'], entry['of'].replace('_', ' ')) } {what}"
             self.quoted(entry["quote"], f"the {name}")
             times = entry["times_of"] != "none" or entry["what"] == "ratio"
             got = self.quantity(entry, name, "size", None if times else "length")
@@ -287,6 +290,7 @@ class _Judge:
             shown.flag("free_region", "A fixture holds the rest of the part, so I set up only the region it leaves free.")
         self._sides(found, region, shown)
         self._thickness(found, shown)
+        self._sandwich(found, shown)
         for (of, what), many in found.items():
             if what != "ply_thickness" and of in (region, "hole", "part") and len({q.si if q.si is not None else q.value for q, _ in many}) > 1:
                 name = f"{'hole ' if of == 'hole' else ''}{what}"
@@ -336,9 +340,10 @@ class _Judge:
                 made.append(got.si)
                 continue
             base = next((q.si for (_, w), many in found.items() if w == entry["times_of"] for q, e in many if e["times_of"] == "none"), None)
-            made.append(None if base is None else got.value * base)
+            times = got.value * (got.known.si if got.known is not None and got.known.measures == "share" else 1)
+            made.append(None if base is None else times * base)
             if base is not None:
-                self.shown["size"].line(f"{got.text} times {_mm(base)} is {_mm(got.value * base)}", entry["quote"])
+                self.shown["size"].line(f"{got.text} times {_mm(base)} is {_mm(times * base)}", entry["quote"])
         return made
 
     def _thickness(self, found: dict, shown: Shown) -> None:
@@ -352,12 +357,29 @@ class _Judge:
             self.setup["thickness"] = {"text": whole[0][0].text, "si": str(whole[0][0].si)}
         self.setup["ply_thickness"] = [{"text": q.text, "si": None if q.si is None else str(q.si), "only_for": e["only_for"]} for q, e in plies]
 
+    def _sandwich(self, found: dict, shown: Shown) -> None:
+        """A sandwich's own thicknesses, one face sheet's and the core's, apart from a ply's and the plate's."""
+        held = {of: next((q for (o, w), many in found.items() if o == of and w in ("thickness", "ply_thickness") for q, _ in many), None) for of in ("face_sheet", "core")}
+        if not any(o in held for o, _ in found) and not any(m["of"] == "core" for m in self.raw["material"]):
+            return
+        self.setup["sandwich"] = {of: None if q is None or q.si is None else {"text": q.text, "si": str(q.si)} for of, q in held.items()}
+        face, core = self.setup["sandwich"]["face_sheet"], self.setup["sandwich"]["core"]
+        whole = self.setup.get("thickness")
+        if face and core and whole:
+            total = 2 * Decimal(face["si"]) + Decimal(core["si"])
+            if abs(total / Decimal(whole["si"]) - 1) > APART:
+                shown.flag("thickness_differs", f"Two face sheets and the core make {_mm(total)}, and the statement says the plate is {whole['text']}. Which is right?")
+
+    def _some_thickness(self) -> bool:
+        """Whether a thickness is read that a ply's can be told from: the plate's, a ply's, or a sandwich's face sheet's."""
+        return bool(self.setup.get("thickness") or self.setup.get("ply_thickness") or (self.setup.get("sandwich") or {}).get("face_sheet"))
+
     def layup(self) -> None:
         shown = self.shown["layup"]
         layups = self.raw["layups"]
         if not layups:
             shown.flag("layup_missing", "The plies are not in the words. What is the layup?", "missing")
-            if not self.setup.get("thickness") and not self.setup.get("ply_thickness"):
+            if not self._some_thickness():
                 self._no_thickness()
             return
         made: list[dict[str, Any]] = []
@@ -376,7 +398,7 @@ class _Judge:
                            **({"key": "layup", "options": [(str(k), m["name"]) for k, m in enumerate(made)]} if made else {}))
         elif made:
             self.setup["layup"] = made[0]
-        if not made and not self.setup.get("thickness") and not self.setup.get("ply_thickness"):
+        if not made and not self._some_thickness():
             self._no_thickness()
 
     def _no_thickness(self) -> None:
@@ -418,7 +440,10 @@ class _Judge:
         self._sum(entry, stack, shown, name)
         if first == "top" and "ply_thicknesses" in self.setup:
             self.setup["ply_thicknesses"].reverse()  # bottom ply first, as the plies
-        return {"name": name, "plies": [_angle(a) for a in plies], "symmetric": stack.symmetric, "first": first, "case": entry["case"]}
+        of = list(stack.of if first == "bottom" else stack.of[::-1])
+        if of:
+            shown.line(f"Each ply's material as the statement names it: {'/'.join(name or 'not named' for name in stack.of)}")
+        return {"name": name, "plies": [_angle(a) for a in plies], "of": of, "symmetric": stack.symmetric, "first": first, "case": entry["case"]}
 
     def _list(self, entry: dict[str, Any], what: str) -> Stack | None:
         angles: list[float] = []
@@ -435,7 +460,10 @@ class _Judge:
         if not angles:
             self.refuse(f"{what} is a list with no ply in it")
             return None
-        return Stack(tuple(angles), False)
+        of = tuple(ply["material"].strip() for ply in entry["plies"])
+        for name in dict.fromkeys(filter(None, of)):
+            self.quoted(name, f"the material of a ply of {what}")
+        return Stack(tuple(angles), False, (), of if any(of) else ())
 
     def _stack_flags(self, entry: dict[str, Any], stack: Stack, count: Decimal | None, shown: Shown, name: str) -> None:
         if count is not None and int(count) != len(stack.plies):
@@ -465,12 +493,12 @@ class _Judge:
             self.setup["ply_thicknesses"] = [str(s) for s in sizes]
         elif len({p["si"] for p in single}) == 1:
             total = Decimal(single[0]["si"]) * len(stack.plies)
-        if total is not None and stated is not None:
+        if total is not None and stated is not None and "sandwich" not in self.setup:
             apart = abs(total / Decimal(stated["si"]) - 1)
             if apart > APART:
                 self.shown["size"].flag("thickness_differs", f"{len(stack.plies)} plies make {_mm(total)}, and the statement says the plate is "
                                         f"{stated['text']}. Which should I use?", key="thickness", options=[("plies", "The plies"), ("stated", stated["text"])])
-        if total is None and stated is None and not self.setup.get("ply_thickness"):
+        if total is None and not self._some_thickness():
             self._no_thickness()
         elif total is None and len(single) > 1 and not all(p["only_for"] for p in single):
             self.shown["size"].flag("several", f"The statement gives several ply thicknesses: {'; '.join(p['text'] for p in single)}. Which one should I set up?")
@@ -624,6 +652,8 @@ class _Judge:
             if got is None and not entry["relation"].strip():
                 if any(q == entry["quantity"] and (c == entry["component"] or "not_said" in (c, entry["component"])) for q, c in valued):
                     continue  # named here, its number given elsewhere
+                if self._told_again(entry):
+                    continue
                 shown.line(f"{what.capitalize()}{sense}{place}{case}, no size given", entry["quote"])
                 if entry["varies"]:
                     shown.flag("load_to_find", f"The {what} has no size: it is the load to be found or changed.", "check")
@@ -655,6 +685,22 @@ class _Judge:
             shown.line("None needed: only the laminate's own constants are asked")
         elif not kept:
             shown.flag("loads_missing", "No load is in the words. What acts on the plate?", "missing")
+
+    def _told_again(self, entry: dict[str, Any]) -> bool:
+        """Whether a load with no size is one that has its size elsewhere under another name: "loaded in compression" beside 500 N/mm. Both
+        act in the plane, and neither their directions, their senses nor the parts of the problem they belong to differ."""
+        def in_plane(e: dict[str, Any]) -> bool:
+            return e["quantity"] in ("force", "force_per_length", "stress", "displacement") and e["component"] != "z" and e["sense"] not in ("up", "down")
+
+        def way(e: dict[str, Any]) -> str:  # it shears the plate, pulls or presses it, or the words do not say
+            if e["component"] == "xy" or e["sense"] == "shear":
+                return "shear"
+            return "pull" if e["component"] in ("x", "y") or e["sense"] != "not_said" else ""
+
+        if entry["varies"] or not in_plane(entry):
+            return False
+        return any(e["value"].strip() and in_plane(e) and e["case"] == entry["case"] and (way(e) == way(entry) or "" in (way(e), way(entry)))
+                   and all(e[k] == entry[k] or "not_said" in (e[k], entry[k]) for k in ("component", "sense")) for e in self.raw["loads"])
 
     def _change(self, ends: dict[str, Quantity], shown: Shown, kept: list[dict[str, Any]]) -> None:
         if set(ends) != {"start", "end"}:
@@ -737,8 +783,12 @@ class _Judge:
             self.quoted(quote, "a given answer")
             shown.line(f"Given to check against: {quote}", quote)
         self.setup["asks"] = kept
+        for entry in self.raw["measured"]:
+            self.quoted(entry["quote"], "what was measured")
+        self.setup["measured"] = [] if kept else [dict(entry) for entry in self.raw["measured"]]
         if not kept:
-            offered = self._offered()
+            named = list(dict.fromkeys(e["quantity"].replace("_", " ") for e in self.raw["measured"] if e["quantity"] != "other"))
+            offered = f"what it reports: {', '.join(named)}" if named else self._offered()
             shown.flag("nothing_asked", f"The statement asks for nothing. I propose {offered}.", "assumed")
             self.setup["proposed_asks"] = offered
 
@@ -756,27 +806,28 @@ class _Judge:
         for entry in self.raw["material"]:
             self.quoted(entry["quote"] or entry["name"], "the material", needed=entry["given"] != "not_given")
             if entry["name"] or not entry["properties"]:
-                shown.line(entry["name"] or "Material", entry["quote"] or entry["name"])
+                shown.line(f"{'Core: ' if entry['of'] == 'core' else ''}{entry['name'] or 'Material'}", entry["quote"] or entry["name"])
             unsaid = "" if entry["name"] else entry["quote"]  # the words of a material with no name go with its first property
             sizes: dict[str, dict[str, Any]] = {}
             for p in entry["properties"]:
                 if p["role"] in ("density", "other") and p["unit"].strip() and unit(p["unit"].strip()) is None:
                     shown.line(f"{p['role']} {p['value']} {p['unit']}", "")  # nothing static needs it, so its unit is not asked about
                     continue
-                got = self.quantity(p, p["role"], "material")
+                got = self.quantity(p, p["role"], "material", needed=entry["of"] == "ply" and p["role"] not in ("nu12", "density", "other"))
                 if got is None:
                     continue
                 shown.line(f"{SYMBOLS.get(p['role'], p['role'])} {p['value']} {p['unit']}".rstrip(), unsaid)
                 unsaid = ""
-                self._usual(p, got, entry["sheet"], shown)
+                if entry["of"] == "ply":
+                    self._usual(p, got, entry["sheet"], shown)
                 sizes[p["role"]] = {"text": got.text, "si": str(got.value if p["role"] == "nu12" else got.si) if p["role"] == "nu12" or got.si is not None else None}
-            held = self._held(entry, shown) if entry["given"] in ("elsewhere", "name_only") else None
-            if entry["given"] == "words" and self.plate:
+            held = self._held(entry, shown) if entry["of"] == "ply" and entry["given"] in ("elsewhere", "name_only") else None
+            if entry["of"] == "ply" and entry["given"] == "words" and self.plate:
                 self._through_shear(entry, sizes, shown)
-            kept.append({"name": entry["name"], "given": entry["given"], "sheet": entry["sheet"], "library": held, "sizes": sizes,
+            kept.append({"name": entry["name"], "of": entry["of"], "given": entry["given"], "sheet": entry["sheet"], "library": held, "sizes": sizes,
                          "properties": [{k: p[k] for k in ("role", "value", "unit")} for p in entry["properties"]]})
         self.setup["material"] = kept
-        if not kept or all(m["given"] == "not_given" for m in kept):
+        if all(m["given"] == "not_given" for m in kept if m["of"] == "ply"):
             shown.flag("material_missing", "No material is in the words. Which one is it?", "missing")
 
     def _held(self, entry: dict[str, Any], shown: Shown) -> str | None:

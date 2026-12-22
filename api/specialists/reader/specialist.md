@@ -31,7 +31,8 @@ quotes the words that name the part.
 
 sizes holds every size stated. of says what it belongs to: part for the piece that is loaded in the end;
 larger for a plate or sheet it was cut from; free for the smaller region left unsupported when a fixture, a
-clamp or doublers hold the rest; hole for a hole, notch or cutout; other for an insert, a delamination, a
+clamp or doublers hold the rest; hole for a hole, notch or cutout; face_sheet for one face sheet of a sandwich and core for its core, each with its own
+thickness, which is never a ply's nor the plate's; other for an insert, a delamination, a
 load's patch or a fixture. what says which size: length, width, side for a square's one size or a size with no
 name, thickness for the whole laminate, ply_thickness for one ply, diameter, radius, or ratio for a length over
 width given with no size. Of two or three numbers joined by x, × or by, the first is length, the second width
@@ -47,10 +48,12 @@ ply, in a table, a drawing's rows or words, and class for one given only by a na
 cross-ply, orthotropic, percentages of each angle. written is the code or the class words as printed, and empty for a list. code is the same code with
 its counts marked by an underscore and nothing else changed: digits that follow an angle, a bracket or a group
 and count it are subscripts that lost their place, so [02/±30]s is [0_2/±30]_s, [(0/60)4]s is [(0/60)_4]_s and
-[9012]s is twelve plies at 90, [90_12]_s; the count stated in words, or the thickness, settles which it is. Never add, drop
+[9012]s is twelve plies at 90, [90_12]_s; the count stated in words, or the thickness, settles which it is. A letter beside an
+angle may name the ply's material and not a count, as c and g in [0c/90g]s: keep it, [0_c/90_g]_s. Never add, drop
 or mend an angle, a sign or a bracket; when a sign or a bracket looks lost in copying, keep what is printed and
 say so under doubts. plies lists, for a list alone, each ply in the order the statement lists them, its angle
-as printed, or x or y when the words give the axis its fibres run along, and its own thickness when it has one.
+as printed, or x or y when the words give the axis its fibres run along, its own thickness when it has one, and in material the letter or the words that name what it is made of when the
+plies are not all of one material.
 A sentence that gives several plies at once is written out ply by ply. For a class, code and plies stay empty.
 first says which face the listing starts from, bottom or top, when words, numbered plies with their heights, or
 a named face say so, with those words in first_quote. count is the number of plies the statement gives in
@@ -76,7 +79,8 @@ one height only, and not_said otherwise. word is the support's own name as print
 a test rig that stands for the support. A single point fixed under loads that balance only stops the part from drifting:
 where is point. A quarter or half model describes the mesh: read the whole plate. A laminate has none.
 
-loads holds one entry for each load. quantity is pressure, force for a total or a point force, force_per_length,
+loads holds one entry for each load. A load the statement names again, in other words, without its number or in telling how
+the test was run, is still one load and one entry, the one with its number. quantity is pressure, force for a total or a point force, force_per_length,
 moment_per_length, stress for a stress on an edge, displacement, temperature_change, temperature for a state the
 part starts from or ends at, or other. The unit decides when the word is loose: a force over a length is
 force_per_length whatever it is called, and a moment over a length may be printed as a plain force. component is
@@ -106,11 +110,14 @@ component, its subscript as x and y of the plate or 1, 2 and 3 of the ply, all w
 is named, quote, place, the words that say where as places gives them, the wanted unit, and method, the criterion or theory it is
 to be found by. A stress or strain wanted in two components is two entries. how is value, plot for a
 curve or a sweep, compare, or find_load when a load is to be found that brings a stated state about. Words that
-describe what was done or how a test was run ask for nothing: with no request, asks is empty. An answer the
+describe what was done or how a test was run ask for nothing: with no request, asks is empty,
+and measured holds what the words say was measured, computed or reported: its quantity from the same names, its
+component and its quote. When something is asked, measured is empty. An answer the
 statement gives as a hint or a check goes under given_answers, never under asks or loads. Remarks on grading, on
 the student's own code and on a software's commands are nothing.
 
-material holds one entry for each material: its name, given as words when its properties are printed in the
+material holds one entry for each material: of says whether it is what the plies are made of (ply), a sandwich's core
+(core), or an adhesive, an insert or another part's (other); its name, given as words when its properties are printed in the
 statement, elsewhere when they are said to be in a table, a figure, another problem or a reference, name_only when
 only its name is given, and not_given when there is none. Each property has a role: E1 along the fibres, E2 across them, and so on, whatever the
 subscripts, 11, l, L or x of a single ply; Ex and Ey of a whole sheet or a fabric are E1 and E2 with sheet set to true.
