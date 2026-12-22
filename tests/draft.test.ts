@@ -129,3 +129,12 @@ test("a flat rectangular part of plies is a plate to draft whatever its use call
     "A rectangular duct 310 x 190 mm of four plies under 2 kPa. Find the stress.", "a flat cover, 310 x 190 mm, of steel, under 2 kPa: find the stress",
     "A cover of four plies with 2 kPa on it, 3 mm thick. Find the stress."]) assert.notEqual(goes(text), "draft", text);
 });
+
+test("a plate that bends is FEA's though it checks a hand calculation, and laminate theory asked for by name is not (ADR-0163 amendment 9)", () => {
+  const goes = (text: string) => routeWorkspace(text, { modelReads: true, plates: true });
+  for (const text of ["Homework: a rectangular plate 210 mm by 120 mm of eight plies, clamped all round under 2 kPa. Find its deflection.",
+    "Check my hand calc of a flat panel, 14 x 9 in, [0/90]s, simply supported, 0.3 psi pressure. How far does the middle move?",
+    "A flat laminate 210 x 120 mm of four plies, simply supported, 1 kPa pressure"]) assert.deepEqual(goes(text), { route: "draft", page: "coupon" }, text);
+  for (const text of ["Hand calculation for a laminated plate [0/90]s, Nx = 100 N/mm: the ply stresses?", "ABD of a flat plate [0/90]s, 210 x 120 mm, under pressure",
+    "CLT homework: a plate [0/90]s, 210 x 120 mm, clamped, 2 kPa"]) assert.notEqual(goes(text).route, "draft", text);
+});

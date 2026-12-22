@@ -531,3 +531,14 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 Words that only name the axis a step counted its angles from are taken as read, so they are not also listed as something that cannot be set.
 
 **Evidence.** `cd api && uv run pytest tests/test_plans_keep_signs.py`: the audit's cases and made-up ones, refused and accepted. Every plan the question banks script still passes.
+
+## Amendment 32, 2026-12-22 (moduli under one unit, a listed layup read from its quote, and thicknesses in the list's order; not yet confirmed by the founder)
+
+**Context.** Constants written as bare numbers under one unit ("Constants in GPa: E1 = 41, E2 = 9") were refused when the step gave that unit, and taken in the page's own unit when it gave none. A layup step whose value was the model's own angles was refused even where its quote lists the plies.
+
+**Decision.**
+- `units_beside` gives a modulus or a strength with no unit of its own the one stress unit its sentence names over the list, or after it ("all in GPa"). Two units, or one in another sentence, give none. A Poisson's ratio takes none.
+- Where a layup's value is not in the sentence and its quote lists the plies, the server reads the quote. The model's own angles are never taken.
+- Where the list gives each ply's thickness, the thickness step must give them bottom ply first, as the layup is.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_8.py tests/test_planner.py`. The real-model check of the planner bank: no evidence yet.
