@@ -70,6 +70,9 @@ def check(table: dict, adhesive: int, width: float, poisson_load_in: float, pois
         raise SolidJointError(f"The joint states {len(joint.adhesives)} adhesive(s); adhesive {adhesive + 1 if isinstance(adhesive, int) else adhesive!r} "
                               "is not one of them")
     name, stated = joint.adhesives[adhesive]
+    if joint.loading != "load":
+        raise SolidJointError("The joint is loaded in shear in its plane; the solid model is a strip pulled along the joint, so it is no check of that "
+                              "answer. State a load along the joint alone")
     at_limit = joint.load_n_per_m is None
     load = elastic_limit_load(step_lap(joint.steps, stated, 1.0)) if at_limit else joint.load_n_per_m
     if joint.yields[adhesive] and abs(load) > elastic_limit_load(step_lap(joint.steps, stated, 1.0)):

@@ -2,15 +2,20 @@
 stepped lap's shear-lag model of ADR-0130 for each adhesive stated, one at a time.
 
     units = "mm-MPa"                 # or "SI", "US", "psi": the systems of units.py
-    [adherends.load_in]   modulus, name (optional)    # the adherend the load comes in through; it ends at the joint's far end
-    [adherends.load_out]  modulus, name (optional)    # the adherend the load leaves through; its tip is at the joint's start
-    [[steps]]   length, load_in_thickness, load_out_thickness, load_in_modulus (optional), load_out_modulus (optional)
+    [adherends.load_in]   modulus, shear_modulus, name  # the adherend the load comes in through; it ends at the joint's far end
+    [adherends.load_out]  modulus, shear_modulus, name  # the adherend the load leaves through; its tip is at the joint's start
+                          # both adherends' modulus for a load along the joint, both in-plane shear moduli for a shear load; name optional
+    [[steps]]   length, load_in_thickness, load_out_thickness, and optional: load_in_modulus, load_out_modulus, load_in_shear_modulus,
+                load_out_shear_modulus
     [[adhesives]]  shear_modulus, thickness, shear_strength (optional), name (optional)
                    plastic_strain (optional)  # the shear strain it takes past its elastic limit, a ratio (0.5 is 50 %), before it fails
-    [applied]   load (optional)      # per unit width, tension positive
+    [applied]   load (optional)      # along the joint, per unit width, tension positive
+                shear (optional)     # the in-plane shear load, per unit width
                 width (optional)     # the width the load acts on: the answer then gives each load as a total on it too
     [stations]  divisions (optional) # equal parts of every step whose ends are reported; 1, the steps' ends alone, when not stated
                 at (optional)        # places reported besides, each {step, fraction} (0 its start, 1 its end) or {x, unit (optional)}
+    [[held]]    load, load_share, shear or shear_share  # one of them: a load held while the other is raised to the elastic limit, a share
+                                     # being of that load's own elastic limit alone (0.25 is a quarter of it)
     [axis]      from (optional)      # "load_in" (the joint's start, when not stated) or "load_out": the end positions are measured from
                 offset (optional)    # the position written for that end, 0 when not stated
 
@@ -38,7 +43,14 @@ answer then also gives the load it fails at and the joint there (`failure_load`,
 that have yielded; under the load stated it is solved as yielded where that load is past the elastic limit, and has no state under a
 load past the one it fails at (`past_failure`). An adhesive with no plastic strain is answered as before.
 
-The adhesive only shears, uniformly through its thickness, and the adherends only stretch. Not covered: peel and the bending from
+A shear load in the plane (amendment 22) is worked by the same equations with the in-plane shear moduli in place of the moduli, so a
+joint under it alone is answered as any other (`loading` is "shear"). Under both loads the adhesive's shear stress is the root of the
+sum of the squares of the two, which act at right angles, and it yields by von Mises' rule where that is its shear strength
+(`repair/combined_lap.py`): the answer then gives both parts of the stress, the elastic limit with both loads raised together, and
+under `interaction` each load's limit alone, the two at every step boundary, and the limit of one with the other held. With both, the
+load past the elastic limit is not worked.
+
+The adhesive only shears, uniformly through its thickness, and the adherends only stretch, or shear in their plane. Not covered: peel and the bending from
 the load path's offset, an adherend that yields or breaks, the stress concentration at the bondline's ends through its thickness,
 residual stresses, and any change across the width (ADR-0130). Nothing is guessed: a missing value, an unknown key or an unknown unit
 system is refused (ADR-0003).
@@ -48,21 +60,25 @@ import copy
 import math
 import re
 
+from .repair.combined_lap import CombinedLap, combined_lap
 from .repair.step_lap import Adhesive, Step, StepLap, elastic_limit_load, step_lap
 from .repair.yielding_lap import YieldingLap, failure_lap, yielding_lap
 from .units import LBF, UNIT_SYSTEMS, to_si, units_of
 
-ADHEREND_KEYS = {"modulus": "modulus", "name": None}
+ADHEREND_KEYS = {"modulus": "modulus", "shear_modulus": "modulus", "name": None}
 STEP_KEYS = {"length": "length", "load_in_thickness": "length", "load_out_thickness": "length", "load_in_modulus": "modulus",
-             "load_out_modulus": "modulus"}
+             "load_out_modulus": "modulus", "load_in_shear_modulus": "modulus", "load_out_shear_modulus": "modulus"}
 STEP_REQUIRED = {"length", "load_in_thickness", "load_out_thickness"}
 ADHESIVE_KEYS = {"shear_modulus": "stress", "thickness": "length", "shear_strength": "stress", "plastic_strain": "strain", "name": None}
-TOP_KEYS = {"units", "adherends", "steps", "adhesives", "applied", "stations", "axis"}
+APPLIED_KEYS = {"load": "N", "shear": "N", "width": "length"}
+HELD_KEYS = {"load": "N", "load_share": "share", "shear": "N", "shear_share": "share"}
+TOP_KEYS = {"units", "adherends", "steps", "adhesives", "applied", "held", "stations", "axis"}
 AXIS_ENDS = ("load_in", "load_out")
 MAX_STEPS = 50
 MAX_ADHESIVES = 8
 MAX_DIVISIONS = 20
 MAX_PLACES = 20
+MAX_HELD = 10
 MAX_PLASTIC_STRAIN = 5.0  # above it a percentage was written as a ratio: the most ductile structural adhesives take about 2 (200 %)
 CURVE_PARTS = 24  # the drawing's points: each step cut into this many equal parts, whatever stations are asked for
 
@@ -95,7 +111,8 @@ def _name(value: object, name: str) -> str | None:
 
 class Joint:
     """A joint as its table states it, in SI: its adherends' names, its steps, its adhesives with their names, the load (N/m, or
-    None) and the stations' divisions."""
+    None) and the stations' divisions. `loading` is the load it is answered under: "load" along the joint, "shear" in its plane, or
+    "both"; `steps` and `load_n_per_m` are those of the shear load where it is "shear", and of the load along the joint otherwise."""
 
     def __init__(self, data: dict):
         _table(data, "The joint", TOP_KEYS, {"units", "adherends", "steps", "adhesives"})
@@ -106,23 +123,34 @@ class Joint:
         si = lambda value, quantity, name, positive=True: _number(value, name, positive) * system[quantity][0]  # noqa: E731
 
         adherends = _table(data["adherends"], "The adherends", {"load_in", "load_out"}, {"load_in", "load_out"})
-        load_in = _table(adherends["load_in"], "The adherend the load comes in through", set(ADHEREND_KEYS), {"modulus"})
-        load_out = _table(adherends["load_out"], "The adherend the load leaves through", set(ADHEREND_KEYS), {"modulus"})
+        load_in = _table(adherends["load_in"], "The adherend the load comes in through", set(ADHEREND_KEYS), set())
+        load_out = _table(adherends["load_out"], "The adherend the load leaves through", set(ADHEREND_KEYS), set())
         self.names = {"load_in": _name(load_in.get("name"), "The load-in adherend"), "load_out": _name(load_out.get("name"), "The load-out adherend")}
-        moduli = {"load_in": si(load_in["modulus"], "modulus", "The load-in adherend's modulus"),
-                  "load_out": si(load_out["modulus"], "modulus", "The load-out adherend's modulus")}
+        # the moduli each kind of load is worked with, None for a kind whose moduli no adherend states (amendment 22)
+        moduli: dict[str, dict | None] = {}
+        for key, words in (("modulus", "modulus"), ("shear_modulus", "in-plane shear modulus")):
+            for side, row in (("load-in", load_in), ("load-out", load_out)):
+                if key not in row and (key in load_in or key in load_out or (key == "modulus" and "shear_modulus" not in load_in)):
+                    raise ValueError(f"The adherend the load {'comes in' if side == 'load-in' else 'leaves'} through is missing: {key}")
+            moduli[key] = None if key not in load_in else {
+                "in": si(load_in[key], "modulus", f"The load-in adherend's {words}"), "out": si(load_out[key], "modulus", f"The load-out adherend's {words}")}
 
         rows = data["steps"]
         if not isinstance(rows, list) or not rows:
             raise ValueError("A joint needs at least one step")
         if len(rows) > MAX_STEPS:
             raise ValueError(f"A joint has at most {MAX_STEPS} steps, got {len(rows)}")
-        self.steps: list[Step] = []
+        self.stretched: list[Step] | None = None if moduli["modulus"] is None else []  # the steps with the moduli along the load
+        self.sheared: list[Step] | None = None if moduli["shear_modulus"] is None else []  # and with the in-plane shear moduli
         for number, row in enumerate(rows, 1):
             stated = _table(row, f"Step {number}", set(STEP_KEYS), STEP_REQUIRED)
             value = {key: si(stated[key], quantity, f"Step {number}'s {key.replace('_', ' ')}") for key, quantity in STEP_KEYS.items() if key in stated}
-            self.steps.append(Step(value["length"], value["load_out_thickness"], value.get("load_out_modulus", moduli["load_out"]),
-                                   value["load_in_thickness"], value.get("load_in_modulus", moduli["load_in"])))
+            for key, into in (("modulus", self.stretched), ("shear_modulus", self.sheared)):
+                if into is not None:
+                    into.append(Step(value["length"], value["load_out_thickness"], value.get(f"load_out_{key}", moduli[key]["out"]),
+                                     value["load_in_thickness"], value.get(f"load_in_{key}", moduli[key]["in"])))
+                elif f"load_in_{key}" in value or f"load_out_{key}" in value:
+                    raise ValueError(f"Step {number} states a {key.replace('_', ' ')} of its own: each adherend's {key.replace('_', ' ')} is stated with it")
 
         given = data["adhesives"]
         if not isinstance(given, list) or not given:
@@ -141,12 +169,27 @@ class Joint:
         self.yields = ["plastic_strain" in row for row in given]
 
         applied = data.get("applied")
-        applied = None if applied is None else _table(applied, "The applied load", {"load", "width"}, {"load"})
-        self.load_n_per_m = None if applied is None else si(applied["load"], "N", "The load", False)
+        applied = None if applied is None else _table(applied, "The applied load", set(APPLIED_KEYS), set())
+        if applied is not None and "load" not in applied and "shear" not in applied:
+            raise ValueError("The applied load is missing: load")
+        along = None if applied is None or "load" not in applied else si(applied["load"], "N", "The load", False)
+        shear = None if applied is None or "shear" not in applied else si(applied["shear"], "N", "The shear load", False)
         # the width the load acts on, where it is stated: the answer then also gives each load as a total on that width
         self.width_m = None if applied is None or "width" not in applied else si(applied["width"], "length", "The width the load acts on")
-        if self.load_n_per_m == 0:
+        if 0 in (along, shear) and not (along or shear):
             raise ValueError("The load must not be zero: state a load, or leave it out and state each adhesive's shear strength")
+        along, shear = along or None, shear or None  # beside another load, a load of zero is no load
+        if shear is not None and self.sheared is None:
+            raise ValueError("A shear load in the plane is worked with each adherend's in-plane shear modulus: state both (shear_modulus)")
+        if along is not None and self.stretched is None:
+            raise ValueError("A load along the joint is worked with each adherend's modulus along it: state both (modulus)")
+        self.loading = "both" if along and shear else "shear" if shear or self.stretched is None else "load"
+        self.steps: list[Step] = self.sheared if self.loading == "shear" else self.stretched
+        self.load_n_per_m = shear if self.loading == "shear" else along
+        self.shear_n_per_m = shear
+        self.held = self._held(data.get("held", []), si)
+        if self.held and any(adhesive.shear_strength_pa is None for _, adhesive in self.adhesives):
+            raise ValueError("One load is held while the other is raised to the elastic limit, so each adhesive's shear strength is stated")
         if self.load_n_per_m is None and any(adhesive.shear_strength_pa is None for _, adhesive in self.adhesives):
             raise ValueError("State the load, or each adhesive's shear strength so that the joint is answered at its elastic limit")
 
@@ -169,6 +212,30 @@ class Joint:
                 raise ValueError(f"The stations' divisions must be a whole number from 1 to {MAX_DIVISIONS}, got {divisions!r}")
             self.divisions = divisions
             self.places = self._places(stations.get("at", []), system)
+
+    def _held(self, given: object, si) -> list[tuple[str, float | None, float | None]]:
+        """The loads held while the other is raised to the elastic limit (amendment 22), each as which of the two it is, its value in N/m
+        and its share of its own elastic limit alone: one of the last two, the other None. A load applied is held too, first."""
+        if not isinstance(given, list) or len(given) > MAX_HELD:
+            raise ValueError(f"The loads held must be a list of at most {MAX_HELD}")
+        if given and (self.stretched is None or self.sheared is None):
+            raise ValueError("One load is held beside the other, so each adherend's modulus and its in-plane shear modulus are both stated")
+        out = []
+        for number, row in enumerate(given, 1):
+            name = f"Held load {number}"
+            row = _table(row, name, set(HELD_KEYS), set())
+            if len(row) != 1:
+                raise ValueError(f"{name} is one value: {', '.join(HELD_KEYS)}")
+            (key, value), = row.items()
+            which = key.removesuffix("_share")
+            if key != which:
+                share = _number(value, name, positive=False)
+                if not 0 <= share <= 1:
+                    raise ValueError(f"{name} is a share of that load's own elastic limit, from 0 to 1 (0.25 is a quarter), got {share:g}")
+                out.append((which, None, share))
+            else:
+                out.append((which, abs(si(value, "N", name, False)), None))
+        return out
 
     @staticmethod
     def _plastic(stated: dict, number: int) -> float:
@@ -334,30 +401,104 @@ def _yielding(joint: Joint, adhesive: Adhesive, lap: StepLap, limit: float, syst
     }
 
 
+def _both(joint: Joint, lap: CombinedLap, system: dict, load: float, shear: float) -> dict:
+    """The joint under a load along it and a shear load in its plane, in N/m (amendment 22): what `_state` gives under the first, with
+    every shear stress that of both loads together (`shear`) and its two parts beside it, along the joint (`along`) and across it
+    (`across`), the shear load each adherend carries beside its force, and the largest stress at the step's end it is at."""
+    one = _state(lap.along, load, joint.divisions, system, joint.places, joint.position)
+    two = _state(lap.across, shear, joint.divisions, system, joint.places, joint.position)
+    force = system["N"][0]
+
+    def rows(key: str) -> list[dict]:
+        out = []
+        for a, b in zip(one[key], two[key], strict=True):
+            row = a | {"shear": math.hypot(a["shear"], b["shear"]), "along": a["shear"], "across": b["shear"]}
+            out.append(row | ({"load_in_shear": b["load_in_force"], "load_out_shear": b["load_out_force"]} if key == "places" else {}))
+        return out
+
+    value, boundary = lap.peak(load, shear)
+    step, end = (0, "start") if boundary == 0 else (boundary - 1, "end")
+    x = float(lap.along.starts[boundary])
+    peak = {"value": value / system["stress"][0], "step": step + 1, "end": end, "x": x / system["length"][0],
+            "at": _tidy(joint.position(x) / system["length"][0])}
+    return {"load": load / force, "shear_load": shear / force, "peak_shear": peak, "stations": rows("stations"),
+            "boundaries": [a | {"load_in_shear": b["load_in_force"], "load_out_shear": b["load_out_force"]}
+                           for a, b in zip(one["boundaries"], two["boundaries"], strict=True)],
+            "step_loads": [a | {"shear_load": b["load"]} for a, b in zip(one["step_loads"], two["step_loads"], strict=True)],
+            "places": rows("places"), "curve": rows("curve")}
+
+
+def _interaction(joint: Joint, lap: CombinedLap, system: dict, yields: bool) -> dict:
+    """The elastic limit under the two loads (amendment 22), each load in the joint's unit: `alone`, each load's own limit and where the
+    adhesive yields first, with the load it fails at where it states a plastic strain; `ends`, both loads' limits at every step
+    boundary, the half axes of the ellipse of loads the adhesive takes there; and `held`, for each load applied or asked held, the
+    limit of the other beside it and where, None where the load held is past its own limit."""
+    force, length = system["N"][0], system["length"][0]
+    limits = lap.limits
+    starts = lap.along.starts
+
+    def place(boundary: int) -> dict:
+        x = float(starts[boundary])
+        return {"step": max(1, boundary), "end": "end" if boundary else "start", "x": x / length, "at": _tidy(joint.position(x) / length)}
+
+    alone = {}
+    for key, solved, steps in (("load", lap.along, joint.stretched), ("shear", lap.across, joint.sheared)):
+        value, step, end = solved.peak_shear
+        alone[key] = {"limit": lap.along.adhesive.strength / abs(value) / force, **place(step + (end == "end"))}
+        if yields:
+            alone[key]["failure"] = abs(failure_lap(steps, lap.along.adhesive, 1.0).load_n_per_m) / force
+    rows = [(which, abs(value), None, "applied") for which, value in (("load", None if joint.loading == "shear" else joint.load_n_per_m),
+                                                                      ("shear", joint.shear_n_per_m)) if value is not None]
+    held = []
+    for which, value, share, source in rows + [(*row, "held") for row in joint.held]:
+        own = alone[which]["limit"] * force
+        value = own * share if value is None else value
+        found = lap.limit_beside(which, value)
+        held.append({"held": which, "value": value / force, "share": value / own, "from": source,
+                     "limit": None if found is None else found[0] / force, **({} if found is None else place(found[1]))})
+    return {"alone": alone, "ends": [{**place(k), "load": float(row[0]) / force, "shear": float(row[1]) / force} for k, row in enumerate(limits)],
+            "held": held}
+
+
 def joint_report(joint: Joint) -> dict:
     """The joint's answer in its own units: its length and steps, and for each adhesive in the order stated, its name, the state
     under the load stated (`at_load`, None with no load), its elastic limit load (None with no shear strength) and the state at
     that load (`at_limit`); with two limits or more, each limit beside the lowest (`above_lowest`: how many times it, what it is above
-    it as a share of it, and by how much in the joint's unit of load)."""
+    it as a share of it, and by how much in the joint's unit of load). A joint whose adherends state in-plane shear moduli says which load
+    it is answered under (`loading`), and, with both kinds of moduli, how the two limit each other (`interaction`); under both loads its
+    elastic limit is both of them raised together (`elastic_limit_load`, `elastic_limit_shear`)."""
     system = UNIT_SYSTEMS[joint.units]
     length = system["length"][0]
     unit = joint.load_n_per_m if joint.load_n_per_m is not None else system["N"][0]  # with no load stated: solved at one unit of load
     total = TOTAL_FORCE[system["N"][1]][0]
     answers = []
+    two = joint.stretched is not None and joint.sheared is not None
     for (name, adhesive), yields in zip(joint.adhesives, joint.yields, strict=True):
-        lap = step_lap(joint.steps, adhesive, unit)
-        limit = elastic_limit_load(lap) if adhesive.shear_strength_pa is not None else None
-        yielding = _yielding(joint, adhesive, lap, limit, system) if yields else {}
+        has_strength = adhesive.shear_strength_pa is not None
+        combined = combined_lap(joint.stretched, joint.sheared, adhesive) if two else None
+        if joint.loading == "both":  # raised together to the elastic limit; past it the two loads at once are not worked (amendment 22)
+            under = lambda times, lap=combined: _both(joint, lap, system, joint.load_n_per_m * times, joint.shear_n_per_m * times)  # noqa: E731
+            factor = combined.factor(joint.load_n_per_m, joint.shear_n_per_m) if has_strength else None
+            limit = None if factor is None else factor * abs(joint.load_n_per_m)
+            at_load, at_limit, yielding = under(1.0), None if factor is None else under(factor), {}
+        else:
+            lap = step_lap(joint.steps, adhesive, unit)
+            limit = elastic_limit_load(lap) if has_strength else None
+            yielding = _yielding(joint, adhesive, lap, limit, system) if yields else {}
+            at_load = None if joint.load_n_per_m is None else yielding["at_load"] if yields else _state(lap, 1.0, joint.divisions, system, joint.places, joint.position)
+            at_limit = None if limit is None else _state(lap, limit / abs(unit), joint.divisions, system, joint.places, joint.position) | yielding.get("limit", {})
         answers.append({
             "name": name,
-            "at_load": None if joint.load_n_per_m is None else yielding["at_load"] if yields else _state(lap, 1.0, joint.divisions, system, joint.places, joint.position),
+            "at_load": at_load,
             "elastic_limit_load": None if limit is None else limit / system["N"][0],
             "elastic_limit_total": None if limit is None or joint.width_m is None else limit * joint.width_m / total,
             # the limit beside the load stated (amendment 10): how many times the load it is, what it is above the load as a share
             # of it, and by how much; below 1 and negative when the load is past the limit
             "reserve": None if limit is None or joint.load_n_per_m is None else _reserve(limit, abs(joint.load_n_per_m), system["N"][0]),
-            "at_limit": None if limit is None else _state(lap, limit / abs(unit), joint.divisions, system, joint.places, joint.position) | yielding.get("limit", {}),
+            "at_limit": at_limit,
             **yielding.get("answer", {}),
+            **({"elastic_limit_shear": None if limit is None else factor * abs(joint.shear_n_per_m) / system["N"][0]} if joint.loading == "both" else {}),
+            **({"interaction": _interaction(joint, combined, system, yields)} if two and has_strength else {}),
         })
     # each limit beside the lowest of the joint's (amendment 11): asked by what percentage one adhesive's limit is above another's,
     # the number is the engine's; None with fewer than two limits to compare
@@ -376,6 +517,8 @@ def joint_report(joint: Joint) -> dict:
     return {
         "units": {"force": system["N"][1], "stress": system["stress"][1], "length": system["length"][1], "modulus": system["modulus"][1]},
         "adherends": joint.names,
+        # the load it is answered under, said where the adherends state in-plane shear moduli (amendment 22)
+        **({} if joint.sheared is None else {"loading": joint.loading}),
         "length": sum(step.length_m for step in joint.steps) / length,
         "divisions": joint.divisions,
         # the end the positions (`at`) are measured from, and the position written there (amendment 12)
@@ -416,7 +559,7 @@ _WHOLE = {"adherends": {"modulus"}, "steps": STEP_REQUIRED, "adhesives": {"shear
 
 
 def stated_path(path: object) -> tuple[str, object, str] | None:
-    """A path a description states, read: ("units", None, "units"), ("applied", None, "load", "force" or "width"), ("stations", None, "divisions"),
+    """A path a description states, read: ("units", None, "units"), ("applied", None, "load", "shear", "force" or "width"), ("held", n from 1, key), ("stations", None, "divisions"),
     ("adherends", "load_in" or "load_out", key), ("steps" or "adhesives", n from 1 or "all", key), or ("steps" or "adhesives", None,
     "count"); None for any other."""
     if not isinstance(path, str):
@@ -424,10 +567,12 @@ def stated_path(path: object) -> tuple[str, object, str] | None:
     parts = path.split(".")
     if parts == ["units"]:
         return "units", None, "units"
-    if parts in (["applied", "load"], ["applied", "force"], ["applied", "width"], ["stations", "divisions"], ["axis", "from"]):
+    if parts in (["applied", "load"], ["applied", "shear"], ["applied", "force"], ["applied", "width"], ["stations", "divisions"], ["axis", "from"]):
         return parts[0], None, parts[1]
     if len(parts) == 3 and parts[0] == "adherends" and parts[1] in ("load_in", "load_out") and parts[2] in _keys("adherends"):
         return "adherends", parts[1], parts[2]
+    if parts[0] == "held":
+        return ("held", int(parts[1]), parts[2]) if len(parts) == 3 and parts[2] in HELD_KEYS and parts[1].isdigit() and 1 <= int(parts[1]) <= MAX_HELD else None
     if parts[0] in ("steps", "adhesives"):
         if parts[1:] == ["count"]:
             return parts[0], None, "count"
@@ -464,7 +609,7 @@ def _in_units(data: dict, units: str) -> dict:
     def convert(row: dict, kinds: dict) -> None:
         for key, kind in kinds.items():
             value = row.get(key)
-            if kind is not None and kind != "strain" and isinstance(value, (int, float)) and not isinstance(value, bool):  # a strain has no unit
+            if kind not in (None, "strain", "share") and isinstance(value, (int, float)) and not isinstance(value, bool):  # a strain has no unit
                 row[key] = _tidy(value * old[kind][0] / new[kind][0])
 
     for row in (out.get("adherends") or {}).values():
@@ -475,7 +620,10 @@ def _in_units(data: dict, units: str) -> dict:
             if isinstance(row, dict):
                 convert(row, _GROUPS[table])
     if isinstance(out.get("applied"), dict):
-        convert(out["applied"], {"load": "N", "width": "length"})
+        convert(out["applied"], APPLIED_KEYS)
+    for row in out.get("held") or []:
+        if isinstance(row, dict):
+            convert(row, HELD_KEYS)
     if isinstance(out.get("axis"), dict):
         convert(out["axis"], {"offset": "length"})
     stations = out.get("stations")
@@ -497,7 +645,11 @@ def _value(entry: dict, kind: str | None, units: str, where: str) -> object:
         if unit is not None or isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value) or value < 1:
             raise ValueError(f"{where} is a whole number of 1 or more, with no unit")
         return int(value)
-    number = _number(value, where, positive=kind not in ("N", "force", "position", "strain", "ratio"))
+    number = _number(value, where, positive=kind not in ("N", "force", "position", "strain", "ratio", "share"))
+    if kind == "share":
+        if unit not in (None, "%", "percent"):
+            raise ValueError(f"{where} is a share of that load's own elastic limit, as a ratio or a percentage, not in {unit!r}")
+        return number if unit is None else _tidy(number / 100)
     if kind in ("strain", "ratio"):
         if unit is not None and (kind == "ratio" or unit not in STRAIN_UNITS):
             raise ValueError(f"{where} is a ratio, with no unit" if kind == "ratio" else f"{where} is a ratio or a percentage, not in {unit!r}")
@@ -517,10 +669,14 @@ def _value(entry: dict, kind: str | None, units: str, where: str) -> object:
 
 
 def _applied(stated: dict[str, dict], held: object, units: str) -> dict:
-    """The load a description states, as the table keeps it (amendment 9): a load per unit width; or a total force with the width it
+    """The loads a description states, as the table keeps them (amendment 9). Each of the two, along the joint and in its plane, is kept
+    where only the other is stated, and taken off by a value of 0 (amendment 22). The load along the joint is a load per unit width; or a total force with the width it
     acts on, which is divided out here, so a load given as a force on a width is never worked out by whoever reads the sentence. The
     width is kept beside the load, so the answer can give each load as a total on it too. A width alone is the width of the load the
     joint holds; a load per unit width stated anew with no width leaves no width beside it."""
+    held = held if isinstance(held, dict) else {}
+    shear = _value(stated["shear"], "N", units, "The shear load") if "shear" in stated else held.get("shear")
+    beside = {"shear": shear} if shear else {}
     if "force" in stated and "load" in stated:
         raise ValueError("The load is stated once: per unit width, or as a total force with the width it acts on")
     width = _value(stated["width"], "length", units, "The width the load acts on") if "width" in stated else None
@@ -529,12 +685,16 @@ def _applied(stated: dict[str, dict], held: object, units: str) -> dict:
             raise ValueError("The load is a total force, so the width it acts on is stated with it")
         force = _value(stated["force"], "force", units, "The total force")
         system = UNIT_SYSTEMS[units]
-        return {"load": _tidy(force / (width * system["length"][0]) / system["N"][0]), "width": width}
+        return {"load": _tidy(force / (width * system["length"][0]) / system["N"][0]), "width": width} | beside
     if "load" in stated:
-        return {"load": _value(stated["load"], "N", units, "The load")} | ({} if width is None else {"width": width})
-    if not isinstance(held, dict) or "load" not in held:
+        load = _value(stated["load"], "N", units, "The load")
+        return ({"load": load} if load or not beside else {}) | ({} if width is None else {"width": width}) | beside
+    kept = {} if held.get("load") is None else {"load": held["load"]}
+    if width is None:
+        return kept | ({"width": held["width"]} if kept and "width" in held else {}) | (beside or ({} if kept else {"shear": 0.0}))
+    if not kept and not beside:
         raise ValueError("The width the load acts on is stated with the load: a load per unit width, or a total force")
-    return {"load": held["load"], "width": width}
+    return kept | {"width": width} | beside
 
 
 def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) -> dict:
@@ -577,6 +737,12 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
     load = {key: entry for (table, _, key), entry in read if table == "applied"}
     if load:
         out["applied"] = _applied(load, out.get("applied"), units)
+    rows: dict[int, dict] = {}  # the loads held, each a row of its own; those stated take the place of the ones before (amendment 22)
+    for (table, index, key), entry in read:
+        if table == "held":
+            rows.setdefault(index, {})[key] = _value(entry, HELD_KEYS[key], units, f"Held load {index}")
+    if rows:
+        out["held"] = [rows[index] for index in sorted(rows)]
     stated: dict[tuple[str, object], dict] = {}
     ends: dict[int, dict[str, float]] = {}  # each step stated by positions: where it starts and ends, as written
     for (table, index, key), entry in read:
@@ -590,7 +756,7 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
                 raise ValueError("Where a step starts and ends is stated for each step by its number")
             ends.setdefault(index, {})[key] = _value(entry, "position", units, _where(table, index, key))
             continue
-        if table in ("units", "applied") or key in ("count", "ply_thickness"):
+        if table in ("units", "applied", "held") or key in ("count", "ply_thickness"):
             continue
         if table == "stations":
             out[table] = {key: _value(entry, "count", units, "The stations' divisions")}
@@ -619,7 +785,9 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
     for (table, index), values in stated.items():
         if table == "adherends":
             row = out["adherends"].get(index) if isinstance(out["adherends"].get(index), dict) else {}
-            out["adherends"][index] = values if _WHOLE[table] <= set(values) else {**row, **values}
+            # a modulus with its name is another material; one on its own changes that value, and leaves the shear modulus beside it
+            kept = {"shear_modulus": row["shear_modulus"]} if "shear_modulus" in row and "name" not in values else {}
+            out["adherends"][index] = {**kept, **values} if _WHOLE[table] <= set(values) else {**row, **values}
             continue
         rows = out[table]
         targets = range(1, len(rows) + 1) if index == "all" else [index]
@@ -731,12 +899,23 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             held = f"{applied['width']:.6g} {system['length'][1]}" if "width" in applied else ""
             width = said(applied["width"], "length", typed.get("width")) if "width" in applied else ""
             other = width != held  # typed in another unit: "3 in (76.2 mm)"
+            if "shear" in typed:
+                rows[("applied", "shear", None)] = [f"the in-plane shear load {said(applied.get('shear', 0.0), 'N', typed['shear'])}"]
+            if not {"load", "force", "width"} & set(typed):
+                continue
             if "force" in typed:  # a total force as typed, with the load per unit width the engine made of it
                 rows[("applied",)] = [f"the load {_as_typed(typed['force']['value'])} {str(typed['force'].get('unit')).strip()} on a width of "
                                       f"{width.split(' (')[0]} ({applied['load']:.6g} {system['N'][1]}{f' on {held}' if other else ''})"]
             else:
                 on = f" on a width of {width}" if width else ""
-                rows[("applied",)] = [f"the load {said(applied['load'], 'N', typed['load'])}{on}" if "load" in typed else f"the load{on}"]
+                rows[("applied",)] = [f"the load {said(applied.get('load', 0.0), 'N', typed['load'])}{on}" if "load" in typed else f"the load{on}"]
+        elif name == "held":
+            which, share = key.removesuffix("_share"), key.endswith("_share")
+            row = [r for r in table["held"] if key in r]
+            nth = [stated_path(e["path"])[1] for e in entries if stated_path(e["path"])[0] == "held" and stated_path(e["path"])[2] == key]
+            value = row[sorted(set(nth)).index(index)][key]
+            words = {"load": "the load along the joint", "shear": "the in-plane shear load"}[which]
+            rows[("held", index, None)] = [f"{words} held at {f'{value:.6g} times its own elastic limit' if share else said(value, 'N', entry)}"]
         elif name == "axis":
             rows[("axis",)] = [f"positions measured from the {table.get('axis', {}).get('from', 'load_in').replace('_', '-')} end"]
         elif key in _POSITIONS.get(name, {}):
@@ -762,14 +941,15 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
         else:
             shown = key if not key.endswith("_plies") else f"{key.removesuffix('_plies')}_thickness"
             row = table["adherends"][index] if name == "adherends" else table[name][0 if index == "all" else index - 1]
-            words = {"length": "{} long", "thickness": "{} thick", "load_in_thickness": "load-in {}", "load_out_thickness": "load-out {}",
-                     "load_in_modulus": "load-in modulus {}", "load_out_modulus": "load-out modulus {}", "shear_modulus": "shear modulus {}",
+            words = {"load_in_shear_modulus": "load-in in-plane shear modulus {}", "load_out_shear_modulus": "load-out in-plane shear modulus {}",
+                     "length": "{} long", "thickness": "{} thick", "load_in_thickness": "load-in {}", "load_out_thickness": "load-out {}",
+                     "load_in_modulus": "load-in modulus {}", "load_out_modulus": "load-out modulus {}", "shear_modulus": "in-plane shear modulus {}" if name == "adherends" else "shear modulus {}",
                      "shear_strength": "shear strength {}", "modulus": "{}", "name": "{}"}[shown]
             part = words.format(said(row[shown], _keys(name)[shown], entry if shown == key else None)) + (f" ({entry['value']} plies)" if shown != key else "")
             rows.setdefault((name, index), []).append(part)
     out = []
     for where, parts in rows.items():
-        if len(where) == 1 or where[1] == "count":
+        if len(where) != 2 or where[1] == "count":
             out.append(parts[0])
             continue
         name, index = where

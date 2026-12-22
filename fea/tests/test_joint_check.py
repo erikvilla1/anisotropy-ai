@@ -89,6 +89,12 @@ def test_a_hand_answer_past_the_adhesives_yield_is_not_held_to_an_elastic_solid(
         check(yielding, 0, out=tmp_path, **STATED)
 
 
+def test_a_joint_sheared_in_its_plane_is_not_held_to_a_strip_pulled_along_it(tmp_path):
+    sheared = TABLE | {"adherends": {side: row | {"shear_modulus": 5000} for side, row in TABLE["adherends"].items()}, "applied": {"shear": 50}}
+    with pytest.raises(SolidJointError, match="in shear in its plane"):
+        check(sheared, 0, out=tmp_path, **STATED)
+
+
 def test_the_command_refuses_on_its_last_line_with_status_2_and_asks_for_every_stated_value(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(joint_check, "find_ccx", lambda: "ccx")
     stated = tmp_path / "joint.json"
