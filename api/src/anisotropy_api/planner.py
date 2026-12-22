@@ -1375,12 +1375,32 @@ def quotes_of(steps: list[Any]) -> list[str]:
     return [s["quote"] for s in steps if isinstance(s, dict) and isinstance(s.get("quote"), str) and s["quote"].strip()]
 
 
+# The engineer's change of a stage that waits, said after the words it was planned from ("make it 4 plies instead of 2"): it may take the
+# place of an earlier word that sets something, so a plan that leaves that word out has dropped nothing (ADR-0144 amendment 31)
+_CHANGE: contextvars.ContextVar[str] = contextvars.ContextVar("a stage's change", default="")
+# the asking words a change does not take the place of unsaid: a run and a question
+STILL_ASKED = re.compile(r"(?:run|re-run|rerun|solve|analy[sz]e|give|report|find|compute|calculate|plot|determine|tell|show|check|i\s+need|we\s+need|what|how)\b",
+                         re.IGNORECASE)
+
+
+@contextlib.contextmanager
+def changed_by(change: str) -> Iterator[None]:
+    """A plan made again with the engineer's change, the last of its sentence's words."""
+    token = _CHANGE.set(change)
+    try:
+        yield
+    finally:
+        _CHANGE.reset(token)
+
+
 def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str]], answered: tuple[re.Pattern[str], ...] = ()) -> str | None:
     """Why a plan leaves out words that ask for a step: each word asking for one (`ASK_WORDS`) has its clause, up to the next comma, "and" or
     full stop, taken in part by a step's quote or the words the plan lists as not read; otherwise that clause is named, once each. `answered` are the asks
     the plan's run answers in the server's own words, with no step of their own (a repair's verdict)."""
     spans = [span for words in [*quotes, *(u["quote"] for u in unread)] if (span := _span_of(words, sentence))]
     left: list[str] = []
+    change = _CHANGE.get().strip().rstrip(".")
+    changed = sentence.rfind(decimal_points(change)) if change else 0  # where the change begins; what is set before it may be replaced by it
     reached = 0  # where the last clause looked at ends: a second asking word inside it ("report how far") is the same clause
     for found in ASK_WORDS.finditer(sentence):
         if found.start() < reached:
@@ -1393,6 +1413,8 @@ def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str
             continue
         clause = sentence[found.start():stop].strip()
         if re.match(r"\w+\s+(?:no|nothing)\b", clause, re.IGNORECASE):  # "put no force on it" asks for no step
+            continue
+        if found.start() < changed and not STILL_ASKED.match(clause):
             continue
         if clause and clause not in left and not any(p.search(_plain(clause)) for p in answered):
             left.append(clause)

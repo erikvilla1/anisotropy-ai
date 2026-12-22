@@ -298,7 +298,9 @@ def test_a_plan_with_a_stated_material_and_a_point_force_is_answered_proposed_or
     client = parts_api.client
     unheld = plan(*[s for s in MATERIAL_PLAN["steps"] if s["tool"] != "hold"])
     scripted(monkeypatch, unheld, MATERIAL_PLAN)
-    asked_back = asked(client, MATERIAL_ASK, name="skin-panel-surface").json()
+    [held] = [s["quote"] for s in MATERIAL_PLAN["steps"] if s["tool"] == "hold"]
+    says_no_support = MATERIAL_ASK.replace(held, "")  # a sentence that asks for the support is planned again instead (ADR-0144 amendment 31)
+    asked_back = asked(client, says_no_support, name="skin-panel-surface").json()
     assert asked_back["state"] == "question" and asked_back["question"].startswith("The setup is not ready to solve: the setup holds the part nowhere")
     assert [s["tool"] for s in asked_back["steps"]] == ["material", "layup", "point_force", "check", "solve"]
     body = asked(client, MATERIAL_ASK, name="skin-panel-surface").json()

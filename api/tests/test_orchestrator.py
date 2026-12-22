@@ -1103,11 +1103,11 @@ def test_a_number_the_statement_writes_and_no_stage_or_step_holds_is_listed_besi
     from test_part_planner import WING_ASK, WING_PLAN
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=True))
     words = [step["quote"] for step in WING_PLAN["steps"]]
-    said = f"{WING_ASK} The wing is 2000 mm long. Then pull the tip with 37.5 kN."
+    said = f"{WING_ASK} The wing is 2000 mm long. The tip is also under 37.5 kN."
     # (a list whose stages leave a quantity out is asked again, ADR-0191 amendment 16: the stage carries the second load, and its plan
     # takes no step from it and lists it nowhere)
     scripted(monkeypatch, listed(stage(["layup", "fea"], "Lay up every wall, hold the root, load the lower skin and solve",
-                                       [*words, "Then pull the tip with 37.5 kN"])), WING_PLAN)
+                                       [*words, "The tip is also under 37.5 kN"])), WING_PLAN)
     client = parts_api.client
     held = {"part_map": part_map("product-wing"), "setup": empty()}
     asked = client.post("/v1/part-requests", json={"ask": said, **held})

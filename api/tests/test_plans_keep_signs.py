@@ -124,6 +124,15 @@ def test_an_ask_left_out_is_named_beside_what_the_tools_refuse():
     assert out.reasons[0].startswith("step 1: ") and "tell me the deflection" in out.reasons[-1]
 
 
+def test_a_stages_change_may_take_the_place_of_what_was_set_before_it_and_never_of_the_run_or_a_question():
+    sentence = "set the width to 40 mm. run it and tell me the deflection. make it 50 mm instead."
+    assert "set the width to 40 mm" in (planner.asked_unplanned(sentence, ["make it 50 mm instead", "run it", "tell me the deflection"], []) or "")
+    with planner.changed_by("make it 50 mm instead"):
+        assert planner.asked_unplanned(sentence, ["make it 50 mm instead", "run it", "tell me the deflection"], []) is None
+        said = planner.asked_unplanned(sentence, ["make it 50 mm instead"], [])
+        assert "“run it”, “tell me the deflection”" in said and "40 mm" not in said
+
+
 def test_a_wing_a_repair_and_a_joint_plan_every_ask_too():
     wing = kinds.check_wing_plan(kinds_tests.plan(kinds_tests.wing_step("analyze", "run the analysis")),
                                  "run the analysis and tell me the tip deflection", kinds_tests.wing_example())
