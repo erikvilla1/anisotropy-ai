@@ -267,3 +267,11 @@ What a test list looked like before this record:
 **Evidence.**
 - `fea/tests/test_three_point_bending.py`, on the constructed [0/90/0] strip of amendment 10: each interface's shear at both places is within 2 % of laminated beam theory with a free width (the plies' stress along the strip integrated up from the bottom face, computed in the test), with opposite signs either side of the nose; every number of the sentence is one of the facts.
 - The laminated-strip benchmark's hand-set control run read its shear between the plies with this reading and met its acceptance (within 1 %) on 2026-12-04; the numbers stay in the project's private files. Not deployed yet.
+
+## Amendment 12, 2026-12-22 (a plate drafted from the start box leaves its element size to the software; not yet confirmed by the founder)
+
+**Context.** Amendment 8 leaves a plate's element size to the software when the tree makes a plate. A plate drafted from words kept the coupon's usual 2 mm: a 20 in square plate came to 64,516 elements, over the 40,000 the solver takes, and stopped after its approval.
+
+**Decision.** `startTemplate` makes the plate through `asPlate`, the API's `draft.blank_content` starts a plate with the size blank, and a plate switched to another unit system keeps it blank (`switchUnits`). The run chooses the size and refines it until the answer settles. A size the engineer states is kept.
+
+**Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_7.py`, `npx tsx --test tests/draft.test.ts`, and `npm test`. The real-model check of the planner and draft banks: no evidence yet.
