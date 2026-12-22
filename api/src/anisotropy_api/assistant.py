@@ -131,8 +131,8 @@ def tool_choice_schema(names: list[str]) -> dict[str, Any]:
 # the wing's, the repair's, the part's, the first draft's and the bonded joint's are passed by their planners (`planner_kinds.py`,
 # `part_planner.py`, `draft.py`, `joint_planner.py`). PLAN_STEPS is the rule they end with before the voice: what each step gives,
 # the words not read, the plan given again.
-PLAN_MAX_TOKENS = 4000
-STAGES_MAX_TOKENS = 2000  # a list of at most six stages, each a few quotes and one line (ADR-0191)
+PLAN_MAX_TOKENS = 8000  # its thinking counts too: a whole plate statement on Claude Opus 5.6 ran past 4,000 (ADR-0121 amendment 20)
+STAGES_MAX_TOKENS = 4000  # at most six stages, each a few quotes and one line (ADR-0191), after thinking that has filled 2,000 alone
 TARGETS_MAX_TOKENS = 2000  # at most six targets and six things said of the article, each a few quotes (ADR-0221)
 REPORT_MAX_TOKENS = 4000  # five sections of at most three short paragraphs, with the ids of their theory and rows (ADR-0192)
 PLAN_SYSTEM = specialists.load("coupon-plate").instructions
