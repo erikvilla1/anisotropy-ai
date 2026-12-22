@@ -5,6 +5,7 @@ import { analyzeRepair, followRepairBond, getRepairPlies, solveRepair, startRepa
 import { EXAMPLE_REPAIR, kindOf, pliesProgress, readKeptRepair, REPAIR_STORAGE_KEY, sameRepair, withKindKept, withValue, type RepairAnswer, type RepairKind, type RepairBond, type RepairDescription, type RepairPliesJob, type RepairSolve, type RepairValue,
   type SolveNeed } from "@/lib/repair";
 import type { RepairHeld } from "@/lib/repair-chat";
+import { exampleRepairSaid, unchangedSaid } from "@/lib/worked-with";
 import { browserStorage } from "@/components/studio/project-context";
 
 /** How long the page waits after the last change before it asks the engine: long enough not to send every keystroke, short enough to
@@ -150,6 +151,10 @@ export type RepairContextValue = {
   /** A plan's approval taken (ADR-0144, step 5): the repair it leaves becomes the page's, and the slice it solved and the bond it followed,
    * each of that repair, are kept as the page keeps its own. */
   adoptPlan(next: { repair: RepairDescription; solve: { cutFaces: CutFaces; solve: RepairSolve } | null; bond: RepairBond | null }): void;
+  /** What the answer is worked with where that is not all the engineer's, in words (`AnswerBasis`, ADR-0135 amendment 2): the chat's
+   * last request ended with nothing applied and the repair is still the one it was asked on, and what is still the example's. */
+  basis: (string | null)[];
+  setUnchanged(on: RepairDescription | null): void;
 };
 
 const RepairContext = createContext<RepairContextValue | null>(null);
@@ -179,6 +184,7 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
   const [keptPlies, setKeptPlies] = useState<KeptPlies | null>(null);
   const [carrying, setCarrying] = useState(false);
   const [pliesProblem, setPliesProblem] = useState("");
+  const [unchangedOn, setUnchanged] = useState<RepairDescription | null>(null);
   const loaded = useRef(false);
   const worked = useRef<RepairDescription | null>(null); // the description the shown answer belongs to, so an opened file is not worked twice
 
@@ -405,10 +411,10 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
     solve: kept?.solve ?? null, solveStale, solving, solveProblem, cutFaces, setCutFaces, solveSlice,
     bond: keptBond?.bond ?? null, bondStale, following, bondProblem, bondNeeds, followBond,
     plies: keptPlies?.run ?? null, pliesFiner: keptPlies?.finer ?? null, pliesSettle: keptPlies?.settle ?? null, pliesSettleAsked: keptPlies?.settleAsked === true,
-    pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, settlePlies, adoptPlan,
+    pliesStale, carrying, pliesProblem, pliesNeeds, carryPlies, settlePlies, adoptPlan, basis: [unchangedOn === repair ? unchangedSaid("repair") : null, exampleRepairSaid(repair)], setUnchanged,
   }), [apiBaseUrl, repair, revision, opened, setValue, replace, changeKind, openFile, answer, answered, working, problem, kept, solveStale, solving, solveProblem, cutFaces,
     setCutFaces, solveSlice, keptBond, bondStale, following, bondProblem, bondNeeds, followBond, keptPlies, pliesStale, carrying, pliesProblem, pliesNeeds,
-    carryPlies, settlePlies, adoptPlan]);
+    carryPlies, settlePlies, adoptPlan, unchangedOn]);
   return <RepairContext.Provider value={value}>{children}</RepairContext.Provider>;
 }
 

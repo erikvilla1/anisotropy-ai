@@ -180,6 +180,43 @@ test("with a model reading, a joint stated in words is planned, approved once, b
   expect(errors).toEqual([]);
 });
 
+test("the answer says it is still the example's, and that a stopped request changed nothing, until a joint is approved (ADR-0184 amendment 19)", async ({ page }) => {
+  const proposed = planner("joint-plan-proposed"), approval = planner("joint-approve");
+  let asked = 0;
+  await page.route(/\/v1\/.*/, (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const reply = (status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (path === "/v1/workspace/assistant") return reply(200, { proposes: true, provider: "anthropic", model: "claude-stand-in" });
+    if (path === "/v1/joints/analyze") {
+      const body = request.postDataJSON() as { joint: { units?: string } };
+      return reply(200, { ...LOADED, joint: body.joint, report: body.joint.units === "US" ? approval.report : LOADED.report });
+    }
+    if (path === "/v1/workspace/joint-plans") {
+      asked += 1;
+      return reply(200, asked === 1 ? { ...proposed, state: "refused", steps: [], reason: "The plan states a value the sentence does not." } : proposed);
+    }
+    if (path.endsWith("/approve")) return reply(200, approval);
+    return reply(200, approval.plan);
+  });
+  await page.goto("/workspace/joint");
+  const basis = page.getByTestId("answer-basis");
+  await expect(basis).toHaveText("This is our example joint, not yours: every value here is the example's.");
+  const chat = page.getByTestId("joint-chat"), box = chat.getByLabel("Message the joint assistant");
+  await box.fill(proposed.ask);
+  await box.press("Enter");
+  await expect(chat.getByTestId("plan-card").last()).toHaveAttribute("data-state", "refused", { timeout: 15_000 });
+  await expect(basis).toContainText("Your last message changed nothing here. This is the joint as it was before it.");
+  await box.fill(proposed.ask);
+  await box.press("Enter");
+  const card = chat.getByTestId("plan-card").last();
+  await expect(card).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
+  await expect(basis).not.toContainText("Your last message");
+  await card.getByTestId("plan-approve").click();
+  await expect(page.getByTestId("joint-step")).toHaveCount(3);
+  await expect(basis).toHaveCount(0);
+});
+
 test("a joint stated at the FEA start opens the joint's page, and its sentence is planned there once, as typed (ADR-0184 amendment 3)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", pageErrors(errors));

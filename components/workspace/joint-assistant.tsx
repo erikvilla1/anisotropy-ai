@@ -4,12 +4,13 @@ import { adhesiveLine, adhesiveName, jointHeadline, NOT_A_STRENGTH } from "@/lib
 import { showPanel } from "./panels/step-panel";
 import { JointChat } from "./joint-chat";
 import { useJoint } from "./joint-context";
+import { AnswerBasis } from "./answer-basis";
 import { JointScope } from "./joint-stage";
 
 /** The right column of the joint's page (ADR-0184): what the answer is and what it leaves out, said first, then the answer in words
  * for each adhesive, and the joint's chat under them (amendment 2). It words the engine's report and computes nothing. */
 export function JointAssistant() {
-  const { answer, problem } = useJoint();
+  const { basis, answer, problem } = useJoint();
   return (
     <div className="studio-panel wing-assistant" data-testid="joint-assistant">
       <h3>Joint assistant</h3>
@@ -20,6 +21,7 @@ export function JointAssistant() {
       {problem ? <p className="studio-alert" role="alert">{problem}</p> : null}
       {answer ? (
         <>
+          <AnswerBasis lines={basis} testId="answer-basis-assistant" />
           <p className="wing-verdict"><strong>{jointHeadline(answer.report)}.</strong></p>
           {answer.report.adhesives.map((a, i) => (
             <p key={i} data-testid="joint-assistant-adhesive"><strong>{adhesiveName(a, i)}</strong>: {adhesiveLine(a, answer.report)}.</p>

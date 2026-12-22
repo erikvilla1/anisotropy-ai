@@ -6,6 +6,7 @@ import { takeHandoff } from "@/lib/handoff";
 import { MAX_MESSAGE, analyzeJoint, approveJointPlan, askJointPlan, assistantInfo, checkJoint, readJointCheckAsk, noPlanner, readJointPlan, reportJointPlanStep, StudioError,
   type AssistantInfo, type Plan } from "@/lib/studio-api";
 import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type AgentRequest } from "@/lib/agent-requests";
+import { lastStopped } from "@/lib/worked-with";
 import { planCount } from "@/lib/plan-steps";
 import { StageCard } from "./stage-card";
 import { askedOf, JOINT_OPENED, jointAnswer, jointHelp, jointPlaceAnswer, routeJointAsk, withPlaceAsked, type JointSaid } from "@/lib/joint-chat";
@@ -46,7 +47,7 @@ type Entry =
  * becomes the page's. A question of the result is answered from the engine's answer the page holds. With no model, what cannot be read
  * here is said plainly. Nothing changes until Approve. */
 export function JointChat() {
-  const { apiBaseUrl, joint, answer, replace } = useJoint();
+  const { apiBaseUrl, joint, answer, replace, setUnchanged } = useJoint();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -63,6 +64,8 @@ export function JointChat() {
   const [changing, setChanging] = useState<{ id: number; n: number } | null>(null);
   const live = useRef({ entries, joint, answer });
   live.current = { entries, joint, answer };
+  const stopped = lastStopped(entries);
+  useEffect(() => { setUnchanged(stopped === null ? null : live.current.joint); }, [stopped, setUnchanged]);
   const nextId = () => { next.current += 1; return next.current; };
   /** A plan's flow changed on its entry: the plan's own entry, or (with `stage`) the plan of that stage of a request's entry. */
   const updateFlow = useCallback((id: number, change: (flow: KindFlow) => KindFlow, stage?: number) =>

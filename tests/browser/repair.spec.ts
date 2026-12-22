@@ -115,6 +115,8 @@ test("a patch repair is picked at the FEA start, opens on the example and shows 
   await expect(page.getByTestId("repair-detail")).toHaveText("By hand, at the inner end of the ledge of step 1. The adhesive reaches its elastic limit in shear at 237.1 N/mm. Not the repair's strength: the adhesive yields before it fails.");
   // the card carries the verdict; the hand calculation's answer in full is under Details (results plan, slice 2)
   await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is elastic at 100 N/mm. By hand, the adhesive reaches its elastic limit at 237.1 N/mm.");
+  // and says whose repair it is, on the card and beside the headline, until its values are set (amendment 2)
+  for (const id of ["answer-basis", "answer-basis-assistant"]) await expect(page.getByTestId(id)).toHaveText("This is our example repair, not yours: every value here is the example's.");
   expect(sent[0].repair).toEqual(ANSWER.repair); // the description itself, as the repair file reads
   await expect(page.getByTestId("project-status")).toHaveText("Worked by hand on every change. Kept in this browser.");
   // the repair in 3D is the stage (results plan, slice 4; ADR-0158): its bond coloured by hand until the slice is solved
