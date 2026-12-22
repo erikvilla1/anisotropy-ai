@@ -1573,6 +1573,9 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
     if checked.final and not checked.ok:  # settled in the server's own words: no more try would change it
         return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(shown_reasons(checked)))
     if not checked.ok:
+        _w = view(None)  # probe only: what the first try was refused for
+        _q = str(_w.get("sentence") or _w.get("ask") or list(_w.values())[0])[:90] if isinstance(_w, dict) else ""
+        print(f"First try refused | {_q!r} | reasons {checked.reasons} | plan {str(reading.raw)[:900]}")
         again = _billed(calls, _asked(assistant, view({"plan": reading.raw, "reasons": checked.reasons}), schema, system))
         if again.raw is None:
             return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(shown_reasons(checked)))

@@ -854,7 +854,7 @@ function rules(question: Question, answer: Said): string[] {
  * the setup's proposals, or the answer in words to a question of why; a plan on a kept project (`plans`), a first draft (`drafts`), or a
  * plan on a part the page holds (`part-plans`, part-chat.tsx: `{ask, part_map, setup}`, ADR-0171), or on the repair the page holds
  * (`repair-plans`, repair-chat.tsx: `{ask, repair}`, ADR-0144 build step 5). */
-export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans" | "drafts" | "part-plans" | "repair-plans" | "joint-plans";
+export type ModelRequest = { reader: "result-questions" | "proposals" | "result-answers" | "questions" | "plans" | "drafts" | "part-plans" | "repair-plans" | "joint-plans" | "wing-plans";
   body: Record<string, unknown> };
 
 /** What the page sends a model for a question, with a model reading as on the hosted site, in the order it sends them: a question of the
@@ -890,6 +890,7 @@ export function modelRequests(question: Question): ModelRequest[] {
     return held ? [{ reader: "repair-plans", body: { ask: question.ask, repair: held.repair } }] : [];
   }
   // a joint is not a kept project: its table as the page holds it goes with the sentence (askJointPlan, joint-chat.tsx)
+  if (route === "wing-plan") return [{ reader: "wing-plans", body: { ask: question.ask, wing: WING_ANSWERS[question.page].wing } }];
   if (route === "joint-plan") return [{ reader: "joint-plans", body: { ask: question.ask, joint: JOINT_HELD.joint } }];
   // a value at a place: the result's reader, with the hole on offer where the result has one (askPlace in coupon-chat.tsx)
   if (route === "place") return s.fields ? [{ reader: "result-questions", body: resultOffer(s.fields, question.ask, s.picked) }] : [];
@@ -917,7 +918,7 @@ export function modelAnswer(question: Question, readings: Reading[]): Said {
   let dropped: ProposalAnswer["dropped"] = []; // what the model read and the guard refused: the page says it, each with why
   for (const r of readings) {
     // as planFor and the plan card show it (ADR-0144): the plan's steps, its question back, or why there is none; the repair's chat the same
-    if (r.reader === "plans" || r.reader === "repair-plans" || r.reader === "joint-plans") {
+    if (r.reader === "plans" || r.reader === "repair-plans" || r.reader === "joint-plans" || r.reader === "wing-plans") {
       if (!r.response) return said("failed", "No plan right now", ["The plan could not be made. Try again."]);
       const plan = planSeen(r.response);
       if (plan.state === "unavailable") break; // no model: the page reads the sentence as before
@@ -1067,7 +1068,7 @@ export function liveFaults(question: Question, readings: Reading[], answer: Said
     const got = readings.find((r) => r.reader === "plans")?.response;
     out.push(...planFaults(live.plan, got ? planSeen(got) : null, scene(question, true).form));
   }
-  for (const reader of ["repair-plans", "joint-plans"] as const) { // the same on a repair, whose runs keep their own order, and a joint
+  for (const reader of ["repair-plans", "joint-plans", "wing-plans"] as const) { // the same on a repair, whose runs keep their own order, and a joint
     if (!readings.some((r) => r.reader === reader)) continue;
     const got = readings.find((r) => r.reader === reader)?.response;
     out.push(...planFaults(live.plan, got ? planSeen(got) : null));

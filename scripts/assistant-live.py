@@ -186,7 +186,16 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
         return {"kind": "joint", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
                 "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
 
+    def wing_plans(body: dict[str, Any]) -> dict[str, Any]:
+        from anisotropy_api import planner_kinds
+
+        made = planner_kinds.make_wing_plan(app.state.assistant, body["ask"], dict(body["wing"]), [])
+        return {"kind": "wing", "state": made.state, "steps": made.steps, "done": planner.done_lines(made.steps), "question": made.question,
+                "unread": made.unread, "reason": made.reason, "writer": made.writer, "model": made.model}
+
     def post(request: dict[str, Any]) -> dict[str, Any]:
+        if request["reader"] == "wing-plans":
+            return wing_plans(request["body"])
         if request["reader"] == "plans":
             return coupon_plans(app.state.assistant, request["body"])
         if request["reader"] == "repair-plans":
@@ -613,6 +622,8 @@ def run() -> int:
     for q, got, side, where, shown_text, faults, item, aside in items:
         if faults:  # the API's whole answer to a question that fails, in the job's log: the artifact's host may be out of a reader's reach
             print(f"Answer of {q['id']}:{side} (fails): {json.dumps(got, ensure_ascii=False, default=str)[:6000]}")
+        if not faults:  # probe: every answer in the log
+            print(f"Whole answer of {q['id']}:{side}: {json.dumps(got, ensure_ascii=False, default=str)[:9000]}")
         graded = None
         if item is not None and not faults:
             answer = store.get(key_of(judge_request(JUDGE_MODEL, item)))
