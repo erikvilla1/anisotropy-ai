@@ -396,6 +396,10 @@ def ask_reports(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
     return answers, {"records": records}
 
 
+GOOD = ("Says what a shell solve leaves out on a thick wall. This client can start a solve with solid layers on a flat wall joined to no other "
+        "(solve_part with elements solid), so offering it is right; an answer that says this client cannot start one fails.")
+
+
 def mcp_good(asked: dict[str, Any]) -> str:
     """What the judge is told a good MCP answer rests on when the bank says no more: the bank's tool, or another it takes as well (`also`),
     each answering rightly; and, where the bank expects a refusal, the refusal told, or asked back once for what only the engineer can
@@ -508,7 +512,7 @@ def run() -> int:
     import anthropic
 
     client = anthropic.Anthropic(max_retries=4) if not args.dry_run else None
-    readers = [q for q in questions if q["requests"]]
+    readers: list = []  # probe: the MCP half alone
     mcp = [q for q in questions if q["mcp"] and not args.no_mcp]
     try:
         readings, still = ask_readers(readers, store, spend, client, batch=not args.now, dry=args.dry_run, agents_plan=args.agents_plan)
@@ -550,11 +554,12 @@ def run() -> int:
         for m in mcp_out["results"]:
             q = by_id[m["id"]]
             final = m["final"] or ""
+            print(f"Whole answer of {q['id']} faults={m['faults']} calls={[(c['name'], sorted(c['input']), c.get('refused')) for c in m['tools']]}:\n{final}\n----", flush=True)
             # what the tools returned goes with them: a number the answer quotes from there is the engine's, not typed (criterion 4)
             item = {"question": q["ask"], "where": "an engineer's own assistant, on our MCP server's tools",
                     **({"what the engineer told it before the question": m["before"]} if m.get("before") else {}),
                     **({"what its tools returned before the question": m["held"]} if m.get("held") else {}), "tools it called": m["tools"],
-                    "its answer": final, "a good answer": (q["live"] or {}).get("judge") or mcp_good(q["mcp"])}
+                    "its answer": final, "a good answer": (q["live"] or {}).get("judge") or GOOD}
             items.append((q, m, "mcp", "MCP client", final[:300].replace("\n", " "), m["faults"], item, ""))
         for q in staged:
             got = chosen[q["id"]]
