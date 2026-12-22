@@ -117,6 +117,7 @@ def row_tool(key: str) -> str:
         return "stack"
     return "setting"
 ROLES = {"check": "Solver", "run": "Solver", "qa": "QA", "answer": "Report"}
+ZERO_ASSUMED = "0° is taken along y, the length: the sentence does not say where it points"  # said on a plate only (ADR-0088 amendment 24)
 LINES = {"check": "Check the setup before the run", "run": "Run the analysis"}
 QA_LINES = {True: "Check the result: reference solver, mesh study, equilibrium, held corners",
             False: "Check the result: reference solver, mesh study, equilibrium"}
@@ -1174,6 +1175,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
     ran_at: int | None = None
     known: dict[str, Derived] = {}  # the plan's derived values so far, by name: a later one may take one of them by "@name"
     working: dict[int, str] = {}  # each derived value's line, by its step
+    assumed: dict[int, str] = {}  # where 0 degrees points, said at a plate's first angles when the sentence does not say it
     listed: list[Decimal] | None = None  # each ply's thickness in mm, bottom first, where the layup is a list of plies that gives them
     counted = False  # whether a step has counted its ply angles from the axis the sentence names
     for index, step in enumerate(steps, start=1):
@@ -1264,6 +1266,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                 elif turned is None:
                     refuse("the layup counted from x could not be turned into this page's count from y: write it ply by ply, as written")
                 else:
+                    if reference is None and plate and not assumed:
+                        assumed[index] = ZERO_ASSUMED
                     counted = counted or reference is not None
                     if reference == "x":
                         working[index] = f"{layup} counted from x is {turned} counted from y, as this page counts"
@@ -1300,6 +1304,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             if reference == "both":
                 refuse("the sentence counts the ply angles from x and from y: the ply's angle cannot be read until it says which")
                 continue
+            if reference is None and plate and not assumed:
+                assumed[index] = ZERO_ASSUMED
             counted = counted or reference is not None
             if reference == "x":
                 turned = _angle_text(turned_from_x(angle))
@@ -1388,7 +1394,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             kept.append(_step(0, "answer", answer_line(asked), quote=quote, question=asked))
         else:
             line = next(lines)
-            kept.append(_step(0, tool, f"{line} ({working[index]})" if index in working else line, quote=quote, change=change))
+            said = "; ".join(words for words in (working.get(index), assumed.get(index)) if words)
+            kept.append(_step(0, tool, f"{line} ({said})" if said else line, quote=quote, change=change))
             if index in working:
                 kept[-1]["derived"] = working[index]
     for n, step in enumerate(kept, start=1):
