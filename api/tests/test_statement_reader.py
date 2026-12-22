@@ -282,3 +282,18 @@ def test_what_the_first_real_reading_left_unsaid():
                                 ("density", "2", "kPa s2/m2"), quote="E1 = 140 GPa")]
     shown = judge(raw, FULL)[0]
     assert shown["fields"]["units"]["state"] == "read" and reading_setup.built(shown).ready
+
+
+@pytest.mark.parametrize(("text", "si"), [("1/F", "1.8"), ("per °C", "1"), ("in/in/°F", "1.8"), ("10^-6/K", "0.000001"), ("°C^-1", "1"), ("με/°C", "0.000001")])
+def test_a_thermal_expansions_unit_is_a_strain_for_each_degree(text, si):
+    known = unit(text)
+    assert known is not None and (known.measures, known.si) == ("per_temperature", Decimal(si))
+
+
+def test_edges_with_nothing_said_are_settled_by_one_pick():
+    raw = full()
+    raw["supports"] = []
+    flag = judge(raw, FULL)[0]["fields"]["supports"]["flags"][0]
+    assert flag["code"] == "supports_missing" and [o["value"] for o in flag["choice"]["options"]] == ["simple", "clamped"]
+    shown, reasons = judge(raw, FULL, {"supports": "clamped"})
+    assert reasons == [] and shown["setup"]["supports"][0]["rotation"] == "held" and reading_setup.built(shown).ready

@@ -50,13 +50,14 @@ Option 3.
   where a mark is wanted is a miss. Further statements, never shown to whoever writes the reader, are kept apart and scored by
   another person or thread; the mark to pass is 95 % of fields.
 
-This slice adds the reader and its bank. No page sends it a statement yet: the card that shows a reading and takes the engineer's yes
-is the next piece, and the current drafter stays in place until then.
+The card that shows a reading and takes the engineer's yes is [ADR-0233](ADR-0233-a-confirmed-reading-is-set-up-by-code-and-one-yes-on-its-card-approves-the-plan-that-solves-it.md).
 
 ## Why (evidence)
 
-The wording study above. The code layer holds on hand-written readings (`api/tests/test_statement_reader.py`). The score with the real
-model is added here when the run is made; there is none yet.
+The wording study above. The code layer holds on hand-written readings (`api/tests/test_statement_reader.py`). With the
+real model, over the bank's 37 statements asked once each (2026-12-22, Assistant check runs 51121757807 and 51124125289): 243 of 247
+fields right, 98.4 %, for $0.75. The four misses were fixed in code afterwards and have not been asked again. These statements were
+written by whoever wrote the reader. The statements kept apart have not been scored yet.
 
 ## Consequences
 

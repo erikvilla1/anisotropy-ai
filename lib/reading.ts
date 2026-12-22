@@ -14,7 +14,7 @@ export type FieldState = "read" | "assumed" | "check" | "missing";
 export type ReadingLine = { text: string; quote: string };
 export type ReadingFlag = { code: string; words: string; state: FieldState; choice?: { key: string; options: { value: string; words: string }[] } };
 export type ReadingField = { name: string; shown_as: string; state: FieldState; lines: ReadingLine[]; flags: ReadingFlag[] };
-export type EdgeHold = "free" | "supported" | "clamped" | "guided";
+export type EdgeHold = "open" | "free" | "supported" | "clamped" | "guided";
 export type ReadingPicture = {
   x: string; y: string; ratio: number; zero: "x" | "y" | null; clockwise: boolean; hole: boolean; plies: string[];
   edges: Record<"x_low" | "x_high" | "y_low" | "y_high", EdgeHold>;
@@ -31,7 +31,7 @@ const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const records = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord) : []);
 const STATES: readonly unknown[] = ["read", "assumed", "check", "missing"];
-const HOLDS: readonly unknown[] = ["free", "supported", "clamped", "guided"];
+const HOLDS: readonly unknown[] = ["open", "free", "supported", "clamped", "guided"];
 /** A state the page does not know is shown as one to look at, never as read. */
 const stateOf = (v: unknown): FieldState => (STATES.includes(v) ? v as FieldState : "check");
 
@@ -43,7 +43,7 @@ function flagOf(raw: Record<string, unknown>): ReadingFlag {
 
 function pictureOf(raw: unknown): ReadingPicture | null {
   if (!isRecord(raw) || !isRecord(raw.edges) || typeof raw.ratio !== "number" || !(raw.ratio > 0)) return null;
-  const hold = (side: string): EdgeHold => { const v = (raw.edges as Record<string, unknown>)[side]; return HOLDS.includes(v) ? v as EdgeHold : "free"; };
+  const hold = (side: string): EdgeHold => { const v = (raw.edges as Record<string, unknown>)[side]; return HOLDS.includes(v) ? v as EdgeHold : "open"; };
   return { x: text(raw.x), y: text(raw.y), ratio: raw.ratio, zero: raw.zero === "x" || raw.zero === "y" ? raw.zero : null, clockwise: raw.clockwise === true,
     hole: raw.hole === true, plies: texts(raw.plies),
     edges: { x_low: hold("x_low"), x_high: hold("x_high"), y_low: hold("y_low"), y_high: hold("y_high") },

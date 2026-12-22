@@ -59,13 +59,18 @@ function FieldRow({ field, busy, onPick }: { field: ReadingField; busy: boolean;
     <div className="rd-field" data-testid={`reading-${field.name}`} data-state={field.state}>
       <dt>{field.shown_as}{field.state === "read" ? null : <span className="rd-mark">{MARK[field.state]}</span>}</dt>
       <dd>
-        {field.lines.map((line, i) => <p key={i} title={line.quote ? `“${line.quote}”` : undefined}>{line.text}</p>)}
+        {field.lines.length ? <ul className="rd-lines" data-inline={INLINE.has(field.name) || undefined}>
+          {field.lines.map((line, i) => <li key={i} title={line.quote ? `“${line.quote}”` : undefined}>{line.text}</li>)}
+        </ul> : null}
         {quotesOf(field).length ? <p className="rd-quote">{quotesOf(field).map((q) => `“${q}”`).join(" · ")}</p> : null}
         {field.flags.map((flag) => <Flag key={flag.code + flag.words} flag={flag} busy={busy} onPick={onPick} />)}
       </dd>
     </div>
   );
 }
+
+/** The fields whose lines are a value each, set side by side; the others read as sentences. */
+const INLINE = new Set(["size", "material"]);
 
 /** The words a field was read from, each once. */
 const quotesOf = (field: ReadingField): string[] => (field.name === "units" ? [] : [...new Set(field.lines.map((l) => l.quote).filter(Boolean))]);

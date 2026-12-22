@@ -109,6 +109,20 @@ _ALIKE = {'"': "in", "inch": "in", "inches": "in", "ins": "in", "foot": "ft", "f
 _MEASURES = {(0, 1): "length", (0, 2): "area", (1, 0): "force", (1, 1): "moment", (1, -1): "force_per_length", (1, -2): "pressure", (1, -3): "force_per_volume"}
 
 
+_STRAIN = {"": 1, "1": 1, "in/in": 1, "in./in.": 1, "mm/mm": 1, "m/m": 1, "strain": 1, "ue": Decimal("1e-6"), "uε": Decimal("1e-6"), "microstrain": Decimal("1e-6"),
+           "ppm": Decimal("1e-6"), "10^-6": Decimal("1e-6"), "10-6": Decimal("1e-6")}
+
+
+def _per_temperature(printed: str) -> Unit | None:
+    """A thermal expansion's unit: a strain for each degree, "1/F", "per °C", "10^-6/K", "°C^-1"."""
+    m = re.fullmatch(r"(.*?)\s*(?:/|\bper\b)\s*([^/]+)", printed) or re.fullmatch(r"(.*?)\s*(\S+?)\^?-1", printed)
+    degree = temperature_unit(m.group(2)) if m else None
+    strain = _STRAIN.get(m.group(1).strip().lower()) if m else None
+    if not degree or strain is None:
+        return None
+    return Unit("per_temperature", Decimal(strain) * (Decimal(9) / Decimal(5) if degree == "degF" else 1), "US" if degree == "degF" else "SI")
+
+
 def unit(text: str) -> Unit | None:
     """The unit printed, read by its parts: "in-lbf/in" is a moment over a length, "N/mm^2" a pressure. None when a part is no unit."""
     if text.strip() in ("mN", "mPa"):  # a thousandth, never a million
@@ -117,6 +131,8 @@ def unit(text: str) -> Unit | None:
     printed = text.translate(_SAME).strip()
     if temperature := temperature_unit(printed):
         return Unit("temperature", Decimal(5) / Decimal(9) if temperature == "degF" else Decimal(1), "US" if temperature == "degF" else "SI")
+    if per := _per_temperature(printed):
+        return per
     t = re.sub(r"(?<=[a-z])\.(?=$|[^\w])", "", printed.lower())
     t = re.sub(r"\b(?:sq(?:uare)?)\.?\s*(\w+)", r"\1^2", re.sub(r"\s+per\s+|\bper\s+", "/", t))
     t = re.sub(r"\s*([/*^])\s*", r"\1", t)

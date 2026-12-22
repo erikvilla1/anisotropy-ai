@@ -15,6 +15,7 @@ from anisotropy_api.statement_reader import judge
 from conftest import needs_test_database
 from statement_readings import FULL, ask, full, layup, load, material, place, ply, reading, size, support
 from test_planner import planning, scripted  # noqa: F401  (the fixture)
+from test_planner_kinds import contract
 
 MAT = " E1 = 140 GPa, E2 = 10 GPa, G12 = 5 GPa, v12 = 0.3."
 PROPERTIES = full()["material"]
@@ -90,6 +91,16 @@ def test_an_edge_that_cannot_slide_holds_its_tilt_and_leaves_no_corner_to_hold()
     assert made.content["plate"]["loads"][0]["distribution"] == "sine"
     middle = built(sine(), SINE, through="no")
     assert held(middle)["Edge-Left"] == [2, 3]
+
+
+def test_the_card_draws_the_plate_on_the_statements_own_axes():
+    drawn = reading_setup.card(judge(sine(), SINE)[0])["picture"]
+    assert (drawn["x"], drawn["y"], drawn["ratio"], drawn["zero"], drawn["hole"]) == ("300 mm", "300 mm", 1.0, "x", False)
+    assert set(drawn["edges"].values()) == {"supported"} and drawn["plies"] == ["0", "90", "90", "0"]
+    assert drawn["loads"] == [{"quantity": "pressure", "component": "z", "on": "face", "sense": "down", "shape": "sine"}]
+    raw = full()
+    raw["sizes"] = raw["sizes"][2:]
+    assert reading_setup.card(judge(raw, FULL)[0])["picture"] is None
 
 
 def test_a_place_and_what_to_read_there_go_to_the_page_in_its_own_terms():
@@ -205,6 +216,24 @@ def test_a_place_written_as_a_share_of_a_side(written, share):
     assert got is None if share is None else str(got) == share
 
 
+def sheared(statement=("A panel 10 in x 5 in of [0/90]s, plies 0.01 in thick, 0° along x, carries a shear flow Nxy = 20 lb/in. Find tau_xy at "
+                       "the center. E1 = 20 Msi, E2 = 1.5 Msi, G12 = 0.8 Msi, v12 = 0.3.")):
+    return built(reading(
+        sizes=[size("length", "10", "in", "10 in x 5 in", axis="x"), size("width", "5", "in", "10 in x 5 in", axis="y"),
+               size("ply_thickness", "0.01", "in", "plies 0.01 in thick")],
+        layups=[layup("[0/90]s", "[0/90]_s")], zero=ALONG_X,
+        loads=[load("force_per_length", "20", "lb/in", "Nxy = 20 lb/in", component="xy", on="edges")],
+        asks=[ask("stress", "Find tau_xy at the center", component="xy", place="at the center")], places=[place("at the center", x="center", y="center", face="top")],
+        material=[material("", "words", ("E1", "20", "Msi"), ("E2", "1.5", "Msi"), ("G12", "0.8", "Msi"), ("nu12", "0.3", ""), quote="E1 = 20 Msi")]), statement)
+
+
+def test_the_setups_the_fea_package_solves_are_the_ones_made_here():
+    """`fea/tests/test_confirmed_reading.py` solves these and holds the answers to closed forms, so the words' meaning is checked to the end."""
+    made = {"sine": built(sine(), SINE), "shear": sheared()}
+    assert all(m.ready for m in made.values())
+    contract("reading-solved.json", {name: {"values": planner.run_values(m.content, False), "reads": [a["read"] for a in m.answers]} for name, m in made.items()})
+
+
 # ------------------------------------------------------------------------------------------------- the routes
 
 READINGS = "/v1/workspace/readings"
@@ -217,16 +246,18 @@ def test_a_statement_is_read_chosen_in_and_confirmed_into_a_project_and_its_plan
     body = planning.client.post(READINGS, json={"statement": SINE}).json()
     assert body["state"] == "proposed" and body["card"]["ready"] is True and body["statement"] == SINE and body["requests_left"] == 29
     assert body["card"]["fields"]["layup"]["lines"] and "raw" not in body["card"]
+    contract("reading-proposed.json", body)
     one = f"{READINGS}/{body['id']}"
     chosen = planning.client.post(f"{one}/choices", json={"choices": {"through": "no"}}).json()
     assert chosen["card"]["choices"] == {"through": "no"} and len(model.asked) == 1, "a choice asks no model"
     done = planning.client.post(f"{one}/confirm", json={}).json()
+    contract("reading-confirmed.json", done)
     project = planning.client.get(f"/v1/projects/{done['project']}").json()
     assert project["name"] == "Plate 300 × 300 mm" and project["kind"] == "fea"
     assert {s["region"]: s["dofs"] for s in project["content"]["plate"]["supports"]}["Edge-Left"] == [2, 3]
     plan = planning.client.get(f"/v1/projects/{done['project']}/plans/{done['plan']}").json()
     assert (plan["state"], plan["kind"], plan["ask"]) == ("proposed", "plate", SINE)
-    assert plan["base"] == setup_tools.content_digest(project["content"])
+    assert plan["base"] == done["base"] == setup_tools.content_digest(project["content"])
     assert plan["steps"][3]["read"]["quantity"] == "U3" and "read" not in plan["steps"][0]
     again = planning.client.post(f"{one}/confirm", json={}).json()
     assert (again["project"], again["plan"]) == (done["project"], done["plan"])
@@ -240,6 +271,7 @@ def test_a_reading_with_something_open_is_not_confirmed_and_the_engineers_words_
     model = scripted(monkeypatch, raw, sine())
     body = planning.client.post(READINGS, json={"statement": SINE}).json()
     assert body["card"]["ready"] is False and body["card"]["needs"][0]["field"] == "supports"
+    contract("reading-open.json", body)
     refused = planning.client.post(f"{READINGS}/{body['id']}/confirm", json={})
     assert refused.status_code == 422 and "How are they?" in refused.json()["detail"]
     planning.client.post(READINGS, json={"statement": SINE, "added": ["all edges are simply supported"]})
@@ -255,3 +287,8 @@ def test_a_statement_of_no_plate_is_refused_and_with_no_model_nothing_is_read(pl
     scripted(monkeypatch, reading(kind="other"), reading(kind="other"))
     body = planning.client.post(READINGS, json={"statement": "Design a bracket"}).json()
     assert body["state"] == "refused" and body["card"] is None and app.state.assistant is not None
+
+
+def test_the_units_are_said_in_one_line_on_the_card():
+    lines = reading_setup.card(judge(full(), FULL)[0])["fields"]["units"]["lines"]
+    assert lines == [{"text": "Lengths in mm, pressure and stiffness in kPa and GPa", "quote": ""}]

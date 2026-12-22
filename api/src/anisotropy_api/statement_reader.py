@@ -55,6 +55,7 @@ ASKS = ("deflection", "stress", "strain", "ply_stress", "ply_strain", "curvature
 NO_LOAD = frozenset({"stiffness", "laminate_constants", "thermal_expansion"})  # what a laminate has with no load on it
 HOWS = ("value", "plot", "compare", "find_load", "yes_no")
 GIVEN = ("words", "elsewhere", "name_only", "not_given")
+SYMBOLS = {"nu12": "ν12", "alpha1": "α1", "alpha2": "α2"}
 ROLES = ("E1", "E2", "G12", "G13", "G23", "nu12", "alpha1", "alpha2", "Xt", "Xc", "Yt", "Yc", "S", "density", "other")
 WHY = ("lost_sign", "lost_exponent", "lost_symbol", "unit_slip", "two_values", "unclear")
 WHY_WORDS = {"lost_sign": "a sign may have been lost in copying", "lost_exponent": "a power of ten may have been lost in copying",
@@ -161,6 +162,9 @@ def _stack_words(plies: tuple[float, ...]) -> str:
 
 def _mm(si: Decimal) -> str:
     return f"{float(si * 1000):.4g} mm"
+
+
+_ALL_EDGES = {"where": "all_edges", "deflection": "held", "normal": "not_said", "along": "not_said", "through": "not_said", "word": "", "fixture": False, "quote": ""}
 
 
 class _Judge:
@@ -532,9 +536,10 @@ class _Judge:
             return
         held: list[dict[str, Any]] = []
         silent: list[str] = []
-        for entry in self.raw["supports"]:
+        picked = self.choices.get("supports")
+        for entry in self.raw["supports"] or ([_ALL_EDGES | {"rotation": "held" if picked == "clamped" else "free"}] if picked in ("simple", "clamped") else []):
             where = entry["where"].replace("_", " ")
-            self.quoted(entry["quote"], f"the support of {where}")
+            self.quoted(entry["quote"], f"the support of {where}", needed=picked is None)
             if entry["where"] == "point":
                 shown.line("One point is fixed. That only stops the part from drifting; its edges are free", entry["quote"])
                 held.append({**{k: entry[k] for k in ("where", "deflection", "rotation", "normal", "along")}})
@@ -561,7 +566,8 @@ class _Judge:
             shown.flag("edges_free", "The statement holds no edge, and every load acts in the plane. I leave the edges free and only stop the plate "
                        "from drifting, which puts no force in it.", "assumed")
         elif not held:
-            shown.flag("supports_missing", "The words do not say how the edges are held. How are they?", "missing")
+            shown.flag("supports_missing", "The words do not say how the edges are held. How are they?", "missing", key="supports",
+                       options=[("simple", "Simply supported all round"), ("clamped", "Clamped all round")])
         elif silent:
             words = f"The statement does not say whether {' and '.join(dict.fromkeys(silent))} can move in the plane."
             options = [("free", "Free to move in the plane"), ("held", "Held in the plane")]
@@ -611,7 +617,8 @@ class _Judge:
                 ends[entry["role"]] = got
                 shown.line(f"{'From' if entry['role'] == 'start' else 'To'} {got.text}", entry["quote"])
                 continue
-            sense = "" if entry["sense"] == "not_said" else f", {entry['sense']}"
+            sense = ("" if entry["sense"] == "not_said" else f", {entry['sense']}") + {
+                "sine": ", as a half sine wave each way", "other": ", not even"}.get(entry["shape"], "")
             place = f", {entry['place']}" if entry["place"].strip() else ""
             case = f" ({entry['case']})" if entry["case"].strip() else ""
             if got is None and not entry["relation"].strip():
@@ -748,7 +755,9 @@ class _Judge:
         kept = []
         for entry in self.raw["material"]:
             self.quoted(entry["quote"] or entry["name"], "the material", needed=entry["given"] != "not_given")
-            shown.line(entry["name"] or "Material", entry["quote"] or entry["name"])
+            if entry["name"] or not entry["properties"]:
+                shown.line(entry["name"] or "Material", entry["quote"] or entry["name"])
+            unsaid = "" if entry["name"] else entry["quote"]  # the words of a material with no name go with its first property
             sizes: dict[str, dict[str, Any]] = {}
             for p in entry["properties"]:
                 if p["role"] in ("density", "other") and p["unit"].strip() and unit(p["unit"].strip()) is None:
@@ -757,7 +766,8 @@ class _Judge:
                 got = self.quantity(p, p["role"], "material")
                 if got is None:
                     continue
-                shown.line(f"{p['role']} {p['value']} {p['unit']}".rstrip(), "")
+                shown.line(f"{SYMBOLS.get(p['role'], p['role'])} {p['value']} {p['unit']}".rstrip(), unsaid)
+                unsaid = ""
                 self._usual(p, got, entry["sheet"], shown)
                 sizes[p["role"]] = {"text": got.text, "si": str(got.value if p["role"] == "nu12" else got.si) if p["role"] == "nu12" or got.si is not None else None}
             held = self._held(entry, shown) if entry["given"] in ("elsewhere", "name_only") else None

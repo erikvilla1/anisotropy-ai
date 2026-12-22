@@ -1269,7 +1269,7 @@ def test_a_plate_starts_on_the_one_model_only_where_the_deployment_says_on_and_s
     scripted(monkeypatch, GOOD)  # a model reads, so stages are worked
     client = staged.client
     assert client.get("/v1/workspace/assistant").json() | {"model": None} == {
-        "proposes": True, "provider": "anthropic", "model": None, "checked": True, "stages": True, "plates_on_model": False, "start_on_model": False}
+        "proposes": True, "provider": "anthropic", "model": None, "checked": True, "stages": True, "plates_on_model": False, "start_on_model": False, "readings": True}
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, plates_on_model=True))
     assert client.get("/v1/workspace/assistant").json()["plates_on_model"] is True
     monkeypatch.setattr(app.state, "settings", dataclasses.replace(app.state.settings, orchestrator=False))

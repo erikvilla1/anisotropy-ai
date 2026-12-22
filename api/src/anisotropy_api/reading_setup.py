@@ -416,7 +416,8 @@ class _Builder:
         if not x or not y or self.setup.get("round"):
             return None
         self.x, self.y = Decimal(x["si"]), Decimal(y["si"])
-        edges = dict.fromkeys(("x_low", "x_high", "y_low", "y_high"), "free")
+        said = self.reading["fields"]["supports"]["state"] != "missing"
+        edges = dict.fromkeys(("x_low", "x_high", "y_low", "y_high"), "free" if said else "open")
         asked = list(self.out.needs)
         for support in self.setup["supports"]:
             for region in self.edges(support["where"]):
@@ -515,8 +516,26 @@ def steps_of(made: Built) -> list[dict[str, Any]]:
     return [{**step, "n": n} for n, step in enumerate(steps, start=1)]
 
 
+MEASURED = (("length", "Lengths"), ("pressure", "pressure and stiffness"), ("force_per_length", "loads per width"), ("force", "forces"),
+            ("temperature", "temperature"))
+
+
+def _units_line(lines: list[dict[str, str]]) -> list[dict[str, str]]:
+    """The units in one line, "Lengths in mm, pressure and stiffness in kPa and GPa": each value already stands with its own on its row."""
+    found: dict[str, list[str]] = {}
+    for line in lines:
+        words = line["text"].rpartition(": ")[2].split()
+        name = next((" ".join(words[k:]) for k in range(1, len(words)) if unit(" ".join(words[k:])) is not None), "")
+        if name and name not in found.setdefault(unit(name).measures, []):
+            found[unit(name).measures].append(name)
+    said = [f"{words} in {' and '.join(found[measures])}" for measures, words in MEASURED if measures in found]
+    return [{"text": ", ".join(said)[:1].upper() + ", ".join(said)[1:], "quote": ""}] if said else lines
+
+
 def card(reading: dict[str, Any], choices: dict[str, str] | None = None) -> dict[str, Any]:
     """The reading as the card shows it: with whether it can be confirmed, and what stands in the way or is left out."""
     made = built(reading, choices)
+    units = reading["fields"]["units"]
+    reading = {**reading, "fields": {**reading["fields"], "units": {**units, "lines": _units_line(units["lines"])}}}
     return {**reading, "picture": _Builder(reading).picture() if reading["kind"] == "plate" else None, "ready": made.ready, "needs": made.needs, "cannot": made.cannot, "left": made.left,
             "answers": [answer["question"] for answer in made.answers], "choices": dict(choices or {})}

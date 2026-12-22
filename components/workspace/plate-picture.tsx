@@ -1,7 +1,9 @@
 import type { EdgeHold, ReadingPicture } from "@/lib/reading";
 
-const BOX = { w: 340, h: 250 };
-const PAD = { left: 58, right: 58, top: 46, bottom: 46 };
+const BOX = { w: 340, h: 264 };
+const PAD = { left: 52, right: 40, top: 40, bottom: 48 };
+/** The most plies drawn as strips with their angles beside them; a thicker stack is said in words on its row. */
+const MOST_STRIPS = 24;
 
 /** The plate as read (ADR-0233), seen from the top: its two sides on the statement's own x and y, how each edge is held, where 0° runs
  * and the plies' angles against it, and what loads it. Drawn to the plate's own proportions, no thinner than a fifth of its length. */
@@ -18,7 +20,7 @@ export function PlatePicture({ picture }: { picture: ReadingPicture }) {
   const pushed = (axis: string) => picture.loads.some((l) => l.on === "edges" && l.component === axis && l.sense === "compression");
   const sheared = picture.loads.some((l) => l.on === "edges" && l.component === "xy");
   const angles = [...new Set(picture.plies)].slice(0, 6);
-  const long = Math.min(w, h) * 0.36;
+  const long = Math.min(w, h) * 0.32;
   /** A direction in the drawing for an angle counted from 0°, which runs along x, or along y; the drawing's y points down. */
   const turned = (angle: number) => {
     const a = ((picture.zero === "y" ? 90 : 0) + (picture.clockwise ? -angle : angle)) * Math.PI / 180;
@@ -55,10 +57,22 @@ export function PlatePicture({ picture }: { picture: ReadingPicture }) {
         <text x={14} y={cy} className="rd-size" textAnchor="middle" transform={`rotate(-90 14 ${cy})`}>y: {picture.y}</text>
       </svg>
       <figcaption>
-        <Key hold="supported" words="simply supported" of={picture} /><Key hold="clamped" words="clamped" of={picture} /><Key hold="guided" words="held in the plane" of={picture} /><Key hold="free" words="free" of={picture} />
+        <Key hold="open" words="edges not said yet" of={picture} /><Key hold="supported" words="simply supported" of={picture} /><Key hold="clamped" words="clamped" of={picture} /><Key hold="guided" words="held in the plane" of={picture} /><Key hold="free" words="free" of={picture} />
         {pressed ? <span><i data-kind="pressed" /> pressure on the face</span> : null}
       </figcaption>
+      {picture.plies.length && picture.plies.length <= MOST_STRIPS ? <Stack plies={picture.plies} /> : null}
     </figure>
+  );
+}
+
+/** The plies through the thickness, the top one first, as they lie: each with its angle, a 0° ply bright. */
+function Stack({ plies }: { plies: string[] }) {
+  return (
+    <div className="rd-stack" data-testid="reading-stack" data-many={plies.length > 12 || undefined}>
+      <span>Top face</span>
+      <ol reversed>{[...plies].reverse().map((angle, i) => <li key={i} data-zero={Number(angle) === 0 || undefined}><b>{plies.length - i}</b><i /><em>{angle}°</em></li>)}</ol>
+      <span>Bottom face</span>
+    </div>
   );
 }
 
