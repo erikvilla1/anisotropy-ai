@@ -521,4 +521,6 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 - *Asks.* `ASK_VERBS` holds more of the verbs that open a request. A verb that is also a noun ("pull", "load", "set") asks only of something it is done to. The wing's, the repair's, the joint's and the part's plans have the same check. What a part's run answers in the server's own words (a repair's verdict, a study's trust) is no ask left out. The reason is given beside what the tools refuse, so one more try can answer both. An engineer's change of a waiting stage ("make it 50 mm instead") may take the place of what was set before it, so an earlier setting left out then is no ask dropped; the run and the questions still are (`planner.changed_by`).
 - *One ply's angle.* A ply row in a sentence that counts angles from x is turned to the page's count from y, and the step says so.
 
+Words that only name the axis a step counted its angles from are taken as read, so they are not also listed as something that cannot be set.
+
 **Evidence.** `cd api && uv run pytest tests/test_plans_keep_signs.py`: the audit's cases and made-up ones, refused and accepted. Every plan the question banks script still passes.

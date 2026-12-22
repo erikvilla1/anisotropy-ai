@@ -1102,6 +1102,11 @@ def from_corner(question: str, sentence: str, content: dict[str, Any]) -> str:
     return PLACE_COORDINATE.sub(turn, question)
 
 
+def _names_the_axis_only(quote: str, plate: bool) -> bool:
+    """Whether words left unread say only which axis the ply angles count from ("the ply angles are counted from x"), and ask or set nothing else."""
+    return angle_reference(quote, plate) is not None and not (set(numbers_written(_plain(quote))) - {Decimal(0)}) and not ASK_WORDS.search(quote)
+
+
 def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
     """The model's answer judged against the sentence and the setup it was worked out on. A question asked back stands alone, with no
     step; otherwise every check below must pass, or the plan is not kept and each reason says which step failed and why. A sentence of
@@ -1144,6 +1149,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
     ran_at: int | None = None
     known: dict[str, Derived] = {}  # the plan's derived values so far, by name: a later one may take one of them by "@name"
     working: dict[int, str] = {}  # each derived value's line, by its step
+    counted = False  # whether a step has counted its ply angles from the axis the sentence names
     for index, step in enumerate(steps, start=1):
         def refuse(reason: str, index: int = index) -> None:
             out.reasons.append(f"step {index}: {reason}")
@@ -1220,6 +1226,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                 elif turned is None:
                     refuse("the layup counted from x could not be turned into this page's count from y: write it ply by ply, as written")
                 else:
+                    counted = counted or reference is not None
                     if reference == "x":
                         working[index] = f"{value.strip()} counted from x is {turned} counted from y, as this page counts"
                     planned.append((index, tool, {"action": "layup", "value": turned}, quote, None))
@@ -1253,6 +1260,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             if reference == "both":
                 refuse("the sentence counts the ply angles from x and from y: the ply's angle cannot be read until it says which")
                 continue
+            counted = counted or reference is not None
             if reference == "x":
                 turned = _angle_text(turned_from_x(angle))
                 working[index] = f"{_written(angle)} counted from x is {turned} counted from y, as this page counts"
@@ -1269,6 +1277,9 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                                   + " and ".join(f"{'xy'[slide - 1]} with the tilt about {'yx'[slide - 1]}" for slide in sorted(HEIGHT_TILT)
                                                  if HEIGHT_TILT[slide] in tilts))
         planned.append((index, tool, change, quote, None))
+
+    if counted:  # the words that only name the axis were read, by the steps they turned: never listed beside them as not read
+        out.unread = [u for u in out.unread if not _names_the_axis_only(u["quote"], plate)]
 
     # a coupon's test set by the plan is the first change, so the rows only that test shows are rows when they are set; it stands only when
     # the sentence names it or the plan's own rows give it (ADR-0144 amendment 20)

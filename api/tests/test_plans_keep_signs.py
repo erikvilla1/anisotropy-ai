@@ -58,6 +58,19 @@ def test_one_plys_angle_counted_from_x_is_turned_as_a_whole_layups_is():
     assert "30 counted from x is -60 counted from y" in out.steps[0]["line"]
 
 
+def test_the_axis_a_step_counted_from_is_not_listed_as_unread():
+    said = "The ply angles are counted from x. Set ply 2 to 30 degrees"
+    unread = [{"quote": "The ply angles are counted from x", "reason": "not_offered"}]
+    turned = of(plan(step("stack", "Set ply 2 to 30 degrees", key="ply_2", value="30"), unread=unread), said)
+    assert turned.ok and turned.unread == [], (turned.reasons, turned.unread)
+    # said and used by no step, or listed with words that ask for more, it stays
+    held = "The ply angles are counted from x. Clamp the left edge"
+    assert of(plan(step("hold", "Clamp the left edge", region="Edge-Left", dofs=[1, 2, 3, 4, 5]), unread=unread), held).unread == unread
+    more = "The ply angles are counted from x and warm the plate to 80 C. Set ply 2 to 30 degrees"
+    both = [{"quote": "The ply angles are counted from x and warm the plate to 80 C", "reason": "not_offered"}]
+    assert of(plan(step("stack", "Set ply 2 to 30 degrees", key="ply_2", value="30"), unread=both), more).unread == both
+
+
 def test_a_size_whose_sign_is_the_setups_needs_none():
     """A strength in compression is typed as a size, and a compression test's load too; a force whose sense the step gives has its sign from it."""
     said = "Set the compressive strength F1c to -1200 MPa"
