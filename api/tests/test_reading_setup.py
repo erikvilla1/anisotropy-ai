@@ -292,3 +292,13 @@ def test_a_statement_of_no_plate_is_refused_and_with_no_model_nothing_is_read(pl
 def test_the_units_are_said_in_one_line_on_the_card():
     lines = reading_setup.card(judge(full(), FULL)[0])["fields"]["units"]["lines"]
     assert lines == [{"text": "Lengths in mm, pressure and stiffness in kPa and GPa", "quote": ""}]
+
+
+def test_a_side_named_by_its_axis_goes_to_that_axis_whatever_word_names_it():
+    statement = "A plate 420 mm long (x) and 210 mm wide (y), [0/90]s, plies 0.2 mm thick, clamped all round, under 2 kPa. Find the deflection." + MAT
+    made = built(reading(
+        sizes=[size("length", "420", "mm", "420 mm long (x)", axis="x"), size("width", "210", "mm", "210 mm wide (y)", axis="y"),
+               size("ply_thickness", "0.2", "mm", "plies 0.2 mm thick")],
+        layups=[layup("[0/90]s", "[0/90]_s")], supports=[support("all_edges", "clamped all round", rotation="held", word="clamped")],
+        loads=[load("pressure", "2", "kPa", "under 2 kPa", component="z")], asks=[ask("deflection", "Find the deflection")], material=PROPERTIES), statement)
+    assert made.ready and (made.content["form"]["width"], made.content["form"]["length"]) == ("420", "210"), "the page's x is its width"

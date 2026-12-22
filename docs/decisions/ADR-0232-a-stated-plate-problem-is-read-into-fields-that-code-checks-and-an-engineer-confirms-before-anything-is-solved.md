@@ -66,8 +66,8 @@ The 15 statements kept apart were scored once by another thread, on the same day
 95 %; 8 of 15 with no miss. One miss was a fault of the code: a 1 and a 0 side by side inside a decimal were read as a power of ten that
 had lost its mark, so the setup held another number than the card showed. The others: a sandwich's face sheet or core taken for the
 plate or a ply, a percentage said to be no unit, one load listed twice, a letter that names a ply's material read as a count, and a test
-that asks nothing but reports what it measured. Each is now read in general, with a unit test and five more statements in the bank. The
-new score is added here when it is made. The 15 have been used once, so a second score of them shows that the fixes work and is no
+that asks nothing but reports what it measured. Each is now read in general, with a unit test and five more statements in the bank, which
+the real model read with 27 of 27 fields right (run 51136624009). The new score is added here when it is made. The 15 have been used once, so a second score of them shows that the fixes work and is no
 longer a score on statements never seen.
 
 ## Consequences
