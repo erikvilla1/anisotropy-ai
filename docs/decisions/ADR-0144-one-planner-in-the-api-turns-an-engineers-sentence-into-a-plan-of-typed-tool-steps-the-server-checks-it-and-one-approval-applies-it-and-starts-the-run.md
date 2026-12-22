@@ -489,3 +489,11 @@ The founder asked on 2026-12-11 that the agents answer faster, and approved the 
 **Decision.** `planner.asked_unplanned` counts a verb of `ASK_WORDS` only where its clause opens with it, after a list's mark or the words a request opens with (please, then, to, I would like you to and the like, `LEAD_IN`). A verb with any other word before it in its clause ("the stiffeners run along", "a full report") is said of something. A question's words ("what is", "how far") always ask.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_5.py`.
+
+## Amendment 28, 2026-12-21 (a problem stated whole is never a question about the page; not yet confirmed by the founder)
+
+**Context.** PL11 (live 89d7b5f4) named its stacking sequence and ended by asking whether it should worry. `routeMessage` asked the fixed-answer topics first, and the layup-advice topic took the whole statement, so no plan was made and the page answered with layup advice.
+
+**Decision.** A message that states a setup and asks of its result (`statesSetup` and `asksStatement`) skips the fixed-answer topics and goes on to the planner's routes. A short question about a layup is answered as before.
+
+**Evidence.** `npx tsx --test tests/plan-route.test.ts`.

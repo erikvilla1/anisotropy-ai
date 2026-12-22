@@ -288,7 +288,10 @@ export function routeMessage(typed: string, s: ChatState): ChatRoute {
   // who the assistant is, the units, whether a material of one's own or inches are offered, which layup: fixed words, nothing changes
   // ("can I use inches?" switched the units before; ADR-0121 amendment 2)
   // a plate's Geometry reads a flat panel's CAD file (ADR-0147): the chat points to the control only where the page draws it
-  const topic = aboutAsked(text, s.readOnly, stepControlShown(s.form, s.api));
+  // a problem stated whole, with what it asks of the result, is never a question about the page, though its words name a layup and end
+  // by asking whether something should be done ("... should I worry?"): it goes on to the planner (ADR-0144 amendment 28)
+  const whole = statesSetup(text, s.form, s.results) && asksStatement(text);
+  const topic = whole ? null : aboutAsked(text, s.readOnly, stepControlShown(s.form, s.api));
   if (topic) return { route: "about", topic };
   // the Analysis step's switch ("turn on nonlinear geometry", "make it linear", "is nlgeom on?"): set at once by the page, and a question
   // of it changes nothing (ADR-0142). An imported model's step is the file's and a past run's is as it was solved, so neither is read here

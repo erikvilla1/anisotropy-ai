@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from .plate_proposals import EDGE_NORMAL
-from .proposals import (_NUMBER, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, _plain, _written, as_given, coupon_converted, line_load_total,
+from .proposals import (_NUMBER, _POWER, number_of, COUPON_UNITS, HIDDEN_ENDINGS, HIDDEN_KEYS, _plain, _written, as_given, coupon_converted, line_load_total,
                         line_load_unit, unit_named)
 
 REPO = Path(__file__).resolve().parents[3]
@@ -394,6 +394,8 @@ def _decimal(value: Any) -> Decimal | None:
     text = str(value).strip().replace("−", "-")
     if THOUSANDS.fullmatch(text):  # "52,000", "1,250.5": one number written with thousands separators (ADR-0143 amendment 2)
         text = text.replace(",", "")
+    if _POWER.fullmatch(text):  # "18.2 x 10^6": one number times a power of ten (ADR-0139 amendment 8)
+        return number_of(text)
     if not NUMBER.match(text):
         return None
     try:
@@ -848,7 +850,7 @@ def measures(text: str, table: dict[str, Decimal]) -> list[tuple[int, int, Decim
         after = UNIT_AFTER.match(text, match.end())
         named = unit_named(after.group(1)) if after else None
         if named in table:
-            found.append((match.start(), after.end(), Decimal(match.group()), named))
+            found.append((match.start(), after.end(), number_of(match.group()) or Decimal(0), named))
     return found
 
 def read_listed(text: str, table: dict[str, Decimal]) -> tuple[list[tuple[Decimal, str]], str | None]:
@@ -863,5 +865,5 @@ def read_listed(text: str, table: dict[str, Decimal]) -> tuple[list[tuple[Decima
         return [(number, unit) for _, _, number, unit in measured], None
     if len(measured) == 1 and measured[0][0] == numbers[-1].start():
         unit = measured[0][3]
-        return [(Decimal(found.group()), unit) for found in numbers], None
+        return [(number_of(found.group()) or Decimal(0), unit) for found in numbers], None
     return [], "not values each with its unit, or all with the one unit after the last"

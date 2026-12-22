@@ -176,3 +176,11 @@ test("a question of what a change would do, a drop and the loading type alone ar
   const forced = { ...coupon, control: "force", value: "10000" };
   assert.equal(aboutAnswer("control", "switch to force control", { form: forced, results: false, readOnly: false }).title, "It is under force control now");
 });
+
+test("a problem stated whole that names a layup and ends asking whether something should be done is planned, never answered as layup advice (ADR-0144 amendment 28)", () => {
+  const text = "A glass/epoxy strip in three-point bending, 140 mm long and 20 mm wide, plies 0, 90, 90, 0 bottom first, each 0.3 mm, on supports "
+    + "100 mm apart, pushed down at mid-span with 150 N.\nLaminate notes: the stacking sequence is given above.\nWhat is the deflection? Should I use a thicker layup?";
+  const blank = state({ form: { ...blankForm(), date: "2026-12-21" }, onPlate: false, ready: false, kept: false, blank: true });
+  assert.equal(routeMessage(text, blank).route, "plan");
+  assert.equal(routeMessage("which layup should I use?", blank).route, "about"); // a question alone is still answered
+});
