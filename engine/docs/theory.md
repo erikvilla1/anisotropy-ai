@@ -1138,7 +1138,7 @@ where $`a`$ is the adherend that carries the whole load at that end. The strengt
 
 <!-- code: long_overlap_strength, double_lap_strength -->
 
-That formula is for a long overlap of one step. A lap of any length and any steps is worked past its adhesive's yield by `failure_lap` and `yielding_lap` (`repair/yielding_lap.py`, ADR-0130 amendment 2). The adhesive's shear strain $`\gamma`$ is the unknown, since past the yield the stress no longer tells it. In a step, with $`t(\gamma)`$ the stress the adhesive holds,
+That formula is for a long overlap of one step. A lap of any length and any steps past its adhesive's yield is computed by `failure_lap` and `yielding_lap` (`repair/yielding_lap.py`, ADR-0130 amendment 2). The adhesive's shear strain $`\gamma`$ is the unknown, since past the yield the stress no longer tells it. In a step, with $`t(\gamma)`$ the stress the adhesive holds,
 
 ```math
 \eta\,\frac{d\gamma}{dx} = \frac{N}{S_o} - \frac{T - N}{S_i}, \qquad \frac{dN}{dx} = t(\gamma), \qquad \frac{d^2\gamma}{dx^2} = \lambda^2\,\frac{t(\gamma)}{G}, \qquad
