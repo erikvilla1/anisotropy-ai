@@ -112,3 +112,16 @@ along or across the axes or the fibres; the card then says that it moves these b
 movement across an edge stay. What the model is told and the form it fills are unchanged.
 
 **Limits.** The figures are for one layup and one shape. A stress asked beside a corner of a thin plate can move by more than 1 %.
+
+## Amendment 2, 2026-12-23 (how far a result can be trusted is a kind of its own; not yet confirmed by the founder)
+
+**Context.** A question such as "is this theory good enough here?" was read as "other" and passed on in the statement's words. The page
+then had to know it by a pattern of those words (`asksTrust`), and a wording outside the pattern got an ordinary answer.
+
+**Options.** Add wordings to the pattern: each new wording needs another. Let the reader, which has understood the question, say so.
+
+**Decision.** What is asked gains the kind `reliability`. Code gives its answer step one of two fixed questions the page knows, "How far
+can this result be trusted?" or, for a yes or no, "Can this result be trusted?", with the statement's words as its quote. The page's
+answer is unchanged, and no model is asked for it. Such a question asks for no value, so it does not decide whether a support is asked about (amendment 1).
+
+**Evidence.** Two statements added to the reader's bank, not asked of the real model yet.

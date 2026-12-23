@@ -108,7 +108,8 @@ middle, bottom or top, where z is 0.
 asks holds one entry for each thing the statement asks to be found, in its words: quantity from the names on offer,
 component, its subscript as x and y of the plate or 1, 2 and 3 of the ply, all when every one is wanted and not_said when none
 is named, quote, place, the words that say where as places gives them, the wanted unit, and method, the criterion or theory it is
-to be found by. A stress or strain wanted in two components is two entries. how is value, plot for a
+to be found by. A stress or strain wanted in two components is two entries. The quantity is reliability when what is asked
+is how far the result, the model or its theory can be trusted, or how accurate it is; such a question asks for no value. how is value, plot for a
 curve or a sweep, compare, or find_load when a load is to be found that brings a stated state about. Words that
 describe what was done or how a test was run ask for nothing: with no request, asks is empty,
 and measured holds what the words say was measured, computed or reported: its quantity from the same names, its
