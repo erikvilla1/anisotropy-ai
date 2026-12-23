@@ -127,6 +127,9 @@ ADHEREND_KEYS = {"modulus": "modulus", "shear_modulus": "modulus", "transverse_s
 PLY_ELASTIC = {"E1": "modulus", "E2": "modulus", "G12": "modulus", "nu12": "poisson"}
 PLY_STRENGTHS = {"F1t": "stress", "F1c": "stress", "F2t": "stress", "F2c": "stress", "F6": "stress"}
 PLY_KEYS = {"layup": "layup", "plies_dropped_at": "face", "ply_thickness": "length", **PLY_ELASTIC, **PLY_STRENGTHS, "library": None, "dataset": None}
+PLY_WORDS = {"E1": "ply modulus along the fibres", "E2": "ply modulus across the fibres", "G12": "ply in-plane shear modulus", "nu12": "ply Poisson's ratio",
+             "F1t": "ply tension strength along the fibres", "F1c": "ply compression strength along the fibres", "F2t": "ply tension strength across the fibres",
+             "F2c": "ply compression strength across the fibres", "F6": "ply in-plane shear strength"}
 STEP_LAYUPS = {"load_in_layup": "layup", "load_out_layup": "layup"}
 DROPPED_AT = ("bond", "outside")
 CHECK_KEYS = {"criterion": "criterion", "f12_star": "share"}
@@ -1550,9 +1553,9 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             one = len(_layup(str(entry["value"]), "The layup")) == 1
             rows.setdefault((name, index), []).append(f"{whose}{'every ply at' if one else 'layup'} {str(entry['value']).strip()}{'°' if one else ''}")
         elif key == "nu12":
-            rows.setdefault((name, index), []).append(f"nu12 {_as_typed(entry['value'])}")
+            rows.setdefault((name, index), []).append(f"{PLY_WORDS[key]} {_as_typed(entry['value'])}")
         elif key in PLY_ELASTIC or key in PLY_STRENGTHS:
-            rows.setdefault((name, index), []).append(f"{key} {said(table[name][index][key], PLY_KEYS[key], entry)}")
+            rows.setdefault((name, index), []).append(f"{PLY_WORDS[key]} {said(table[name][index][key], PLY_KEYS[key], entry)}")
         elif key == "ply_thickness":
             rows.setdefault((name, index), []).append(f"plies {said(_value(entry, 'length', table['units'], key), 'length', entry)} thick")
         else:

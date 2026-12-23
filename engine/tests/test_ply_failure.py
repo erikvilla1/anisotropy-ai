@@ -175,7 +175,7 @@ def test_a_description_states_a_patch_by_its_plies_and_the_engine_counts_them():
     assert "modulus" not in held and "tension_strength" not in held and held["name"] == "patch" and held["layup"] == "0" and held["ply_thickness"] == 0.2
     assert [step["load_out_thickness"] for step in table["steps"]] == [0.6, 1.2, 1.8] and "load_out_modulus" not in table["steps"][0]
     said = " ".join(described_words(table, patch))
-    assert "every ply at 0°" in said and "F2t 50 MPa" in said and "nu12 0.3" in said
+    assert "every ply at 0°" in said and "ply tension strength across the fibres 50 MPa" in said and "Poisson's ratio 0.3" in said
     # a modulus stated anew takes the plies' place, and a ply's strength on its own keeps them
     assert describe_joint(table, [entry("adherends.load_out.modulus", 60000)])["adherends"]["load_out"] == {"modulus": 60000}
     assert describe_joint(table, [entry("adherends.load_out.F1t", 1800)])["adherends"]["load_out"] == {**held, "F1t": 1800}

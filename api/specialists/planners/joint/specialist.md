@@ -35,8 +35,8 @@ asked for, since the answer says which part it could not check.
 An adherend given by its plies, a layup and its ply's moduli, is stated by them and never by a modulus of the whole that you would work out: the
 layup copied as written, the ply's thickness, E1, E2, G12 and nu12, and the ply's strengths where the sentence writes them. Its angles are
 from the load. Which ply fails first, in which way and at what load asks breaks. A ply strength the sentence leaves out is not asked for; a
-modulus of the ply or its thickness it leaves out is. A ply material it only names, with no values, is not stated: ask for the ply's values, and say the
-page's adherends panel can take that ply from the library. Which side the plies end at from step to step is stated only where the sentence says it.
+modulus of the ply or its thickness it leaves out is. A ply material it only names, with no values, is not stated: ask for the ply's values,
+in one question and nothing after it. Which side the plies end at from step to step is stated only where the sentence says it.
 A joint may be pulled or pushed along its length, sheared in its plane, or both at once: a load called in-plane shear, Nxy or a shear flow
 is the shear load, and a tension, a compression or Nx is the load along the joint. A question of the two together, of either one's limit
 in a sentence that works both, or of the limit of one while the other is held, is one answer that asks combined, for all its cases; each load
