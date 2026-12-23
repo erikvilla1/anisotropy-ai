@@ -656,3 +656,16 @@ def test_steps_given_by_positions_are_stated_as_written_and_the_engine_works_the
     out = checked(plan(step("describe", ends, whole=False, stated=[said("steps.1.to", "5", ""), said("steps.2.to", "12", "mm")])), ends)
     assert out.ok, out.reasons
     assert [row["length"] for row in jp.described(held(), [{**out.steps[0], "state": "planned"}])["steps"]] == [5, 7]
+
+
+def test_the_units_asked_for_an_answer_that_is_in_them_are_not_said_to_be_left_out():
+    """ADR-0184 amendment 26: "give the stresses in MPa" is met by an answer in MPa; a unit the answer is not in, or an ask with more
+    in it, is still said."""
+    ask = "Where is the shear stress highest? Report the stresses in MPa and the loads in N/mm."
+    units, answer = "Report the stresses in MPa and the loads in N/mm.", step("answer", "Where is the shear stress highest?",
+                                                                              question="Where is the shear stress highest?", asks="peak")
+    out = checked(plan(answer, unread=[{"quote": units, "reason": "not_offered"}]), ask)
+    assert out.ok and out.unread == []
+    for left in ("Report the stresses in ksi.", "Report the stress at 3 mm in MPa.", "Report the failure load in N/mm.", "Report the stresses."):
+        out = checked(plan(answer, unread=[{"quote": left, "reason": "not_offered"}]), f"Where is the shear stress highest? {left}")
+        assert out.ok and [u["quote"] for u in out.unread] == [left], left

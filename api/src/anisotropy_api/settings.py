@@ -67,6 +67,9 @@ LIVE_WORKERS_DEFAULT = 1
 # `on` offers every test again, for development; unset or `off` keeps the list. The fea package reads the same variable from the
 # environment its processes inherit (`anisotropy_fea.enabled`), so a change needs a restart. The hosted tier never sets it.
 ALL_TESTS_VARIABLE = "ANISOTROPY_ALL_TESTS"
+# Identical solves made once (ADR-0234): `on` files a plate's or a part's solve under the key of what it solves, keeps it, and hands it to
+# the next identical one. The API's container and the solvers read it alike. Off by default, until the founder turns it on.
+REUSE_VARIABLE = "ANISOTROPY_REUSE_SOLVES"
 # The uploads from Abaqus (ADR-0094 part 6, step 5). An upload is its owner's alone; the founders also see every upload, and who they
 # are is named here by signed-in email, comma-separated. An email exists only behind Cloudflare Access, so the variable needs it.
 FOUNDER_EMAILS_VARIABLE = "ANISOTROPY_FOUNDER_EMAILS"
@@ -177,6 +180,7 @@ class Settings:
     agent_requests_per_user_per_day: int = AGENT_REQUESTS_PER_DAY_DEFAULT  # planned requests per person per day (ADR-0144)
     job_role: str | None = None  # None: jobs run in this process; "queue" or "solver" with the job queue (ADR-0056 amendment 3)
     live_workers: int = LIVE_WORKERS_DEFAULT  # warm live-solve workers (ADR-0086); 0: a fresh process per live solve
+    reuse_solves: bool = False  # an identical solve is made once (ADR-0234); False: every job solves for itself
     all_tests: bool = False  # every test offered (ADR-0089); False: the unnotched tension coupon only
     founder_emails: frozenset[str] = frozenset()  # who also sees every upload from Abaqus (ADR-0094 part 6); lower case
     reviewer_emails: frozenset[str] = frozenset()  # the team's engineers who, beside the founders, close a job as verified (ADR-0222); lower case
@@ -219,7 +223,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
                     model_calls_per_user_per_day=model_calls_per_user_per_day(environ, records_on=switch == "on"),
                     agent_requests_per_user_per_day=agent_requests_per_user_per_day(environ, records_on=switch == "on"),
                     job_role=job_role(environ, records_on=switch == "on", storage_on=storage_settings(environ).on),
-                    live_workers=live_workers(environ), all_tests=all_tests(environ),
+                    live_workers=live_workers(environ), all_tests=all_tests(environ), reuse_solves=reuse_solves(environ),
                     founder_emails=founder_emails(environ, access_on=access_settings(environ).on),
                     reviewer_emails=reviewer_emails(environ, access_on=access_settings(environ).on),
                     connector_uploads=connector_uploads(environ, access_on=access_settings(environ).on),
@@ -388,6 +392,15 @@ def all_tests(environ: Mapping[str, str]) -> bool:
         return False
     if raw not in {"on", "off"}:
         raise RuntimeError(f"{ALL_TESTS_VARIABLE} must be 'on' or 'off', not {raw!r}; unset it to offer the unnotched tension coupon only")
+    return raw == "on"
+
+
+def reuse_solves(environ: Mapping[str, str]) -> bool:
+    """Whether an identical solve is made once (ADR-0234): `on`; unset, blank or `off` solves every job for itself. Any other word is
+    refused at startup, not read as off (ADR-0003)."""
+    raw = environ.get(REUSE_VARIABLE, "").strip().lower()
+    if raw not in {"", "on", "off"}:
+        raise RuntimeError(f"{REUSE_VARIABLE} must be 'on' or 'off', not {raw!r}; unset it to solve every job for itself")
     return raw == "on"
 
 

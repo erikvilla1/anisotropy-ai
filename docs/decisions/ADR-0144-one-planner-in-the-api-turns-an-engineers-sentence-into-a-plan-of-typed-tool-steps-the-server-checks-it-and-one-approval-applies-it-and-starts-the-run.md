@@ -575,3 +575,17 @@ No instruction, tool or schema the model is shown changed.
 **Decision.** Code settles both, whatever the model writes. Words left unread that only say the ply is the engineer's own are left out where the plan sets a constant of that ply; a word such a phrase is not made of (a value, "not", another change) keeps them on the card, and so does a plan that sets no constant. Once every coordinate of an answer line is written from the corner, words that say its coordinates are measured from the centre are left out; the engineer's own coordinates stay beside each one.
 
 **Evidence.** `api/tests/test_plans_keep_signs.py`, three new tests. No call to the model was needed: the plans' steps are unchanged.
+
+## Amendment 35, 2026-12-23 (a problem that ends in its question is planned, and a question no page answers stays on the card; not yet confirmed by the founder)
+
+**Context.** A repair problem stated in many values, its last line a question, was answered by the page's patterns with a line on a ply's weave, and no model was asked: `isQuestion` read the question mark at the end as the whole message's. On the same problem a question no page works out yet was listed on the plan's card and gone from it after the approval, so the answer never said that one part was missing.
+
+**Options.** For the first: (1) send every message of several sentences to the planner. Rejected: "Thanks. What fails first?" is the page's, free and at once. (2) Read the sentences that tell apart from the ones that ask, and judge the message by the ones that tell (chosen). For the second: (1) keep every line of the card after the approval. Rejected by amendment 33: a value not taken is a choice made before it. (2) Keep the questions (chosen).
+
+**Decision.**
+- `toldAndAsked` (`lib/ask-words.ts`) splits a message into the two. `describesRepair` counts the values of the sentences that tell, and `asksRepairPlan` takes a question after a change as an answer asked. A message of questions alone is never a plan, as before.
+- `leftUnanswered` (`lib/proposals.ts`) also keeps a part marked `not_offered` that asks for a result or writes no number. A question says "not worked out here yet, so it is not in the answer" in place of "not something you can set here yet".
+
+No instruction, tool or schema the model is shown changed.
+
+**Evidence.** `npx tsx --test tests/plan-kinds.test.ts tests/repair-chat.test.ts tests/proposals.test.ts`, on made-up sentences.

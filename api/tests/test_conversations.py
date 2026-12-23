@@ -1,4 +1,4 @@
-"""Conversations through the API (ADR-0234): a talk is kept as the page states it with the joint or the patch it is about, under the
+"""Conversations through the API (ADR-0235): a talk is kept as the page states it with the joint or the patch it is about, under the
 signed-in email behind Cloudflare Access or the actor locally; two conversations keep their own values; another's answers as if it did
 not exist; an open page with an older copy is refused instead of writing over a newer one."""
 

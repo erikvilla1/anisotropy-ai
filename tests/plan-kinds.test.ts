@@ -8,6 +8,7 @@ import { kindReports, kindViews, newKindFlow, readyToAnswer, refusalLines, repai
 import { planCount } from "../lib/plan-steps";
 import { asksWingPlan, routeWingAsk } from "../lib/wing-chat";
 import { asksRepairPlan, describesRepair, routeRepairAsk, type RepairHeld } from "../lib/repair-chat";
+import { toldAndAsked } from "../lib/ask-words";
 import { isQuestion } from "../lib/chat-route";
 import { bannedIn } from "../lib/studio-copy";
 import { feWords, type WingFeCheck } from "../lib/wing";
@@ -65,6 +66,21 @@ test("a repair described in values goes to the planner whole, a material's const
     "which ply has the highest shear modulus 2 steps in?", "add a step"]) {
     assert.ok(!describesRepair(sentence), sentence);
   }
+});
+
+test("a repair problem that states its values and ends in a question goes to the planner; a question alone does not (ADR-0144 amendment 35)", () => {
+  for (const sentence of ["A glass fabric patch is bonded over a 20 mm hole. Its plies are 0.3 mm thick and the bondline is 0.2 mm. What load does the adhesive take?",
+    "What does the bond carry? The patch is 2 mm thick, the bondline 0.15 mm and each step 12 mm.",
+    "Patch: E = 30 GPa, plies 0.25 mm, steps of 15 mm.\n(a) Where is the shear stress largest?\n(b) At what load does it yield, and how?",
+    "Set the load to 300 N/mm. Does it hold?"]) {
+    assert.ok(asksRepairPlan(sentence), sentence);
+    assert.deepEqual(routeRepairAsk(sentence, "flush", undefined, true), { route: "repair-plan" }, sentence);
+  }
+  for (const sentence of ["Is 200 N/mm too much for a 0.2 mm bondline with 12 mm steps?", "What fails first? And where?", "Thanks. What fails first?",
+    "Add a step."]) {
+    assert.ok(!asksRepairPlan(sentence), sentence);
+  }
+  assert.deepEqual(toldAndAsked("E is 3 GPa. (b) At what load does it fail?"), { told: "E is 3 GPa.", asked: "(b) At what load does it fail?" });
 });
 
 test("a wing's plan names its kind and project, a repair's names no project, and each approval's runs are read by their own routes' readers", () => {

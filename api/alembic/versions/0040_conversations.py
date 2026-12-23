@@ -1,4 +1,4 @@
-"""Conversations are kept (ADR-0234): what was said on a workspace page, with the joint or the patch it is about.
+"""Conversations are kept (ADR-0235): what was said on a workspace page, with the joint or the patch it is about.
 
 Until now a page's talk lived in the page alone and a reload lost it, and one browser held one joint and one repair. `conversations`
 keeps each talk as the page states it, under the signed-in email behind Cloudflare Access or the actor locally, as `projects` keeps a
@@ -8,8 +8,8 @@ joint or a patch holds them itself. There is no foreign key to the project: a pa
 
 The downgrade refuses while a conversation is kept: what was said would be lost.
 
-Revision ID: 0039
-Revises: 0038
+Revision ID: 0040
+Revises: 0039
 Create Date: 2026-12-23
 """
 
@@ -17,8 +17,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy import text
 
-revision = "0039"
-down_revision = "0038"
+revision = "0040"
+down_revision = "0039"
 branch_labels = None
 depends_on = None
 

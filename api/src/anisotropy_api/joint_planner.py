@@ -19,7 +19,7 @@ import re
 from typing import Any
 
 from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, HELD_KEYS, MAX_ADHESIVES, STEP_KEYS, TEMPERATURE_KEYS, describe_joint, described_words, stated_path
-from anisotropy_engine.units import UNIT_SYSTEMS, to_si, units_of
+from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, decimal_points, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
@@ -636,7 +636,27 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
+    out.unread = [left for left in out.unread if not _asks_units_held(left["quote"], stands.get("units"))]
     return out
+
+
+UNITS_ASKED = frozenset("a all and answer answers both each every express force forces for give in lengths list load loads of our per please positions present "
+                        "quote report result results shear show state stress stresses the them these use using value values width with your".split())
+
+
+def _asks_units_held(quote: str, units: str | None) -> bool:
+    """Whether words left unread only say which units the answers are wanted in ("give the stresses in psi and the loads in lbf/in") and
+    those are the ones the joint is worked and answered in: they are met, so no card says they were left out (ADR-0184 amendment 26)."""
+    system = UNIT_SYSTEMS.get(units or "")
+    named = [] if system is None else re.findall(r"\bin\s+(?:units\s+of\s+)?([a-z][a-z0-9/*^]*(?:\s+per\s+[a-z]+)?)", quote.lower())
+    canonical = [unit_named(unit) for unit in named]
+    held = [UNITS[system[kind][1]] for kind in ("stress", "length", "N")] if system else []
+    if not named or any(unit is None or UNITS.get(unit) not in held for unit in canonical):
+        return False
+    rest = quote.lower()
+    for unit in named:
+        rest = rest.replace(unit, " ", 1)
+    return set(re.findall(r"[^\W\d_]+|\d+", rest)) <= UNITS_ASKED
 
 
 def make_joint_plan(assistant: Any, sentence: str, joint: dict[str, Any], calls: list) -> Planned:
