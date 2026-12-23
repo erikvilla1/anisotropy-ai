@@ -71,6 +71,7 @@ from anisotropy_engine.library import find_dataset, library_material, list_datas
 from anisotropy_engine.units import INCH, LBF, PSI
 
 from . import derived, part_services, specialists, tool_list
+from .layup_asked import LAYUP_BRACKET, thicker_question
 from .theory import SUPPORTS_LOADS
 from .planner import (MAX_CASES, MAX_NOTE, MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, material_reason,
                       asked_unplanned, decimal_points, plan_with, quotes_of, run_leaves_out, shown, shown_numbers, units_beside)
@@ -249,7 +250,6 @@ TOTAL_WORDS = re.compile(r"\bthick\w*|\btotal\b|\boverall\b")
 # after it is a constant stated; the rest, and the layup and its thickness when the sentence writes neither, are asked back at once.
 VALUE_AFTER = re.compile(r"\s*(?:=|:|is\b|of\b|at\b)?\s*[-+]?(?:\d|\.\d)")
 # any bracket with a number in it: a layup written, for the ask-back only; a repair's layup is read by `setup_tools.LAYUP_WRITTEN`
-LAYUP_BRACKET = re.compile(r"\[[^\]]*\d[^\]]*\]")
 LENGTH_WRITTEN = re.compile(r"\d\s*(?:mm|in|inch(?:es)?)\b")
 NOT_A_PLY = re.compile(r"\b(?:adhesive|bond\w*|glue\w*)\b")  # an adhesive's shear modulus is not a ply's G12 (a repair, ADR-0176)
 DESIGN_WORDS = re.compile(r"\bdesign\w*|\boptimi[sz]\w*")  # a design chooses the layup (ADR-0174): not asked
@@ -1637,11 +1637,6 @@ def _one_per_seam(edges: list[Edge], offer: Offer) -> list[Edge]:
 
 def _pairs(edges: list[Edge]) -> list[dict[str, str]]:
     return [{"wall": edge.wall, "hole" if edge.hole else "edge": edge.id} for edge in edges]
-
-
-# Walls asked for thicker or thinner, and a question back about how much (ADR-0171 amendment 29)
-THICKER = re.compile(r"\b(?:thicker|thinner|thicken\w*|beef(?:ed|ing)?\s+up|thin(?:ned|ning)?\s+(?:down|out))\b")
-HOW_THICK = re.compile(r"\bhow\s+(?:much|thick|many\s+(?:more\s+|extra\s+)?(?:plies|layers))\b|\bthickness\b|\bplies\s+to\s+(?:add|remove|take)\b")
 
 
 def _senses(text: str) -> tuple[bool, bool]:
@@ -3038,19 +3033,6 @@ def _strengths_alone(args: dict[str, Any]) -> bool:
     raw = args.get("quantities")
     names = [q.get("what") for q in raw if isinstance(q, dict) and isinstance(q.get("text"), str) and q["text"].strip()] if isinstance(raw, list) else []
     return bool(names) and all(name in MATERIAL_STRENGTHS for name in names)
-
-
-def thicker_question(sentence: str, question: str, offer: Offer) -> str | None:
-    """The question asked back, in the server's words, when the sentence asks for walls thicker or thinner with no layup written and the
-    model asks how much: a thickness or a count of plies says no layup, so its answer could not be planned (ADR-0171 amendment 29). None
-    for a question that asks for the layup already, or asks something else, such as which wall."""
-    plain, asked = _plain(sentence), _plain(question)
-    if not THICKER.search(plain) or LAYUP_BRACKET.search(plain) or not HOW_THICK.search(asked) or re.search(r"\blay[\s-]?ups?\b|\bwhich\s+(?:walls?|ones?|parts?|skins?)\b", asked) \
-            or "layup" not in tools_on_offer(offer):
-        return None
-    designed = (", or should one be designed for the loads, to a strength ratio and a most number of plies you give"
-                if "design" in tools_on_offer(offer) else "")
-    return f"Thicker or thinner alone does not say which plies change. What layup do you want there{designed}?"
 
 
 def material_question(sentence: str, offer: Offer) -> str | None:
@@ -4713,7 +4695,8 @@ def check_part_plan(raw: dict[str, Any], sentence: str, offer: Offer, checker: C
     if material_asked is not None:  # in the server's words, whatever the model planned or asked (ADR-0171 amendment 5)
         return Checked(question=material_asked, unread=out.unread)
     if steps is None:
-        out.question = (thicker_question(sentence, out.question, offer) if out.question else None) or out.question
+        if out.question and "layup" in tools_on_offer(offer):  # in the server's words where it asks how thick (ADR-0171 amendment 29)
+            out.question = thicker_question(sentence, out.question, "design" in tools_on_offer(offer)) or out.question
         return out
     if "coupon" in tools_on_offer(offer) and any(isinstance(step, dict) and step.get("tool") == "coupon" for step in steps):
         return _coupon_plan(out, steps, sentence, offer)

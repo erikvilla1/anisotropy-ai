@@ -4,10 +4,15 @@ made-up parts."""
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
+from part_check import checker
 from test_part_planner import checked, offer, page_setup, plan, step
 
+from anisotropy_api import orchestrator
 from anisotropy_api import part_planner as pp
+from anisotropy_api.planner import MAX_QUESTION
 
 LAID = {"Lay up": "Lay up all walls with IM7/8552 [0/90]2s", "Set up": "Set the panel up with IM7/8552 [0/90]2s on all walls",
         "Laid": "All walls are laid up with IM7/8552 [0/90]2s"}
@@ -117,8 +122,28 @@ def test_a_question_that_asks_for_the_layup_or_for_something_else_stays_the_mode
     assert checked(plan(question=question), sentence, "product-wing", page_setup("product-wing")).question == question
 
 
-def test_a_stage_with_no_design_offers_none():
-    kept = offer("product-wing")
-    object.__setattr__(kept, "stage_tools", ("layup",))
-    assert pp.thicker_question("make the skins thicker", "How much thicker?", kept) == (
-        "Thicker or thinner alone does not say which plies change. What layup do you want there?")
+THICKER_ASKED = ("Thicker or thinner alone does not say which plies change. What layup do you want there, or should one be designed for the "
+                 "loads, to a strength ratio and a most number of plies you give?")
+
+
+def test_a_stage_with_no_design_offers_none_and_one_with_no_layup_keeps_the_models_question():
+    kept, asked = offer("product-wing"), "How much thicker should the skins be?"
+
+    def question(*tools: str) -> str | None:
+        return pp.check_part_plan(plan(question=asked), "make the skins thicker", dataclasses.replace(kept, stage_tools=tools), checker).question
+
+    assert question("layup") == "Thicker or thinner alone does not say which plies change. What layup do you want there?"
+    assert question("layup", "design") == THICKER_ASKED
+    assert question("hold") == asked
+
+
+@pytest.mark.parametrize(("sentence", "question"), [
+    ("make the skins a bit thicker", "How much thicker should the skins be, as a total thickness or as plies to add?"),
+    ("make W1 thinner", "How thin should W1 be: what total thickness, or which plies should come out?")])
+def test_the_list_of_stages_asks_for_the_layup_too_on_a_part_held_and_nowhere_else(sentence, question):
+    listed = {"stages": [], "question": question}
+    assert orchestrator.check_stages(listed, sentence, "part").question == THICKER_ASKED
+    assert len(THICKER_ASKED) <= MAX_QUESTION
+    for out in (orchestrator.check_stages(listed, sentence, "part", sized=True), orchestrator.check_stages(listed, sentence, "part", part_held=False),
+                orchestrator.check_stages(listed, sentence, "wing")):
+        assert out.ok and out.question == question, "a size drawn, a part not there yet and a wing's plies are asked as before"
