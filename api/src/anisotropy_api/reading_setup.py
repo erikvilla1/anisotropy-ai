@@ -40,6 +40,7 @@ NOT_HERE = {"buckling_load": "the buckling load", "mode_shape": "the mode shape"
 MOST_ANSWERS = 12
 CORNER = Decimal("0.0001")  # of a side: a box so small holds the corner's own node and no other, on any mesh
 SHARE = re.compile(r"([+-]?)\s*(\d*\.?\d*)\s*\*?\s*[a-z]\s*(?:/\s*(\d+))?", re.I)
+_MIDDLE = re.compile(r"(?:(?:at|in|of)\s+)?(?:the\s+)?(?:plate's\s+)?(?:cent(?:er|re)|middle)(?:\s+point)?(?:\s+of\s+the\s+(?:plate|panel|laminate|sheet))?", re.I)
 WAITS = frozenset({"several", "which_edge", "support_unclear", "load_to_find", "count_differs", "not_found"})  # in doubt with no click that settles it
 
 
@@ -320,22 +321,32 @@ class _Builder:
             table = STRAINS if "strain" in kind else STRESSES
             every = ("11", "22", "12") if kind in ("ply_stress", "ply_strain", "strain") else ("x", "y", "xy")
             wanted = [table[c] for c in ([ask["component"]] if ask["component"] in table else every)]
-        at = self._named(ask["place"])
         for quantity, name in wanted:
-            read = [r for r in (self._read(place, quantity) for place in at) if r is not None]
+            read: list[tuple[str, dict[str, Any]]] = []
+            for made in (self._read(place, quantity) for place in self._named(ask["place"], quantity)):
+                if made is not None and all(made[1] != kept for _, kept in read):  # one place under two names is read once
+                    read.append(made)
             for words, place in read:
                 self.answer(f"What is {name} {words}?", ask["quote"], {"place": place, "quantity": quantity})
             if not read:
                 words = ask["place"].strip()
                 self.answer(f"What is {name} {words}?" if words else f"What is the largest {name.removeprefix('the ')}?", ask["quote"])
 
-    def _named(self, words: str) -> list[dict[str, Any]]:
-        """The places an ask's own words name: each place whose words are among them, or that they are among; the middle by its name."""
+    def _named(self, words: str, quantity: str) -> list[dict[str, Any]]:
+        """The places an ask's own words name: the one with those words, else each whose words are among them, or that they are among. The
+        plain middle is the plate's own middle, never the middle of an edge; a stress there is read at each height a place gives it."""
         asked = bare(words)
         if not asked:
             return []
         known = [p for p in self.setup["places"] if p["known"] == "words"]
-        found = [p for p in known if bare(p["quote"]) == asked] or [p for p in known if bare(p["quote"]) in asked] or [p for p in known if asked in bare(p["quote"])]
+        found = [p for p in known if bare(p["quote"]) == asked]
+        if not found and _MIDDLE.fullmatch(words.strip()):
+            middle = [self.x / 2, self.y / 2]
+            found = [p for p in known if _MIDDLE.fullmatch(p["quote"].strip())]
+            if not found and quantity != "U3":
+                found = [p for p in known if [self._along(p, axis) for axis in ("x", "y")] == middle]
+        else:
+            found = found or [p for p in known if _among(bare(p["quote"]), asked)] or [p for p in known if _among(asked, bare(p["quote"]))]
         if not found and re.search(r"\b(?:cent(?:er|re)|middle)\b", words, re.I):
             found = [{"quote": words, "x": "center", "y": "center", "z": "", "unit": "", "ply": "", "face": "not_said", "known": "words"}]
         return found
@@ -480,6 +491,11 @@ def _share(text: str) -> Decimal | None:
         return None
     value = (Decimal(m.group(2)) if m.group(2) not in ("", ".") else Decimal(1)) / Decimal(m.group(3) or 1)
     return -value if m.group(1) == "-" else value
+
+
+def _among(part: str, whole: str) -> bool:
+    """Whether some words are among others, a number in them whole: "x=1" is not among "x=10", nor "ply1" among "ply12"."""
+    return bool(part) and re.search(rf"(?<![\d.]){re.escape(part)}(?!\.?\d)" if part[0].isdigit() else rf"{re.escape(part)}(?!\.?\d)", whole) is not None
 
 
 def _drift_row(dof: int, at: tuple[float, float], scale: float) -> list[float]:

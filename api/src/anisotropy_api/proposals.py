@@ -141,7 +141,9 @@ def number_of(token: str) -> Decimal | None:
     except (InvalidOperation, ValueError):
         return None
     return value if value.is_finite() else None
-_MICRO = re.compile(r"^(?:[x×*]?\s*10\s*\^?\s*\(?\s*-\s*6\s*\)?|[x×*]?\s*10⁻⁶|1?e-6|µ|μ|micro(?:strain)?s?|ppm)$")
+_MICRO = re.compile(r"^(?:[x×*]?\s*10\s*\^?\s*\(?\s*-\s*6\s*\)?|[x×*]?\s*10⁻⁶|1?e-6|µ|μ|micro(?:strain)?s?|[µμ][εϵ]|ppm)$")
+# the ratio a strain is written as before its degree ("in/in per °F", "10^-6 in/in/°F", "in/in-°F"), which is no unit of its own
+_STRAIN_RATIO = re.compile(r"\(?(?<![a-z])(?:(in|mm|cm|m)\.?\s*/\s*\1\.?(?![a-z])|strains?\b)\)?\s*(?:[-·*/]\s*|per\s+)?(?=(?:°|º|deg|[cfk]\b|celsius|fahrenheit|kelvin))")
 
 
 # a pressure or a stress written as a force over an area, which is a unit the tables name by definition: 1 N/mm² is 1 MPa and 1 kN/m² is
@@ -182,6 +184,7 @@ def unit_named(text: str) -> str | None:
     temperature = temperature_unit(t)
     if temperature:
         return temperature
+    t = _STRAIN_RATIO.sub("per ", t)
     per = re.match(r"^(.*?)\s*(?:/|per\s+)\s*(°?\s*(?:deg(?:rees?)?\s*)?[a-z]+)$", t)
     if per and temperature_unit(per.group(2)):
         left = per.group(1).strip()
