@@ -34,6 +34,7 @@ SHOWN = {"size": "Size", "layup": "Plies", "zero": "0° direction", "supports": 
 ABOUT = (*FIELDS, "material")
 STATES = ("read", "assumed", "check", "missing")
 APART = Decimal("0.03")  # two printings of one quantity further apart than this are shown as two
+THIN = 100  # a side this many times the thickness: an edge free to slide along itself then moves the deflection by about 0.2 % (ADR-0232)
 PLY = (Decimal("0.00002"), Decimal("0.0015"))  # m: what one ply's thickness is, a thin tape to a heavy fabric
 MODULUS = {"E1": (Decimal("1e9"), Decimal("1e12")), "E2": (Decimal("1e8"), Decimal("5e11")), "G12": (Decimal("1e8"), Decimal("2e11")),
            "G13": (Decimal("1e8"), Decimal("2e11")), "G23": (Decimal("1e8"), Decimal("2e11"))}
@@ -591,6 +592,8 @@ class _Judge:
             return
         held: list[dict[str, Any]] = []
         silent: list[str] = []
+        sliding: list[str] = []
+        bends, slides = self._bends_only(), self.choices.get("slides")
         picked = self.choices.get("supports")
         for entry in self.raw["supports"] or ([_ALL_EDGES | {"rotation": "held" if picked == "clamped" else "free"}] if picked in ("simple", "clamped") else []):
             where = entry["where"].replace("_", " ")
@@ -599,6 +602,11 @@ class _Judge:
                 shown.line("One point is fixed. That only stops the part from drifting; its edges are free", entry["quote"])
                 held.append({**{k: entry[k] for k in ("where", "deflection", "rotation", "normal", "along")}})
                 continue
+            if bends and entry["deflection"] == "held" and entry["rotation"] == "free" and entry["along"] == "not_said":
+                if slides in ("held", "free"):
+                    entry = {**entry, "along": slides, "through": "yes" if slides == "held" else entry["through"]}
+                else:
+                    sliding.append(where)
             says_ = []
             for part, name in (("deflection", "deflection"), ("rotation", "rotation"), ("normal", "movement across the edge"), ("along", "movement along the edge")):
                 choice = self.choices.get("in_plane") if part in ("normal", "along") and entry[part] == "not_said" else None
@@ -613,7 +621,7 @@ class _Judge:
                 shown.flag("support_unclear", f"The words for {where} do not say whether it can {'deflect' if entry['deflection'] == 'not_said' else 'rotate'}.")
             if entry["where"] in ("one_edge", "opposite_edge", "corner", "other"):
                 shown.flag("which_edge", f"Which edge is meant by {entry['quote']}?")
-            if "not_said" in (entry["normal"], entry["along"]):
+            if "not_said" in (entry["normal"], entry["along"]) and where not in sliding:
                 silent.append(where)
             held.append({k: entry[k] for k in ("where", "deflection", "rotation", "normal", "along", "through")})
         self.setup["supports"] = held
@@ -623,10 +631,21 @@ class _Judge:
         elif not held:
             shown.flag("supports_missing", "The words do not say how the edges are held. How are they?", "missing", key="supports",
                        options=[("simple", "Simply supported all round"), ("clamped", "Clamped all round")])
+        elif sliding:
+            words = (f"The statement does not say whether {' and '.join(dict.fromkeys(sliding))} can slide along their own length. Where they can, the plate "
+                     "twists a little at its edges")
+            options = [("held", "Held along their length"), ("free", "Free to slide along it")]
+            if self._thin() and self._away_from_shear():
+                shown.flag("in_plane_not_said", f"{words}. On a plate this thin that moves what is asked by about 1 % at most, so I leave them free.",
+                           "assumed", key="slides", options=options)
+            else:
+                shown.flag("in_plane_not_said", f"{words}, which changes the shear there and, in a thicker plate, the deflection. Which is it?", "check",
+                           key="slides", options=options)
         elif silent:
-            words = f"The statement does not say whether {' and '.join(dict.fromkeys(silent))} can move in the plane."
+            how = "in the plane" if any(h["along"] == "not_said" for h in held if h.get("through")) else "across themselves in the plane"
+            words = f"The statement does not say whether {' and '.join(dict.fromkeys(silent))} can move {how}."
             options = [("free", "Free to move in the plane"), ("held", "Held in the plane")]
-            if self._bends_only():
+            if bends:
                 shown.flag("in_plane_not_said", f"{words} With symmetric plies and only a load across the plate it changes nothing in a linear "
                            "analysis, so I leave it free.", "assumed", key="in_plane", options=options)
             else:
@@ -648,6 +667,19 @@ class _Judge:
         loads = [e for e in self.raw["loads"] if e["value"].strip() or e["relation"].strip() or e["varies"]]
         return (bool(made) and all(m["symmetric"] for m in made) and each == each[::-1] and bool(loads)
                 and all(e["quantity"] == "pressure" or (e["quantity"] in ("force", "displacement") and e["component"] == "z") for e in loads))
+
+    def _thin(self) -> bool:
+        """Whether the plate's shorter side is at least a hundred times its thickness, as far as both are read."""
+        sides = [Decimal(side["si"]) for side in (self.setup.get("x"), self.setup.get("y")) if side and side["si"] is not None]
+        whole, plies = self.setup.get("thickness"), (self.setup.get("layup") or {}).get("plies", [])
+        each = [Decimal(ply["si"]) for ply in self.setup.get("ply_thickness", []) if ply["si"] is not None]
+        thick = Decimal(whole["si"]) if whole else sum((Decimal(s) for s in self.setup.get("ply_thicknesses", [])), Decimal(0)) or max(each, default=Decimal(0)) * len(plies)
+        return len(sides) == 2 and thick > 0 and min(sides) >= THIN * thick
+
+    def _away_from_shear(self) -> bool:
+        """Whether all that is asked is a deflection, or a stress or strain that stretches: what an edge sliding along itself hardly moves."""
+        return bool(self.raw["asks"]) and all(e["quantity"] == "deflection" or (("stress" in e["quantity"] or "strain" in e["quantity"])
+                                                                               and e["component"] in ("x", "y", "11", "22")) for e in self.raw["asks"])
 
     def _in_plane_only(self) -> bool:
         """Whether every load pulls or shears the plate in its own plane and no question needs to know how its edges are held."""
