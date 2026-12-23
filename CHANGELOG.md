@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- Identical plates and parts are now solved once on the hosted site: `ANISOTROPY_REUSE_SOLVES` is `on` (ADR-0234 amendment 2).
 - With identical solves made once, a waiting person takes a plate's solve as soon as it is made, not when the first person's drawings and package are done (ADR-0234 amendment 1, proposed; still switched off).
 - A bonded joint's or repair's adherend may be stated by its layup and its ply, typed or from the library, in place of one modulus and strength (ADR-0130 amendment 7, ADR-0184 amendment 29, proposed): each step's modulus follows from the plies it holds, and the joint's page, chat and API name the first ply to fail, its angle, how it fails, where and at what load, by maximum stress, Tsai-Hill or Tsai-Wu. What the laminate carries after that ply is not worked, and it says so.
 - A bonded joint or repair is answered with the load it is expected to fail at, what fails first and where (ADR-0130 amendment 6, ADR-0184 amendment 28, proposed): with each adherend's strength along the joint stated, in tension or in compression, the joint's page, chat and API give the load that breaks it, before the bond yields or after, beside the adhesive's; a strength that is not stated is listed as not checked, and an adhesive with no plastic strain gives both limits and says what is missing. The bending of a joint bonded on one side, peel and a hole's stress are left out, and it says so.
