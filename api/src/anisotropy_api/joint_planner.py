@@ -34,11 +34,11 @@ JOINT_ARGS = ("stated", "whole", "question", "asks")
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
 JOINT_ASKS = ("limit", "failure", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "place", "outside", "whole")
 # How the question was read, said after it in the answer step's line, so the engineer sees it before approving.
-ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesive fails at", "yielded": "how much of the adhesive has yielded, and its shear strain",
+ASKS_WORDS = {"limit": "the elastic limit load", "failure": "the load the adhesive fails at", "yielded": "the plastic zone's length and the adhesive's shear strain",
               "combined": "the load along the joint and the shear load in its plane together",
               "transverse": "the adherends' shear through their thickness, with it and without it", "bondline": "against the bondline's thickness",
               "temperature": "the temperature change alone, and with the load in tension and in compression",
-              "peak": "the largest shear stress", "stations": "the adhesive's shear stress at every station",
+              "peak": "the largest shear stress", "stations": "the adhesive's shear stress along each step, its start and end included",
               "forces": "each adherend's load at the steps' ends", "steps": "the load each step passes", "place": "at the place asked",
               "outside": "what the calculation leaves out", "whole": "the result as a whole"}
 JOINT_REPORTED = ("answer", "check")  # the server makes the description at the approval; the page answers each question and runs the check
@@ -146,9 +146,34 @@ def joint_digest(joint: dict[str, Any]) -> str:
     return repair_digest(joint)
 
 
-def _held(joint: dict[str, Any]) -> dict[str, Any]:
+NOT_A_NAME = frozenset("a an and at by for from in into is it its joint load of off on one or out over that the this to under with".split())
+
+
+def _called(names: list[str | None], sentence: str) -> list[list[str]]:
+    """For each row, the sentence's own words that are in that row's name and in no other row's: "left" of the left and the right
+    laminate. They tell the model which row the sentence means and hold nothing the sentence does not (R-11, amendment 25). A
+    letter or a number is only one with the word before it ("plate B", "film 73"), or "a plate" would name plate A."""
+    split = [re.findall(r"\w+", (name or "").lower()) for name in names]
+    said = re.findall(r"\w+", sentence.lower())
+    text = f" {' '.join(said)} "
+    out: list[list[str]] = []
+    for at, words in enumerate(split):
+        others = {word for other, row in enumerate(split) if other != at for word in row}
+        found = []
+        for n, word in enumerate(words):
+            short = len(word) == 1 or word.isdigit()
+            if word in others or not short and word in NOT_A_NAME or short and n == 0:
+                continue
+            phrase = f"{words[n - 1]} {word}" if short else word
+            if f" {phrase} " in text and phrase not in found:
+                found.append(phrase)
+        out.append(found)
+    return out
+
+
+def _held(joint: dict[str, Any], sentence: str = "") -> dict[str, Any]:
     """The joint as it stands, each value written with its unit ("0.25 mm", so a question back may name it as it was shown, ADR-0139
-    amendment 1), and whether each adherend and adhesive is named, never the name (R-11)."""
+    amendment 1), whether each adherend and adhesive is named, and the words the sentence calls it by, never the name (R-11)."""
     system = UNIT_SYSTEMS.get(joint.get("units"), UNIT_SYSTEMS["mm-MPa"])
 
     def written(row: dict[str, Any], kinds: dict[str, str | None]) -> dict[str, Any]:
@@ -163,9 +188,15 @@ def _held(joint: dict[str, Any]) -> dict[str, Any]:
     adherends = joint.get("adherends") if isinstance(joint.get("adherends"), dict) else {}
     rows = lambda table: [row for row in joint.get(table) or [] if isinstance(row, dict)]  # noqa: E731
     load = (joint.get("applied") or {}).get("load")
+    name = lambda row: row["name"] if isinstance(row.get("name"), str) else None  # noqa: E731
+    sides = [side for side in ("load_in", "load_out") if isinstance(adherends.get(side), dict)]
+    called = dict(zip(sides, _called([name(adherends[side]) for side in sides], sentence), strict=True))
+    glues = _called([name(row) for row in rows("adhesives")], sentence)
+    known = lambda row, words: row | ({"called_in_the_sentence": words} if words else {})  # noqa: E731
     return {"units": joint.get("units"),
-            "adherends": {side: written(row, ADHEREND_KEYS) for side, row in adherends.items() if isinstance(row, dict)},
-            "steps": [written(row, STEP_KEYS) for row in rows("steps")], "adhesives": [written(row, ADHESIVE_KEYS) for row in rows("adhesives")],
+            "adherends": {side: known(written(row, ADHEREND_KEYS), called.get(side)) for side, row in adherends.items() if isinstance(row, dict)},
+            "steps": [written(row, STEP_KEYS) for row in rows("steps")],
+            "adhesives": [known(written(row, ADHESIVE_KEYS), words) for row, words in zip(rows("adhesives"), glues, strict=True)],
             "load": None if not isinstance(load, (int, float)) else f"{load:g} {system['N'][1]}",
             **({"shear_load": f"{shear:g} {system['N'][1]}"} if isinstance(shear := (joint.get("applied") or {}).get("shear"), (int, float)) else {}),
             **({"transverse_share": share} if isinstance(share := (joint.get("transverse") or {}).get("share"), (int, float)) else {}),
@@ -187,7 +218,7 @@ DEGREES = {"degC": "°C", "degF": "°F", "K": "K"}
 def joint_view(ask: str, joint: dict[str, Any], refused: dict[str, Any] | None = None) -> dict[str, Any]:
     """What the model is shown: the sentence; the joint as it stands; the paths a description states; and the tools."""
     view: dict[str, Any] = {
-        "sentence": ask, "joint": _held(joint), "paths": [{"path": path, "is": words} for path, words in PATH_WORDS.items()],
+        "sentence": ask, "joint": _held(joint, ask), "paths": [{"path": path, "is": words} for path, words in PATH_WORDS.items()],
         "tools": [{"name": name, "does": JOINT_TOOL_WORDS[name][0], "takes": dict(JOINT_TOOL_WORDS[name][1])} for name in JOINT_TOOLS]}
     if refused is not None:
         view["refused"] = {"plan": refused["plan"], "reasons": list(refused["reasons"])}

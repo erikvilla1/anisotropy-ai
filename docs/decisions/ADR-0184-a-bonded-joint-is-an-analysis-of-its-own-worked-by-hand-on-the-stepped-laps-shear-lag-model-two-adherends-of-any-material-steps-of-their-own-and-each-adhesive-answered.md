@@ -345,3 +345,16 @@ The step's line says how the question was read, after it ("(read as: the elastic
 - A temperature change is not taken with a shear load in the joint's plane or a load held, and the finite element check (ADR-0231) refuses it. The adhesive's values are those stated at every temperature, and creep, which lets this stress fade, is said to be left out.
 
 **Evidence.** `engine/tests/test_temperature_lap.py`, `api/tests/test_joint_planner.py`, `api/tests/test_numbers_read.py`, `api/tests/test_joints_api.py`, `fea/tests/test_joint_check.py`, `tests/joint.test.ts`, `tests/joint-chat.test.ts` and `tests/browser/joint.spec.ts`; the stored answers of joints with no temperature change did not change. Three questions more in the `joint` bank. The paths and the answers are new to the model: a real-model check of the joint bank is owed.
+
+## Amendment 25, 2026-12-22 (which adherend or adhesive the sentence means; not yet confirmed by the founder)
+
+**Context.** On the real-model check of the joint bank a sentence that gave a value to "the left one" and another to "the right one" was asked which of the two the load comes in through, on a joint whose adherends are named the left and the right laminate and are drawn so. The model is shown that a row has a name and never the name (R-11), so it could not know. Two more sentences worded the same way were planned, so the outcome varied from run to run. Two of the labels an answer step carries were also read against their question: "at every station" for the ends of each step, and "how much of the adhesive has yielded" for the plastic zone's length.
+
+**Options.** (1) Show the model the names. Rejected: they are the customer's words, and the view leaves them out on purpose. (2) Say only that the page draws the load-in adherend on the left. Not enough alone: it does nothing for "the skin" or "the paste", and is wrong for a joint whose load-in adherend is named the right one. (3) The words the sentence itself shares with a name are given beside that row, and the drawn sides decide where no name does (chosen).
+
+**Decision.**
+- `_called` (`api/src/anisotropy_api/joint_planner.py`) gives an adherend or an adhesive `called_in_the_sentence`: the sentence's words that are in its name and in no other row's. Nothing the sentence does not hold is sent. A letter or a number is one only with the word before it, so "a plate" is not plate A.
+- The planner's instructions say that these words point at that row, that left and right are otherwise the load-in and the load-out adherend as the page draws them, and that neither is asked about.
+- The answer step says "the adhesive's shear stress along each step, its start and end included" and "the plastic zone's length and the adhesive's shear strain".
+
+**Evidence.** `api/tests/test_joint_planner.py`; one question more in the `joint` bank. The questions that say left or right are owed another real-model check.
