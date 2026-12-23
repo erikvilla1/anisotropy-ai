@@ -193,3 +193,13 @@ Built as decided, with these additions and differences.
 **Decision.** `namesOneStep` in `lib/repair-chat.ts` reads a step or ledge named by its number or its place ("step 2", "the deepest ledge", "each step except the first"). "Step 2 mm" is a length, and a step's plies or angles are not its length. In a plan, `planner_kinds._one_steps_length` refuses a `set` or a description of one length whose words name one step; a description that lists every ledge's length stands.
 
 **Evidence.** `npx tsx --test tests/repair-chat.test.ts tests/assistant-questions.test.ts`; `cd api && uv run pytest tests/test_planner_kinds.py`. One question more in the `repair` bank.
+
+## Amendment 9, 2026-12-23 (one angle given for every ply; not yet confirmed by the founder)
+
+**Context.** A patch whose plies are listed takes no new step without the angles of its plies, and none is guessed. A sentence that says "all plies at 0 degrees" gives them, but the change was refused for want of four angles where it wrote one, and the first draft's words for the number of steps named no angles at all.
+
+**Options.** (1) The engine takes one angle for every new ply. Rejected: "add a step with a ply at 45°" on steps of two plies would lay two of them, and the engine cannot see the sentence. (2) The model writes the angle once for each ply. Rejected: it would have to work out how many. (3) The model copies the one angle, and code that reads the sentence repeats it for every new ply only where the sentence says every ply has it (chosen).
+
+**Decision.** `api/src/anisotropy_api/new_plies.py`: "all", "every", "each" or "both" before the one angle, with no other number between and no second angle after. The plies are counted on the repair as the changes before it leave it, in the repair planner and in the first draft (ADR-0163), and the change carries every angle, so its line shows them and the page and the engine take it as before. The words the model is shown for `angles` say so, in both.
+
+**Evidence.** `api/tests/test_new_plies.py`; one question more in the `draft` bank, owed a real-model check.

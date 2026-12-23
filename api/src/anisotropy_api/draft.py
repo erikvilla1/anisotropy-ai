@@ -33,7 +33,7 @@ from pydantic import ValidationError
 
 from anisotropy_engine.wing.shape_changes import WingShapeChange, change_wing_shape, wing_shape_map
 
-from . import repair_shape_tools, setup_tools, shape_tools, specialists, tool_list, wing_shape_tools
+from . import new_plies, repair_shape_tools, setup_tools, shape_tools, specialists, tool_list, wing_shape_tools
 from .planner import (Checked, Planned, _nullable, _quote_reason, _unread, _value_reasons, asked_back_reason, no_step_reason, decimal_points, plan_with, said_back,
                       shown_numbers)
 from .planner_kinds import _count, _first_error, _number, _step
@@ -353,6 +353,20 @@ class Made:
     ok: bool
     done: list[str] = field(default_factory=list)
     refused: list[dict[str, Any]] = field(default_factory=list)
+
+
+def laid(template: str, start: dict[str, Any], changes: list[tuple[dict[str, Any], str]], sentence: str) -> list[tuple[dict[str, Any], str]]:
+    """A repair's changes with every new ply's angle where the sentence gives them all one (`new_plies`): how many plies a change adds is
+    counted on the repair the changes before it make."""
+    if PAGES[template] != "repair":
+        return changes
+    out: list[tuple[dict[str, Any], str]] = []
+    for change, quote in changes:
+        if len(change.get("angles") or []) == 1:
+            before = repair_shape_tools.change_repair_shape(start, [c for c, _ in out]).repair if out else start
+            change = change | {"angles": new_plies.every_new_ply(before, change["action"], change.get("count"), change["angles"], sentence)}
+        out.append((change, quote))
+    return out
 
 
 def made_on(template: str, start: dict[str, Any], changes: list[dict[str, Any]], every: bool) -> Made:
@@ -714,6 +728,7 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
     if asked:
         out.question = asked
         return out
+    changes = laid(template, start, changes, sentence)
     made_changes = [c for c, _ in changes if as_it_is(c, shape) is None]
     if made_changes:
         made = made_on(template, start, made_changes, every)
