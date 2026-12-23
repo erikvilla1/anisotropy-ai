@@ -31,6 +31,9 @@ from anisotropy_api.result_questions import _height
     ("a 1½ in wide strip", "a 1.5 in wide strip"),
     ('a hole of 3/8"', 'a hole of 0.375"'),
     ("at x = 20 in / 2", "at x = 10 in"),
+    ("a CTE of 5×10⁻⁶ /°C", "a CTE of 5×10^-6 /°C"),
+    ("E = 1.2 x 10⁷ psi", "E = 1.2 x 10^7 psi"),
+    ("a CTE of 1.3x10-6 in/in°F", "a CTE of 1.3x10^-6 in/in°F"),
 ])
 def test_a_number_is_closed_up_into_one_that_reads_one_way(written, read):
     assert whole_numbers(written) == read
@@ -38,7 +41,7 @@ def test_a_number_is_closed_up_into_one_that_reads_one_way(written, read):
 
 @pytest.mark.parametrize("sentence", [
     "a 1/3 in hole", "lay it up 0/90 in the first bay", "use [0/90/45] and [45/-45]s", "at 2 500 N loads", "make step 2 150 mm", "each step 2 mm, step 3 1/3 in","100 mm/4 plies",
-    "at z = h/4", "plies 2 and 3 200 mm long", "the date is 22/12",
+    "at z = h/4", "a pattern of 3 x 10-12 mm holes", "plies 2 and 3 200 mm long", "the date is 22/12",
 ])
 def test_what_is_not_one_number_is_left_as_written(sentence):
     assert whole_numbers(sentence) == sentence
@@ -52,7 +55,8 @@ def test_a_count_or_a_things_number_before_a_fraction_stays_its_own():
 
 @pytest.mark.parametrize(("written", "name"), [
     ("N/mm²", "MPa"), ("N/mm2", "MPa"), ("N/mm^2", "MPa"), ("kN/mm²", "GPa"), ("N/m²", "Pa"), ("kN/m2", "kPa"), ("kN per square metre", "kPa"),
-    ("kilogram-force", "kgf"), ("atmospheres", "atm"), ("kips", "kip"), ("MN", "MN"), ("mN", None), ("mPa", None), ("N/mm", "N/mm"), ("kN/m", "kN/m"),
+    ("kilogram-force", "kgf"), ("atmospheres", "atm"), ("kips", "kip"), ("MN", "MN"), ("mN", None), ("mPa", None), ("per °F", "1/degF"), ("in/in°F", "1/degF"), ("x 10^-6 in/in/°F", "1e-6/degF"), ("in/in per deg F", "1/degF"), ("µε/°C", "1e-6/degC"),
+    ("microstrain per °C", "1e-6/degC"), ("mm/mm/°C", "1/degC"), ("in", "in"), ("N/mm", "N/mm"), ("kN/m", "kN/m"),
 ])
 def test_a_unit_is_read_by_its_own_name(written, name):
     """A force over an area is the pressure it is by definition; a force over a length stays one; a milli is never read as a mega."""

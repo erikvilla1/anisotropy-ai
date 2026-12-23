@@ -537,3 +537,34 @@ test("the adherends' shear through their thickness and a range of bondlines: bot
   expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("a temperature change beside the load: its own part of the stress, each way's limit, and the fields it is stated in", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const COOLED = read("example-cooled"), ALONE = read("example-cooled-alone");
+  const sent = await playJoints(page, () => null, (body) => {
+    const joint = body.joint as { temperature?: { service?: number }; applied?: { load?: number } } | undefined;
+    return joint?.temperature?.service === undefined ? LOADED : joint.applied?.load === undefined ? ALONE : COOLED;
+  });
+  await page.goto("/workspace/joint");
+  await expect(page.getByTestId("joint-headline")).toBeVisible();
+  await expect(page.getByTestId("joint-temperature")).toHaveCount(0);
+  await page.getByTestId("joint-adherends-load-in-thermal-expansion").fill("2e-6");
+  await page.getByTestId("joint-adherends-load-out-thermal-expansion").fill("9e-6");
+  await page.getByTestId("joint-temperature-cure").fill("120");
+  await expect(page.getByTestId("joint-temperature-change")).toHaveCount(0);
+  await page.getByTestId("joint-temperature-service").fill("-20");
+  await expect.poll(() => sent.at(-1)?.joint?.temperature).toEqual({ cure: 120, service: -20 });
+  expect((sent.at(-1)?.joint?.adherends as { load_out: object }).load_out).toMatchObject({ thermal_expansion: 9e-6 });
+  await expect(page.getByTestId("joint-temperature")).toContainText("The cooling of 140 °C, from 120 to −20 °C, puts 11.72 MPa in the adhesive with no load");
+  await expect(page.getByTestId("joint-temperature")).toContainText("345.1 N/mm in tension and 172 N/mm in compression");
+  await expect(page.getByTestId("joint-chart").locator("[data-part=temperature]")).toHaveCount(1);
+  await expect(page.getByTestId("joint-basis-load")).toHaveText("Under the load and the change");
+  // with no load the change's own stress is shown, and nothing is drawn beside it
+  await page.getByTestId("joint-applied-load").fill("");
+  await expect(page.getByTestId("joint-headline")).toContainText("After the temperature change, the adhesive's elastic limit is 345.1 N/mm in tension");
+  await expect(page.getByTestId("joint-basis-load")).toHaveText("After the temperature change");
+  await expect(page.getByTestId("joint-chart").locator("[data-part=temperature]")).toHaveCount(0);
+  expect(bannedIn(await page.getByTestId("joint-stage").innerText())).toEqual([]);
+  expect(errors).toEqual([]);
+});

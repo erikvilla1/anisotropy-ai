@@ -20,6 +20,10 @@ the lag over the adhesive's own flexibility, the slip over its value at the yiel
 equation above in the strain's place with the lambda of `step_constants`. A step is solved in h, and joined to the next in the
 adhesive's own strain, which runs on from one step to the next.
 
+After a temperature change (`Step.mismatch`) the outer adherend's share of the load has a part that no load brings, and the equations are
+the same. The load is then raised from a bond strained by the temperature alone, which must leave it elastic: a bond that the temperature
+has yielded gives some of that back where the load strains it the other way, which this does not follow.
+
 The load is found for the largest strain, not the strain for the load: past its yield the load of a short lap stops rising while its
 strain goes on. The largest strain is raised from the elastic limit to the strain wanted, the boundary that holds it found on the way.
 The stress and the strain are those of a load that only rises: nothing is said of what is left when it is taken off. Not covered:
@@ -241,14 +245,15 @@ class _System:
     def __init__(self, steps: list[Step], adhesive: Adhesive):
         self.steps, self.adhesive = steps, adhesive
         lam, share = np.array([step_constants(step, adhesive, 1.0) for step in steps]).T
-        self.share, self.weight = share, 1 / lam  # the outer adherend's share of the load, and its force for one unit of slope
+        self.rest = np.array([step_constants(step, adhesive, 0.0)[1] for step in steps]) / adhesive.strength  # what the temperature change alone brings
+        self.share, self.weight = share - self.rest * adhesive.strength, 1 / lam  # the outer adherend's share of the load, and its force for one unit of slope
         self.lags = [_lag(step, adhesive) for step in steps]
         self.lengths = lam * np.array([step.length_m for step in steps])
 
     def residual(self, g: np.ndarray, load: float) -> tuple[np.ndarray, list[_Span]]:
         spans = [_span(_slip(float(g[k]), self.lags[k]), _slip(float(g[k + 1]), self.lags[k]), float(length)) for k, length in enumerate(self.lengths)]
-        begin = self.share * load + self.weight * np.array([span.slope_a for span in spans])
-        finish = self.share * load + self.weight * np.array([span.slope_b for span in spans])
+        begin = self.rest + self.share * load + self.weight * np.array([span.slope_a for span in spans])
+        finish = self.rest + self.share * load + self.weight * np.array([span.slope_b for span in spans])
         return np.concatenate([begin, [load]]) - np.concatenate([[0.0], finish]), spans
 
     def matrix(self, spans: list[_Span]) -> np.ndarray:
@@ -327,7 +332,10 @@ def _at_yield(steps: list[Step], adhesive: Adhesive, sign: float) -> tuple[_Syst
         raise ValueError("A lap with a layer in series under its adhesive is not worked past the adhesive's yield")
     unit = step_lap(steps, adhesive, sign)
     limit = elastic_limit_load(unit) * sign
-    ends = unit.shear_at_ends * abs(limit) / adhesive.strength
+    if any(step.mismatch for step in steps):  # the stress is not in proportion to the load
+        ends = step_lap(steps, adhesive, limit).shear_at_ends / adhesive.strength
+    else:
+        ends = unit.shear_at_ends * abs(limit) / adhesive.strength
     system = _System(list(steps), adhesive)
     g = np.concatenate([[ends[0, 0]], ends[:, 1]])
     g = g / np.abs(g).max()

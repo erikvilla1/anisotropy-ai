@@ -175,6 +175,12 @@ def test_the_pages_fixtures_are_what_the_api_answers_today():
     # and with its laminates' transverse shear moduli, over a range of bondline thicknesses, and that range alone (amendment 23)
     thick = {side: {**row, "transverse_shear_modulus": {"load_in": 4000, "load_out": 3500}[side]} for side, row in example["adherends"].items()}
     cases += [("example-transverse", {**example, "adherends": thick, "bondline": {"from": 0.05, "to": 1}}), ("example-bondlines", {**example, "bondline": {"from": 0.05, "to": 1}})]
+    # and with laminates that differ, cooled from its cure: under its load, with none and a plastic strain, and past the film's limit (amendment 24)
+    laid = {**{key: value for key, value in example.items() if key != "applied"}, "adherends": {side: {**row, "modulus": {"load_in": 90000, "load_out": 45000}[side],
+            "thermal_expansion": {"load_in": 2e-6, "load_out": 9e-6}[side]} for side, row in example["adherends"].items()}}
+    cases += [("example-cooled", {**laid, "applied": {"load": 250}, "temperature": {"cure": 120, "service": -20}}),
+              ("example-cooled-alone", {**laid, "adhesives": [{**example["adhesives"][0], "plastic_strain": 0.12}], "temperature": {"cure": 120, "service": -20}}),
+              ("example-cooled-past", {**laid, "applied": {"load": 250}, "temperature": {"change": -600}})]
     for name, joint in cases:
         stored = json.loads((root / "tests" / "fixtures" / "joint" / f"{name}.json").read_text(encoding="utf-8"))
         body = client.post(ENDPOINT, json={"joint": joint}).json()

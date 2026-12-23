@@ -33,11 +33,24 @@ def _divided(top: Decimal, bottom: Decimal) -> str | None:
     return _plain_digits(value) if value == round(value, 6) else None
 
 
+# a power of ten in raised figures ("5×10⁻⁶"), and one whose raised figures came down to the line when it was pasted ("5x10-6 in/in/°F"), read
+# only before a strain or a "per", where "10-6" is no range
+_RAISED = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
+_RAISED_POWER = re.compile(r"(?<=\d)(\s*[x×*·]\s*10)([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]{1,2})")
+_FALLEN_POWER = re.compile(r"(?<=\d)(\s*[x×*·]\s*10)\s?([-−]\d{1,2})(?=\s*(?:/\s*(?:°|º|deg|[CFK]\b)|per\s|(?:in|mm|cm|m)\.?\s*/\s*(?:in|mm|cm|m)\b|strain|1\s*/))")
+
+
+def powers_of_ten(sentence: str) -> str:
+    """The sentence with every power of ten written one way, "5x10^-6", which `number_of` reads as one number with what it multiplies."""
+    out = _RAISED_POWER.sub(lambda m: f"{m[1]}^{m[2].translate(_RAISED)}", sentence)
+    return _FALLEN_POWER.sub(lambda m: f"{m[1]}^{m[2].replace('−', '-')}", out)
+
+
 def whole_numbers(sentence: str, fractions: bool = True) -> str:
-    """The sentence with a number's thousands closed up ("1 500 Pa" as "1500 Pa") and, with `fractions`, a fraction of a unit or a length
+    """The sentence with a power of ten written one way (`powers_of_ten`), a number's thousands closed up ("1 500 Pa" as "1500 Pa") and, with `fractions`, a fraction of a unit or a length
     divided by a count worked out where it ends ("1 1/2 kN" as "1.5 kN", "20 in / 2" as "10 in"): what every planner's model is shown and
     what its checks read, so a value is read whole or not at all (ADR-0139 amendment 9). A fraction that does not end stays as written."""
-    out = _SPACED.sub(lambda m: re.sub(_GAP, "", m.group(1)), sentence)
+    out = _SPACED.sub(lambda m: re.sub(_GAP, "", m.group(1)), powers_of_ten(sentence))
     if not fractions:
         return out
 
