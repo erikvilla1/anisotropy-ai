@@ -111,7 +111,7 @@ def test_a_design_that_asks_no_layup_back_or_whose_plan_asks_it_already_gets_no_
 def test_walls_asked_for_thicker_are_asked_for_their_layup_and_offered_a_design(question):
     out = checked(plan(question=question), "make the skins a bit thicker", "product-wing", page_setup("product-wing"))
     assert out.question == ("Thicker or thinner alone does not say which plies change. What layup do you want there, or should one be designed "
-                            "for the loads, to a strength ratio and a most number of plies you give?")
+                            "for the loads, to a strength ratio and a maximum number of plies you give?")
     assert out.steps == []
 
 
@@ -123,7 +123,7 @@ def test_a_question_that_asks_for_the_layup_or_for_something_else_stays_the_mode
 
 
 THICKER_ASKED = ("Thicker or thinner alone does not say which plies change. What layup do you want there, or should one be designed for the "
-                 "loads, to a strength ratio and a most number of plies you give?")
+                 "loads, to a strength ratio and a maximum number of plies you give?")
 
 
 def test_a_stage_with_no_design_offers_none_and_one_with_no_layup_keeps_the_models_question():

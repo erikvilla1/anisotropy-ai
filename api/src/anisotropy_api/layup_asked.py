@@ -22,5 +22,5 @@ def thicker_question(sentence: str, question: str, designs: bool = True) -> str 
     plain, asked = _plain(sentence), _plain(question)
     if not THICKER.search(plain) or LAYUP_BRACKET.search(plain) or not HOW_THICK.search(asked) or ASKS_ELSE.search(asked):
         return None
-    designed = ", or should one be designed for the loads, to a strength ratio and a most number of plies you give" if designs else ""
+    designed = ", or should one be designed for the loads, to a strength ratio and a maximum number of plies you give" if designs else ""
     return f"Thicker or thinner alone does not say which plies change. What layup do you want there{designed}?"
