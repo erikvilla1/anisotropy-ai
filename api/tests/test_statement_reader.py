@@ -166,6 +166,13 @@ def test_a_side_given_in_its_own_right_and_as_a_multiple_is_one_size_when_the_tw
     assert "several" in codes(differ["fields"]["size"])
 
 
+def test_a_place_says_its_face_with_or_without_a_ply():
+    words = "Report it at A on the lower face and at B in ply 2"
+    shown = judged(words, places=[place("at A on the lower face", x="center", y="center", face="bottom"), place("at B in ply 2", ply="2", face="top")])
+    lines = [line["text"] for line in shown["fields"]["places"]["lines"]]
+    assert "at A on the lower face: x = center, y = center, bottom face" in lines and "at B in ply 2: top of ply 2" in lines
+
+
 def test_a_percentage_of_another_size_is_said_as_one():
     words = "a core of 60 % of the thickness in a panel 10 mm thick"
     shown = judged(words, sizes=[size("thickness", "60", "%", words, of="core", times_of="thickness"), size("thickness", "10", "mm", words)])

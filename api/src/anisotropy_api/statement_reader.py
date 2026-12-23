@@ -754,6 +754,8 @@ class _Judge:
                 at.append(f"{face}ply {entry['ply']}")
                 if number(entry["ply"]) is None or not writes(self.statement, entry["ply"]):
                     self.refuse(f"the place {entry['quote']!r}: the statement does not write ply {entry['ply']}")
+            elif face:
+                at.append("middle of the thickness" if entry["face"] == "middle" else f"{entry['face']} face")
             shown.line(f"{entry['quote']}{': ' + ', '.join(at) if at else ''}", entry["quote"])
             if entry["known"] == "figure":
                 shown.flag("place_in_figure", f"{entry['quote']} is marked only on a figure. Where is it?", "missing")

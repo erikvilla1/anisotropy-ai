@@ -6,6 +6,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 
 ### Added
 - A plate problem typed at the start box is first shown as it was read, before anything is solved (ADR-0233, proposed): the plate drawn with its supports, loads and 0° direction, its plies, and each field beside the words it came from, with what is assumed or missing marked and settled by a pick or in words. One Confirm sets the plate up, runs it and answers each question at its place.
+- A deflection asked at the plate's middle is answered once, a place is no longer taken for one whose number only begins alike (x = 1 for x = 10), and the card says the face a place names when it names no ply (ADR-0233).
 - A size given as a percentage of a thickness is said as one and worked out in length before it is used, and a side given both in its own right and as a multiple of the thickness is asked about only when the two differ (ADR-0232).
 - A plate or laminate problem stated in words can be read into its size, plies, 0° direction, supports, loads, units, places and questions, each with the words it came from and with what is assumed, missing or in doubt marked (ADR-0232, proposed): a new agent with one call, code that checks every quote and number, and a bank graded field by field.
 - A plate whose sizes carry their axes ("long (x)", "wide (y)") is drafted with each size on the side its axis names, and the step says why (ADR-0163 amendment 10, proposed); such a statement got no draft.
