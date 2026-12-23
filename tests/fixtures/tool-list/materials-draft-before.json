@@ -1,5 +1,5 @@
 {
- "about": "What the first draft's model was shown of its tools on main 189683c, before the tool list (ADR-0183 amendment 1): the view's tools and the answer's schema, with plates offered and without. api/tests/test_tool_group_materials.py holds the draft to it.",
+ "about": "What the first draft's model was shown of its tools on main 189683c, before the tool list (ADR-0183 amendment 1): the view's tools and the answer's schema, with plates offered and without. api/tests/test_tool_group_materials.py holds the draft to it. The words of a repair's steps are those since ADR-0136 amendment 9.",
  "tools": {
   "set": "Set a size to a value: size, value as written and its unit as written beside it.",
   "scale": "Make a size a share larger or smaller: size and either percent (the percentage as written, with grow true for longer, wider or bigger and false for shorter, narrower or smaller) or times (a multiple as written: a number, or double, twice, triple or half).",
@@ -8,9 +8,9 @@
   "add_rib": "A wing's rib added at a place along the half span: at, as written, with unit (a length from the root, or %).",
   "remove_rib": "A wing's rib taken away: rib, its number counted from the root (the root's is 1).",
   "move_rib": "A wing's rib moved: rib, and at (where to) or by (how far, signed), with unit.",
-  "add_steps": "Steps added to a repair: count; and angles for the new plies where the patch's plies are listed.",
+  "add_steps": "Steps added to a repair: count; and angles for the new plies where the patch's plies are listed, one angle alone where the sentence gives every ply the same one (\"all at 0 degrees\").",
   "remove_steps": "Steps taken away from a repair: count.",
-  "set_steps": "A repair's number of steps set: count.",
+  "set_steps": "A repair's number of steps set: count; and angles as for steps added, where that makes more steps than the template has.",
   "regroup": "The repair's plies regrouped so each step has count plies.",
   "regroup_steps": "The repair's plies regrouped into count steps."
  },

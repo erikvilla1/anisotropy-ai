@@ -35,7 +35,7 @@ from anisotropy_engine.units import UNIT_SYSTEMS
 from anisotropy_engine.wing.shape_changes import _in_length, length_unit
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
-from . import setup_tools, specialists, tool_list
+from . import new_plies, setup_tools, specialists, tool_list
 from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
@@ -1189,6 +1189,8 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
     for index, tool, typed, quote, asked in planned:
         try:
             if tool in REPAIR_CHANGES:
+                every = new_plies.every_new_ply(data, typed.action, typed.count, typed.angles, own)
+                typed = typed if every == typed.angles else typed.model_copy(update={"angles": tuple(every)})
                 preview = preview_repair_change(data, typed)  # the engine's change, read and worked by hand before and after
                 role = "Setup" if typed.quantity == "load" or typed.action == "describe" else "Geometry"
                 words = preview["words"] + "".join(f" ({note[:1].upper()}{note[1:]}.)" for note in said.get(index, []))
