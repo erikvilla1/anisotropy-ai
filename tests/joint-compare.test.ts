@@ -1,0 +1,102 @@
+/** One value of a joint compared at several, in words, a graph and a table (ADR-0184 amendment 32). The comparisons are the API's own, from
+ * `tests/fixtures/planner/joint-talk.json`; every number said is looked for in them. */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { runsWords } from "../lib/compare-view";
+import { EXAMPLE_JOINT, type JointTable } from "../lib/joint";
+import { compareAsked, jointCompareView, offersOverlap, readCompareAsk, type JointCompareAsk, type JointCompared, type JointComparison } from "../lib/joint-compare";
+import { shown } from "../lib/repair";
+import { bannedIn } from "../lib/studio-copy";
+
+type Kept = { joint: JointTable; comparison: JointComparison; engine_version: string };
+const TALK = JSON.parse(readFileSync("tests/fixtures/planner/joint-talk.json", "utf-8")) as { about: { comparison: Kept }; compared: { plan: { steps: { change: unknown }[] }; comparison: Kept } };
+const ASK: JointCompareAsk = { path: "steps.all.length", values: [], between: false, asks: "whole" };
+const kept = (from: Kept, ask: Partial<JointCompareAsk> = {}, change: (c: JointComparison) => void = () => undefined): JointCompared => {
+  const comparison = structuredClone(from.comparison);
+  change(comparison);
+  return { ask: { ...ASK, ...ask }, joint: from.joint, comparison, engine_version: from.engine_version };
+};
+const about = TALK.about.comparison, listedOnes = TALK.compared.comparison;
+
+test("the answer says where a longer overlap stops mattering, in the engine's own numbers", () => {
+  const view = jointCompareView(kept(about)), rows = about.comparison.rows;
+  assert.equal(view.lead, "Past 30 mm, a longer overlap hardly lowers the largest shear stress");
+  assert.equal(view.rest[0], "The adhesive stays elastic under your load at every value compared.");
+  assert.ok(view.second!.includes(`${shown(rows[1].adhesives[0].peak_shear!)} MPa at 30 mm and ${shown(rows[3].adhesives[0].peak_shear!)} MPa at 60 mm`), view.second!);
+  assert.ok(view.rest.some((line) => line.includes("creep")));
+  assert.ok(view.rest.at(-1)!.startsWith("You named no values, so these are round ones about yours, 40 mm."));
+  assert.deepEqual(bannedIn([view.lead, view.second, ...view.rest].join(" ")), []);
+});
+
+test("the table has a row for each value, the engineer's own marked, and every cell is the engine's", () => {
+  const { table } = jointCompareView(kept(about));
+  assert.deepEqual(table.head, ["Overlap, mm", "Largest shear, MPa", "Smallest, MPa", "Yields at, N/mm"]);
+  assert.deepEqual(table.rows.map((r) => r.own), [false, false, true, false]);
+  about.comparison.rows.forEach((r, k) => {
+    const [a] = r.adhesives;
+    assert.deepEqual(table.rows[k].cells, [`${shown(r.value, 6)}${r.current ? ", yours" : ""}`, shown(a.peak_shear!), shown(a.least_shear!), shown(a.elastic_limit_load!)]);
+  });
+});
+
+test("the graph draws the points the engine worked and marks the values compared", () => {
+  const graph = jointCompareView(kept(about)).graph!;
+  assert.equal(graph.series[0].points.length, about.comparison.line.length);
+  assert.deepEqual(graph.marks.map((m) => m.x), [20, 30, 40, 60]);
+  assert.equal(graph.limit?.value, 35);
+  assert.equal(graph.note, "MPa, at 300 N/mm");
+});
+
+test("values the engineer listed are not said to be ours, and a load asked about leads with the load", () => {
+  const view = jointCompareView(kept(listedOnes, { asks: "limit" }));
+  assert.ok(!view.rest.some((line) => line.includes("round ones")));
+  assert.ok(view.lead.includes("elastic limit load") && view.graph?.unit === "N/mm" && view.graph.limit === null, view.lead);
+});
+
+test("a load that takes the adhesive past its limit is said at the values it does", () => {
+  const view = jointCompareView(kept(about, {}, (c) => { c.rows[0].adhesives[0].elastic = false; c.rows[1].adhesives[0].elastic = false; }));
+  assert.equal(view.rest[0], "The adhesive stays elastic under your load at 40 and 60 mm, and not at 20 and 30 mm.");
+});
+
+test("a value that can't be worked keeps its row and its reason, and two adhesives are each said", () => {
+  const refused = jointCompareView(kept(about, {}, (c) => { c.rows[0] = { ...c.rows[0], refused: "The step is too short.", adhesives: [] }; }));
+  assert.ok(refused.rest.includes("20 mm can't be worked: The step is too short."));
+  assert.deepEqual(refused.table.rows[0].cells, ["20", "-", "-", "-"]);
+  const two = jointCompareView(kept(about, {}, (c) => {
+    c.adhesives = ["film", "paste"]; c.flat = [c.flat[0], { ...c.flat[0], peak_shear: null }];
+    for (const r of c.rows) r.adhesives = [r.adhesives[0], { ...r.adhesives[0], name: "paste" }];
+    for (const p of c.line) p.adhesives = [p.adhesives[0], p.adhesives[0]];
+  }));
+  assert.equal(two.graph?.series.length, 2);
+  assert.ok(two.rest.some((line) => line.startsWith("Film: past 30 mm")) && two.rest.some((line) => line.startsWith("Paste: the largest shear stress falls from")), two.rest.join("|"));
+  assert.equal(two.table.rows.length, 8);
+});
+
+test("how an answer runs is said as it is: falling, rising, best in between, or not at all", () => {
+  const run = (is: number[], better: "low" | "high" = "low") => runsWords("overlap", "mm", "peak", is.map((y, k) => ({ value: 10 * (k + 1), is: y })), "MPa", better, null);
+  assert.equal(run([30, 20, 10]), "The peak falls from 30 MPa at 10 mm to 10 MPa at 30 mm");
+  assert.equal(run([10, 20, 30]), "The peak rises from 10 MPa at 10 mm to 30 MPa at 30 mm");
+  assert.equal(run([30, 10, 20]), "The peak is lowest at 20 mm: 10 MPa");
+  assert.equal(run([10, 30, 20], "high"), "The peak is highest at 20 mm: 30 MPa");
+  assert.equal(run([10, 10]), "The overlap does not change the peak: 10 MPa at every one");
+});
+
+test("a question that names no value is read here, and everything else is left to the planner", () => {
+  const one = about.joint;
+  for (const [text, path] of [["How long should the overlap be?", "steps.all.length"], ["Would a longer overlap help?", "steps.all.length"], ["what overlap do I need", "steps.all.length"],
+    ["Would a thicker bondline help?", "adhesives.all.thickness"], ["How thick should the adhesive be?", "adhesives.all.thickness"], ["does a thinner glue make it worse?", "adhesives.all.thickness"]] as const) {
+    assert.equal(compareAsked(text, one)?.path, path, text);
+    assert.deepEqual(compareAsked(text, one)?.values, []);
+  }
+  assert.equal(compareAsked("How long should the overlap be so it does not yield?", one)?.asks, "limit");
+  for (const text of ["Which is better, 20 or 30 mm of overlap?", "make the overlap longer", "What is the largest shear stress?", "how thick is the bondline?", "Would a stiffer strap help?",
+    "How long should the overlap be, and what load does it fail at?"]) assert.equal(compareAsked(text, one), null, text);
+  assert.equal(compareAsked("How long should the overlap be?", EXAMPLE_JOINT), null); // four steps of their own: which one is meant is the planner's to ask
+  assert.ok(offersOverlap(one) && !offersOverlap(EXAMPLE_JOINT));
+  assert.equal(compareAsked("How long should the overlap be?", null)?.path, "steps.all.length");
+});
+
+test("a plan's step is read as it was planned, and anything else is not a comparison", () => {
+  assert.deepEqual(readCompareAsk(TALK.compared.plan.steps[0].change), { path: "steps.all.length", values: [20, 30, 60].map((value) => ({ value, unit: "mm" })), between: false, asks: "whole" });
+  for (const wrong of [null, { action: "check" }, { action: "compare", path: 3, values: [] }, { action: "compare", path: "steps.1.length", values: [{ value: "20" }] }]) assert.equal(readCompareAsk(wrong), null);
+});

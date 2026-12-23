@@ -104,6 +104,9 @@ function Values({ joint, engine, read }: { joint: JointTable; engine: string; re
     <p className="ac-rest">Worked by our joint solver, version {engine}.</p></>;
 }
 
+/** The values a joint's answer was worked with, folded under it. */
+export const jointValuesFold = (joint: JointTable, engine: string, read: string[] = []) => ({ title: "Values", testId: "joint-card-fold-values", body: <Values joint={joint} engine={engine} read={read} /> });
+
 function Working({ report, basis }: { report: JointReport; basis: JointBasis }) {
   return <>{report.adhesives.map((a, i) => {
     const work = jointWorking(report, basis, i);
@@ -138,7 +141,7 @@ export function JointAnswerCard({ worked, answers, prose, read = [], old, action
   if (prose?.lines.length && said[0]) said[0] = { ...said[0], rest: [...prose.lines, ...(prose.from ? [prose.from] : [])] };
   return (
     <AnswerCard testId="joint-card" answers={said} method={cardMethod(report)} figures={figures.length ? figures.map(draw) : null} old={old} actions={actions} folds={[
-      { title: "Values", testId: "joint-card-fold-values", body: <Values joint={joint} engine={worked.engine_version} read={read} /> },
+      jointValuesFold(joint, worked.engine_version, read),
       ...(report.adhesives.some((_, i) => jointWorking(report, basis, i)) ? [{ title: "Steps", testId: "joint-card-fold-steps", body: <Working report={report} basis={basis} /> }] : []),
       ...(answers.some((a) => a.said.asks === "stations" || a.form === "curve") ? [{ title: "Every value along the bond", testId: "joint-card-fold-stations", body: <StationsTable report={report} basis={basis} /> }] : []),
       { title: "Assumptions", testId: "joint-card-fold-assumptions", body: <><p>{JOINT_IS}</p><p>Not in it:</p><ul>{JOINT_LEAVES_OUT.map((line) => <li key={line}>{line}</li>)}</ul></> }]} />

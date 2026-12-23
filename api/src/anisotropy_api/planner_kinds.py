@@ -443,7 +443,7 @@ REPAIR_TOOLS = REPAIR.tools_offered()
 REPAIR_CHANGES = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.carries in REPAIR_ACTIONS and tool.name in REPAIR_TOOLS)
 REPAIR_RUNS = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.kind == "starts_run" and tool.name in REPAIR_TOOLS)
 REPAIR_REPORTED = ("answer", "plies")  # the page starts the plies' run (a job of minutes) and follows it; the server carries the rest
-REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "load", "load_unit", "cut_faces", "question", "form", "stated",
+REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "values", "load", "load_unit", "cut_faces", "question", "form", "stated",
                "choice", "table")
 # The three typed descriptions (ADR-0219): each is the engine's description of its own paths, read as a describe step's are.
 TYPED_DESCRIPTIONS = ("hold", "gauge", "weave")
@@ -638,7 +638,7 @@ def repair_schema() -> dict[str, Any]:
     schema = _schema(list(REPAIR_TOOLS), {
         "quantity": _nullable({"type": "string", "enum": [*SET_QUANTITIES, "steps"]}), "value": _nullable(text), "unit": _nullable(text),
         "count": _nullable(text), "angles": _nullable({"type": "array", "items": text}), "start": _nullable(text), "end": _nullable(text),
-        "load": _nullable(text), "load_unit": _nullable(text), "cut_faces": _nullable({"type": "string", "enum": list(CUT_FACES)}),
+        "values": {"type": "array", "items": text}, "load": _nullable(text), "load_unit": _nullable(text), "cut_faces": _nullable({"type": "string", "enum": list(CUT_FACES)}),
         "question": _nullable(text), "form": _nullable({"type": "string", "enum": list(ANSWER_FORMS)}), "stated": {"type": "array", "items": entry},
         "choice": _nullable({"type": "string", "enum": list(TYPED_CHOICES)}), "table": _nullable({"type": "string", "enum": list(TABLE_PATH_WORDS)})})
     # the cases first, as a coupon's (ADR-0144 amendments 5 and 7): the model says whether the sentence states several before a step
@@ -975,14 +975,20 @@ def _sweep(args: dict[str, Any], sentence: str) -> tuple[RepairSweep | None, lis
             reasons.append(reason)
         else:
             fields[name] = float(value)
-    for name, of in (("unit", "start"), ("load_unit", "load")):
+    if args.get("values"):
+        listed = [_number(value, sentence, "values") for value in args["values"]]
+        reasons += [reason for _, reason in listed if reason]
+        if not any(reason for _, reason in listed):
+            fields["values"] = tuple(float(value) for value, _ in listed)
+    for name, of in (("unit", "values" if "values" in fields else "start"), ("load_unit", "load")):
         unit, reason = _unit(args.get(name), sentence)
         if reason:
             reasons.append(reason)
         elif unit is not None:
             fields[name] = unit
         elif of in fields:
-            missing = _no_unit(Decimal(str(fields[of])), None, sentence)
+            last = fields[of][-1] if of == "values" else fields[of]  # the unit stands beside the last of a list: "8, 10 and 15 mm"
+            missing = _no_unit(Decimal(str(last)), None, sentence)
             if missing:
                 reasons.append(missing)
     if reasons:
@@ -1001,6 +1007,9 @@ def _sweep_line(sweep: RepairSweep, repair: dict[str, Any]) -> str:
     line = f"Sweep {STEPS_WORDS if sweep.quantity == 'steps' else QUANTITIES[sweep.quantity][3]}"
     if sweep.start is not None:
         line += f" from {written(sweep.start)} to {written(sweep.end)} {sweep.unit or system[QUANTITIES[sweep.quantity][2]][1]}"
+    if sweep.values is not None:
+        listed = [written(value) for value in sweep.values]
+        line += f" at {', '.join(listed[:-1])}{' and ' if len(listed) > 1 else ''}{listed[-1]} {sweep.unit or system[QUANTITIES[sweep.quantity][2]][1]}"
     if sweep.load is not None:
         line += f", picking by its rule the smallest repair whose adhesive is still elastic at {written(sweep.load)} {sweep.load_unit or system['N'][1]}"
     return line
@@ -1156,7 +1165,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
             refuse("a change or a sweep after the solve, the bond or the plies' run would not be in it: they come first")
             continue
         if tool == "use_pick":
-            given = [name for name in ("value", "unit", "count", "angles", "start", "end", "load", "load_unit") if args.get(name) not in (None, [], "")]
+            given = [name for name in ("value", "unit", "count", "angles", "start", "end", "values", "load", "load_unit") if args.get(name) not in (None, [], "")]
             last = planned[-1] if planned else None
             if given:
                 refuse(f"the pick is the sweep's own: use_pick takes no value, and this one gives {', '.join(given)}")
@@ -1273,7 +1282,7 @@ def make_repair_plan(assistant: Any, sentence: str, repair: dict[str, Any], call
 # ===================================================================================================== what each kind reports and keeps
 
 # a coupon's and a plate's are `planner.REPORTED`; a joint's, its answers (`joint_planner.JOINT_REPORTED`, which imports this module)
-REPORTED = {"wing": WING_REPORTED, "repair": REPAIR_REPORTED, "joint": ("answer", "check")}
+REPORTED = {"wing": WING_REPORTED, "repair": REPAIR_REPORTED, "joint": ("answer", "compare", "check")}
 
 
 def run_summary(tool: str, answer: dict[str, Any]) -> dict[str, Any]:

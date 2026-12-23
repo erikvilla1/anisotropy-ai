@@ -52,7 +52,7 @@ def step(tool: str, quote: str, **given) -> dict:
     # an answer says what its question asks for (amendment 15): the largest shear stress unless a test says another
     asks = given.get("asks", "peak" if tool == "answer" else None)
     return {"tool": tool, "args": {"stated": given.get("stated", []), "whole": given.get("whole"), "question": given.get("question"), "asks": asks,
-                                   "form": given.get("form")},
+                                   "form": given.get("form"), "between": given.get("between")},
             "quote": quote}
 
 
@@ -539,10 +539,63 @@ def test_a_check_asks_no_question_is_planned_once_and_a_description_cannot_state
     assert not asking.ok and "a check asks no question" in asking.reasons[0]
     misplaced = checked(plan(step("describe", "20 mm wide", stated=[said("solid.width", "20", "mm")])), CHECK_ASK)
     assert not misplaced.ok and "is not a path a description states" in misplaced.reasons[0]
-    assert jp.JOINT_REPORTED == ("answer", "check") and "check" in jp.JOINT_TOOLS
+    assert jp.JOINT_REPORTED == ("answer", "compare", "check") and "check" in jp.JOINT_TOOLS
     shown = jp.joint_view(CHECK_ASK, held())
     assert {"solid.width", "solid.poisson_adhesive"} <= {path["path"] for path in shown["paths"]}
-    assert [tool["name"] for tool in shown["tools"]] == ["describe", "answer", "check"]
+    assert [tool["name"] for tool in shown["tools"]] == ["describe", "answer", "compare", "check"]
+
+
+# ------------------------------------------------------------------------- one input compared at several values (amendment 32)
+
+def length_of(step_number: object, *values: str, unit: str = "mm") -> list[dict]:
+    return [said(f"steps.{step_number}.length", value, unit) for value in values]
+
+
+def test_a_comparison_keeps_the_values_as_written_and_shows_every_value_it_works():
+    ask = "Which length of step 2 is better, 8, 15 or 20 mm?"
+    out = checked(plan(step("compare", ask, stated=length_of(2, "8", "15", "20"), question=ask, asks="limit")), ask)
+    assert out.ok, out.reasons
+    only, = out.steps
+    assert (only["tool"], only["role"], only["question"]) == ("compare", "Solver", ask)
+    assert only["line"] == "Compare the length of step 2 at 8, 12, 15 and 20 mm"
+    assert only["change"] == {"action": "compare", "path": "steps.2.length", "values": [{"value": v, "unit": "mm"} for v in (8.0, 15.0, 20.0)], "between": False, "asks": "limit"}
+
+
+def test_a_comparison_that_names_no_value_has_none_and_the_engine_looks_about_the_joints_own():
+    ask = "What would a thicker bondline do?"
+    out = checked(plan(step("compare", ask, stated=[said("adhesives.1.thickness", "")], question=ask)), ask)
+    assert out.ok and out.steps[0]["change"]["values"] == [] and out.steps[0]["line"].endswith("mm, values about its own"), out.reasons
+    range_ask = "How does the peak change with step 1 from 0.4 to 1 in?"
+    ranged = checked(plan(step("compare", range_ask, stated=length_of(1, "0.4", "1", unit="in"), question="How does the peak change?", between=True)), range_ask)
+    assert ranged.ok and ranged.steps[0]["change"]["between"] is True and "10.16 (0.4 in)" in ranged.steps[0]["line"], ranged.reasons
+
+
+def test_a_comparison_of_a_joint_stated_in_the_same_sentence_is_worked_on_that_joint():
+    ask = "make step 1 10 mm long, then compare loads of 100 and 200 N/mm"
+    out = checked(plan(step("describe", "make step 1 10 mm long", stated=length_of(1, "10")),
+                       step("compare", "compare loads of 100 and 200 N/mm", stated=[said("applied.load", "100", "N/mm"), said("applied.load", "200", "N/mm")], question="How do they compare?")), ask)
+    assert out.ok and out.steps[1]["line"] == "Compare the load at 100, 150 and 200 N/mm", out.reasons
+
+
+@pytest.mark.parametrize(("ask", "given", "reason"), [
+    ("compare steps of 8 and 15 mm", {"stated": length_of(1, "8", "16")}, "16 is not a number the sentence writes"),
+    ("compare 8 mm in step 1 and 15 mm in step 2", {"stated": [*length_of(1, "8"), *length_of(2, "15")]}, "every entry of its stated has the same path"),
+    ("compare one step with two", {"stated": [said("steps.count", "one")]}, "is not a value a comparison varies"),
+    ("compare a third step of 8 or 15 mm", {"stated": length_of(3, "8", "15")}, "step 3 is not one of them"),
+    ("compare steps from 8 mm", {"stated": length_of(1, "8"), "between": True}, "between its two ends"),
+    ("compare the steps at 12 mm", {"stated": length_of(1, "12")}, "two different values"),
+    ("compare the steps", {"stated": []}, "varies one value of the joint")])
+def test_a_comparison_the_sentence_does_not_carry_is_refused_with_the_reason(ask, given, reason):
+    out = checked(plan(step("compare", ask, question="Which is better?", **given)), ask)
+    assert not out.ok and reason in " ".join(out.reasons), out.reasons
+
+
+def test_a_comparison_asks_its_question_and_stands_after_the_description():
+    ask = "compare steps of 8 and 15 mm"
+    unasked = checked(plan(step("compare", ask, stated=length_of(1, "8", "15"))), ask)
+    assert not unasked.ok and "names the question it answers" in unasked.reasons[0]
+    late = checked(plan(step("compare", ask, stated=length_of(1, "8", "15"), question="Which is better?"), step("describe", ask, stated=length_of(1, "8"))), ask)
+    assert not late.ok and "before any answer, comparison or check" in late.reasons[0]
 
 
 # ------------------------------------------------------------------------------------------- the routes
@@ -670,6 +723,7 @@ def test_a_conversation_asks_for_what_is_missing_then_answers_changes_explains_a
     change, a why, and the check, each planned on the joint the last one left."""
     client = joints_api.client
     quote, why = "An aluminium strap is bonded to an aluminium plate over an overlap of 40 mm", "Why is the shear stress highest at the ends of the bond?"
+    across = "Which overlap is better, 20, 30 or 60 mm?"
     peak = step("answer", "What is the largest shear stress?", question="What is the largest shear stress?", form="number")
     whole = f"{TALK_ASK}. 0.2 mm"  # as the page joins an answer to the sentence it completes
     turns = [
@@ -677,6 +731,7 @@ def test_a_conversation_asks_for_what_is_missing_then_answers_changes_explains_a
         ("stated", whole, [plan(step("describe", quote, stated=[*TALK, said("adhesives.1.thickness", "0.2", "mm")], whole=True), peak)]),
         ("changed", "make the overlap 50 mm", [plan(step("describe", "make the overlap 50 mm", stated=[said("steps.1.length", "50", "mm")]))]),
         ("why", why, [plan(step("answer", why, question=why, form="explanation"))]),
+        ("compared", across, [plan(step("compare", across, stated=length_of("all", "20", "30", "60"), question="Which overlap is better?"))]),
     ]
     joint: dict = {}
     talk = {}
@@ -695,6 +750,13 @@ def test_a_conversation_asks_for_what_is_missing_then_answers_changes_explains_a
         assert done.json()["report"] == joint_report(joint_from_dict(joint)), "every number is the engine's own"
     assert talk["changed"]["approved"]["joint"]["steps"] == [{"length": 50, "load_in_thickness": 3, "load_out_thickness": 3}]
     assert talk["why"]["plan"]["steps"][0]["change"] == {"asks": "peak", "form": "explanation"}
+    # a comparison is the page's own run on the joint the plan left; with no value named it needs no plan (amendment 32)
+    change = talk["compared"]["plan"]["steps"][0]["change"]
+    for name, on, ask in (("compared", joint, {key: change[key] for key in ("path", "values", "between")}), ("about", talk["stated"]["approved"]["joint"], {"path": "steps.all.length"})):
+        found = client.post("/v1/joints/compare", json={"joint": on, **ask})
+        assert found.status_code == 200, found.text
+        talk.setdefault(name, {})["comparison"] = {**found.json(), "run_id": None}
+    assert [row["value"] for row in talk["compared"]["comparison"]["comparison"]["rows"]] == [20, 30, 50, 60]
     contract("joint-talk.json", talk)
 
 

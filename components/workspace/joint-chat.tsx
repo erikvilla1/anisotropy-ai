@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Grid3x3, MessagesSquare } from "lucide-react";
 import { takeHandoff } from "@/lib/handoff";
-import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, noPlanner, readJointPlan, StudioError,
+import { MAX_MESSAGE, approveJointPlan, askJointPlan, assistantInfo, compareJoint, noPlanner, readJointPlan, StudioError,
   type AssistantInfo, type Plan } from "@/lib/studio-api";
 import { approvedOnward, currentStage, jointRequests, movesOn, noStages, type AgentRequest } from "@/lib/agent-requests";
 import { lastStopped } from "@/lib/worked-with";
 import { StageCard } from "./stage-card";
 import { JOINT_OPENED, jointAnswer, jointHelp, routeJointAsk, type JointQuestion, type JointSaid } from "@/lib/joint-chat";
 import { CHECK_ASK, checkNeeds, formOf, formSaid, jointWorked, NO_JOINT, peaksAtEnd, STATE_IT, stillWorked, type JointForm, type JointWorked } from "@/lib/joint-card";
+import { compareAsked, offersOverlap, OVERLAP_ASK, type JointCompareAsk, type JointCompared } from "@/lib/joint-compare";
 import { jointSent } from "@/lib/joint";
 import { newKindFlow, type KindFlow, type PlanAnswer } from "@/lib/plan-kinds";
 import { showModel, showsChat } from "@/lib/work-view";
@@ -18,7 +19,7 @@ import { tabStorage } from "@/components/studio/project-context";
 import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
 import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { JointAnswerCard, type JointCardAnswer } from "./joint-answer-card";
-import { askAtPlace, JointPlanCard, JointTalkCard } from "./joint-plan";
+import { askAtPlace, JointCompareCard, JointPlanCard, JointTalkCard } from "./joint-plan";
 import { Doing, explained, OldAnswer } from "./talk-parts";
 import { useJoint } from "./joint-context";
 import { useNewest } from "./use-newest";
@@ -32,6 +33,8 @@ type Entry =
   | { id: number; role: "plan"; said: string; flow: KindFlow; talk?: boolean }
   /** answers given in the conversation with what they were worked with (amendment 31), drawn from that whatever the joint is now */
   | { id: number; role: "card"; answers: JointCardAnswer[]; worked: JointWorked; prose?: PlanAnswer["prose"] }
+  /** one value of the joint compared at several, asked with no value in it and worked here (amendment 32) */
+  | { id: number; role: "compared"; compared: JointCompared }
   /** values asked for by the page itself, for the sentence `ask` the next message completes */
   | { id: number; role: "ask"; ask: string; text: string }
   /** a sentence worked as stages of agents (ADR-0191 amendment 11): the request as the API holds it, each working stage's plan as the
@@ -44,7 +47,7 @@ type Entry =
 function entryBack(e: Entry): Entry | null {
   if (e.role === "plan") return { ...e, flow: flowBack(e.flow, "joint") };
   if (e.role === "request") return { ...e, flows: flowsBack(e.flows, "joint") };
-  return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "ask" ? e : null;
+  return e.role === "user" || e.role === "assistant" || e.role === "problem" || e.role === "card" || e.role === "compared" || e.role === "ask" ? e : null;
 }
 
 /** The question answered last before an entry, and what was said: a change stated alone is answered for the question it follows. */
@@ -142,9 +145,27 @@ export function JointChat() {
     const asking = planAsking.current; // a plan's question back is answered by this message
     planAsking.current = null;
     if (planner && asking) { void planFor(message, `${asking.replace(/[.\s]+$/, "")}. ${message}`); return; }
+    if (askedToCompare(message)) return;
     const ask = routeJointAsk(message, planner);
     if (ask.route === "joint-plan") { void planFor(message, message); return; }
     answerHere(message);
+  }
+
+  /** A question of how long or how thick something should be that names no value: the joint is worked at values about its own, with no
+   * plan to make. Nothing the page holds changes. */
+  function askedToCompare(message: string): boolean {
+    const ask = compareAsked(message, empty ? null : live.current.joint);
+    if (!ask) return false;
+    setEntries((list) => [...list, { id: nextId(), role: "user", text: message }, ...(empty ? [{ id: nextId(), role: "assistant" as const, said: NO_JOINT }] : [])]);
+    if (!empty) compare(ask);
+    return true;
+  }
+  function compare(ask: JointCompareAsk) {
+    setPlacing("Working the joint at each value");
+    void compareJoint(apiBaseUrl, live.current.joint, ask)
+      .then((compared): Entry => ({ id: nextId(), role: "compared", compared }))
+      .catch((error: unknown): Entry => ({ id: nextId(), role: "problem", title: "Not compared", text: error instanceof StudioError ? error.message : "The comparison could not be worked. Try again." }))
+      .then((entry) => { setPlacing(null); setEntries((list) => [...list, entry]); });
   }
 
   /** A message answered by the page's own patterns; a question at a place, by the engine at that place. */
@@ -383,9 +404,12 @@ export function JointChat() {
   // what can be asked next of the answer that stands: a check by a 3D model, where a model reads the values it needs, and why
   const last = entries.at(-1), lastAnswers = last?.role === "card" ? last.answers.map((a) => a.said.asks) : last?.role === "plan" && last.talk ? Object.values(last.flow.answers).filter((a) => a.state === "done").map((a) => a.asks) : [];
   const lastWorked = last?.role === "card" ? last.worked : last?.role === "plan" ? last.flow.worked : null;
-  const stands = !!lastWorked && lastAnswers.length > 0 && stillWorked(lastWorked, joint), reads = !!model?.proposes && !plannerOff.current;
+  const lastCompared = last?.role === "compared" ? last.compared : last?.role === "plan" && last.talk ? Object.values(last.flow.answers).findLast((a) => a.compared)?.compared ?? null : null;
+  const alike = !!lastCompared && JSON.stringify(lastCompared.joint) === JSON.stringify(joint);
+  const stands = alike || !!lastWorked && lastAnswers.length > 0 && stillWorked(lastWorked, joint), reads = !!model?.proposes && !plannerOff.current;
   const next3d = stands && reads && joint.applied?.shear === undefined && !joint.temperature && !Object.values(last?.role === "plan" ? last.flow.answers : {}).some((a) => a.beside);
-  const nextWhy = stands && reads && lastAnswers.some((a) => a === "peak" || a === "whole") && peaksAtEnd(lastWorked) && !(last?.role === "card" && last.answers.some((a) => a.form === "explanation")) && !(last?.role === "plan" && Object.values(last.flow.answers).some((a) => a.form === "explanation"));
+  const nextLong = stands && !lastCompared?.ask.path.endsWith(".length") && offersOverlap(joint);
+  const nextWhy = stands && reads && lastAnswers.some((a) => a === "peak" || a === "whole") && !!lastWorked && peaksAtEnd(lastWorked) && !(last?.role === "card" && last.answers.some((a) => a.form === "explanation")) && !(last?.role === "plan" && Object.values(last.flow.answers).some((a) => a.form === "explanation"));
   return (
     <div className="wing-chat repair-chat" data-testid="joint-chat" ref={talk}>
       {entries.length || planning || placing ? (
@@ -399,11 +423,13 @@ export function JointChat() {
                 <div>
                   {e.role === "card" ? (
                     <JointAnswerCard worked={e.worked} answers={e.answers} prose={e.prose} old={stillWorked(e.worked, joint) ? undefined : <OldAnswer what="joint" onAgain={() => again(e.answers)} />} />
+                  ) : e.role === "compared" ? (
+                    <JointCompareCard compared={e.compared} onAgain={compare} />
                   ) : e.role === "ask" ? (
                     <div className="ac-ask"><p data-testid="plan-question">{keepUnits(e.text)}</p></div>
                   ) : e.role === "plan" && e.talk ? (
                     <JointTalkCard flow={e.flow} last={answeredBefore(entries, e.id)} onFlow={(change) => updateFlow(e.id, change)} onApprove={() => void approve(e.id)} onEdit={() => edit(e.id, e.flow.plan.ask)}
-                      onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerHere(e.said)} onUndo={() => { if (e.flow.before) replace(e.flow.before); }} onAgain={again} />
+                      onPlanAgain={() => void planFor(null, e.flow.plan.ask)} onUsual={() => answerHere(e.said)} onUndo={() => { if (e.flow.before) replace(e.flow.before); }} onAgain={again} onCompare={compare} />
                   ) : e.role === "request" ? (
                     <StageCard request={e.request} problem={e.problem} approved={e.approved} changing={changing?.id === e.id ? changing.n : null} onKeep={() => setChanging(null)}
                       planOf={(stage) => (e.flows[stage.n] ? (
@@ -437,11 +463,12 @@ export function JointChat() {
           <p><button type="button" className="ac-link" onClick={fromExample} data-testid="joint-example-chat">Start from an example</button></p></div>
       ) : null}
       <div className="chat-foot">
-        {next3d || nextWhy ? (
+        {next3d || nextWhy || nextLong ? (
           <div className="ac-next" data-testid="joint-next">
             {next3d ? <button type="button" className="ac-next-first" onClick={askCheck} data-testid="joint-next-check"><Grid3x3 size={15} aria-hidden="true" /> Check with a 3D model</button> : null}
             <button type="button" onClick={showModel} data-testid="joint-next-fea">Show it in FEA</button>
             {nextWhy ? <button type="button" onClick={() => send("Why is the shear stress highest at the ends of the bond?")} data-testid="joint-next-why">Why is it highest at the ends?</button> : null}
+            {nextLong ? <button type="button" onClick={() => send(OVERLAP_ASK)} data-testid="joint-next-overlap">{OVERLAP_ASK}</button> : null}
           </div>
         ) : null}
         <form className="chat-composer chat-studio-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>

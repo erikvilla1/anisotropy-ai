@@ -188,6 +188,26 @@ def test_the_pages_fixtures_are_what_the_api_answers_today():
         assert close(stored["report"], body["report"]), f"{name}: run scripts/joint-fixtures.py again"
 
 
+# ---------------------------------------------------------------- one input compared at several values (ADR-0184 amendment 32)
+
+def test_a_joint_is_compared_at_several_values_as_the_engine_works_each_and_a_wrong_one_is_refused_in_its_words():
+    joint = json.loads((Path(__file__).parents[2] / "lib" / "joint-example.json").read_text(encoding="utf-8"))
+    ask = {"joint": joint, "path": "steps.2.length", "values": [{"value": 5}, {"value": 0.5, "unit": "in"}]}
+    done = client.post("/v1/joints/compare", json=ask)
+    assert done.status_code == 200, done.text
+    found = done.json()["comparison"]
+    assert done.json()["joint"] == joint and [row["value"] for row in found["rows"]] == [5, 8, 12.7]
+    for row in found["rows"]:
+        alone = {**joint, "steps": [{**one, "length": row["value"]} if k == 1 else one for k, one in enumerate(joint["steps"])]}
+        report = client.post(ENDPOINT, json={"joint": alone}).json()["report"]["adhesives"][0]
+        assert row["adhesives"][0]["elastic_limit_load"] == pytest.approx(report["elastic_limit_load"], rel=1e-12)
+        assert row["adhesives"][0]["peak_shear"] == pytest.approx(abs(report["at_load"]["peak_shear"]["value"]), rel=1e-12)
+    for wrong, status, words in ((ask | {"path": "steps.count"}, 422, "not a value of the joint a comparison varies"), (ask | {"path": "steps.9.length"}, 422, "step 9 is not one of them"),
+                                 (ask | {"values": [{"value": 1}] * 13}, 422, "at most 12"), (ask | {"joint": {"units": "mm-MPa"}}, 422, "missing")):
+        refused = client.post("/v1/joints/compare", json=wrong)
+        assert refused.status_code == status and words in json.dumps(refused.json()["detail"]), refused.text
+
+
 # ---------------------------------------------------------------- the hand-worked answer checked by the solid model (ADR-0231 amendment 3)
 
 CHECK = "/v1/joints/check"

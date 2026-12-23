@@ -408,3 +408,22 @@ The step's line says how the question was read, after it ("(read as: the elastic
 **Not in it.** A comparison of several values of one input in one answer, and the same for a patch repair, are the next slices. A double lap is still stated as half of itself.
 
 **Evidence.** `engine/tests/test_joint_missing.py`; `engine/tests/test_joint.py` (the average, the transfer length and the load handed over against the closed form of a uniform lap, in mm and in inches); `api/tests/test_joint_planner.py` (each value left out gives a question and no number); `tests/joint-card.test.ts`; `tests/browser/joint-answer.spec.ts` (each number on the card equals the solver's for the same joint). Nine questions in the `joint` bank, three of them the published examples of our engine's tests asked in words. A real-model check of those nine is owed.
+
+## Amendment 32, 2026-12-23 (several values of one input compared in one answer; not yet confirmed by the founder)
+
+**Context.** "How long should the overlap be?" and "compare 20, 30 and 60 mm" are the questions a bond is designed with. The conversation of amendment 31 answered one joint at a time, so an engineer asked once for each value and put the answers together by hand.
+
+**Options.**
+- *Who works the values.* (1) The model asks for one answer per value. Rejected: twelve paid steps for one question, and nothing holds the rest of the joint the same. (2) The page changes the joint and asks again. Rejected: an answer would come and go on the joint the engineer holds. (3) The engine works copies of the joint in one call and returns a row for each value (chosen).
+- *Values that were not named.* (1) Ask for them. Rejected: "how long should it be?" is asked by someone who does not know. (2) Fill them in silently. Rejected: a value never stated. (3) Round values about the joint's own, half to one and a half times it, and the answer says that they are ours (chosen).
+- *Where the graph gets its line.* (1) Straight lines between the rows. Rejected: the curve bends between them. (2) 24 more joints worked over the same range (chosen).
+
+**Decision.**
+- `compare_joint` (`engine/src/anisotropy_engine/joint_compare.py`) changes one stated value of a joint at up to 12 values, in any unit of its kind, and works each joint whole. A value that cannot be worked keeps its row with the reason. It also gives the value past which a longer one no longer matters, by the same 1 % rule as a repair's sweep. `POST /v1/joints/compare` serves it.
+- The planner has a `compare` step: the path, the values with their units as written, or a range with `between`. Code checks every value against the sentence. The joint itself does not change.
+- A question of how long or how thick that names no value is read by the page and sent straight to the engine, with no call to a model. "How long should the overlap be?" is offered under an answer.
+- `CompareCard` shows it: what the values do to the answer in one sentence, the graph, and a row for each value with the engineer's own marked. It keeps the joint and the engine's version, and says when the joint has changed since.
+
+**Not in it.** Two inputs changed together. A choice of the best value: the answer says where a longer overlap stops helping, never what to build.
+
+**Evidence.** `engine/tests/test_joint_compare.py` (each row equals the joint worked on its own and Volkersen's closed form, in mm and in inches); `api/tests/test_joint_planner.py`; `api/tests/test_joints_api.py`; `tests/joint-compare.test.ts`; `tests/browser/joint-answer.spec.ts`. Two questions in the `joint` bank; a real-model check of them is owed.

@@ -24,7 +24,9 @@ export function useWidth(first = 420): [React.RefObject<HTMLDivElement | null>, 
 }
 
 export type PlotSeries = { name: string; points: { x: number; y: number }[]; color: string; dash?: string };
-export type PlotMark = { x: number; y: number; text: string; color?: string };
+export type PlotMark = { x: number; y: number; text: string; color?: string;
+  /** its words under the point, clear of a line that runs flat through it */
+  under?: boolean };
 
 /** `bounds` are the places along the length marked under it, each with what to call it; `limit` a value the curve is held against. */
 export function CardPlot({ series, bounds, unit, across, limit, marks = [], zones = [], alt, testId, position = (x) => x }: {
@@ -73,7 +75,7 @@ export function CardPlot({ series, bounds, unit, across, limit, marks = [], zone
         {marks.map((m, k) => {
           const right = X(m.x) > W - R - 60, left = X(m.x) < L + 60;
           return <g key={k}><circle cx={X(m.x)} cy={Y(m.y)} r={4} fill={m.color ?? series[0].color} className="ac-dot" />
-            <text x={X(m.x) + (right ? -9 : left ? 9 : 0)} y={Y(m.y) + (left || right ? 4 : -9)} textAnchor={right ? "end" : left ? "start" : "middle"} className="ac-strong">{m.text}</text></g>;
+            <text x={X(m.x) + (m.under ? (right ? 4 : left ? -4 : 0) : right ? -9 : left ? 9 : 0)} y={Y(m.y) + (m.under ? 18 : left || right ? 4 : -9)} textAnchor={right ? "end" : left ? "start" : "middle"} className="ac-strong">{m.text}</text></g>;
         })}
       </svg>
       <p className="ac-key" data-single={series.length === 1 || undefined} data-testid={`${testId}-key`}>

@@ -240,7 +240,7 @@ export const ASKS_CHECK = /\bfinite[- ]elements?\b|\bfea?\b|\b3[- ]?d\s+(?:model
 const JOINED = /\?\s*(?=\S)|(?:,|;|\band\b)\s+(?:and\s+)?(?=(?:what|where|which|how|by\s+how|at\s+what|is|are|does|do|will|would|can|could)\b)/i;
 /** Whether a message asks two things the page would answer differently: its parts read as different answers, or one of them as none
  * ("what is the margin and what load fails it?" is the limit twice, and stays the page's). */
-function asksSeveral(text: string): boolean {
+export function asksSeveral(text: string): boolean {
   const parts = text.split(JOINED).map((part) => part.trim()).filter((part) => part.length > 3);
   if (parts.length < 2) return false;
   // the margin and the load it fails at are one answer: the failure's gives the elastic limit and the load stated beside it

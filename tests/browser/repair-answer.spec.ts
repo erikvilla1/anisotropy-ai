@@ -8,15 +8,16 @@ import { pageErrors } from "./page-errors";
  * (tests/fixtures/planner/repair-talk.json, written by api/tests/test_repair_first.py): a repair stated with a value left out, the value
  * given, and a change of one value. */
 type Answer = { repair: Record<string, unknown>; report: { lap: { answer: { peak_shear: { value: number }; elastic_limit_load: number } } } };
+type Swept = { sweep: unknown; rows: { value: number; elastic_limit_load: number }[] };
 type Turn = { plan: { ask: string }; approved?: unknown };
-const TALK = JSON.parse(readFileSync("tests/fixtures/planner/repair-talk.json", "utf-8")) as { question: Turn; stated: Turn & { answer: Answer }; changed: { preview: { repair: unknown }; answer: Answer }; unloaded: { answer: Answer } };
+const TALK = JSON.parse(readFileSync("tests/fixtures/planner/repair-talk.json", "utf-8")) as { question: Turn; stated: Turn & { answer: Answer }; changed: { preview: { repair: unknown }; answer: Answer }; unloaded: { answer: Answer }; compared: Swept; swept: Swept };
 const read = (name: string) => JSON.parse(readFileSync(`tests/fixtures/repair/${name}.json`, "utf-8"));
 const EXAMPLE = read("example-answer"), SOLVE = read("example-solve");
 
-type Sent = { asked: { ask: string; repair: unknown }[]; approved: unknown[]; reported: string[]; explained: string[]; changes: unknown[]; solved: number };
+type Sent = { asked: { ask: string; repair: unknown }[]; approved: unknown[]; reported: string[]; explained: string[]; changes: unknown[]; sweeps: { quantity: string; values?: number[] }[]; solved: number };
 /** Plays the API: `turns` are the plans in the order they are asked for. */
 async function play(page: Page, turns: Turn[], planner = true): Promise<Sent> {
-  const sent: Sent = { asked: [], approved: [], reported: [], explained: [], changes: [], solved: 0 };
+  const sent: Sent = { asked: [], approved: [], reported: [], explained: [], changes: [], sweeps: [], solved: 0 };
   const answers = [TALK.stated.answer, TALK.changed.answer, TALK.unloaded.answer];
   await page.route(/\/v1\/.*/, (route: Route) => {
     const request = route.request(), path = new URL(request.url()).pathname;
@@ -32,6 +33,11 @@ async function play(page: Page, turns: Turn[], planner = true): Promise<Sent> {
       return reply(200, answers.find((a) => JSON.stringify(a.repair) === JSON.stringify(repair)) ?? { ...EXAMPLE, repair });
     }
     if (path === "/v1/repairs/changes") { sent.changes.push((request.postDataJSON() as { change: unknown }).change); return reply(200, TALK.changed.preview); }
+    if (path === "/v1/repairs/sweeps") {
+      const { sweep } = request.postDataJSON() as { sweep: { quantity: string; values?: number[]; load?: number } };
+      sent.sweeps.push(sweep);
+      return reply(200, sweep.values ? TALK.compared : sweep.load ? read("example-sweep") : TALK.swept);
+    }
     if (path === "/v1/repairs/solve") { sent.solved += 1; return reply(200, SOLVE); }
     const plans = /^\/v1\/workspace\/repair-plans(?:\/([^/]+))?(\/approve|\/steps\/\d+)?$/.exec(path);
     if (!plans) return reply(404, { detail: "not in this scenario" });
@@ -176,4 +182,47 @@ test("on a phone the answer fits the screen and its figures stack", async ({ pag
   expect(bond!.y).toBeGreaterThan(cut!.y + cut!.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   await expect(page.getByLabel("Message the repair assistant")).toBeInViewport();
+});
+
+test("how long each step should be is worked at several lengths, and values named are worked as named", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", pageErrors(errors));
+  const sent = await play(page, [TALK.stated]);
+  await open(page);
+  const chat = page.getByTestId("repair-chat");
+  await say(page, TALK.stated.plan.ask);
+  await expect(chat.getByTestId("repair-card")).toBeVisible();
+
+  // the page's own next question: no model reads it, and the lengths are round ones about the engineer's
+  await chat.getByTestId("repair-next-steps").click();
+  const card = chat.getByTestId("repair-compare");
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText("Past 5 mm, a longer step length hardly raises the elastic limit load");
+  await expect(card).toContainText("You named no values");
+  await expect(card.getByTestId("compare-plot")).toBeVisible();
+  await expect(card.getByTestId("compare-table").locator("tbody tr[data-own]")).toHaveCount(1);
+  await card.getByText(`All ${TALK.swept.rows.length} values`).click();
+  await expect(card.getByTestId("repair-sweep-table").locator("tbody tr")).toHaveCount(TALK.swept.rows.length);
+  expect(sent.sweeps).toEqual([{ quantity: "step_length" }]);
+  await expect(chat.getByTestId("repair-next-steps"), "asked already").toHaveCount(0);
+  await expect(chat.getByTestId("repair-next-check"), "the other questions stay").toBeVisible();
+
+  await say(page, "Compare step lengths of 3, 8 and 15 mm");
+  await expect(card).toHaveCount(2);
+  const rows = card.nth(1).getByTestId("compare-table").locator("tbody tr");
+  await expect(rows).toHaveCount(TALK.compared.rows.length);
+  for (const [k, row] of TALK.compared.rows.entries()) await expect(rows.nth(k)).toContainText(shown(row.elastic_limit_load));
+  expect(sent.sweeps[1]).toEqual({ quantity: "step_length", values: [3, 8, 15], unit: "mm" });
+  expect(sent.asked).toHaveLength(1);
+  expect(bannedIn(space(await chat.innerText()))).toEqual([]);
+
+  // the pick of a load is offered, and taken only when tapped
+  await say(page, "the smallest step length that stays elastic at 230 N/mm");
+  await expect(card).toHaveCount(3);
+  await expect(card.nth(2).getByTestId("repair-apply")).toHaveText("Apply the pick");
+  await card.nth(2).getByTestId("repair-apply").click();
+  await expect(card.nth(2).getByTestId("repair-applied")).toBeVisible();
+  // the comparisons before it are marked as worked for the values the repair had
+  await expect(card.nth(0).getByTestId("repair-again")).toBeVisible();
+  expect(errors).toEqual([]);
 });

@@ -17,6 +17,7 @@ import { designedLine, designRefusedWords, designWords } from "./part-design";
 import { repairedLine, repairRefusedWords, repairWords, type PartRepairJob } from "./part-repair";
 import type { JointTable } from "./joint";
 import type { JointWorked } from "./joint-card";
+import type { JointCompared } from "./joint-compare";
 import { answerWords, FE_STOPPED, feProgress, feWords, type WingAnswer, type WingDescription, type WingFeCheck, type WingReport } from "./wing";
 
 export type PlannedKind = "wing" | "repair" | "part" | "joint";
@@ -25,12 +26,13 @@ export type PlannedKind = "wing" | "repair" | "part" | "joint";
  * solve, its layup's design or a repair on one of its walls, the page's own run, as it starts with its job and as it ends (ADR-0171,
  * ADR-0172, amendments 2 and 3), and each answer. */
 export const REPORTED: Record<PlannedKind, ReadonlySet<string>> = {
-  wing: new Set(["check", "answer"]), repair: new Set(["plies", "answer"]), part: new Set(["solve", "design", "repair", "answer"]), joint: new Set(["answer", "check"]),
+  wing: new Set(["check", "answer"]), repair: new Set(["plies", "answer"]), part: new Set(["solve", "design", "repair", "answer"]), joint: new Set(["answer", "compare", "check"]),
 };
-/** A bonded joint's check of its hand answer by the solid model (ADR-0231 amendment 4): the page's own run of about a minute, started
- * on the joint the plan left and kept with the answers by its step. It ends on its own: an answer of the hand result does not wait
+/** A bonded joint's check of its hand answer by the solid model (ADR-0231 amendment 4), the page's own run of about a minute, and its
+ * comparison at several values of one input (ADR-0184 amendment 32), of a moment: each started on the joint the plan left and kept with
+ * the answers by its step. It ends on its own: an answer of the hand result does not wait
  * for it, and one that fails stops no other step. */
-export const JOINT_PAGE_RUNS: ReadonlySet<string> = new Set(["check"]);
+export const JOINT_PAGE_RUNS: ReadonlySet<string> = new Set(["check", "compare"]);
 const NO_TOOLS: ReadonlySet<string> = new Set();
 /** A part's own runs, the page's to start and follow: its solve, its layup's design (ADR-0173) or a repair on one of its walls (slice 6),
  * which a plan holds in place of a solve. */
@@ -48,7 +50,9 @@ export type PlanAnswer = { state: "running" | "done" | "failed"; heading: string
    * our pages gave where one was asked for */
   question?: string; asks?: string; form?: string; prose?: { lines: string[]; from: string | null } | null;
   /** a joint's check by the solid model: the hand answer's shear and the model's along the bond, for the graph under its words */
-  beside?: JointBeside | null };
+  beside?: JointBeside | null;
+  /** a joint's comparison at several values of one input (ADR-0184 amendment 32), with the joint it was worked on */
+  compared?: JointCompared | null };
 export type JointBeside = { unit: string; length: string; hand: { x: number; y: number }[]; solid: { x: number; y: number }[]; ends: number[] };
 /** A place on a part an answer names: the wall, and the point on it in the part's millimetres, as the result gives it. */
 export type PartMark = { wall: string; at_mm: number[] };
@@ -160,7 +164,7 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
       else if (job.state === "done" && job.report) { const words = pliesWords(job.report); state = "done"; note = `${words.headline}. Not the repair's strength.`; }
       else if (job.state === "done") { state = "failed"; note = "The run ended, but its answer could not be read. Carry the repair again from the page."; }
       else { state = "failed"; note = job.message ?? "The run ended without an answer. Carry the repair again from the page."; }
-    } else if (p.approved && !ENDED.has(step.state) && step.tool === "check" && plan.kind === "joint") {
+    } else if (p.approved && !ENDED.has(step.state) && JOINT_PAGE_RUNS.has(step.tool) && plan.kind === "joint") {
       const a = p.answers[step.n]; // the page's own run, kept as an answer is
       if (a) { state = a.state; note = a.heading; }
       else { state = "planned"; note = null; }
@@ -177,8 +181,8 @@ export function kindViews(plan: Plan, p: KindProgress): StepView[] {
     } else if (p.approved && step.tool === "analyze" && step.state === "done" && p.analyze && !note) {
       note = answerWords(p.analyze).verdict;
     }
-    // an answer not given stops no other (ADR-0144 am. 15), and neither does a joint's check that did not end
-    if ((state === "failed" || state === "skipped") && step.tool !== "answer" && !(plan.kind === "joint" && step.tool === "check")) stopped = true;
+    // an answer not given stops no other (ADR-0144 am. 15), and neither does a joint's own run that did not end
+    if ((state === "failed" || state === "skipped") && step.tool !== "answer" && !(plan.kind === "joint" && JOINT_PAGE_RUNS.has(step.tool))) stopped = true;
     return { n: step.n, role: step.role, tool: step.tool, line: step.line, state, note };
   });
 }

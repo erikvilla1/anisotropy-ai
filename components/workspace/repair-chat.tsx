@@ -36,6 +36,7 @@ import { heldOf, pliesUnderWay, useRepair } from "./repair-context";
 import { RepairAnswerCard, SliceCard } from "./repair-answer-card";
 import { Explained, RepairPlanCard, RepairTalkCard } from "./repair-plan";
 import { StageCard } from "./stage-card";
+import { STEPS_ASK } from "@/lib/repair-compare";
 import { Outcome, Sweep, type Worked } from "./repair-sweep";
 import { Doing, explained, OldAnswer } from "./talk-parts";
 import { useNewest } from "./use-newest";
@@ -624,9 +625,13 @@ export function RepairChat() {
   const latest = entries.findLast((e) => !(e.role === "assistant" && e.said.kind === "checks"));
   const lastGiven = latest?.role === "card" ? latest.answers : latest?.role === "plan" && latest.talk ? Object.values(latest.flow.answers).filter((a) => a.state === "done" && a.asks) : [];
   const lastWorked = latest?.role === "card" ? latest.worked : latest?.role === "plan" ? latest.flow.repairWorked : null;
-  const reads = !!model?.proposes && !plannerOff.current, stands = onTalk && !!answer && !stale && !!lastWorked && lastGiven.length > 0 && sameRepair(lastWorked.repair, repair) && !planning && !finding && !due;
+  // a comparison stands on the repair it was worked on, or on its pick once that is taken; not while a pick waits for an answer
+  const sweptOn = latest?.role === "assistant" && latest.sweep && (latest.sweep.pick === null || latest.outcome) ? (latest.outcome === "applied" ? latest.sweep.picked : latest.from) : null;
+  const swept = !!sweptOn && sameRepair(sweptOn, repair);
+  const reads = !!model?.proposes && !plannerOff.current, stands = onTalk && !!answer && !stale && (swept || !!lastWorked && lastGiven.length > 0 && sameRepair(lastWorked.repair, repair)) && !planning && !finding && !due;
   const nextCheck = stands && live.current.held.slice === null && (reads || !answer.needs.length);
   const nextWhy = stands && !!answer.report.lap.answer && lastGiven.some((a) => a.asks === "shear") && !lastGiven.some((a) => a.form === "explanation");
+  const nextLong = stands && !!apiBaseUrl && !!answer.report.lap.answer && !entries.some((e) => e.role === "assistant" && !!e.sweep && e.sweep.quantity.name === "step_length" && !!e.from && sameRepair(e.from, repair));
   return (
     <div className="wing-chat repair-chat" data-testid="repair-chat" ref={talk}>
       {entries.length || planning || finding || due ? (
@@ -666,7 +671,7 @@ export function RepairChat() {
                     <Answer entry={e} talk={onTalk} onExample={empty && (e.said.kind === "opened" || e.said.heading === NO_REPAIR.heading) ? fromExample : undefined} stale={!!e.from && !e.outcome && !sameRepair(e.from, repair)} current={sameRepair(repair, e.preview?.repair ?? e.sweep?.picked ?? repair)}
                       onApply={(next) => apply(e, next)} onDismiss={() => update(e.id, { outcome: "dismissed" })}
                       onPick={(row) => e.search && update(e.id, { picked: row.rank, preview: repairFoundPreview(e.search, row) })}
-                      onUndo={() => { if (e.from) { replace(e.from); update(e.id, { outcome: "undone" }); } }} onSolve={() => startSolve()} onFollow={() => startBond()} onCarry={() => startPlies()}
+                      onAgain={() => send(e.message)} onUndo={() => { if (e.from) { replace(e.from); update(e.id, { outcome: "undone" }); } }} onSolve={() => startSolve()} onFollow={() => startBond()} onCarry={() => startPlies()}
                       onShow={(mark) => marks.show(mark)} onSuggest={(suggest) => send(suggest.message)} />
                   )}
                 </div>
@@ -691,6 +696,7 @@ export function RepairChat() {
             {nextCheck ? <button type="button" className="ac-next-first" onClick={askCheck} data-testid="repair-next-check"><Grid3x3 size={15} aria-hidden="true" /> Check with a finite element model</button> : null}
             <button type="button" onClick={showModel} data-testid="repair-next-fea">Show it in FEA</button>
             {nextWhy ? <button type="button" onClick={() => send(whyThere(answer.report))} data-testid="repair-next-why">Why is it highest there?</button> : null}
+            {nextLong ? <button type="button" onClick={() => send(STEPS_ASK)} data-testid="repair-next-steps">{STEPS_ASK}</button> : null}
           </div>
         ) : null}
         <ChatSubject subject={subject} whole="the whole repair" onClear={() => marks.setSubject(null)} />
@@ -708,19 +714,21 @@ export function RepairChat() {
   );
 }
 
-type Handlers = { onApply(next: RepairDescription | null | undefined): void; onDismiss(): void; onUndo(): void; onPick(row: RepairFound): void; onSolve(): void; onFollow(): void; onCarry(): void;
+type Handlers = { onAgain(): void; onApply(next: RepairDescription | null | undefined): void; onDismiss(): void; onUndo(): void; onPick(row: RepairFound): void; onSolve(): void; onFollow(): void; onCarry(): void;
   onShow(mark: RepairMark): void; onSuggest(suggest: RepairSuggest): void };
 
-function Answer({ entry, talk, stale, current, onApply, onDismiss, onUndo, onPick, onSolve, onFollow, onCarry, onShow, onSuggest, onExample }: { entry: Said; talk: boolean; stale: boolean; current: boolean; onExample?(): void } & Handlers) {
+function Answer({ entry, talk, stale, current, onAgain, onApply, onDismiss, onUndo, onPick, onSolve, onFollow, onCarry, onShow, onSuggest, onExample }: { entry: Said; talk: boolean; stale: boolean; current: boolean; onExample?(): void } & Handlers) {
   const { said } = entry;
   const { href } = useConversation();
   if (said.kind === "suggestion") return <Suggested entry={entry} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
   if (said.kind === "search") return <Searched entry={entry} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} onPick={onPick} />;
   if (said.kind === "preview" || said.kind === "sweep") {
+    if (talk && said.kind === "sweep" && !entry.sweep) return entry.problem ? <div className="ac-gap" role="alert" data-testid="repair-gap"><p><strong>{keepUnits(entry.problem)}</strong></p></div>
+      : <Doing what="repair" done={[]} now="Working it by hand at each value" />;
     if (entry.problem) return <><h4>{said.kind === "sweep" ? "Not swept" : "Not previewed"}</h4><p className="chat-problem" role="alert" data-testid="repair-chat-problem">{entry.problem}</p></>;
     if (entry.preview) return <Preview preview={entry.preview} outcome={entry.outcome} stale={stale} current={current} onApply={() => onApply(entry.preview?.repair)} onDismiss={onDismiss} onUndo={onUndo} />;
     if (entry.sweep) {
-      return <Sweep sweep={entry.sweep} worked={{ outcome: entry.outcome, stale, current, onApply: () => onApply(entry.sweep?.picked), onDismiss, onUndo }} />;
+      return <Sweep sweep={entry.sweep} assumed={said.data.assumed === true} worked={{ onAgain, outcome: entry.outcome, stale, current, onApply: () => onApply(entry.sweep?.picked), onDismiss, onUndo }} />;
     }
     const loaded = said.kind === "sweep" && !!(said.data.sweep as { load?: number } | undefined)?.load;
     return (

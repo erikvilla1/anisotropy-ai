@@ -4,7 +4,8 @@ joint is not a kept project: the page holds its table and sends it with the sent
 
 - The tools: `describe` (the joint, or any part of it, stated in values: each value under its path, with the unit written beside it,
   converted and multiplied out by the engine's `describe_joint`, never by the model) and `answer` (a question of the joint's result,
-  which the page answers from the engine's answer and reports, `JOINT_REPORTED`) and `check` (the hand-worked answer checked by the
+  which the page answers from the engine's answer and reports, `JOINT_REPORTED`), `compare` (the joint worked at several values of one of
+  its inputs, amendment 32, which the page runs on `POST /v1/joints/compare` and reports) and `check` (the hand-worked answer checked by the
   joint's solid model, ADR-0231 amendment 4: the width and the Poisson's ratios the sentence states, which the page runs and reports).
 - `joint_view`: what the model is shown, never a name the joint holds (R-11). `joint_schema`: its answer in a fixed schema.
   `check_joint_plan`: the checks a plan passes before it is kept. `make_joint_plan`: one call and one more try (`planner.plan_with`).
@@ -19,6 +20,7 @@ import re
 from typing import Any
 
 from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, HELD_KEYS, MAX_ADHESIVES, STEP_KEYS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path
+from anisotropy_engine.joint_compare import MAX_COMPARED, compare_joint, compared_kind
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
 from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, plan_with, quotes_of, settling, shown_numbers
@@ -29,7 +31,7 @@ from . import specialists, tool_list
 # The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
 SPECIALIST = specialists.load("joint")
 JOINT_TOOLS = SPECIALIST.tools_offered("joint")
-JOINT_ARGS = ("stated", "whole", "question", "asks", "form")
+JOINT_ARGS = ("stated", "whole", "question", "asks", "form", "between")
 # What an answer's question asks for, as the model that read the sentence says it (ADR-0184 amendment 15): the page answers by this,
 # so a question is answered for what it asks however it is worded. The page's own names for its answers (`lib/joint-chat.ts`).
 JOINT_ASKS = ("limit", "failure", "yielded", "combined", "transverse", "bondline", "temperature", "peak", "stations", "forces", "steps", "place", "outside", "whole")
@@ -54,7 +56,8 @@ def form_of(asks: str, form: Any) -> str:
     return form if form in FORMS_OF[asks] else FORMS_OF[asks][0]
 
 
-JOINT_REPORTED = ("answer", "check")  # the server makes the description at the approval; the page answers each question and runs the check
+JOINT_REPORTED = ("answer", "compare", "check")  # the server makes the description at the approval; the page answers each question and runs the comparison and the check
+COMPARE_ASKS = ("whole", "peak", "limit", "failure")  # what a comparison leads with, the first where its question asks something else
 
 # What each path is, in the model's words: `<n>` is a step or an adhesive by its number from 1, or `all` for every one.
 PATH_WORDS = {
@@ -250,7 +253,7 @@ def joint_schema() -> dict[str, Any]:
              "additionalProperties": False}
     return _schema(list(JOINT_TOOLS), {"stated": {"type": "array", "items": entry}, "whole": _nullable({"type": "boolean"}),
                                        "question": _nullable(text), "asks": _nullable({"type": "string", "enum": list(JOINT_ASKS)}),
-                                       "form": _nullable({"type": "string", "enum": list(JOINT_FORMS)})})
+                                       "form": _nullable({"type": "string", "enum": list(JOINT_FORMS)}), "between": _nullable({"type": "boolean"})})
 
 
 def _kind(found: tuple[str, Any, str]) -> str | None:
@@ -536,6 +539,36 @@ def _check_change(found: dict[str, Any], table: dict[str, Any]) -> tuple[dict[st
     return change, line
 
 
+def _compared(args: dict[str, Any], sentence: str) -> tuple[dict[str, Any], list[str]]:
+    """A comparison's request as `compare_joint` takes it (amendment 32): one path, the values the sentence writes for it, or none, and
+    whether two of them are the ends of a range; or why not. An entry with no value says which value is compared, and the engine then
+    looks about the one the joint has."""
+    entries = args.get("stated")
+    paths = {entry.get("path") for entry in entries if isinstance(entry, dict)} if isinstance(entries, list) else set()
+    if len(paths) != 1:
+        return {}, ["a comparison varies one value of the joint: every entry of its stated has the same path"]
+    path, = paths
+    if compared_kind(path) is None:
+        return {}, [f"{path!r} is not a value a comparison varies: it is one the joint states as a number, such as steps.all.length or adhesives.1.thickness"]
+    written = [entry for entry in entries if isinstance(entry, dict) and str(entry.get("value") or "").strip()]
+    values, reasons = _stated(written, sentence) if written else ([], [])
+    between = args.get("between") is True
+    if between and len(written) != 2:
+        reasons.append("a range is compared between its two ends, each an entry")
+    if len(written) > MAX_COMPARED:
+        reasons.append(f"at most {MAX_COMPARED} values are compared at once")
+    asks = args.get("asks") if args.get("asks") in COMPARE_ASKS else COMPARE_ASKS[0]
+    return {"action": "compare", "path": path, "values": [{"value": entry["value"], "unit": entry["unit"]} for entry in values], "between": between, "asks": asks}, reasons
+
+
+def _compare_line(change: dict[str, Any], joint: dict[str, Any]) -> str:
+    """The comparison as its step shows it, worked once here so one the engine refuses is no plan: "Compare the overlap at 20, 30, 40 and 60 mm"."""
+    found = compare_joint(joint, change["path"], change["values"], change["between"])
+    values = [f"{row['value']:.6g}{f' ({typed})' if (typed := row.get('typed')) else ''}" for row in found["rows"]]
+    about = "" if found["stated"] else ", values about its own"
+    return f"Compare the {found['name']} at {', '.join(values[:-1])} and {values[-1]}{' ' if found['unit'] else ''}{found['unit']}{about}"
+
+
 def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str]:
     """A change that names an adherend or an adhesive and states not what it is made of: the name would stand beside the values of the
     one before. A joint stated whole keeps nothing, and the engine names what it lacks."""
@@ -558,7 +591,7 @@ def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str
 def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) -> Checked:
     """A joint's plan judged against the sentence and the joint it was worked out on: only the tools on offer; every quote words of the
     sentence; one description at most, first, every number in it the sentence's with its unit as written, every name the sentence's
-    words; then the answers, and one check at most, its width and Poisson's ratios the sentence's, every one stated; at most
+    words; then the answers, the comparisons (one value of the joint each, at values the sentence writes, or none), and one check at most, its width and Poisson's ratios the sentence's, every one stated; at most
     `MAX_STEPS` steps. Then the description made by the engine on the joint as it stands, which refuses
     it in its words when a value is missing or cannot be read."""
     out, steps = _opened(raw, sentence, shown=shown_numbers(joint_view(sentence, joint)))
@@ -594,6 +627,15 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             else:
                 planned.append((index, tool, (args["question"].strip(), args["asks"], form_of(args["asks"], args.get("form"))), quote))
             continue
+        if tool == "compare":
+            reason = _question_reason(args.get("question"), sentence)
+            found, reasons = _compared(args, sentence)
+            reasons = [*([reason] if reason else []), *reasons]
+            for reason in reasons:
+                refuse(reason)
+            if not reasons:
+                planned.append((index, tool, (args["question"].strip(), found), quote))
+            continue
         if tool == "check":
             if args.get("question"):
                 refuse("a check asks no question: an answer step asks it")
@@ -610,7 +652,7 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
             refuse("a description asks no question: an answer step asks it, after the description")
             continue
         if before:
-            refuse("the joint is described once, in one step, before any answer or check")
+            refuse("the joint is described once, in one step, before any answer, comparison or check")
             continue
         whole = args.get("whole") is True or not joint  # with none stated yet, the sentence states one of its own
         entries, reasons = _stated(args.get("stated"), sentence)
@@ -638,6 +680,14 @@ def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) 
         if tool == "answer":
             kept.append(_step(0, "Report", tool, f"{answer_line(typed[0])} (read as: {ASKS_WORDS[typed[1]]})", quote=quote, question=typed[0],
                               change={"asks": typed[1], "form": typed[2]}))
+            continue
+        if tool == "compare":
+            try:
+                line = _compare_line(typed[1], stands)
+            except REFUSALS as exc:
+                out.reasons.append(f"step {index}: {exc}")
+                return out
+            kept.append(_step(0, "Solver", tool, line, quote=quote, question=typed[0], change=typed[1]))
             continue
         if tool == "check":
             try:

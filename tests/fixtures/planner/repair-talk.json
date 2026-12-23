@@ -3066,9 +3066,539 @@
    }
   }
  },
+ "compared": {
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000010",
+  "engine_version": "0.1.0",
+  "sweep": {
+   "quantity": "step_length",
+   "start": null,
+   "end": null,
+   "values": [
+    3.0,
+    8.0,
+    15.0
+   ],
+   "unit": "mm",
+   "load": null,
+   "load_unit": null
+  },
+  "quantity": {
+   "name": "step_length",
+   "words": "the step length",
+   "unit": "mm"
+  },
+  "units": {
+   "length": "mm",
+   "area": "mm^2",
+   "volume": "mm^3",
+   "modulus": "MPa",
+   "force": "N/mm",
+   "stress": "MPa"
+  },
+  "load": 100.0,
+  "target": null,
+  "rows": [
+   {
+    "value": 3.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 43.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 15.466575125965182,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 193.96666524857338,
+    "elastic": null
+   },
+   {
+    "value": 8.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 73.00000000000001,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.896895670398123,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.38423913120042,
+    "elastic": null
+   },
+   {
+    "value": 12.5,
+    "current": true,
+    "refused": null,
+    "repair_diameter": 100.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.88371262045231,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56261253509956,
+    "elastic": null
+   },
+   {
+    "value": 15.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 114.99999999999999,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883210652622862,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56941066149,
+    "elastic": null
+   }
+  ],
+  "pick": null,
+  "picked": null,
+  "flat_from": {
+   "value": 8.0,
+   "elastic_limit_load": 201.56941066149,
+   "every_row": false
+  },
+  "most": {
+   "value": 15.0,
+   "elastic_limit_load": 201.56941066149
+  },
+  "words": [
+   "The step length at 3, 8, 12.5 and 15 mm, each worked by hand under 100 N/mm.",
+   "From 8 mm up the elastic limit load stays within 1 % of 201.6 N/mm: past it, the step length no longer changes it."
+  ],
+  "answer": [
+   "From 8 mm up the elastic limit load stays within 1 % of 201.6 N/mm: past it, the step length no longer changes it."
+  ],
+  "cautions": [
+   "Not the repair's strength: the adhesive yields before it fails, and the hand calculation has no peel stress.",
+   "A short step that keeps the adhesive elastic in this model is not a rule for choosing a step length."
+  ],
+  "check": null
+ },
+ "swept": {
+  "run_id": "5d1f2c3a-7777-4888-9999-000000000011",
+  "engine_version": "0.1.0",
+  "sweep": {
+   "quantity": "step_length",
+   "start": null,
+   "end": null,
+   "values": null,
+   "unit": null,
+   "load": null,
+   "load_unit": null
+  },
+  "quantity": {
+   "name": "step_length",
+   "words": "the step length",
+   "unit": "mm"
+  },
+  "units": {
+   "length": "mm",
+   "area": "mm^2",
+   "volume": "mm^3",
+   "modulus": "MPa",
+   "force": "N/mm",
+   "stress": "MPa"
+  },
+  "load": 100.0,
+  "target": null,
+  "rows": [
+   {
+    "value": 3.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 43.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 15.466575125965182,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 193.96666524857338,
+    "elastic": null
+   },
+   {
+    "value": 4.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 49.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 15.139141550492132,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 198.161830378188,
+    "elastic": null
+   },
+   {
+    "value": 5.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 55.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 15.001884418027053,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 199.97487758238174,
+    "elastic": null
+   },
+   {
+    "value": 6.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 61.00000000000001,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.94007694096683,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 200.80217872063102,
+    "elastic": null
+   },
+   {
+    "value": 7.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 67.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.910976150753878,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.1940713786417,
+    "elastic": null
+   },
+   {
+    "value": 8.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 73.00000000000001,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.896895670398123,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.38423913120042,
+    "elastic": null
+   },
+   {
+    "value": 9.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 79.00000000000001,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.889972125664427,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.47787884902658,
+    "elastic": null
+   },
+   {
+    "value": 10.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 84.99999999999999,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.886536085069787,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.52438303016655,
+    "elastic": null
+   },
+   {
+    "value": 11.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 91.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.884821911732319,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.54759108238838,
+    "elastic": null
+   },
+   {
+    "value": 12.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 97.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883964249574174,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.55920490643675,
+    "elastic": null
+   },
+   {
+    "value": 12.5,
+    "current": true,
+    "refused": null,
+    "repair_diameter": 100.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.88371262045231,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56261253509956,
+    "elastic": null
+   },
+   {
+    "value": 13.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 103.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883534436459922,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56502561991962,
+    "elastic": null
+   },
+   {
+    "value": 14.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 109.00000000000001,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883318845139383,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56794537662842,
+    "elastic": null
+   },
+   {
+    "value": 15.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 114.99999999999999,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883210652622862,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.56941066149,
+    "elastic": null
+   },
+   {
+    "value": 16.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 121.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883156342420552,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.5701462094625,
+    "elastic": null
+   },
+   {
+    "value": 17.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 127.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.88312907583035,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57051549542018,
+    "elastic": null
+   },
+   {
+    "value": 18.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 133.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883115385428319,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57070091233882,
+    "elastic": null
+   },
+   {
+    "value": 19.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 138.99999999999997,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883108511240374,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57079401351328,
+    "elastic": null
+   },
+   {
+    "value": 20.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 145.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883105059504654,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57084076243478,
+    "elastic": null
+   },
+   {
+    "value": 21.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 151.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883103326260652,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.5708642368032,
+    "elastic": null
+   },
+   {
+    "value": 22.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 157.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.88310245592815,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57087602424303,
+    "elastic": null
+   },
+   {
+    "value": 23.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 163.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883102018896867,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57088194322273,
+    "elastic": null
+   },
+   {
+    "value": 24.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 169.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883101799444194,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.57088491540347,
+    "elastic": null
+   },
+   {
+    "value": 25.0,
+    "current": false,
+    "refused": null,
+    "repair_diameter": 175.0,
+    "steps": 4,
+    "plies_per_step": 1,
+    "peak_shear": {
+     "value": 14.883101689247193,
+     "name": "Ledge of step 1",
+     "end": "end"
+    },
+    "elastic_limit_load": 201.5708864078684,
+    "elastic": null
+   }
+  ],
+  "pick": null,
+  "picked": null,
+  "flat_from": {
+   "value": 5.0,
+   "elastic_limit_load": 201.5708864078684,
+   "every_row": false
+  },
+  "most": {
+   "value": 25.0,
+   "elastic_limit_load": 201.5708864078684
+  },
+  "words": [
+   "The step length from 3 mm to 25 mm, 24 values, each worked by hand under 100 N/mm.",
+   "From 5 mm up the elastic limit load stays within 1 % of 201.6 N/mm: past it, the step length no longer changes it."
+  ],
+  "answer": [
+   "From 5 mm up the elastic limit load stays within 1 % of 201.6 N/mm: past it, the step length no longer changes it."
+  ],
+  "cautions": [
+   "Not the repair's strength: the adhesive yields before it fails, and the hand calculation has no peel stress.",
+   "A short step that keeps the adhesive elastic in this model is not a rule for choosing a step length."
+  ],
+  "check": null
+ },
  "inches": {
   "answer": {
-   "run_id": "5d1f2c3a-7777-4888-9999-000000000010",
+   "run_id": "5d1f2c3a-7777-4888-9999-000000000012",
    "engine_version": "0.1.0",
    "repair": {
     "units": "US",

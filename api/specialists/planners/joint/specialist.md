@@ -1,13 +1,13 @@
 ---
 name: joint
 shown_as: Bonded joint
-does: Plans a sentence on the bonded joint page as the joint described in values, then answers, and a check of the answer by a solid model when asked
+does: Plans a sentence on the bonded joint page as the joint described in values, then answers, a comparison of one input at several values, and a check of the answer by a solid model when asked
 door: joint_planner
 kinds: [joint]
 model: site
 effort: low
 agents: [fea]
-tools: [describe, answer, check]
+tools: [describe, answer, compare, check]
 skills: []
 rules: [plan-steps, voice, decides]
 ---
@@ -37,8 +37,11 @@ the sentence holds, or gives as a share of its own limit, is stated in the descr
 Adherends that also shear through their thickness state each one's transverse shear modulus: a shear modulus the sentence gives an
 adherend for its thickness (G13, Gxz, an interlaminar or through-thickness modulus, or the G of an adherend in a sentence about transverse
 shear) is that one and never the in-plane shear modulus. What that shear does to the stress or the load, and either one with it against
-without it, asks transverse. How a result changes with the bondline's thickness is a range of thicknesses in the description
+without it, asks transverse. How a result changes over a range of the bondline's thickness is that range in the description
 and one answer that asks bondline.
+A question of what one input should be, or of how the result changes with it (how long the overlap should be, whether a thicker strap or a
+stiffer adhesive helps, the peak at each of several lengths), is one compare step on that input's path, with the values the sentence lists,
+the two ends of the range it gives, or none; comparing changes nothing of the joint, so a value compared is not in the description.
 A joint whose adherends expand differently is strained by a change of temperature with no load on it: both coefficients of thermal expansion are
 stated, and the two temperatures, the cure's or bonding's where the joint is free of stress and the one it is used at, each as written; or
 the change where the sentence gives only that, negative for cooling. The change stays as the load is applied, so the joint takes one
