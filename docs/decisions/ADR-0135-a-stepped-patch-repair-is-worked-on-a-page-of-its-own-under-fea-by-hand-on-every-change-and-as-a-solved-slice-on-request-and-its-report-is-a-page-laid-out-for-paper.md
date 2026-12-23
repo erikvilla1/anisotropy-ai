@@ -83,3 +83,13 @@ Facts the choices rest on:
 **Decision.** When the slice's and the hand calculation's largest shear or elastic limit differ by more than 1 %, the right column's "Two answers, one repair" says both values, by how much the limit differs, and why ("They are two models of one repair: the hand calculation treats the patch and the laminate as bars joined by an adhesive in shear, while the slice solves the cut through the repair as a solid, with the plies' shear through their thickness, the peel stress and the free ends of each bondline, so its peaks and its limit are its own.", `twoAnswersDiffer` and `WHY_TWO_ANSWERS` in `lib/repair.ts`). The card's slice limit carries the hand calculation's beside it ("…at 259.8 N/mm on the linear slice; by hand, 237.1 N/mm."), and the 3D view's labels of the slice's peaks say "solved slice", as the hand calculation's say "by hand". Every number is the engine's or the solver's; the page computes only the difference.
 
 **Evidence.** `npx tsx --test tests/repair.test.ts tests/repair-model.test.ts`: the example's sentence, the card with both limits, nothing said within 1 %, a slice with no hand limit; `tests/browser/repair.spec.ts` (the solve test) reads the card, the sentence and the labels on the page.
+
+## Amendment 2, 2026-12-22 (the answer says what of it is still the example's, and when the last message changed nothing; not yet confirmed by the founder)
+
+**Context.** The page opens on an example. A problem stated in the chat whose plan was refused left that example's answer standing, an elastic limit of the example's own material, with nothing saying it was not the engineer's.
+
+**Options.** (1) Open the page empty. Rejected: every value would have to be typed before the page shows anything, and a change to the example is a way people start. (2) Clear the answer when a request stops. Rejected: it would also clear a repair the engineer had set up. (3) Keep the answer and say beside it what it was worked with (chosen).
+
+**Decision.** Above the verdict on the card, and above the headline in the right column, `AnswerBasis` says up to two things (`lib/worked-with.ts`). When the chat's last request ended with nothing applied and the repair has not changed since: "Your last message changed nothing here. This is the repair as it was before it." When parts of the repair are still the example's: which ones (the laminate's ply material, its layup, the patch, the steps, the adhesive, the load), or that all of it is. A part counts as the example's when every value of it is, also through a change of units. It is words only, and it is gone once the parts named are set.
+
+**Evidence.** `npx tsx --test tests/worked-with.test.ts`; `tests/browser/repair.spec.ts`.

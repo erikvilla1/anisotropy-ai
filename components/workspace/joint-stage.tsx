@@ -14,6 +14,7 @@ import { shown, unitText } from "@/lib/repair";
 import { axisTicks } from "./repair-drawings";
 import { DetailsToggle, Slot, useCanvasSlots } from "./canvas-slots";
 import { useJoint } from "./joint-context";
+import { AnswerBasis } from "./answer-basis";
 
 const WIDTH = 720, LEFT = 64, RIGHT = 18;
 type Basis = JointBasis;
@@ -265,7 +266,7 @@ function CheckedViews({ check, current, report }: { check: JointCheck; current: 
  * shear stress along it, under the load or at its own elastic limit; the short answer in the card and the tables under Details.
  * Every number is the engine's; the page draws and words. */
 export function JointStage() {
-  const { answer, stale, working, problem, checked } = useJoint();
+  const { answer, stale, working, problem, checked, basis } = useJoint();
   if (!answer) {
     return (
       <div className="studio-panel wing-stage wing-waiting" data-testid="joint-stage" data-state="waiting">
@@ -274,10 +275,11 @@ export function JointStage() {
       </div>
     );
   }
-  return <Answer answer={answer} stale={stale} problem={problem} checked={checked} />;
+  return <Answer answer={answer} stale={stale} problem={problem} checked={checked} basis={basis} />;
 }
 
-function Answer({ answer, stale, problem, checked }: { answer: JointAnswer; stale: boolean; problem: string; checked: { check: JointCheck; current: boolean } | null }) {
+function Answer({ answer, stale, problem, checked, basis: workedWith }: { answer: JointAnswer; stale: boolean; problem: string;
+  checked: { check: JointCheck; current: boolean } | null; basis: (string | null)[] }) {
   const { report, joint } = answer;
   const slots = useCanvasSlots();
   const hasLoad = report.adhesives.some((a) => a.at_load !== null);
@@ -309,6 +311,7 @@ function Answer({ answer, stale, problem, checked }: { answer: JointAnswer; stal
       <Slot name="answer">
         <section className="wing-answer cv-answer-short" data-testid="joint-answer">
           {problem ? <p className="studio-alert" role="alert">{problem} The results shown are for the last joint that could be worked.</p> : null}
+          <AnswerBasis lines={workedWith} />
           <p className="cv-verdict" data-testid="joint-headline">{jointHeadline(report)}{stale ? " (updating for your last change)" : ""}</p>
           {report.adhesives.map((a, i) => (
             <p key={i} className="cv-answer-note" data-testid="joint-adhesive-line">{report.adhesives.length > 1 ? `${adhesiveName(a, i)}: ` : ""}{adhesiveLine(a, report)}.</p>

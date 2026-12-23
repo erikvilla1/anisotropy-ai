@@ -148,6 +148,25 @@ const OVERLAP = /\boverlaps?\b/;
 const DAMAGE = /\b(?:damage|hole|deepest cut)(?:'s)?(?: diameter| size)?\b|\bdiameter\b/;
 const LOAD = /\bload\b|\bloading\b|\bpull\b|\btension\b/;
 
+/** One step or ledge named by its number or its place: "step 2", "the second step", "the deepest ledge". */
+const NUMBERED_STEP = /\b(?:step|ledge)\s*(?:no\.?\s*|number\s+|#\s*)?(\d+|one|two|three|four|five|six)\b|\b(?:steps|ledges)\s+(\d+)\s*(?:,|and|&)\s*\d+\b/;
+const PLACED_STEP = /\b(?:first|second|third|fourth|fifth|sixth|\d+(?:st|nd|rd|th)|last|other|deepest|widest|top|bottom|lowest|uppermost|outer(?:most)?|inner(?:most)?|middle)\s+(?:steps?|ledges?)\b/;
+const EVERY_STEP = /\b(?:each|every|all(?: of)?(?: the)?)\s+(?:steps?|ledges?)\b/;
+const BUT_ONE = /\b(?:except|but|apart from|other than)\b/;
+
+/** Whether a message about a step's length names one step: "each step 10 mm" is every step, and a number with its unit is a length ("step 2 mm"). */
+function namesOneStep(text: string, values: Written[]): boolean {
+  if (EVERY_STEP.test(text)) return BUT_ONE.test(text);
+  if (!values.some((v) => v.kind === "length") && /\b(?:pl(?:y|ies)|deg(?:rees?)?|angles?)\b|°/.test(text)) return false; // its plies, not its length
+  const length = values.some((v) => v.kind === "length") || /\b(?:longer|shorter)\b/.test(text), numbered = text.match(NUMBERED_STEP);
+  if (numbered) {
+    const digits = numbered[1] ?? numbered[2], at = (numbered.index ?? 0) + numbered[0].indexOf(digits);
+    const written = values.find((v) => v.at <= at && at < v.end);
+    if (written?.unit === undefined && (length || values.length > 1)) return true;
+  }
+  return PLACED_STEP.test(text) && (length || values.length > 0);
+}
+
 /** The quantity a message names, or null. "The overlap" is the cover plies' on a flush repair and the patch's on one bonded on top. */
 function quantityOf(text: string, kind: RepairKind, values: Written[] = []): RepairQuantity | null {
   if (BONDLINE.test(text)) return "bondline";
@@ -158,7 +177,7 @@ function quantityOf(text: string, kind: RepairKind, values: Written[] = []): Rep
   if (DAMAGE.test(text)) return "damage";
   if (/\bsteps?\b/.test(text) && values.some((v) => v.kind === "length")) return "step_length"; // "make the steps 10 mm"
   if (LOAD.test(text) || values.some((v) => v.kind === "load")) return "load";
-  return null;
+  return namesOneStep(text, values) ? "step_length" : null; // "make step 2 longer"
 }
 
 const ASKING = /^(?:what|what's|whats|which|how|why|does|do|is|are|can (?:i|it|we|this|the)|should|where|when|will|would)\b/;
@@ -211,6 +230,10 @@ function stepsChange(text: string, values: Written[]): RepairAsk | null {
 }
 
 const NOT_CHANGED_HERE = "The chat changes the step length, the number of steps, the bondline's thickness, the load, the damage's diameter and the overlaps. Plies, materials and the rest are changed in the model tree on the left.";
+const ONE_STEP_HERE: Record<RepairKind, string> = {
+  flush: "The chat sets one length for every step, so nothing was changed. To give one step its own length, type the step lengths as a list in the model tree on the left: one for each ledge, from the widest step inward.",
+  external: "The chat sets one length for every step, so nothing was changed. To change them all, say for example “set the step length to 10 mm”.",
+};
 /** A fracture energy of the adhesive, by its names. */
 const ENERGY = /\benerg(?:y|ies)\b|\btoughness\b|\bg\s?(?:1|2|i|ii)c\b/;
 
@@ -234,6 +257,8 @@ function changeOf(text: string, kind: RepairKind): RepairAsk | null {
   // a message that states several values with their units gives the value it names: never asked back for it, but told to send one
   // change at a time ("half" or "twice" elsewhere in a problem stated whole is not a change by an amount)
   if (describesRepair(text)) return change(`One value at a time: send each change as its own message, for example ${example}.`);
+  // one step's own length is a list of every ledge's, which the chat does not write: never set them all to it (ADR-0136 amendment 8)
+  if (quantity === "step_length" && (verb || values.length) && namesOneStep(text, values)) return change(ONE_STEP_HERE[kind], false, "repair-damage");
   const relative = values.some((v) => v.kind === "relative") || /\bby\s+\d|\btimes\b|\b(?:double|halve|half|twice|triple)\b/.test(text) || BY_AN_AMOUNT.test(text);
   if (relative || (!values.length && (RELATIVE.test(text) || verb))) {
     return change(`To what value? The chat sets ${QUANTITY_WORDS[quantity]} to the value you give and does not work one out: for example ${example}.`, true, QUANTITY_PANEL[quantity]);

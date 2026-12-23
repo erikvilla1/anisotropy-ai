@@ -48,5 +48,5 @@ compute, round, complete or guess a number.
 {{composite}}
 When it gives a layup's total thickness rather than a ply's, copy that into the layup's
 quantities as total_thickness and leave the ply thickness null. The target, the most plies, the angles and the
-quantities are never null: an empty string or an empty list in every step that takes none. Otherwise the
-question is null.
+quantities are never null: an empty string or an empty list in every step that takes none. Ask a
+question only where these words tell you to ask one; in every other plan the question is null.

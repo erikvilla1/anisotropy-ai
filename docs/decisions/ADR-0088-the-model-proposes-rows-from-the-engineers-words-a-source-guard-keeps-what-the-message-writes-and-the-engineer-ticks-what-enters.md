@@ -378,3 +378,13 @@ The run hook keeps the list (`unset`, `use-coupon-run.ts`), and a new coupon cle
 - `ONE_PLY` takes "apiece" and "each" after a size.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_unseen_words_8.py`. The real-model check of the planner bank: no evidence yet.
+
+## Amendment 24, 2026-12-22 (a plate's plan says where it takes 0 degrees when the sentence does not; not yet confirmed by the founder)
+
+**Context.** A plate has no one load direction, and a sentence that gives a layup may not say where 0 degrees points. The plan counted the angles from y, the length, and did not say so.
+
+**Options.** (1) Ask which direction. Rejected: it stops every plan whose layup names no direction, and the engineer approves the steps before anything runs. (2) Keep the count from y and say it in the step the engineer approves (chosen; easy to change later).
+
+**Decision.** `planner.check_plan` ends the line of a plate plan's first angles, a layup or one ply's, with "0° is taken along y, the length: the sentence does not say where it points". A sentence that names the direction gets no such words, nor does a coupon, whose length is its load's. The chat's own rows still ask where the message sets its own x and y (amendment 9).
+
+**Evidence.** `cd api && uv run pytest tests/test_planner_layup_axis.py`.

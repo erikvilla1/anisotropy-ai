@@ -323,6 +323,8 @@ _PLIES = {"adherends": {"ply_thickness": "length"}, "steps": {"load_in_plies": "
 # Where a step starts and ends, as positions on the engineer's axis (amendment 12): the description works each length out of them here,
 # so a length that is the difference of two written positions is never worked out by whoever reads the sentence.
 _POSITIONS = {"steps": {"from": "position", "to": "position"}}
+# A step stated by half its length, the c of an overlap written 2c (amendment 20): it is doubled here, never by whoever reads the sentence.
+_HALVES = {"steps": {"half_length": "length"}}
 _WHOLE = {"adherends": {"modulus"}, "steps": STEP_REQUIRED, "adhesives": {"shear_modulus", "thickness"}}  # a row stated whole
 
 
@@ -349,7 +351,7 @@ def stated_path(path: object) -> tuple[str, object, str] | None:
 
 def _keys(table: str) -> dict:
     """The values a description may state in a table's rows, with what each is."""
-    return {**_GROUPS[table], **_PLIES.get(table, {}), **_POSITIONS.get(table, {})}
+    return {**_GROUPS[table], **_PLIES.get(table, {}), **_POSITIONS.get(table, {}), **_HALVES.get(table, {})}
 
 
 def _where(table: str, index: object, key: str) -> str:
@@ -509,6 +511,10 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
                 raise ValueError(f"{_where(table, index, key)} are counted in plies, so the {side.replace('_', '-')} adherend's ply thickness "
                                  "is stated with them")
             key, value = f"{side}_thickness", _tidy(value * ply[side])
+        if key == "half_length":
+            key, value = "length", _tidy(2 * value)
+        if key == "length" and key in stated.get((table, index), {}):
+            raise ValueError(f"{'Every step' if index == 'all' else f'Step {index}'} is stated once: by its length, or by half of it")
         stated.setdefault((table, index), {})[key] = value
     if ends:
         lengths, offset = _lengths(ends, (out.get("axis") or {}).get("from", "load_in"), stated, len(out["steps"]),
@@ -627,6 +633,9 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             if not any(e is not entry and stated_path(e["path"])[:2] == (name, index) and stated_path(e["path"])[2] in _POSITIONS[name]
                        for e in entries[entries.index(entry) + 1:]):  # after the step's last position: the length the engine made of them
                 parts.append(f"so {table[name][index - 1]['length']:.6g} {system['length'][1]} long")
+        elif key == "half_length":
+            length = table[name][0 if index == "all" else index - 1]["length"]
+            rows.setdefault((name, index), []).append(f"half length {said(length / 2, 'length', entry)}, so {length:.6g} {system['length'][1]} long")
         elif name == "stations":
             rows[("stations",)] = [f"each step in {table['stations']['divisions']} equal parts"]
         elif key == "ply_thickness":

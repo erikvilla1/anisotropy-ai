@@ -48,7 +48,8 @@ from .verdict_guard import APPROVAL, FAILS, HOLDS, PLACES_FAILURE, SUPPOSES
 MAX_STEPS = 24  # a plan's steps, the server's check and qa among them: a whole problem stated in one message (ADR-0144 amendment 5)
 MAX_CASES = 8  # the cases one sentence may plan one after another, each its own plan (ADR-0144 amendment 5)
 MAX_QUESTION = 200
-MAX_UNREAD = 5
+MAX_UNREAD = 24  # the words a plan lists as not read: a long problem lists many, and one dropped here was then refused as left out (ADR-0144 amendment 33)
+NOT_PLANNED = "not_planned"  # the server's own reason: a result asked for that no step of the plan answers, said on the card (amendment 33)
 MAX_NOTE = 400
 MAX_REASONS = 5  # the reasons a refused plan's answer gives the engineer; the model's one more try is given every one
 MAX_VALUE = 120  # a step's value as written: a number, a choice, a material's id or a mesh's list of numbers
@@ -116,6 +117,7 @@ def row_tool(key: str) -> str:
         return "stack"
     return "setting"
 ROLES = {"check": "Solver", "run": "Solver", "qa": "QA", "answer": "Report"}
+ZERO_ASSUMED = "0° is taken along y, the length: the sentence does not say where it points"  # said on a plate only (ADR-0088 amendment 24)
 LINES = {"check": "Check the setup before the run", "run": "Run the analysis"}
 QA_LINES = {True: "Check the result: reference solver, mesh study, equilibrium, held corners",
             False: "Check the result: reference solver, mesh study, equilibrium"}
@@ -836,8 +838,8 @@ def _change(tool: str, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _unread(raw: Any, sentence: str, quoted: set[str]) -> list[dict[str, str]]:
-    """What the sentence asks and no step takes: the engineer's own words, once each, with a reason by name (as the proposals', ADR-0088
-    amendment 1). Anything else is left out."""
+    """What the sentence asks and no step takes: the engineer's own words, once each and however long, with a reason by name (as the
+    proposals', ADR-0088 amendment 1). Anything else is left out."""
     kept: list[dict[str, str]] = []
     for item in raw if isinstance(raw, list) else []:
         if len(kept) >= MAX_UNREAD:
@@ -846,7 +848,7 @@ def _unread(raw: Any, sentence: str, quoted: set[str]) -> list[dict[str, str]]:
             continue
         quote, reason = str(item.get("quote", "")).strip(), str(item.get("reason", ""))
         plain = _plain(quote)
-        if not plain or len(quote) > MAX_QUOTE or plain not in _plain(sentence) or reason not in UNREAD_REASONS or plain in quoted:
+        if not plain or plain not in _plain(sentence) or reason not in UNREAD_REASONS or plain in quoted:
             continue
         quoted.add(plain)
         kept.append({"quote": quote, "reason": reason})
@@ -1173,6 +1175,7 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
     ran_at: int | None = None
     known: dict[str, Derived] = {}  # the plan's derived values so far, by name: a later one may take one of them by "@name"
     working: dict[int, str] = {}  # each derived value's line, by its step
+    assumed: dict[int, str] = {}  # where 0 degrees points, said at a plate's first angles when the sentence does not say it
     listed: list[Decimal] | None = None  # each ply's thickness in mm, bottom first, where the layup is a list of plies that gives them
     counted = False  # whether a step has counted its ply angles from the axis the sentence names
     for index, step in enumerate(steps, start=1):
@@ -1263,6 +1266,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
                 elif turned is None:
                     refuse("the layup counted from x could not be turned into this page's count from y: write it ply by ply, as written")
                 else:
+                    if reference is None and plate and not assumed:
+                        assumed[index] = ZERO_ASSUMED
                     counted = counted or reference is not None
                     if reference == "x":
                         working[index] = f"{layup} counted from x is {turned} counted from y, as this page counts"
@@ -1299,6 +1304,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             if reference == "both":
                 refuse("the sentence counts the ply angles from x and from y: the ply's angle cannot be read until it says which")
                 continue
+            if reference is None and plate and not assumed:
+                assumed[index] = ZERO_ASSUMED
             counted = counted or reference is not None
             if reference == "x":
                 turned = _angle_text(turned_from_x(angle))
@@ -1387,7 +1394,8 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
             kept.append(_step(0, "answer", answer_line(asked), quote=quote, question=asked))
         else:
             line = next(lines)
-            kept.append(_step(0, tool, f"{line} ({working[index]})" if index in working else line, quote=quote, change=change))
+            said = "; ".join(words for words in (working.get(index), assumed.get(index)) if words)
+            kept.append(_step(0, tool, f"{line} ({said})" if said else line, quote=quote, change=change))
             if index in working:
                 kept[-1]["derived"] = working[index]
     for n, step in enumerate(kept, start=1):
@@ -1439,6 +1447,46 @@ STILL_ASKED = re.compile(r"(?:run|re-run|rerun|solve|analy[sz]e|give|report|find
                          re.IGNORECASE)
 
 
+# The asks for a result a plan may leave out and still stand, once the model has had its one more try (amendment 33): while this holds a
+# list, `asked_unplanned` puts such an ask there and refuses only what is no such ask. Set by `results_left`, never by a planner.
+_LEFT: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("the results a plan leaves out", default=None)
+# the asking words that only ask what the result says; "solve", "check", "analyse" and "run" may ask for the run itself
+RESULT_ASKED = re.compile(r"(?:give|report|find|compute|calculate|plot|determine|tell|show|i\s+need|we\s+need|what|how)\b", re.IGNORECASE)
+# a hold or a loading said inside such a clause ("find the sag with the left edge clamped") is this problem's own setup: with the clause
+# left out, what is worked would be another problem
+SETS_UP = re.compile(r"\b(?:clamped|supported|held|pinned|fixed|restrained|loaded|pulled|pushed|pressed|bent|heated|cooled|applied|with|without)\b", re.IGNORECASE)
+# a change supposed in the question ("what is it if the length were doubled") is a case of its own: left out, this one stands as stated
+SUPPOSED = re.compile(r"\b(?:if|were)\b[^.?!]*\b(?:increased|decreased|reduced|raised|lowered|changed|doubled|halved|tripled|replaced|added|removed)\b", re.IGNORECASE)
+
+
+def _only_a_result(sentence: str, start: int, stop: int) -> bool:
+    """Whether the clause left out only asks what the result says (amendment 33): it opens on such a word, and what it says of the setup
+    is nothing, or a case of its own supposed in the question. A number written nowhere else in the sentence is a value no step read."""
+    clause = sentence[start:stop]
+    if not RESULT_ASKED.match(clause):
+        return False
+    if SUPPOSED.search(clause):
+        return True
+    elsewhere = set(numbers_written(sentence[:start])) | set(numbers_written(sentence[stop:]))
+    return not SETS_UP.search(clause) and set(numbers_written(clause)) <= elsewhere
+
+
+# A line that sets the whole problem and names no thing to work on ("Solve this problem using ...", "Answer the following questions")
+WHOLE_ASKED = re.compile(r"(?:solve|analy[sz]e|answer|determine|find|calculate|compute)\s+(?:(?:each|all|both)\s+(?:of\s+)?)?(?:this|these|the(?:\s+following)?|following)\s+"
+                         r"(?:\w+\s+)?(?:problems?|exercises?|questions?|tasks?|parts?\s+below)\b", re.IGNORECASE)
+
+
+@contextlib.contextmanager
+def results_left() -> Iterator[list[str]]:
+    """While this holds, a plan that leaves out a result asked for is not refused for it: the clauses are in the list this gives."""
+    left: list[str] = []
+    token = _LEFT.set(left)
+    try:
+        yield left
+    finally:
+        _LEFT.reset(token)
+
+
 @contextlib.contextmanager
 def changed_by(change: str) -> Iterator[None]:
     """A plan made again with the engineer's change, the last of its sentence's words."""
@@ -1452,9 +1500,12 @@ def changed_by(change: str) -> Iterator[None]:
 def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str]], answered: tuple[re.Pattern[str], ...] = ()) -> str | None:
     """Why a plan leaves out words that ask for a step: each word asking for one (`ASK_WORDS`) has its clause, up to the next comma, "and" or
     full stop, taken in part by a step's quote or the words the plan lists as not read; otherwise that clause is named, once each. `answered` are the asks
-    the plan's run answers in the server's own words, with no step of their own (a repair's verdict)."""
+    the plan's run answers in the server's own words, with no step of their own (a repair's verdict). A line that only sets the whole
+    problem ("Solve this problem using the ... model") asks nothing beside the asks under it, so a plan that takes any words has taken it.
+    While `results_left` holds, an ask for a result alone is given there and is no reason (amendment 33)."""
     spans = [span for words in [*quotes, *(u["quote"] for u in unread)] if (span := _span_of(words, sentence))]
     left: list[str] = []
+    results = _LEFT.get()
     change = _CHANGE.get().strip().rstrip(".")
     changed = sentence.rfind(decimal_points(change)) if change else 0  # where the change begins; what is set before it may be replaced by it
     reached = 0  # where the last clause looked at ends: a second asking word inside it ("report how far") is the same clause
@@ -1478,11 +1529,16 @@ def asked_unplanned(sentence: str, quotes: list[str], unread: list[dict[str, str
             continue
         if found.start() < changed and not STILL_ASKED.match(clause):
             continue
+        if spans and WHOLE_ASKED.match(clause):
+            continue
         if clause and clause not in left and not any(p.search(_plain(clause)) for p in answered):
-            left.append(clause)
+            if results is not None and _only_a_result(sentence, found.start(), stop):
+                results.append(clause)
+            else:
+                left.append(clause)
     if not left:
         return None
-    return ("the plan leaves out words that ask for a step (" + ", ".join(f"“{c}”" for c in left[:MAX_UNREAD])
+    return ("the plan leaves out words that ask for a step (" + ", ".join(f"“{c}”" for c in left)
             + "): plan each of them, or list it in the words not read with the reason")
 
 
@@ -1621,10 +1677,29 @@ def given_back(seed: dict[str, Any] | None) -> Iterator[None]:
         _GIVEN_BACK.reset(token)
 
 
+def settling() -> bool:
+    """Whether a plan is being read again after its one more try (`_without_results`): a name that is no words of the sentence is then
+    left out where nothing worked depends on it, and does not cost the plan its values (amendment 33)."""
+    return _LEFT.get() is not None
+
+
+def _without_results(check: Callable[[dict[str, Any]], Checked], reading: Any) -> tuple[Any, Checked] | None:
+    """A plan refused after its one more try, read again as it stands: kept when all it did wrong was to leave out results the sentence
+    asks for, or to name a material or a part in words that are not the sentence's (amendment 33). Those asks are then among its words not read, in the engineer's words with the server's own reason, so the
+    card says before the approval what this plan does not answer. None when anything else is wrong with it."""
+    with results_left() as left:
+        checked = check(reading.raw)
+    if not checked.ok or not checked.steps or checked.question is not None:
+        return None
+    checked.unread = [*checked.unread, *({"quote": clause, "reason": NOT_PLANNED} for clause in left)]
+    return reading, checked
+
+
 def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | None], dict[str, Any]], schema: dict[str, Any],
               check: Callable[[dict[str, Any]], Checked], system: str | None = None) -> Planned:
     """A plan of any kind: one call to the model with `view(None)` (or with the plan given back to it, `given_back`); when its plan fails `check`, one more with `view({"plan",
-    "reasons"})`; then the plan, the question asked back, or `refused` with why. An answer the checks settle as `final` (a part's
+    "reasons"})`; then the plan, the question asked back, or `refused` with why. A plan whose one fault, after that try, is a result asked
+    for that no step answers stands with that said (`_without_results`). An answer the checks settle as `final` (a part's
     service not available yet, ADR-0171) is refused at once in the server's words, with no more try. With no model, or none that
     answered, `unavailable` with the writer's reason and the page reads the sentence as before. Every call made is added to `calls`, kept
     or not (ADR-0120)."""
@@ -1632,15 +1707,19 @@ def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | N
     if reading.raw is None:
         return Planned("unavailable", reason=reading.reason, writer="template")
     checked = check(reading.raw)
+    tried = [reading]
     if checked.final and not checked.ok:  # settled in the server's own words: no more try would change it
         return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(shown_reasons(checked)))
     if not checked.ok:
         again = _billed(calls, _asked(assistant, view({"plan": reading.raw, "reasons": checked.reasons}), schema, system))
-        if again.raw is None:
-            return Planned("refused", unread=checked.unread, reason=checked.said or reason_of(shown_reasons(checked)))
-        retried = check(again.raw)
+        retried = checked if again.raw is None else check(again.raw)
+        if again.raw is not None:
+            tried.insert(0, again)
         if not retried.ok:
-            return Planned("refused", unread=retried.unread, reason=retried.said or reason_of(shown_reasons(retried)))
+            stands = next((found for one in tried if (found := _without_results(check, one)) is not None), None)
+            if stands is None:
+                return Planned("refused", unread=retried.unread, reason=retried.said or reason_of(shown_reasons(retried)))
+            again, retried = stands
         reading, checked = again, retried
     if checked.question is not None:  # with the steps read when the server asked back on what they leave (a part's, ADR-0171 amendment 1)
         return Planned("question", steps=checked.steps, question=checked.question, unread=checked.unread, writer=reading.writer,

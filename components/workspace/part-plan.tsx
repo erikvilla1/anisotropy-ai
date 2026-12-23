@@ -6,7 +6,7 @@ import { ArrowUpRight, Check } from "lucide-react";
 import { reportPartPlanStep, type PartDesignJob } from "@/lib/studio-api";
 import { kindReports, kindViews, PART_RUNS, readyToAnswer, refusalLines, waitingWords, type KindFlow } from "@/lib/plan-kinds";
 import { partPlanAnswer, refusedWords } from "@/lib/part-page";
-import { designAnswer, designRefusedWords } from "@/lib/part-design";
+import { designAnswer, designPlanAnswer, designRefusedWords } from "@/lib/part-design";
 import { partRepairAnswer, repairPlanAnswer, repairRefusedWords, replaceWords, writeRepairFile, type PartRepairJob } from "@/lib/part-repair";
 import { sameRepair, type RepairDescription } from "@/lib/repair";
 import { keepUnits } from "@/lib/number-format";
@@ -56,11 +56,13 @@ export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, sta
     repair: run === "repair" ? flow.repair ?? null : undefined, repairProblem: flow.repairProblem ?? null }),
   [plan, stage, flow.answers, flow.solve, flow.solveProblem, flow.design, flow.designProblem, flow.repair, flow.repairProblem, run, map]);
 
-  // each answer, once every step before it is done: read from the result the solve gave, or the design's verifying solve; after a repair,
+  // each answer, once every step before it is done: read from the result the solve gave; after a design, a question of the design from
+  // the design, any other from its verifying solve; after a repair,
   // a question of the repair from the repair, any other from the part as it was solved for it
   const asking = useRef(new Set<number>());
   const repaired = flow.repair?.state === "done" ? flow.repair.result : null;
-  const result = flow.solve?.state === "done" ? flow.solve.result : flow.design?.state === "done" ? flow.design.result?.part_result ?? null
+  const newLayup = flow.solve?.state !== "done" && flow.design?.state === "done" ? flow.design.result : null;
+  const result = flow.solve?.state === "done" ? flow.solve.result : flow.design?.state === "done" ? newLayup?.part_result ?? null
     : repaired?.part_result ?? null;
   useEffect(() => {
     if (stage !== "approved" || !result || !map) return;
@@ -68,10 +70,11 @@ export function PartPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, sta
       if (step.tool !== "answer" || flow.answers[step.n] || asking.current.has(step.n) || !readyToAnswer(views, step.n)) continue;
       asking.current.add(step.n);
       const question = step.question ?? plan.ask;
-      const given = repaired ? repairPlanAnswer(question, repaired, map) : partPlanAnswer(question, result, map, plan.steps);
+      const given = repaired ? repairPlanAnswer(question, repaired, map)
+        : newLayup ? designPlanAnswer(question, newLayup, map, plan.steps) : partPlanAnswer(question, result, map, plan.steps);
       onFlow((f) => ({ ...f, answers: { ...f.answers, [step.n]: given } }));
     }
-  }, [stage, plan, views, flow.answers, result, repaired, map, onFlow]);
+  }, [stage, plan, views, flow.answers, result, repaired, newLayup, map, onFlow]);
 
   // the run and each answer reported to the plan as they go; the run names its job, and a run never started is reported skipped
   const sent = useRef(new Set<string>());

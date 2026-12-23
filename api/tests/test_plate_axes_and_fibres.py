@@ -26,17 +26,48 @@ def size(quote: str, key: str, value: str):
     return {"tool": "set", "args": {name: {"size": key, "value": value, "unit": "mm"}.get(name) for name in draft.ARGS}, "quote": quote}
 
 
+def sizes_of(checked):
+    return {s["change"]["size"]: s["change"]["value"] for s in checked.steps if s["tool"] == "set"}
+
+
 def test_a_size_given_along_x_is_the_width_and_along_y_the_length():
     sentence = "A flat plate 300 mm along x and 180 mm along y."
     offered = draft.starts(plates=True)
-    turned = draft.check_draft(drafted(size("300 mm along x", "length", "300"), size("180 mm along y", "width", "180")), sentence,
-                               offered, every=True)
-    assert not turned.ok
-    assert turned.reasons[0] == ("the set step: its quote gives the size along x, which is this part's width (x runs across the width, "
-                                 "y along the length), not its length")
     kept = draft.check_draft(drafted(size("300 mm along x", "width", "300"), size("180 mm along y", "length", "180")), sentence,
                              offered, every=True)
     assert kept.ok, kept.reasons
+    # named the other way round, each is put on the side its axis names, and its line says why (ADR-0163 amendment 10)
+    turned = draft.check_draft(drafted(size("300 mm along x", "length", "300"), size("180 mm along y", "width", "180")), sentence,
+                               offered, every=True)
+    assert turned.ok, turned.reasons
+    assert sizes_of(turned) == sizes_of(kept) == {"width": "300", "length": "180"}
+    lines = [s["line"] for s in turned.steps if s["tool"] == "set"]
+    assert lines[0].endswith(", because the words give it along x") and lines[1].endswith(", because the words give it along y")
+    assert not any("because" in s["line"] for s in kept.steps)
+
+
+def test_two_sizes_given_along_one_axis_are_not_settled_by_code():
+    """ADR-0163 amendment 10: a move that would change one side twice keeps the refusal."""
+    sentence = "A flat plate 300 mm along x and 180 mm wide."
+    both = draft.check_draft(drafted(size("300 mm along x", "length", "300"), size("180 mm wide", "width", "180")), sentence,
+                             draft.starts(plates=True), every=True)
+    assert not both.ok
+    assert both.reasons[0] == ("the set step: its quote gives the size along x, which is this part's width (x runs across the width, "
+                                 "y along the length), not its length")
+
+
+def test_letters_in_brackets_outweigh_long_and_wide():
+    """ADR-0163 amendment 10: one quote for both sizes, and a sentence that turns the axes itself."""
+    offered = draft.starts(plates=True)
+    quote = "340 mm long (x) and 190 mm wide (y)"
+    sentence = f"A flat plate, {quote}."
+    checked = draft.check_draft(drafted(size(quote, "length", "340"), size(quote, "width", "190")), sentence, offered, every=True)
+    assert checked.ok, checked.reasons
+    assert sizes_of(checked) == {"width": "340", "length": "190"}
+    turned = f"A flat plate, {quote}. Its x axis runs along the length."
+    checked = draft.check_draft(drafted(size(quote, "length", "340"), size(quote, "width", "190")), turned, offered, every=True)
+    assert checked.ok, checked.reasons
+    assert sizes_of(checked) == {"length": "340", "width": "190"}
 
 
 def test_a_size_with_no_axis_or_on_a_sentence_whose_x_runs_along_the_length_is_read_so():

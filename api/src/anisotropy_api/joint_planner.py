@@ -21,9 +21,9 @@ from typing import Any
 from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, MAX_ADHESIVES, STEP_KEYS, describe_joint, described_words, stated_path
 from anisotropy_engine.units import UNIT_SYSTEMS, to_si, units_of
 
-from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, decimal_points, plan_with, quotes_of, shown_numbers
-from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, repair_digest
-from .proposals import _squash, line_load_unit
+from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, decimal_points, plan_with, quotes_of, settling, shown_numbers
+from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
+from .proposals import line_load_unit
 from . import specialists, tool_list
 
 # The planner of api/specialists/planners/joint (ADR-0185 amendment 5): its instructions, and its tools from the one tool list.
@@ -52,6 +52,8 @@ PATH_WORDS = {
     "adherends.load_out.ply_thickness": "one ply's thickness of the load-out adherend, for its thicknesses counted in plies",
     "steps.count": "the number of steps",
     "steps.<n>.length": "a step's length along the joint; the steps are numbered from the joint's start",
+    "steps.<n>.half_length": "half of a step's length, where the sentence gives half: the c of an overlap or a step written 2c, a half "
+                             "length, or a value from the middle to the end; in place of its length, which is worked out from it, never by you",
     "steps.<n>.from": "where a step starts, as a position along the joint the sentence writes (x = 6, from 6 to 16) in place of its "
                       "length; with steps.<n>.to. The length is worked out from the two positions, never by you",
     "steps.<n>.to": "where a step ends or finishes, as a position the sentence writes. A step the sentence gives only by where it ends "
@@ -154,7 +156,7 @@ def _kind(found: tuple[str, Any, str]) -> str | None:
         return "units"
     if table == "axis":
         return "axis"
-    if table == "steps" and key in ("from", "to"):
+    if table == "steps" and key in ("from", "to", "half_length"):
         return "length"
     if key in ("count", "load_in_plies", "load_out_plies") or table == "stations":
         return "count"
@@ -173,6 +175,13 @@ def _name_only(written: str) -> str:
     """A name without the clause that describes it (amendment 11): a model that quotes "Adhesive A is a film" as the name gives every
     answer that reads "Adhesive A is a film has the highest limit". The words before the clause are still the sentence's."""
     return _NAME_ENDS.split(written, maxsplit=1)[0].strip() or written
+
+
+def _row_whole(found: tuple[Any, Any, Any], entries: list[Any]) -> bool:
+    """Whether a name's own row is stated whole beside it, so the engine puts a new row there and no name of the one before is left."""
+    table, index, _ = found
+    paths = {entry.get("path") for entry in entries if isinstance(entry, dict)}
+    return all(f"{table}.{index}.{key}" in paths for key in (("modulus",) if table == "adherends" else ("shear_modulus", "thickness")))
 
 
 def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str]]:
@@ -202,7 +211,9 @@ def _stated(entries: Any, sentence: str) -> tuple[list[dict[str, Any]], list[str
                 reasons.append(f"{path} is stated in words, and takes no unit")
             elif kind == "units" and written not in UNIT_SYSTEMS:
                 reasons.append(f"units is one of {', '.join(UNIT_SYSTEMS)}, not {written!r}")
-            elif kind is None and (not written or _squash(written) not in _squash(sentence)):
+            elif kind is None and not name_written(written, sentence) and settling() and _row_whole(found, entries):
+                continue  # the row's values are the sentence's, and no answer needs the name: the row has none
+            elif kind is None and not name_written(written, sentence):
                 reasons.append(f"{path} {written!r} is not words the sentence writes")
             else:
                 out.append({"path": path, "value": written if kind == "units" else _name_only(written), "unit": None})

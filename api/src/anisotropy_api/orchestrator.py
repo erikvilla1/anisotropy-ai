@@ -409,7 +409,7 @@ def joined(words: list[Any], sentence: str, others: list[str], most: int = MAX_Q
 
 
 def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool = True, sized: bool = False,
-                 plain_lines: bool = False) -> Checked:
+                 plain_lines: bool = False, whole: bool = False) -> Checked:
     """The model's list read by code (the header's rules): a question alone, or one to `MAX_STAGES` stages, each of agents on offer, an
     agent that only reads alone in its stage, the words quotes of the sentence, the line with no number of its own and no verdict, no
     stage waiting on a result that no earlier stage gives, and no two working stages in a row with no result between them. Whether a
@@ -418,7 +418,8 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
     working stage is not one stage with it. With `plain_lines`, a stage's line that fails its rules is replaced by `plain_line` and
     is no reason to refuse the list: the model's second list is read so (`make_stages`). Before a part is held, the answer may instead
     name a page of its own (`opens`, amendment 21), with no stage and no question; it is refused with either, and with a page not on
-    offer, on the first read and the second alike."""
+    offer, on the first read and the second alike. With `whole`, a lone stage that works is to be given the whole sentence
+    (`whole_for_one`), and how many quotes it carries is no reason to refuse the list (amendment 34)."""
     found = Checked()
     offered = {a["name"]: a for a in offer(kind, part_held, sized)}
     question = raw.get("question")
@@ -500,7 +501,8 @@ def check_stages(raw: dict[str, Any], sentence: str, kind: str, part_held: bool 
             entry = {**entry, "does": plain_line([offered[a]["shown_as"] for a in agents])}
         elif does:
             found.reasons.append(f"stage {n}: {does}")
-        if len(words) > MAX_QUOTES:
+        alone = whole and len(listed) == 1 and not reads  # it is given the whole sentence (`whole_for_one`), so how many quotes it has decides nothing (amendment 34)
+        if len(words) > MAX_QUOTES and not alone:
             found.reasons.append(f"stage {n} carries {len(words)} quotes; a stage carries {MAX_QUOTES} at most")
         for quote in words[:MAX_QUOTES]:
             reason = _quote_reason(quote, sentence)
@@ -737,7 +739,7 @@ def make_stages(assistant: Any, sentence: str, kind: str, calls: list, part_held
     sentence, answer = decimal_points(sentence, fractions=False), None if answer is None else decimal_points(answer, fractions=False)
     system = specialists.orchestrator().instructions("stages")
     def check(raw: dict[str, Any], plain_lines: bool = False) -> Checked:
-        return check_carried(whole_for_one(check_stages(raw, sentence, kind, part_held, sized, plain_lines), sentence, sizes_mm), sentence, answer,
+        return check_carried(whole_for_one(check_stages(raw, sentence, kind, part_held, sized, plain_lines, whole=True), sentence, sizes_mm), sentence, answer,
                              sizes_mm)
 
     # the second list's lines are put right by code where they fail (amendment 19): a line is the card's label, never the work
