@@ -132,6 +132,32 @@ def test_a_plate_pulled_with_no_support_said_is_held_only_against_drifting():
                              "read": {"place": {"point": "centre", "through": {"ply": 1}}, "quantity": "S11"}}]
 
 
+def _asked(quantity: str, words: str, places: list, component: str = "not_said") -> list[tuple[str, dict | None]]:
+    """The answers a sine plate plans for one ask at `words`, with these places in the statement."""
+    quote = f"Find it {words}"
+    stated = SINE + " " + quote + ". " + ". ".join(p["quote"] for p in places) + "."
+    made = built(sine(asks=[ask(quantity, quote, component=component, place=words)], places=places), stated)
+    return [(a["question"], a["read"] and a["read"]["place"]) for a in made.answers]
+
+
+MIDDLES = [place("at the centre on the top face", x="center", y="center", face="top"),
+           place("at the centre at the lower face of ply 2", x="center", y="center", ply="2", face="bottom"),
+           place("at the centre of the edge x = 0", x="low", y="center", face="top")]
+
+
+def test_the_plain_middle_is_the_plates_own_and_is_answered_once():
+    assert _asked("deflection", "at the centre", MIDDLES) == [("What is the deflection at the centre?", {"point": "centre"})]
+    both = _asked("stress", "at the centre", MIDDLES, "x")
+    assert [at["point"] for _, at in both] == ["centre", "centre"] and [at["through"] for _, at in both] == [{"z": "top"}, {"ply": 2, "face": "bottom"}]
+    plain = [place("the center", x="center", y="center", z="center"), *MIDDLES]
+    assert _asked("stress", "at the centre", plain, "x") == [("What is σx at the center?", {"point": "centre", "through": {"z": "mid"}})]
+
+
+def test_a_place_is_not_taken_for_one_whose_number_only_begins_alike():
+    near = [place("x = 1", x="1", y="center", unit="mm", face="top"), place("x = 10", x="10", y="center", unit="mm", face="top")]
+    assert [at["point"][0] for _, at in _asked("stress", "on the line x = 10", near, "x")] == [10.0]
+
+
 def test_a_pulled_plates_buckling_still_asks_how_its_edges_are_held():
     raw = pulled(asks=[ask("buckling_load", "Find sigma_1 in ply 1 at the center")], places=[])
     assert "supports_missing" in [f["code"] for f in judge(raw, PULLED)[0]["fields"]["supports"]["flags"]]

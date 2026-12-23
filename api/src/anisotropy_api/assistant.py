@@ -15,7 +15,7 @@ import json
 import math
 import re
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -291,6 +291,8 @@ class Assistant(Protocol):
 
     def answer_general(self, view: dict[str, Any], schema: dict[str, Any]) -> Reading: ...
 
+    def read_statement(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading: ...
+
     def plan(self, view: dict[str, Any], schema: dict[str, Any], system: str | None = None) -> Reading: ...
 
     def stages(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading: ...
@@ -402,6 +404,10 @@ class TemplateAssistant:
         """The template writes no answer to a question asked before a setup either: the page names the sections found (ADR-0124)."""
         return Reading(None, "template", None)
 
+    def read_statement(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
+        """The template reads no statement: the reading is `unavailable` (ADR-0232)."""
+        return Reading(None, "template", None)
+
     def plan(self, view: dict[str, Any], schema: dict[str, Any], system: str | None = None) -> Reading:
         """The template plans nothing: the plan is `unavailable` and the page reads the sentence with its patterns (ADR-0144)."""
         return Reading(None, "template", None)
@@ -471,6 +477,9 @@ class LimitedAssistant(TemplateAssistant):
     def answer_general(self, view: dict[str, Any], schema: dict[str, Any]) -> Reading:
         return self._reading()
 
+    def read_statement(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
+        return self._reading()
+
     def plan(self, view: dict[str, Any], schema: dict[str, Any], system: str | None = None) -> Reading:
         return self._reading()
 
@@ -494,8 +503,10 @@ class ClaudeAssistant:
 
     name = PROVIDER_ANTHROPIC
 
-    def __init__(self, model: str, client: Any | None = None, client_factory: Callable[[], Any] | None = None, fast: Iterable[str] = ()):
+    def __init__(self, model: str, client: Any | None = None, client_factory: Callable[[], Any] | None = None, fast: Iterable[str] = (),
+                 models: Mapping[str, str] | None = None):
         self.model = model
+        self.models = dict(models or {})  # the features asked of another model than `model` (ADR-0225 amendment 3); none unless named
         self._client = client
         self._factory = client_factory
         self.fast = frozenset(fast)  # the features whose calls ask for fast mode (ADR-0225); none unless the deployment names them
@@ -510,6 +521,10 @@ class ClaudeAssistant:
 
                 self._client = anthropic.Anthropic()
         return self._client
+
+    def model_for(self, feature: str) -> str:
+        """The model a feature's calls ask: its own where the deployment names one, else the assistant's."""
+        return self.models.get(feature, self.model)
 
     def _once(self) -> Any:
         """The client asking once, without the SDK's own waits and retries after a rate limit, where the client can say so."""
@@ -533,7 +548,7 @@ class ClaudeAssistant:
         output_config: dict[str, Any] = {"effort": EFFORT}
         if schema is not None:
             output_config["format"] = {"type": "json_schema", "schema": schema}
-        request = dict(model=self.model, max_tokens=max_tokens, system=self.marked(system), output_config=output_config,
+        request = dict(model=self.model_for(feature), max_tokens=max_tokens, system=self.marked(system), output_config=output_config,
                        betas=[FALLBACK_BETA], fallbacks="default", messages=[{"role": "user", "content": user}])
         started = time.monotonic()
         try:
@@ -553,7 +568,7 @@ class ClaudeAssistant:
         except anthropic.APIConnectionError:
             return None, "the model could not be reached; the template's prose stands", None
         answer = "".join(block.text for block in response.content or [] if getattr(block, "type", "") == "text")
-        call = measure(feature, self.model, EFFORT, response, answer, time.monotonic() - started)
+        call = measure(feature, self.model_for(feature), EFFORT, response, answer, time.monotonic() - started)
         if response.stop_reason == "refusal":
             return None, "the model declined the request; the template's prose stands", call
         if response.stop_reason == "max_tokens":
@@ -576,7 +591,7 @@ class ClaudeAssistant:
         words = verdict_guard(text, facts)  # and no word against the engine's verdict, none deciding for the engineer (ADR-0139)
         if not words.ok:
             return Draft(tuple(template), "template", None, withheld=True, offending=words.offending, reason=words.reason, call=call)
-        return Draft(_sentences(text), self.name, self.model, call=call)
+        return Draft(_sentences(text), self.name, self.model_for(feature), call=call)
 
     def explain_setup(self, checklist: dict[str, Any], template: list[str]) -> Draft:
         view = model_view_of_checklist(checklist)
@@ -606,7 +621,7 @@ class ClaudeAssistant:
             return Reading(None, "template", None, "the model's answer was not the JSON asked for", call=call)
         if not isinstance(raw, dict):
             return Reading(None, "template", None, "the model's answer was not the JSON asked for", call=call)
-        return Reading(raw, self.name, self.model, call=call)
+        return Reading(raw, self.name, self.model_for(feature), call=call)
 
     def propose(self, view: dict[str, Any], schema: dict[str, Any] | None = None, system: str = "") -> Reading:
         """The model's reading of a message (ADR-0088): proposals in the fixed schema, which the source guard then reads. `view` is what the
@@ -629,6 +644,13 @@ class ClaudeAssistant:
         yet judged. `view` is the question, the theory sections found and the kinds of work offered. Billed as `answer_question`, the
         one feature for questions answered from the theory pages (ADR-0120)."""
         return self._read("answer_question", GENERAL_SYSTEM, view, schema, ANSWER_MAX_TOKENS)
+
+    def read_statement(self, view: dict[str, Any], schema: dict[str, Any], system: str) -> Reading:
+        """The reading of a plate or laminate problem stated in words (ADR-0232), as JSON in the schema asked for and not yet judged: the
+        reader's checks hold it to the words. `view` is the statement, and with a reading that was refused, that reading and the
+        reasons. `system` is the reader's own words. Billed as `read_question`, as `targets` is: a reading, not a plan, so it asks the
+        assistant's model where the planning calls ask another (ADR-0225 amendment 3)."""
+        return self._read("read_question", system, view, schema, PLAN_MAX_TOKENS)
 
     def plan(self, view: dict[str, Any], schema: dict[str, Any], system: str | None = None) -> Reading:
         """The model's plan for a sentence (ADR-0144), as JSON in the schema asked for and not yet judged: the planner's checks read it.
@@ -667,10 +689,11 @@ class ClaudeAssistant:
         return self._read("choose_tools", TOOL_CHOICE_SYSTEM, view, tool_choice_schema(names), TOOL_CHOICE_MAX_TOKENS)
 
 
-def assistant_for(provider: str | None, model: str | None, fast: Iterable[str] = ()) -> Assistant:
-    """The writer the settings name: the template when the assistant is off; `fast`, the features whose calls ask for fast mode."""
+def assistant_for(provider: str | None, model: str | None, fast: Iterable[str] = (), models: Mapping[str, str] | None = None) -> Assistant:
+    """The writer the settings name: the template when the assistant is off; `fast`, the features whose calls ask for fast mode;
+    `models`, the features asked of another model than `model`."""
     if provider is None:
         return TemplateAssistant()
     if provider == PROVIDER_ANTHROPIC:
-        return ClaudeAssistant(model or "", fast=fast)
+        return ClaudeAssistant(model or "", fast=fast, models=models)
     raise ValueError(f"unknown assistant provider {provider!r}")

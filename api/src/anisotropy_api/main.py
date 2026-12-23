@@ -285,9 +285,12 @@ async def lifespan(app: FastAPI):
     # a plan's run is settled from its job's own outcome as the job ends, whoever is looking, and at each start (ADR-0144 amendment 2)
     app.state.coupon_jobs.on_end = lambda job_id=None, state=None: settle_runs(app, job_id, state)
     settle_runs(app)
-    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model, settings.assistant.fast)  # the template unless a provider is named (ADR-0052)
-    if settings.assistant.model is not None and settings.assistant.model not in CHECKED_MODELS:  # said, not refused (ADR-0121 amendment 8)
-        print(f"the assistant's model {settings.assistant.model} is not one the Assistant check has been run with (CHECKED_MODELS)", flush=True)
+    app.state.assistant = assistant_for(settings.assistant.provider, settings.assistant.model, settings.assistant.fast,
+                                        settings.assistant.models)  # the template unless a provider is named (ADR-0052)
+    for asked in dict.fromkeys([settings.assistant.model, *settings.assistant.models.values()]):  # said, not refused (ADR-0121 amendment 8)
+        if asked is None or asked in CHECKED_MODELS:
+            continue
+        print(f"the assistant's model {asked} is not one the Assistant check has been run with (CHECKED_MODELS)", flush=True)
     # our kernel's answer to every edit (ADR-0086): warm workers, started on the first live request
     app.state.live = LiveSolver(studio_command(), Path(tempfile.gettempdir()) / "anisotropy-live", settings.live_workers)
     # The uploads from Abaqus (ADR-0094 part 6): in the bucket under their own prefix, or in a folder of the local disk without one.
@@ -7157,8 +7160,9 @@ def workspace_assistant(request: Request) -> AssistantInfo:
     model = getattr(assistant, "model", None) if proposes else None
     settings = getattr(request.app.state, "settings", None)
     stages = proposes and bool(getattr(settings, "orchestrator", False))
+    asked = [model, *getattr(assistant, "models", {}).values()]  # with the models some calls ask in its place (ADR-0225 amendment 3)
     return AssistantInfo(proposes=proposes, provider=assistant.name if proposes else None, model=model,
-                         checked=None if model is None else model in CHECKED_MODELS, stages=stages,
+                         checked=None if model is None else all(name in CHECKED_MODELS for name in asked), stages=stages,
                          plates_on_model=stages and bool(getattr(settings, "plates_on_model", False)),
                          start_on_model=stages and bool(getattr(settings, "start_on_model", False)),
                          readings=proposes and getattr(request.app.state, "records", None) is not None)

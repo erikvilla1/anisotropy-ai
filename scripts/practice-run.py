@@ -91,14 +91,19 @@ def as_the_site(args: argparse.Namespace) -> argparse.Namespace:
             setattr(args, name, read({variable: site_setting(variable) or ""}, orchestrator_on=True))
     if getattr(args, "fast", None) is not None:
         return args
+    # the site's planning model (ADR-0225 amendment 3) only where the run asks the site's own model: another named model answers every call
+    models = settings.feature_models({"ANISOTROPY_FEATURE_MODELS": site_setting("ANISOTROPY_FEATURE_MODELS") or ""}) if args.model == SITE_MODEL else {}
+    args.models = models
     site_fast = site_setting("ANISOTROPY_FAST_FEATURES") or ""
     named = getattr(args, "fast_features", None)
     slowed = named is None and bool(getattr(args, "batch", False)) and bool(site_fast.strip())
-    args.fast = settings.fast_features({"ANISOTROPY_FAST_FEATURES": "" if slowed else site_fast if named is None else named}, args.model)
+    args.fast = settings.fast_features({"ANISOTROPY_FAST_FEATURES": "" if slowed else site_fast if named is None else named},
+                                       args.model, models)
     args.standard_for_batch = slowed
     if getattr(args, "cost_cap", None) is None:
         cap = float(site_setting("ANISOTROPY_ORCHESTRATOR_COST_CAP_USD") or 0.30)
-        args.cost_cap = round(cap * FAST_TO_STANDARD.get(args.model, 1.0), 4) if slowed else cap
+        asked = [models.get(name.strip(), args.model) for name in site_fast.split(",") if name.strip()]  # the models the site asks fast
+        args.cost_cap = round(cap * max(FAST_TO_STANDARD.get(model, 1.0) for model in asked), 4) if slowed else cap
     return args
 
 
@@ -767,7 +772,7 @@ def attempts(problems: list[dict[str, Any]], store: Store, spend: Spend, client:
     from anisotropy_api.assistant import ClaudeAssistant
 
     as_the_site(args)
-    assistant = ClaudeAssistant(args.model, client=TimedModel(store), fast=args.fast)
+    assistant = ClaudeAssistant(args.model, client=TimedModel(store), fast=args.fast, models=getattr(args, "models", None))
     cap = Decimal(str(args.cost_cap))
     start = {"platesOnModel": bool(args.plates_on_model), "startOnModel": bool(args.start_on_model)}
     done: dict[str, Any] = {}
@@ -1032,6 +1037,7 @@ def run() -> int:
     header = [f"# Practice run, {at:%Y-%m-%d %H:%M} UTC", "",
               f"Bank: {args.bank.name}, {len(problems)} problems{f' ({len(broken)} broken: ' + '; '.join(broken.values()) + ')' if broken else ''}. "
               f"Agents' model: {args.model}{' (each stage by its agents alone)' if args.agents_plan else ''}"
+              f"{''.join(f', {n} {m}' for n, m in (getattr(args, 'models', None) or {}).items())}"
               f"{'; plates start on the one model' if args.plates_on_model else ''}"
               f"{'; a statement naming no section starts on the one model' if args.start_on_model else ''}"
               f"{'; fast mode on ' + ', '.join(args.fast) if args.fast else ''}"

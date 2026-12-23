@@ -180,6 +180,20 @@ def test_only_the_features_named_fast_ask_for_fast_mode_and_a_fast_rate_limit_is
     assert assistant_for("anthropic", "claude-opus-5-5", ("plan_steps",)).fast == frozenset({"plan_steps"})
 
 
+def test_a_feature_named_another_model_asks_it_and_its_answer_names_it():
+    """ADR-0225 amendment 3: the planning calls ask their own model, fast; every other call asks the assistant's as before."""
+    planning = {"plan_stages": "claude-opus-5-5", "plan_steps": "claude-opus-5-5"}
+    client = StubClient(json.dumps({"steps": []}))
+    writer = ClaudeAssistant("claude-opus-5-6", client=client, fast=planning, models=planning)
+    schema = {"type": "object"}
+    readings = [writer.plan({"message": "m"}, schema), writer.stages({"message": "m"}, schema, "s"), writer.read_question({"message": "m"}, schema),
+                writer.read_statement({"message": "m"}, schema, "s")]
+    assert [(call["model"], call.get("speed")) for call in client.calls] == [
+        ("claude-opus-5-5", "fast"), ("claude-opus-5-5", "fast"), ("claude-opus-5-6", None), ("claude-opus-5-6", None)]
+    assert [reading.model for reading in readings] == ["claude-opus-5-5", "claude-opus-5-5", "claude-opus-5-6", "claude-opus-5-6"]
+    assert assistant_for("anthropic", "claude-opus-5-6", planning, planning).models == planning
+
+
 def test_the_instructions_go_as_one_block_marked_for_the_prompt_cache():
     """ADR-0220: every call of the writer states its instructions the same way, whole and first, so the provider keeps them after
     the first request and the next within five minutes reads them at a twentieth of the price. The words the model is shown do not

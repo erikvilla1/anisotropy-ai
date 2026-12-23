@@ -68,7 +68,7 @@ test("a repair described in values goes to the planner whole, a material's const
   }
 });
 
-test("a repair problem that states its values and ends in a question goes to the planner; a question alone does not (ADR-0144 amendment 34)", () => {
+test("a repair problem that states its values and ends in a question goes to the planner; a question alone does not (ADR-0144 amendment 35)", () => {
   for (const sentence of ["A glass fabric patch is bonded over a 20 mm hole. Its plies are 0.3 mm thick and the bondline is 0.2 mm. What load does the adhesive take?",
     "What does the bond carry? The patch is 2 mm thick, the bondline 0.15 mm and each step 12 mm.",
     "Patch: E = 30 GPa, plies 0.25 mm, steps of 15 mm.\n(a) Where is the shear stress largest?\n(b) At what load does it yield, and how?",

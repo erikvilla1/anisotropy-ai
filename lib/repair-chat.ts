@@ -524,7 +524,7 @@ const MATERIAL_CONSTANTS = /\b(?:poisson'?s?(?: ratio)?|(?:young'?s|shear|elasti
 /** Whether a sentence describes the repair in values (ADR-0136 amendment 2): a material's constants with a number, or three values or
  * more each with its unit ("glass-epoxy plies 0.2 mm thick, E 20 GPa, three steps of 10 mm"). The planner states it in one step, the
  * values it leaves out kept; a question is no description, and a problem that states its values and then asks is one by the sentences
- * that state them (ADR-0144 amendment 34). */
+ * that state them (ADR-0144 amendment 35). */
 export function describesRepair(message: string): boolean {
   const text = plain(toldAndAsked(message).told);
   return (text.match(VALUE_WITH_UNIT)?.length ?? 0) >= 3 || (MATERIAL_CONSTANTS.test(text) && /\d/.test(text));
@@ -550,7 +550,7 @@ export function asksRepairPlan(message: string, kind: RepairKind = "flush"): boo
     const changed = changeOf(part, kind);
     return changed?.route === "repair-change" && (changed.change !== null || changed.asks) ? "change" : null;
   }));
-  if (asked) asks.add("answer"); // "set the load to 300 N/mm. Does it hold?" (amendment 34)
+  if (asked) asks.add("answer"); // "set the load to 300 N/mm. Does it hold?" (amendment 35)
   const runs = asks.has("solve") || asks.has("bond") || asks.has("plies") || asks.has("answer");
   return ((asks.has("change") || asks.has("use")) && (asks.has("sweep") || runs)) || (asks.has("sweep") && runs);
 }

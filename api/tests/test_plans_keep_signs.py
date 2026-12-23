@@ -171,3 +171,31 @@ def test_a_parts_force_turns_its_direction_or_keeps_its_minus():
     assert any(lost in r for r in pulled(sentence, quote, value="2", direction="+x").reasons)
     for value, direction in [("-2", "+x"), ("2", "-x")]:
         assert not any(lost in r for r in pulled(sentence, quote, value=value, direction=direction).reasons)
+
+
+@pytest.mark.parametrize("words", ["make the ply my own", "use my own ply", "with our own material"])
+def test_words_that_only_say_the_ply_is_the_engineers_own_are_not_said_to_be_unread_beside_its_constants(words):
+    """ADR-0144 amendment 34: the plan sets the ply's own constants, so the card does not say beside them that this cannot be set."""
+    said = f"{words}: E1 = 135000 MPa, then run it"
+    constant = step("material", "E1 = 135000 MPa", key="own_E1", value="135000", unit="MPa")
+    out = planner.check_plan(plan(constant, step("run", "run it"), unread=[{"quote": words, "reason": "not_offered"}]), said, PLATE)
+    assert out.ok and out.unread == [], (out.reasons, out.unread)
+
+
+@pytest.mark.parametrize("words", ["make the ply my own colour", "do not use my own ply", "use my own 3 plies"])
+def test_words_that_ask_more_than_the_engineers_own_ply_stay_on_the_card(words):
+    said = f"{words}: E1 = 135000 MPa, then run it"
+    constant = step("material", "E1 = 135000 MPa", key="own_E1", value="135000", unit="MPa")
+    out = planner.check_plan(plan(constant, step("run", "run it"), unread=[{"quote": words, "reason": "not_offered"}]), said, PLATE)
+    assert [part["quote"] for part in out.unread] == [words]
+    alone = planner.check_plan(plan(step("run", "run it"), unread=[{"quote": "use my own ply", "reason": "not_offered"}]), "use my own ply and run it", PLATE)
+    assert [part["quote"] for part in alone.unread] == ["use my own ply"], "no constant was set, so the words were not done"
+
+
+def test_a_place_turned_to_the_corner_is_no_longer_said_to_be_measured_from_the_centre():
+    """ADR-0144 amendment 34: the line gave the place from the corner and then said it was measured from the plate's centre."""
+    said = "Make the plate 300 mm wide and 400 mm long, coordinates measured from its centre. Run it and give the deflection at x = 0, y = 100 mm."
+    content = {**PLATE, "form": {**PLATE["form"], "width": "300", "length": "400"}}
+    for tail in (", measured from the plate's centre", " measured from its centre", ""):
+        asked = planner.from_corner(f"What is the deflection at x = 0 mm, y = 100 mm{tail}?", said, content)
+        assert asked == "What is the deflection at x = 150 mm (x = 0 mm from the centre), y = 300 mm (y = 100 mm from the centre)?"
