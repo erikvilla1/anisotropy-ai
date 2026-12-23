@@ -133,6 +133,11 @@ export function putDraft(storage: SessionLike | null | undefined, draft: Draft, 
   try { storage?.setItem(DRAFT_KEY, JSON.stringify({ at: now, draft })); return Boolean(storage); } catch { return false; }
 }
 
+/** Whether a first draft waits for a page; it is left where it is. */
+export function draftWaits(storage: SessionLike | null | undefined, page: DraftPage): boolean {
+  try { return (JSON.parse(storage?.getItem(DRAFT_KEY) ?? "null") as { draft?: Partial<Draft> } | null)?.draft?.page === page; } catch { return false; }
+}
+
 /** The draft left for this page, once: read and removed. Null when none was left for it, it is older than ten minutes, or storage is
  * blocked; a draft left for another page stays for that page. */
 export function takeDraft(storage: SessionLike | null | undefined, page: DraftPage, now = Date.now()): Draft | null {

@@ -1,0 +1,268 @@
+"use client";
+
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { MessagesSquare } from "lucide-react";
+import {
+  bringLegacy, ConversationKeeper, copies, dropCopy, lastOf, openConversation, saidIn, sendLeftovers, setLast, StoreError,
+  type Block, type ConversationCopy, type ConversationKind, type ConversationListed, type KeptEntry, type KeptState, type Where,
+} from "@/lib/conversation";
+import { handoffWaits } from "@/lib/handoff";
+import { makeId } from "@/lib/project-store";
+import { conversationStore } from "@/lib/studio-api";
+import { browserStorage, tabStorage } from "@/components/studio/project-context";
+
+/** The open page, as the server tells it from another window's: one name while the page lives, whichever workspace page it shows. */
+const WRITER = makeId();
+
+export type ConversationValue = {
+  /** The conversation the page is on, once it has been looked for: its values, null in a new one. */
+  opened: { id: string; values: unknown } | null;
+  kept: KeptState;
+  /** Something to say of how it was opened or kept, or null. */
+  notice: string | null;
+  /** The joint or the patch as it now stands; the same one again keeps nothing. */
+  keepValues(values: unknown, title: string): void;
+  keepTalk(entries: KeptEntry[]): void;
+  /** The talk as last kept: what a chat that was folded away opens with again. */
+  talk(): KeptEntry[];
+  /** Called before the page is left or another conversation opened, for what is kept only after a pause. */
+  beforeLeaving(keep: () => void): () => void;
+  /** This person's conversations of this kind, the last changed first; null while they are read. */
+  list: Pick<ConversationListed, "id" | "name" | "updated_at">[] | null;
+  readList(): void;
+  /** Another conversation in place of this one, or (null) a new one. */
+  open(id: string | null): Promise<void>;
+  /** Deletes one for good; false when it could not be. */
+  remove(id: string): Promise<boolean>;
+  /** The open conversation's id once it holds something. */
+  id: string | null;
+  /** The address of another page on this same conversation. */
+  href(path: string): string;
+};
+
+const ConversationContext = createContext<ConversationValue | null>(null);
+
+/** What the address says for a conversation that holds nothing yet, so the page does not go back to the last one. */
+const A_NEW_ONE = "new";
+/** The conversation's id in the address, so a reload, another tab and a link open the same one. */
+function nameInAddress(id: string | null): void {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get("c") === id) return;
+  if (id) url.searchParams.set("c", id); else url.searchParams.delete("c");
+  window.history.replaceState(window.history.state, "", url);
+}
+
+/** Keeps the page's conversation (ADR-0234): what is said on it and, for a joint or a patch, its values, under the signed-in person's
+ * account with a copy in this browser. The page inside is given what was kept and starts again when another conversation is opened, so
+ * nothing of one ever reaches another. `legacy` reads the one joint or patch this browser held before there were conversations; `begins` says that something else
+ * waiting for the page (a first draft) is the start of a new one. */
+export function ConversationProvider({ apiBaseUrl, kind, legacy, begins, children }: {
+  apiBaseUrl: string; kind: ConversationKind; legacy: () => { values: unknown; name: string } | null; begins?: () => boolean; children: ReactNode;
+}) {
+  const at = useMemo<Where>(() => ({ store: conversationStore(apiBaseUrl), storage: browserStorage(), writer: WRITER, makeId }), [apiBaseUrl]);
+  const keeper = useRef<ConversationKeeper | null>(null);
+  const leaving = useRef(new Set<() => void>());
+  const [page, setPage] = useState<{ turn: number; opened: ConversationValue["opened"] }>({ turn: 0, opened: null });
+  const [kept, setKept] = useState<KeptState>("new");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [id, setId] = useState<string | null>(null);
+  const [list, setList] = useState<ConversationValue["list"]>(null);
+
+  const take = useCallback((copy: ConversationCopy, where: "account" | "browser" | "new", said: string | null, asked: string | null, again: boolean) => {
+    const next = new ConversationKeeper(copy, at, where, (state, now) => {
+      setKept(state);
+      if (state !== "new") { setId(now.id); nameInAddress(now.id); }
+    });
+    keeper.current = next;
+    if (where !== "new") setLast(at.storage, copy.kind, copy.id);
+    nameInAddress(where !== "new" ? copy.id : asked === A_NEW_ONE ? A_NEW_ONE : null);
+    setKept(next.kept);
+    setId(where === "new" ? null : copy.id);
+    setNotice(said);
+    setPage((now) => ({ turn: again ? now.turn + 1 : now.turn, opened: { id: copy.id, values: copy.values } }));
+  }, [at]);
+
+  const leave = useCallback(() => {
+    for (const keep of leaving.current) keep();
+    keeper.current?.end();
+    keeper.current = null;
+  }, []);
+
+  useEffect(() => { // after the first paint, so the server's page and the browser's first one agree
+    let current = true;
+    const address = new URL(window.location.href).searchParams.get("c");
+    bringLegacy(at.storage, kind, legacy(), WRITER, makeId, new Date().toISOString());
+    // a sentence brought from the start begins a conversation; one brought from another page of this joint names it in the address
+    const fresh = address === A_NEW_ONE || (address === null && (handoffWaits(tabStorage()) || !!begins?.()));
+    void openConversation(kind, { asked: fresh ? null : address, fresh }, at).then((found) => {
+      if (!current) return;
+      take(found.copy, found.where, found.notice, address, false);
+      if (found.where !== "browser") void sendLeftovers(kind, found.copy.id, at);
+    });
+    const flush = () => { for (const keep of leaving.current) keep(); keeper.current?.flush(); };
+    const hidden = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      current = false;
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", hidden);
+      leave();
+    };
+  }, [at, kind, take, leave]); // eslint-disable-line react-hooks/exhaustive-deps -- `legacy` and `begins` are asked once
+
+  const readList = useCallback(() => {
+    at.store.list(kind).then(setList).catch(() => setList(copies(at.storage, kind).map((c) => ({ id: c.id, name: c.name, updated_at: c.at }))));
+  }, [at, kind]);
+
+  const open = useCallback(async (asked: string | null) => {
+    leave();
+    if (asked === null) setLast(at.storage, kind, null);
+    const found = await openConversation(kind, { asked, fresh: asked === null }, at);
+    take(found.copy, found.where, found.notice, asked ?? A_NEW_ONE, true);
+  }, [at, kind, leave, take]);
+
+  const remove = useCallback(async (gone: string) => {
+    try { await at.store.remove(gone); }
+    catch (error) { if (!(error instanceof StoreError) || (error.fault !== "gone" && error.fault !== "off")) return false; }
+    const here = keeper.current?.copy.id === gone;
+    if (here) { keeper.current?.forget(); keeper.current = null; }
+    dropCopy(at.storage, gone);
+    if (lastOf(at.storage, kind) === gone) setLast(at.storage, kind, null);
+    setList((now) => now?.filter((c) => c.id !== gone) ?? null);
+    if (here) await open(null);
+    return true;
+  }, [at, kind, open]);
+
+  // what the page inside keeps goes to the conversation it was given, never to one opened since
+  const given = page.opened?.id;
+  const mine = useCallback(() => (keeper.current?.copy.id === given ? keeper.current : null), [given]);
+  const keepValues = useCallback((values: unknown, title: string) => mine()?.keepValues(values, title), [mine]);
+  const keepTalk = useCallback((entries: KeptEntry[]) => mine()?.keepTalk(entries), [mine]);
+  const talk = useCallback(() => mine()?.copy.entries ?? [], [mine]);
+  const href = useCallback((path: string) => (page.opened ? `${path}?c=${id ?? A_NEW_ONE}` : path), [page.opened, id]);
+  const beforeLeaving = useCallback((keep: () => void) => { leaving.current.add(keep); return () => { leaving.current.delete(keep); }; }, []);
+  const value = useMemo<ConversationValue>(() => ({
+    opened: page.opened, kept, notice, list, readList, open, remove, id, href, keepValues, keepTalk, talk, beforeLeaving,
+  }), [page.opened, kept, notice, list, readList, open, remove, id, href, keepValues, keepTalk, talk, beforeLeaving]);
+
+  return <ConversationContext.Provider value={value}><Fragment key={page.turn}>
+    {/* nothing is typed into the example while the conversation is looked for: it would be lost to what is found */}
+    <div className="conv-page" inert={!page.opened}>{children}</div>
+  </Fragment></ConversationContext.Provider>;
+}
+
+export function useConversation(): ConversationValue {
+  const found = useContext(ConversationContext);
+  if (!found) throw new Error("useConversation outside a ConversationProvider");
+  return found;
+}
+
+/** Where the page's work is kept, in a few words for its status line; empty while there is nothing to keep. */
+export function useKeptWords(): string {
+  const { kept } = useConversation();
+  return kept === "account" ? "Saved to your account." : kept === "saving" ? "Saving…" : kept === "browser" ? "Kept in this browser." : kept === "new" ? "" : "Not saved.";
+}
+
+// ----------------------------------------------------------------------------------------------------------------- a page's talk
+
+/** An entry this page cannot bring back to life, shown in the words it had: another page's, or a card of an older form. */
+export type KeptWordsEntry = { id: number; role: "kept"; kept: KeptEntry };
+type PageEntry = { id: number; role: string };
+
+/** Keeps a page's chat with its conversation. What was said before is put back first: an entry of this page's through `restore`, which
+ * gives the entry to go on with or null, and any other in the words it had. After that every settled change of the entries is kept, each
+ * with the words it shows on the page (its element is the one marked `data-entry`) and, unless `words` says it is words alone, its own
+ * data. `skip` leaves out what the page says of itself. `onRestored` gets the entries put back. */
+export function useKeptTalk<E extends PageEntry>(page: string, entries: E[], setEntries: Dispatch<SetStateAction<E[]>>, how: {
+  nextId: () => number;
+  restore?: (state: E) => E | null;
+  words?: (entry: E) => boolean;
+  skip?: (entry: E) => boolean;
+  onRestored?: (entries: E[]) => void;
+}) {
+  const { opened, keepTalk, talk, beforeLeaving } = useConversation();
+  const root = useRef<HTMLDivElement>(null);
+  const known = useRef(new Map<number, KeptEntry>()); // each entry as last kept, by its number on this page
+  const restored = useRef(false);
+  const latest = useRef({ entries, how });
+  latest.current = { entries, how };
+
+  useEffect(() => {
+    if (!opened || restored.current) return;
+    restored.current = true;
+    const { nextId, restore, onRestored } = latest.current.how;
+    const back = talk().map((kept): E => {
+      const id = nextId();
+      known.current.set(id, kept);
+      let entry: E | null = null;
+      if (kept.page === page && kept.state && restore) {
+        try { entry = restore({ ...(kept.state as E), id }); } catch { entry = null; } // a card of an older form: its words
+      }
+      return entry ?? ({ id, role: "kept", kept } as unknown as E);
+    });
+    if (back.length) setEntries((now) => [...back, ...now]);
+    onRestored?.(back);
+  }, [opened, talk, page, setEntries]);
+
+  const element = useRef<HTMLDivElement | null>(null);
+  const keep = useCallback(() => {
+    if (!restored.current) return;
+    const { entries: now, how: { words, skip } } = latest.current;
+    keepTalk(now.filter((e) => !skip?.(e)).map((e) => {
+      const before = known.current.get(e.id);
+      if (e.role === "kept") return (e as unknown as KeptWordsEntry).kept;
+      const shown = (root.current ?? element.current)?.querySelector(`[data-entry="${e.id}"]`);
+      const said = shown ? saidIn(shown) : before?.said ?? [];
+      const { id: _, ...state } = e;
+      const kept: KeptEntry = { id: before?.id ?? makeId(), page, at: before?.at ?? new Date().toISOString(), role: e.role, said,
+        ...(words?.(e) ? {} : { state }) };
+      known.current.set(e.id, kept);
+      return kept;
+    }));
+  }, [keepTalk, page]);
+
+  useEffect(() => {
+    if (!restored.current) return;
+    const timer = window.setTimeout(keep, 300);
+    return () => window.clearTimeout(timer);
+  }, [entries, keep]);
+  useLayoutEffect(() => { // the page goes: its words are read before they do
+    element.current = root.current ?? element.current;
+  });
+  useLayoutEffect(() => {
+    const off = beforeLeaving(keep);
+    return () => { keep(); off(); };
+  }, [beforeLeaving, keep]);
+
+  return root;
+}
+
+/** An entry this page shows in the words it had. */
+export function KeptEntryView({ kept }: { kept: KeptEntry }) {
+  if (kept.role === "user") return <div className="chat-user" data-testid="chat-kept">{kept.said.map((b) => (b.kind === "row" ? b.cells.join(" ") : b.text)).join("\n")}</div>;
+  return (
+    <div className="chat-assistant" data-testid="chat-kept">
+      <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
+      <div><KeptWords said={kept.said} /></div>
+    </div>
+  );
+}
+
+function KeptWords({ said }: { said: Block[] }) {
+  const parts: ReactNode[] = [];
+  for (let n = 0; n < said.length; n += 1) {
+    const block = said[n];
+    if (block.kind === "heading") parts.push(<h4 key={n}>{block.text}</h4>);
+    else if (block.kind === "text") parts.push(<p key={n}>{block.text}</p>);
+    else {
+      const run = [block];
+      while (n + 1 < said.length && said[n + 1].kind === block.kind) { n += 1; run.push(said[n] as typeof block); }
+      if (block.kind === "item") parts.push(<ul className="chat-lines" key={n}>{run.map((b, i) => <li key={i}>{b.kind === "item" ? b.text : null}</li>)}</ul>);
+      else parts.push(
+        <div className="chat-kept-table" key={n}><table><tbody>{run.map((b, i) => <tr key={i}>{b.kind === "row" ? b.cells.map((c, j) => <td key={j}>{c}</td>) : null}</tr>)}</tbody></table></div>,
+      );
+    }
+  }
+  return <>{parts}</>;
+}

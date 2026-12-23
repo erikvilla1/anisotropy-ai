@@ -821,3 +821,32 @@
      the docked band's */
   .cv-shell[data-layout=docked] .cv-card:has(.cv-view:empty):has(.cv-answer:empty) { max-width: none; }
 }
+
+/* ------------------------------------------------------------------------------------------------ conversations (ADR-0234) */
+/* The head of a chat that has conversations: its title, a new one, and the ones before in a list that opens under it */
+.conv-head { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; }
+.conv-head h3 { margin: 0; font-size: 13.5px; font-weight: 600; }
+.conv-tools { display: flex; gap: 2px; }
+.conv-tools .icon-button { width: 30px; height: 30px; color: var(--cv-faint); }
+.conv-tools .icon-button:hover:not(:disabled), .conv-tools .icon-button[aria-expanded="true"] { color: var(--text); }
+.conv-tools .icon-button:disabled { opacity: .45; cursor: default; }
+.cv-shell .cv-chat .wing-assistant > .conv-head { padding-right: 32px; margin: -5px 0 8px; }
+.cv-shell .cv-chat .chat-pane-top .conv-head { flex: 1; }
+.conv-list { position: absolute; z-index: 6; top: calc(100% + 4px); left: 0; right: 0; max-height: min(420px, 60vh); overflow-y: auto; padding: 6px; border: 1px solid var(--cv-hair);
+  border-radius: 12px; background: var(--cv-panel-solid); box-shadow: var(--cv-shadow); font-weight: 400; }
+.conv-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.conv-list li { display: flex; align-items: center; border-radius: 8px; }
+.conv-list li:hover, .conv-list li[data-current="true"] { background: var(--cv-soft-2); }
+.conv-open { flex: 1; min-width: 0; min-height: 36px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 0; background: none; color: var(--text);
+  font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.conv-open span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-open time { flex: none; font-size: 12px; color: var(--muted); }
+.conv-list .icon-button { flex: none; width: 32px; height: 32px; color: var(--cv-faint); }
+.conv-ask { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 10px; font-size: 13px; }
+.conv-ask span { flex: 1 1 100%; }
+.conv-list > p { margin: 8px 10px; }
+.conv-notice { flex: 1 1 100%; margin: 6px 0 4px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.chat-kept-table { overflow-x: auto; margin: 8px 0; }
+.chat-kept-table td { padding: 3px 12px 3px 0; font-size: 12.5px; border-bottom: 1px solid var(--cv-hair); }
+@media (max-width: 760px) { .conv-tools .icon-button, .conv-list .icon-button { width: 40px; height: 40px; } .conv-open { min-height: 44px; } }
+.conv-page { display: contents; }

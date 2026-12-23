@@ -70,7 +70,7 @@ type WingAction =
 /** What `localStorage` offers; a test passes a Map-backed stand-in. */
 export type StorageLike = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 
-function makeId(): string {
+export function makeId(): string {
   const c = globalThis.crypto;
   if (c && typeof c.randomUUID === "function") return c.randomUUID();
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

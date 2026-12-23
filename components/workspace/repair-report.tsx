@@ -5,12 +5,16 @@ import Link from "next/link";
 import { analyzeRepair, StudioError } from "@/lib/studio-api";
 import { answerWords, bondWords, EXAMPLE_REPAIR, needsWords, pliesWords, repairFileName, sameRepair, sentence, statedGroups, type RepairAnswer, type RepairDescription } from "@/lib/repair";
 import { REPAIR_HREF } from "@/lib/workspaces";
-import { storedBond, storedPlies, storedRepair, storedSolve, type KeptBond, type KeptPlies, type KeptSolve } from "./repair-context";
+import { lastOf, openConversation } from "@/lib/conversation";
+import { makeId } from "@/lib/project-store";
+import { conversationStore } from "@/lib/studio-api";
+import { browserStorage } from "@/components/studio/project-context";
+import { keptRepairValues, legacyRepair, type KeptBond, type KeptPlies, type KeptSolve } from "./repair-context";
 import { BondResults, LapTable, Limits, PliesResults, SizesTable, SliceResults } from "./repair-details";
 import { BondChart, ForceChart, HeldCurve, LetGoChart, LoadCurve, sliceCaption, SliceDrawing, SliceLegend } from "./repair-drawings";
 
-/** The repair's report (ADR-0135): the repair this browser holds, laid out for paper. It reads the repair and the last solved slice
- * the page kept, asks for the hand calculation again, and prints what the page shows: what the repair is, its slice, the
+/** The repair's report (ADR-0135): a conversation's repair, laid out for paper. It reads the repair and the last solved slice kept with
+ * it (ADR-0234), asks for the hand calculation again, and prints what the page shows: what the repair is, its slice, the
  * hand calculation, the solved slice, the bond followed until it lets go (ADR-0140) and the repair carried until its plies and its
  * bond cannot hold the load (ADR-0141) when they belong to this repair, and what the analysis is not. The browser's own print saves it as a PDF. Every number is the engine's or the solver's. */
 export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
@@ -22,18 +26,29 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
   const [problem, setProblem] = useState("");
   const [printed, setPrinted] = useState("");
 
-  useEffect(() => {
-    const found = storedRepair() ?? EXAMPLE_REPAIR;
-    setRepair(found);
-    setKept(storedSolve());
-    setKeptBond(storedBond());
-    setKeptPlies(storedPlies());
-    setPrinted(new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }));
-    if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
+  const [back, setBack] = useState(REPAIR_HREF);
+  useEffect(() => { // the conversation the address names, else the last one open here (ADR-0234): read, never written
     const controller = new AbortController();
-    analyzeRepair(apiBaseUrl, { repair: found }, controller.signal).then(setAnswer).catch((error) => {
+    const storage = browserStorage();
+    const address = new URL(window.location.href).searchParams.get("c");
+    const fresh = address === "new";
+    const asked = fresh ? null : address ?? lastOf(storage, "repair");
+    const at = { store: conversationStore(apiBaseUrl), storage, writer: "report", makeId };
+    void openConversation("repair", { asked, fresh }, at).then(({ copy, where }) => {
       if (controller.signal.aborted) return;
-      setProblem(error instanceof StudioError ? error.message : "The repair could not be worked. Try again.");
+      const values = keptRepairValues(copy.values) ?? (asked || fresh ? null : keptRepairValues(legacyRepair()?.values));
+      const found = values?.repair ?? EXAMPLE_REPAIR;
+      setRepair(found);
+      setKept(values?.solve ?? null);
+      setKeptBond(values?.bond ?? null);
+      setKeptPlies(values?.plies ?? null);
+      if (where !== "new") setBack(`${REPAIR_HREF}?c=${copy.id}`);
+      setPrinted(new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }));
+      if (!apiBaseUrl) { setProblem("The analysis service is not set up on this page."); return; }
+      analyzeRepair(apiBaseUrl, { repair: found }, controller.signal).then(setAnswer).catch((error) => {
+        if (controller.signal.aborted) return;
+        setProblem(error instanceof StudioError ? error.message : "The repair could not be worked. Try again.");
+      });
     });
     return () => controller.abort("left");
   }, [apiBaseUrl]);
@@ -67,7 +82,7 @@ export function RepairReport({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
     <div className="repair-report-page" data-testid="repair-report-page">
       <div className="repair-report-bar">
-        <Link className="studio-button" href={REPAIR_HREF} data-testid="repair-report-back">Back to the repair</Link>
+        <Link className="studio-button" href={back} data-testid="repair-report-back">Back to the repair</Link>
         <button type="button" className="studio-button studio-button-primary" onClick={() => window.print()} disabled={!answer} data-testid="repair-report-print">Print or save as PDF</button>
         <span className="studio-hint">In the print window, choose “Save as PDF” as the printer.</span>
       </div>

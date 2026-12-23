@@ -5,6 +5,7 @@ import { showPanel } from "./panels/step-panel";
 import { RepairChat } from "./repair-chat";
 import { useRepair } from "./repair-context";
 import { AnswerBasis } from "./answer-basis";
+import { ConversationHead } from "./conversation-menu";
 
 /** Why the adhesive's shear stress peaks where it does, and what usually lowers it: general words, no number, and not a design for
  * this repair. */
@@ -34,7 +35,7 @@ export function RepairAssistant() {
   const { basis, answer, problem, solve, solveStale } = useRepair();
   return (
     <div className="studio-panel wing-assistant" data-testid="repair-assistant">
-      <h3>Repair assistant</h3>
+      <ConversationHead title="Repair assistant" what="repair" />
       {problem ? <p className="studio-alert" role="alert">{problem}</p> : null}
       {answer ? (
         <>

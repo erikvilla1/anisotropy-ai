@@ -163,3 +163,11 @@
 **Decision.** Code already knows the side from the letter, so `draft.put_on_axis` sets the size there itself and the step's line ends with the reason ("because the words give it along x"). The refusal stays where the move would change one side twice, because then the words disagree and code does not choose. This replaces the refusal of amendment 5 in every other case.
 
 **Evidence.** `cd api && uv run pytest tests/test_plate_axes_and_fibres.py`. The question that failed is in `tests/assistant-questions/draft.json`, unchanged; asked of the real model again: no evidence yet.
+
+## Amendment 11, 2026-12-23 (a repair's first draft begins a conversation of its own; not yet confirmed by the founder)
+
+**Context.** A draft starts from the example repair. The CAD page held one repair, so it asked whether to start from the example or change the one held.
+
+**Decision.** A draft begins a new conversation ([ADR-0234](ADR-0234-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)), which starts on the example. The repair held before stays in its own, so the question is gone.
+
+**Evidence.** `tests/browser/draft.spec.ts`.

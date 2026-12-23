@@ -2,23 +2,26 @@
 
 import { feaKind, workspace } from "@/lib/workspaces";
 import { CanvasShell } from "./canvas-shell";
+import { ConversationProvider, useKeptWords } from "./conversation";
 import { ModelMarksProvider } from "./model-mark";
 import { RepairAssistant } from "./repair-assistant";
-import { RepairProvider, useRepair } from "./repair-context";
+import { legacyRepair, RepairProvider, useRepair } from "./repair-context";
 import { RepairRail } from "./repair-rail";
 import { RepairStage } from "./repair-stage";
 
 /** The repair's page (ADR-0135): the repair file's tables as steps in the model tree, the slice and the bondline's stresses across the
- * model's area, the answer in the results card and in words on the right. One repair, kept in this browser and carried by a repair
- * file. A page of the FEA section, "FEA · Patch repair", in layout D (ADR-0134). */
+ * model's area, the answer in the results card and in words on the right. Each conversation has its own repair (ADR-0234), which a
+ * repair file carries. A page of the FEA section, "FEA · Patch repair", in layout D (ADR-0134). */
 export function RepairWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (
-    <RepairProvider apiBaseUrl={apiBaseUrl}>
-      {/* one selection shared by the chat and the 3D model (results plan, slice 5; ADR-0159) */}
-      <ModelMarksProvider>
-        <RepairColumns />
-      </ModelMarksProvider>
-    </RepairProvider>
+    <ConversationProvider apiBaseUrl={apiBaseUrl} kind="repair" legacy={legacyRepair}>
+      <RepairProvider apiBaseUrl={apiBaseUrl}>
+        {/* one selection shared by the chat and the 3D model (results plan, slice 5; ADR-0159) */}
+        <ModelMarksProvider>
+          <RepairColumns />
+        </ModelMarksProvider>
+      </RepairProvider>
+    </ConversationProvider>
   );
 }
 
@@ -42,9 +45,10 @@ function RepairColumns() {
 /** What the repair is at, under its name in the card. */
 function RepairStatus() {
   const { answer, stale, working, solve, solveStale } = useRepair();
+  const keptWords = useKeptWords();
   const [state, words] = working && !answer ? ["working", "Working the repair…"]
     : stale ? ["stale", "Updating for your last change…"]
-    : answer ? ["current", solve && !solveStale ? "Worked by hand and as a solved slice. Kept in this browser." : "Worked by hand on every change. Kept in this browser."]
+    : answer ? ["current", `${solve && !solveStale ? "Worked by hand and as a solved slice." : "Worked by hand on every change."} ${keptWords}`.trim()]
     : ["waiting", "Describe the repair in the model tree."];
   return <p className="cv-status" data-testid="project-status" data-state={state} role="status">{words}</p>;
 }

@@ -105,7 +105,7 @@ export function RepairPlanCard({ flow, onFlow, onApprove, onEdit, onPlanAgain, o
   // a plan of one case of several: once every step has ended, every change and run done, the next case is planned, once; a case whose
   // change or run failed stops the chain there (ADR-0144 amendment 7, as a coupon's, amendment 5)
   const ranAll = stage === "approved" && planCount(views).ended && views.every((v) => v.tool === "answer" || v.state === "done");
-  const told = useRef(false);
+  const told = useRef(ranAll); // one that had run when its conversation was opened again asked for its next case then
   useEffect(() => {
     if (!ranAll || told.current || !onRun) return;
     told.current = true;

@@ -3,18 +3,29 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { analyzeJoint, StudioError } from "@/lib/studio-api";
 import {
-  EXAMPLE_JOINT, JOINT_STORAGE_KEY, readKeptJoint, withAdhesiveAdded, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue,
+  EXAMPLE_JOINT, JOINT_STORAGE_KEY, keptJoint, readKeptJoint, withAdhesiveAdded, withAdhesiveRemoved, withStepAdded, withStepRemoved, withValue,
   type JointAnswer, type JointCheck, type JointTable, type JointValue,
 } from "@/lib/joint";
 import { exampleJointSaid, unchangedSaid } from "@/lib/worked-with";
 import { browserStorage } from "@/components/studio/project-context";
+import { useConversation } from "./conversation";
 
 /** How long the page waits after the last change before it asks the engine, as the repair's page does (ADR-0135). */
 export const JOINT_SETTLE_MS = 350;
 
+/** The one joint this browser held before each conversation had its own (ADR-0234), made the first conversation. */
+export function legacyJoint(): { values: unknown; name: string } | null {
+  try {
+    const kept = readKeptJoint(browserStorage()?.getItem(JOINT_STORAGE_KEY) ?? null);
+    return kept && { values: kept, name: kept.title };
+  } catch { return null; } // storage blocked: nothing was kept
+}
+
 export type JointContextValue = {
   apiBaseUrl: string;
   joint: JointTable;
+  /** The conversation's joint has been read: before it, the page holds the example, not yet the joint to change. */
+  opened: boolean;
   title: string;
   setTitle(title: string): void;
   /** Counts the times the table's shape or the whole table changed (a step or an adhesive added or taken out, the example), so the
@@ -50,34 +61,34 @@ export type JointContextValue = {
 const JointContext = createContext<JointContextValue | null>(null);
 
 /** The joint the page edits and the engine's answer to it (ADR-0184), shared by the model tree, the drawing and the words beside them.
- * The joint is kept in this browser; every change is worked by hand again once the typing settles, and an answer that comes back for an
+ * The joint is its conversation's (ADR-0234): read from it once it is open and kept with it on every change. Every change is worked by hand again once the typing settles, and an answer that comes back for an
  * older table than the newest is dropped. */
 export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const [joint, setJointState] = useState<JointTable>(EXAMPLE_JOINT);
   const [title, setTitleState] = useState("");
-  const [keep, setKeep] = useState(false); // kept once found in this browser or changed
+  const [keep, setKeep] = useState(false); // kept once found in the conversation or changed
   const [revision, setRevision] = useState(0);
   const [answer, setAnswer] = useState<JointAnswer | null>(null);
   const [answered, setAnswered] = useState<JointTable | null>(null);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState("");
   const loaded = useRef(false);
+  const { opened, keepValues } = useConversation();
+  const [ready, setReady] = useState(false);
   const [checked, setCheckedState] = useState<{ check: JointCheck; on: string } | null>(null);
   const setChecked = useCallback((check: JointCheck, on: JointTable) => setCheckedState({ check, on: JSON.stringify(on) }), []);
 
   const [unchangedOn, setUnchanged] = useState<JointTable | null>(null);
 
-  useEffect(() => { // after the first paint, so the server's page and the browser's first one agree
-    let kept = null;
-    try { kept = readKeptJoint(browserStorage()?.getItem(JOINT_STORAGE_KEY) ?? null); } catch { /* storage blocked: nothing kept */ }
+  useEffect(() => { // the conversation's joint, or the example in a new one
+    if (!opened) return;
+    const kept = keptJoint(opened.values);
     if (kept) { setJointState(kept.joint); setTitleState(kept.title); setKeep(true); }
     setRevision((r) => r + 1);
+    setReady(true);
     loaded.current = true;
-  }, []);
-  useEffect(() => {
-    if (!keep) return;
-    try { browserStorage()?.setItem(JOINT_STORAGE_KEY, JSON.stringify({ title, joint })); } catch { /* kept on the page only; a reload forgets it */ }
-  }, [joint, title, keep]);
+  }, [opened]);
+  useEffect(() => { if (keep) keepValues({ title, joint }, title); }, [joint, title, keep, keepValues]);
 
   useEffect(() => {
     if (!loaded.current) return;
@@ -101,7 +112,7 @@ export function JointProvider({ apiBaseUrl, children }: { apiBaseUrl: string; ch
     if (reshaped) setRevision((r) => r + 1);
   }, []);
   const value: JointContextValue = {
-    apiBaseUrl, joint, title, revision, answer, working, problem, setChecked,
+    apiBaseUrl, joint, opened: ready, title, revision, answer, working, problem, setChecked,
     checked: checked ? { check: checked.check, current: checked.on === JSON.stringify(joint) } : null,
     stale: answer !== null && answered !== joint,
     basis: [unchangedOn === joint ? unchangedSaid("joint") : null, exampleJointSaid(joint)], setUnchanged,

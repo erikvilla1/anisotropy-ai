@@ -46,19 +46,19 @@ export const JOINT_STORAGE_KEY = "anisotropy.joint.v1";
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The joint a browser kept, or null when it holds none or something else. */
+/** The joint a browser kept as text, or null when it holds none or something else. */
 export function readKeptJoint(text: string | null): KeptJoint | null {
   if (!text) return null;
-  try {
-    const value: unknown = JSON.parse(text);
-    if (!isObject(value) || !isObject(value.joint)) return null;
-    const joint = value.joint;
-    if (!JOINT_UNITS.includes(joint.units as JointUnits) || !isObject(joint.adherends) || !isObject(joint.adherends.load_in) || !isObject(joint.adherends.load_out)
-      || !Array.isArray(joint.steps) || !joint.steps.every(isObject) || !Array.isArray(joint.adhesives) || !joint.adhesives.every(isObject)) return null;
-    return { title: typeof value.title === "string" ? value.title : "", joint: joint as unknown as JointTable };
-  } catch {
-    return null;
-  }
+  try { return keptJoint(JSON.parse(text)); } catch { return null; }
+}
+
+/** The joint a conversation keeps, or null when its values are none or something else. */
+export function keptJoint(value: unknown): KeptJoint | null {
+  if (!isObject(value) || !isObject(value.joint)) return null;
+  const joint = value.joint;
+  if (!JOINT_UNITS.includes(joint.units as JointUnits) || !isObject(joint.adherends) || !isObject(joint.adherends.load_in) || !isObject(joint.adherends.load_out)
+    || !Array.isArray(joint.steps) || !joint.steps.every(isObject) || !Array.isArray(joint.adhesives) || !joint.adhesives.every(isObject)) return null;
+  return { title: typeof value.title === "string" ? value.title : "", joint: joint as unknown as JointTable };
 }
 
 /** The value at a path of the table ("adherends.load_in.modulus", "steps.2.length", "applied.load"), or undefined. */

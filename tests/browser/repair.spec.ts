@@ -820,7 +820,7 @@ test("the report lays the repair out for paper: what is stated, the slice, the h
   await expect(page.getByTestId("repair-report-slice")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 2 })).toHaveCount(5);
   await page.getByTestId("repair-report-back").click();
-  await expect(page).toHaveURL(/\/workspace\/repair\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/repair\/?\?c=/);
 });
 
 /** Sends one message in the repair's chat and gives its answer: the last one in the chat. */

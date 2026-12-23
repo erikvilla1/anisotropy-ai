@@ -955,9 +955,11 @@ const REPAIR_DONE = part("part-repair-wing-done");
 const REPAIR_PAST = part("part-repair-wing-past");
 const REPAIR_ANALYZE = part("part-repair-wing-analyze");
 const REPAIR_ASK = "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side, and repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa";
-const REPAIR_KEY = "anisotropy.repair.v1"; // the repair page's own (ADR-0135)
+const REPAIR_KEY = "anisotropy.repair.v1"; // where the repair page kept its one repair before there were conversations (ADR-0234)
 const REPAIR_LINE = "The adhesive stays elastic at the lower skin's load at the repair. The load there is 26.25 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand.";
-const kept = (page: Page) => page.evaluate((key) => localStorage.getItem(key), REPAIR_KEY).then((text) => (text ? JSON.parse(text) : null));
+/** The repairs this browser's conversations hold. */
+const kept = (page: Page): Promise<Record<string, unknown>[]> => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("anisotropy.conversation.v1."))
+  .map((key) => JSON.parse(localStorage.getItem(key)!)).filter((copy) => copy.kind === "repair").map((copy) => copy.values.repair));
 
 /** The wing dropped, the repair planned and approved: the page then starts the repair and follows it. */
 async function repaired(page: Page, repair: Repairing, plan = planner("part-plan-repair-wing"), approval = planner("part-approve-repair-wing")) {
@@ -1048,11 +1050,10 @@ test("a repair on a wall: planned, approved, its stages ticking, its answer shor
     for (const word of ["margin", "strong enough", "carries", "passes", "safety factor"]) await expect(page.getByTestId(id)).not.toContainText(word);
   }
 
-  // Open in the repair page: nothing kept there, so the repair file is written where the repair page keeps its one repair, and it opens
-  expect(await kept(page)).toBeNull();
+  // Open in the repair page: a conversation of its own begins there with the repair file
   await answer.getByTestId("part-repair-open").click();
-  await expect(page).toHaveURL(/\/workspace\/repair$/);
-  expect(await kept(page)).toEqual(REPAIR_DONE.result.repair_file);
+  await expect(page).toHaveURL(/\/workspace\/repair\/?\?c=/);
+  expect(await kept(page)).toEqual([REPAIR_DONE.result.repair_file]);
   await expect(page.getByTestId("project-name")).toHaveValue(REPAIR_DONE.result.repair_file.title);
   // the repair page works the repair as it was cut, at the wall's load as its stated load
   await expect.poll(() => asked.analyzed.length).toBeGreaterThan(0);
@@ -1083,35 +1084,22 @@ test("a repair past its elastic limit at the wall's load says so plainly, with t
   for (const word of ["1.834", "1.83", "0.5451", "0.545", "fails under", "margin"]) await expect(page.getByTestId("part-repair-answer")).not.toContainText(word);
 });
 
-test("Open in the repair page first says it replaces a different repair kept there, and Keep that repair changes nothing there", async ({ page }) => {
+test("a repair opened in the repair page takes no other's place: each has its own conversation, and opened twice it is the same one", async ({ page }) => {
   const other = { ...REPAIR_DONE.result.repair_file, title: "Skin repair, bay 3", steps: { count: 3, length: 15, plies: 1 } };
-  await page.addInitScript(([key, text]) => {
-    if (sessionStorage.getItem("seeded")) return; // once: the repair page writes its own after
-    localStorage.setItem(key, text);
-    sessionStorage.setItem("seeded", "yes");
-  }, [REPAIR_KEY, JSON.stringify(other)]);
+  await page.addInitScript(([key, text]) => { localStorage.setItem(key, text); }, [REPAIR_KEY, JSON.stringify(other)]); // the one repair kept before there were conversations
   const asked = await repaired(page, { polls: [REPAIR_RUNNING[0], REPAIR_RUNNING[3], REPAIR_DONE], analyze: REPAIR_ANALYZE });
-  const answer = page.getByTestId("part-repair-answer");
-  await expect(answer.getByTestId("part-repair-open")).toBeVisible({ timeout: 20_000 });
-  await answer.getByTestId("part-repair-open").click();
-  const replace = answer.getByTestId("part-repair-replace");
-  await expect(replace.locator("p")).toHaveText("The repair page keeps “Skin repair, bay 3”. Opening this repair there replaces it.");
-  await expect(answer.getByTestId("part-repair-open")).toHaveCount(0);
-  // Keep that repair: the repair page's own stays, and the page stays here
-  await replace.getByTestId("part-repair-replace-keep").click();
-  await expect(answer.getByTestId("part-repair-kept")).toHaveText("The repair page keeps its own repair: nothing was changed there.");
-  await expect(answer.getByTestId("part-repair-replace")).toHaveCount(0);
-  await expect(page).toHaveURL(/\/workspace\/part$/);
-  expect(await kept(page)).toEqual(other);
-  // asked again, Replace it and open: this repair is the repair page's, worked there at its stated load
-  await answer.getByTestId("part-repair-open").click();
-  await answer.getByTestId("part-repair-replace-open").click();
-  await expect(page).toHaveURL(/\/workspace\/repair$/);
+  await expect(page.getByTestId("part-repair-open")).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId("part-repair-open").click();
+  await expect(page).toHaveURL(/\/workspace\/repair\/?\?c=/);
   await expect(page.getByTestId("project-name")).toHaveValue(REPAIR_DONE.result.repair_file.title);
-  expect(await kept(page)).toEqual(REPAIR_DONE.result.repair_file);
   await expect.poll(() => asked.analyzed.length).toBeGreaterThan(0);
-  expect(asked.analyzed.at(-1)).toEqual({ repair: REPAIR_DONE.result.repair_file });
-  await expect(page.getByTestId("card-verdict")).toHaveText("The adhesive is elastic at 26.25 N/mm. By hand, the adhesive reaches its elastic limit at 228.9 N/mm.");
+  expect(asked.analyzed[0]).toEqual({ repair: REPAIR_DONE.result.repair_file });
+  expect((await kept(page)).map((r) => r.title).sort()).toEqual([REPAIR_DONE.result.repair_file.title, "Skin repair, bay 3"].sort());
+  // the other one is as it was, in its own conversation
+  await page.getByTestId("conversation-past").click();
+  await page.getByTestId("conversation-open").filter({ hasText: "Skin repair, bay 3" }).click();
+  await expect(page.getByTestId("project-name")).toHaveValue("Skin repair, bay 3");
+  expect(await kept(page)).toContainEqual(other);
 });
 
 test("a repair the API refuses at its start (422) says its sentence in the chat as a refused solve does, reports its step skipped, and rings nothing", async ({ page }) => {
@@ -1420,7 +1408,7 @@ for (const size of SIZES) {
       await page.screenshot({ path: `${SHOTS}/part-repaired-details-${at}.png` });
       await page.getByTestId("details-close").click();
       await page.getByTestId("part-repair-open").click();
-      await expect(page).toHaveURL(/\/workspace\/repair$/);
+      await expect(page).toHaveURL(/\/workspace\/repair\/?\?c=/);
       await expect(page.getByTestId("card-verdict")).toBeVisible();
       await settle(page);
       await page.screenshot({ path: `${SHOTS}/part-repair-opened-${at}.png` });

@@ -93,3 +93,11 @@ Facts the choices rest on:
 **Decision.** Above the verdict on the card, and above the headline in the right column, `AnswerBasis` says up to two things (`lib/worked-with.ts`). When the chat's last request ended with nothing applied and the repair has not changed since: "Your last message changed nothing here. This is the repair as it was before it." When parts of the repair are still the example's: which ones (the laminate's ply material, its layup, the patch, the steps, the adhesive, the load), or that all of it is. A part counts as the example's when every value of it is, also through a change of units. It is words only, and it is gone once the parts named are set.
 
 **Evidence.** `npx tsx --test tests/worked-with.test.ts`; `tests/browser/repair.spec.ts`.
+
+## Amendment 3, 2026-12-23 (each conversation has a repair of its own, kept with the engineer's account; not yet confirmed by the founder)
+
+**Context.** The page held one repair, in one browser. A second problem wrote over the first, and a reload lost everything said.
+
+**Decision.** The repair, its last solve, the bond's run and the job with the plies damaging are the values of a conversation ([ADR-0234](ADR-0234-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)), with the talk that led to them. The page opens on the conversation its address names (`?c=`), else the last one; the chat's head has "New conversation" and "Past conversations". The repair this browser held becomes the first conversation, once. The report and the CAD page open the same conversation. The keys `anisotropy.repair*.v1` are read that once and no longer written. A plan's cases that had finished are not planned again when their conversation is opened.
+
+**Evidence.** `tests/conversation.test.ts`; `tests/browser/repair.spec.ts`, `tests/browser/cad-repair.spec.ts`, `tests/browser/plan-kinds.spec.ts`.

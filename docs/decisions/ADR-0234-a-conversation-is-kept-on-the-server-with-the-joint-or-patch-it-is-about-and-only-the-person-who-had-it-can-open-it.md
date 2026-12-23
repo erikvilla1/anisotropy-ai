@@ -60,3 +60,16 @@ Option 3.
 - People are often told that a conversation changed in another window: merge entries, option 4.
 - Conversations reach the 2 MB limit in normal use: keep the entries in rows, option 4.
 - Teams ask to open one another's conversations: sharing is decided for projects and conversations together.
+
+## As built, 2026-12-23 (the bonded joint's and the patch repair's pages)
+
+- `lib/conversation.ts` holds the rules: the copy this browser keeps, which conversation a page opens on, and `ConversationKeeper`, which saves
+  1.5 s after the last change and at once when the page is left. `components/workspace/conversation.tsx` ties them to a page and
+  `conversation-menu.tsx` draws the chat's head.
+- A conversation begins when something is said or changed, never on the example alone.
+- When another window saved since, the page stops saving and says so. What it held is set aside as a conversation of its own when it is
+  opened again, named "(this browser's)", so nothing typed is lost.
+- The server not answering, or keeping no records: the copy in the browser is used and sent when it answers again. A conversation the
+  server says is not this person's is never shown from a browser's copy.
+- Checked against the API run locally behind its sign-in check, two accounts and two browsers: `api/tests/two_accounts.py` with
+  `CONVERSATIONS_LIVE=1` and `tests/browser/conversation.spec.ts`, 2 passed.

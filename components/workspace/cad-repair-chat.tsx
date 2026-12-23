@@ -15,11 +15,13 @@ import { REPAIR_HREF, WING_CAD_HREF } from "@/lib/workspaces";
 import { MAX_MESSAGE } from "@/lib/studio-api";
 import { tabStorage } from "@/components/studio/project-context";
 import { goTo } from "./go-to";
+import { KeptEntryView, useConversation, useKeptTalk, type KeptWordsEntry } from "./conversation";
+import { ConversationHead } from "./conversation-menu";
 import { useRepairCad } from "./cad-repair-context";
 import { useRepair } from "./repair-context";
 import { DraftLines, DraftNext, toFea, useDraft } from "./draft-card";
 
-type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string };
+type Entry = { id: number; role: "user"; text: string } | { id: number; role: "assistant"; title?: string; body: ReactNode; testid?: string } | KeptWordsEntry;
 
 /** What the repair's FEA chat reads by its own patterns: a question or a change it answers, so it is worth carrying there. */
 const repairReads = (text: string): boolean => readRepairAsk(text).route !== "repair-unread";
@@ -55,10 +57,15 @@ export function RepairCadChat() {
     reply(done.tone === "done" ? "Applied" : "Not applied", <p>{done.words}</p>);
   }
 
-  // a first draft from the start box (ADR-0163): made on the example of its kind, as the API made it. Where the page holds another repair,
-  // the engineer says whether to start from the example in its place or to make the changes on the repair held; applied, the repair goes
-  // on to FEA with the draft's words
-  const fea = (draft: Draft) => toFea(draft, REPAIR_HREF, router.push);
+  // what was said is kept with the repair's conversation (ADR-0234), in words: a change shown here was applied or put away before the page
+  // was left. The page's own greeting is not.
+  const { href } = useConversation();
+  const talk = useKeptTalk<Entry>("cad-repair", entries, setEntries, { nextId: () => nextId.current++, words: () => true,
+    skip: (e) => e.role === "assistant" && e.testid === "cad-hello" });
+
+  // a first draft from the start box (ADR-0163) begins a conversation: made on the example of its kind, as the API made it; applied, the
+  // repair goes on to FEA with the draft's words
+  const fea = (draft: Draft) => toFea(draft, href(REPAIR_HREF), router.push);
   const beginDraft = useDraft(cad, true, {
     shown: (preview) => reply(shownHeading("repair", changeFails(preview.judged)), changeBody(preview), "cad-reply-change"),
     refused: (reasons) => reply("The draft can't be made on this repair", <ul className="chat-lines">{reasons.map((r) => <li key={r}>{r}</li>)}</ul>, "cad-reply-refused"),
@@ -66,28 +73,6 @@ export function RepairCadChat() {
     asIs: (draft) => reply("The template as it is", <DraftNext draft={draft} onGo={() => fea(draft)} />, "cad-draft-next"),
     applied: fea,
   });
-  const awaiting = useRef<Draft | null>(null);
-  useEffect(() => {
-    const draft = awaiting.current;
-    if (!draft || !opened) return;
-    awaiting.current = null;
-    placeDraft(draft);
-  }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
-  function placeDraft(draft: Draft) {
-    const base = draft.template === "repair_on_top" ? EXTERNAL_REPAIR : EXAMPLE_REPAIR;
-    if (sameRepair(repair, base)) { beginDraft(draft); return; }
-    const example = draft.template === "repair_on_top" ? "the example bonded on top" : "the flush example";
-    reply("Start from the example?", (
-      <>
-        <p>The draft is made on {example}. This page holds another repair.</p>
-        <div className="chat-chips">
-          <button type="button" data-testid="cad-draft-example" onClick={() => { replace(base); beginDraft(draft); }}>Start from the example</button>
-          <button type="button" data-testid="cad-draft-held" onClick={() => beginDraft(draft)}>Change the repair here</button>
-        </div>
-      </>
-    ), "cad-draft-base");
-  }
-
   function changeBody(preview: RepairShapePreview): ReactNode {
     return (
       <>
@@ -132,7 +117,7 @@ export function RepairCadChat() {
         if (ask.target === "fea") { // the same repair, given its plies, adhesive and load there; what a message asks besides is carried to its assistant
           const rest = besidesFea(text); // "send it to FEA and what is the strength" carries "what is the strength"
           if (saysMore(rest, repairReads)) putHandoff(tabStorage(), { prompt: rest });
-          router.push(REPAIR_HREF);
+          router.push(href(REPAIR_HREF));
           return;
         }
         if (ask.target === "wing") { router.push(WING_CAD_HREF); return; }
@@ -159,28 +144,29 @@ export function RepairCadChat() {
   }
 
   const started = useRef(false);
-  useEffect(() => {
-    if (started.current) return;
+  useEffect(() => { // once the conversation's repair is the page's, and what was said of it is back
+    if (started.current || !opened) return;
     started.current = true;
     const draft = takeDraft(tabStorage(), "repair");
     if (draft) {
       add({ role: "user", text: draft.ask });
       reply("A first draft", <DraftLines draft={draft} />, "cad-draft");
-      if (opened) placeDraft(draft);
-      else awaiting.current = draft; // the repair this browser kept is looked for first
+      const base = draft.template === "repair_on_top" ? EXTERNAL_REPAIR : EXAMPLE_REPAIR;
+      if (!sameRepair(repair, base)) replace(base);
+      beginDraft(draft);
       return;
     }
-    reply("Change the repair by asking", <ul className="chat-lines">{repairCadExamples(null).slice(0, 5).map((l) => <li key={l}>{l}</li>)}</ul>, "cad-hello");
+    if (!entries.length) reply("Change the repair by asking", <ul className="chat-lines">{repairCadExamples(null).slice(0, 5).map((l) => <li key={l}>{l}</li>)}</ul>, "cad-hello");
     const carried = takeHandoff(tabStorage());
     if (carried.prompt) void send(carried.prompt);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <section className="chat-pane" aria-label="CAD assistant" data-testid="cad-chat">
-      <div className="chat-pane-top"><span><span className="status-dot" /> CAD assistant</span></div>
-      <div className="chat-scroll" aria-live="polite" aria-relevant="additions">
-        {entries.map((e) => e.role === "user" ? <div className="chat-user" key={e.id}>{e.text}</div> : (
-          <div className="chat-assistant" key={e.id} data-testid={e.testid}>
+      <div className="chat-pane-top"><ConversationHead title="CAD assistant" what="repair" /></div>
+      <div className="chat-scroll" ref={talk} aria-live="polite" aria-relevant="additions">
+        {entries.map((e) => e.role === "user" ? <div className="chat-user" key={e.id} data-entry={e.id}>{e.text}</div> : e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} /> : (
+          <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid={e.testid}>
             <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
             <div>{e.title ? <h4>{e.title}</h4> : null}{e.body}</div>
           </div>

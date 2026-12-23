@@ -15,6 +15,8 @@ import { JOINT_PAGE_RUNS, kindReports, kindViews, newKindFlow, readyToAnswer, re
 import { keepUnits } from "@/lib/number-format";
 import { PlanAnswerBlock, PlanFrame, PlanWaiting } from "@/components/studio/plan-card";
 import { tabStorage } from "@/components/studio/project-context";
+import { flowBack, flowsBack, askedBack } from "@/lib/kept-plans";
+import { KeptEntryView, useKeptTalk, type KeptWordsEntry } from "./conversation";
 import { useJoint } from "./joint-context";
 
 /** A question at a place the stations do not hold (ADR-0184 amendment 4): the engine is asked for the joint the page holds with that
@@ -40,14 +42,22 @@ type Entry =
   /** a sentence worked as stages of agents (ADR-0191 amendment 11): the request as the API holds it, each working stage's plan as the
    * page carries it, by the stage's number, and whether the engineer approved it (one approval a request, amendment 8) */
   | { id: number; role: "request"; said: string; request: AgentRequest; flows: Record<number, KindFlow>; problem: string | null; approved: boolean }
-  | { id: number; role: "problem"; title: string; text: string };
+  | { id: number; role: "problem"; title: string; text: string }
+  | KeptWordsEntry;
+
+/** An entry said before, as the talk goes on from it (ADR-0234). */
+function entryBack(e: Entry): Entry | null {
+  if (e.role === "plan") return { ...e, flow: flowBack(e.flow, "joint") };
+  if (e.role === "request") return { ...e, flows: flowsBack(e.flows, "joint") };
+  return e.role === "user" || e.role === "assistant" || e.role === "problem" ? e : null;
+}
 
 /** The joint's chat (ADR-0184 amendment 2), under the answer in words: where a model reads, a sentence that states the joint or changes
  * it is planned by the API with the joint the page holds and shown on the plan's card, approved once; the joint the approval leaves
  * becomes the page's. A question of the result is answered from the engine's answer the page holds. With no model, what cannot be read
  * here is said plainly. Nothing changes until Approve. */
 export function JointChat() {
-  const { apiBaseUrl, joint, answer, replace, setUnchanged } = useJoint();
+  const { apiBaseUrl, joint, opened, answer, replace, setUnchanged } = useJoint();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AssistantInfo | null>(null);
@@ -75,6 +85,13 @@ export function JointChat() {
       return e.role === "request" && e.flows[stage] ? { ...e, flows: { ...e.flows, [stage]: change(e.flows[stage]) } } : e;
     })), []);
   const updateFlowAt = updateFlow;
+  const talk = useKeptTalk<Entry>("joint", entries, setEntries, { nextId, restore: entryBack });
+  // a talk opened again goes on from where it stood, on its own joint: a question back waits for its answer, a request for its next step
+  useEffect(() => {
+    if (!opened) return;
+    planAsking.current = askedBack(live.current.entries);
+    for (const e of live.current.entries) if (e.role === "request" && movesOn(e.request)) void drive(e.id, e.request);
+  }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
   /** the joint the page holds now, as it goes with every call of a request */
   const held = () => ({ joint: live.current.joint });
 
@@ -89,7 +106,7 @@ export function JointChat() {
   // words that only asked for a bonded joint head the talk, answered by the page they opened (ADR-0124 amendment 1)
   const carried = useRef(false);
   useEffect(() => {
-    if (carried.current || !modelKnown) return;
+    if (carried.current || !modelKnown || !opened) return;
     carried.current = true;
     const { prompt, setUp } = takeHandoff(tabStorage());
     if (setUp && setUp !== prompt) {
@@ -97,7 +114,7 @@ export function JointChat() {
       setEntries((list) => [...list, { id: asked, role: "user", text: setUp }, { id: opened, role: "assistant", said: JOINT_OPENED }]);
     }
     if (prompt) send(prompt);
-  }, [modelKnown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [modelKnown, opened]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function send(typed?: string) {
     const message = (typed ?? input).trim();
@@ -298,13 +315,14 @@ export function JointChat() {
   }
 
   return (
-    <div className="wing-chat repair-chat" data-testid="joint-chat">
+    <div className="wing-chat repair-chat" data-testid="joint-chat" ref={talk}>
       {entries.length || planning || placing ? (
         <div className="wing-chat-scroll" aria-live="polite" aria-relevant="additions">
           {entries.map((e) => e.role === "user"
-            ? <div className="chat-user" key={e.id}>{e.text}</div>
+            ? <div className="chat-user" key={e.id} data-entry={e.id}>{e.text}</div>
+            : e.role === "kept" ? <KeptEntryView key={e.id} kept={e.kept} />
             : (
-              <div className="chat-assistant" key={e.id} data-testid="joint-chat-answer" data-kind={e.role === "assistant" ? e.said.kind : e.role}>
+              <div className="chat-assistant" key={e.id} data-entry={e.id} data-testid="joint-chat-answer" data-kind={e.role === "assistant" ? e.said.kind : e.role}>
                 <span className="message-avatar" aria-hidden="true"><MessagesSquare size={15} /></span>
                 <div>
                   {e.role === "request" ? (

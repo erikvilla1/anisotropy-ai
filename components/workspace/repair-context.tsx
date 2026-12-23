@@ -7,22 +7,15 @@ import { EXAMPLE_REPAIR, kindOf, pliesProgress, readKeptRepair, REPAIR_STORAGE_K
 import type { RepairHeld } from "@/lib/repair-chat";
 import { exampleRepairSaid, unchangedSaid } from "@/lib/worked-with";
 import { browserStorage } from "@/components/studio/project-context";
+import { useConversation } from "./conversation";
 
 /** How long the page waits after the last change before it asks the engine: long enough not to send every keystroke, short enough to
  * feel immediate (as the wing's page, ADR-0118). */
 export const REPAIR_SETTLE_MS = 350;
-/** Where this browser keeps its one repair (ADR-0135): the repair file's table. Defined in lib/repair.ts, which the part's page writes
- * through too (ADR-0172 amendment 3). */
-export { REPAIR_STORAGE_KEY };
-/** Where this browser keeps the last solved slice with the repair and the choice it was solved for, so a reload and the report have it. */
-export const REPAIR_SOLVE_KEY = "anisotropy.repair-solve.v1";
-
-/** Where this browser keeps the last followed bond with the repair it was followed for (ADR-0140). */
-export const REPAIR_BOND_KEY = "anisotropy.repair-bond.v1";
-
-/** Where this browser keeps the repair's last run with its plies damaging (ADR-0141): the repair it was started for, the run, the
- * second run on a finer mesh when one was asked for, and the third that settles the load on three meshes (ADR-0141 amendment 7). */
-export const REPAIR_PLIES_KEY = "anisotropy.repair-plies.v1";
+// where this browser kept its one repair's runs before conversations (ADR-0135, ADR-0140, ADR-0141); read once, by `legacyRepair`
+const REPAIR_SOLVE_KEY = "anisotropy.repair-solve.v1";
+const REPAIR_BOND_KEY = "anisotropy.repair-bond.v1";
+const REPAIR_PLIES_KEY = "anisotropy.repair-plies.v1";
 /** How often the page looks at a ply run that is queued or running, and how many looks may fail running before it says so (as the
  * wing's check, ADR-0119). */
 export const PLIES_POLL_MS = 2000;
@@ -30,70 +23,60 @@ const POLL_TRIES = 3;
 
 export type CutFaces = "open" | "bonded";
 export type KeptSolve = { repair: RepairDescription; cutFaces: CutFaces; solve: RepairSolve };
+/** The last followed bond with the repair it was followed for (ADR-0140). */
 export type KeptBond = { repair: RepairDescription; bond: RepairBond };
-/** `settle` is the run two steps finer that joins the other two as a study; `settleAsked`, that it starts once the finer run is done. */
+/** The repair's last run with its plies damaging (ADR-0141): the repair it was started for, the run, the second run on a finer mesh when
+ * one was asked for, and the third that settles the load on three meshes (ADR-0141 amendment 7): `settle` is the run two steps finer that joins the other two as a study; `settleAsked`, that it starts once the finer run is done. */
 export type KeptPlies = { repair: RepairDescription; run: RepairPliesJob; finer: RepairPliesJob | null; settle?: RepairPliesJob | null; settleAsked?: boolean };
 
 /** Whether a ply run is still under way: the page looks at it again. */
 export const pliesUnderWay = (job: RepairPliesJob | null): boolean => job !== null && (job.state === "queued" || job.state === "running");
 
-/** The repair this browser kept, or null. */
-export function storedRepair(): RepairDescription | null {
-  try {
-    return readKeptRepair(browserStorage()?.getItem(REPAIR_STORAGE_KEY) ?? null);
-  } catch { /* storage blocked: nothing kept */ }
-  return null;
+/** A repair's values as its conversation keeps them (ADR-0234): the repair file's table, and the last solve, followed bond and ply run,
+ * each with the repair it was made of. */
+export type RepairValues = { repair: RepairDescription; solve: KeptSolve | null; bond: KeptBond | null; plies: KeptPlies | null };
+
+const isTable = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isPliesJob = (value: unknown): value is RepairPliesJob => isTable(value) && typeof value.job_id === "string" && typeof value.state === "string";
+
+function keptSolve(value: unknown): KeptSolve | null {
+  if (!isTable(value) || !isTable(value.repair) || !isTable(value.solve)) return null;
+  const kept = value as KeptSolve;
+  return typeof kept.solve.headline === "string" && kept.solve.report?.bond && (kept.cutFaces === "open" || kept.cutFaces === "bonded") ? kept : null;
+}
+function keptBondOf(value: unknown): KeptBond | null {
+  if (!isTable(value) || !isTable(value.repair) || !isTable(value.bond)) return null;
+  const kept = value as KeptBond;
+  return typeof kept.bond.headline === "string" && kept.bond.report?.onset && kept.bond.report?.curve ? kept : null;
+}
+function keptPliesOf(value: unknown): KeptPlies | null {
+  if (!isTable(value) || !isTable(value.repair) || !isPliesJob(value.run)) return null;
+  const kept = value as KeptPlies;
+  return { repair: kept.repair, run: kept.run, finer: isPliesJob(kept.finer) ? kept.finer : null, settle: isPliesJob(kept.settle) ? kept.settle : null,
+    settleAsked: kept.settleAsked === true };
 }
 
-/** The solved slice this browser kept, or null. */
-export function storedSolve(): KeptSolve | null {
-  try {
-    const value: unknown = JSON.parse(browserStorage()?.getItem(REPAIR_SOLVE_KEY) ?? "null");
-    if (value && typeof value === "object" && "repair" in value && "solve" in value && "cutFaces" in value) {
-      const kept = value as KeptSolve;
-      if (kept.repair && typeof kept.repair === "object" && kept.solve && typeof kept.solve.headline === "string" && kept.solve.report?.bond
-        && (kept.cutFaces === "open" || kept.cutFaces === "bonded")) return kept;
-    }
-  } catch { /* storage blocked or holding something else: no solve */ }
-  return null;
+/** The values a conversation kept, or null when it holds no repair; a run that cannot be read is left out. */
+export function keptRepairValues(value: unknown): RepairValues | null {
+  if (!isTable(value)) return null;
+  const repair = readKeptRepair(JSON.stringify(value.repair ?? null));
+  return repair && { repair, solve: keptSolve(value.solve), bond: keptBondOf(value.bond), plies: keptPliesOf(value.plies) };
 }
 
-/** The followed bond this browser kept, or null. */
-export function storedBond(): KeptBond | null {
-  try {
-    const value: unknown = JSON.parse(browserStorage()?.getItem(REPAIR_BOND_KEY) ?? "null");
-    if (value && typeof value === "object" && "repair" in value && "bond" in value) {
-      const kept = value as KeptBond;
-      if (kept.repair && typeof kept.repair === "object" && kept.bond && typeof kept.bond.headline === "string" && kept.bond.report?.onset && kept.bond.report?.curve) return kept;
-    }
-  } catch { /* storage blocked or holding something else: no run */ }
-  return null;
+/** The one repair this browser held, with its runs, before each conversation had its own (ADR-0234), made the first conversation. */
+export function legacyRepair(): { values: unknown; name: string } | null {
+  const read = (key: string): unknown => { try { return JSON.parse(browserStorage()?.getItem(key) ?? "null"); } catch { return null; } };
+  const values = keptRepairValues({ repair: read(REPAIR_STORAGE_KEY), solve: read(REPAIR_SOLVE_KEY), bond: read(REPAIR_BOND_KEY), plies: read(REPAIR_PLIES_KEY) });
+  return values && { values, name: titleOf(values.repair) };
 }
-
-const isPliesJob = (value: unknown): value is RepairPliesJob => typeof value === "object" && value !== null
-  && typeof (value as RepairPliesJob).job_id === "string" && typeof (value as RepairPliesJob).state === "string";
-
-/** The ply run this browser kept, or null. */
-export function storedPlies(): KeptPlies | null {
-  try {
-    const value: unknown = JSON.parse(browserStorage()?.getItem(REPAIR_PLIES_KEY) ?? "null");
-    if (value && typeof value === "object" && "repair" in value && "run" in value) {
-      const kept = value as KeptPlies;
-      if (kept.repair && typeof kept.repair === "object" && isPliesJob(kept.run)) {
-        return { repair: kept.repair, run: kept.run, finer: isPliesJob(kept.finer) ? kept.finer : null, settle: isPliesJob(kept.settle) ? kept.settle : null,
-          settleAsked: kept.settleAsked === true };
-      }
-    }
-  } catch { /* storage blocked or holding something else: no run */ }
-  return null;
-}
+export const titleOf = (repair: RepairDescription): string => (typeof repair.title === "string" ? repair.title.trim() : "");
 
 export type RepairContextValue = {
   apiBaseUrl: string;
   repair: RepairDescription;
   /** Counts the times the whole description was replaced (an opened file, an example, the other kind), so the fields show the new values. */
   revision: number;
-  /** The repair this browser kept has been looked for: before it, the page holds the example, not yet the repair to change. */
+  /** The conversation's repair has been read: before it, the page holds the example, not yet the repair to change. */
   opened: boolean;
   setValue(path: string, value: RepairValue | undefined): void;
   replace(repair: RepairDescription): void;
@@ -160,14 +143,15 @@ export type RepairContextValue = {
 const RepairContext = createContext<RepairContextValue | null>(null);
 
 /** The repair the page edits and the engine's answers to it, shared by the steps, the drawings and the words beside them (ADR-0135).
- * The repair is kept in this browser as its repair file's table. Every change is worked by hand again once the typing settles; an
+ * The repair is its conversation's (ADR-0234), as its repair file's table, kept with it on every change. Every change is worked by hand again once the typing settles; an
  * answer that comes back for an older description than the newest is dropped. The slice is solved when asked, and its answer is kept
  * with the description it was solved for, so the page says when the two no longer belong together; the bond followed until it lets
  * go (ADR-0140) is kept the same way. The run with the plies damaging (ADR-0141) takes minutes, so it is a job: the page starts it, keeps
  * its id with the repair, and looks at it every two seconds until it has ended, across a reload. */
 export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const [repair, setRepairState] = useState<RepairDescription>(EXAMPLE_REPAIR);
-  const [keep, setKeep] = useState(false); // the repair is kept: found in this browser, opened or changed
+  const { opened: conversation, keepValues } = useConversation();
+  const [keep, setKeep] = useState(false); // the repair is kept: found in the conversation, opened or changed
   const [revision, setRevision] = useState(0);
   const [opened, setOpened] = useState(false);
   const [answer, setAnswer] = useState<RepairAnswer | null>(null);
@@ -193,23 +177,21 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
     setKeep(true);
   }, []);
 
-  useEffect(() => { // after the first paint, so the server's page and the browser's first one agree
-    const found = storedRepair();
-    if (found) { setRepairState(found); setKeep(true); }
-    const solved = storedSolve();
-    if (solved) { setKept(solved); setCutFacesState(solved.cutFaces); }
-    const followed = storedBond();
-    if (followed) setKeptBond(followed);
-    const carried = storedPlies();
-    if (carried) setKeptPlies(carried);
+  useEffect(() => { // the conversation's repair with its runs, or the example in a new one
+    if (!conversation) return;
+    const found = keptRepairValues(conversation.values);
+    if (found) {
+      setRepairState(found.repair); setKeep(true);
+      if (found.solve) { setKept(found.solve); setCutFacesState(found.solve.cutFaces); }
+      setKeptBond(found.bond); setKeptPlies(found.plies);
+    }
     setRevision((r) => r + 1);
     setOpened(true);
     loaded.current = true;
-  }, []);
+  }, [conversation]);
   useEffect(() => {
-    if (!keep) return;
-    try { browserStorage()?.setItem(REPAIR_STORAGE_KEY, JSON.stringify(repair)); } catch { /* the repair stays on the page; a reload forgets it */ }
-  }, [repair, keep]);
+    if (keep) keepValues({ repair, solve: kept, bond: keptBond, plies: keptPlies } satisfies RepairValues, titleOf(repair));
+  }, [repair, kept, keptBond, keptPlies, keep, keepValues]);
 
   useEffect(() => {
     if (!loaded.current) return;
@@ -259,7 +241,6 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
       const solve = await solveRepair(apiBaseUrl, started, faces);
       const next = { repair: started, cutFaces: faces, solve };
       setKept(next); setKeep(true);
-      try { browserStorage()?.setItem(REPAIR_SOLVE_KEY, JSON.stringify(next)); } catch { /* the solve stays on the page; a reload forgets it */ }
     } catch (error) {
       setSolveProblem(error instanceof StudioError ? error.message : "The slice could not be solved. Try again.");
     } finally {
@@ -274,7 +255,6 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
       const bond = await followRepairBond(apiBaseUrl, started);
       const next = { repair: started, bond };
       setKeptBond(next); setKeep(true);
-      try { browserStorage()?.setItem(REPAIR_BOND_KEY, JSON.stringify(next)); } catch { /* the run stays on the page; a reload forgets it */ }
     } catch (error) {
       setBondProblem(error instanceof StudioError ? error.message : "The bond could not be followed. Try again.");
     } finally {
@@ -282,13 +262,7 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
     }
   }, [apiBaseUrl, repair]);
   // A ply run's jobs are looked at while they are queued or running: every PLIES_POLL_MS, a look that fails tried again up to
-  // POLL_TRIES times. A job the service no longer has is forgotten. What is kept in this browser follows every look.
-  const keepPlies = useCallback((next: KeptPlies | null) => {
-    try {
-      if (next) browserStorage()?.setItem(REPAIR_PLIES_KEY, JSON.stringify(next));
-      else browserStorage()?.removeItem(REPAIR_PLIES_KEY);
-    } catch { /* the run stays on the page; a reload forgets it */ }
-  }, []);
+  // POLL_TRIES times. A job the service no longer has is forgotten. What the conversation keeps follows every look.
   const underWay = [keptPlies?.run ?? null, keptPlies?.finer ?? null, keptPlies?.settle ?? null].filter(pliesUnderWay).map((job) => (job as RepairPliesJob).job_id).join(" ");
   useEffect(() => {
     if (!apiBaseUrl || !underWay) return;
@@ -300,23 +274,14 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
         getRepairPlies(apiBaseUrl, jobId, controller.signal).then((job) => {
           failures = 0;
           setPliesProblem("");
-          setKeptPlies((kept) => {
-            if (!kept) return kept;
-            const next = kept.run.job_id === jobId ? { ...kept, run: job } : kept.finer?.job_id === jobId ? { ...kept, finer: job }
-              : kept.settle?.job_id === jobId ? { ...kept, settle: job } : kept;
-            if (next !== kept) keepPlies(next);
-            return next;
-          });
+          setKeptPlies((kept) => (!kept ? kept : kept.run.job_id === jobId ? { ...kept, run: job } : kept.finer?.job_id === jobId ? { ...kept, finer: job }
+            : kept.settle?.job_id === jobId ? { ...kept, settle: job } : kept));
           if (pliesUnderWay(job)) timers.push(window.setTimeout(look, PLIES_POLL_MS));
         }).catch((error) => {
           if (controller.signal.aborted) return;
           if (error instanceof StudioError && error.status === 404) {
-            setKeptPlies((kept) => {
-              const next = !kept || kept.run.job_id === jobId ? null : kept.finer?.job_id === jobId ? { ...kept, finer: null, settleAsked: false }
-                : kept.settle?.job_id === jobId ? { ...kept, settle: null } : kept;
-              if (next !== kept) keepPlies(next);
-              return next;
-            });
+            setKeptPlies((kept) => (!kept || kept.run.job_id === jobId ? null : kept.finer?.job_id === jobId ? { ...kept, finer: null, settleAsked: false }
+              : kept.settle?.job_id === jobId ? { ...kept, settle: null } : kept));
             return;
           }
           failures += 1;
@@ -327,7 +292,7 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
       look();
     }
     return () => { timers.forEach((timer) => window.clearTimeout(timer)); controller.abort("replaced"); };
-  }, [apiBaseUrl, underWay, keepPlies]);
+  }, [apiBaseUrl, underWay]);
   // finer 1 is the run one step finer (with `settle`, the study's third run starts once it is done); finer 2 is that third run, which
   // joins the two done runs as the last of a study (ADR-0141 amendment 7)
   const startPlies = useCallback(async (finer: 0 | 1 | 2, settle = false): Promise<{ job: RepairPliesJob } | { problem: string } | null> => {
@@ -345,7 +310,7 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
       const job = await startRepairPlies(apiBaseUrl, started, finer, undefined, settles);
       const next: KeptPlies = !finer || !keptPlies ? { repair: started, run: job, finer: null, settle: null }
         : finer === 1 ? { ...keptPlies, finer: job, settle: null, settleAsked: settle } : { ...keptPlies, settle: job, settleAsked: false };
-      setKeptPlies(next); setKeep(true); keepPlies(next);
+      setKeptPlies(next); setKeep(true);
       return { job };
     } catch (error) {
       const problem = error instanceof StudioError ? error.message : "The run could not be started. Try again.";
@@ -354,18 +319,17 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
     } finally {
       setCarrying(false);
     }
-  }, [apiBaseUrl, repair, keptPlies, keepPlies]);
+  }, [apiBaseUrl, repair, keptPlies]);
   const carryPlies = useCallback((finer: 0 | 1 = 0) => startPlies(finer), [startPlies]);
   const settlePlies = useCallback(async () => {
     if (!keptPlies || keptPlies.run.state !== "done" || !sameRepair(keptPlies.repair, repair)) return;
     if (keptPlies.finer?.state === "done") { await startPlies(2); return; }
     if (pliesUnderWay(keptPlies.finer)) {
-      const next = { ...keptPlies, settleAsked: true };
-      setKeptPlies(next); keepPlies(next);
+      setKeptPlies({ ...keptPlies, settleAsked: true });
       return;
     }
     await startPlies(1, true);
-  }, [keptPlies, repair, startPlies, keepPlies]);
+  }, [keptPlies, repair, startPlies]);
   // the study's third run starts once the finer run it waits for is done; a finer run that ended without an answer ends the wait
   const settleWaits = keptPlies?.settleAsked === true ? keptPlies.finer?.state ?? "gone" : "";
   const settleFor = keptPlies?.finer?.job_id ?? "";
@@ -378,13 +342,8 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
       void startPlies(2);
       return;
     }
-    setKeptPlies((kept) => {
-      if (!kept) return kept;
-      const next = { ...kept, settleAsked: false };
-      keepPlies(next);
-      return next;
-    });
-  }, [settleWaits, settleFor, startPlies, keepPlies]);
+    setKeptPlies((kept) => kept && { ...kept, settleAsked: false });
+  }, [settleWaits, settleFor, startPlies]);
   const pliesStale = useMemo(() => keptPlies !== null && !sameRepair(keptPlies.repair, repair), [keptPlies, repair]);
   const pliesNeeds = answer?.ply_needs ?? null;
   const bondStale = useMemo(() => keptBond !== null && !sameRepair(keptBond.repair, repair), [keptBond, repair]);
@@ -397,12 +356,10 @@ export function RepairProvider({ apiBaseUrl, children }: { apiBaseUrl: string; c
     if (solve) {
       const solved: KeptSolve = { repair: next, cutFaces: solve.cutFaces, solve: solve.solve };
       setKept(solved); setCutFacesState(solve.cutFaces); setSolveProblem("");
-      try { browserStorage()?.setItem(REPAIR_SOLVE_KEY, JSON.stringify(solved)); } catch { /* the solve stays on the page; a reload forgets it */ }
     }
     if (bond) {
       const followed: KeptBond = { repair: next, bond };
       setKeptBond(followed); setBondProblem("");
-      try { browserStorage()?.setItem(REPAIR_BOND_KEY, JSON.stringify(followed)); } catch { /* the run stays on the page; a reload forgets it */ }
     }
   }, [replace]);
 
