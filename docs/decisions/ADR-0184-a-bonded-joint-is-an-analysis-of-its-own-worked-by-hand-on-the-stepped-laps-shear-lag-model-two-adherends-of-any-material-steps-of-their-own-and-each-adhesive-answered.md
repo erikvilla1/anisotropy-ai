@@ -369,6 +369,16 @@ The step's line says how the question was read, after it ("(read as: the elastic
 
 **Evidence.** `tests/joint-chat.test.ts`, `api/tests/test_joint_planner.py`.
 
+## Amendment 27, 2026-12-23 (an adherend stated by the plies each step takes; not yet confirmed by the founder)
+
+**Context.** A patch is often given as so many plies in so many steps of so many plies each. The description took a thickness, or a number of plies, for each step by its number, so the planner either had to work them out, which it never does, or ask for what the sentence had said.
+
+**Options.** (1) The model writes each step's plies. Rejected: they are numbers the sentence does not write. (2) The description takes the plies each step adds, and the engine counts (chosen).
+
+**Decision.** `adherends.<side>.plies_per_step`, with the ply thickness and, where written, all the plies (`adherends.<side>.plies`). `describe_joint` counts from the adherend's own tip: the load-out adherend's is at the joint's start, the load-in one's at the far end. Refused in words: a total that is not the steps times the plies in each, the plies in all with none for a step, no ply thickness, and a thickness given a second way. The plan's line gives every step's thickness, so the engineer sees which end is thin before approving. The other adherend is stated as before.
+
+**Evidence.** `engine/tests/test_joint.py`; two questions more in the `joint` bank. Asked of the real model on 2026-12-23, both plans stated the plies as the sentence does, with no question back.
+
 ## Amendment 30, 2026-12-23 (each conversation has a joint of its own, kept with the engineer's account; not yet confirmed by the founder)
 
 **Context.** One joint, kept in one browser: a second problem wrote over the first, and a reload lost the talk.

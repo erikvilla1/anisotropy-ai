@@ -33,7 +33,7 @@ from pydantic import ValidationError
 
 from anisotropy_engine.wing.shape_changes import WingShapeChange, change_wing_shape, wing_shape_map
 
-from . import repair_shape_tools, setup_tools, shape_tools, specialists, tool_list, wing_shape_tools
+from . import new_plies, repair_shape_tools, setup_tools, shape_tools, specialists, tool_list, wing_shape_tools
 from .planner import (Checked, Planned, _nullable, _quote_reason, _unread, _value_reasons, asked_back_reason, no_step_reason, decimal_points, plan_with, said_back,
                       shown_numbers)
 from .planner_kinds import _count, _first_error, _number, _step
@@ -355,6 +355,20 @@ class Made:
     refused: list[dict[str, Any]] = field(default_factory=list)
 
 
+def laid(template: str, start: dict[str, Any], changes: list[tuple[dict[str, Any], str]], sentence: str) -> list[tuple[dict[str, Any], str]]:
+    """A repair's changes with every new ply's angle where the sentence gives them all one (`new_plies`): how many plies a change adds is
+    counted on the repair the changes before it make."""
+    if PAGES[template] != "repair":
+        return changes
+    out: list[tuple[dict[str, Any], str]] = []
+    for change, quote in changes:
+        if len(change.get("angles") or []) == 1:
+            before = repair_shape_tools.change_repair_shape(start, [c for c, _ in out]).repair if out else start
+            change = change | {"angles": new_plies.every_new_ply(before, change["action"], change.get("count"), change["angles"], sentence)}
+        out.append((change, quote))
+    return out
+
+
 def made_on(template: str, start: dict[str, Any], changes: list[dict[str, Any]], every: bool) -> Made:
     """The changes made in order on a copy of the template's starting part by the functions its own shape route uses, and the part they
     make read by the engine where that needs no solver: a wing the engine cannot work, or a repair whose shape it cannot build, is
@@ -378,9 +392,19 @@ def made_on(template: str, start: dict[str, Any], changes: list[dict[str, Any]],
     return Made(True, list(repair.done))
 
 
-def as_it_is(change: dict[str, Any], shape: dict[str, Any]) -> str | None:
+# The counts a change of a repair's steps sets, by the key of the template's own count (`repair_shape_tools`), with the line's word.
+_COUNTS = {"set_steps": ("steps", "Steps"), "regroup": ("plies_per_step", "Plies in each step")}
+
+
+def as_it_is(change: dict[str, Any], shape: dict[str, Any], before: tuple[str, ...] = ()) -> str | None:
     """The line of a size the sentence gives as the template already has it, which no change makes ("a 2 m half span" on a wing whose
-    half span is 2 m): set to the same number in the size's own unit, or with no unit. None for any other change."""
+    half span is 2 m): set to the same number in the size's own unit, or with no unit. So for a repair's steps and the plies in each
+    ("5 steps of 2 plies" on steps of 2), where no change `before` it touched that count. None for any other change."""
+    if change.get("action") in _COUNTS:
+        key, word = _COUNTS[change["action"]]
+        held = next((c.get("value") for c in shape.get("counts") or [] if c.get("key") == key), None)
+        touched = {"set_steps": {"add_steps", "remove_steps", "set_steps", "regroup", "regroup_steps"}, "regroup": {"regroup", "regroup_steps"}}[change["action"]]
+        return f"{word}: {held}, as the template has it" if held == change.get("count") and not touched & set(before) else None
     if change.get("action") != "set":
         return None
     size = next((s for s in shape.get("sizes") or [] if s.get("key") == change.get("size")), None)
@@ -714,7 +738,9 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
     if asked:
         out.question = asked
         return out
-    made_changes = [c for c, _ in changes if as_it_is(c, shape) is None]
+    changes = laid(template, start, changes, sentence)
+    asked_as = [as_it_is(c, shape, tuple(b["action"] for b, _ in changes[:i])) for i, (c, _) in enumerate(changes)]
+    made_changes = [c for (c, _), kept in zip(changes, asked_as, strict=True) if kept is None]
     if made_changes:
         made = made_on(template, start, made_changes, every)
         if not made.ok:
@@ -725,7 +751,7 @@ def check_draft(raw: dict[str, Any], sentence: str, offered: dict[str, dict[str,
     out.steps = [_step(1, "Geometry", "template", f"Start from the {TITLES[template].lower()} template{stated}",
                        change={"template": template, "page": PAGES[template], **({"units": units} if units else {})})]
     for i, (change, quote) in enumerate(changes):
-        kept = as_it_is(change, shape)
+        kept = asked_as[i]
         why = f", because the words give it along {moved[i]}" if i in moved else ""
         n = len(out.steps) + 1
         out.steps.append(_step(n, "Geometry", change["action"], kept + why, quote=quote) if kept is not None
