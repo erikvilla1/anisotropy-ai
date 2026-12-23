@@ -1,0 +1,207 @@
+{
+ "sine": {
+  "values": {
+   "form_version": "0.10",
+   "units": "mm-MPa",
+   "test": "plate",
+   "standard": "none",
+   "team_model": "not built yet",
+   "test_data": "none",
+   "length": 300,
+   "width": 300,
+   "hole_circumferential": 32,
+   "hole_radial": 6,
+   "hole_ring": 2,
+   "hole_growth": 1.2,
+   "ply_1": 90,
+   "ply_2": 0,
+   "ply_3": 0,
+   "ply_4": 90,
+   "symmetric": "no",
+   "ply_thickness": 0.25,
+   "own_name": "as-stated",
+   "own_E1": 140000,
+   "own_E2": 10000,
+   "own_G12": 5000,
+   "own_nu12": 0.3,
+   "own_source": "the problem's own statement",
+   "G13": 5000,
+   "G23": 3333.33333333,
+   "criteria": "all",
+   "supports": [
+    {
+     "region": "Edge-Left",
+     "dofs": [
+      2,
+      3,
+      4
+     ]
+    },
+    {
+     "region": "Edge-Right",
+     "dofs": [
+      2,
+      3,
+      4
+     ]
+    },
+    {
+     "region": "Edge-Bottom",
+     "dofs": [
+      1,
+      3,
+      5
+     ]
+    },
+    {
+     "region": "Edge-Top",
+     "dofs": [
+      1,
+      3,
+      5
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "region": "Face",
+     "pressure": 0.001,
+     "distribution": "sine"
+    }
+   ],
+   "regions": [],
+   "input": "plate"
+  },
+  "reads": [
+   {
+    "place": {
+     "point": "centre"
+    },
+    "quantity": "U3"
+   },
+   {
+    "place": {
+     "point": [
+      150.0,
+      100.0
+     ],
+     "through": {
+      "z": "top"
+     }
+    },
+    "quantity": "sigma_x"
+   }
+  ]
+ },
+ "shear": {
+  "values": {
+   "form_version": "0.10",
+   "units": "in-psi",
+   "test": "plate",
+   "standard": "none",
+   "team_model": "not built yet",
+   "test_data": "none",
+   "length": 5,
+   "width": 10,
+   "hole_circumferential": 32,
+   "hole_radial": 6,
+   "hole_ring": 2,
+   "hole_growth": 1.2,
+   "ply_1": 90,
+   "ply_2": 0,
+   "ply_3": 0,
+   "ply_4": 90,
+   "symmetric": "no",
+   "ply_thickness": 0.01,
+   "own_name": "as-stated",
+   "own_E1": 20000000,
+   "own_E2": 1500000,
+   "own_G12": 800000,
+   "own_nu12": 0.3,
+   "own_source": "the problem's own statement",
+   "G13": 800000,
+   "G23": 500000,
+   "criteria": "all",
+   "supports": [
+    {
+     "region": "Corner-A",
+     "dofs": [
+      1,
+      2,
+      3
+     ]
+    },
+    {
+     "region": "Corner-B",
+     "dofs": [
+      2,
+      3
+     ]
+    },
+    {
+     "region": "Corner-C",
+     "dofs": [
+      3
+     ]
+    }
+   ],
+   "loads": [
+    {
+     "region": "Edge-Left",
+     "dof": 2,
+     "total": -100
+    },
+    {
+     "region": "Edge-Right",
+     "dof": 2,
+     "total": 100
+    },
+    {
+     "region": "Edge-Bottom",
+     "dof": 1,
+     "total": -200
+    },
+    {
+     "region": "Edge-Top",
+     "dof": 1,
+     "total": 200
+    }
+   ],
+   "regions": [
+    {
+     "name": "Corner-A",
+     "x0": 0,
+     "x1": 0.001,
+     "y0": 0,
+     "y1": 0.0005
+    },
+    {
+     "name": "Corner-B",
+     "x0": 9.999,
+     "x1": 10,
+     "y0": 0,
+     "y1": 0.0005
+    },
+    {
+     "name": "Corner-C",
+     "x0": 0,
+     "x1": 0.001,
+     "y0": 4.9995,
+     "y1": 5
+    }
+   ],
+   "input": "plate"
+  },
+  "reads": [
+   {
+    "place": {
+     "point": "centre",
+     "through": {
+      "z": "top"
+     }
+    },
+    "quantity": "tau_xy"
+   }
+  ]
+ }
+}
