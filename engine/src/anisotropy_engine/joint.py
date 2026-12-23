@@ -791,7 +791,9 @@ TOTAL_FORCE = {"N/m": (1.0, "N"), "N/mm": (1.0, "N"), "lb/in": (LBF, "lb")}
 _GROUPS = {"adherends": ADHEREND_KEYS, "steps": STEP_KEYS, "adhesives": ADHESIVE_KEYS}
 # What a description may state that the table does not keep: an adherend's ply thickness, and a step's thickness as a number of those
 # plies, which the description multiplies out here, so a thickness given in plies is never worked out by whoever reads the sentence.
-_PLIES = {"adherends": {"ply_thickness": "length"}, "steps": {"load_in_plies": "count", "load_out_plies": "count"}}
+# An adherend that takes the same number of plies in every step is stated by that number, with all its plies where they are given
+# (amendment 27): its thickness in each step is counted here from its own tip, the load-in adherend's at the far end, the load-out one's at the start.
+_PLIES = {"adherends": {"ply_thickness": "length", "plies_per_step": "count", "plies": "count"}, "steps": {"load_in_plies": "count", "load_out_plies": "count"}}
 # Where a step starts and ends, as positions on the engineer's axis (amendment 12): the description works each length out of them here,
 # so a length that is the difference of two written positions is never worked out by whoever reads the sentence.
 _POSITIONS = {"steps": {"from": "position", "to": "position"}}
@@ -1007,6 +1009,8 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             rows = out[table]
             out[table] = rows[:count] + [{} for _ in range(count - len(rows))]
     ply = {index: _value(entry, "length", units, _where(table, index, key)) for (table, index, key), entry in read if key == "ply_thickness"}
+    tapered = {name: {index: _value(entry, "count", units, _where(table, index, key)) for (table, index, key), entry in read if key == name}
+               for name in ("plies_per_step", "plies")}
     load = {key: entry for (table, _, key), entry in read if table == "applied"}
     if load:
         out["applied"] = _applied(load, out.get("applied"), units)
@@ -1045,7 +1049,7 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
                 raise ValueError("Where a step starts and ends is stated for each step by its number")
             ends.setdefault(index, {})[key] = _value(entry, "position", units, _where(table, index, key))
             continue
-        if table in ("units", "applied", "held", "transverse", "bondline", "temperature") or key in ("count", "ply_thickness"):
+        if table in ("units", "applied", "held", "transverse", "bondline", "temperature") or key in ("count", "ply_thickness", "plies_per_step", "plies"):
             continue
         if table == "stations":
             out[table] = {key: _value(entry, "count", units, "The stations' divisions")}
@@ -1062,6 +1066,7 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
         if key == "length" and key in stated.get((table, index), {}):
             raise ValueError(f"{'Every step' if index == 'all' else f'Step {index}'} is stated once: by its length, or by half of it")
         stated.setdefault((table, index), {})[key] = value
+    _taper(tapered["plies_per_step"], tapered["plies"], ply, stated, len(out["steps"]))
     if ends:
         lengths, offset = _lengths(ends, (out.get("axis") or {}).get("from", "load_in"), stated, len(out["steps"]),
                                    (out.get("axis") or {}).get("offset", 0.0), UNIT_SYSTEMS[units]["length"][1])
@@ -1087,6 +1092,27 @@ def describe_joint(data: dict | None, entries: list[dict], whole: bool = False) 
             rows[k - 1] = _strained_row(row, k, units) if table == "adhesives" else row
     Joint(out)  # read as any table is read: what is missing or unknown is refused in words
     return out
+
+
+def _taper(per_step: dict[str, int], plies: dict[str, int], ply: dict[str, float], stated: dict, count: int) -> None:
+    """The thickness in each step of an adherend that takes the same number of plies in every one (amendment 27), counted from its own
+    tip and put with the steps' other values. Its plies in all, where they are stated too, are the ones its last step has."""
+    for side in dict.fromkeys([*per_step, *plies]):
+        whose, key = f"the {side.replace('_', '-')} adherend", f"{side}_thickness"
+        if side not in per_step:
+            raise ValueError(f"{whose[0].upper()}{whose[1:]}'s plies are stated in all, so state how many each step takes, or its plies in each step")
+        if side not in ply:
+            raise ValueError(f"The plies {whose} takes in each step are counted in plies, so its ply thickness is stated with them")
+        steps = max([count, *(index for table, index in stated if table == "steps" and index != "all")])
+        if not steps:
+            raise ValueError(f"The plies {whose} takes in each step are stated with the number of steps")
+        if side in plies and plies[side] != steps * per_step[side]:
+            raise ValueError(f"{steps} steps of {per_step[side]} plies each are {steps * per_step[side]} plies, and {whose} is stated with {plies[side]}: "
+                             "state its plies in each step")
+        if any(key in values for (table, _), values in stated.items() if table == "steps"):
+            raise ValueError(f"{whose[0].upper()}{whose[1:]}'s thickness is stated once: by its plies in every step, or in each step")
+        for step in range(1, steps + 1):
+            stated.setdefault(("steps", step), {})[key] = _tidy((step if side == "load_out" else steps - step + 1) * per_step[side] * ply[side])
 
 
 def _strained_row(row: dict, number: int, units: str) -> dict:
@@ -1248,6 +1274,13 @@ def described_words(table: dict, entries: list[dict]) -> list[str]:
             rows.setdefault((name, index), []).append(part)
         elif name == "stations":
             rows[("stations",)] = [f"each step in {table['stations']['divisions']} equal parts"]
+        elif key == "plies":
+            continue  # said with the plies in each step
+        elif key == "plies_per_step":
+            each, own = int(entry["value"]), [row[f"{index}_thickness"] for row in table["steps"]]
+            rows.setdefault((name, index), []).append(
+                f"{each} {'ply' if each == 1 else 'plies'} more in each step from its tip, {len(own) * each} in all, so "
+                f"{', '.join(f'{t:.6g}' for t in own)} {system['length'][1]} thick in steps 1 to {len(own)}")
         elif key == "ply_thickness":
             rows.setdefault((name, index), []).append(f"plies {said(_value(entry, 'length', table['units'], key), 'length', entry)} thick")
         else:
