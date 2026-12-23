@@ -35,11 +35,27 @@ import plate_reading_bank  # noqa: E402
 import report_bank  # noqa: E402
 import size_study_bank  # noqa: E402
 import verification_bank  # noqa: E402
-from assistant_live_common import JUDGE_MODEL, VERDICTS, OverBudget, Spend, Store, judge_request, key_of, reply, resolve, site_model  # noqa: E402
+from assistant_live_common import JUDGE_MODEL, VERDICTS, OverBudget, Spend, Store, judge_request, key_of, reply, resolve, site_model, site_setting  # noqa: E402
 
 READERS_MODEL = site_model()  # the hosted site's (wrangler.jsonc)
 CLIENT_MODEL = "claude-sonnet-5-5"  # stands in for an engineer's own assistant on the MCP server
 
+
+def readers_models() -> tuple[str, dict[str, str]]:
+    """The model the readers ask, and the calls the site asks of another one (its planning, ADR-0225 amendment 3). A run that names a
+    model asks every call of it, so that a new model is checked whole."""
+    from anisotropy_api.settings import feature_models
+
+    named = os.environ.get("ANISOTROPY_ASSISTANT_MODEL")
+    return (named, {}) if named else (READERS_MODEL, feature_models({"ANISOTROPY_FEATURE_MODELS": site_setting("ANISOTROPY_FEATURE_MODELS") or ""}))
+
+
+def site_readers(client: Any) -> Any:
+    """The API's readers as the site sets them, at standard speed: fast mode changes only how soon the same model answers."""
+    from anisotropy_api.assistant import ClaudeAssistant
+
+    model, models = readers_models()
+    return ClaudeAssistant(model, client=client, models=models)
 
 
 class Capture(Exception):
@@ -143,11 +159,10 @@ def ask_readers(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
     from fastapi.testclient import TestClient
 
     from anisotropy_api import draft, planner
-    from anisotropy_api.assistant import ClaudeAssistant
     from anisotropy_api.main import app
 
     model = StoredModel(store)
-    app.state.assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=model)
+    app.state.assistant = site_readers(model)
     api = TestClient(app, headers={"X-Anisotropy-Actor": "studio"})  # no lifespan: nothing recorded, no database
 
     def drafts(body: dict[str, Any]) -> dict[str, Any]:
@@ -274,9 +289,7 @@ def orchestrator_faults(question: dict[str, Any], got: dict[str, Any] | None) ->
 def ask_orchestrator(questions: list[dict[str, Any]], store: Store, spend: Spend, client: Any, batch: bool, dry: bool) -> tuple[dict[str, Any], dict[str, Any]]:
     """Each of the orchestrator's questions through its own call, with the site's model at the effort its file sets. Returns what it
     chose by question (none where the model gave no answer); on a dry run, the first round's requests still to pay for."""
-    from anisotropy_api.assistant import ClaudeAssistant
-
-    assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=StoredModel(store))
+    assistant = site_readers(StoredModel(store))
     answers: dict[str, Any] = {q["id"]: None for q in questions}
     for _ in range(3):  # a list refused by the checks is asked once more with the reasons, captured on the replay
         wanted: dict[str, dict[str, Any]] = {}
@@ -298,9 +311,8 @@ def ask_starts(questions: list[dict[str, Any]], store: Store, spend: Spend, clie
     makes them, with nothing drawn: the description is graded, and the fea package's drawing of it is held by its own tests. Returns
     what was stated by question; on a dry run, the first round's requests still to pay for."""
     from anisotropy_api import part_start
-    from anisotropy_api.assistant import ClaudeAssistant
 
-    assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=StoredModel(store))
+    assistant = site_readers(StoredModel(store))
     answers: dict[str, Any] = {q["id"]: None for q in questions}
     for _ in range(3):  # steps refused by the checks are asked once more with the reasons, captured on the replay
         wanted: dict[str, dict[str, Any]] = {}
@@ -325,9 +337,8 @@ def ask_verifications(questions: list[dict[str, Any]], store: Store, spend: Spen
     the question names: the model reads the sentence into targets, and code writes the rule and works the rounds on the part's kept
     result. Returns what each sentence came to by question; on a dry run, the first round's requests still to pay for."""
     from anisotropy_api import verification
-    from anisotropy_api.assistant import ClaudeAssistant
 
-    assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=StoredModel(store))
+    assistant = site_readers(StoredModel(store))
     answers: dict[str, Any] = {q["id"]: None for q in questions}
     for _ in range(3):  # a reading refused by the checks is asked once more with the reasons, captured on the replay
         wanted: dict[str, dict[str, Any]] = {}
@@ -351,9 +362,8 @@ def ask_studies(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
     sentence into one study, and code counts its values out and asks back what only the engineer can say. Nothing is solved. Returns
     what each sentence came to by question; on a dry run, the first round's requests still to pay for."""
     from anisotropy_api import size_study
-    from anisotropy_api.assistant import ClaudeAssistant
 
-    assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=StoredModel(store))
+    assistant = site_readers(StoredModel(store))
     answers: dict[str, Any] = {q["id"]: None for q in questions}
     for _ in range(3):  # a study refused by the checks is asked once more with the reasons, captured on the replay
         wanted: dict[str, dict[str, Any]] = {}
@@ -376,9 +386,8 @@ def ask_reports(questions: list[dict[str, Any]], store: Store, spend: Spend, cli
     the route keeps a report in the database, which this run has none of. Returns what was written by question (none where the model
     gave no answer); on a dry run, the first round's requests still to pay for."""
     from anisotropy_api import report
-    from anisotropy_api.assistant import ClaudeAssistant
 
-    assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=StoredModel(store))
+    assistant = site_readers(StoredModel(store))
     records = {q["id"]: report_bank.record(q) for q in questions}
     answers: dict[str, Any] = {q["id"]: None for q in questions}
     for _ in range(3):  # a report refused by the checks is asked once more with the reasons, captured on the replay
@@ -474,9 +483,8 @@ def ask_plate_readings(questions: list[dict[str, Any]], store: Store, spend: Spe
     """Each statement of a plate problem through the reader's own call and checks (ADR-0232), as its route makes them; the reading as
     code judged it. On a dry run, the first round's requests still to pay for."""
     from anisotropy_api import statement_reader
-    from anisotropy_api.assistant import ClaudeAssistant
 
-    assistant = ClaudeAssistant((os.environ.get("ANISOTROPY_ASSISTANT_MODEL") or READERS_MODEL), client=StoredModel(store))
+    assistant = site_readers(StoredModel(store))
     answers: dict[str, Any] = {q["id"]: None for q in questions}
     for _ in range(3):  # a reading refused by the checks is asked once more with the reasons, captured on the replay
         wanted: dict[str, dict[str, Any]] = {}
@@ -664,7 +672,7 @@ def run() -> int:
     summary = args.store / "summary.json"
     before = json.loads(summary.read_text(encoding="utf-8")) if summary.exists() else {}
     header = [f"# Assistant check with a real model, {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC", "",
-              f"Readers: {(os.environ.get('ANISOTROPY_ASSISTANT_MODEL') or READERS_MODEL)}; MCP client: {CLIENT_MODEL}; judge: {JUDGE_MODEL}. "
+              f"Readers: {readers_models()[0]}{''.join(f', {n} {m}' for n, m in readers_models()[1].items())}; MCP client: {CLIENT_MODEL}; judge: {JUDGE_MODEL}. "
               f"Spent ${spend.dollars:.2f} of ${args.budget:.2f}: {len(store.sent) + mcp_out.get('sent', 0)} requests sent, "
               f"{len(store.used - store.sent) + mcp_out.get('stored', 0)} answered from the store."]
     if mcp_out.get("stopped"):

@@ -87,13 +87,16 @@
             // with no pick of a section (ADR-0206 amendments 33 and 38: the founder chose "Yes, after the AI check passes" on
             // 2026-12-13, and the check passed on 2026-12-14); "off" or no line puts the pick of a section back
             "ANISOTROPY_START_ON_MODEL": "on",
-            // the language model the site asks, named here and nowhere else: worker/routing.ts hands it to the API as
+            // the language model the site asks, named here and, for its planning, below: worker/routing.ts hands it to the API as
             // ANISOTROPY_ASSISTANT_MODEL, over a secret of that name, and the check, practice and benchmark runs read it here
             // (ADR-0121 amendment 19). It must be in CHECKED_MODELS (api/src/anisotropy_api/assistant.py); a test holds it to that
             "ANISOTROPY_SITE_MODEL": "claude-opus-5-6",
-            // one request's model calls may cost 0.60 USD where the API's own cap is 0.30 (ADR-0225 amendment 1). Fast mode
-            // (ANISOTROPY_FAST_FEATURES) is off: the Claude API does not offer it on Claude Opus 5.6, and the API refuses to start
-            // when it is asked for a model with no fast price (ADR-0225 amendment 2)
+            // the planning calls ask Claude Opus 5.5 in fast mode (the founder's choice, 2026-12-23, ADR-0225 amendment 3): a plan took
+            // three times as long on Claude Opus 5.6, which has no fast mode on the Claude API. The two lines stand or go together: the
+            // API refuses to start when fast mode is asked of a model with no fast price
+            "ANISOTROPY_FEATURE_MODELS": "plan_stages=claude-opus-5-5,plan_steps=claude-opus-5-5",
+            "ANISOTROPY_FAST_FEATURES": "plan_stages,plan_steps",
+            // one request's model calls may cost 0.60 USD where the API's own cap is 0.30 (ADR-0225 amendment 1)
             "ANISOTROPY_ORCHESTRATOR_COST_CAP_USD": "0.60",
             // the memory of a solver container, standard-3's 8 GiB: CalculiX's check is not started on a model whose estimate, with our
             // engine's beside it and 0.5 GiB for the rest, is past this (ADR-0064 amendment 5, proposed; the founder sets the value)
