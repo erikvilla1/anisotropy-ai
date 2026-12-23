@@ -1105,12 +1105,18 @@ def turned_ply_angles(question: str, angles: set[Decimal] | None = None) -> str:
 PLACE_COORDINATE = re.compile(r"(?<![\w.])([xy])\s*=\s*([+\-−]?\d+(?:\.\d+)?)(?:\s*(mm|cm|m|in|inch|inches)(?![\w]))?")
 
 
+# Words of an answer step's question that say its coordinates count from the middle ("..., measured from the plate's centre").
+MEASURED_FROM_CENTRE = re.compile(r"\s*,?\s*(?:with\s+)?(?:(?:the\s+)?coordinates\s+)?(?:measured|counted|taken)\s+from\s+(?:the|its)\s+(?:plate's\s+)?"
+                                  r"(?:centre|center|middle)(?:\s+of\s+the\s+plate)?(?![\w])", re.I)
+
+
 def from_corner(question: str, sentence: str, content: dict[str, Any]) -> str:
     """An answer step's question with each coordinate the sentence measures from the plate's middle written as the page measures it, from
     the corner where Edge-Left meets Edge-Bottom: "the edge at x = -150 mm" on a 300 mm wide plate -> "the edge at x = 0 mm (x = -150 mm from the
     centre)". The sentence's x is the page's x, across the width, unless it says its x runs along the length. Unchanged when the
     sentence does not measure from the middle, or a size or unit it needs is not known. `content` is the setup the plan leaves, so a size
-    the same plan sets is the size measured from (ADR-0181 amendment 9)."""
+    the same plan sets is the size measured from (ADR-0181 amendment 9). Once every coordinate is written from the corner, words that say
+    the question's coordinates count from the middle are left out: they would now contradict it (ADR-0144 amendment 34)."""
     if not CENTRE_ORIGIN.search(_plain(sentence)):
         return question
     form = setup_tools.form_of(content)
@@ -1125,12 +1131,24 @@ def from_corner(question: str, sentence: str, content: dict[str, Any]) -> str:
         if size is None or number is None:
             return m.group(0)
         return f"{axis} = {_written(number + size / 2)} {unit} ({m.group(0).strip()} from the centre)"
-    return PLACE_COORDINATE.sub(turn, question)
+    turned = PLACE_COORDINATE.sub(turn, question)
+    places = len(PLACE_COORDINATE.findall(question))
+    return MEASURED_FROM_CENTRE.sub("", turned) if places and turned.count(" from the centre)") == places else turned
 
 
 def _names_the_axis_only(quote: str, plate: bool) -> bool:
     """Whether words left unread say only which axis the ply angles count from ("the ply angles are counted from x"), and ask or set nothing else."""
     return angle_reference(quote, plate) is not None and not (set(numbers_written(_plain(quote))) - {Decimal(0)}) and not ASK_WORDS.search(quote)
+
+
+OWN_PLY_WORDS = frozenset("please make use set take with as it is be the a this that these on for of in to and my our own ply plies lamina material plate".split())
+
+
+def _says_the_ply_is_own_only(quote: str) -> bool:
+    """Whether words left unread say only that the ply is the engineer's own ("make the ply my own"), and ask or set nothing else: every
+    word is one such a phrase is made of, so a value, a "not" or another change keeps the words on the card."""
+    words = set(re.findall(r"[^\s,.;:!]+", _plain(quote).lower()))
+    return words <= OWN_PLY_WORDS and "own" in words and bool(words & {"ply", "plies", "lamina", "material"})
 
 
 def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
@@ -1401,6 +1419,10 @@ def check_plan(raw: dict[str, Any], sentence: str, content: dict[str, Any], case
     for n, step in enumerate(kept, start=1):
         step["n"] = n
     out.steps = kept
+    if any(change and str(change.get("key")).startswith("own_") for _, _, change, _, _ in planned):
+        # the steps that write the ply's own constants did what these words ask, so the card does not say it cannot be done (amendment 34);
+        # left out only here, as the checks above ask that words no step quotes are at least listed
+        out.unread = [u for u in out.unread if not _says_the_ply_is_own_only(u["quote"])]
     return out
 
 
