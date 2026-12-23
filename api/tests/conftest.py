@@ -55,7 +55,7 @@ def migrated_database():
         if inspect(connection).has_table("upload_tokens"):
             connection.execute(text("TRUNCATE upload_tokens CASCADE"))  # and the uploads that name a token (migration 0010)
         if inspect(connection).has_table("conversations"):
-            connection.execute(text("TRUNCATE conversations"))  # migration 0038
+            connection.execute(text("TRUNCATE conversations"))  # migration 0039
     command.downgrade(alembic_config(TEST_URL), "base")
     command.upgrade(alembic_config(TEST_URL), "head")
     yield engine

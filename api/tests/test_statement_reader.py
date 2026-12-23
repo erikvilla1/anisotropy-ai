@@ -156,6 +156,31 @@ def test_a_ply_list_is_read_in_its_order_with_an_axis_for_an_angle_and_its_thick
     assert codes(shown["fields"]["layup"]) == {"unbalanced"} and "thickness_differs" not in codes(shown["fields"]["size"])
 
 
+def test_a_side_given_in_its_own_right_and_as_a_multiple_is_one_size_when_the_two_agree():
+    def sides(length: str) -> dict:
+        words = f"{length} mm long, 40 times the thickness, 200 mm wide and 5 mm thick"
+        return judged(words, sizes=[size("length", "40", "", words, times_of="thickness"), size("length", length, "mm", words),
+                                    size("width", "200", "mm", words), size("thickness", "5", "mm", words)])
+    agree, differ = sides("200"), sides("260")
+    assert "several" not in codes(agree["fields"]["size"]) and agree["setup"]["x"] == {"text": "200 mm", "si": "0.200"}
+    assert "several" in codes(differ["fields"]["size"])
+
+
+def test_a_place_says_its_face_with_or_without_a_ply():
+    words = "Report it at A on the lower face and at B in ply 2"
+    shown = judged(words, places=[place("at A on the lower face", x="center", y="center", face="bottom"), place("at B in ply 2", ply="2", face="top")])
+    lines = [line["text"] for line in shown["fields"]["places"]["lines"]]
+    assert "at A on the lower face: x = center, y = center, bottom face" in lines and "at B in ply 2: top of ply 2" in lines
+
+
+def test_a_percentage_of_another_size_is_said_as_one():
+    words = "a core of 60 % of the thickness in a panel 10 mm thick"
+    shown = judged(words, sizes=[size("thickness", "60", "%", words, of="core", times_of="thickness"), size("thickness", "10", "mm", words)])
+    lines = " ".join(line["text"] for line in shown["fields"]["size"]["lines"])
+    assert "60 % of the thickness" in lines and "times" not in lines
+    assert Decimal(shown["setup"]["sandwich"]["core"]["si"]) == Decimal("0.006")
+
+
 def test_an_unsymmetric_list_with_no_face_named_is_shown_as_assumed_and_turns_with_a_click():
     raw = reading(layups=[layup("[0/90]")])
     shown, _ = judge(raw, "a [0/90] laminate")
