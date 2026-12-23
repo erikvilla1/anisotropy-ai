@@ -57,7 +57,7 @@ export function RepairCadChat() {
     reply(done.tone === "done" ? "Applied" : "Not applied", <p>{done.words}</p>);
   }
 
-  // what was said is kept with the repair's conversation (ADR-0234), in words: a change shown here was applied or put away before the page
+  // what was said is kept with the repair's conversation (ADR-0235), in words: a change shown here was applied or put away before the page
   // was left. The page's own greeting is not.
   const { href } = useConversation();
   const talk = useKeptTalk<Entry>("cad-repair", entries, setEntries, { nextId: () => nextId.current++, words: () => true,

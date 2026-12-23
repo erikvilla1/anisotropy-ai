@@ -352,6 +352,6 @@ mode set to interactive.
 
 **Context.** Amendment 3 wrote the wall's repair where the repair page kept its one, and first asked before replacing another.
 
-**Decision.** The button begins a conversation on the repair page ([ADR-0234](ADR-0234-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)) with the wall's repair as its values and opens it. Nothing is replaced, so the question and its two buttons are gone.
+**Decision.** The button begins a conversation on the repair page ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)) with the wall's repair as its values and opens it. Nothing is replaced, so the question and its two buttons are gone.
 
 **Evidence.** `tests/browser/part.spec.ts`: opened with another repair held, both are listed and each is as it was.

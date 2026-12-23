@@ -9,7 +9,7 @@ import { JointRail } from "./joint-rail";
 import { JointStage } from "./joint-stage";
 
 /** The bonded joint's page (ADR-0184): the joint's table as steps in the model tree, the joint drawn from its side and each adhesive's
- * shear stress along it, the answer in the card and in words on the right. Each conversation has its own joint (ADR-0234). A page of the
+ * shear stress along it, the answer in the card and in words on the right. Each conversation has its own joint (ADR-0235). A page of the
  * FEA section, "FEA · Bonded joint", in layout D (ADR-0134). */
 export function JointWorkspace({ apiBaseUrl }: { apiBaseUrl: string }) {
   return (

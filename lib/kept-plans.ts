@@ -1,4 +1,4 @@
-/** What a plan's card and a staged request go on with when their conversation is opened again (ADR-0234). Pure, so
+/** What a plan's card and a staged request go on with when their conversation is opened again (ADR-0235). Pure, so
  * `tests/conversation.test.ts` holds it. */
 import type { AgentRequest } from "./agent-requests";
 import type { KindFlow } from "./plan-kinds";

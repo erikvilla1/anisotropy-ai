@@ -1,5 +1,5 @@
 /**
- * A workspace conversation (ADR-0234): what was said on a page and, for a joint or a patch, the values it is about. The server keeps it
+ * A workspace conversation (ADR-0235): what was said on a page and, for a joint or a patch, the values it is about. The server keeps it
  * under its owner; this browser keeps a copy, so a change survives a page closed before it was sent, an outage, and a server that keeps
  * no records. Nothing here computes a value or reads a message. Pure but for the storage and the store it is handed, so
  * `tests/conversation.test.ts` holds it.

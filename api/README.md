@@ -51,7 +51,7 @@ GET  /v1/projects                      the requester's workspace projects, last 
 PUT  /v1/projects/{id}                 {"kind": "fea", "name": "...", "content": {...}, "form_version": "0.6", "units": "mm-MPa"}  -> 201 created, 200 replaced
 GET  /v1/projects/{id}                 the project with the jobs started for it
 PATCH /v1/projects/{id}                {"name": "..."}
-GET  /v1/conversations                 the requester's conversations, last changed first, without what was said (ADR-0234; ?kind=joint)
+GET  /v1/conversations                 the requester's conversations, last changed first, without what was said (ADR-0235; ?kind=joint)
 PUT  /v1/conversations/{id}            {"kind": "joint", "name": "...", "content": {"entries": [...], "values": {...}}, "base": 3, "writer": "..."}  -> 201, 200, or 409 when changed elsewhere
 GET  /v1/conversations/{id}            one conversation with what was said
 DELETE /v1/conversations/{id}          the conversation is gone

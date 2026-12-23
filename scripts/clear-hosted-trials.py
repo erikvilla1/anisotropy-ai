@@ -136,7 +136,7 @@ def delete(engine: Engine, store: Store, expected: dict[str, int], confirmation:
             connection.execute(text("ALTER TABLE qa_checks DISABLE TRIGGER qa_checks_immutable"))
             checks = connection.execute(text("DELETE FROM qa_checks")).rowcount
             connection.execute(text("ALTER TABLE qa_checks ENABLE TRIGGER qa_checks_immutable"))
-        connection.execute(text("DELETE FROM conversations"))  # what was said of the projects, and of joints and patches (ADR-0234)
+        connection.execute(text("DELETE FROM conversations"))  # what was said of the projects, and of joints and patches (ADR-0235)
         connection.execute(text("DELETE FROM jobs"))  # before projects and runs: a job names both
         connection.execute(text("DELETE FROM projects"))  # before runs: a project names its last check's run
         # Run records are never deleted one by one (ADR-0026); this one clearing is amendment 2, as migration 0003 switched the

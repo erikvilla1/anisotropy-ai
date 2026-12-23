@@ -822,7 +822,7 @@
   .cv-shell[data-layout=docked] .cv-card:has(.cv-view:empty):has(.cv-answer:empty) { max-width: none; }
 }
 
-/* ------------------------------------------------------------------------------------------------ conversations (ADR-0234) */
+/* ------------------------------------------------------------------------------------------------ conversations (ADR-0235) */
 /* The head of a chat that has conversations: its title, a new one, and the ones before in a list that opens under it */
 .conv-head { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; }
 .conv-head h3 { margin: 0; font-size: 13.5px; font-weight: 600; }

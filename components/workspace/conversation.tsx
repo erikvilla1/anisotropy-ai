@@ -52,7 +52,7 @@ function nameInAddress(id: string | null): void {
   window.history.replaceState(window.history.state, "", url);
 }
 
-/** Keeps the page's conversation (ADR-0234): what is said on it and, for a joint or a patch, its values, under the signed-in person's
+/** Keeps the page's conversation (ADR-0235): what is said on it and, for a joint or a patch, its values, under the signed-in person's
  * account with a copy in this browser. The page inside is given what was kept and starts again when another conversation is opened, so
  * nothing of one ever reaches another. `legacy` reads the one joint or patch this browser held before there were conversations; `begins` says that something else
  * waiting for the page (a first draft) is the start of a new one. */

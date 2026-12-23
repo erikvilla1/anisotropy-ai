@@ -77,6 +77,6 @@ examples that name the panel. "Wider", "longer" and the like keep naming one siz
 
 ## Amendment 2, 2026-12-23 (the page works the repair of the conversation it is opened on; not yet confirmed by the founder)
 
-**Decision.** The page and the repair's FEA page share a conversation ([ADR-0234](ADR-0234-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)): "Send to FEA" and "Edit in CAD" carry its id in the address, and what was said on one is read on the other in its words. This replaces "the one kept in this browser".
+**Decision.** The page and the repair's FEA page share a conversation ([ADR-0235](ADR-0235-a-conversation-is-kept-on-the-server-with-the-joint-or-patch-it-is-about-and-only-the-person-who-had-it-can-open-it.md)): "Send to FEA" and "Edit in CAD" carry its id in the address, and what was said on one is read on the other in its words. This replaces "the one kept in this browser".
 
 **Evidence.** `tests/browser/cad-repair.spec.ts`.

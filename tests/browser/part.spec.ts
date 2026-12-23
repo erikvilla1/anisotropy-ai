@@ -955,7 +955,7 @@ const REPAIR_DONE = part("part-repair-wing-done");
 const REPAIR_PAST = part("part-repair-wing-past");
 const REPAIR_ANALYZE = part("part-repair-wing-analyze");
 const REPAIR_ASK = "Put IM7/8552 [45/-45/0/90]s on every wall, clamp the root at y = 0, put 0.5 kPa on the lower skin pushing on its outer side, and repair a 25 mm hole in the lower skin at x = 200 mm, y = 250 mm, z = -10 mm with a flush repair of 4 steps 12.5 mm long, bonded with an adhesive of shear modulus 1000 MPa, 0.1 mm thick, with a shear strength of 30 MPa";
-const REPAIR_KEY = "anisotropy.repair.v1"; // where the repair page kept its one repair before there were conversations (ADR-0234)
+const REPAIR_KEY = "anisotropy.repair.v1"; // where the repair page kept its one repair before there were conversations (ADR-0235)
 const REPAIR_LINE = "The adhesive stays elastic at the lower skin's load at the repair. The load there is 26.25 N/mm; the adhesive's elastic limit load is 228.9 N/mm, by hand.";
 /** The repairs this browser's conversations hold. */
 const kept = (page: Page): Promise<Record<string, unknown>[]> => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("anisotropy.conversation.v1."))
