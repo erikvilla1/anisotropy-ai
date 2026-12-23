@@ -21,7 +21,7 @@ from typing import Any
 from anisotropy_engine.joint import AXIS_ENDS, ADHEREND_KEYS, ADHESIVE_KEYS, BONDLINE_KEYS, HELD_KEYS, MAX_ADHESIVES, STEP_KEYS, TEMPERATURE_KEYS, MissingValues, describe_joint, described_words, joint_missing, stated_path
 from anisotropy_engine.units import UNIT_SYSTEMS, UNITS, to_si, units_of
 
-from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, decimal_points, plan_with, quotes_of, settling, shown_numbers
+from .planner import MAX_STEPS, Checked, Planned, _nullable, _question_reason, _quote_reason, answer_line, asked_unplanned, asks_for, decimal_points, plan_with, quotes_of, settling, shown_numbers
 from .planner_kinds import REFUSALS, REPAIR_UNITS, _count, _no_unit, _number, _opened, _schema, _step, _unit, name_written, repair_digest
 from .proposals import _NUMBER as NUMBER, line_load_unit, number_of, unit_named
 from . import specialists, tool_list
@@ -553,13 +553,6 @@ def _named_without_value(entries: list[dict[str, Any]], whole: bool) -> list[str
             reasons.append(f"{what} is named, and its {'modulus' if table == 'adherends' else 'shear modulus'} is not stated: a new one states "
                            "what it is made of, or the plan asks for it")
     return reasons
-
-
-def asks_for(missing: list[str]) -> str:
-    """The question for every value a joint still needs, made by code: none is filled in (amendment 31)."""
-    listed = missing[0] if len(missing) == 1 else f"{'; '.join(missing[:-1])}; and {missing[-1]}" if any("," in m for m in missing) else \
-        f"{', '.join(missing[:-1])} and {missing[-1]}"
-    return f"What {'is' if len(missing) == 1 else 'are'} {listed}?"
 
 
 def check_joint_plan(raw: dict[str, Any], sentence: str, joint: dict[str, Any]) -> Checked:

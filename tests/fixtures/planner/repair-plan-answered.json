@@ -76,7 +76,9 @@
    "line": "Answer: what fails first?",
    "quote": "tell me what fails first",
    "regions": [],
-   "change": null,
+   "change": {
+    "form": "number"
+   },
    "question": "What fails first?",
    "state": "planned",
    "note": null

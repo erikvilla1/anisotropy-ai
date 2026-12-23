@@ -2590,7 +2590,8 @@ class ApproveOutput(Contract):
 
 class RepairPlanRequest(PlanRequest):
     """An engineer's sentence on a repair (ADR-0144, build step 5) with the repair's description as the page holds it (the JSON object of a
-    repair file, ADR-0135): a repair is not a kept project, so the description comes with the sentence."""
+    repair file, ADR-0135): a repair is not a kept project, so the description comes with the sentence. An empty one is a conversation where
+    no repair is stated yet (ADR-0136 amendment 10): the sentence then states one, and what it leaves out is asked for."""
 
     repair: dict[str, Any]
 
@@ -2601,9 +2602,7 @@ class RepairPlanRequest(PlanRequest):
 
 
 def repair_stated(repair: dict[str, Any]) -> None:
-    """A repair's description as a request carries it: not empty, and no bigger than a repair's description can be."""
-    if not repair:
-        raise ValueError("repair holds the repair's description as the page holds it; the object is empty")
+    """A repair's description as a request carries it: no bigger than a repair's description can be; empty where none is stated yet."""
     size = len(json.dumps(repair, ensure_ascii=False).encode("utf-8"))
     if size > VALUES_LIMIT_BYTES:
         raise ValueError(f"the repair is {size} bytes; a repair's description is far below {VALUES_LIMIT_BYTES}")
@@ -2670,7 +2669,7 @@ class JointApproveOutput(Contract):
 
 class RepairApproveRequest(Contract):
     """A repair's plan approved: the description as the page holds it now, whose digest must be the plan's `base`, and that `base`.
-    The description is held to the plan request's rule (not empty, and no bigger than a repair's description), checked before the
+    The description is held to the plan request's rule (no bigger than a repair's description), checked before the
     digest is worked out."""
 
     repair: dict[str, Any]
@@ -3377,7 +3376,7 @@ class RepairChangePreview(Contract):
     change: dict[str, Any]
     words: str
     repair: dict[str, Any]
-    before: dict[str, Any]
+    before: dict[str, Any] | None  # None where no repair was stated yet (amendment 10)
     after: dict[str, Any]
     units: dict[str, Any]
 

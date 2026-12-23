@@ -1725,6 +1725,13 @@ def _without_results(check: Callable[[dict[str, Any]], Checked], reading: Any) -
     return reading, checked
 
 
+def asks_for(missing: list[str]) -> str:
+    """The question for every value the work still needs, made by code: none is filled in (amendment 31)."""
+    listed = missing[0] if len(missing) == 1 else f"{'; '.join(missing[:-1])}; and {missing[-1]}" if any("," in m for m in missing) else \
+        f"{', '.join(missing[:-1])} and {missing[-1]}"
+    return f"What {'is' if len(missing) == 1 else 'are'} {listed}?"
+
+
 def plan_with(assistant: Any, calls: list, *, view: Callable[[dict[str, Any] | None], dict[str, Any]], schema: dict[str, Any],
               check: Callable[[dict[str, Any]], Checked], system: str | None = None, reads: bool = False) -> Planned:
     """A plan of any kind: one call to the model with `view(None)` (or with the plan given back to it, `given_back`); when its plan fails `check`, one more with `view({"plan",

@@ -916,7 +916,7 @@ def test_a_repair_the_engine_refuses_and_a_server_with_no_solver(kinds_api, monk
     unread["steps"]["length"] = -1
     refused = client.post(PLANS, json={"ask": REPAIR_ASK, "repair": unread})
     assert refused.status_code == 422 and model.asked == [] and RUN_ID_HEADER in refused.headers
-    assert client.post(PLANS, json={"ask": REPAIR_ASK, "repair": {}}).status_code == 422
+    assert client.post(PLANS, json={"ask": REPAIR_ASK, "repair": {"units": "mm-MPa", "steps": {}}}).status_code == 422
     body = a_repair_plan(client).json()
     monkeypatch.setattr(kinds_api.main, "repair_model_command", lambda: None)
     absent = client.post(f"{PLANS}/{body['id']}/approve", json={"repair": repair(), "base": body["base"]})

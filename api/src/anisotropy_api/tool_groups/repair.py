@@ -42,7 +42,7 @@ STEPS: tuple[Tool, ...] = (
           "State the repair, or any part of it, as the sentence describes it in values (ADR-0136 amendment 2): its units, whether "
           "the patch is flush or bonded on top, the material and plies of the laminate, of the patch and of the cover plies, the "
           "steps (how many, the plies in each, their lengths), the hole, the panel, the adhesive and the load. A value the sentence "
-          "leaves out is kept as the repair holds it; a material stated is a new one, and one typed by its constants states its "
+          "leaves out is kept as the repair holds it, and is asked for where no repair is stated yet; a material stated is a new one, and one typed by its constants states its "
           "ply thickness with them.",
           {"stated": "one entry for each value: its path on offer, the value as the sentence writes it (a number, a count in digits "
                      "or a word, a choice by its name on offer, a library material's name as written, or a typed material's name), "
@@ -114,7 +114,10 @@ STEPS: tuple[Tool, ...] = (
           "the bond. For what the whole repair carries or what fails first, plies or bond; the bond alone is the bond step.", {}),
     _step("answer", "reads", None,
           "Answer a question about the result of the sweep, the solve, the bond or the plies' run, from the result's own values, after it.",
-          {"question": "the engineer's question about the result, in one short sentence"}),
+          {"question": "the engineer's question about the result, in one short sentence",
+           "form": "what the answer should look like to the engineer: number (a value, or a few of them, and where), curve (how a value runs "
+                   "along the bond or over a range: along, distribution, profile, plot, against), comparison (two or more cases side by "
+                   "side: which is better, one against the other), explanation (why something is so, or what it means)"}),
 )
 
 # ------------------------------------------------------------------------------------------------------------- the MCP server's tools

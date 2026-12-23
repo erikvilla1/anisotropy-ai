@@ -243,9 +243,9 @@ def _listed(data: dict) -> list | None:
 def change_repair(data: dict, change: RepairChange) -> dict:
     """The repair file a change gives, as a new table. Whether the repair it states can be built is the reader's to say
     (`repair_from_dict`); what is refused here is a change that cannot be written."""
-    system = _system(data)
     if change.action == "describe":
         return describe_repair(data, change.stated)
+    system = _system(data)
     changed = copy.deepcopy(data)
     external = data.get("kind", "flush") == "external"
     if change.action == "set":
@@ -406,11 +406,98 @@ def _woven(where: str, table: dict, weave: str) -> dict:
     return kept
 
 
+class MissingRepairValues(RepairError):
+    """A repair that cannot be worked for want of values nobody stated: `missing` names each in an engineer's words, so that all of them
+    are asked for at once and none is filled in (ADR-0136 amendment 10)."""
+
+    def __init__(self, message: str, missing: list[str]):
+        super().__init__(message)
+        self.missing = missing
+
+
+def repair_unstated(data: object) -> bool:
+    """Whether a repair file states no repair yet: nothing, or its units alone."""
+    return isinstance(data, dict) and not set(data) - {"units", "title", "source"}
+
+
+def _material_missing(whose: str, table: dict) -> list[str]:
+    """What a material table still needs: a library material, or a ply's constants, and its thickness where the library does not hold it."""
+    if "library" in table:
+        try:
+            thick = library_material(table["library"], table.get("dataset")).ply_thickness_m
+        except ValueError:  # an unknown material is the reader's to refuse, in its own words
+            return []
+        return [] if thick is not None or "ply_thickness" in table else [f"{whose} ply thickness"]
+    named = {"E1": "E1", "E2": "E2", "G12": "G12", "nu12": "ν12"}
+    lacks = [words for key, words in named.items() if key not in table]
+    out = [f"{whose} material (one of the library by name, or its E1, E2, G12 and ν12)"] if len(lacks) == len(named) else \
+        [f"{whose} {', '.join(lacks[:-1]) + ' and ' if len(lacks) > 1 else ''}{lacks[-1]}"] if lacks else []
+    return out + ([] if "ply_thickness" in table else [f"{whose} ply thickness"])
+
+
+def repair_missing(data: dict) -> list[str]:
+    """What a repair described from nothing still needs before it can be worked by hand, each in an engineer's words, in the order a repair
+    is stated; none for one that states enough. It reads which values are there, not whether they are right: that is the reader's to say.
+    A repair file may leave its kind and the plies of a step out ("flush" and 1 unless said); a description that begins one may not, since
+    an engineer who left them out was not told what was taken. The panel, the round or strip shape and the cover plies are not asked for:
+    the hand calculation is the same without them."""
+    table = lambda name: data[name] if isinstance(data.get(name), dict) else {}  # noqa: E731
+    kind, parent, patch, steps, adhesive = data.get("kind"), table("parent"), table("patch"), table("steps"), table("adhesive")
+    out = [] if kind else ["the patch's kind: flush in a stepped cut, or bonded on top of the laminate"]
+    out += _material_missing("the laminate's", parent)
+    if "layup" not in parent:
+        out.append("the laminate's layup")
+    if set(patch) - {"layup", "overlap", "shape", "weave"}:
+        out += _material_missing("the patch's", patch)
+    if kind == "external" and "layup" not in patch:
+        out.append("the patch's layup, from the ply on the laminate upward")
+    if kind == "external" and "overlap" not in patch:
+        out.append("how far the shortest patch plies reach past the hole's edge")
+    if "diameter" not in table("damage"):
+        out.append("the hole's diameter" if kind == "external" else "the diameter of the damage, at the deepest cut")
+    out += [words for key, words in (("count", "the number of steps"), ("plies", "the number of plies in each step"), ("length", "the length of each step")) if key not in steps]
+    if "cover" in data:
+        cover = table("cover")
+        if set(cover) - {"layup", "overlap", "weave"}:
+            out += _material_missing("the cover plies'", cover)
+        out += [words for key, words in (("layup", "the cover plies' angles"), ("overlap", "how far the cover plies reach past the widest cut")) if key not in cover]
+    out += [f"the adhesive's {words}" for key, words in (("shear_modulus", "shear modulus"), ("thickness", "thickness")) if key not in adhesive]
+    if "load" not in table("applied") and "shear_strength" not in adhesive:
+        out.append("the load, or the adhesive's shear strength to find the load it takes")
+    return out
+
+
+def _units_written(stated: tuple[Stated, ...]) -> str:
+    """The unit system a repair begun by a description is kept in: the one it states, else the one most of its lengths are written in."""
+    for entry in stated:
+        if entry.path == "units":
+            return entry.text
+    lengths = [entry.unit for entry in stated if STATED_PATHS[entry.path][0] == "length" and entry.unit]
+    inches = sum(unit in ("in", "ft", "mil") for unit in lengths)
+    return "US" if inches > len(lengths) / 2 else "mm-MPa"
+
+
+def _begun(changed: dict) -> dict:
+    """A repair just described from nothing, whole or refused with every value it still needs (`MissingRepairValues`). The plies of a step
+    are counted where the patch's plies are listed: so many plies in so many steps."""
+    steps, listed = changed.get("steps"), _listed(changed)
+    if isinstance(steps, dict) and "plies" not in steps and isinstance(steps.get("count"), int) and listed and len(listed) % steps["count"] == 0:
+        steps["plies"] = len(listed) // steps["count"]
+    missing = repair_missing(changed)
+    if missing:
+        raise MissingRepairValues(f"The repair still needs {'; '.join(missing)}", missing)
+    return changed
+
+
 def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
     """The repair file a description gives (ADR-0136 amendment 2), as a new table: its units first (every value kept converted), its
     kind, each material table stated (a new material; the layup and overlap kept unless stated), the layups and plies, the steps, the
     sizes and the adhesive (a new one when its shear modulus is stated, else the values stated set in it). Whether the repair it states
-    can be built is the reader's to say."""
+    can be built is the reader's to say. A repair that states nothing yet (`repair_unstated`) is begun by the description, which is then
+    to state every value the hand calculation needs (`repair_missing`)."""
+    begun = repair_unstated(data)
+    if begun and "units" not in data:
+        data = {**data, "units": _units_written(stated)}
     _system(data)
     by: dict[str, list[Stated]] = {}
     for entry in stated:
@@ -453,7 +540,7 @@ def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
                                   "short or over: state the new lengths with it")
         if "steps.plies" in one:
             per = int(one["steps.plies"].value)
-            if per == 1:
+            if per == 1 and not begun:
                 steps.pop("plies", None)
             else:
                 steps["plies"] = per
@@ -483,7 +570,7 @@ def describe_repair(data: dict, stated: tuple[Stated, ...]) -> dict:
         for key, entry in adhesive.items():
             table[key] = entry.value if STATED_PATHS[f"adhesive.{key}"] == "ratio" else number(f"adhesive.{key}")
         changed["adhesive"] = table
-    return changed
+    return _begun(changed) if begun else changed
 
 
 def _as_written(entry: Stated | None, value: float, unit: str) -> str:
@@ -525,8 +612,8 @@ def describe_words(data: dict, changed: dict, stated: tuple[Stated, ...]) -> str
     length = system["length"][1]
     lines = []
     if "units" in paths:
-        lines.append(f"In {changed['units']} units ({length}, {system['modulus'][1]}, {system['stress'][1]}, {system['N'][1]}), the values the repair already holds "
-                     "converted to them")
+        lines.append(f"In {changed['units']} units ({length}, {system['modulus'][1]}, {system['stress'][1]}, {system['N'][1]})"
+                     + ("" if repair_unstated(data) else ", the values the repair already holds converted to them"))
     if "kind" in paths:
         lines.append("A flush patch, its plies in the stepped cut" if changed.get("kind", "flush") == "flush" else "A patch bonded on top over the hole")
     for table in MATERIAL_TABLES:
@@ -594,14 +681,14 @@ def summary(data: dict, report: dict) -> dict:
     steps, per = _steps(data)
     return {"kind": report["kind"], "steps": steps, "plies_per_step": per, "plies_removed": sizes["plies_removed"], "plies_left": sizes["plies_left"],
             "patch_plies": len(report["patch_layup"]), "patch_diameter": sizes["patch_diameter"], "repair_diameter": sizes["repair_diameter"],
-            "load": lap.get("load"), "peak_shear": peak, "elastic_limit_load": (answer or {}).get("elastic_limit_load")}
+            "load": lap.get("load"), "peak_shear": peak, "elastic_limit_load": (answer or lap).get("elastic_limit_load")}
 
 
 def change_words(data: dict, changed: dict, change: RepairChange, after: dict) -> str:
     """The change in one plain sentence, in the file's units: what the engineer ticks."""
-    system = _system(data)
     if change.action == "describe":
         return describe_words(data, changed, change.stated)
+    system = _system(data)
     if change.action == "set":
         table, key, kind, words = QUANTITIES[change.quantity]
         unit = system[kind][1]
@@ -637,14 +724,17 @@ def change_words(data: dict, changed: dict, change: RepairChange, after: dict) -
 def preview_change(data: dict, change: RepairChange) -> dict:
     """The repair as it is and as changed, each read by the engine's own rules and worked by hand: the changed repair file,
     the change in one sentence and both summaries. A change the repair cannot take is refused in the reader's words.
-    Nothing is kept: the engineer applies the change, or not."""
+    Nothing is kept: the engineer applies the change, or not. `before` is None where no repair was stated yet."""
     from .repair_file import repair_from_dict, repair_report
 
     changed = change_repair(data, change)
     reports = []
     for stated in (data, changed):
+        if stated is data and repair_unstated(data):
+            reports.append(None)
+            continue
         repair, load = repair_from_dict(stated)
         reports.append(repair_report(repair, stated["units"], load))
-    before, after = summary(data, reports[0]), summary(changed, reports[1])
+    before, after = None if reports[0] is None else summary(data, reports[0]), summary(changed, reports[1])
     return {"change": change.model_dump(), "words": change_words(data, changed, change, after), "repair": changed,
             "before": before, "after": after, "units": reports[1]["units"]}

@@ -28,7 +28,8 @@ from typing import Any, get_args
 
 from pydantic import ValidationError
 
-from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, ply_needs, preview_change as preview_repair_change, repair_from_dict, solve_needs, sweep_repair
+from anisotropy_engine.repair import MissingRepairValues, RepairChange, RepairSweep, bond_needs, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_missing, \
+    repair_unstated, solve_needs, sweep_repair
 from anisotropy_engine.library import library_material, list_datasets
 from anisotropy_engine.repair.changes import CHOICES, QUANTITIES, STATED_PATHS, Stated
 from anisotropy_engine.units import UNIT_SYSTEMS
@@ -36,7 +37,7 @@ from anisotropy_engine.wing.shape_changes import _in_length, length_unit
 from anisotropy_engine.wing.changes import PARTS, PlyChange, change_wing, preview_change as preview_wing_change
 
 from . import new_plies, setup_tools, specialists, tool_list
-from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned,
+from .planner import (MAX_STEPS, NONE_SHOWN, Checked, Planned, Shown, _nullable, _question_reason, _quote_reason, _unread, answer_line, asked_back_reason, asked_unplanned, asks_for,
                       no_step_reason, own_words, quotes_of, read_cases, run_leaves_out, said_back, settling, decimal_points, plan_with, shown_numbers, stray_numbers)
 from .proposals import _NUMBER, UNREAD_REASONS, line_load_unit, lost_sign, number_of, _plain, _squash, numbers_written, unit_named
 
@@ -442,7 +443,7 @@ REPAIR_TOOLS = REPAIR.tools_offered()
 REPAIR_CHANGES = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.carries in REPAIR_ACTIONS and tool.name in REPAIR_TOOLS)
 REPAIR_RUNS = tuple(tool.name for tool in tool_list.offered("repair_planner", "repair") if tool.kind == "starts_run" and tool.name in REPAIR_TOOLS)
 REPAIR_REPORTED = ("answer", "plies")  # the page starts the plies' run (a job of minutes) and follows it; the server carries the rest
-REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "load", "load_unit", "cut_faces", "question", "stated",
+REPAIR_ARGS = ("quantity", "value", "unit", "count", "angles", "start", "end", "load", "load_unit", "cut_faces", "question", "form", "stated",
                "choice", "table")
 # The three typed descriptions (ADR-0219): each is the engine's description of its own paths, read as a describe step's are.
 TYPED_DESCRIPTIONS = ("hold", "gauge", "weave")
@@ -552,7 +553,7 @@ def repair_view(ask: str, repair: dict[str, Any], refused: dict[str, Any] | None
     """What the model is shown: the sentence; the repair's units, whether its patch is flush or bonded on top, its steps and the plies in
     a step, whether the patch's plies are listed, and each quantity a change may set with its value as stated and its unit; the tools;
     and the sentence's cases planned before this request, when it states several (`cases_done`, the words of each, ADR-0144 amendment
-    7). Never the repair's title or source (R-11)."""
+    7). Never the repair's title or source (R-11). The repair is null where none is stated yet (ADR-0136 amendment 10)."""
     system = _system(repair)
     steps = repair.get("steps") if isinstance(repair.get("steps"), dict) else {}
     patch = repair.get("patch") if isinstance(repair.get("patch"), dict) else {}
@@ -562,7 +563,8 @@ def repair_view(ask: str, repair: dict[str, Any], refused: dict[str, Any] | None
         quantities.append({"quantity": name, "is": words, "value": stated.get(key), "unit": system[kind][1]})
     view: dict[str, Any] = {
         "sentence": ask,
-        "repair": {"units": repair.get("units"), "patch": "bonded on top" if repair.get("kind") == "external" else "flush",
+        "repair": None if repair_unstated(repair) else {
+                   "units": repair.get("units"), "patch": "bonded on top" if repair.get("kind") == "external" else "flush",
                    "steps": steps.get("count"), "plies_per_step": steps.get("plies", 1), "patch_plies_listed": isinstance(patch.get("layup"), list),
                    "quantities": quantities, "materials": _materials_held(repair), "panel": _panel_held(repair)},
         "paths": [{"path": path, "is": PATH_WORDS[path]} for path in STATED_PATHS],
@@ -625,6 +627,10 @@ def _ply_thicknesses(repair: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+# The form of an answer, as the model that read the question says it (ADR-0136 amendment 10, as a joint's): one that states none is a number.
+ANSWER_FORMS = ("number", "curve", "explanation", "comparison")
+
+
 def repair_schema() -> dict[str, Any]:
     text = {"type": "string"}
     entry = {"type": "object", "properties": {"path": {"type": "string", "enum": list(STATED_PATHS)}, "value": text, "unit": text},
@@ -633,7 +639,7 @@ def repair_schema() -> dict[str, Any]:
         "quantity": _nullable({"type": "string", "enum": [*SET_QUANTITIES, "steps"]}), "value": _nullable(text), "unit": _nullable(text),
         "count": _nullable(text), "angles": _nullable({"type": "array", "items": text}), "start": _nullable(text), "end": _nullable(text),
         "load": _nullable(text), "load_unit": _nullable(text), "cut_faces": _nullable({"type": "string", "enum": list(CUT_FACES)}),
-        "question": _nullable(text), "stated": {"type": "array", "items": entry},
+        "question": _nullable(text), "form": _nullable({"type": "string", "enum": list(ANSWER_FORMS)}), "stated": {"type": "array", "items": entry},
         "choice": _nullable({"type": "string", "enum": list(TYPED_CHOICES)}), "table": _nullable({"type": "string", "enum": list(TABLE_PATH_WORDS)})})
     # the cases first, as a coupon's (ADR-0144 amendments 5 and 7): the model says whether the sentence states several before a step
     schema["properties"] = {"cases": {"type": "array", "items": text}, "case": _nullable(text), **schema["properties"]}
@@ -1027,7 +1033,7 @@ def needs_of(tool: str, repair: dict[str, Any]) -> list[dict[str, str]]:
 
 
 # How a sentence names a value a run needs, by its path: a sentence that names one gives it, and its plan is to state it, not to ask.
-NEED_NAMED = {"adhesive.poisson": re.compile(r"poisson|\bν\b|\bnu\b"), "applied.load": re.compile(r"\bload"),
+NEED_NAMED = {"adhesive.poisson": re.compile(r"poisson|\bν\b|\bnu\b"), "applied.load": re.compile(r"\bload"), "panel.length": re.compile(r"\bpanel|\bgrip"),
               "nu23": re.compile(r"nu\s*23|ν\s*23|through(?:[- ]the)?[- ]thickness"),
               # a ply material's five strengths and four fracture energies, which the plies' run needs (`ply_needs`)
               "F1t": re.compile(r"\bf1t\b|\bxt\b|strengths? of (?:the |its |each )?pl(?:y|ies)|pl(?:y|ies)'?s? strengths?|fib(?:re|er) strength"),
@@ -1063,6 +1069,17 @@ NO_BOND_ASKED = ("the sentence asks nothing past the adhesive's elastic limit (w
 NO_PLIES_ASKED = ("the sentence asks nothing past the adhesive's elastic limit (what the repair carries until it cannot hold the load, or "
                   "what fails first, the plies or the bond), and the load where the adhesive reaches its strength or allowable is the hand "
                   "calculation's own answer: plan no run of the plies")
+
+
+def _one_description(planned: list[tuple[int, str, Any, str, str | None]]) -> list[tuple[int, str, Any, str, str | None]]:
+    """The descriptions that begin a repair read as one: a value a sentence states in a second step is not one it leaves out."""
+    first = next((entry for entry in planned if entry[1] == "describe"), None)
+    also = [entry for entry in planned if entry[1] in ("describe", *TYPED_DESCRIPTIONS) and entry is not first]
+    if first is None or not also:
+        return planned
+    index, tool, change, quote, asked = first
+    whole = change.model_copy(update={"stated": (*change.stated, *(entry for one in also for entry in one[2].stated))})
+    return [(index, tool, whole, quote, asked), *(entry for entry in planned if entry is not first and entry not in also)]
 
 
 def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any], cases_done: list[str] | None = None) -> Checked:
@@ -1118,7 +1135,7 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                 refuse("an answer reads the result of a change worked by hand, the sweep, the solve, the bond or the plies' run, so it comes "
                        "after one of them")
             else:
-                planned.append((index, tool, None, quote, args["question"].strip()))
+                planned.append((index, tool, {"form": args["form"] if args.get("form") in ANSWER_FORMS else ANSWER_FORMS[0]}, quote, args["question"].strip()))
             continue
         if tool in ("bond", "plies") and not PAST_ELASTIC.search(sentence):
             refuse(NO_BOND_ASKED if tool == "bond" else NO_PLIES_ASKED)
@@ -1181,11 +1198,17 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
         out.reasons.append(left)
     if len(planned) > MAX_STEPS:
         out.reasons.append(f"the plan has {len(planned)} steps; a plan has at most {MAX_STEPS}")
+    unstated = repair_unstated(repair)
+    if unstated and planned and not any(entry[1] == "describe" for entry in planned):
+        out.reasons.append("no repair is stated yet, so there is nothing to change, solve or answer from: describe the one the sentence states, or ask for it")
+        out.asking = asks_for(repair_missing({}))
     if out.reasons:
         return out
 
     kept = []
     data, found, picked = repair, None, False
+    if unstated:
+        planned = _one_description(planned)
     for index, tool, typed, quote, asked in planned:
         try:
             if tool in REPAIR_CHANGES:
@@ -1226,7 +1249,11 @@ def check_repair_plan(raw: dict[str, Any], sentence: str, repair: dict[str, Any]
                     line += ", and hold the sweep's pick to the load it names" if picked else ""
                 kept.append(_step(0, "Solver", tool, line, quote=quote, change=typed))
             else:
-                kept.append(_step(0, "Report", tool, answer_line(asked), quote=quote, question=asked))
+                kept.append(_step(0, "Report", tool, answer_line(asked), quote=quote, question=asked, change=typed))
+        except MissingRepairValues as exc:
+            out.reasons.append(f"step {index}: {exc}: state each one the sentence writes, or ask for it")
+            out.asking = asks_for(exc.missing)
+            return out
         except REFUSALS as exc:
             out.reasons.append(f"step {index}: {in_words(str(exc)) or exc.__class__.__name__}")
             return out

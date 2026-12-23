@@ -34,7 +34,7 @@ from anisotropy_engine.cases import compare, engine_results, first_ply_failures,
 from anisotropy_engine.joint import joint_from_dict, joint_report
 from anisotropy_engine.laminate import Ply, abd_matrices
 from anisotropy_engine.library import library_material, list_datasets
-from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_standing, repair_views, solve_needs, sweep_repair
+from anisotropy_engine.repair import RepairChange, RepairSweep, bond_needs, pick_check, ply_needs, preview_change as preview_repair_change, repair_from_dict, repair_report, repair_standing, repair_unstated, repair_views, solve_needs, sweep_repair
 from anisotropy_engine.response import midplane_response, prescribed_curvature_response
 from anisotropy_engine.summary import first_ply_failure_summary, laminate_summary
 from anisotropy_engine.wing.analysis import analyze_wing
@@ -5222,6 +5222,10 @@ def _requesters_repair_request(request: Request, actor: str, request_id: uuid.UU
 
 
 def _read_repair(repair: dict[str, Any]) -> None:
+    """The description read by the engine, which refuses it in its words (422); one that states nothing yet is a repair to describe
+    (ADR-0136 amendment 10)."""
+    if repair_unstated(repair):
+        return
     try:
         repair_from_dict(repair)
     except (ValueError, TypeError, KeyError, AttributeError) as exc:
@@ -6293,10 +6297,7 @@ def plan_a_repair(problem: RepairPlanRequest, actor: Actor, request: Request, re
     calls: list[ModelCall] = []
 
     def compute() -> PlanOutput:
-        try:
-            repair_from_dict(repair)
-        except (ValueError, TypeError, KeyError, AttributeError) as exc:
-            raise HTTPException(status_code=422, detail=str(exc) or exc.__class__.__name__) from exc
+        _read_repair(repair)
         return _plan_and_keep(request, actor, engine, problem.ask, kind="repair", project_id=None, base=planner_kinds.repair_digest(repair),
                               make=lambda assistant: planner_kinds.make_repair_plan(assistant, problem.ask, repair, calls, problem.cases_done),
                               calls=calls, specialist=planner_kinds.REPAIR)
