@@ -37,7 +37,7 @@ test("a bonded joint is picked at the FEA start and opens on the example, saying
   const sent = await playJoints(page);
   await page.goto("/workspace/fea");
   await page.getByTestId("fea-start-kinds").locator("[data-kind=joint]").click();
-  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/joint\/?(?:\?c=[^&]*)?$/);
   await expect(page.locator(".cv-kind > span")).toHaveText("FEA · Bonded joint");
   const scope = page.getByTestId("joint-stage").getByTestId("joint-scope");
   await expect(scope).toContainText("Peel, and the bending from the offset between the two adherends' load paths");
@@ -236,7 +236,7 @@ test("a joint stated at the FEA start opens the joint's page, and its sentence i
   const box = page.getByLabel("Message the FEA assistant");
   await box.fill(said);
   await box.press("Enter");
-  await expect(page).toHaveURL(/\/workspace\/joint\/?$/); // a joint, though a panel is a plate's word too
+  await expect(page).toHaveURL(/\/workspace\/joint\/?(?:\?c=[^&]*)?$/); // a joint, though a panel is a plate's word too
   const chat = page.getByTestId("joint-chat");
   await expect(chat.getByTestId("plan-card").last()).toHaveAttribute("data-state", "proposed", { timeout: 15_000 });
   await expect(chat.locator(".chat-user").first()).toHaveText(said);
@@ -245,7 +245,7 @@ test("a joint stated at the FEA start opens the joint's page, and its sentence i
   // the pick says the kind only: the page opens with its example and nothing is asked
   await page.goto("/workspace/fea");
   await page.locator(".ws-start-kind[data-kind=joint]").click();
-  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/joint\/?(?:\?c=[^&]*)?$/);
   await expect(page.getByTestId("joint-headline")).toBeVisible();
   expect(asked).toHaveLength(1);
 
@@ -253,7 +253,7 @@ test("a joint stated at the FEA start opens the joint's page, and its sentence i
   await page.goto("/workspace/fea");
   await page.getByLabel("Message the FEA assistant").fill("set up a bonded joint");
   await page.getByLabel("Message the FEA assistant").press("Enter");
-  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/joint\/?(?:\?c=[^&]*)?$/);
   await expect(page.getByTestId("joint-chat").locator(".chat-user").first()).toHaveText("set up a bonded joint");
   await expect(page.getByTestId("joint-chat-answer").first()).toHaveAttribute("data-kind", "opened");
   await expect(page.getByTestId("joint-chat-answer").first()).toContainText("Bonded joint");

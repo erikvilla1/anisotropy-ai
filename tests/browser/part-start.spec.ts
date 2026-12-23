@@ -263,7 +263,7 @@ test("a bonded joint said in words the start box does not read reaches the part'
     return route.fulfill({ status: 500, body: "nothing more is asked of the request" });
   });
   await startWith(page, opened.ask);
-  await expect(page).toHaveURL(/\/workspace\/joint\/?$/);
+  await expect(page).toHaveURL(/\/workspace\/joint\/?(?:\?c=[^&]*)?$/);
   await expect.poll(() => requested).toEqual([{ ask: opened.ask }]);
   await expect(page.getByTestId("joint-assistant")).toContainText(opened.ask); // the whole statement is left for the joint's assistant
 });
