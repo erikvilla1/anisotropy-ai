@@ -37,3 +37,11 @@ def test_the_repair_planner_and_the_first_draft_take_it():
     start = draft.starts(True)["repair_on_top"]
     ((change, _),) = draft.laid("repair_on_top", start, [({"action": "set_steps", "count": 5, "angles": [0]}, ask)], ask)
     assert change["angles"] == [0, 0, 0, 0] and draft.made_on("repair_on_top", start, [change], True).ok
+
+
+def test_a_count_the_template_already_has_is_said_and_changes_nothing():
+    shape = draft.shape_of("repair_on_top", draft.starts(True)["repair_on_top"], True)
+    assert draft.as_it_is({"action": "regroup", "count": 2}, shape, ("set_steps",)) == "Plies in each step: 2, as the template has it"
+    assert draft.as_it_is({"action": "set_steps", "count": 3}, shape) == "Steps: 3, as the template has it"
+    assert draft.as_it_is({"action": "regroup", "count": 3}, shape) is None
+    assert draft.as_it_is({"action": "regroup", "count": 2}, shape, ("regroup_steps",)) is None  # regrouped before it: it is a change

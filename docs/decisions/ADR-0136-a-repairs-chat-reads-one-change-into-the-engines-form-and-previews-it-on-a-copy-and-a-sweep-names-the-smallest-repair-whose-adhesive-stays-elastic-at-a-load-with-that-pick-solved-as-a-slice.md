@@ -202,4 +202,4 @@ Built as decided, with these additions and differences.
 
 **Decision.** `api/src/anisotropy_api/new_plies.py`: "all", "every", "each" or "both" before the one angle, with no other number between and no second angle after. The plies are counted on the repair as the changes before it leave it, in the repair planner and in the first draft (ADR-0163), and the change carries every angle, so its line shows them and the page and the engine take it as before. The words the model is shown for `angles` say so, in both.
 
-**Evidence.** `api/tests/test_new_plies.py`; one question more in the `draft` bank, owed a real-model check.
+**Evidence.** `api/tests/test_new_plies.py`; one question more in the `draft` bank. Asked of the real model on 2026-12-23, the draft laid the four new plies at the one angle. It also gave the plies in each step as the template has them, as a change; such a count is now said and changes nothing, as a size is (`draft.as_it_is`).

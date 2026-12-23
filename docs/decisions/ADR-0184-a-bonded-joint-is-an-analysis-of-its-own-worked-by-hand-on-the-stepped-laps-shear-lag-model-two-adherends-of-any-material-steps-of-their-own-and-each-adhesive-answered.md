@@ -377,4 +377,4 @@ The step's line says how the question was read, after it ("(read as: the elastic
 
 **Decision.** `adherends.<side>.plies_per_step`, with the ply thickness and, where written, all the plies (`adherends.<side>.plies`). `describe_joint` counts from the adherend's own tip: the load-out adherend's is at the joint's start, the load-in one's at the far end. Refused in words: a total that is not the steps times the plies in each, the plies in all with none for a step, no ply thickness, and a thickness given a second way. The plan's line gives every step's thickness, so the engineer sees which end is thin before approving. The other adherend is stated as before.
 
-**Evidence.** `engine/tests/test_joint.py`; one question more in the `joint` bank, owed a real-model check.
+**Evidence.** `engine/tests/test_joint.py`; two questions more in the `joint` bank. Asked of the real model on 2026-12-23, both plans stated the plies as the sentence does, with no question back.
