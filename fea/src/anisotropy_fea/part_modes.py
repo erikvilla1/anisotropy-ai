@@ -61,7 +61,8 @@ from .calculix import CalculixError, run_calculix
 from .facet_modes import buckling_modes, natural_modes, section_inertia
 from .mesh import KernelError
 from .part_mesh_quality import mesh_quality
-from .part_shell import ELEMENT, ONE_HELD_TWIN, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal, twin_not_run
+from .part_shell import (ELEMENT, NOT_INSTALLED, NOT_SOLVED, ONE_HELD_TWIN, OUT_OF_TIME, SOLVER, our_holds, our_shell, solve_model_kept, solve_refusal,
+                         twin_not_run)
 from .part_solve import (
     bonds_answer,
     held_nodes,
@@ -312,10 +313,10 @@ def _modes_twin(ours: Solved, ccx: str | None) -> dict:
             except CalculixError as exc:
                 said = str(exc)
                 if "not found" in said:
-                    return twin_not_run("it is not installed where this ran")
+                    return twin_not_run(NOT_INSTALLED)
                 if "did not finish" in said:
-                    return twin_not_run("it did not finish within its time on this mesh")
-                return twin_not_run("it could not solve this mesh as the part is held")
+                    return twin_not_run(OUT_OF_TIME)
+                return twin_not_run(NOT_SOLVED)
             dat = run.dat_text
         finally:
             shutil.rmtree(folder, ignore_errors=True)
