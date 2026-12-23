@@ -130,7 +130,7 @@ test("“send it to FEA and check its margins” opens the wing in FEA, whose as
   await expect(page).toHaveURL(/\/workspace\/wing\/?$/);
   // before, a message with no number in it was not carried: FEA opened and the question was lost (found live, 2026-12-03)
   const chat = page.getByTestId("wing-chat");
-  await expect(chat.locator(".chat-user")).toHaveText(["check its margins"]); // what it asks besides going there
+  await expect(chat.locator(".chat-user")).toHaveText(["send it to FEA and check its margins", "check its margins"]); // the CAD page's talk goes on (ADR-0234), then what it asks besides going there
   await expect(chat.getByTestId("wing-chat-answer").last().getByTestId("wing-chat-heading")).toHaveText("Yes: passes the 34 cases run");
 });
 
