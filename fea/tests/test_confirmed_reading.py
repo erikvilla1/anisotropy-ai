@@ -1,0 +1,45 @@
+"""A plate problem read from its words and confirmed (ADR-0233), solved: the setups the API makes of two statements
+(tests/fixtures/planner/reading-solved.json, written by api/tests/test_reading_setup.py), solved by our kernel and read at the places the
+words name, beside the closed forms. An angle counted from the wrong axis, an edge held in the wrong direction or a load turned the wrong
+way moves them by more than the tolerance."""
+
+import json
+import math
+import subprocess
+import sys
+
+import pytest
+
+from anisotropy_fea import paths, places
+
+SOLVED = json.loads((paths.ROOT / "tests" / "fixtures" / "planner" / "reading-solved.json").read_text(encoding="utf-8"))
+
+
+def answers(name: str, tmp_path) -> list[float]:
+    values = tmp_path / "values.json"
+    values.write_text(json.dumps(SOLVED[name]["values"]), encoding="utf-8")
+    done = subprocess.run([sys.executable, str(paths.ROOT / "fea" / "tools" / "studio_tool.py"), "--root", str(tmp_path / "none"), "--every-test", "live",
+                           str(values), "--out", str(tmp_path)], capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 0, done.stderr
+    fields = places.read_fields(tmp_path / "fields.json")
+    return [places.answer(fields, read["place"], read["quantity"])["answers"][0]["value"] for read in SOLVED[name]["reads"]]
+
+
+def test_a_sine_pressure_on_simply_supported_edges_gives_the_closed_form(tmp_path):
+    deflection, stress = answers("sine", tmp_path)
+    side, ply, load = 300.0, 0.25, 0.001  # mm, MPa: [0/90/90/0], 0 along x
+    e1, e2, g12, nu12 = 140e3, 10e3, 5e3, 0.3
+    k = 1 - nu12**2 * e2 / e1
+    q11, q22, q12 = e1 / k, e2 / k, nu12 * e2 / k
+    outer, inner = 2 * ((2 * ply) ** 3 - ply**3) / 3, 2 * ply**3 / 3
+    d11, d22 = q11 * outer + q22 * inner, q22 * outer + q11 * inner
+    d12, d66 = q12 * (outer + inner), g12 * (outer + inner)
+    middle = load * (side / math.pi) ** 4 / (d11 + 2 * (d12 + 2 * d66) + d22)
+    assert deflection == pytest.approx(-middle, rel=0.005)
+    top = -(2 * ply) * middle * (math.pi / side) ** 2 * (q11 + q12)  # pressed down, the top face is squeezed
+    assert stress == pytest.approx(top * math.sin(math.pi * 100 / side), rel=0.01)  # asked a third of the way along y
+
+
+def test_a_shear_flow_on_the_four_edges_gives_its_own_stress(tmp_path):
+    (stress,) = answers("shear", tmp_path)
+    assert stress == pytest.approx(20 / 0.04, rel=1e-3)  # lb/in over four plies of 0.01 in

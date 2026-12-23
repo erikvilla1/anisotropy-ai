@@ -81,8 +81,9 @@ ORCHESTRATOR_KEYS = ("name", "shown_as", "does", "model", "effort", "rules")
 ORCHESTRATOR_CALLS = ("stages", "next")  # its two calls, each with words of its own under a line `## <call>`
 # An agent that is asked in a call of its own, not as part of a planner's, holds that call's words under a line `## <call>` (ADR-0192):
 # the Report agent writes a report in one call, `write`; the Verification agent reads a sentence into targets in one, `target` (ADR-0221);
-# the Optimization agent reads a sentence into a study of one named size of a part in one, `study` (ADR-0224 amendment 1).
-AGENT_CALLS: dict[str, tuple[str, ...]] = {"optimization": ("study",), "report": ("write",), "verification": ("target",)}
+# the Optimization agent reads a sentence into a study of one named size of a part in one, `study` (ADR-0224 amendment 1); the Reader
+# reads a plate problem stated in words into fields in one, `statement`, and has no tool: it changes nothing (ADR-0232).
+AGENT_CALLS: dict[str, tuple[str, ...]] = {"optimization": ("study",), "reader": ("statement",), "report": ("write",), "verification": ("target",)}
 SKILL_KEYS = ("name", "loads_when", "on")  # a skill's front matter (ADR-0186 amendment 2)
 LISTS = frozenset({"kinds", "agents", "tools", "skills", "rules", "on"})
 MODELS = ("site",)  # the deployment's model, as every call today (ADR-0052); naming one per agent is a later, proved change
@@ -287,8 +288,8 @@ def agent(name: str) -> Agent:
     found, body = _front(data.decode("utf-8"), where, AGENT_KEYS)
     if found["name"] != name:
         raise SpecialistFileError(f"{where}: its name is {found['name']!r}, not its folder's")
-    if not found["tools"]:
-        raise SpecialistFileError(f"{where}: an agent owns one tool at least")
+    if not found["tools"] and name not in AGENT_CALLS:
+        raise SpecialistFileError(f"{where}: an agent owns one tool at least, or has a call of its own")
     _skills_present(folder, found["skills"], where)
     words: dict[str, list[str]] = {}
     current: str | None = None

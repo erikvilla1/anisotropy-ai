@@ -471,6 +471,14 @@ ANSWERS: dict[str, dict | None] = {
              step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
              step("pressure", "put 0.02 N/mm² on W1 pushing on side A", walls=["W1"], value="0.02", unit="N/mm²", side="side_a"),
              step("solve", "solve")),
+    "Lay up all walls with IM7/8552 [0/90]2s, clamp the end at x = 0, put 50 N along -z on the corner at x = 200 mm, y = 80 mm, z = 0 "
+    "and solve":
+        plan(step("layup", "Lay up all walls with IM7/8552 [0/90]2s", walls=["all"], material="im7-8552", layup="[0/90]2s"),
+             step("hold", "clamp the end at x = 0", edges=["end-x-low"], holds="clamped"),
+             step("point_force", "put 50 N along -z on the corner at x = 200 mm, y = 80 mm, z = 0", walls=["W1"],
+                  at=["200 mm", "80 mm", "0"], value="50", unit="N", direction="-z"),
+             step("solve", "solve")),
+    "make W1 thinner": plan(question="How much thinner should W1 be, as a total thickness or as plies to take out?"),
 }
 
 
