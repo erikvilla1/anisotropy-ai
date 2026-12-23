@@ -5,6 +5,7 @@ Notable changes, newest first. Dates are YYYY-MM-DD. Engine versions follow `eng
 ## [Unreleased]
 
 ### Added
+- Identical plates and parts are now solved once on the hosted site: `ANISOTROPY_REUSE_SOLVES` is `on` (ADR-0234 amendment 2).
 - With identical solves made once, a waiting person takes a plate's solve as soon as it is made, not when the first person's drawings and package are done (ADR-0234 amendment 1, proposed; still switched off).
 - A joint's patch or laminate stated as so many steps of so many plies each is counted by the engine from its tip, instead of being asked for step by step (ADR-0184 amendment 27, proposed), and "all plies at 0 degrees" gives every ply of a repair's new steps its angle (ADR-0136 amendment 9, proposed).
 - Identical plates and parts can be solved once, with each person filed their own copy under their own job (ADR-0234, migration 0039, proposed; switched off by `ANISOTROPY_REUSE_SOLVES`). Two solves are identical only when every input but who, when and the notes is the same and the solver's code is the same; the people waiting for the same solve wait for the one that runs, and if it fails the next in line solves it.

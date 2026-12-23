@@ -1,8 +1,8 @@
 # ADR-0234: Identical plates and parts are solved once, and each person is filed their own copy; switched off until the founder says
 
-- Status: Proposed; a plate's solve is taken while the job that made it still draws since amendment 1
+- Status: Proposed; a plate's solve is taken while the job that made it still draws since amendment 1; switched on since amendment 2
 - Date: 2026-12-23
-- Decided by: Founder, 2026-12-23 ("start the many user brieg", the brief that says to solve an identical model once and to ship it switched off until his yes); how it is built is the draft's proposal and not yet confirmed | Drafted by: Claude Code
+- Decided by: Founder, 2026-12-23 ("start the many user brieg", the brief that says to solve an identical model once and to ship it switched off until his yes); how it is built is the draft's proposal and not yet confirmed; 2026-12-23 ("After one small improvement", his answer to whether to turn it on for everyone: once amendment 1 is live) | Drafted by: Claude Code
 - Related: [ADR-0056](ADR-0056-the-hosted-tier-runs-on-cloudflare-with-one-solver-image-r2-access-and-neon-postgres-invite-only.md) (the queue and its solvers); [ADR-0104](ADR-0104-behind-the-sign-in-a-run-a-job-its-files-and-a-coupon-are-their-owners-alone-a-stranger-is-answered-as-if-there-were-none-and-the-local-api-narrows-nothing.md) and [ADR-0106](ADR-0106-behind-the-sign-in-each-person-has-a-folder-of-coupons-of-their-own-on-the-disk-and-in-the-store-and-the-coupons-already-saved-stay-where-they-are.md) (each person's jobs and folder are their own); `api/src/anisotropy_api/reuse.py`, `fea/src/anisotropy_fea/kept_solve.py`, `fea/tools/run_coupon.py`, `worker/solver-queue.ts`
 - Area: api, fea, hosting
 
@@ -64,3 +64,16 @@ For a job whose identical twin is running now: (a) solve it too; (b) hold a solv
 **Decision.** Option 2. The solver's look at its running job files the solve when the tool has written the last file of it (`reuse.is_whole`), and the job's end files it only if that has not happened. A solve taken this way stands whatever becomes of the first job's drawings: every solver and check it needs has run. A part's solve is still kept at the job's end, because a part has no drawings to wait for.
 
 **Evidence.** `cd api && TEST_DATABASE_URL=... uv run pytest tests/test_reuse.py`: 21 passed; a second person takes the solve while the first job still draws, and also when that job then stops. On the private copy, with real solves, two people waiting for a third's plate had their answer after 205 s, where those who solved had it after 154 and 160 s, and the three fields files were the same to the byte. With recorded solves, thirty people with one plate had it after 298 s for the middle one and 480 s for the last, where they waited 390 s and 517 s before this amendment.
+
+## Amendment 2, 2026-12-23 (switched on; confirmed by the founder)
+
+**Context.** The record shipped with `ANISOTROPY_REUSE_SOLVES` at `off` until the founder's yes. He was shown the load test's numbers and asked whether to turn it on for everyone.
+
+**Options.**
+1. *Turn it on as first built.* Rejected by the founder: a person who waited for another's plate had the answer later than by solving for themselves.
+2. *Turn it on once amendment 1 is live (chosen).*
+3. *Leave it off.* Rejected by the founder.
+
+**Decision.** `ANISOTROPY_REUSE_SOLVES` is `on` in `wrangler.jsonc`. Nothing solved before this deploy is reused, because no solve was kept while it was off. Setting it back to `off` with a deploy brings every run back to its own solve; no data has to be undone.
+
+**Evidence.** Amendment 1's numbers, from the private copy. No evidence yet from the hosted site.
