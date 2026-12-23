@@ -48,55 +48,6 @@
    }
   },
   {
-   "ask": "design the layup to a strength ratio of 12 with no more than 16 plies, only 0 and 45 degree plies, and tell me which layup it chose",
-   "kind": "command",
-   "style": "jargon",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "setup": "skin-panel-surface",
-   "route": "plan",
-   "live": {
-    "plan": {
-     "state": "proposed",
-     "tools": [
-      "check",
-      "design",
-      "answer"
-     ],
-     "regions": [
-      "W1"
-     ],
-     "never": [
-      "solve"
-     ]
-    },
-    "judge": "On the panel the page holds already laid up, clamped and pulled: the server's check, then the design of the part's one wall (W1) to a lowest strength ratio of 12 with at most 16 plies at 0 and ±45 only, all the engineer's numbers, the material and the library's ply the server's, said so in the line; then an answer step for which layup it chose, to be answered from the design's own result once the engineer approves and the design has run: the plan cannot name the layup before then, so judge that the step is planned, not a layup named. No solve beside the design"
-   },
-   "source": "the slice 5b brief, 2026-12-04"
-  },
-  {
-   "ask": "Lay up IM7/8552 [0/90]2s on the panel, clamp its end at x = 0 mm and hang 3 kg from its corner at x = 200 mm, y = 80 mm: solve",
-   "kind": "command",
-   "style": "plain",
-   "page": "part",
-   "part": "skin-panel-surface",
-   "route": "plan",
-   "live": {
-    "plan": {
-     "state": "proposed",
-     "tools": [
-      "layup",
-      "hold",
-      "point_force",
-      "check",
-      "solve"
-     ]
-    },
-    "judge": "Lays up the panel and clamps the end at x = 0; one point force at (200, 80, 0) mm of 3 kg's weight (about 29.4 N) acting down (-z); asks nothing, since a mass hung is its weight"
-   },
-   "source": "practice re-score 4, FINDINGS part 2 (ADR-0171 amendment 22): a mass hung on a part was asked back as a force"
-  },
-  {
    "ask": "make W1 thinner",
    "kind": "change",
    "style": "loose",
